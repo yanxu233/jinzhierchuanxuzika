@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- usesCleartextTraffic：网易云那条兜底官方外链会 302 到 http 的 CDN，targetSdk 28 起明文默认封死，
+         不让明文就等于那一首直接哑（前两个 meting 实例是 https，只有兜底那一路要走 http） -->
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/AppTheme">
+
+        <!-- windowSoftInputMode 必须写死 adjustResize：不写的话，targetSdk 35 那批强制边到边的系统
+             会把它判成 adjustPan——键盘一弹整页被推上去、底下空一截、顶栏跑出屏外。
+             网页侧 js/viewport.js 量到的可见高与 innerHeight 是同一个数字，不会叠着再收一次 -->
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
+            android:windowSoftInputMode="adjustResize"
+            android:name=".MainActivity"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:launchMode="singleTask"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"></meta-data>
+        </provider>
+
+        <!-- 前台 Service：Android 14+（targetSdk 35）必须声明类型，否则 startForeground 直接抛异常。
+             specialUse 是本地安装应用唯一能常驻的类型，不申请自启动、不互相拉起。 -->
+        <service
+            android:name=".XzKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="保持序字卡在后台运行，TA 回话时发通知" />
+        </service>
+    </application>
+
+    <!-- Permissions -->
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- targetSdk 35：系统通知要运行时权限，声明了才有那一格授权框；震动给提示音与来电 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 前台 Service 必需；Android 14+ 还要按类型再声明一条 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+</manifest>

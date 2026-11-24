@@ -1,0 +1,63 @@
+{
+  "assetVersion": 112230,
+  "base": [
+    "./",
+    "./index.html",
+    "./manifest.json",
+    "./icon-192.png",
+    "./icon-512.png",
+    "./icon-maskable-192.png",
+    "./icon-maskable-512.png"
+  ],
+  "styles": [
+    "css/themes.css",
+    "css/muse.css",
+    "css/muse-views.css",
+    "css/winter.css"
+  ],
+  "scripts": [
+    "js/version.js",
+    "js/seed.js",
+    "js/core.js",
+    "js/lang-table.js",
+    "js/lang.js",
+    "js/sound.js",
+    "js/native.js",
+    "js/notify.js",
+    "js/keepalive.js",
+    "js/cardio.js",
+    "js/divine.js",
+    "js/stickers.js",
+    "js/media.js",
+    "js/minimax.js",
+    "js/cutout.js",
+    "js/ask.js",
+    "js/player.js",
+    "js/glyph.js",
+    "js/box.js",
+    "js/cabinet.js",
+    "js/spirit.js",
+    "js/period.js",
+    "js/view-player.js",
+    "js/view-cards.js",
+    "js/view-chuanxun.js",
+    "js/view-letter.js",
+    "js/view-xinxun.js",
+    "js/view-glyph.js",
+    "js/view-box.js",
+    "js/view-cabinet.js",
+    "js/view-profile.js",
+    "js/view-spirit.js",
+    "js/view-period.js",
+    "js/winter.js",
+    "js/boot.js",
+    "js/custom-look.js",
+    "js/app.js"
+  ],
+  "assets": [
+    "./assets/winter/horizon-snow.webp",
+    "./assets/winter/chat-snow.webp",
+    "./assets/winter/chat-snow-night.webp",
+    "./assets/winter/art/snowflake-ornate.svg"
+  ]
+}

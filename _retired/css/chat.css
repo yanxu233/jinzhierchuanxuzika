@@ -1,0 +1,191 @@
+/* ===========================================================
+   序字卡 · 传讯（聊天页 + 信箱二级页）
+   形态按言字卡那套聊天走：头像是圆的、气泡是左右分的、输入栏在底部。
+   纸感只留在白底、细边框和一点点阴影上，不做撕边/打孔/斜贴。
+   =========================================================== */
+
+.cx{background:#fff}
+.cx .topbar{padding:8px 8px 7px}
+.cx-ava{
+  width:32px;height:32px;border-radius:50%;overflow:hidden;flex:0 0 auto;
+  border:1px solid rgba(0,0,0,.08);background:#f0f0ee;padding:0;margin-right:8px;
+}
+.cx-ava img,.cx-ava svg{display:block;width:100%;height:100%;object-fit:cover}
+.cx-who{flex:1;min-width:0;margin-right:2px}
+.cx-who b{display:block;font-size:14.5px;font-weight:500;letter-spacing:.02em;color:#2e2e2c;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-who span{display:block;margin-top:1px;font-size:9.5px;letter-spacing:.05em;color:#9d9d98}
+.cx-mbtn{position:relative}
+.cx-dot{position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;
+  background:#c69c9c;box-shadow:0 0 0 2px #fff}
+
+/* ---------- 消息 ---------- */
+.chat-scroll{background:#fff}
+.chat-list{
+  display:flex;flex-direction:column;min-height:100%;justify-content:flex-end;
+  padding:12px 14px 8px;
+}
+.chat-empty{
+  margin:auto 0;padding:18px 8px;text-align:center;
+  font-size:11px;line-height:2;color:#aaa;letter-spacing:.02em;
+}
+.chat-day{text-align:center;margin:10px 0 14px}
+.chat-day span{
+  display:inline-block;padding:3px 10px;border-radius:99px;
+  background:rgba(0,0,0,.035);font-size:9.5px;letter-spacing:.14em;color:#a9a9a4;
+}
+.msg{display:flex;align-items:flex-end;gap:8px;margin-bottom:12px;max-width:100%}
+.msg.mine{justify-content:flex-end}
+.mav{
+  width:34px;height:34px;border-radius:50%;overflow:hidden;flex:0 0 auto;
+  background:#f1f1ef;border:1px solid rgba(0,0,0,.06);
+}
+.mav img,.mav svg{display:block;width:100%;height:100%;object-fit:cover}
+.mav.me{display:grid;place-items:center;font-size:12px;letter-spacing:.02em;color:#6e6e69;background:#f2f2f0}
+.mwrap{display:flex;flex-direction:column;align-items:flex-start;max-width:calc(100% - 46px)}
+.msg.mine .mwrap{align-items:flex-end}
+.bub{
+  padding:9px 13px;font-size:14.5px;line-height:1.62;
+  color:#2e2e2b;background:#fff;border:1px solid rgba(0,0,0,.07);
+  border-radius:4px 16px 16px 16px;
+  box-shadow:0 1px 2px rgba(0,0,0,.03);
+  white-space:pre-wrap;word-break:break-word;
+}
+.msg.mine .bub{
+  background:#33322e;color:#fbfbf9;border-color:#33322e;
+  border-radius:16px 4px 16px 16px;box-shadow:none;
+}
+.mt{font-size:9px;letter-spacing:.05em;color:#b1b1ac;margin-top:4px;padding:0 2px}
+.msg.sys{justify-content:center;margin:8px 0 12px}
+.msg.sys span{
+  display:inline-block;padding:3px 10px;border-radius:99px;
+  background:rgba(0,0,0,.035);font-size:10px;letter-spacing:.04em;color:#9f9f9a;
+}
+.bub.dots{display:flex;align-items:center;gap:4px;padding:13px 14px}
+.bub.dots i{width:5px;height:5px;border-radius:50%;background:#b5b5b0;animation:blink 1.2s infinite}
+.bub.dots i:nth-child(2){animation-delay:.2s}
+.bub.dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+
+/* ---------- 底栏 ---------- */
+/* 两套口径都在这里收口：
+   ① views.css 的 .composer 是时讯那套 flex 行，聊天页只有一条 .composer-row，
+      父级仍是 flex 时 row 按内容宽靠左排＝看着不居中，所以改回块级让它撑满。
+   ② 底栏零件跟时讯 / 设计稿同源：纸片 + 1px 细边 + 3~4px 圆角 + 极淡阴影，
+      30px 细边圆钮里放 18×18 / 1.2 细线矢量，发送＝一枚纸飞机圆钮
+      （聊天是聊天，不是写信，所以不写「寄 出」两个字）。
+      不用药丸输入框、五角星、黑色实心圆上箭头（IM App 那一套，全站没有第二处）。
+   ③ texture.css 在最后加载，会把底栏外观统一成暖灰纸系（外层纸条 / 内层透明 /
+      发送 auto 宽度文字钮）；这里这一套只当「没有质感层时」的回退基线，
+      别在这里另调色，颜色与控件尺寸一律让质感层收口。 */
+.cx .composer{
+  display:block;
+  background:rgba(255,255,255,.96);
+  border-top:1px solid rgba(0,0,0,.05);
+  padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));
+  margin:0;box-shadow:none;
+}
+.cx .composer::before{display:none}
+.composer-row{
+  display:flex;align-items:center;gap:6px;
+  width:100%;flex:1 1 auto;min-width:0;
+  background:#fdfcfa;border:1px solid rgba(90,84,79,.13);
+  border-radius:6px;padding:6px 7px;
+  box-shadow:0 10px 26px rgba(80,72,66,.10);
+}
+.composer-row input{
+  flex:1;min-width:0;height:32px;
+  border:1px solid rgba(90,84,79,.07);border-radius:3px;
+  background:#f4f2ef;outline:none;   /* 与 texture.css 的 .cinput 同一张暖灰纸 */
+  font:inherit;font-size:13px;color:#4a4845;padding:0 10px;
+}
+.composer-row input::placeholder{color:#a9a9a4;font-size:12.5px;letter-spacing:.04em}
+.cb{
+  width:30px;height:30px;border-radius:50%;
+  border:1px solid rgba(90,84,79,.13);background:#fdfcfa;
+  color:#8b8681;display:grid;place-items:center;flex:0 0 auto;cursor:pointer;padding:0;
+}
+.cb svg{display:block;width:15px;height:15px}
+.cb:active{background:#f4f2ef}
+/* 「发送」是一枚纸飞机圆钮（矢量见 view-chuanxun.js 的 I.send）；
+   这里只保证没有质感层时它也是圆钮，颜色与尺寸一律让 glass.css 收口 */
+.cx .send{width:32px;height:32px;padding:0;border-radius:50%;display:grid;place-items:center;font-size:0}
+.cx .send svg{width:17px;height:17px}
+.cx .send:active{transform:translateY(1px)}
+
+/* ---------- 信箱（传讯的二级页） ---------- */
+.mail-pad{padding:14px 14px 26px}
+.letter{
+  position:relative;width:100%;text-align:left;cursor:pointer;
+  background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:3px;
+  padding:12px 14px;margin-bottom:9px;
+  box-shadow:0 2px 6px rgba(0,0,0,.04);
+  transform:rotate(.15deg);
+}
+.letter:nth-child(even){transform:rotate(-.2deg)}
+.letter.mine{background:#fafaf8;border-left:2px solid rgba(0,0,0,.14)}
+.letter .lh{display:flex;align-items:baseline;gap:8px;
+  font-size:8.5px;letter-spacing:.1em;color:#a7a7a2}
+.letter .lh em{font-style:normal;margin-left:auto;color:#b3b3ae}
+.letter p{
+  margin:6px 0 0;font-size:12.5px;line-height:1.9;color:#343434;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.mail-write-btn{
+  width:100%;margin-top:6px;padding:11px 0;cursor:pointer;
+  background:#fff;border:1px dashed rgba(0,0,0,.16);border-radius:3px;
+  font-size:11.5px;letter-spacing:.24em;text-indent:.24em;color:#535353;
+}
+.mail-write-btn:active{background:#fafaf8}
+
+.write-pad{padding:14px}
+.write-paper{
+  background:#fff;border:1px solid rgba(0,0,0,.07);border-radius:3px;
+  box-shadow:0 4px 14px rgba(0,0,0,.05);
+  padding:16px 16px 10px;min-height:62vh;
+}
+.write-hd{display:flex;align-items:baseline;gap:8px;
+  padding-bottom:10px;border-bottom:1px dashed rgba(0,0,0,.12);
+  font-size:10px;letter-spacing:.08em;color:#8d8d88}
+.write-hd em{font-style:normal;margin-left:auto;color:#adada8;font-size:9px}
+.write-paper textarea{
+  width:100%;min-height:52vh;margin-top:10px;border:0;outline:none;resize:none;
+  background:transparent;font:inherit;font-size:14px;line-height:2.05;color:#2e2e2b;
+}
+.write-paper textarea::placeholder{color:#b5b5b0}
+.letter-full .lh{font-size:9px;letter-spacing:.1em;color:#a7a7a2}
+.letter-full p{margin:10px 0 0;font-size:13px;line-height:2;color:#323232;white-space:pre-wrap}
+
+/* ---------- 占卜 ---------- */
+.dv{display:flex;flex-direction:column;align-items:center;gap:14px;padding:4px 0 2px}
+.dv-back{
+  width:148px;height:206px;border-radius:4px;cursor:pointer;
+  border:1px solid rgba(0,0,0,.13);
+  background:
+    repeating-linear-gradient(45deg,rgba(0,0,0,.045) 0 2px,transparent 2px 9px),
+    #fff;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  box-shadow:0 8px 22px rgba(0,0,0,.08);
+}
+.dv-back .dv-mark{font-size:26px;color:#8f8f89;line-height:1}
+.dv-back em{font-style:normal;font-size:10px;letter-spacing:.22em;color:#9a9a95;text-indent:.22em}
+.dv-face{
+  width:100%;max-width:266px;min-height:206px;padding:20px 20px 22px;text-align:center;
+  background:#fff;border:1px solid rgba(0,0,0,.10);border-radius:3px;
+  box-shadow:0 10px 24px rgba(0,0,0,.08);
+  display:flex;flex-direction:column;justify-content:center;
+}
+.dv-face .cap{font-size:8.5px;letter-spacing:.16em;color:#a9a9a4}
+.dv-face h3{margin:16px 0 12px;font-family:var(--serif);font-size:22px;font-weight:500;letter-spacing:.18em;text-indent:.18em;color:#2c2c29}
+.dv-face p{margin:0;font-size:12.5px;line-height:1.95;color:#6c6c6c;letter-spacing:.02em}
+.dv-acts{display:flex;gap:8px}
+
+.bub.divine,.msg.mine .bub.divine{
+  background:#fff;color:#2e2e2b;border:1px solid rgba(0,0,0,.10);
+  border-radius:4px 14px 14px 14px;padding:11px 13px 12px;min-width:152px;
+  box-shadow:0 2px 8px rgba(0,0,0,.05);
+}
+.bub.divine .dcap{display:block;font-size:8px;letter-spacing:.14em;color:#a5a5a0}
+.bub.divine b{display:block;margin:7px 0 4px;font-family:var(--serif);font-size:19px;
+  font-weight:500;letter-spacing:.14em;color:#2c2c29}
+.bub.divine i{display:block;font-style:normal;font-size:12px;line-height:1.8;color:#6c6c6c}

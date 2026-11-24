@@ -1,0 +1,13 @@
+{
+  "name": "xuzika",
+  "version": "1.0.0",
+  "private": true,
+  "description": "序字卡 · 本地测试工具链依赖",
+  "scripts": {
+    "check": "node tools/check-project.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "ws": "8.22.0"
+  }
+}

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>传讯 · 联网取词示例</title>
+<style>
+  :root { --paper:#fff; --ink:#2c2c2a; --muted:#5f5e5a; --line:rgba(0,0,0,.12); --sage:#0f6e56; --mist:#185fa5; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  .page { max-width:720px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-size:20px; font-weight:500; letter-spacing:.12em; margin:0 0 6px; }
+  h2 { font-size:15px; font-weight:500; margin:0 0 14px; }
+  .lede { color:var(--muted); font-size:13px; margin:0 0 32px; }
+  section { border:.5px solid var(--line); border-radius:12px; padding:22px 24px; margin:0 0 20px; box-shadow:0 1px 2px rgba(0,0,0,.02); }
+  .tag { display:inline-block; font-size:12px; color:var(--sage); border:.5px solid var(--line); border-radius:20px; padding:1px 10px; margin-bottom:12px; }
+  .note { font-size:12px; color:var(--muted); line-height:1.8; margin:14px 0 0; }
+  .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:14px; }
+  label { display:block; font-size:12px; color:var(--muted); }
+  input,select,textarea,button { font:inherit; color:var(--ink); }
+  input,select,textarea { width:100%; margin-top:5px; padding:7px 9px; background:#fff; border:.5px solid var(--line); border-radius:8px; font-size:13px; }
+  label.ck { display:flex; align-items:center; gap:7px; align-self:end; padding-bottom:8px; }
+  label.ck input { width:auto; margin:0; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
+  button { padding:7px 14px; background:#fff; border:.5px solid var(--line); border-radius:8px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:rgba(0,0,0,.3); }
+  button.primary { border-color:var(--sage); color:var(--sage); }
+  button:disabled { opacity:.45; cursor:default; }
+  .url { font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--muted); word-break:break-all; background:rgba(0,0,0,.025); padding:8px 10px; border-radius:6px; margin:10px 0 0; }
+  .hint { font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:12px; margin-top:12px; }
+  th,td { text-align:left; padding:7px 8px; border-bottom:.5px solid var(--line); color:var(--muted); vertical-align:top; }
+  th { font-weight:500; color:var(--ink); }
+  .ok { color:var(--sage); }
+  .warn { color:#a32d2d; }
+  .mid { color:#9a6a12; }
+  code { font:12px ui-monospace,SFMono-Regular,Consolas,monospace; background:rgba(0,0,0,.04); padding:1px 5px; border-radius:4px; }
+  ol { font-size:13px; color:var(--muted); padding-left:20px; line-height:2; }
+  .lines { border-left:2px solid var(--mist); padding:2px 0 2px 16px; margin:14px 0 0; }
+  .lines div { font:16px/1.9 "Kaiti SC","STKaiti","KaiTi",serif; margin:0 0 8px; }
+  .lines span { display:block; font:12px/1.5 -apple-system,"PingFang SC",sans-serif; color:var(--muted); }
+  .chat { background:rgba(0,0,0,.018); border:.5px solid var(--line); border-radius:10px; padding:14px; margin-top:14px; min-height:64px; }
+  .bubble { display:inline-block; max-width:82%; background:#fff; border:.5px solid var(--line); border-radius:12px 12px 12px 3px; padding:8px 12px; margin:0 0 8px; font-size:13px; }
+  .bubble small { display:block; color:var(--muted); font-size:11px; margin-top:3px; }
+  .empty { color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>传 讯 · 联网取词示例</h1>
+  <p class="lede">给「TA 发来的消息」补一个线上来源。只取古籍公版原文，不改 <code>XZ.pick</code> 这条唯一的取词口径。本页不加载 <code>core.js</code>，不会碰主站存档。</p>
+
+  <section>
+    <span class="tag">01 · 先分清楚三层权利</span>
+    <h2>联网 ≠ 免授权</h2>
+    <p class="note" style="margin:0 0 12px">一个接口能不能用，要分别看：① 句子本身的著作权；② 数据集 / 数据库的整理成果；③ 接口自己的服务条款。<strong>三层都干净才算干净。</strong>下面都是 2026-11-09 实测过的地址。</p>
+    <table>
+      <tr><th>源</th><th>实测 / 跨域</th><th>文字与条款</th><th>结论</th></tr>
+      <tr>
+        <td>jsDelivr + chinese-poetry<br>诗经 / 论语 / 宋词</td>
+        <td>200，<code>ACAO: *</code></td>
+        <td>古籍原文公版；数据集 MIT 只覆盖整理成果；<strong>没有接口条款</strong>，缓存、商用都自由</td>
+        <td class="ok">✅ 首选</td>
+      </tr>
+      <tr>
+        <td>v1.jinrishici.com/all.json</td>
+        <td>200，<code>ACAO: *</code></td>
+        <td>诗句公版，但数据源自「古诗文网收录整理」，其注释 / 赏析 / 分类主张权利；v2 文档明确不开放商用、禁止抓取保存接口数据</td>
+        <td class="mid">⚠ 只做实时一句，别缓存别商用</td>
+      </tr>
+      <tr>
+        <td>v2.jinrishici.com/one.json</td>
+        <td>200，CORS 回显 Origin<br>带 credentials</td>
+        <td>不开放商用；需 token；5 秒单 IP 限 25 次；禁自动化抓取保存</td>
+        <td class="mid">⚠ 不用</td>
+      </tr>
+      <tr>
+        <td>v1.hitokoto.cn（一言）</td>
+        <td>200，<code>ACAO: *</code></td>
+        <td>句子库 AGPL（超链接调用除外，其余用法有开源传染）；库里含动漫 / 游戏 / 现代原创句，多数仍在保护期</td>
+        <td class="warn">❌ 不用</td>
+      </tr>
+      <tr>
+        <td>维基文库 / 维基语录 API</td>
+        <td>本环境请求不通</td>
+        <td>贡献层 CC BY-SA 4.0，SA 有传染性；近现代作品按美国法判公版，与中国法口径不同</td>
+        <td class="warn">❌ 不用</td>
+      </tr>
+      <tr>
+        <td>词霸 / 有道「每日一句」、各类随机语录 API</td>
+        <td>—</td>
+        <td>中文译文是演绎作品，译者另有版权；语录来源不明</td>
+        <td class="warn">❌ 不用</td>
+      </tr>
+    </table>
+    <p class="note">一句话：<strong>公版原文不会因为「是从某个 API 拿的」就重新受版权保护</strong>，但接口条款是另一份合同，该守还得守。所以最省心的做法是直接取 CDN 上的公版 JSON，绕开接口条款这一层。</p>
+  </section>
+
+  <section>
+    <span class="tag">02 · 联网取一次</span>
+    <h2>取一池句子，不是每条消息都发请求</h2>
+    <div class="fields">
+      <label>语料源
+        <select id="fSrc">
+          <option value="shijing">诗经 · 157 KB</option>
+          <option value="lunyu">论语 · 75 KB</option>
+          <option value="cisong">宋词 · 407 KB</option>
+          <option value="jinrishici">今日诗词 v1 · 实时一句</option>
+        </select>
+      </label>
+      <label>取多少条
+        <input id="fLimit" value="40" inputmode="numeric">
+      </label>
+      <label class="ck"><input type="checkbox" id="fSource" checked> 卡上附出处</label>
+    </div>
+    <div class="row"><button type="button" class="primary" id="btnLoad">联网取词</button><span class="hint" id="stat">还没取过</span></div>
+    <p class="url" id="urlText"></p>
+    <div class="lines" id="sampleList"><div class="empty" style="font:12px/1.7 -apple-system,sans-serif;color:var(--muted)">取完会在这里显示前 6 条。</div></div>
+    <p class="note">传讯的回复节奏是 1~6 秒一次、一次 1~2 条，<strong>不能每条都联网</strong>（今日诗词 v2 限 5 秒 25 次、一言 QPS 2，且离线就没话说）。开局拉一次池子放进内存 / 字卡库，之后本地抽；失败静默回落到出厂字卡。</p>
+  </section>
+
+  <section>
+    <span class="tag">03 · 装进 main 槽</span>
+    <h2>让 TA 用线上句子回你</h2>
+    <p class="note" style="margin:0 0 14px">模块只做一件事：往 <code>XZ.data.groups</code> 里加一个 <code>cat:'main'</code> 的组。之后 <code>XZ.pool → XZ.pick → XZ.planReply → XZ.push('ta', …)</code> 一行都不用改。下面用最小环境模拟这条链。</p>
+    <div class="row">
+      <button type="button" id="btnInstall">装进 main 槽</button>
+      <button type="button" id="btnRemove">移除线上组</button>
+      <button type="button" class="primary" id="btnReply">让 TA 回一句</button>
+      <span class="hint" id="installStat"></span>
+    </div>
+    <div class="chat" id="chatBox"><span class="empty">点「让 TA 回一句」看效果。</span></div>
+    <p class="note">没装线上组时，回的仍是出厂字卡——这就是网络失败时的兜底。<strong>今日诗词 v1 的结果不要点「装进 main 槽」</strong>：那会把接口返回的句子长期存进本地，v2 条款明确禁止这类保存；它只适合「实时一条、用完即弃」。</p>
+  </section>
+
+  <section>
+    <span class="tag">04 · 接进 #/chuanxun</span>
+    <h2>三步，主站其余文件都不动</h2>
+    <ol>
+      <li><code>index.html</code> 在 <code>app.js</code> 之前加一行 <code>&lt;script src="js/chuanxun-online.js"&gt;&lt;/script&gt;</code>。</li>
+      <li>设置里加一个「线上公版补句」开关：开 → <code>XZ.OnlineText.fetchCorpus('shijing')</code> → <code>toCards(items,{limit:40,source:true})</code> → <code>XZ.OnlineText.install(cards)</code>；关 → <code>uninstall()</code>。</li>
+      <li>回复链保持原样。<code>catch</code> 里什么都别弹，直接让出厂字卡接着用。</li>
+    </ol>
+    <p class="note">两个环境坑：<code>file://</code> 双击时浏览器可能拦跨域 fetch，请用 <code>python -m http.server 8765</code> 起服务；<code>sw.js</code> 对跨域请求直接 <code>return</code>，不会把它缓存成离线旧数据，这点正好合用。另外 <code>install()</code> 会写进 <code>localStorage</code>，只有 MIT / 公版内容才适合长期存。</p>
+    <p class="note">如果「联系人发送」指的是<strong>真的分享给微信 / 短信里的人</strong>：公版原文同样可以放心发（复制权已过期，标个出处即可）；但别换成一言那种现代句子，转发就是一次复制 + 传播。真要做分享，用 <code>navigator.share({text})</code> 或 <code>sms:?body=</code> 把文本交出去即可，不需要后端。</p>
+  </section>
+
+</div>
+
+<script>
+/* 示例页专用最小 XZ：故意不加载 core.js，避免写到主站共用的 localStorage 键 */
+window.XZ = {
+  data: { groups: [{
+    id: 'g-seed', name: '出厂字卡（模拟）', cat: 'main', scope: 'public', off: false,
+    cards: ['今天的雾到得很轻，像有人把纸蒙在了窗上。', '我在里面坐了很久，没开灯，也没觉得暗。',
+            '你什么时候来，雾都在。', '不用早点，剩下的我替你听着。', '窗开了一条缝，留给你。']
+  }] },
+  save: function () {}, touch: function () {}
+};
+</script>
+<script src="../js/chuanxun-online.js"></script>
+<script>
+(function () {
+  'use strict';
+  var M = window.XZ.OnlineText;
+  var items = [], recent = [];
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function busy(on) { $('btnLoad').disabled = on; }
+  function showStat() {
+    var s = M.status();
+    $('installStat').textContent = s.on
+      ? '线上组已装：' + s.size + ' 张卡 / cat=' + s.cat
+      : '线上组未装（只有出厂字卡）';
+  }
+
+  function load() {
+    var key = $('fSrc').value;
+    var isOne = key === 'jinrishici';
+    $('urlText').textContent = isOne ? M.oneURL('') : M.corpusURL(key);
+    $('stat').textContent = '请求中…';
+    busy(true);
+    var p = isOne
+      ? M.fetchOne().then(function (x) { return [x]; })
+      : M.fetchCorpus(key);
+    p.then(function (a) {
+      items = a;
+      $('stat').textContent = '取到 ' + a.length + ' 条可用短句';
+      $('sampleList').innerHTML = a.slice(0, 6).map(function (x) {
+        return '<div>' + esc(x.t) + '<span>出处：' + esc(x.f) + '</span></div>';
+      }).join('');
+      busy(false);
+    }, function (e) {
+      items = [];
+      $('stat').textContent = '取词失败：' + e.message;
+      $('sampleList').innerHTML = '<div class="empty" style="font:12px/1.7 -apple-system,sans-serif;color:var(--muted)">离线或跨域被拦时，主站会静默用出厂字卡，这里只把错误显示出来。</div>';
+      busy(false);
+    });
+  }
+
+  function install() {
+    if (!items.length) { $('installStat').textContent = '先点「联网取词」'; return; }
+    var n = Math.max(1, Math.min(200, parseInt($('fLimit').value, 10) || 40));
+    var cards = M.toCards(items, { limit: n, source: $('fSource').checked });
+    M.install(cards, { limit: n });
+    showStat();
+  }
+
+  function reply() {
+    /* 复刻 core.js 的口径：所有 cat:'main' 的组的 cards 合成池子，
+       1~2 条气泡，每条由 1~2 张卡拼成；并带最近不重复窗口 */
+    var pool = [];
+    window.XZ.data.groups.forEach(function (g) {
+      if (!g || g.off || g.cat !== 'main') return;
+      (g.cards || []).forEach(function (c) { if (c) pool.push(c); });
+    });
+    if (!pool.length) return;
+    var n = 1 + Math.floor(Math.random() * 2);
+    var html = '';
+    for (var i = 0; i < n; i++) {
+      var k = Math.random() < 0.22 ? 2 : 1, parts = [];
+      for (var j = 0; j < k; j++) {
+        var cand = pool.filter(function (c) { return recent.indexOf(c) < 0; });
+        if (!cand.length) cand = pool;
+        var c = cand[Math.floor(Math.random() * cand.length)];
+        recent.push(c);
+        if (recent.length > 8) recent.shift();
+        parts.push(c);
+      }
+      html += '<div class="bubble">' + esc(parts.join('')) +
+              '<small>' + (M.status().on ? '来自线上公版组或出厂字卡' : '来自出厂字卡（兜底）') + '</small></div>';
+    }
+    $('chatBox').innerHTML = html;
+  }
+
+  $('btnLoad').addEventListener('click', load);
+  $('btnInstall').addEventListener('click', install);
+  $('btnRemove').addEventListener('click', function () { M.uninstall(); showStat(); });
+  $('btnReply').addEventListener('click', reply);
+  $('urlText').textContent = M.corpusURL('shijing');
+  showStat();
+})();
+</script>
+</body>
+</html>

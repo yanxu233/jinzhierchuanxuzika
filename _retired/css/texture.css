@@ -1,0 +1,493 @@
+/* ===========================================================
+   序字卡 · texture.css —— 全站「一本册子」质感层
+   放在 base / views / chat 之后，只做两件事：
+     ① 把五页拉回同一套骨架（页签 / 活页孔 / 页脚 / 控件 / 顶栏）
+     ② 给这套骨架铺上纸纹、水彩晕染、撕边、胶带、柔光
+   不改动任何页面脚本；删掉 index.html 里这一行即可回退。
+   =========================================================== */
+
+:root{
+  /* 近白暖灰：不是米黄，但有纸的温度 */
+  --paper-warm:#fdfcfa;
+  --paper-warm-2:#f7f5f2;
+  --desk-warm:#eeecea;
+  --ink-warm:#4a4845;
+  --ink-soft:#8f8b86;
+  --ink-faint:#aba7a2;
+  --hair:rgba(90,84,79,.13);
+  --hair-2:rgba(90,84,79,.07);
+  --wash-a:rgba(176,168,164,.17);
+  --wash-b:rgba(160,166,160,.15);
+  --wash-c:rgba(196,182,172,.14);
+
+  --shade-soft:0 4px 14px rgba(80,72,66,.09);
+  --shade-lift-soft:0 10px 26px rgba(80,72,66,.13);
+
+  /* 纸纤维噪点（一次性，全站复用） */
+  --noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.085'/%3E%3C/svg%3E");
+
+  /* 水彩晕染（三层，位置固定，形成全站同一张底） */
+  --wash:
+    radial-gradient(ellipse 62% 34% at 2% 3%, var(--wash-a), transparent 72%),
+    radial-gradient(ellipse 54% 34% at 100% 82%, var(--wash-b), transparent 74%),
+    radial-gradient(ellipse 44% 26% at 92% 14%, var(--wash-c), transparent 72%);
+
+  --serif-cn:"Songti SC","Noto Serif SC","Source Han Serif SC","SimSun",Georgia,serif;
+}
+
+/* ===================== 1. 壳与全局质感 ===================== */
+body{
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 0%,rgba(255,255,255,.7),transparent 70%),
+    var(--desk-warm);
+  color:var(--ink-warm);
+}
+.app{
+  background:
+    radial-gradient(ellipse 90% 40% at 12% 2%,rgba(255,255,255,.95),transparent 72%),
+    radial-gradient(ellipse 70% 46% at 98% 92%,rgba(186,178,172,.18),transparent 74%),
+    radial-gradient(ellipse 58% 32% at 88% 20%,rgba(202,194,188,.13),transparent 72%),
+    var(--noise),
+    linear-gradient(180deg,var(--paper-warm) 0%,#f3f1ee 100%);
+  background-size:auto,auto,auto,160px 160px,auto;
+}
+@media (min-width:520px){
+  .app{box-shadow:0 0 0 1px rgba(80,72,66,.08),0 24px 60px rgba(80,72,66,.16)}
+}
+
+/* ===================== 2. 顶栏：五页同一条 ===================== */
+.topbar{
+  padding:8px 12px 7px;
+  min-height:52px;
+  color:var(--ink-soft);
+}
+.tb{color:var(--ink-soft)}
+.tb svg{width:17px;height:17px;stroke-width:1.35}
+.tb-title{
+  font-size:12px;letter-spacing:.32em;text-indent:.32em;
+  color:#6b6762;font-family:var(--serif-cn);
+}
+.tb-rule{
+  height:1px;margin:0 12px;
+  background:linear-gradient(90deg,transparent,var(--hair) 8%,var(--hair) 92%,transparent);
+}
+/* 传讯顶栏：保留聊天形态，但和其余四页同一套细、淡、轻 */
+.cx .topbar{padding:8px 10px 7px;min-height:52px}
+.cx-ava{width:28px;height:28px;margin-right:7px;border-color:var(--hair);background:#f2f0ed}
+.cx-who b{
+  font-family:var(--serif-cn);font-size:13px;font-weight:500;
+  letter-spacing:.16em;color:#5e5a55;
+}
+.cx-who span{font-size:9px;letter-spacing:.12em;color:var(--ink-faint)}
+.cx-dot{background:#c9a0a0;box-shadow:0 0 0 2px var(--paper-warm)}
+
+/* ===================== 3. 纸：同一张，带纹理与活页孔 ===================== */
+/* 纸纹必须画在 ::before 上：负 z-index 的伪元素盖在元素自身背景之上，
+   写在 .sheet 的元素背景上会被这张白纸整片遮掉。 */
+.paper::before{
+  background:
+    radial-gradient(circle at 15px 8px,rgba(110,102,96,.20) 0 3.2px,rgba(255,255,255,.92) 3.6px 5px,transparent 5.5px),
+    var(--wash),
+    var(--noise),
+    linear-gradient(180deg,#fdfcfa 0%,#faf9f6 62%,#fdfcfa 100%);
+  background-size:58px 18px,auto,auto,auto,160px 160px,auto;
+  background-repeat:repeat-x,no-repeat,no-repeat,no-repeat,repeat,no-repeat;
+  box-shadow:0 12px 28px rgba(80,72,66,.13),0 1px 0 rgba(255,255,255,.9) inset;
+}
+.paper::after{background:#e4e1dd}
+.paper.grid::before{
+  background:
+    radial-gradient(circle at 15px 8px,rgba(110,102,96,.20) 0 3.2px,rgba(255,255,255,.92) 3.6px 5px,transparent 5.5px),
+    repeating-linear-gradient(to bottom,transparent 0 27px,rgba(120,110,103,.05) 27px 28px),
+    repeating-linear-gradient(to right,transparent 0 27px,rgba(120,110,103,.042) 27px 28px),
+    var(--wash),
+    var(--noise),
+    linear-gradient(180deg,#fdfcfa 0%,#faf9f6 60%,#fdfcfa 100%);
+  background-size:58px 18px,auto,auto,auto,auto,auto,160px 160px,auto;
+  background-repeat:repeat-x,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,repeat,no-repeat;
+}
+.paper.ruled::before{
+  background:
+    radial-gradient(circle at 15px 8px,rgba(110,102,96,.20) 0 3.2px,rgba(255,255,255,.92) 3.6px 5px,transparent 5.5px),
+    var(--wash),
+    var(--noise),
+    repeating-linear-gradient(to bottom,transparent 0 27px,rgba(120,110,103,.07) 27px 28px),
+    linear-gradient(180deg,#fdfcfa,#fdfcfa);
+  background-size:58px 18px,auto,auto,auto,160px 160px,auto,auto;
+  background-repeat:repeat-x,no-repeat,no-repeat,no-repeat,repeat,no-repeat,no-repeat;
+}
+
+/* 每张纸：统一内边距，给顶部活页孔让出位置 */
+.sx-sheet,.xn-sheet,.yx-sheet{padding:30px 16px 13px}
+
+/* 传讯也铺同一张纸（不做撕边，按红线只留白底细边） */
+.chat-scroll{
+  background:
+    radial-gradient(ellipse 70% 30% at 4% 0%,var(--wash-a),transparent 72%),
+    radial-gradient(ellipse 60% 30% at 100% 70%,var(--wash-b),transparent 74%),
+    var(--noise),
+    linear-gradient(180deg,#fdfcfa,#faf9f7);
+  background-size:auto,auto,160px 160px,auto;
+  position:relative;
+}
+.cx{background:transparent}
+
+/* ===================== 4. 页签 / 页脚：一本册子的识别符 ===================== */
+.sx-wrap,.xn-wrap,.yx-wrap{position:relative}
+/* 缺页签的三页用同一个伪元素补上，位置与 ptab 完全一致 */
+.xn-wrap::before,.yx-wrap::before,.chat-scroll::before{
+  content:"";
+  position:absolute;top:2px;left:20px;z-index:3;
+  display:inline-flex;align-items:center;gap:6px;
+  padding:3px 11px 3px 9px;border-radius:8px 8px 0 0;
+  background:#f1efec;border:1px solid var(--hair-2);border-bottom:0;
+  font-size:10px;letter-spacing:.24em;color:#77726d;
+  font-family:var(--sans);font-weight:400;
+  box-shadow:0 -2px 6px rgba(80,72,66,.05);
+}
+body[data-view="xinxun"] .xn-wrap::before{content:"·  心 讯"}
+body[data-view="yinxun"] .yx-wrap::before{content:"·  音 讯"}
+body[data-view="chuanxun"] .chat-scroll::before{content:"·  传 讯"}
+/* 传讯的页签贴着顶栏下方，别用 sticky（会被顶栏裁掉半行） */
+body[data-view="chuanxun"] .chat-scroll::before{position:absolute;top:2px;margin:0;left:20px}
+.sx-tab{top:-28px;left:20px;background:#f1efec;border-color:var(--hair-2);color:#77726d}
+.ptab em{background:#8e9a8c}
+/* 三张纸右下角同一段和纸胶带：半透明、无网格、毛边
+   （原来的交叉网格太像加载失败的占位图，已全站撤掉） */
+.sx-wrap::after,.xn-wrap::after,.yx-wrap::after{
+  content:"";position:absolute;right:-8px;bottom:54px;z-index:4;
+  width:52px;height:16px;transform:rotate(-32deg);pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,253,247,.74),rgba(226,220,209,.56));
+  box-shadow:0 1px 3px rgba(80,72,66,.09);
+  clip-path:polygon(4% 0,96% 0,100% 18%,97% 42%,100% 70%,96% 100%,4% 100%,0 72%,3% 44%,0 16%);
+}
+
+/* 统一页脚：细虚线 + 编号 + 条形码 + 印章 */
+.sx-foot,.xn-album,.yx-sideb,.home-ft{
+  border-top:1px dashed rgba(90,84,79,.24);
+  font-size:8.5px;letter-spacing:.14em;color:var(--ink-faint);
+}
+.sx-foot{padding:11px 16px 13px;margin:auto -16px 0}
+.sx-foot .tag,.xn-album .mini,.yx-sideb .barcode{opacity:.75}
+.stamp{border-color:rgba(90,84,79,.42);color:#8a8580;box-shadow:inset 0 0 0 3px rgba(236,233,229,.8)}
+.barcode{opacity:.38}
+.xn-album{padding-top:11px}
+.yx-sideb{padding-top:12px;opacity:1}
+
+/* ===================== 5. 零件：和纸胶带 / 相纸 / 贴纸 ===================== */
+.tape{
+  background:linear-gradient(180deg,rgba(255,253,247,.76),rgba(226,220,209,.58));
+  box-shadow:0 1px 3px rgba(80,72,66,.09);
+  clip-path:polygon(4% 0,96% 0,100% 18%,97% 42%,100% 70%,96% 100%,4% 100%,0 72%,3% 44%,0 16%);
+}
+.photo{
+  background:#fff;border-color:var(--hair);
+  padding:5px 5px 9px;
+  box-shadow:0 8px 20px rgba(80,72,66,.16);
+}
+.photo > img,.photo > svg{filter:saturate(.82) contrast(.97)}
+.sx-face,.call-face{background:#efedea}
+.tag{background:#fbfaf8;border-color:var(--hair);color:#8b8681}
+.sticker{color:#b7b2ad;opacity:.9}
+.sticker svg{stroke-width:.9}
+/* 时讯贴纸：只留边缘几枚，颜色收敛到同一灰 */
+.sx-s2,.sx-s3,.sx-s4,.sx-s6,.sx-s7{color:#bdb8b3}
+body[data-stk="0"] .sx-stk .l2,body[data-stk="0"] .sx-stk .l3,
+body[data-stk="1"] .sx-stk .l3{display:none}
+
+/* ===================== 6. 控件：同一批 ===================== */
+/* 卡片 */
+.shelf-item,.home-daily,.xn-card,.yx-row,.letter,.write-paper,.pick,.mail-item,.grp,.call-card,.fg{
+  background-color:#fdfcfa;
+  border-color:var(--hair);
+  box-shadow:var(--shade-soft);
+}
+/* 切换片 */
+.xn-tab,.yx-mode,.xn-fold,.seg button,.mail-write-btn{
+  background:#f4f2ef;border:1px solid var(--hair-2);border-radius:3px;
+  color:#8b8681;box-shadow:none;
+}
+.xn-tab.on,.yx-mode.on,.seg button.on{
+  background:#fdfcfa;color:#5e5a55;border-color:var(--hair);
+  box-shadow:var(--shade-soft);transform:none;
+}
+.seg{background:#f2f0ed;border-color:var(--hair-2)}
+.pbtn{background:#fdfcfa;border-color:var(--hair);color:#5e5a55;box-shadow:var(--shade-soft)}
+.pbtn.ghost{background:transparent;box-shadow:none}
+.send,.cbtn,.yx-cb,.cb{background:#fdfcfa;border-color:var(--hair);color:#6b6762}
+.send:hover,.cbtn:hover{background:#f6f4f1}
+
+/* 输入栏：五页同一条纸条 */
+.composer{
+  margin:8px 12px 14px;padding:7px 9px 7px 11px;
+  background:#fdfcfa;border:1px solid var(--hair);border-radius:6px;
+  box-shadow:var(--shade-lift-soft);
+}
+.composer::before{background:repeating-linear-gradient(180deg,rgba(90,84,79,.26) 0 3px,transparent 3px 7px);top:6px;bottom:6px}
+.cinput{background:#f4f2ef;border-color:var(--hair-2);color:var(--ink-warm)}
+.cinput::placeholder{color:#a8a39e}
+.send{color:#5e5a55;font-family:var(--serif-cn)}
+/* 传讯：外层统一，内层的胶囊退成透明，不再另起一套 */
+.cx .composer{
+  display:block;margin:8px 12px 14px;padding:7px 9px;
+  background:#fdfcfa;border:1px solid var(--hair);border-radius:6px;
+  box-shadow:var(--shade-lift-soft);
+}
+.cx .composer::before{display:block}
+.composer-row{
+  background:transparent;border:0;border-radius:0;padding:0 2px;
+}
+.composer-row input{font-size:13.5px;color:var(--ink-warm)}
+.composer-row input::placeholder{color:#a8a39e;font-size:12.5px}
+.cx .send{
+  width:auto;min-width:52px;height:32px;padding:0 9px;border-radius:4px;
+  background:#f4f2ef;border:1px solid var(--hair);
+  color:#5e5a55;box-shadow:none;
+  white-space:nowrap;font-size:11px;letter-spacing:.06em;text-indent:0;
+}
+.cx .send svg{width:16px;height:16px}
+.cb{color:#8b8681}
+
+/* ===================== 7. 传讯：从 IM 深色拉回纸系 ===================== */
+.chat-list{padding:34px 14px 10px}
+.chat-day span,.msg.sys span{background:rgba(90,84,79,.05);color:#9b9691}
+.chat-empty{color:#a09b96;font-family:var(--serif-cn);letter-spacing:.06em}
+.mav{background:#f2f0ed;border-color:var(--hair)}
+.mav.me{background:#eeebe7;color:#7d7873}
+.bub{
+  background:#fdfcfa;color:#4a4845;
+  border:1px solid var(--hair);
+  border-radius:3px 13px 13px 13px;
+  box-shadow:var(--shade-soft);
+  font-size:13.5px;line-height:1.8;
+}
+.msg.mine .bub{
+  background:linear-gradient(180deg,#f1f3ee,#e9ece5);
+  color:#45483f;border-color:rgba(99,112,95,.16);
+  border-radius:13px 3px 13px 13px;
+  box-shadow:var(--shade-soft);
+}
+.mt{color:#a8a39e}
+.bub.dots i{background:#b5b0ab}
+.bub.divine,.msg.mine .bub.divine{background:#fdfcfa;color:#4a4845;border-color:var(--hair)}
+.bub.divine b{color:#4a4845}
+.bub.divine i{color:#7d7873}
+
+/* 信箱 / 写信 / 占卜：同一张纸 */
+.letter,.write-paper{border-radius:3px}
+.letter.mine{background:linear-gradient(180deg,#f6f4f1,#efedea);border-left:2px dashed rgba(90,84,79,.3)}
+.letter .lh,.letter-full .lh,.write-hd{color:#a09b96}
+.letter p,.letter-full p{color:#4a4845;font-family:var(--serif-cn);line-height:2}
+.write-paper textarea{font-family:var(--serif-cn);line-height:2.1;color:#4a4845}
+.mail-write-btn{color:#6b6762;border-color:rgba(90,84,79,.2);background:transparent;box-shadow:none}
+.dv-back,.dv-face{background:#fdfcfa;border-color:var(--hair);box-shadow:var(--shade-lift-soft)}
+.dv-back{background:repeating-linear-gradient(45deg,rgba(90,84,79,.045) 0 2px,transparent 2px 9px),#fdfcfa}
+
+/* ===================== 8. 首页：柜台改成杂志拼贴 ===================== */
+.home{padding:20px 12px 30px;
+  background:
+    radial-gradient(ellipse 70% 26% at 6% 4%,var(--wash-a),transparent 72%),
+    radial-gradient(ellipse 60% 24% at 98% 46%,var(--wash-c),transparent 74%),
+    var(--noise);
+  background-size:auto,auto,160px 160px;
+}
+.home-hd{position:relative;padding:6px 2px 18px;overflow:hidden}
+/* 左上角那个 172px 细线圆已移除：圆心在容器外 + overflow:hidden，
+   整圈只剩一道竖弧穿过标题和 slogan，像划痕。只保留右上的星点。 */
+.home-hd::after{
+  content:"✦";position:absolute;right:14px;top:2px;
+  font-size:13px;color:#b3aea9;pointer-events:none;
+}
+.brand{
+  font-family:var(--serif-cn);font-size:30px;letter-spacing:.2em;
+  color:#403d3a;position:relative;
+}
+.brand small{font-size:8.5px;letter-spacing:.34em;color:#a8a39e}
+.slogan{font-family:var(--serif-cn);font-size:11px;letter-spacing:.2em;color:#9b9691}
+.home-rule{
+  display:flex;align-items:center;gap:10px;margin:0 2px 13px;
+  font-size:8.5px;letter-spacing:.22em;color:#a8a39e;
+  text-transform:uppercase;
+}
+.home-rule::after{content:"NO. 00  /  序"}
+.home-rule i{flex:1;height:1px;background:repeating-linear-gradient(90deg,rgba(90,84,79,.2) 0 3px,transparent 3px 8px)}
+
+/* 四个货架 = 四张带图的价签，2×2 */
+.shelf{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.shelf-item{
+  position:relative;display:block;min-height:172px;
+  padding:100px 12px 10px;
+  border:1px solid var(--hair);border-radius:3px;
+  box-shadow:var(--shade-soft);
+  background:#fdfcfa;
+  transform:none;overflow:hidden;
+}
+/* 卡片左上角那块灰网格「补丁」和今日一句的灰方块全部撤掉：
+   现在图是真的，不需要这种像加载失败的占位装饰 */
+.shelf-item::before,.home-daily .tape{display:none}
+/* 图区：四张统一色调的真实静物照（assets/*.jpg），3px 相纸白边 + 柔光 */
+.shelf-item::after{
+  content:"";position:absolute;left:6px;right:6px;top:6px;height:84px;
+  border:3px solid #fdfcfa;border-radius:2px;
+  outline:1px solid rgba(90,84,79,.10);
+  background-repeat:no-repeat;background-position:center 46%;background-size:cover;
+  box-shadow:0 1px 5px rgba(80,72,66,.10);
+  filter:saturate(.9) brightness(1.02);
+}
+.shelf-item:nth-child(1)::after{background-image:url("../assets/letters.jpg")}
+.shelf-item:nth-child(2)::after{background-image:url("../assets/hours.jpg");background-position:center 50%}
+.shelf-item:nth-child(3)::after{background-image:url("../assets/cards.jpg")}
+.shelf-item:nth-child(4)::after{background-image:url("../assets/cassette.jpg");background-position:center 50%}
+.shelf-item h2{
+  font-family:var(--serif-cn);font-size:17px;letter-spacing:.2em;color:#403d3a;
+}
+/* 图上压一行手写英文，参考图那种杂志拼贴感 */
+.shelf-item h2::before{
+  content:"Letters";position:absolute;left:14px;top:64px;z-index:2;
+  font-family:var(--script);font-size:15px;font-weight:400;
+  letter-spacing:0;color:rgba(74,70,66,.72);
+  text-shadow:0 0 7px rgba(253,252,250,.95),0 0 2px rgba(253,252,250,.9);
+  transform:rotate(-3deg);pointer-events:none;
+}
+.shelf-item:nth-child(2) h2::before{content:"Hours"}
+.shelf-item:nth-child(3) h2::before{content:"Cards"}
+.shelf-item:nth-child(4) h2::before{content:"Tape"}
+.shelf-item p{margin:3px 0 0;font-size:9.5px;letter-spacing:.1em;color:#9b9691}
+.shelf-no{right:11px;top:98px;font-size:8px;letter-spacing:.14em;color:#b3aea9}
+.shelf-bar{
+  margin-top:8px;padding-top:7px;gap:6px;
+  border-top:1px dashed rgba(90,84,79,.18);
+}
+.shelf-bar .barcode{flex:0 0 46px;height:10px;opacity:.32}
+.shelf-desc{font-size:9px;color:#a8a39e}
+
+/* 今日一句：扉页 */
+.home-daily{
+  margin-top:14px;padding:15px 15px 11px;
+  border:1px solid var(--hair);border-radius:3px;
+  box-shadow:var(--shade-soft);
+  background:
+    var(--wash),var(--noise),linear-gradient(180deg,#fdfcfa,#faf9f7);
+  background-size:auto,auto,auto,160px 160px,auto;
+}
+.home-daily .hd{color:#a8a39e;font-size:8.5px;letter-spacing:.26em}
+.home-daily p{
+  font-family:var(--serif-cn);font-size:13.5px;line-height:2.1;
+  letter-spacing:.05em;color:#4a4845;
+}
+.home-daily .sig{font-family:var(--serif-cn);color:#a8a39e}
+.home-ft{margin-top:18px;padding-top:12px;color:#a8a39e}
+.home-ft button{color:#7d7873}
+.home-note{color:#a8a39e;font-family:var(--serif-cn)}
+
+/* ===================== 9. 各页：正文与独有零件 ===================== */
+/* 衬线正文 + 宽行距：信纸/杂志的质感主要来自这里 */
+.sx-body p,.xn-card.big p,.home-daily p{
+  font-family:var(--serif-cn);letter-spacing:.045em;
+}
+.sx-body p{font-size:13.5px;line-height:2.15;color:#4a4845}
+.sx-who b{font-family:var(--serif-cn);letter-spacing:.1em;color:#403d3a}
+.sx-quote{
+  background:linear-gradient(180deg,#fffdfa,#faf8f5);
+  border-color:var(--hair);box-shadow:var(--shade-soft);
+}
+.sx-quote p{color:#6b6762;font-size:15px}
+.sx-quote .clip{color:#a8a39e}
+.sx-rule,.xn-title i{background:repeating-linear-gradient(90deg,rgba(90,84,79,.26) 0 3px,transparent 3px 8px)}
+.sx-mine{
+  background:linear-gradient(180deg,#f1f3ee,#e9ece5);
+  border-left:2px dashed rgba(99,112,95,.35);
+  box-shadow:var(--shade-soft);color:#45483f;
+}
+.sx-wait{
+  background:rgba(240,238,234,.8);border-color:rgba(90,84,79,.22);
+  color:#8b8681;border-radius:4px;
+}
+.sx-stamp-t{border-color:rgba(90,84,79,.3);color:#9b9691}
+.sx-photo{transform:rotate(-1.2deg)}
+
+/* 心讯：牌与桌 */
+.xn-sheet{background-color:#fdfcfa}
+.xn-title h2{font-family:var(--serif-cn);font-size:13px;letter-spacing:.16em;color:#5e5a55}
+.xn-hand .lab{color:#a8a39e}
+.xn-hand .lab b{font-family:var(--serif-cn);color:#6b6762}
+.xn-card{
+  background:#fdfcfa;border-color:var(--hair);box-shadow:var(--shade-soft);
+}
+.xn-card.big{box-shadow:0 10px 26px rgba(80,72,66,.14)}
+.xn-card.big p{line-height:2.1;color:#4a4845}
+.xn-card.big .qm{color:#c9c4bf}
+.xn-card.big .src{border-top:1px dashed rgba(90,84,79,.24);color:#a8a39e}
+.xn-card.back{
+  background:repeating-linear-gradient(45deg,rgba(90,84,79,.07) 0 2px,transparent 2px 8px),#f4f2ef;
+}
+.xn-card.back .mark{color:#c2bdb8}
+.xn-slot{border-color:rgba(90,84,79,.16)}
+.xn-center::before{border-color:rgba(90,84,79,.13)}
+.xn-draw button{
+  background:#fdfcfa;border-color:var(--hair);color:#5e5a55;
+  box-shadow:var(--shade-lift-soft);font-family:var(--serif-cn);
+}
+.xn-album .mini{background:#f4f2ef;border-color:var(--hair)}
+
+/* 音讯：磁带去暖色（一行滤镜，不发黄） */
+.yx-deck .cass{filter:grayscale(1) contrast(.96) drop-shadow(0 10px 18px rgba(80,72,66,.15))}
+.yx-lab-t{color:#5e5a55}
+.yx-lab-s,.yx-lab-n,.yx-times{color:#a8a39e}
+.yx-tagA{background:#f6f4f1;border-color:var(--hair);color:#8b8681}
+.yx-now h3{font-family:var(--serif-cn);letter-spacing:.1em;color:#403d3a}
+.yx-now p{color:#9b9691}
+.yx-like{color:#c3a9a9}
+.yx-track i{background:repeating-linear-gradient(90deg,rgba(90,84,79,.38) 0 4px,transparent 4px 8px)}
+.yx-track b{background:#6b6762}
+.yx-track s{background:#fdfcfa;border-color:#6b6762}
+.yx-cb.play{background:#f4f2ef;border-color:var(--hair)}
+.yx-list{border-top-color:rgba(90,84,79,.24)}
+.yx-list .hd span{color:#a8a39e}
+.yx-list .hd i{background:rgba(90,84,79,.16)}
+.yx-row{transform:none;background:#fdfcfa}
+.yx-row:nth-child(3){transform:none}
+.yx-row .nm{font-family:var(--serif-cn);color:#4a4845}
+.yx-row .no,.yx-row .du{color:#a8a39e}
+.yx-row.on{background:#f1f3ee;border-color:rgba(99,112,95,.2)}
+.yx-sideb .t,.yx-sideb .n{color:#a8a39e}
+
+/* ===================== 10. 弹层 / 横幅：别一弹开就变回纯白 ===================== */
+.sheet{
+  background:
+    var(--wash),var(--noise),linear-gradient(180deg,#fdfcfa,#f8f6f3);
+  background-size:auto,auto,auto,160px 160px,auto;
+  border-color:var(--hair);
+}
+.sheet-hd{border-bottom-color:rgba(90,84,79,.22)}
+.sheet-hd b{font-family:var(--serif-cn);color:#4a4845}
+.input,.textarea{background:#fdfcfa;border-color:var(--hair);color:var(--ink-warm)}
+.row{border-bottom-color:rgba(90,84,79,.2)}
+.fg{background:#fdfcfa;border-color:var(--hair);box-shadow:var(--shade-lift-soft)}
+.fg p{color:#4a4845}
+.empty{border-color:rgba(90,84,79,.22);background:rgba(240,238,234,.6);color:#9b9691}
+.hint{color:#9b9691}
+.call-ov{background:rgba(74,70,66,.36)}
+.call-card{background:#fdfcfa;border:1px solid var(--hair);border-radius:6px;
+  box-shadow:0 18px 46px rgba(60,54,50,.24)}
+.call-name{font-family:var(--serif-cn);color:#403d3a}
+.call-state,.call-timer,.call-sub p{color:#6b6762}
+.divider{background:repeating-linear-gradient(90deg,rgba(90,84,79,.24) 0 4px,transparent 4px 9px)}
+
+/* 弹层里的小件也用同一张卡片 */
+.pick,.mail-item,.grp{
+  background:#fdfcfa;border-color:var(--hair);box-shadow:var(--shade-soft);
+}
+.pick:nth-child(even),.mail-item,.yx-row{transform:none}
+.pick{font-family:var(--serif-cn);color:#4a4845}
+.mail-item.me{background:linear-gradient(180deg,#f6f4f1,#efedea);border-left:2px dashed rgba(90,84,79,.3)}
+.grp-hd b{color:#4a4845}
+.grp p,.grp-hd span{color:#9b9691}
+.mail-write{border-top-color:rgba(90,84,79,.22)}
+
+/* 小屏留白收紧 */
+@media (max-width:360px){
+  .shelf-item{min-height:162px;padding-top:92px}
+  .shelf-item::after{height:78px}
+  .shelf-no{top:90px}
+}

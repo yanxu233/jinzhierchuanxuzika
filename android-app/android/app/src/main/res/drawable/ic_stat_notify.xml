@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：必须是纯白轮廓（系统按 tint 画），不能用彩色应用图标。
+     形状是一张折角的字卡，跟站里的字卡同一意象。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,2.5h11.5L21,7v13.5c0,0.83 -0.67,1.5 -1.5,1.5h-14.5C4.12,22 3.5,21.33 3.5,20.5v-16C3.5,3.67 4.17,3 5,3zM16,4.5V8h3.5L16,4.5zM6.5,11h10v1.6h-10zM6.5,14.6h10v1.6h-10zM6.5,18.2h6.5v1.6H6.5z" />
+</vector>

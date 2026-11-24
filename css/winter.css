@@ -1,0 +1,749 @@
+/* ===========================================================
+   序字卡 · 冬（css/winter.css）
+   ------------------------------------------------------------
+   季节皮肤：只接管变量与氛围层，不重画任何零件。
+   用法：<html data-season="winter">，与 data-theme="night" 可叠加。
+
+   这一版的定调：**就是冬天**，但仍然是一套 muse 的底子——
+   中性雪白纸、中性墨、冰蓝作强调，雪落得很轻。
+   全站只留冰蓝一支：连印章也是中性灰，没有第二种色相。
+
+   规矩：
+   1. 变量名必须对齐 css/themes.css 那一套（--bg / --text / --card …），
+      不是另起一套。改错名字等于没接入。
+   2. 冬天的冷来自「霜」（低饱和、高明度），不来自饱和蓝；
+      纸要够亮 —— 发灰的冷就成阴天了，不是冬天。
+   3. 雪是氛围，不是装饰：飘雪层永远在内容之下、背景之上。
+   4. ⚠ 2026-11-19：底、纸、墨、线、影、雾一律**零色相**；
+      冷味只允许出现在两处——冰蓝强调件，与雪/霜的光。
+   =========================================================== */
+
+:root[data-season="winter"]{
+  /* 底：**中性**雪白。原来的 #e9eff5 偏蓝，整页看着像阴天，用户 2026-11-18 说过：
+     「为什么我打开的字卡库页面颜色是蓝色」——冬天靠雪和霜说话，不靠底色发蓝。 */
+  --bg:#eef0ef;
+  --bg-2:#e3e3e3;
+  --veil:rgba(255,255,255,.42);
+
+  --card:rgba(255,255,255,.70);
+  --card-2:rgba(255,255,255,.52);
+
+  /* 冬天的纸：雪白，不透。写字的那几件用它装。 */
+  --paper:rgba(255,255,255,.96);
+  --paper-2:rgba(253,253,253,.97);
+  --paper-grain:.035;
+
+  /* 墨：中性墨。纯黑太硬，纯暖黑又不对季。
+     ⚠ 2026-11-19：冷墨那一层「冷」拿掉——墨是全页最多的一档颜色，
+        带一点冷，满屏的字就发蓝（明度不变，只换色相）。 */
+  --text:#2a2a2a;
+  --text-2:#555555;
+  /* 次级文字按 AA 定档：冬天纸更亮，能承载比常温更深一档的灰。 */
+  --text-3:#646464;
+  --text-4:#6d6d6d;
+
+  /* ⚠ 2026-11-19 影与线 token 化：冬天只改**线的浓淡**，
+     影的刻度跟常温共用一套（纸一样、墨一样，影就该一样）——
+     以前冬天单独写一档 rgba(44,66,84,…)，结果冬天的影比别处蓝一档。 */
+  --edge-hair:rgba(38,38,38,.10);
+  --edge-line:rgba(38,38,38,.14);
+  --edge-lit:rgba(255,255,255,.74);
+  --edge-paper-hi:rgba(255,255,255,.95);
+
+  /* 强调仍是冰蓝，只是冷了一档（同一色相 HSL 204°，压得更深）。
+     深蓝只给字与图标；大面用淡冰蓝底。 */
+  --accent:#4d4d4d;
+  --on-accent:#ffffff;
+  --accent-soft:rgba(77,77,77,.08);
+  --tint:#e5e5e5;              /* 选中/按钮的淡底：中性雪灰，不是淡冰蓝 */
+  --accent-2:#4f4f4f;          /* 标签/编号：中性深灰，靠深浅跟正文分层 */
+
+  /* 冬天的雾层：雪地反出来的光，但**不带蓝**（蓝味留给冰蓝那一支）。 */
+  --haze-1:rgba(188,188,188,.24);
+  --haze-2:rgba(180,180,180,.16);
+
+  --msg-out-bg:#e7e9e8;
+  --msg-out-ink:#292929;
+  --msg-in-bg:rgba(255,255,255,.90);
+  --msg-in-ink:#2a2a2a;
+  --field-bg:rgba(255,255,255,.72);
+  --fg-bg:#fafafa;              /* 前台横幅实底，不透底下的字 */
+  /* 开关：中性灰轨道 ＋ 白钮芯（跟常温同一套，不带色相）。 */
+  --sw-off:#dde1e1;
+  --sw-on:#acacac;
+  --sw-knob:#ffffff;
+  --sheet-bg:rgba(248,248,248,.97);
+  --drawer-bg:#f7f7f7;
+
+  /* 玻璃那三件：磨砂、玻璃上的高光边、玻璃外圈的影。
+     高光边走 --edge-* 那几枚（亮边/纸边高光），影走 --shadow-float。 */
+  --glass-blur:blur(18px) saturate(150%) brightness(1.04);
+  --glass-edge:inset 0 1px 0 var(--edge-paper-hi),inset 0 0 0 1px var(--edge-lit-soft);
+  --glass-halo:0 0 0 1px var(--edge-lit-soft),0 10px 30px rgba(40,40,40,.12);
+
+  --img-filter:saturate(.90) contrast(1.04);
+
+  /* 冬季三件小事：霜、雪、窗（组件用，不是主题变量） */
+  --frost:#cdcfd1;         /* 霜边／装订线：浅灰 */
+  --frost-line:#dcdede;
+  --ice:#8aa7bd;          /* 冰：冰蓝（开屏冰晶、霜角、雪花字） */
+  --ice-soft:rgba(138,167,189,.16);
+  --snow:#8aa7bd;          /* 雪：冰蓝 */
+  --snow-dot:rgba(158,158,158,.5);
+}
+
+/* 夜间：雪夜。深蓝黑（不是暖黑、不是纯黑），雪是白的，霜是青的。 */
+html[data-theme="night"][data-season="winter"]{
+  /* 雪夜＝深色的夜，不是黑布。底下要有月光，纸才是「雪夜里的纸」。
+     ⚠ 2026-11-18 用户嫌「满页深蓝」：底/纸/雾全带蓝时，
+       量出来 99% 的像素是蓝的。现在收成中性深灰——
+       雪与霜（--ice）还是冷的，冰蓝仍然只做「光」。 */
+  --bg:#232323;
+  --bg-2:#181818;
+  --veil:rgba(14,14,16,.55);
+
+  --card:rgba(236,236,236,.075);
+  --card-2:rgba(236,236,236,.05);
+
+  /* 雪夜的纸：深色纸面配浅字（浅纸配浅字＝白纸白字）。 */
+  --paper:rgba(46,46,46,.92);
+  --paper-2:rgba(38,38,38,.96);
+  --paper-grain:.04;
+  /* 不透明的一档实色：头像圆牌、顶栏浮钮、名字胶囊。 */
+  --solid:#2e2e2e;
+
+  --text:#eeeeee;
+  --text-2:rgba(238,238,238,.80);
+  --text-3:rgba(238,238,238,.66);
+  --text-4:rgba(238,238,238,.58);
+
+  /* 雪夜：影跟普通夜同一套（themes.css 的 night 块已给），这里只改线的浓淡。 */
+  --edge-hair:rgba(255,255,255,.07);
+  --edge-line:rgba(255,255,255,.10);
+  --edge-lit:rgba(255,255,255,.12);
+  --edge-paper-hi:rgba(255,255,255,.12);
+
+  --accent:#d4d4d4;
+  --on-accent:#121a21;
+  --accent-soft:rgba(212,212,212,.12);
+  --tint:#363636;              /* 雪夜的选中底：亮一档中性灰 */
+  --accent-2:rgba(255,255,255,.86);   /* 标签/编号：中性灰，夜里＝更亮一档的实 */
+
+  /* 雪夜的雾层：月光，比常温亮一档。银白，不是蓝。 */
+  --haze-1:rgba(146,146,146,.16);
+  --haze-2:rgba(122,122,122,.10);
+
+  --msg-out-bg:#343434;
+  --msg-out-ink:#eeeeee;
+  --msg-in-bg:rgba(236,236,236,.09);
+  --msg-in-ink:#eeeeee;
+  --field-bg:rgba(236,236,236,.08);
+  --fg-bg:#181818;
+  /* 雪夜的开关：亮灰轨道，仍是中性。 */
+  --sw-off:rgba(255,255,255,.14);
+  --sw-on:rgba(255,255,255,.42);
+  --sw-knob:#ffffff;
+  --sheet-bg:rgba(26,26,26,.97);
+  --drawer-bg:#232323;
+
+  --frost:#bcbec0;
+  --frost-line:rgba(205,207,209,.24);
+  --ice:#7e9db4;
+  --ice-soft:rgba(126,157,180,.16);
+  --snow:#7e9db4;          /* 雪：冰蓝 */
+  --snow-dot:rgba(255,255,255,.85);
+}
+
+/* ---------- 底光 ----------
+   冬天的光：最上是天光，底下是雪地反光。 */
+html[data-season="winter"] body{
+  background-image:
+    linear-gradient(180deg,var(--veil),var(--veil)),
+    radial-gradient(118% 62% at 50% -10%, rgba(255,255,255,.92), rgba(255,255,255,0) 66%),
+    radial-gradient(92% 42% at 50% 108%, var(--haze-1), rgba(255,255,255,0) 72%),
+    radial-gradient(62% 30% at 12% 14%, rgba(255,255,255,.58), rgba(255,255,255,0) 72%),
+    var(--bg-img, none);
+}
+html[data-theme="night"][data-season="winter"] body{
+  background-image:
+    linear-gradient(180deg,var(--veil),var(--veil)),
+    radial-gradient(130% 70% at 50% -12%, var(--haze-1), rgba(0,0,0,0) 72%),
+    radial-gradient(96% 46% at 50% 106%, var(--haze-2), rgba(0,0,0,0) 74%),
+    var(--bg-img, none);
+}
+html[data-season="winter"] body::before{opacity:.13}
+
+/* ---------- 冬天的印章 ----------
+   屋里的话都在纸上走，雪地上留一方印。
+   ⚠ 2026-11-18：蜡印改成**细描边圆印**之后（--seal-ink 是印泥本身，
+     圈用它的 55%、字用原色），这里原来那句「印泥压深半档」会把字刷成近黑——
+     白底上一个近黑的字，又是那块突兀的墨砖。冬天不再压印泥的深浅，
+     只让它跟别的墨色站一档。 */
+html[data-season="winter"]:not([data-theme="night"]){
+  --seal-ink:#656565;
+}
+html[data-season="winter"] .xn-stamp{
+  border-color:var(--text);
+  color:var(--text);
+}
+
+/* ---------- 雪花 ----------
+   尺寸走 em，跟着字号缩放；颜色走 currentColor，跟着上下文。 */
+.sf{
+  display:inline-block;
+  width:1em;height:1em;
+  vertical-align:-.12em;
+  color:var(--ice);
+  flex:none;
+}
+.sf--ink{color:var(--text-3)}
+.sf--seal{color:var(--accent)}
+.sf--snow{color:#fff}
+.sf--turn{animation:sf-turn 26s linear infinite}
+@keyframes sf-turn{to{transform:rotate(360deg)}}
+
+/* ---------- 冰窗花 ---------- */
+.frost-corner{
+  position:absolute;
+  width:min(58%,280px);aspect-ratio:1;
+  color:var(--ice);
+  opacity:.34;
+  pointer-events:none;
+  -webkit-mask-image:radial-gradient(circle at 0 0,#000 0%,#000 42%,transparent 78%);
+          mask-image:radial-gradient(circle at 0 0,#000 0%,#000 42%,transparent 78%);
+}
+.frost-corner--tl{left:-8px;top:-8px}
+.frost-corner--tr{right:-8px;top:-8px;transform:scaleX(-1)}
+.frost-corner--bl{left:-8px;bottom:-8px;transform:scaleY(-1)}
+.frost-corner--br{right:-8px;bottom:-8px;transform:scale(-1)}
+
+/* ---------- 飘雪 ---------- */
+.snowfall{
+  position:absolute;inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:0;
+}
+.snowfall i{
+  position:absolute;
+  top:-10px;
+  width:var(--s,2px);height:var(--s,2px);
+  border-radius:50%;
+  background:var(--snow-dot);
+  opacity:var(--o,.6);
+  filter:blur(.3px);
+  animation:sf-fall var(--d,12s) linear var(--dl,0s) infinite;
+  will-change:transform;
+}
+@keyframes sf-fall{
+  0%{transform:translate3d(0,0,0)}
+  100%{transform:translate3d(var(--x,0px),110vh,0)}
+}
+
+/* ---------- 雪花（真形状）----------
+   雪点只是灰尘。这里是真的六角雪花：拿公开领域的雪花矢量当遮罩，
+   染成冰青。遮罩用 SVG 本身（alpha 当形状），颜色由 background-color 给。 */
+.flakes{
+  position:absolute;inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:0;
+}
+.flake{
+  position:absolute;
+  top:-34px;
+  width:var(--w,16px);height:var(--w,16px);
+  background-color:var(--snow);
+  opacity:var(--o,.5);
+  /* 白雪落在浅灰纸上几乎看不见——给一道极淡的影当它的边。
+     （雪是白的，但白也得有轮廓才叫雪。） */
+  filter:drop-shadow(0 1px 1.5px rgba(32,32,32,.10));
+  /* 遮罩地址必须写在样式表里（跟开屏 .boot .flake 同一套，muse.css）：
+     相对 URL 按**离开它最近的那张样式表**解析才对得上 assets/。
+     2026-11-19 之前这行只有 var(--art)，值由 winter.js 内联注入——
+     内联的相对路径在各浏览器里基准不一致（有的按文档地址），
+     一错就是 404 → 遮罩全透明 → 屏上一片雪都没有＝「开关点了没反应」。 */
+  --art:url("../assets/winter/art/snowflake-ornate.svg");
+  -webkit-mask-image:var(--art);mask-image:var(--art);
+  -webkit-mask-size:contain;mask-size:contain;
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  -webkit-mask-position:center;mask-position:center;
+  animation:flake-fall var(--d,18s) linear var(--dl,0s) infinite;
+  will-change:transform;
+}
+/* 雪花别压到内容上：底栏输入框那一带最需要安静，
+   雪落得太实就变成脏点，压在字上。
+   ⚠ 2026-11-18：原来 0.5 太淡了——点「季节」开关看着像没反应。
+     现在白天 0.72、夜里 0.6，开关点下去要看得见区别。 */
+.flakes{opacity:.72}
+html[data-theme="night"] .flakes{opacity:.6}
+@keyframes flake-fall{
+  0%{transform:translate3d(0,0,0) rotate(0deg)}
+  50%{transform:translate3d(calc(var(--x,0px) * .4),55vh,0) rotate(180deg)}
+  100%{transform:translate3d(var(--x,0px),112vh,0) rotate(360deg)}
+}
+@media (prefers-reduced-motion:reduce){
+  .snowfall{display:none}
+  /* ⚠ 别再把 .flakes 整层藏掉（2026-11-18）：Windows 关掉「动画效果」就会命中
+     这条，开关点了屏上一点雪都没有＝「没有任何反应」。现在雪改成就地铺开
+     （js/winter.js、js/boot.js 给 .flake.still 写 top），只是不飘。
+     ⚠ 2026-11-19：开屏那层也别再藏——用户报「开屏什么也没有、也没有雪花」，
+       原因就是这条把整层雪藏了；现在跟主站一样，定住，但雪还在。 */
+  .flake{animation:none}
+  .sf--turn{animation:none}
+}
+
+/* ---------- 氛围层 · .atmo ----------
+   挂在 .app 里、.stage 之前。夹在「桌面底色」和「内容」之间——
+   卡片有 backdrop-filter，会把后面的雪再模糊一次，才像隔着一层窗。 */
+.atmo{
+  position:absolute;inset:0;z-index:0;overflow:hidden;
+  pointer-events:none;
+}
+
+/* ---------- 雨（2026-11-21）----------
+   云在上，雨丝在下。颜色只借 --ice 这一支，浓度压得很低——
+   天气是背景的一层呼吸，不是贴在屏上的装饰。
+   节奏：同一档时长 4.6~5.6s，水平只偏 ±4px，慢慢落。 */
+.atmo-cloud{
+  position:absolute;left:0;right:0;top:0;height:46%;
+  background:linear-gradient(180deg,rgba(120,128,132,.16) 0%,rgba(120,128,132,.06) 38%,rgba(120,128,132,0) 100%);
+}
+html[data-theme="night"] .atmo-cloud{
+  background:linear-gradient(180deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,.02) 38%,rgba(255,255,255,0) 100%);
+}
+
+/* ---------- 薄雾（2026-11-21）----------
+   没有颗粒，只有三层灰纱。80 秒才挪 3%——安静到几乎只是「底亮了一档」。
+   夜里换成极淡的白雾，不压暗、不染色相。 */
+.atmo-fog{
+  position:absolute;inset:0;
+  background:
+    radial-gradient(62% 44% at 18% 74%,rgba(170,174,176,.22),rgba(170,174,176,0) 72%),
+    radial-gradient(54% 40% at 78% 36%,rgba(170,174,176,.18),rgba(170,174,176,0) 74%),
+    linear-gradient(180deg,rgba(170,174,176,.14),rgba(170,174,176,.04) 46%,rgba(170,174,176,.10));
+  animation:fog-breathe 80s ease-in-out infinite alternate;
+  will-change:transform;
+}
+html[data-theme="night"] .atmo-fog{
+  background:
+    radial-gradient(62% 44% at 18% 74%,rgba(255,255,255,.055),rgba(255,255,255,0) 72%),
+    radial-gradient(54% 40% at 78% 36%,rgba(255,255,255,.045),rgba(255,255,255,0) 74%),
+    linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.012) 46%,rgba(255,255,255,.03));
+}
+@keyframes fog-breathe{to{transform:scale(1.03) translate3d(1%,-.6%,0)}}
+
+/* ---------- 雪光（2026-11-21）----------
+   雪停之后留在雪地上的一层返光。白天只有冬天那套底色与雪地；
+   月晕只在夜里亮——这条「夜里最亮」是用户在天气面板里点名的。 */
+.atmo-moon{display:none}
+html[data-theme="night"] .atmo-moon{
+  display:block;
+  position:absolute;inset:0;
+  background:
+    radial-gradient(40% 32% at 74% 6%,rgba(255,255,255,.16),rgba(255,255,255,0) 72%),
+    radial-gradient(90% 50% at 50% 104%,rgba(147,182,209,.07),rgba(147,182,209,0) 74%);
+}
+.rainfall{
+  position:absolute;inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:0;
+}
+.rainfall i{
+  position:absolute;
+  top:-12vh;
+  width:var(--w,1px);height:var(--h,18px);
+  border-radius:1px;
+  background:linear-gradient(180deg,rgba(255,255,255,0),var(--ice) 88%);
+  opacity:var(--o,.2);
+  animation:rain-fall var(--d,5s) linear var(--dl,0s) infinite;
+  will-change:transform;
+}
+html[data-theme="night"] .rainfall i{background:linear-gradient(180deg,rgba(255,255,255,0),var(--ice) 88%)}
+@keyframes rain-fall{
+  0%{transform:translate3d(0,-14vh,0)}
+  100%{transform:translate3d(var(--x,0px),114vh,0)}
+}
+
+/* ---------- 天气面板里那扇小窗 ----------
+   跟外面同一套形状与节奏：预览不能骗人。
+   骨架也在这里，是因为它只服务天气这一件事。 */
+.wx-pv{
+  position:relative;height:84px;margin:2px 0 14px;
+  border-radius:12px;overflow:hidden;
+  border:1px solid var(--line-2);
+  background:
+    radial-gradient(80% 70% at 50% 108%,rgba(188,188,188,.24),rgba(188,188,188,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+html[data-theme="night"] .wx-pv{
+  background:
+    radial-gradient(80% 70% at 50% 108%,rgba(255,255,255,.05),rgba(255,255,255,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+/* 预览窗也分天气：雨有一层云、雪有一道雪地返光，
+   光看几根雨丝/雪花不容易读出来，底子先说话。 */
+.wx-pv[data-wx="rain"]{
+  background:
+    linear-gradient(180deg,rgba(120,128,132,.20),rgba(120,128,132,.04) 44%,rgba(120,128,132,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.45),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+html[data-theme="night"] .wx-pv[data-wx="rain"]{
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.02) 44%,rgba(255,255,255,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+.wx-pv[data-wx="snow"],
+.wx-pv[data-wx="flake"]{
+  background:
+    radial-gradient(80% 70% at 50% 108%,rgba(188,188,188,.30),rgba(188,188,188,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+html[data-theme="night"] .wx-pv[data-wx="snow"],
+html[data-theme="night"] .wx-pv[data-wx="flake"]{
+  background:
+    radial-gradient(80% 70% at 50% 108%,rgba(255,255,255,.07),rgba(255,255,255,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+.wx-pv[data-wx="sleet"]{
+  background:
+    linear-gradient(180deg,rgba(120,128,132,.18),rgba(120,128,132,.04) 42%,rgba(120,128,132,0) 70%),
+    radial-gradient(80% 70% at 50% 108%,rgba(188,188,188,.28),rgba(188,188,188,0) 72%),
+    var(--card-2);
+}
+html[data-theme="night"] .wx-pv[data-wx="sleet"]{
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02) 42%,rgba(255,255,255,0) 70%),
+    radial-gradient(80% 70% at 50% 108%,rgba(255,255,255,.06),rgba(255,255,255,0) 72%),
+    var(--card-2);
+}
+.wx-pv[data-wx="fog"]{
+  background:
+    radial-gradient(70% 55% at 26% 72%,rgba(170,174,176,.30),rgba(170,174,176,0) 74%),
+    radial-gradient(64% 48% at 76% 34%,rgba(170,174,176,.24),rgba(170,174,176,0) 76%),
+    var(--card-2);
+}
+html[data-theme="night"] .wx-pv[data-wx="fog"]{
+  background:
+    radial-gradient(70% 55% at 26% 72%,rgba(255,255,255,.07),rgba(255,255,255,0) 74%),
+    radial-gradient(64% 48% at 76% 34%,rgba(255,255,255,.05),rgba(255,255,255,0) 76%),
+    var(--card-2);
+}
+.wx-pv[data-wx="glow"]{
+  background:
+    radial-gradient(80% 70% at 50% 108%,rgba(188,188,188,.30),rgba(188,188,188,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+html[data-theme="night"] .wx-pv[data-wx="glow"]{
+  background:
+    radial-gradient(80% 70% at 50% 108%,rgba(147,182,209,.10),rgba(147,182,209,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,0) 62%),
+    var(--card-2);
+}
+.wx-sky{position:absolute;inset:0;overflow:hidden}
+.wx-sky i{position:absolute;display:block}
+.wx-sky i.wx-rain{
+  width:var(--w,1px);height:var(--h,10px);
+  border-radius:1px;
+  background:linear-gradient(180deg,rgba(255,255,255,0),var(--ice) 88%);
+  opacity:var(--o,.3);
+  animation:wx-rain var(--d,4s) linear var(--dl,0s) infinite;
+}
+.wx-sky i.wx-snow{
+  width:var(--w,10px);height:var(--w,10px);
+  background-color:var(--snow);
+  opacity:var(--o,.5);
+  --art:url("../assets/winter/art/snowflake-ornate.svg");
+  -webkit-mask-image:var(--art);mask-image:var(--art);
+  -webkit-mask-size:contain;mask-size:contain;
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  -webkit-mask-position:center;mask-position:center;
+  animation:wx-fall var(--d,8s) linear var(--dl,0s) infinite;
+}
+/* 薄雾的预览：三道灰纱，慢慢错开，不抢戏。 */
+.wx-sky[data-wx="fog"] .wx-fogband{
+  position:absolute;left:-8%;right:-8%;height:22%;
+  border-radius:999px;
+  background:linear-gradient(90deg,rgba(160,164,166,0),rgba(160,164,166,.30),rgba(160,164,166,0));
+  opacity:.55;
+  animation:fog-slide 26s ease-in-out infinite alternate;
+}
+.wx-sky[data-wx="fog"] .wx-fogband:nth-child(1){top:16%}
+.wx-sky[data-wx="fog"] .wx-fogband:nth-child(2){top:46%;animation-duration:34s;animation-delay:-8s;opacity:.42}
+.wx-sky[data-wx="fog"] .wx-fogband:nth-child(3){top:72%;animation-duration:30s;animation-delay:-16s;opacity:.34}
+/* 雪光的预览：上方一圈冷光，底下一道雪地返光。 */
+.wx-sky[data-wx="glow"] .wx-glow{
+  position:absolute;left:50%;top:-26%;width:78%;height:96%;
+  transform:translateX(-50%);
+  background:radial-gradient(50% 50% at 50% 50%,rgba(147,182,209,.26),rgba(147,182,209,0) 70%);
+  opacity:.9;
+}
+.wx-sky[data-wx="glow"] .wx-reflect{
+  position:absolute;left:-14%;right:-14%;bottom:-18%;height:52%;
+  background:radial-gradient(60% 100% at 50% 100%,rgba(188,188,188,.30),rgba(188,188,188,0) 74%);
+}
+@keyframes fog-slide{
+  0%{transform:translate3d(-4%,0,0)}
+  100%{transform:translate3d(4%,0,0)}
+}
+/* 预览窗只有 84px 高：雨丝/雪花只走一小段（14~16px），
+   始终留在窗里；真正的长落留给页面那一层。
+   ⚠ 别改成 96px——那会让大半时间窗外是空的，看着像「点了没反应」。 */
+@keyframes wx-rain{0%{transform:translate3d(0,-4px,0)}100%{transform:translate3d(0,14px,0)}}
+@keyframes wx-fall{
+  0%{transform:translate3d(0,-6px,0) rotate(0deg)}
+  100%{transform:translate3d(2px,16px,0) rotate(180deg)}
+}
+/* 「主题与主色」那枚更小的雪窗（.lk-snowwin，44px 高）也走短程，
+   别套页面那层 96px 的长落——否则雪花半程就掉出窗底。 */
+.lk-snowwin .wx-sky i{animation-name:lk-snow-fall}
+@media (prefers-reduced-motion:reduce){
+  .wx-sky i,.wx-fogband{animation:none}
+}
+
+/* 天气档位：一档一格。状态靠浮起的中性底＋深一档的边，
+   不借色相。七档排成「四＋三」，第二行居中——不让最后一格孤零零靠左。 */
+.wx-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.wx-grid button{
+  flex:0 0 calc((100% - 24px) / 4);
+  appearance:none;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:12px 6px;border-radius:12px;
+  border:1px solid var(--line-2);background:var(--card-2);color:var(--text-2);
+  font-family:var(--f-sans);font-size:12px;letter-spacing:.04em;
+  transition:background .18s var(--ease-out),border-color .18s var(--ease-out),color .18s var(--ease-out);
+}
+.wx-grid button b{font-weight:600;font-size:13px;color:var(--text)}
+.wx-grid button small{font-size:10px;font-weight:400;color:var(--text-4)}
+.wx-grid button.on{background:var(--tint);border-color:var(--text-3);box-shadow:var(--shadow-1)}
+@media (hover:hover){.wx-grid button:hover{background:var(--tint)}}
+.wx-grid button:active{transform:scale(.97)}
+
+/* 天：冷。整页唯一的冷色来源，也是「天」的全部内容。
+   ⚠ 2026-11-18 用户嫌「满页深蓝」：这片天原来整层蓝，
+     铺在上半屏，把整页往蓝里拽。现在压到很淡的银蓝——
+     冷还留得住，但天不再是「一块蓝」。
+   ⚠ 2026-11-19：银蓝再收一步到**零色相**。天是光不是颜色，
+     带一点蓝它就成了一块蒙在页面上的蓝纱；冰蓝留给强调件和雪。 */
+.atmo-cold{
+  position:absolute;
+  left:0;right:0;top:0;height:52%;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.58) 0%,rgba(255,255,255,0) 15%),
+    linear-gradient(180deg,rgba(150,150,150,.20) 0%,rgba(150,150,150,.08) 32%,rgba(150,150,150,0) 100%);
+}
+html[data-theme="night"] .atmo-cold{
+  background:
+    linear-gradient(180deg,rgba(164,164,164,.10) 0%,rgba(164,164,164,0) 17%),
+    linear-gradient(180deg,rgba(130,130,130,.14) 0%,rgba(130,130,130,.05) 32%,rgba(130,130,130,0) 100%);
+}
+
+/* 地平线：一张公版实拍雪原（那排树线）。
+   ⚠ 浓度必须极低：它是天边的一道痕，不是「一幅风景」。
+     再高就会看出是一张照片，那又回到「莫名其妙」。 */
+.atmo-window{
+  position:absolute;
+  left:0;right:0;top:0;height:40%;
+  background:url("../assets/winter/horizon-snow.webp") 50% 30%/cover no-repeat;
+  opacity:.07;
+  mix-blend-mode:multiply;
+  -webkit-mask-image:linear-gradient(180deg,transparent 0%,rgba(0,0,0,.30) 18%,rgba(0,0,0,.62) 46%,rgba(0,0,0,.22) 74%,transparent 94%);
+          mask-image:linear-gradient(180deg,transparent 0%,rgba(0,0,0,.30) 18%,rgba(0,0,0,.62) 46%,rgba(0,0,0,.22) 74%,transparent 94%);
+}
+/* ⚠ 2026-11-20 夜间整层撤下：screen 混合会把照片的**亮部**（雪堆、雪地反光）
+   直接透成深底上一块块发白的「冰霜」，位置跟着照片构图走——用户圈图直问
+   「为什么圈起来的地方有很多莫名其妙的冰霜」。白天 multiply 是暗部落白纸，
+   读作天边一道痕还成立；夜里 screen 恰好反过来，怎么调浓度都是斑块。
+   与霜角同一课：夜里天只留光（.atmo-cold），不贴有内容的图。 */
+html[data-theme="night"] .atmo-window{display:none}
+
+/* 地：雪。底下往上返的一片冷白。它是雪，不是炉火 —— 不暖。
+   ⚠ 不放任何图片：一张有内容的图铺在这儿，页面下半就多一块「东西」。
+   ⚠ 雪地反光是白的偏冷，不是蓝的。
+   ⚠ 2026-11-19：反光也收成中性银白——雪本来就是白的东西，
+     偏蓝的那一点在灰底上像一块污渍。 */
+.atmo-snowfield{
+  position:absolute;
+  left:-14%;right:-14%;bottom:-8%;height:50%;
+  background:
+    radial-gradient(64% 100% at 50% 100%, rgba(188,188,188,.30), rgba(188,188,188,0) 74%),
+    radial-gradient(30% 60% at 18% 100%, rgba(255,255,255,.52), rgba(255,255,255,0) 70%);
+}
+html[data-theme="night"] .atmo-snowfield{
+  background:
+    radial-gradient(64% 100% at 50% 100%, rgba(138,138,138,.14), rgba(138,138,138,0) 74%),
+    radial-gradient(30% 60% at 18% 100%, rgba(255,255,255,.04), rgba(255,255,255,0) 70%);
+}
+
+/* 霜角：撤下（2026-11-19）。
+   原来这里挂着一张程序生成的冰花（frost-corner.svg，右下一角、opacity .13）。
+   它是一枝枝状冰花，落在浅底色上不是「霜」，是「一块莫名其妙的灰色印记」
+   （用户圈图直问「默认背景圈起来的地方有一块灰色印记」）。
+   与 fiber.jpg 那滴墨同一课：有内容的图/形贴在空处就会读成污渍。
+   素材文件留着（assets/winter/frost-corner.svg），要摆先想清楚它读作什么。 */
+
+/* ===========================================================
+   雪天聊天页：窗外的霜林 ＋ 霜白气泡（2026-11-21）
+   ------------------------------------------------------------
+   用户口径（第一轮）：「如果要把页面主题设计为下雪，没有设计任何背景和气泡。
+   至少要类似图上这种参考图里的气泡氛围。而且初始的默认气泡太丑了。」
+   用户口径（第二轮，同一页）：「我想要可以切换根据页面主题。可以切换不同的顶部栏和
+   底部栏的 UI 美化。你就先按目前的这种雪的主题做一个默认雪主题，但是也保留原先的
+   默认主题。用户可以自由切换。」
+
+   ⚠ 2026-11-21 起这整段挂 **html[data-skin="snow"]**，不再挂 data-season：
+     主题（这一页长什么样）与天气（下不下雪）是两件事。出厂 settings.skin 缺键＝snow，
+     所以默认就是这套雪天；换「原样」时属性整枚摘掉，一个字节的雪都不留。
+   参考图（两张：昼／夜）＝ 一层虚焦的霜枝当窗外景色，气泡是半透的霜玻璃，
+   角上挂一枚小雪花，头像外面一圈白晕。
+
+   此前冬天只有 body 上那层渐变（天光＋雪地返光），色块之间没有「形」，
+   所以看着还是一张空灰页。这一版把「形」落在两处，都只染聊天页：
+     ① 背景：一张雪景照（Pexels License，出处见 assets/winter/README.md 〇bis），
+        压成灰阶、把明暗范围收窄到很窄一段、再糊到看不清枝杈——
+        糊到只剩「一层霜」才是窗外，能看清树就成了贴了一张照片。
+        昼：中心 0.93、跨度 0.42（最暗 0.73）；夜：中心 0.15、跨度 0.50。
+     ② 气泡：--msg-in-bg/--msg-out-bg 照旧是用户的颜色（聊天美化里可改），
+        只在冬天过一道 color-mix 让它**半透**，再加一层 backdrop-filter 把
+        背后的霜林糊一次——气泡像一片霜玻璃压在窗外，这是参考图的质感来源。
+
+   ⚠ 三条边界，别越：
+     · 用户传了整站背景照（html[data-bg="user"]）时**不铺**——那层是他的图；
+     · TA 换过这一场的背景（.deco-cx）时不铺——那是装扮权限的东西；
+     · 不碰任何色相：图是灰阶，气泡只加白边与白晕，冰蓝仍只留给状态位。
+   ⚠ 气泡边框用 inset 阴影、不用 border：border 会把每颗气泡撑大 2px，
+     长消息那几颗排下来整列宽度都不一样了（量具量得到）。
+   =========================================================== */
+html[data-skin="snow"]:not([data-bg="user"]) .view.cx:not(.deco-cx){
+  background-image:url("../assets/winter/chat-snow.webp");
+  background-size:cover;background-position:center;background-repeat:no-repeat;
+}
+/* 天光：昼是压白的雾，把照片的暗部再抬一档，字压在上面才不打架；
+   顺带几枚柔光圆斑——参考图里那种虚焦的雪花光点。 */
+html[data-skin="snow"]:not([data-bg="user"]) .view.cx:not(.deco-cx)::before{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(78% 22% at 18% 24%, rgba(255,255,255,.55), rgba(255,255,255,0) 70%),
+    radial-gradient(46% 12% at 74% 38%, rgba(255,255,255,.45), rgba(255,255,255,0) 72%),
+    radial-gradient(60% 16% at 40% 62%, rgba(255,255,255,.36), rgba(255,255,255,0) 74%),
+    linear-gradient(180deg, rgba(255,255,255,.52) 0%, rgba(255,255,255,.18) 32%, rgba(255,255,255,.10) 60%, rgba(255,255,255,.44) 100%);
+}
+/* 雪地：底下一道白，把底栏那两枚胶囊托在「雪面」上，也让照片的下缘不至于糊在那儿。 */
+html[data-skin="snow"]:not([data-bg="user"]) .view.cx:not(.deco-cx)::after{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:linear-gradient(180deg, rgba(255,255,255,0) 62%, rgba(255,255,255,.42) 88%, rgba(255,255,255,.72) 100%);
+}
+/* 内容抬到场景之上（.composer 本来就 z-index:2、.cx-hero 是 5，只差消息这一层） */
+html[data-skin="snow"] .view.cx .vbody.chat-scroll{position:relative;z-index:1}
+
+/* 夜：换一张压暗的同一片林。上面的雾换成一点点月光，下面的雪地换成一点点返光。 */
+html[data-theme="night"][data-skin="snow"]:not([data-bg="user"]) .view.cx:not(.deco-cx){
+  background-image:url("../assets/winter/chat-snow-night.webp");
+}
+html[data-theme="night"][data-skin="snow"]:not([data-bg="user"]) .view.cx:not(.deco-cx)::before{
+  background:
+    radial-gradient(70% 18% at 26% 16%, rgba(255,255,255,.10), rgba(255,255,255,0) 70%),
+    radial-gradient(40% 10% at 70% 30%, rgba(255,255,255,.06), rgba(255,255,255,0) 72%),
+    linear-gradient(180deg, rgba(0,0,0,.20) 0%, rgba(0,0,0,.04) 34%, rgba(0,0,0,0) 62%);
+}
+html[data-theme="night"][data-skin="snow"]:not([data-bg="user"]) .view.cx:not(.deco-cx)::after{
+  background:linear-gradient(180deg, rgba(255,255,255,0) 66%, rgba(255,255,255,.04) 88%, rgba(255,255,255,.07) 100%);
+}
+
+/* ---------- 霜玻璃气泡 ----------
+   ⚠ 只染「说话的气泡」：图片/语音/占卜/字卡/待答/撤回那几种都有各自的底与角标，
+     统一改色会把图气泡的白纸底换成用户的气泡色（图会发灰）。
+     :is() 而不是 :where()——要的正是比基类高一档的权重。
+   color-mix 不支持的浏览器会整条作废，退回原来那种实底——不炸，只是没有这层霜。 */
+html[data-skin="snow"] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list)){
+  position:relative;
+  /* 半透＝用户滑杆（--bub-op）× 主题的霜系数（--snow-bub-k，没动滑杆时 .84）：
+     一动滑杆 k 变 1，透明度就完全回到那句滑杆上，100% 就是完全不透。 */
+  background:color-mix(in srgb, var(--msg-in-bg, #fff) calc(var(--bub-op, 100%) * var(--snow-bub-k, .84)), transparent);
+  /* 一点顶上的霜光：纯白底上加一道很淡的竖向渐变，气泡才不是一块平涂的白 */
+  background-image:linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 58%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.55),
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 -10px 16px -10px rgba(255,255,255,.55),
+    0 3px 16px rgba(64,74,82,.10);
+  -webkit-backdrop-filter:blur(12px) saturate(1.06);
+  backdrop-filter:blur(12px) saturate(1.06);
+}
+html[data-skin="snow"] .msg.msg-out .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list)){
+  background:color-mix(in srgb, var(--msg-out-bg, #e9e9e9) calc(var(--bub-op, 100%) * var(--snow-bub-k, .80)), transparent);
+}
+/* 夜里的白边要退到「一层霜」那么淡：.14 的环在深底上读作一道描边卡片，
+   不是玻璃——参考图夜里气泡边是化开的，只有一点点亮。 */
+html[data-theme="night"][data-skin="snow"] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list)){
+  background-image:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 56%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.09),
+    inset 0 1px 0 rgba(255,255,255,.07),
+    0 3px 18px rgba(0,0,0,.30);
+}
+/* ⚠ 气泡角上那枚小雪花 2026-11-22 按用户口径**整条退场**（原话「帮我把默认气泡上的雪花删掉」）。
+   旧版：`.msg-bubble::after` 右上角 11px 的 snowflake-ornate 蒙版（昼 .30／夜 .46），
+   参考图里每颗气泡挂一枚；用户看着像气泡上多了一粒脏点，圈了三处要删。
+   **别再加回气泡上**：霜玻璃这层质感由半透底＋白边＋backdrop-filter 撑着，不靠角标。
+   日期那一行左右两枚小雪花（下面 .chat-day span::before/::after）是另一处，用户没点，保留。 */
+/* 头像：外圈一道白晕（参考图里每枚头像都像埋在雪里） */
+html[data-skin="snow"] .mav{
+  box-shadow:0 0 0 2px rgba(255,255,255,.88), 0 0 16px rgba(255,255,255,.55);
+}
+html[data-theme="night"][data-skin="snow"] .mav{
+  box-shadow:0 0 0 2px rgba(255,255,255,.30), 0 0 16px rgba(255,255,255,.16);
+}
+/* 日期那一行：左右各一枚小雪花（参考图顶上那个「Today ❄ 3月1日」），
+   胶囊也跟着走霜玻璃——夜里原来那格 --card-2 在深底上几乎看不见。 */
+html[data-skin="snow"] .chat-day span{
+  display:inline-flex;align-items:center;gap:6px;
+  background:color-mix(in srgb, var(--card-2, #fff) 72%, transparent);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.45);
+}
+html[data-theme="night"][data-skin="snow"] .chat-day span{
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+}
+html[data-skin="snow"] .chat-day span::before,
+html[data-skin="snow"] .chat-day span::after{
+  content:"";width:9px;height:9px;flex:none;
+  background-color:currentColor;opacity:.45;
+  -webkit-mask:url("../assets/winter/art/snowflake-ornate.svg") center/contain no-repeat;
+  mask:url("../assets/winter/art/snowflake-ornate.svg") center/contain no-repeat;
+}
+/* 底栏两枚胶囊：雪面上的一层霜，白边只加在里面那一圈，不改尺寸 */
+html[data-skin="snow"] .cx .composer-row,
+html[data-skin="snow"] .cx .cx-nav{
+  box-shadow:0 8px 24px rgba(64,74,82,.12), inset 0 0 0 1px rgba(255,255,255,.62);
+}
+html[data-theme="night"][data-skin="snow"] .cx .composer-row,
+html[data-theme="night"][data-skin="snow"] .cx .cx-nav{
+  box-shadow:0 8px 24px rgba(0,0,0,.34), inset 0 0 0 1px rgba(255,255,255,.12);
+}
+
+/* ---------- 顶栏这一层 ----------
+   参考图顶部那排钮是磨砂白、头像外面一圈晕。这里只加白边与光，
+   **不换底**——底仍是 --chrome-*，用户挑的材质三档照旧生效。 */
+html[data-skin="snow"] .cx-fab,
+html[data-skin="snow"] .cx-name{
+  box-shadow:var(--shadow-float), inset 0 0 0 1px rgba(255,255,255,.62), 0 0 18px rgba(255,255,255,.42);
+}
+html[data-theme="night"][data-skin="snow"] .cx-fab,
+html[data-theme="night"][data-skin="snow"] .cx-name{
+  box-shadow:var(--shadow-float), inset 0 0 0 1px rgba(255,255,255,.12), 0 0 18px rgba(255,255,255,.10);
+}
+html[data-skin="snow"] .cx-ava{
+  box-shadow:var(--shadow-sm), 0 0 0 3px rgba(255,255,255,.58), 0 0 26px rgba(255,255,255,.46);
+}
+html[data-theme="night"][data-skin="snow"] .cx-ava{
+  box-shadow:var(--shadow-sm), 0 0 0 3px rgba(255,255,255,.13), 0 0 26px rgba(255,255,255,.10);
+}

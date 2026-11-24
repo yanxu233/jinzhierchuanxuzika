@@ -1,0 +1,1302 @@
+/* ===========================================================
+   序字卡 · 外观收口（css/muse.css）
+   ------------------------------------------------------------
+   全站唯一的外观层。零件只画一次，页面只排位置。
+   变量在 css/themes.css（换肤只改变量，不改结构），
+   季节层在 css/winter.css。
+
+   这一版照着参考图的「muse」那套 IM 质感重排：
+     ① 头图：用户自己上传的图当模糊底，头像圆牌压在上面，
+        名字气泡搭在头像下沿 —— 像那两张参考图的顶端。
+     ② 顶栏：不再是一根玻璃条。左右各一枚浮在头图上的圆钮，
+        左＝切功能页（抽屉），右＝通话。
+     ③ 气泡：TA 是白气泡，我方是淡蓝气泡；时间戳居中成一行。
+     ④ 底栏两行：第一行发送消息，第二行五枚功能钮
+        （语音 / 图片 / 表情包 / 拍一拍 / 提问）。
+     ⑤ 抽屉：从左边滑出来的功能页，跟参考图那一套同源。
+
+   规矩：
+   ① 颜色全走变量，换肤只改变量。
+   ② 强调只有一支（冰蓝 HSL 204°，浅档 --ice 只做光）；
+      状态三档：鼠尾草绿 / 冰蓝 / 藕粉。
+   ③ 字体五套：衬线（标题）／仿宋（信与牌面）／黑体（正文）／
+      等宽（编号、时间）／楷体（落款）。
+   ④ 面板分层靠阴影，不靠边框。
+   =========================================================== */
+
+/* ---------- 令牌 ---------- */
+:root{
+  /* 衬线（标题、印、信纸）：思源宋体优先。
+     ⚠ 2026-11-19 实测（tools/_font_check.cjs，CDP 报实际渲染用的字）：
+       Windows 上「Songti SC / STSong」没有 → 落到 Source Han Serif SC（真字重，不是合成的粗）。
+       真粗体很重要：宋体没有 Bold 时浏览器会「糊」一层假粗体，那就是一眼旧的关键。 */
+  --f-serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","SimSun",serif;
+  /* 仿宋（信正文、牌的正文、空态主句）：中文 Windows 上有 FangSong_GB2312 就用它。 */
+  --f-fang:"FangSong_GB2312","FangSong","STFangsong","Noto Serif SC","Songti SC",serif;
+  /* 正文 sans：⚠ 2026-11-19 实测这台机器的中文**全落到 Microsoft YaHei**——
+     雅黑是 Windows 的默认界面字体，混着 Segoe UI 的拉丁字，
+     正是「网页一眼不高级」的头号来源（它是为屏幕小字设计的 UI 字，不是正文字）。
+     把 Noto Sans SC / Source Han Sans SC 提到雅黑**前面**：
+     装了这两种的机器上正文立刻换成现代黑体，没装的仍回落到雅黑（不装字体也没坏处）。
+     Mac 上 PingFang SC 仍在前，不受影响。 */
+  --f-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",sans-serif;
+  /* 等宽栈必须带中文回退，否则中文掉到浏览器默认字体，
+     再被字距撑成一盘散沙（「字 卡 库」）。 */
+  --f-mono:"SF Mono","Consolas","Noto Sans Mono","Noto Sans Mono CJK SC","Sarasa Mono SC","Noto Sans SC","Microsoft YaHei",monospace;
+  --f-kai:"Kaiti SC","KaiTi","STKaiti","FangSong",serif;
+
+  /* 旧层（base.css / views.css / chat.css）留的别名，指到新口径上。 */
+  --sans:var(--f-sans);
+  --serif:var(--f-serif);
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+/* hidden 属性必须压得住作者样式：录音条、表情面板都用 hidden 开关，
+   它们自己设了 display:flex，不兜住就会一直露在页面上。 */
+[hidden]{display:none !important}
+
+body{
+  margin:0;
+  background-color:var(--bg);
+  /* 那两团雾斑原来写死成 rgba(206,216,232,.42)/rgba(198,210,230,.34)——
+     一支写死的蓝，换色时它不动，就成了「另一个蓝」。
+     现在跟 --haze-1/--haze-2 走，跟强调色同一支冰蓝（2026-11-17）。 */
+  background-image:
+    linear-gradient(180deg,var(--veil),var(--veil)),
+    radial-gradient(62% 44% at 16% 4%, rgba(255,255,255,.85), rgba(255,255,255,0) 72%),
+    radial-gradient(56% 42% at 86% 12%, var(--haze-1), rgba(255,255,255,0) 74%),
+    radial-gradient(64% 46% at 74% 96%, var(--haze-2), rgba(255,255,255,0) 74%),
+    var(--bg-img, none);
+  background-size:cover;background-position:center;background-attachment:fixed;
+  color:var(--text);
+  font-family:var(--f-sans);font-size:13.5px;line-height:1.6;
+  -webkit-font-smoothing:antialiased;overflow:hidden;
+}
+/* 纸纹：极淡的一层噪点，只给表面，不给颜色。 */
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.16;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.14'/%3E%3C/svg%3E");
+  mix-blend-mode:overlay;
+}
+ ::selection{background:var(--accent-soft)}
+ /* 输入光标跟全站那一支冰蓝走：不设的话是浏览器默认色，
+    夜里/换肤后跟强调色对不上。 */
+ input,textarea{caret-color:var(--text-2)}
+button{font:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+
+/* 滚动条不画出来，但能滚 */
+*{scrollbar-width:none;-ms-overflow-style:none}
+::-webkit-scrollbar,*::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
+
+/* ---------- 键盘焦点 ----------
+   以前全站没有一条 :focus-visible 规则，键盘用户 tab 一圈看不到焦点在哪。
+   用 outline（不占布局、不改尺寸），只在键盘操作时出现。
+   ⚠ 2026-11-19：原来这条里还写了 border-radius:var(--radius-sm)——
+     它把元素自己的圆角**盖掉**了：圆形按钮（顶栏浮钮、发送键、开关）
+     键盘聚焦时外框变成方的，看着像渲染出错。
+     outline 本来就跟着元素的圆角走（现代浏览器），这行多余，撤掉。 */
+:where(button,a,input,textarea,select,[tabindex]):focus-visible{
+  outline:2px solid var(--text-2);
+  outline-offset:2px;
+}
+
+/* ===================== 壳 ===================== */
+.app{
+  position:relative;z-index:1;width:100%;max-width:430px;margin:0 auto;
+  height:100vh;height:100dvh;background:transparent;
+  overflow:hidden;display:flex;flex-direction:column;
+}
+@media (min-width:520px){
+  /* 宽屏上别把 430px 的窄条浮在空白里 —— 露出两侧的底色看着像一条灰带。
+     改成「一台设备放在桌上」：外面是桌面，.app 自己是圆角、有边、有影。 */
+  body{background-color:var(--bg-2)}
+  .app{
+    border-radius:26px;
+    background:var(--bg);
+    box-shadow:
+      0 0 0 1px var(--edge-lit-soft),
+      var(--shadow-app),
+      var(--shadow-sm);
+    margin-top:18px;margin-bottom:18px;
+    height:calc(100vh - 36px);height:calc(100dvh - 36px);
+    border:1px solid var(--edge-lit-soft);
+    overflow:hidden;
+  }
+  /* 屏内那层底：设备自己的底色＋一点天光。 */
+  .app::before{
+    content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:
+      radial-gradient(120% 60% at 50% -10%, rgba(255,255,255,.55), rgba(255,255,255,0) 70%),
+      var(--bg);
+  }
+  html[data-theme="night"] .app::before{
+    background:
+      radial-gradient(120% 60% at 50% -10%, var(--haze-1), rgba(0,0,0,0) 70%),
+      var(--bg);
+  }
+}
+/* ---------- 用户传了背景照：壳要让路（2026-11-18） ----------
+   以前 .app 与 .app::before 各铺一层**不透明**的 --bg，宽屏上整列把 body 的照片
+   严丝合缝盖住：传完只有两侧桌面看得见红，聊天那一列纹丝不动，用户说
+   「上传了背景图片，但是没有应用，没有反应」。
+   有图时两层都不再铺底色，只留顶上那道天光——照片这才透得进壳里。
+   窄屏本来 .app 就是透明的，这一条主要补宽屏那套。 */
+html[data-bg="user"] .app{background:transparent}
+html[data-bg="user"] .app::before{
+  background:radial-gradient(120% 60% at 50% -10%, rgba(255,255,255,.46), rgba(255,255,255,0) 72%);
+}
+html[data-theme="night"][data-bg="user"] .app::before{
+  background:radial-gradient(120% 60% at 50% -10%, rgba(255,255,255,.10), rgba(0,0,0,0) 72%);
+}
+
+/* ---------- 全屏模式 ----------
+   抽屉里的开关只切这一枚 html.xz-fs：壳铺满整个视口，去掉桌面上的
+   圆角/边框/投影/留白。浏览器支援时另走 Fullscreen API 隐藏浏览器栏，
+   但即使 API 被拒，这一层兜底仍让「全屏」看得见。 */
+html.xz-fs body{background-color:var(--bg);background-attachment:fixed}
+html.xz-fs .app{
+  width:100vw;max-width:none;margin:0;
+  height:100vh;height:100dvh;
+  border:0;border-radius:0;box-shadow:none;
+}
+.stage{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1}
+.view{flex:1;min-height:0;display:flex;flex-direction:column}
+.vbody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  /* 滚动渐隐整层撤掉（2026-11-21 用户定稿：「所有页面都不需要渐隐」）。
+     以前这里按 --scroll-fade 在上下缘各裁 12px，但页面滚动器顶边就是第一张
+     卡的边（一起听、联系人页上内距 0；聊天页贴底排，上缘永远压着消息），
+     常驻渐隐会把卡/消息的边一直淡掉，看着像「顶部莫名其妙的虚化」。
+     ⚠ 别再按 --scroll-fade 加回来：这一层还会立 backdrop root，影响玻璃取样。 */
+}
+
+/* ===================== 顶栏骨架 =====================
+   三页与弹层共用同一副：左动作、标题居中、右动作。
+   标题绝对定位居中（不是 flex:1 —— 那样会被左右动作挤窄）。 */
+.topbar{
+  position:relative;z-index:6;flex:0 0 auto;
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  padding:10px 14px 8px;min-height:52px;color:var(--text-2);
+}
+.topbar > .tb{position:absolute;left:14px;top:10px}
+.tb-acts{position:absolute;right:14px;top:10px;display:flex;align-items:center;gap:8px}
+/* 动作组里的文字钮：跟着组排，不要再绝对定位（否则跟圆钮叠在一处）。 */
+.tb-acts .tb-txt{position:static;margin-right:2px}
+.tb-txt{
+  position:absolute;right:14px;top:10px;appearance:none;border:0;background:transparent;
+  cursor:pointer;padding:6px 2px;
+  font-family:var(--f-mono);font-size:10px;letter-spacing:.14em;color:var(--text-3);
+}
+@media (hover:hover){.tb-txt:hover{color:var(--text)}}
+.tb{
+  appearance:none;border:0;cursor:pointer;color:var(--text-2);
+  width:34px;height:34px;display:grid;place-items:center;border-radius:50%;flex:0 0 auto;
+  background:var(--card);border:1px solid var(--line-2);
+  box-shadow:var(--shadow-1);
+  -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+  transition:background .16s var(--ease-out),color .16s var(--ease-out),transform .12s var(--ease-out);
+}
+@media (hover:hover){.tb:hover{color:var(--text);background:var(--card-2)}}
+.tb:active{transform:scale(.93)}
+.tb svg{width:19px;height:19px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.tb-title{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  flex:0 0 auto;width:max-content;max-width:calc(100% - 132px);
+  font-family:var(--f-serif);font-size:15px;font-weight:600;
+  /* 纯中文标题：字距收到 .06em —— 中文方块自带字面，
+     再加字距只会散，不会雅。 */
+  letter-spacing:.06em;text-indent:.06em;
+  color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* ===================== 纸（第二种材质）=====================
+   玻璃是「浮在上面的」：导航、页签、按钮、胶囊。
+   纸是「写着东西的」：稿纸、字卡列表、牌面。
+   两者的差别在透不透 —— 玻璃能看见后面的景，纸看不见。 */
+.paper-mat{
+  position:relative;
+  background:var(--paper);
+  box-shadow:var(--shadow-2),inset 0 1px 0 var(--paper-edge);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+.paper-mat::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  border-radius:inherit;opacity:var(--paper-grain);mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='4'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23p)' opacity='.5'/%3E%3C/svg%3E");
+}
+html[data-theme="night"] .paper-mat::after{mix-blend-mode:overlay}
+
+/* 零件：相纸、胶带、印章、价签 —— 沿用旧口径，只调形状。 */
+.paper{position:relative;isolation:isolate}
+.paper::before,.paper::after{display:none}
+.tape{display:none}
+.photo{position:relative;background:var(--paper);border:1px solid var(--edge-dark);padding:5px 5px 8px;box-shadow:var(--shadow-2)}
+.photo > img,.photo > svg{display:block;width:100%;height:auto}
+.tag{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:2px 8px;border-radius:999px;
+  font-family:var(--f-sans);font-size:9.5px;letter-spacing:.06em;
+  color:var(--accent-2);background:var(--tint);
+}
+/* 蜡印（信纸右下角的「寄／收」）：一枚**盖在纸上的印**。
+   ⚠ 2026-11-18 用户两次否掉：先是一枚冰蓝描边方框（「圈起来的蓝色好丑」），
+     改成实心墨印方块后又说「黑色依旧很突兀」——实心深色块贴在浅色稿纸上就是块黑砖。
+   现在改成**细描边圆印**：透明底 ＋ 一圈细线 ＋ 里面一个墨字。
+   印泥是中性灰，不是第二支色相（全站仍只有冰蓝一支）；圈比字淡一档，
+   远看是「纸上盖了个印」，近看才看见是哪个字。 */
+.wax{
+  position:absolute;right:18px;bottom:13px;
+  width:34px;height:34px;border-radius:50%;
+  display:grid;place-items:center;
+  background:none;color:var(--seal-ink);
+  box-shadow:inset 0 0 0 1.4px color-mix(in srgb, var(--seal-ink) 55%, transparent);
+  font-family:var(--f-serif);font-size:13px;line-height:1;letter-spacing:.06em;
+  transform:rotate(-6deg);
+}
+
+/* ===================== 通用零件 ===================== */
+/* 主按钮：**不做整块深色实底**（2026-11-15 用户定的规矩）。
+   淡冰蓝底 ＋ 墨字，没有描边 —— 靠底色分层，不靠一条深边。
+   ⚠ 2026-11-18 用户：「怎么还是很多深蓝，太丑」。
+     原来字是 --accent（#2b6a8c 深蓝），一块淡底上压一排深蓝字，
+     一屏设置面板看下去全是深蓝。现在字走 --text（墨），
+     底仍是淡冰蓝 —— 跟问答面板那套口径一致（墨字 ＋ 淡冰蓝底）。 */
+.pbtn{
+  appearance:none;border:0;cursor:pointer;border-radius:999px;
+  background:var(--btn-fill,var(--tint));color:var(--text);
+  padding:var(--btn-p);font-size:var(--btn-f);font-weight:600;letter-spacing:.06em;
+  transition:filter .16s var(--ease-out),transform .12s var(--ease-out);
+}
+@media (hover:hover){.pbtn:hover{filter:brightness(1.03)}}
+.pbtn:active{transform:translateY(1px)}
+.pbtn.ghost{background:var(--card-2);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line-2)}
+@media (hover:hover){.pbtn.ghost:hover{background:var(--tint);color:var(--text)}}
+.pbtn.wide{width:100%;display:block;text-align:center;margin-top:4px}
+/* 夜里的主按钮：夜里的淡冰蓝底 ＋ 亮字，也不加描边。
+   ⚠ ghost 必须排除（它本来就该是轻的，被盖住就成白底黑字了）。
+   ⚠ 字走 --text（夜里是浅色）——不再用 --accent，那在夜里也是一片冰蓝。 */
+html[data-theme="night"] .pbtn:not(.ghost){
+  background:var(--btn-fill,var(--tint));color:var(--text);
+}
+@media (hover:hover){html[data-theme="night"] .pbtn:not(.ghost):hover{filter:brightness(1.12)}}
+
+/* 开关：中性灰轨道 ＋ 白钮芯，**不带任何色相**。
+   2026-11-18 用户圈着回复设置里那一排开关说「很多蓝色和黑色，太丑了，
+   我不要这个蓝色」——上一版是淡冰蓝底（--accent-fill）＋ 冰蓝细描边
+   ＋ **墨色钮芯**：一块蓝配一个黑点，两样都被点名。
+   现在状态全靠**钮芯的位置**与**轨道的深浅**说（--sw-off / --sw-on 在 themes.css），
+   钮芯一律白的。别再退回「深蓝实底」，也别给开态加墨色钮芯。 */
+.sw{
+  appearance:none;width:44px;height:25px;border-radius:99px;background:var(--sw-off);
+  position:relative;cursor:pointer;border:0;flex:0 0 44px;transition:background .18s var(--ease-out);
+}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;
+  background:var(--sw-knob);box-shadow:var(--shadow-knob);transition:transform .18s var(--ease-out),background .18s var(--ease-out)}
+.sw:checked{background:var(--sw-on)}
+.sw:checked::after{transform:translateX(19px)}
+
+.seg{
+  display:flex;gap:3px;padding:3px;border:1px solid var(--line-2);border-radius:999px;flex-wrap:wrap;
+  background:var(--card-2);
+}
+.seg button{
+  appearance:none;background:transparent;border:0;cursor:pointer;border-radius:999px;
+  padding:6px 12px;font-family:var(--f-sans);font-size:11.5px;letter-spacing:.04em;color:var(--text-3);
+}
+/* 分段控件：选中态是**墨字** ＋ 浮起的白底，不是一块深蓝字。
+   ⚠ 2026-11-18：原来选中文字是 --accent 深蓝（「公用/专属」「塔罗/雷诺曼」
+     「我来抽/让 TA 抽」都是），一屏里三四处深蓝。改墨字后
+     选中信号靠「浮起的白底 ＋ 字重」给，反而更安静。 */
+/* 选中态的字**不染蓝**（2026-11-18 二改：用户「有蓝的地方又太丑，还不如之前」——
+   蓝落在字上像一排链接，比灰字还难看）。   蓝只做「光」：细线、光圈（冰蓝只留在细线与必要的提示位）。
+   ⚠ 底栏按钮选中态那粒 4px 冰蓝小圆点（.cx-nav button.on::after）2026-11-19
+     已按用户要求删除，别再照这条加回小圆点。
+   ⚠ .cx-ava 那圈 1px 光圈已删（2026-11-19 用户嫌丑），别照这条再给头像加回。 */
+.seg button.on{background:var(--card);color:var(--text);font-weight:600;box-shadow:var(--shadow-1)}
+.seg button i{font-style:normal;margin-left:5px;font-family:var(--f-mono);font-size:11px;color:var(--text-4)}
+
+/* 设置面板里的分区标题（回复设置的「多字卡拼句」用）。
+   上一行 .row 已经有一条横线，这里只加空隙与级差，不再补第二条线。 */
+.sec-hd{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:19px 0 3px;
+  font-family:var(--f-serif);font-size:13px;font-weight:600;letter-spacing:.07em;
+  color:var(--text);
+}
+/* 右边那截是当前生效的一行摘要（「开 · 50% · 2~5 张」），用等宽字，
+   跟手抄的标题分开；它随控件实时变，所以别写成正文。 */
+.sec-hd span{
+  font-family:var(--f-mono);font-size:9.5px;font-weight:400;letter-spacing:.03em;
+  color:var(--text-3);white-space:nowrap;
+}
+/* 二级小标：某个分区里再折一层时用（比如【聊天】里的「多字卡拼句」）。
+   它必须比 .sec-hd 明显轻一档 —— 两级标题长得一样，用户就读不出
+   「哪些行属于聊天、哪些属于信箱」（2026-11-18 分组时踩过这一眼）。 */
+.sec-sub{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:15px 0 2px;
+  font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:.14em;
+  color:var(--text-3);
+}
+.sec-sub span{
+  font-family:var(--f-mono);font-size:9.5px;font-weight:400;letter-spacing:.03em;
+  color:var(--text-4);white-space:nowrap;
+}
+
+/* 拼接符号：一排可多选的胶囊。
+   ⚠ 别拿 .seg 顶替——那是单选分段控件，.on 的语义是「当前这一档」，
+   这里是「这件用不用」，多选，两种语义混用会调不动。 */
+.sym-pick{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 2px}
+.sym-pick button{
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+  min-width:46px;height:33px;padding:0 13px;border-radius:99px;
+  border:1px solid var(--line-2);background:var(--card-2);color:var(--text-2);
+  font-family:var(--f-sans);font-size:12px;line-height:1;
+  transition:border-color .14s var(--ease-out),background .14s var(--ease-out),color .14s var(--ease-out),transform .1s var(--ease-out);
+}
+/* 选中态：**中性浅灰底 ＋ 墨字加粗**（--tint），不填任何色相。
+   ⚠ 2026-11-18 用户圈着这一排（空格／，／。／！…）说「我不要这个蓝色」——
+   上一版是淡冰蓝底（--accent-fill）一整排蓝胶囊。
+   现在靠「灰底 ＋ 字重」说选中，也不是一块深色实底。
+   ⚠ 别退回白底浮起那一版（试过）：淡玻璃底（--card-2）在近白纸上本来就白，
+   两档都白，只靠字重分不出来（截图里读不出哪几枚是开的）。 */
+.sym-pick button.on{
+  border-color:var(--line-2);background:var(--tint);
+  color:var(--text);font-weight:600;
+}
+.sym-pick button:active{transform:scale(.94)}
+/* 「拼接符号」这块的标题要单独一行。
+   .lk-row 只把 .k 压成块，里面的 small 还是行内 —— 照抄 .row .k small 那套
+   才压得住，否则说明文字会跟标题挤在同一行（截图里就是这么挤的）。
+   这块**不做整排变灰**：随机关着时符号还能先挑好，打开上一枚就生效。 */
+.mc-sym > .k{display:block;margin:0 0 10px}
+.mc-sym > .k small{display:block;margin-top:4px;font-size:10.5px;line-height:1.6;color:var(--text-3)}
+
+/* 音效设置：每档一张卡（开关一行 + 音色/上传/试听一行）。
+   卡片用极轻的一层底把五档分开，但不用第二色相（全站只冰蓝一支）。 */
+.snd-card{padding:2px 0 12px}
+.snd-card + .snd-card{margin-top:6px;border-top:1px dashed var(--line-2);padding-top:12px}
+.snd-tones{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:2px 0 4px}
+.snd-tones .sym-pick button,.snd-tones > button{
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+  min-width:44px;height:31px;padding:0 12px;border-radius:99px;
+  border:1px solid var(--line-2);background:var(--card-2);color:var(--text-2);
+  font-family:var(--f-sans);font-size:11.5px;line-height:1;
+  transition:border-color .14s var(--ease-out),background .14s var(--ease-out),color .14s var(--ease-out),transform .1s var(--ease-out);
+}
+.snd-tones > button.on{border-color:var(--tint);background:var(--tint);color:var(--text);font-weight:600}
+.snd-tones > button:active{transform:scale(.94)}
+.snd-tones > button:disabled{opacity:.5;cursor:default}
+.snd-tones .pbtn.ghost{min-width:0}
+.snd-tones .snd-file{flex:0 0 100%;font-size:10px;color:var(--text-3);line-height:1.6}
+#sndTapVol{padding:0;height:auto}
+
+.field{display:block;margin-bottom:14px}
+.field > span{display:block;font-family:var(--f-sans);font-size:10px;letter-spacing:.1em;color:var(--text-3);margin-bottom:7px}
+.input{
+  width:100%;height:var(--input-h);padding:var(--input-p);border-radius:var(--radius-sm);
+  border:1px solid var(--edge-hair);background:var(--field-bg);outline:none;
+  font:inherit;font-size:var(--input-f);color:var(--text);
+}
+.input:focus{border-color:var(--text)}
+
+/* 自选文件（换图 / 导入存档 / 导入字卡共用一枚）：
+   原生 <input type=file> 里的「选择文件」按钮归浏览器画，每个平台都不一样——
+   用户 2026-11-18 截的那圈灰底＋立体边框就是它。视觉全部交给 .filepick：
+   一根淡边行框 ＋ 一枚胶囊按钮 ＋ 文件名；input 退成 1px 隐形桩子（**不能
+   display:none**，那样部分浏览器点外层 label 不弹窗），外面裹着 label 所以
+   点整块都算点它。文件名太长就省略号，别把框撑破。 */
+.filepick{
+  display:flex;align-items:center;gap:10px;padding:5px;
+  border-radius:var(--radius-sm);border:1px solid var(--line-2);
+  background:var(--field-bg);
+  transition:border-color .14s var(--ease-out),background .14s var(--ease-out);
+}
+.filepick:focus-within{border-color:var(--text)}
+@media (hover:hover){.filepick:hover{border-color:var(--text)}}
+.filepick > input[type=file]{
+  position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;
+  clip:rect(0 0 0 0);clip-path:inset(50%);
+}
+.fp-btn{
+  flex:0 0 auto;display:inline-flex;align-items:center;height:30px;padding:0 14px;
+  border-radius:99px;border:0;
+  background:var(--tint);color:var(--text);
+  font-family:var(--f-sans);font-size:11.5px;font-weight:600;line-height:1;
+  transition:filter .14s var(--ease-out);
+}
+@media (hover:hover){.filepick:hover .fp-btn{filter:brightness(.97)}}
+.fp-name{
+  flex:1;min-width:0;font-family:var(--f-sans);font-size:12px;color:var(--text-3);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.filepick.has .fp-name{color:var(--text-2)}
+
+/* ---------- 背景相册（批量上传后在这儿挑） ----------
+   四列小方图，一格一张；正在用的那张压一圈冰蓝并挂「用着」，右上角 × 删掉。
+   手机没有 hover，× 直接露出来，别让人点不到。 */
+.pic-gal{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+  margin:2px 0 6px;
+}
+.pic-th{
+  position:relative;margin:0;aspect-ratio:1/1;border-radius:10px;overflow:hidden;
+  background:var(--card-2);border:1px solid var(--line-2);cursor:pointer;
+  transition:box-shadow .14s var(--ease-out),transform .12s var(--ease-out);
+}
+.pic-th img{display:block;width:100%;height:100%;object-fit:cover}
+@media (hover:hover){.pic-th:hover{transform:translateY(-1px)}}
+.pic-th.on{box-shadow:0 0 0 2px var(--text-2);border-color:transparent}
+/* 用着的那张标一下：只压一枚小字，不再加色块 */
+.pic-th.on::after{
+  content:"用着";position:absolute;left:4px;bottom:4px;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.06em;line-height:1.6;
+  color:#fff;background:var(--scrim-label);padding:0 5px;border-radius:99px;
+}
+.pic-x{
+  position:absolute;right:3px;top:3px;width:18px;height:18px;padding:0;border:0;
+  display:grid;place-items:center;cursor:pointer;border-radius:50%;
+  background:var(--scrim-badge);color:#fff;font-size:12px;line-height:1;
+  opacity:0;transition:opacity .12s var(--ease-out);
+}
+.pic-th:focus-within .pic-x{opacity:1}
+@media (hover:hover){.pic-th:hover .pic-x{opacity:1}}
+@media (hover:none){ .pic-x{opacity:1} }
+.pic-gal-empty{
+  grid-column:1/-1;font-size:10.5px;line-height:1.9;color:var(--text-3);
+}
+
+/* 称呼：他 / 她 / 不设置（TA）。形制跟「拼接符号」那排胶囊一致（单排、可点、选中压底色），
+   ⚠ 但语义是**单选**——选中哪一枚就是这一位怎么被称呼，没有多选。 */
+.ta-gender{display:flex;flex-wrap:wrap;gap:7px}
+.ta-gender button{
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+  min-width:46px;height:33px;padding:0 13px;border-radius:99px;
+  border:1px solid var(--line-2);background:var(--card-2);color:var(--text-2);
+  font-family:var(--f-sans);font-size:12px;line-height:1;
+  transition:border-color .14s var(--ease-out),background .14s var(--ease-out),color .14s var(--ease-out),transform .1s var(--ease-out);
+}
+.ta-gender button.on{border-color:var(--tint);background:var(--tint);color:var(--text);font-weight:600}
+.ta-gender button:active{transform:scale(.94)}
+.ta-gender + .hint{display:block;margin-top:8px}
+
+/* 人像格：一枚圆头像 ＋ 「换头像」按钮（联系人编辑面板里 TA 与「我」共用）
+   ⚠ 两条都得写：button 要清掉 UA 默认样式（那圈灰底＋立体边框就是用户截图里
+   点名的「灰框」），里面的 <svg> 要定死尺寸——没有尺寸的 svg 按替换元素算成
+   300×150，会把按钮挤成一个又窄又高的竖块。 */
+.cd-top{display:flex;align-items:center;gap:14px;margin:0 0 18px}
+.cd-ava{
+  appearance:none;-webkit-appearance:none;
+  width:62px;height:62px;flex:0 0 62px;padding:0;border:0;border-radius:50%;
+  overflow:hidden;cursor:pointer;
+  display:block;background:var(--card-2);color:var(--text-2);
+  box-shadow:inset 0 0 0 1px var(--line-2);
+  transition:box-shadow .16s var(--ease-out),transform .12s var(--ease-out);
+}
+@media (hover:hover){.cd-ava:hover{box-shadow:inset 0 0 0 1px var(--text-3)}}
+.cd-ava:active{transform:scale(.97)}
+.cd-ava img,.cd-ava svg{display:block;width:100%;height:100%;object-fit:cover}
+/* 「我」那格**不另设颜色**：人和人像在同一套零件里长得一样，
+   谁是 TA 谁是「我」由分区标题说，不靠换底色（上了雾蓝会被读成「莫名其妙」）。 */
+.cd-pick{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.cd-pick .hint{margin:0}
+
+.row{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line-2)}
+.row:last-child{border-bottom:0}
+.row .k{flex:1;min-width:0;font-size:13px}
+.row .k small{display:block;margin-top:3px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+.num{display:flex;align-items:center;gap:6px}
+.num .input{width:62px;text-align:center;padding:0 6px}
+.num span{font-size:10px;color:var(--text-3)}
+/* 只读数值：查看存储那类「报个数给你看」的行，次要字色、不抢强调色。 */
+.v{font-family:var(--f-sans);font-size:12px;color:var(--text-2);text-align:right;white-space:nowrap}
+.hint{font-size:10.5px;line-height:1.9;color:var(--text-3)}
+.divider{height:1px;background:var(--line-2);margin:4px 0}
+.empty{
+  padding:26px 18px;text-align:center;font-size:11.5px;letter-spacing:.04em;color:var(--text-3);
+  border-radius:var(--radius-sm);background:var(--card-2);
+}
+.pick-list{display:flex;flex-direction:column;gap:7px}
+.pick{
+  appearance:none;text-align:left;cursor:pointer;width:100%;
+  border:1px solid var(--line-2);background:var(--card-2);border-radius:var(--radius-sm);
+  padding:11px 13px;font-size:12.5px;line-height:1.7;color:var(--text);
+  transition:background .16s var(--ease-out),border-color .16s var(--ease-out);
+}
+@media (hover:hover){.pick:hover{background:var(--field-bg);border-color:var(--text)}}
+.grp-list{display:flex;flex-direction:column;gap:9px}
+.grp{border-radius:var(--radius-sm);padding:11px 13px;background:var(--card-2)}
+.grp-hd{display:flex;align-items:baseline;gap:8px}
+.grp-hd b{font-size:12.5px;font-weight:600}
+.grp-hd span{margin-left:auto;font-family:var(--f-mono);font-size:11px;color:var(--text-3)}
+.grp p{margin:6px 0 0;font-size:10.5px;line-height:1.8;color:var(--text-3)}
+.letter-full .lh{font-family:var(--f-mono);font-size:11px;letter-spacing:.14em;color:var(--text-3)}
+.letter-full p{margin:12px 0 0;font-family:var(--f-fang);font-size:15px;line-height:2.1;white-space:pre-wrap}
+/* 引用块：回信里抬起你写过的话。左侧一道细线 + 弱一档的字，不抢正文。 */
+.letter-full .lq{
+  display:block;margin:12px 0 0;padding:2px 0 3px 12px;
+  border-left:2px solid var(--line-2);
+  font-size:13.5px;line-height:1.9;color:var(--text-2);
+}
+.letter-full .lq .lq-src{
+  display:block;margin-bottom:2px;font-family:var(--f-mono);
+  font-size:11px;letter-spacing:.14em;color:var(--text-3);
+}
+/* 信箱列表：带引用的回信在抬头挂一枚「引」标 */
+.mail-row .lq-tag{
+  display:inline-block;margin-right:6px;padding:1px 4px;border-radius:2px;
+  background:var(--card-2);border:1px solid var(--line-2);
+  font-family:var(--f-serif);font-size:11px;line-height:1;color:var(--text-3);
+}
+
+/* ===================== 弹层 =====================
+   页眉跟页面顶栏同一副骨架：返回键在左，标题居中。 */
+.ov{
+  position:absolute;inset:0;z-index:70;display:flex;align-items:flex-end;justify-content:center;
+  background:var(--scrim);animation:ovin .2s ease;
+}
+@keyframes ovin{from{opacity:0}to{opacity:1}}
+.sheet{
+  width:100%;max-height:86%;display:flex;flex-direction:column;
+  background:var(--sheet-bg);border:1px solid var(--line-2);border-bottom:0;
+  border-radius:var(--radius) var(--radius) 0 0;
+  box-shadow:var(--shadow-rise);
+  animation:shup .24s cubic-bezier(.22,.8,.3,1);
+}
+@keyframes shup{from{transform:translateY(14px);opacity:.6}to{transform:none;opacity:1}}
+.sheet-hd{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  padding:14px 16px 10px;border-bottom:1px solid var(--line-2);
+}
+/* 整页弹层贴到屏幕最上：刘海机上不加这一条，左上返回键会落进状态栏，
+   手指点下去被系统吃掉——表现就是「点了没反应」。
+   半屏抽屉从底部升起、离顶还远，不吃这条，免得白多一圈留白。 */
+.ov-full .sheet-hd{padding-top:calc(14px + var(--xzk-safe-top,0px))}
+.sheet-hd b{
+  flex:0 0 auto;text-align:center;
+  font-family:var(--f-serif);font-size:14.5px;font-weight:600;letter-spacing:.08em;text-indent:.08em;
+  color:var(--text);white-space:nowrap;
+}
+.sheet-back{
+  position:absolute;left:14px;top:11px;
+  z-index:2;appearance:none;border:0;cursor:pointer;padding:0;
+  width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
+  touch-action:manipulation;
+  background:var(--card-2);color:var(--text-2);
+  transition:background .16s var(--ease-out),color .16s var(--ease-out),transform .12s var(--ease-out);
+}
+.ov-full .sheet-back{top:calc(11px + var(--xzk-safe-top,0px))}
+.sheet-back svg{width:18px;height:18px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+@media (hover:hover){.sheet-back:hover{color:var(--text);background:var(--tint)}}
+.sheet-back:active{transform:scale(.93)}
+.sheet-bd{padding:8px 20px 24px;overflow-y:auto;min-height:0}
+/* 常驻底栏（XZ.sheet 的 opts.foot）：主操作放在滚动区之外。
+   问答面板带图、题面长的时候，内容会滚，「发出这道题」不能跟着滚走。
+   与页眉同一条细线；底部吃掉安全区。 */
+.sheet-ft{
+  position:relative;flex:0 0 auto;
+  padding:10px 20px calc(12px + env(safe-area-inset-bottom,0px));
+  border-top:1px solid var(--line-2);
+  background:var(--sheet-bg);
+}
+/* 底栏上沿一道淡淡的白：内容滚到这儿被切开时，不至于像被人用刀剁了一刀 */
+.sheet-ft::before{
+  content:"";position:absolute;left:0;right:0;top:-16px;height:16px;pointer-events:none;
+  background:linear-gradient(to top,var(--sheet-bg),transparent);
+}
+
+/* 回复设置抽屉的顶部页签（2026-11-18）随三段分页一起退役了：
+   2026-11-19 权限中心＋回复设置并成「TA 的行为」，页签换成手风琴行
+   （样式在 muse-views.css v24 段）。 */
+/* 铺满整页的抽屉壳底是 --bg，页签条跟着换，别留一道 --sheet-bg 的灰带 */
+.sheet-full .rp-tabs{background:var(--bg)}
+
+/* 整页弹层（.ov-full / .sheet-full）
+   抽屉那套是按内容撑高的：内容只有半屏，上面就露出半屏聊天。
+   设置这种纯表单的层不需要边改边看，铺满更省眼。
+   只改壳，不动页眉与零件——返回键还在左上角原位。 */
+.ov-full{align-items:stretch}
+.sheet-full{
+  height:100%;max-height:100%;border:0;border-radius:0;
+  /* 抽屉那套 --sheet-bg 是 .97：小面积看不出来，铺满整页就有灰字浮上来。
+     整页层用不透明的 --bg，跟页面自己是同一个底。 */
+  background:var(--bg);
+  animation:shfull .26s cubic-bezier(.22,.8,.3,1);
+}
+@keyframes shfull{from{transform:translateY(26px);opacity:.45}to{transform:none;opacity:1}}
+.sheet-full .sheet-bd{
+  flex:1;min-height:0;
+  padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));
+}
+
+/* ---------- 聊天美化的零件 ----------
+   预览块用的是真的 .msg / .msg-bubble，跟聊天页同一套变量：改哪格，上面立刻变。
+   背景把 --bg-img 与 --veil 一起铺上——不然「背景压暗」那三档在预览里看不出差别。 */
+.lk-pv{
+  position:relative;
+  display:flex;flex-direction:column;gap:9px;
+  margin:2px 0 14px;padding:16px 14px;border-radius:var(--radius-sm);
+  border:1px solid var(--line-2);overflow:hidden;background-color:var(--bg);
+  background-image:linear-gradient(180deg,var(--veil),var(--veil)),var(--bg-img,none);
+  background-size:cover;background-position:center;background-repeat:no-repeat;
+}
+/* 右上角一枚「预览」，说清这一块是跟着下面变的样子，不是聊天页本身 */
+.lk-pv::before{
+  content:"预览";position:absolute;right:10px;top:8px;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.1em;color:var(--text-3);opacity:.8;
+}
+.lk-pv .msg{gap:7px}
+.lk-pv .mav{width:30px;height:30px;font-size:10px}
+.lk-pv .msg-bubble{padding:8px 12px;font-size:13.5px;line-height:1.55}
+
+/* 这几行改成上下：左边标题、右边色板的写法在 430 屏上把色板压到 200px，
+   七个点只能排成 6+1，最后一格孤零零掉在第二行。整行给色板，一行就排完。 */
+.lk-row{display:block;padding:13px 0;border-bottom:1px solid var(--line-2)}
+.lk-row .k{display:block;margin:0 0 10px}
+.lk-row .k small{display:block;margin-top:4px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+
+/* 色板：一格一个预设。圆点＝气泡底色，胶囊＝档位（圆角、压暗）。 */
+.lk-sw{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;max-width:none}
+.lk-b{
+  appearance:none;cursor:pointer;padding:0;border-radius:50%;position:relative;
+  width:28px;height:28px;display:grid;place-items:center;
+  border:1px solid var(--line-2);background:var(--sw,var(--card-2));
+  box-shadow:inset 0 0 0 1px var(--edge-dark);
+  font-family:var(--f-serif);font-size:10px;line-height:1;
+  transition:transform .12s var(--ease-out),box-shadow .16s var(--ease-out);
+}
+/* 选中的色点：外面套一圈**墨色**细环（原来是一圈冰蓝）。色板本身当然还带颜色。 */
+.lk-b.on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--text)}
+.lk-b:active{transform:scale(.9)}
+.lk-with{
+  background:var(--card-2);color:var(--text-3);
+  font-size:11px;font-family:var(--f-sans);letter-spacing:0;
+}
+/* 色点上的字是给屏读的，不画出来 */
+.lk-sr{
+  position:absolute;width:1px;height:1px;overflow:hidden;
+  clip:rect(0 0 0 0);white-space:nowrap;
+}
+
+/* ---------- 雪开关与雪窗预览（2026-11-21 从旧版搬回）----------
+   用户报「雪那一行只有一个空白方块」：开关与预览的样式在改版时整段丢了，
+   .snowbtn / .lk-snowwin 只剩 JS 里的类名。这里补回，尺寸按现在的行高收紧一档。
+   雪窗里的六片由 XZ.season.preview() 现场生成，样式在 winter.css 的 .wx-sky。 */
+.snowbtn{
+  width:42px;height:42px;flex:0 0 auto;
+  display:grid;place-items:center;
+  border:1px solid var(--line-2);border-radius:50%;
+  background:var(--card-2);color:var(--text-2);
+  box-shadow:var(--shadow-1);cursor:pointer;touch-action:manipulation;
+  transition:color .25s var(--ease-out),border-color .25s var(--ease-out),background .25s var(--ease-out);
+}
+.snowbtn svg{width:19px;height:19px;display:block}
+.snowbtn.on{color:var(--text);border-color:var(--text-3);background:var(--tint)}
+.snowbtn:active{transform:scale(.94)}
+
+.lk-snowwin{
+  display:block;width:92px;height:44px;flex:0 0 auto;position:relative;overflow:hidden;
+  border-radius:10px;border:1px solid var(--line-2);
+  background:
+    radial-gradient(80% 70% at 50% 108%,rgba(188,188,188,.34),rgba(188,188,188,0) 72%),
+    linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0) 62%),
+    var(--card-2);
+  opacity:.55;transition:opacity .25s var(--ease-out),border-color .25s var(--ease-out);
+}
+.lk-snowwin.on{opacity:1;border-color:var(--text-3)}
+@media (prefers-reduced-motion:reduce){.lk-snowwin .wx-sky i{animation:none}}
+
+/* 档位用文字胶囊：跟色点长得不一样，一眼分得清「选一档」和「选颜色」 */
+.lk-tx{flex-wrap:nowrap;gap:4px}
+.lk-tx .lk-b{
+  width:auto;min-width:32px;height:28px;padding:0 10px;border-radius:999px;
+  background:var(--card-2);color:var(--text-3);
+  font-family:var(--f-sans);font-size:11.5px;letter-spacing:.04em;
+}
+.lk-tx .lk-b.on{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 0 0 1px var(--line-2)}
+.lk-tx .lk-with{font-size:11px}
+
+/* 分组标题：把「只改聊天页」和「改整站」隔开，别混成一列 */
+.lk-sec{
+  margin:18px 0 2px;padding-top:14px;border-top:1px solid var(--line-2);
+  font-family:var(--f-sans);font-size:10px;letter-spacing:.14em;color:var(--text-3);
+}
+
+/* 聊天美化顶部的 tag 分类（2026-11-19）：一次只露一块，别把十几项堆成一长卷。
+   形制跟抽盲盒那排药丸同一档（.bx-tags）——选中才浮一张纸，未选中是纯字，
+   选中态下面一道 accent 短线；accent 只做这点小面积点缀，不铺整块实底。 */
+.lk-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.lk-tabs button{
+  border:0;background:transparent;cursor:pointer;color:var(--text-3);
+  font-family:var(--f-sans);font-size:11.5px;letter-spacing:.1em;
+  padding:6px 12px;border-radius:999px;position:relative;
+}
+.lk-tabs button.on{
+  background:var(--card);color:var(--text);
+  box-shadow:var(--shadow-1),inset 0 0 0 1px var(--line-2);
+}
+.lk-tabs button.on::after{
+  content:"";position:absolute;left:50%;bottom:2px;width:12px;height:1px;
+  transform:translateX(-50%);background:var(--accent-2);opacity:.7;
+}
+/* 一屏只露一块：pane 不参与 flex 时靠 hidden 收起，别留空行 */
+.lk-pane[hidden]{display:none}
+
+/* 空态：一张新纸。
+   ⚠ 2026-11-19 全站统一：空页最怕什么都没有。
+     原来的这副在 muse-views.css 里**写了两遍**（聊天页 .chat-empty、
+     列表页 .sheet-empty），表情包那处又是第三副写法。
+     现在统一成这一副：① 一句「为什么空」（仿宋）② 一句「去哪儿添」（小字）
+     ③ 一枚引导钮。页面只管往里放字。
+     （顶上那枚空卡轮廓已按用户口径删掉——太像占位图，反而显脏。） */
+.sheet-empty,.chat-empty,.stk-empty{
+  position:relative;margin:auto 0;padding:24px;text-align:center;
+}
+.sheet-empty .se-txt,.chat-empty .se-txt,.stk-empty p{
+  margin:0;font-family:var(--f-fang);font-size:17px;line-height:1.9;color:var(--text);
+}
+.sheet-empty .se-hint,.chat-empty .se-hint,.stk-empty span{
+  display:block;margin-top:10px;font-size:11.5px;line-height:1.9;color:var(--text-3);
+}
+.sheet-empty .se-go,.chat-empty .se-go,.stk-go{
+  margin-top:14px;appearance:none;cursor:pointer;
+  padding:6px 15px;border-radius:999px;
+  border:1px solid var(--line-2);background:var(--card-2);
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.04em;color:var(--text-2);
+}
+
+/* ===================== 开屏（窗景）=====================
+   一扇窗：室内永远一样（窗、窗帘、窗台、一点暖光），窗外是**用户自己传的照片**
+   （2026-11-24 十五改：内置霜枝景撤掉，settings.bootPic 存 'idb:bootbg-…'，
+   入口「这台设备 → 开屏图片」；没传＝一片天光），玻璃上四角凝雾＋两层飘雪；
+   每天那句寄语（HI 25 句按日期取模，js/boot.js）逐字浮在窗户下方。
+   引擎与分层见 js/boot.js 头注——窗外照片由 backdrop canvas 画（cover 铺满＋
+   一层很淡的中性压暗），玻璃凝雾与飘雪走玻璃 canvas。
+
+   规矩：
+     ① 这是**壳**，不是页面：它盖住 .app，等首页挂好了再退场。
+     ② **室内全白**（2026-11-21 用户口径「我只喜欢白的」）：白框、白帘、白台、
+        浅墙，昼/夜同一套——夜色的氛围交给窗外的照片与那层压暗去演；
+        照片里是别人的颜色，别在 CSS 层再染。
+     ③ 尺寸走 --ww/--wh 两枚变量，窗帘/杆/台/寄语的位置全部由它们算。
+     ④ 动效要能关：减少动画档 backdrop 画一帧静景，雪/帘不演。 */
+.boot{
+  --ww:min(86vw,384px);            /* 窗宽 */
+  --wh:min(56vh,548px);            /* 窗高 */
+  --wall1:#f8f9fa; --wall2:#edeff1;
+  --frame:#ffffff; --frame2:#f0f2f4;
+  --curt:#ffffff; --curt-fold:rgba(30,40,52,.05);
+  --sill:#ffffff; --note:#454b53;
+  position:absolute;inset:0;z-index:120;
+  background:
+    radial-gradient(140% 100% at 50% 0%, rgba(255,255,255,0) 58%, rgba(148,158,170,.14)),
+    linear-gradient(180deg, var(--wall1), var(--wall2));
+  /* 兜底：万一脚本没跑起来，自己也退场，别把整个应用挡住（活着时 mount 会摘掉）。 */
+  animation:boot-fallback .5s ease 7.5s forwards;
+}
+/* 室内全白，昼/夜同一套（2026-11-21 用户口径「我只喜欢白的」）——
+   夜色的氛围交给窗外的天空演，白框压深蓝天就是最好看的一笔。 */
+.boot.boot--out{opacity:0;pointer-events:none;transition:opacity .7s var(--ease-out)}
+@keyframes boot-fallback{to{opacity:0}}
+
+/* 窗：外框一圈木色，里面先衬一层深底（canvas 没画时也有夜色） */
+.boot-win{
+  position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+  width:var(--ww);height:var(--wh);
+  border:8px solid var(--frame);border-radius:6px;
+  background:#11161d;overflow:hidden;
+  box-shadow:0 24px 50px rgba(24,32,42,.20), 0 2px 10px rgba(24,32,42,.10);
+}
+.boot-out,.boot-glass{position:absolute;inset:0;width:100%;height:100%;display:block}
+.boot-out{filter:none;transform:scale(1.03)}   /* 照片直出，不再叠糊——窗外必须一眼看懂（2026-11-21 二改） */
+.boot-tint{position:absolute;inset:0;z-index:2;background:rgba(218,226,234,.10);pointer-events:none}
+html[data-theme="night"] .boot-tint{background:rgba(8,12,20,.32)}
+.boot-glass{z-index:3}
+
+/* 白框的精装：盖在 8px 框上的倒角层——上沿高光、下沿发丝、外勾一圈 */
+.boot-frame{
+  position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+  width:calc(var(--ww) + 16px);height:calc(var(--wh) + 16px);
+  border-radius:6px;pointer-events:none;z-index:6;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.85),
+    inset 0 -1px 0 rgba(20,28,38,.10),
+    inset 1px 0 0 rgba(255,255,255,.35),
+    inset -1px 0 0 rgba(20,28,38,.06),
+    0 0 0 1px rgba(20,28,38,.07);
+}
+
+/* 室内的一点暖光：窗底一抹很淡的暖晕（brief 口径），不是染墙 */
+.boot-lamp{
+  position:absolute;left:10%;top:6%;width:170px;height:170px;
+  z-index:0;pointer-events:none;
+  background:radial-gradient(circle, rgba(255,200,128,.30) 0%, rgba(255,196,120,.10) 42%, rgba(255,196,120,0) 70%);
+}
+html[data-theme="night"] .boot-lamp{
+  background:radial-gradient(circle, rgba(255,196,118,.38) 0%, rgba(255,190,116,.13) 40%, rgba(255,190,116,0) 70%);
+}
+
+/* 玻璃的精装：两道斜向反光 ＋ 四边进深（暗角收在玻璃边上） */
+.boot-sheen{
+  position:absolute;inset:0;z-index:5;pointer-events:none;
+  background:linear-gradient(112deg,
+    rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 26%,
+    rgba(255,255,255,0) 64%, rgba(255,255,255,.08) 90%);
+  box-shadow:inset 0 0 22px rgba(10,16,26,.16);
+}
+
+
+/* 窗台：比窗宽出一截，木色，下面一点投影 */
+.boot-sill{
+  position:absolute;left:50%;transform:translateX(-50%);
+  top:calc(44% + var(--wh)/2 + 7px);
+  width:calc(var(--ww) + 40px);height:15px;border-radius:3px;
+  background:linear-gradient(180deg, #ffffff, var(--sill) 40%, #e5e8eb);
+  box-shadow:0 12px 26px rgba(24,32,42,.18), inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(20,28,38,.07);
+}
+
+/* 窗帘：杆在窗上，两片垂到窗台下沿，随 openings 轻轻晃 */
+.boot-rod{
+  position:absolute;left:50%;transform:translateX(-50%);
+  top:calc(44% - var(--wh)/2 - 28px);
+  width:calc(var(--ww) + 190px);height:4px;border-radius:2px;
+  background:linear-gradient(180deg, #ffffff, #e3e6ea);
+  box-shadow:0 1px 2px rgba(24,32,42,.14), inset 0 1px 0 rgba(255,255,255,.9);
+}
+.boot-curt{
+  position:absolute;top:calc(44% - var(--wh)/2 - 24px);
+  height:calc(var(--wh) + 66px);width:46px;z-index:3;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,0) 0 13px, var(--curt-fold) 13px 20px),
+    linear-gradient(90deg, #f1f3f5, #ffffff 30%, #eef1f4 88%, #e4e7eb);
+  border-radius:2px 2px 10px 10px;
+  box-shadow:0 8px 20px rgba(24,32,42,.12), inset 1px 0 0 rgba(255,255,255,.8), inset -1px 0 0 rgba(20,28,38,.05);
+}
+.boot-curt.cL{left:calc(50% - var(--ww)/2 - 26px);transform-origin:top left;animation:bs-curtL 7.5s ease-in-out infinite alternate}
+.boot-curt.cR{right:calc(50% - var(--ww)/2 - 26px);transform-origin:top right;animation:bs-curtR 7.5s ease-in-out infinite alternate;animation-delay:-3.7s}
+@keyframes bs-curtL{from{transform:perspective(700px) rotateY(0) translateX(0)}
+  to{transform:perspective(700px) rotateY(5deg) translateX(3px)}}
+@keyframes bs-curtR{from{transform:perspective(700px) rotateY(0) translateX(0)}
+  to{transform:perspective(700px) rotateY(-5deg) translateX(-3px)}}
+
+/* 每日寄语：窗下墙面上，逐字浮现（--ci 字序，js 拆好的 span） */
+.boot-note{
+  position:absolute;left:50%;transform:translateX(-50%);
+  top:calc(44% + var(--wh)/2 + 44px);
+  width:min(86vw,368px);margin:0;text-align:center;
+  font-family:var(--f-fang);font-size:17px;line-height:1.9;
+  letter-spacing:.08em;color:var(--note);
+}
+.bh-ch{
+  display:inline-block;opacity:0;transform:translateY(12px);filter:blur(4px);
+  animation:bs-ch .6s var(--ease-out) calc(1.6s + var(--ci,0)*.05s) forwards;
+}
+@keyframes bs-ch{to{opacity:1;transform:none;filter:none}}
+
+@media (prefers-reduced-motion:reduce){
+  /* 不演：静景一帧（js 侧），雨丝/窗帘/逐字全停 */
+  .boot-curt.cL,.boot-curt.cR{animation:none}
+  .bh-ch{animation:none;opacity:1;transform:none;filter:none}
+}
+/* ===================== 版本更新面板 =====================
+   抽屉「版本更新」打开的那一页。版本号与记录由 js/version.js 提供，
+   这里只管排版：先按天分节（日期只写一次），天里的每一版再按行读。
+   ⚠ 分组在 js 里做（一天多版时按 e.d 归拢），样式按「天 → 版」两层写：
+     `.ver-day` 之间是分天（一道 --line-2），`.ver-entry` 之间是分版（一道 --paper-line）。 */
+.ver-hd{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 10px;
+  padding:4px 2px 14px;margin-bottom:14px;border-bottom:1px solid var(--line-2);
+}
+.ver-no{font-family:var(--f-mono);font-size:22px;letter-spacing:.06em;color:var(--text)}
+.ver-tag{
+  padding:3px 9px;border:1px solid var(--line-2);border-radius:999px;
+  font-size:10px;letter-spacing:.12em;text-indent:.12em;color:var(--text-3);
+}
+.ver-meta{flex:1 0 100%;margin:0;font-size:10.5px;letter-spacing:.04em;color:var(--text-4)}
+.ver-day + .ver-day{margin-top:18px;padding-top:16px;border-top:1px solid var(--line-2)}
+.ver-day-hd{display:flex;align-items:baseline;gap:8px;padding:0 2px;margin-bottom:10px}
+.ver-day-hd time{font-family:var(--f-mono);font-size:12px;letter-spacing:.06em;color:var(--text-2)}
+.ver-day-n{font-size:10.5px;letter-spacing:.06em;color:var(--text-3)}
+.ver-entry{padding:0 2px 12px}
+.ver-entry + .ver-entry{border-top:1px solid var(--paper-line);padding-top:10px}
+.ver-v{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 7px;
+  font-family:var(--f-mono);font-size:12px;color:var(--text-2);
+}
+/* 版名是中文，得走 --f-sans：等宽字里的中文会被撑成一盘散沙 */
+.ver-name{font-family:var(--f-sans);font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--text)}
+.ver-items{margin:0;padding-left:16px}
+.ver-items li{font-size:12px;line-height:1.9;color:var(--text-2)}
+.ver-items li::marker{color:var(--text-4)}
+
+/* ===================== 忙碌态 =====================
+   全站只有一个「正在做」的样子：按钮上转一小圈，面板上压一层。 */
+.btn-busy{position:relative;color:transparent !important;pointer-events:none}
+.btn-busy::after{
+  content:"";position:absolute;left:50%;top:50%;
+  width:15px;height:15px;margin:-7.5px 0 0 -7.5px;
+  border:1.6px solid currentColor;border-top-color:transparent;border-radius:50%;
+  color:var(--on-accent);animation:spin .72s linear infinite;
+}
+.pbtn.ghost.btn-busy::after,.tb.btn-busy::after{color:var(--text)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.btn-busy::after{animation-duration:2.4s}}
+.sheet-busy{position:relative;pointer-events:none}
+.sheet-busy::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;
+  background:var(--sheet-bg);opacity:.72;
+  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+}
+
+/* ===================== 站内确认框 =====================
+   原生 confirm()/alert() 是系统弹窗，在这套质感里像从别的软件跳出来。 */
+.confirm{
+  position:absolute;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;
+  background:var(--scrim-soft);animation:ovin .18s ease;padding:20px;
+}
+.confirm-box{
+  width:100%;max-width:310px;padding:22px 22px 18px;border-radius:var(--radius);
+  background:var(--sheet-bg);box-shadow:var(--shadow-3);
+  animation:shup .22s cubic-bezier(.22,.8,.3,1);
+}
+.confirm-box h3{margin:0 0 8px;font-family:var(--f-serif);font-size:15.5px;font-weight:600;letter-spacing:.08em;color:var(--text)}
+.confirm-box p{margin:0;font-size:12.5px;line-height:1.9;color:var(--text-2)}
+.confirm-acts{display:flex;gap:8px;margin-top:18px}
+.confirm-acts button{flex:1;height:38px;border-radius:999px;cursor:pointer}
+
+/* ===================== 前台横幅（桌面前台弹窗） =====================
+   言字卡 desk-pop 的形制：头像 ＋ 名字（＋来源小签）＋ 一句正文。
+   只给「TA 来消息 / 来信 / 问答到点」这一族；操作回执走 toast，不占这里的行。
+   底色/字色/圆角/阴影/字号都读令牌（2026-11-21「横幅美化」那一页写值），
+   缺省时整组落回主题那一档——这一条跟联系人无关，不是聊天页的美化。 */
+.fg-stack{
+  position:absolute;top:12px;left:0;right:0;z-index:80;
+  display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 14px;pointer-events:none;
+}
+.fg{
+  position:relative;
+  pointer-events:auto;cursor:pointer;background:var(--fg-bg);
+  border-radius:var(--fg-radius,var(--radius-sm));box-shadow:var(--fg-shadow,var(--shadow-3));
+  color:var(--fg-text,var(--text));font-size:var(--fg-fs,12px);
+  max-width:340px;display:flex;gap:10px;align-items:flex-start;padding:10px 14px 10px 10px;
+  opacity:0;transform:translateY(-8px);
+  transition:opacity .22s var(--ease-out),transform .22s var(--ease-out);
+}
+.fg.in{opacity:1;transform:none}
+.fg.out{opacity:0;transform:translateY(-8px)}
+.fg-av{
+  flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;
+  background:var(--tint);color:var(--ink);
+}
+.fg-av img{width:100%;height:100%;object-fit:cover;display:block}
+.fg-av svg{width:100%;height:100%;display:block;padding:7px;box-sizing:border-box}
+.fg-main{min-width:0;flex:1}
+/* 图/表情包消息的缩略图：只给 kind:'image'；有缩略图时 JS 把占位正文
+   （[图片]/[表情包]）摘掉，摘空了这行整个收起（.fg-tx[hidden]）。 */
+.fg-thumb{
+  flex:none;width:40px;height:40px;border-radius:8px;object-fit:cover;
+  display:block;background:var(--tint);
+}
+.fg-hd{display:flex;align-items:baseline;gap:6px}
+.fg-tag{
+  flex:none;font-size:calc(var(--fg-fs,12px)*.84);line-height:1;padding:3px 6px;border-radius:999px;
+  color:var(--fg-text,var(--text));background:var(--fg-tag-bg,var(--tint));
+}
+.fg-nm{
+  font-family:var(--f-serif);font-size:calc(var(--fg-fs,12px)*1.04);font-weight:600;letter-spacing:.06em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.fg-tx{
+  margin:4px 0 0;font-size:var(--fg-fs,12px);line-height:1.7;color:var(--fg-text-2,var(--text-2));
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+}
+/* 占位正文被摘空时整行不画（class 上的 display 会盖掉 UA 的 [hidden]，得显式写） */
+.fg-tx[hidden]{display:none}
+/* 横幅右上的 × 关闭钮：默认不画，设置里打开才渲染（言字卡 deskPopClose 同口径）。 */
+.fg-x{
+  position:absolute;top:5px;right:6px;width:20px;height:20px;padding:0;
+  border:0;background:none;cursor:pointer;color:var(--fg-x,var(--text-4));
+  font-size:15px;line-height:1;border-radius:6px;
+}
+@media (hover:hover){.fg-x:hover{background:var(--card-2);color:var(--text-2)}}
+
+/* 横幅美化的活预览（2026-11-21）：是真的 .fg，但不挂在 .fg-stack 上，
+   所以不参与弹窗的出入场；底下垫一块页面底色，半透／实底一眼看得出。 */
+.fg-pv{
+  position:relative;margin:2px 0 14px;padding:24px 14px 20px;
+  border-radius:var(--radius-sm);border:1px solid var(--line-2);
+  background:var(--bg);display:flex;justify-content:center;
+}
+.fg-pv::before{
+  content:"预览";position:absolute;right:10px;top:8px;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.1em;color:var(--text-3);opacity:.8;
+}
+.fg-pv .fg{pointer-events:none;cursor:default;opacity:1;transform:none;max-width:300px}
+
+/* 主题与主色的实样预览（2026-11-21）：主色只落在小面积上，
+   这一条把「按钮底 / 开关轨道 / 强调线 / 选中底」四样并排摆出来，
+   点一格色块当场看见，不用退出面板再去别处找。 */
+.ac-pv{
+  position:relative;margin:2px 0 14px;padding:22px 14px 16px;
+  border-radius:var(--radius-sm);border:1px solid var(--line-2);background:var(--bg);
+}
+.ac-pv::before{
+  content:"预览";position:absolute;right:10px;top:8px;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.1em;color:var(--text-3);opacity:.8;
+}
+.ac-pv-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ac-pv-row .pbtn{pointer-events:none}
+.ac-pv-row .sw{pointer-events:none}
+.ac-pv-line{
+  font-size:11.5px;color:var(--text-3);letter-spacing:.06em;
+  padding-bottom:3px;border-bottom:1px solid var(--accent-2);
+}
+.ac-pv-sel{
+  font-size:11.5px;padding:4px 10px;border-radius:999px;
+  background:var(--accent-soft);color:var(--text);
+}
+/* 自定义取色：一枚可点的色点 ＋ 取到的色号；原生取色器藏在色点下面，
+   点色点等于点 input。 */
+.ac-pick{position:relative;display:flex;align-items:center;gap:10px}
+.ac-dot{
+  width:30px;height:30px;border-radius:50%;padding:0;cursor:pointer;
+  border:1px solid var(--line-2);background:var(--sw,var(--card-2));
+  box-shadow:inset 0 0 0 1px var(--edge-dark);
+}
+.ac-dot.on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--accent-2)}
+.ac-pick input[type="color"]{
+  position:absolute;left:0;top:0;width:1px;height:1px;
+  opacity:0;pointer-events:none;
+}
+.ac-hex{font-family:var(--f-mono);font-size:11px;letter-spacing:.06em;color:var(--text-3)}
+/* 默认主题那行的两枚动作钮：靠右成组，别被长文案挤散。 */
+.ac-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* ---------- 整站配色 / 主色的完整色板（2026-11-21 补）----------
+   原来主色只给一排文字胶囊，看不出颜色，也不像色板。这里改成
+   「色点＋名字」两行排开：色点看颜色，名字看是哪一档；
+   成套配色多一枚底色/纸面的双色小样，点哪套整站跟着换。 */
+.pal-grid,.ac-grid{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:12px 8px;justify-items:center;
+}
+.pal-b,.ac-b{
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+  appearance:none;border:0;background:transparent;cursor:pointer;padding:0;
+  color:var(--text-3);font-family:var(--f-sans);font-size:10.5px;
+  letter-spacing:.04em;line-height:1.2;touch-action:manipulation;
+}
+.pal-b:active,.ac-b:active{transform:scale(.96)}
+.pal-b.on,.ac-b.on{color:var(--text)}
+.pal-chip{
+  width:44px;height:32px;border-radius:9px;position:relative;overflow:hidden;
+  background:var(--pc-bg,#f1f2f2);
+  border:1px solid var(--line-2);
+  box-shadow:inset 0 0 0 1px var(--edge-dark);
+}
+.pal-chip::after{
+  content:"";position:absolute;left:36%;top:30%;right:0;bottom:0;
+  background:var(--pc-paper,#fff);
+  border-radius:7px 0 0 0;
+  box-shadow:-1px -1px 0 var(--line-2);
+}
+.pal-b.on .pal-chip{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--text)}
+.ac-b i{
+  width:29px;height:29px;border-radius:50%;display:grid;place-items:center;
+  background:var(--sw,var(--card-2));color:var(--text-3);
+  border:1px solid var(--line-2);
+  box-shadow:inset 0 0 0 1px var(--edge-dark);
+  font-style:normal;font-size:10.5px;font-family:var(--f-serif);
+}
+.ac-b.on i{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--text)}
+.ac-b.plain i{background:var(--card-2);color:var(--text-3)}
+/* 自由取色的三行：点色点＝开原生取色器，色号写在右边 */
+.pal-free .row{border-bottom:0;padding:9px 0}
+.pal-free .row + .row{border-top:1px solid var(--line-2)}
+
+/* ===================== 操作回执 toast =====================
+   跟横幅彻底分开的一条通道：一句话、不可点、不占横幅的行，
+   「加好了 / 导出好了 / 开关已开启」这一族全走这里。 */
+.toast-stack{
+  position:absolute;left:0;right:0;bottom:168px;z-index:130;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:0 20px;pointer-events:none;
+}
+.toast{
+  pointer-events:none;max-width:320px;text-align:center;
+  background:var(--scrim-toast);color:#fff;
+  font-size:12.5px;line-height:1.6;padding:9px 16px;border-radius:999px;
+  box-shadow:var(--shadow-float);
+  opacity:0;transform:translateY(8px);transition:opacity .2s var(--ease-out),transform .2s var(--ease-out);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.toast.in{opacity:1;transform:none}
+
+/* ===================== 动效 ===================== */
+@keyframes risein{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;transition-duration:.001ms !important}
+}
+
+/* ===================== 关闭动画与页面过渡（v19，2026-11-19） =====================
+   开有 ovin/shup/drawerin，关就补反向：.closing 只挂在**手点关闭**的那一拍
+   （sheetOut/drawerOut，app.js）；程序口 closeSheet/closeDrawer 保持当场摘——
+   量具直接调它们之后马上查 DOM，契约不能变。
+   页面切换走 View Transitions API（渐进增强）：旧页淡出、新页上升淡入，
+   曲线与弹层同一支 cubic-bezier(.22,.8,.3,1)。 */
+.ov.closing{animation:ovout .18s ease forwards}
+.ov.closing .sheet{animation:shdn .2s cubic-bezier(.5,0,.8,.4) forwards}
+.ov.closing .sheet-full{animation:shfdn .2s cubic-bezier(.5,0,.8,.4) forwards}
+@keyframes ovout{from{opacity:1}to{opacity:0}}
+@keyframes shdn{from{transform:none;opacity:1}to{transform:translateY(12px);opacity:0}}
+@keyframes shfdn{from{transform:none;opacity:1}to{transform:translateY(20px);opacity:0}}
+.drawer-ov.closing{animation:ovout .2s ease forwards}
+.drawer-ov.closing .drawer{animation:drout .22s cubic-bezier(.5,0,.8,.4) forwards}
+@keyframes drout{from{transform:none}to{transform:translateX(-100%)}}
+::view-transition-old(root){animation:vtout .16s ease both}
+::view-transition-new(root){animation:vtin .22s cubic-bezier(.22,.8,.3,1) both}
+@keyframes vtout{from{opacity:1}to{opacity:0}}
+@keyframes vtin{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+/* 切页快照摘玻璃（2026-11-19）：过渡期间页面被截成快照，backdrop-filter
+   采样不到背景层，顶栏圆钮等玻璃件在部分机型上直接渲染成黑色块，
+   模糊本身也让快照生成变慢（切页动画显得延迟）。html.xz-vt 由 app.js
+   在 startViewTransition 前挂上、finished 后摘下，平时完全不生效。 */
+html.xz-vt, html.xz-vt *{
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+@media (prefers-reduced-motion:reduce){
+  ::view-transition-old(root),::view-transition-new(root),::view-transition-group(root){animation:none !important}
+}
+
+/* ===================== v20 精修（2026-11-19 高级感批）=====================
+   这一批全是「看不见但决定质感」的东西：数字不跳、层能开能关能回、
+   焦点进得去回得来。颜色一个字没动——
+   冰蓝那支的规矩见 §5b（蓝只做光，不做墨）。 */
+
+/* 动效时长收成三支：既有散写的 .12/.14/.16/.18/.22 不动它们（零风险），
+   新写的一律用这三支，别再一个一个各写各的。 */
+:root{
+  --dur-1:.12s;   /* 按下 */
+  --dur-2:.18s;   /* 常规状态切换 */
+  --dur-3:.26s;   /* 出入场 */
+}
+
+/* 数字不跳：数字一律等宽字形。
+   「21:27:58」这种时刻标最怕宽度跳——每条消息的落款宽度都不一样，
+   看上去就毛躁；计数（「137 张 · 11 组」）同理。 */
+body{font-variant-numeric:tabular-nums}
+
+/* 容器层的焦点环不画：整块面板描一圈 2px 深蓝框，一眼就破功。
+   焦点已经进了层（键盘 Tab 在层里跑），位置对就行，不必再描边。 */
+.sheet:focus,.sheet:focus-visible,
+.drawer:focus,.drawer:focus-visible{outline:none}
+
+
+/* ===================== v21 聊天美化 ·「自己调」的书写与上传件（2026-11-20） =====================
+   用户要自由调整：给手写 CSS 一个能写代码的框、给格子微调一个小注、给上传件留落位。
+   口径照旧：控件不带色相（中性底＋发丝边），只有选中那格挂一枚 accent-2 短线；
+   .rp-input 是「弹层里的输入」范式（类级，不绑面板 id），这里的代码框另写一份——
+   它要等宽、要能拉高、要内滚，跟单行书写线不是一回事。 */
+
+/* 分组标题后跟一句白话小注，说明这一格怎么用（.lk-sec 本身是 10px 字距体）。 */
+.lk-sec-note{
+  display:block;margin-top:5px;letter-spacing:0;
+  font-family:var(--f-sans);font-size:10.5px;font-weight:400;
+  line-height:1.55;color:var(--text-3);
+}
+
+/* 代码框：等宽、能拉高、会内滚；appearance 抹掉 UA 的阴影与圆角，
+   tab-size 定 2 格，resize 只给竖向（横向拉会把整页撑破）。 */
+.lk-code{
+  display:block;width:100%;box-sizing:border-box;
+  min-height:132px;max-height:38vh;padding:11px 13px;
+  appearance:none;-webkit-appearance:none;outline:none;resize:vertical;
+  border:1px solid var(--line-2);border-radius:var(--radius-sm);
+  background:var(--card-2);color:var(--text);
+  font-family:var(--f-mono);font-size:12.5px;line-height:1.7;
+  tab-size:2;-moz-tab-size:2;white-space:pre;overflow:auto;
+}
+.lk-code::placeholder{color:var(--text-4);font-family:var(--f-mono);font-size:12px}
+.lk-code:focus{border-color:var(--accent-2)}
+
+/* 框脚：左边字数（也兼职说「没存」），右边传文件/清空两枚小钮。 */
+.uc-codewrap{margin:0 0 4px}
+.uc-codeft{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin-top:8px;
+}
+.uc-codeft .hint{flex:1 1 auto;margin:0;font-size:10.5px;color:var(--text-3)}
+.uc-codeft .pbtn{flex:0 0 auto;padding:5px 12px;font-size:11px}
+
+/* ---- 聊天美化 v2 的零件（2026-11-21）：范围开关 / 滑杆 / 取色行 / 方案卡 / 图库 ----
+   一律沿用面板的 .lk-row / .lk-sec 骨架；颜色只有墨与纸，冰蓝仍只表示状态。 */
+.lk-scope{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 10px}
+.lk-scope button{
+  appearance:none;cursor:pointer;border:1px solid var(--line-2);background:none;
+  color:var(--text-2);font-family:var(--f-sans);font-size:12px;line-height:1;
+  padding:8px 13px;border-radius:999px;transition:background var(--dur-2) var(--ease-out),color var(--dur-2) var(--ease-out);
+}
+.lk-scope button.on{background:var(--tint);color:var(--text)}
+.lk-scope small{font-size:10.5px;color:var(--text-3)}
+
+.lk-range{display:flex;align-items:center;gap:10px}
+.lk-range input[type="range"]{
+  flex:1 1 auto;min-width:0;appearance:none;height:3px;border-radius:2px;
+  background:var(--line-2);outline:none;
+}
+.lk-range input[type="range"]::-webkit-slider-thumb{
+  appearance:none;width:18px;height:18px;border-radius:50%;
+  background:var(--solid);border:1px solid var(--edge-line);box-shadow:var(--shadow-sm);cursor:pointer;
+}
+.lk-range input[type="range"]::-moz-range-thumb{
+  width:18px;height:18px;border-radius:50%;background:var(--solid);
+  border:1px solid var(--edge-line);box-shadow:var(--shadow-sm);cursor:pointer;
+}
+.lk-rv{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.04em;color:var(--text-3);min-width:44px;text-align:right}
+.lk-rr{
+  appearance:none;cursor:pointer;border:1px solid var(--line-2);background:none;
+  color:var(--text-3);font-size:10.5px;line-height:1;padding:5px 8px;border-radius:7px;
+}
+.lk-rr:active{background:var(--tint)}
+.lk-pick{gap:8px}
+.lk-pick .ac-hex{min-width:62px}
+
+.lk-sch-list{display:flex;flex-direction:column;gap:10px;margin:6px 0 2px}
+.lk-sch{
+  border:1px solid var(--line-2);border-radius:14px;background:var(--card-2);
+  padding:12px 13px;
+}
+.lk-sch-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.lk-sch-nm{font-family:var(--f-sans);font-size:14px;font-weight:500;color:var(--text)}
+.lk-sch-hd small{font-size:10px;color:var(--text-3)}
+.lk-sch-sum{margin:4px 0 9px;font-size:10.5px;color:var(--text-3)}
+.lk-sch-acts{display:flex;gap:7px;flex-wrap:wrap}
+.lk-sch-acts .pbtn{padding:5px 11px;font-size:11px}
+.lk-sch-rn{margin:0;font-size:14px;height:auto;padding:6px 9px}
+.lk-sch-in{margin:0;flex:0 0 auto;width:55%;min-width:0}
+.lk-up{position:relative;cursor:pointer}
+.lk-up input[type="file"]{position:absolute;inset:0;opacity:0;pointer-events:none}
+
+.lk-gal{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:6px 0 12px}
+.lk-gal:empty{display:none}
+.lk-gal-i{
+  appearance:none;cursor:pointer;position:relative;padding:0;aspect-ratio:1/1;
+  border:1px solid var(--line-2);border-radius:10px;overflow:hidden;background:var(--card-2);
+}
+.lk-gal-i.on{border-color:var(--text);box-shadow:0 0 0 1px var(--text)}
+.lk-gal-i img{display:block;width:100%;height:100%;object-fit:cover}
+.lk-gal-x{
+  position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;
+  display:grid;place-items:center;background:var(--solid);color:var(--text-2);
+  font-size:12px;line-height:1;border:1px solid var(--edge-hair);
+}
+.lk-prevbar{
+  position:sticky;bottom:10px;z-index:5;display:flex;align-items:center;gap:10px;
+  margin:12px 0 0;padding:9px 12px;border-radius:12px;
+  background:var(--solid);border:1px solid var(--edge-hair);box-shadow:var(--shadow-2);
+}
+.lk-prevbar[hidden]{display:none}
+.lk-prevt{flex:1 1 auto;font-size:12px;color:var(--text-2)}
+.lk-prevbar .pbtn{padding:6px 12px;font-size:11px}

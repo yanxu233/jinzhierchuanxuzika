@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音讯 · 官方外链示例</title>
+<style>
+  :root { --paper:#fff; --ink:#2c2c2a; --muted:#5f5e5a; --line:rgba(0,0,0,.12); --sage:#0f6e56; --mist:#185fa5; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  .page { max-width:720px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-size:20px; font-weight:500; letter-spacing:.12em; margin:0 0 6px; }
+  h2 { font-size:15px; font-weight:500; margin:0 0 14px; }
+  .lede { color:var(--muted); font-size:13px; margin:0 0 32px; }
+  section { border:.5px solid var(--line); border-radius:12px; padding:22px 24px; margin:0 0 20px; box-shadow:0 1px 2px rgba(0,0,0,.02); }
+  .tag { display:inline-block; font-size:12px; color:var(--sage); border:.5px solid var(--line); border-radius:20px; padding:1px 10px; margin-bottom:12px; }
+  .note { font-size:12px; color:var(--muted); line-height:1.8; margin:14px 0 0; }
+  .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:14px; }
+  label { display:block; font-size:12px; color:var(--muted); }
+  input,select,textarea,button { font:inherit; color:var(--ink); }
+  input,select,textarea { width:100%; margin-top:5px; padding:7px 9px; background:#fff; border:.5px solid var(--line); border-radius:8px; font-size:13px; }
+  textarea { min-height:64px; resize:vertical; }
+  label.ck { display:flex; align-items:center; gap:7px; align-self:end; padding-bottom:8px; }
+  label.ck input { width:auto; margin:0; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
+  button { padding:7px 14px; background:#fff; border:.5px solid var(--line); border-radius:8px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:rgba(0,0,0,.3); }
+  button.primary { border-color:var(--sage); color:var(--sage); }
+  .embed { margin:16px 0 0; min-height:80px; }
+  .embed iframe { display:block; max-width:100%; border:.5px solid var(--line); border-radius:8px; background:#fff; }
+  .url { font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--muted); word-break:break-all; background:rgba(0,0,0,.025); padding:8px 10px; border-radius:6px; margin:10px 0 0; }
+  .hint { font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:12px; margin-top:12px; }
+  th,td { text-align:left; padding:6px 8px; border-bottom:.5px solid var(--line); color:var(--muted); }
+  th { font-weight:500; color:var(--ink); }
+  .quote { border-left:2px solid var(--mist); padding:6px 0 6px 18px; margin:0 0 16px; min-height:74px; }
+  .quote p { font:19px/1.9 "Kaiti SC","STKaiti","KaiTi",serif; margin:0; }
+  .quote span { font-size:12px; color:var(--muted); }
+  ol { font-size:13px; color:var(--muted); padding-left:20px; line-height:2; }
+  code { font:12px ui-monospace,SFMono-Regular,Consolas,monospace; background:rgba(0,0,0,.04); padding:1px 5px; border-radius:4px; }
+  .warn { color:#a32d2d; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>音 讯 · 官方外链示例</h1>
+  <p class="lede">序字卡音讯页的三块能力：背景音乐、搜歌来听、随机一句。只用网易云官方允许的用法，不碰非官方接口。</p>
+
+  <section>
+    <span class="tag">01 · 背景音乐</span>
+    <h2>官方外链播放器</h2>
+    <p class="note" style="margin:0 0 16px">iframe 里装的是网易云自己的播放器页面，品牌和来源标识都保留着。这是官网「生成外链播放器」提供的正式用法。</p>
+
+    <div class="fields">
+      <label>类型
+        <select id="fType"><option value="0">歌单</option><option value="2">单曲</option></select>
+      </label>
+      <label>ID
+        <input id="fId" value="5050009781" inputmode="numeric">
+      </label>
+      <label>样式
+        <select id="fHeight">
+          <option value="430">大 · 含曲目列表</option>
+          <option value="66" selected>中 · 封面 + 进度</option>
+          <option value="32">小 · 只有进度</option>
+        </select>
+      </label>
+      <label>背景色
+        <input id="fBg" value="f5f5f5" maxlength="7">
+      </label>
+      <label class="ck"><input type="checkbox" id="fAuto"> 自动播放</label>
+    </div>
+
+    <div class="row">
+      <button type="button" id="btnPresetList">填入示例歌单</button>
+      <button type="button" id="btnPresetSong">填入示例单曲</button>
+      <button type="button" class="primary" id="btnGen">生成播放器</button>
+    </div>
+
+    <textarea id="fCode" placeholder="或者：在网易云官网点「生成外链播放器」，把复制到的 iframe 代码整段粘到这里"></textarea>
+    <div class="row"><button type="button" id="btnParse">解析粘贴的代码</button></div>
+
+    <div class="embed" id="embedBox"></div>
+    <p class="url" id="embedURLText"></p>
+
+    <table>
+      <tr><th>参数</th><th>取值</th><th>说明</th></tr>
+      <tr><td>type</td><td>0 / 2</td><td>0 歌单、2 单曲</td></tr>
+      <tr><td>id</td><td>纯数字</td><td>从官网「生成外链播放器」复制，别自己猜</td></tr>
+      <tr><td>height</td><td>32 / 66 / 其它</td><td>小 / 中 / 大，只影响播放器长相</td></tr>
+      <tr><td>auto</td><td>0 / 1</td><td>浏览器仍要求用户先点击才会出声</td></tr>
+      <tr><td>bg</td><td>6 位十六进制</td><td>可选，别带 # 号</td></tr>
+    </table>
+    <p class="note">限制：只支持已公开的歌单 / 单曲；会员专享或版权受限的曲目会暂停且不自动跳过；私密歌单加载不出来。示例 ID 是公开演示用的，正式上线请换成自己在官网生成的。</p>
+  </section>
+
+  <section>
+    <span class="tag">02 · 搜歌来听</span>
+    <h2>搜完跳去官方，不在站内播放</h2>
+    <p class="note" style="margin:0 0 16px">这一步是避开「实质性替代」的关键：搜索只是把人送到网易云，播放、歌词、会员转化都留在官方那边。</p>
+    <div class="row">
+      <input id="fKw" placeholder="想听什么？" style="flex:1;min-width:200px">
+      <button type="button" class="primary" id="btnSearch">去网易云搜</button>
+    </div>
+    <p class="url" id="searchURLText"></p>
+    <p class="note">如果以后确实要在站内搜索任意歌曲并直接播放，只有「开放平台正式接入 + 拿到授权」这一条路，见页面底部说明。</p>
+  </section>
+
+  <section>
+    <span class="tag">03 · 随机一句</span>
+    <h2>随机抽一句，写清出处</h2>
+    <div class="quote" id="quoteBox">
+      <p id="quoteT">抽一句看看。</p>
+      <span id="quoteF"></span>
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="btnPick">抽 一 句</button>
+      <span class="hint" id="poolInfo"></span>
+    </div>
+    <p class="note">
+      <span class="warn">标了出处，仍然不等于可以抽。</span>《著作权法》第 10 条把署名权（人身权）与复制权、信息网络传播权（财产权）分开列；标歌名歌手只照顾到前者，把歌词文字放到页面上向公众提供，用的是后两项，仍需单独许可。第 24 条「应当指明作者姓名、作品名称」是主张<strong>合理使用的必要条件</strong>，不是充分条件——还得先满足「为介绍、评论或说明某一问题而适当引用」，且不得影响作品正常使用。湖北高院把「注明出处就不构成侵权」列为常见误区；吴向飞诉 QQ 音乐案（(2022)京0491民初16627号）把「歌词部分的信息网络传播权」与「未为词作者署名」分开认定、判赔 30 万，就算署了名，前一项照样成立。
+    </p>
+    <p class="note">
+      所以这里用<strong>公有领域原文</strong>：保护期是作者终生 + 死后 50 年（第 23 条），署名权无期限（第 22 条）——正好就是「随机一句 + 写来源」，且无需授权、可商用。注意只取古籍原文，别整段扒现代点校本的标点、注释、白话译文（点校本另有著作权，中华书局「二十四史」案判过）。也可以导入自己的语料：
+    </p>
+    <textarea id="fPool" placeholder='导入句子池（JSON 数组）：["句子一","句子二"] 或 [{"t":"句子","f":"出处"}]。只导入公版 / CC / 自有的内容'></textarea>
+    <div class="row">
+      <button type="button" id="btnPool">导入句子池</button>
+      <button type="button" id="btnPoolReset">恢复内置</button>
+    </div>
+  </section>
+
+  <section>
+    <span class="tag">04 · 今日歌卡</span>
+    <h2>保住「随机 + 出处」，但歌词不进你的页面</h2>
+    <p class="note" style="margin:0 0 16px">歌名、歌手、作品标题属于事实性信息或过短的表达，一般不构成作品（《著作权法》第 5 条；北京高院《侵害著作权案件审理指南》2.4「简单短语」、2.5「作品标题」），可以自由展示。卡片上只放元数据 + 一句你自己写的短评，点一下跳官方看词。</p>
+    <div class="fields">
+      <label>歌名<input id="fSongName" placeholder="想听的那首歌"></label>
+      <label>歌手<input id="fSongArtist" placeholder="谁唱的"></label>
+      <label>歌曲 ID（可选）<input id="fSongId" inputmode="numeric" placeholder="从官网分享链接里取"></label>
+      <label>一句短评（自己写）<input id="fSongNote" placeholder="今天想听这个"></label>
+    </div>
+    <div class="row">
+      <button type="button" id="btnSongAdd">加入本机清单</button>
+      <button type="button" class="primary" id="btnSongPick">抽 一 张</button>
+      <button type="button" id="btnSongGo">去网易云听</button>
+    </div>
+    <div class="quote" style="margin-top:16px">
+      <p id="songCardT">还没有歌卡。</p>
+      <span id="songCardF"></span>
+    </div>
+    <p class="url" id="songCardURL"></p>
+    <p class="note">清单只存在本机浏览器，不上传、不预置、不分发——这条路径和序字卡「只留在这台设备上」的设定最合。</p>
+  </section>
+
+  <section>
+    <h2>搬进 #/yinxun</h2>
+    <ol>
+      <li><code>index.html</code> 在 <code>view-yinxun.js</code> 之后、<code>app.js</code> 之前加一行 <code>&lt;script src="js/yinxun-official.js"&gt;&lt;/script&gt;</code>（符合 AGENTS.md 的硬顺序）。</li>
+      <li><code>view-yinxun.js</code> 的 <code>mount()</code> 里加一块容器，调 <code>XZ.OfficialMusic.mountEmbed(el, {type:0,id:...,height:66})</code>；卸载函数里把容器清空即可。</li>
+      <li>样式只在 <code>views.css</code> 里排位置，零件仍在 <code>base.css</code> 画一次；模块只挂 <code>XZ.*</code>，不调别的页。</li>
+    </ol>
+    <h2 style="margin-top:24px">什么时候才用开放平台 API</h2>
+    <p class="note" style="margin:0">个人开发者可以申请入驻（成年实名 → 填资料 → 审核 → 控制台拿 AppID / PrivateKey，有每日调用上限）。但 <code>PrivateKey</code> 要用 RSA 签名，<strong>绝对不能放进纯静态前端</strong>，必须有一层服务端代理——这会打破序字卡「不用构建、没有依赖、双击能跑」的约定。所以本项目优先用官方外链播放器；只有当你确定要做站内搜索并愿意加后端时，再去 <code>developer.music.163.com</code> 走接入审核。签名算法与接口权限以官方控制台文档为准，别照第三方博客的逆向接口写。</p>
+  </section>
+
+</div>
+
+<script src="../js/yinxun-official.js"></script>
+<script>
+(function () {
+  'use strict';
+  var M = window.XZ.OfficialMusic;
+  var $ = function (id) { return document.getElementById(id); };
+  var recent = [];
+  var pool = null;
+  var songs = [];
+  var curSong = null;
+
+  function val() {
+    return {
+      type: parseInt($('fType').value, 10),
+      id: $('fId').value,
+      height: parseInt($('fHeight').value, 10),
+      bg: $('fBg').value,
+      auto: $('fAuto').checked
+    };
+  }
+
+  function gen() {
+    var o = val();
+    $('embedURLText').textContent = M.embedURL(o) || '还缺一个有效的 ID';
+    M.mountEmbed($('embedBox'), o);
+  }
+
+  function fill(o) {
+    $('fType').value = String(o.type);
+    $('fId').value = o.id;
+    $('fHeight').value = String(o.height);
+    gen();
+  }
+
+  function pick() {
+    var x = M.pickLine(pool, recent);
+    recent.push(x.t);
+    if (recent.length > 4) recent.shift();
+    $('quoteT').textContent = x.t;
+    $('quoteF').textContent = x.f ? '— ' + x.f : '';
+  }
+
+  function updatePoolInfo() {
+    $('poolInfo').textContent = '当前句子池：' + ((pool && pool.length) || M.LINES.length) + ' 条 · ' + (pool ? '已导入' : '内置公版');
+  }
+
+  function loadSongs() {
+    try { songs = JSON.parse(localStorage.getItem('yinxun_song_cards') || '[]') || []; }
+    catch (e) { songs = []; }
+  }
+  function saveSongs() {
+    try { localStorage.setItem('yinxun_song_cards', JSON.stringify(songs)); } catch (e) {}
+  }
+
+  function paintSong() {
+    if (!curSong) {
+      $('songCardT').textContent = songs.length ? '点「抽 一 张」' : '还没有歌卡。';
+      $('songCardF').textContent = songs.length ? '本机清单：' + songs.length + ' 张' : '上面填一首歌，加入清单';
+      $('songCardURL').textContent = '';
+      return;
+    }
+    $('songCardT').textContent = curSong.name;
+    $('songCardF').textContent = '— ' + (curSong.artist || '佚名') +
+      (curSong.note ? ' · ' + curSong.note : '') + ' · 出处：网易云音乐';
+    $('songCardURL').textContent = curSong.id ? M.songURL(curSong.id) : '没填歌曲 ID，可用「去网易云听」按歌名搜';
+  }
+
+  function showSearch() {
+    var kw = $('fKw').value.trim();
+    $('searchURLText').textContent = kw ? M.searchURL(kw) : '输入关键词后，这里会显示将要跳转的官方地址';
+  }
+
+  $('btnGen').addEventListener('click', gen);
+  ['fType', 'fId', 'fHeight', 'fBg', 'fAuto'].forEach(function (id) {
+    $(id).addEventListener('change', gen);
+  });
+  $('btnPresetList').addEventListener('click', function () { fill({ type: 0, id: '5050009781', height: 430 }); });
+  $('btnPresetSong').addEventListener('click', function () { fill({ type: 2, id: '28996922', height: 66 }); });
+  $('btnParse').addEventListener('click', function () {
+    var o = M.parseOutchain($('fCode').value);
+    if (!o) { alert('没解析出 outchain/player 地址，请确认粘的是官网「生成外链播放器」的代码'); return; }
+    fill(o);
+    $('fAuto').checked = o.auto;
+    $('fBg').value = o.bg || 'f5f5f5';
+    gen();
+  });
+  $('fKw').addEventListener('input', showSearch);
+  $('btnSearch').addEventListener('click', function () {
+    if (!M.openSearch($('fKw').value)) alert('先写点想听的');
+  });
+  $('btnPick').addEventListener('click', pick);
+
+  $('btnPool').addEventListener('click', function () {
+    var raw;
+    try { raw = JSON.parse($('fPool').value); }
+    catch (e) { alert('JSON 格式不对，需要一个数组'); return; }
+    var p = M.normalizePool(raw);
+    if (!p.length) { alert('没解析出句子，检查是不是数组'); return; }
+    pool = p;
+    recent = [];
+    updatePoolInfo();
+    pick();
+  });
+  $('btnPoolReset').addEventListener('click', function () {
+    pool = null;
+    recent = [];
+    $('fPool').value = '';
+    updatePoolInfo();
+    pick();
+  });
+
+  $('btnSongAdd').addEventListener('click', function () {
+    var name = $('fSongName').value.trim();
+    if (!name) { alert('先填歌名'); return; }
+    songs.push({
+      name: name,
+      artist: $('fSongArtist').value.trim(),
+      id: $('fSongId').value.trim(),
+      note: $('fSongNote').value.trim()
+    });
+    saveSongs();
+    ['fSongName', 'fSongArtist', 'fSongId', 'fSongNote'].forEach(function (id) { $(id).value = ''; });
+    paintSong();
+  });
+  $('btnSongPick').addEventListener('click', function () {
+    if (!songs.length) { alert('清单还是空的，先加一首'); return; }
+    curSong = songs[Math.floor(Math.random() * songs.length)];
+    paintSong();
+  });
+  $('btnSongGo').addEventListener('click', function () {
+    if (curSong && curSong.id) { M.openSong(curSong.id); return; }
+    var kw = curSong ? (curSong.name + ' ' + (curSong.artist || '')) : $('fSongName').value;
+    M.openSearch(kw);
+  });
+
+  gen();
+  loadSongs();
+  updatePoolInfo();
+  pick();
+  paintSong();
+  showSearch();
+})();
+</script>
+</body>
+</html>
