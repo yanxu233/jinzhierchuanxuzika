@@ -1,0 +1,122 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f1f2f2">
+<!-- 装到桌面后的原生壳（2026-11-19）：iOS 认 apple-* 那两枚，Android 认 mobile-web-app-capable。
+     status-bar-style 让内容能进到状态栏底下，配合各处 env(safe-area-inset-top) 的安全区，
+     theme-color 运行时由 XZ.syncThemeColor 跟着主题改。 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="序字卡">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="序字卡 · 把话存在纸上，等它自己到">
+<title>序字卡</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<!-- iOS 添加到主屏幕只认 PNG（给 SVG 会退回一张截图），用现成的 192 那枚。 -->
+<link rel="apple-touch-icon" href="icon-192.png">
+<!-- 外观三层：变量（themes）→ 结构与零件（muse）→ 页面排法（muse-views），
+     季节层（winter）最后盖上。换肤只改变量，不改结构。
+     ⚠ 2026-12-01：资源带 ?v=120135 版本号。
+        这个仓没有 git，改完 css/js 之后浏览器常常还端着自己那份旧的
+        （Service Worker 的壳缓存 ＋ HTTP 的启发式缓存），
+        表现就是「刷新了但什么都没变」。
+        带上版本号＝每次改完把下面的号 +1，浏览器必定回源取新的。
+        号跟 sw.js 的 VER 一起走（壳缓存按版本分桶）。 -->
+<link rel="stylesheet" href="css/themes.css?v=120135">
+<link rel="stylesheet" href="css/muse.css?v=120135">
+<link rel="stylesheet" href="css/muse-views.css?v=120135">
+<link rel="stylesheet" href="css/winter.css?v=120135">
+<!-- 默认雪天的首屏地平线是 LCP 元素；HTML 先发现，避免等聊天页挂载才请求。 -->
+<link rel="preload" as="image" href="assets/winter/horizon-snow.webp" fetchpriority="high">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="torn" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.032 0.058" numOctaves="4" seed="9" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="9" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<div class="app" id="app">
+  <main class="stage" id="stage"></main>
+
+  <!-- 开屏：一扇窗。零件在 css/muse.css「开屏（窗景）」段，窗外由 js/boot.js 画：
+       室内固定（白墙／白框／白帘／窗台／一点暖灯），窗外是**用户自己批量传的照片**
+       （2026-11-26 十六改：单张 bootPic 升级成一组 bootPics；每次开屏随机抽一张；
+       没传＝空窗＋一句引导），入口「这台设备 → 开屏图片」。
+       2026-11-27 起随壁纸再随机抽一档天气动画（十档、空窗也播、不写天气设置），
+       画在玻璃 canvas 上；每日寄语（HI 25 句按日期取模）逐字浮在窗下墙上。
+       首页挂好之后 app.js 调 XZ.splash.hide() 让它退场；
+       量具/调试用 XZ.splash.again() 重放、XZ.splash.pic() 读窗外抽中那张、
+       XZ.splash.wx() 读这一发抽中的天气。
+       ⚠ 站名／作者／「开发测试中」／版本号在聊天页居中的公告卡
+       （js/boot.js 的 showHello()，muse-views.css v77）。 -->
+  <div class="boot" id="boot" aria-hidden="true">
+    <div class="boot-lamp"></div>
+    <div class="boot-rod"></div>
+    <div class="boot-curt cL"></div>
+    <div class="boot-curt cR"></div>
+    <div class="boot-win">
+      <canvas class="boot-out"></canvas>
+      <div class="boot-tint"></div>
+      <canvas class="boot-glass"></canvas>
+      <div class="boot-sheen"></div>
+      <button class="boot-guide" id="bootGuide" type="button" tabindex="-1">
+        <span class="boot-guide-tt">还没放开屏背景</span>
+        <span class="boot-guide-sub">点一下，一次传几张 · 每次打开随机换一张</span>
+      </button>
+    </div>
+    <div class="boot-frame"></div>
+    <div class="boot-sill"></div>
+    <p class="boot-note"></p>
+  </div>
+
+<script defer src="js/version.js?v=120135"></script>
+<!-- 诊断（2026-11-30）：排在这里是为了**错误沉淀挂得早**——它会接 window error /
+     unhandledrejection，core/app 起不来那一发也抓得到。展示部分点开面板才算。 -->
+<script defer src="js/diag.js?v=120135"></script>
+<script data-lazy-src="js/changelog.js?v=120135"></script>
+<script defer src="js/seed.js?v=120135"></script>
+<script defer src="js/core.js?v=120135"></script>
+<script data-lazy-src="js/lang-table.js?v=120135"></script>
+<script defer src="js/lang.js?v=120135"></script>
+<script defer src="js/sound.js?v=120135"></script>
+<script defer src="js/native.js?v=120135"></script>
+<script defer src="js/notify.js?v=120135"></script>
+<script defer src="js/keepalive.js?v=120135"></script>
+<script data-lazy-src="js/cardio.js?v=120135"></script>
+<script data-lazy-src="js/divine.js?v=120135"></script>
+<script defer src="js/stickers.js?v=120135"></script>
+<script defer src="js/media.js?v=120135"></script>
+<script defer src="js/minimax.js?v=120135"></script>
+<script defer src="js/viewport.js?v=120135"></script>
+<script defer src="js/ask.js?v=120135"></script>
+<script defer src="js/glyph.js?v=120135"></script>
+<script data-lazy-src="js/spirit.js?v=120135"></script>
+<script data-lazy-src="js/period.js?v=120135"></script>
+<script data-lazy-src="js/view-cards.js?v=120135"></script>
+<script data-lazy-src="js/shop-art.js?v=120135"></script>
+<script data-lazy-src="js/gift-panel.js?v=120135"></script>
+<script data-lazy-src="js/view-chuanxun.js?v=120135"></script>
+<script data-lazy-src="js/view-shop.js?v=120135"></script>
+<script data-lazy-src="js/view-letter.js?v=120135"></script>
+<script data-lazy-src="js/view-xinxun.js?v=120135"></script>
+<script data-lazy-src="js/view-glyph.js?v=120135"></script>
+<script data-lazy-src="js/view-profile.js?v=120135"></script>
+<script data-lazy-src="js/view-spirit.js?v=120135"></script>
+<script data-lazy-src="js/view-period.js?v=120135"></script>
+<script defer src="js/winter.js?v=120135"></script>
+<script defer src="js/boot.js?v=120135"></script>
+<script defer src="js/custom-look.js?v=120135"></script>
+<script defer src="js/backnav.js?v=120135"></script>
+<script defer src="js/app.js?v=120135"></script>
+<script defer src="js/swipe-nav.js?v=120135"></script>
+</body>
+</html>
+
+
