@@ -125,7 +125,7 @@ function ok(name, cond, extra) {
     };
 
     const openStk = async () => {
-      await ev(`(function(){var b=document.querySelector('.cx-nav [data-act="sticker"]'); if(b) b.click(); return true;})()`);
+      await ev(`(function(){var b=document.querySelector('.cx-sticker[data-act="sticker"]'); if(b) b.click(); return true;})()`);
       await sleep(300);
     };
     const catsTxt = () => ev(`Array.from(document.querySelectorAll('#stkPanel .stk-cats button')).map(function(b){return b.textContent;}).join(' | ')`);
@@ -136,6 +136,33 @@ function ok(name, cond, extra) {
 
     console.log('\n=== 表情包面板（空类隐藏 ＋ 分组 chips ＋ 切书不弹回） ===');
     await nav();
+
+    ok('表情包入口只在第一行', await ev(`(function(){
+      var b=document.querySelector('[data-act="sticker"]');
+      return !!b && !!b.closest('.composer-row') && document.querySelectorAll('[data-act="sticker"]').length===1;
+    })()`));
+    ok('表情包位于话筒与发送键之前', await ev(`(function(){
+      var b=document.querySelector('.cx-sticker'), m=document.querySelector('.cx-mic'), s=document.querySelector('#cxSend');
+      return !!(b&&m&&s&&b.compareDocumentPosition(m)&Node.DOCUMENT_POSITION_FOLLOWING&&b.compareDocumentPosition(s)&Node.DOCUMENT_POSITION_FOLLOWING);
+    })()`));
+    ok('第二行保留其余五枚', await ev(`(function(){
+      var a=Array.from(document.querySelectorAll('.cx-nav:not(.cx-nav-pop) button')).map(function(b){return b.dataset.act;});
+      return JSON.stringify(a)===JSON.stringify(['cards','gift','takeout','rp','ask']);
+    })()`));
+    await ev(`(function(){var i=document.querySelector('#cxInput');i.value='测试';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+    /* 2026-11-29 语音可搬后：语音不再被 visibility:hidden 藏掉，改成发送键盖在它那一格
+       （同槽位、pointer-events:none）——视觉效果还是「有字时话筒变发送」。 */
+    ok('输入文字后表情包仍在、发送键盖住话筒那一格', await ev(`(function(){
+      var m=document.querySelector('.cx-mic'), s=document.querySelector('#cxSend');
+      if(!m||!s) return false;
+      var mr=m.getBoundingClientRect(), sr=s.getBoundingClientRect();
+      return getComputedStyle(document.querySelector('.cx-sticker')).display!=='none' &&
+        getComputedStyle(s).display!=='none' && getComputedStyle(s).visibility==='visible' &&
+        Math.abs((mr.left+mr.width/2)-(sr.left+sr.width/2))<5 &&
+        Math.abs((mr.top+mr.height/2)-(sr.top+sr.height/2))<5 &&
+        getComputedStyle(m).pointerEvents==='none';
+    })()`));
+    await ev(`(function(){var i=document.querySelector('#cxInput');i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
 
     /* -- 造局面（2026-11-20 出厂即空库：g-face / g-thing 不再出厂自带，得自建）。
           补 颜文字/emoji 各一组（都只一组，配后面「单组不摆 chips」的断言）、

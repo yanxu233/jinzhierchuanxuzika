@@ -15,6 +15,14 @@
   var XZ = window.XZ;
   var WASH = 1100;   // 洗一池字符那一段停顿（毫秒，占卜 TA_WASH 同款）
 
+  /* 抽完额度那句给个真数，别只说「零点再来」让人猜还要等多久。 */
+  function tillTomorrow() {
+    var now = new Date();
+    var left = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now;
+    var h = Math.floor(left / 3600000), m = Math.ceil((left % 3600000) / 60000);
+    return h > 0 ? (h + ' 小时 ' + m + ' 分') : (m + ' 分');
+  }
+
   /* 标题带上这一位的名字：册子按人各一本，进谁的聊天页打开就是谁的
      （跟抽屉里那枚放大镜同一套范围口径，2026-11-20 晚）。 */
   function glyphTitle() {
@@ -39,7 +47,7 @@
     var t = o.tier || 'norm';
     var mine = g.mine[id] || 0, ta = g.ta[id] || 0;
     var n = mine + ta;
-    var cls = 'gp-c' + (n ? '' : ' off');
+    var cls = 'gp-c' + (n ? ' gp-got' : ' off');
     if (t === 'flash') cls += ' g-flash';
     else if (t === 'rare') cls += ' g-rare';
     if (n && mine && ta) cls += ' both';
@@ -66,10 +74,14 @@
     scroll.className = 'gp-scroll';
     scroll.innerHTML =
       '<div class="gp-hero" id="gpHero"></div>' +
-      '<button class="send gp-draw" id="gpDraw" type="button">抽一枚字符</button>' +
+      '<button class="send gp-draw cta" id="gpDraw" type="button">抽一枚字符</button>' +
       '<div class="gp-stats" id="gpStats"></div>' +
-      '<div class="gp-book" id="gpBook"></div>' +
-      '<p class="gp-ta" id="gpTa"></p>';
+      '<p class="gp-ta" id="gpTa"></p>' +
+      '<div class="gp-filters">' +
+        '<button class="gp-filter" id="gpFilter" type="button" aria-pressed="false">只看已收集</button>' +
+        '<button class="gp-filter" id="gpRare" type="button" aria-pressed="false">稀有/闪光</button>' +
+      '</div>' +
+      '<div class="gp-book" id="gpBook"></div>';
     host.appendChild(scroll);
     host = scroll;
 
@@ -78,14 +90,14 @@
     var bookEl = host.querySelector('#gpBook');
     var taEl = host.querySelector('#gpTa');
 
-    var busy = false, washTimer = null;
+    var busy = false, washTimer = null, onlyGot = false, onlyRare = false;
 
     function paintHero() {
       var g = XZ.glyphRoot();
       /* 2026-11-19 用户直派：那排 7px accent 蓝点（额度点）删掉——
          剩几次右边那句「还可抽 N 枚」本来就写着，点是重复信息。 */
       var luck = '<div class="gp-luck"><span>今日</span>' +
-        '<span>' + (g.left > 0 ? '还可抽 ' + g.left + ' 枚' : '抽完了 · 零点再来') + '</span></div>';
+        '<span>' + (g.left > 0 ? '还可抽 ' + g.left + ' 枚' : '抽完了 · 距明天 ' + tillTomorrow()) + '</span></div>';
       var big = '';
       if (g.last) {
         var l = g.last;
@@ -104,6 +116,16 @@
           ' 枚字符，每一枚都有自己的图案与寓意。<br>抽中哪枚全凭运气——你和 TA 抽到的，都点亮同一本册。</span></div>';
       }
       heroEl.innerHTML = luck + big;
+      /* 额度用尽的按钮：文案说清「零点再来」并置灰；仍可点——量具会直接
+         把 left 改回 1 再点同一枚钮，真 disabled 会吃掉那次点击。 */
+      var draw = host.querySelector('#gpDraw');
+      if (g.left > 0) {
+        draw.textContent = '抽一枚字符';
+        draw.removeAttribute('aria-disabled');
+      } else {
+        draw.textContent = '今天的抽完了 · 零点再来';
+        draw.setAttribute('aria-disabled', 'true');
+      }
     }
 
     function paintStats() {
@@ -114,14 +136,22 @@
 
     function paintBook() {
       var g = XZ.glyphRoot();
+      /* 两枚丸子是 AND：收过 + 稀有/闪光可叠加；都不选就全铺。 */
+      var pass = function (id) {
+        if (onlyGot && !(g.mine[id] || g.ta[id])) return false;
+        if (onlyRare && XZ.glyphTierOf(id) === 'norm') return false;
+        return true;
+      };
       bookEl.innerHTML = XZ.GLYPHS.map(function (c) {
         var ids = (c.list || []).map(function (o) { return o.w; });
         var got = 0;
         ids.forEach(function (id) { if (g.mine[id] || g.ta[id]) got++; });
+        var shown = ids.filter(pass);
+        if ((onlyGot || onlyRare) && !shown.length) return '';
         return '<div class="gp-chap" id="chap-' + c.id + '">' +
           '<div class="gp-chap-hd"><b>' + XZ.esc(c.name) + '</b><small>' + XZ.esc(c.sub) + '</small>' +
           '<span class="gp-stamp">' + got + ' / ' + ids.length + '</span></div>' +
-          '<div class="gp-grid">' + ids.map(function (id) { return tile(id, g); }).join('') + '</div>' +
+          '<div class="gp-grid">' + shown.map(function (id) { return tile(id, g); }).join('') + '</div>' +
           '</div>';
       }).join('');
     }
@@ -150,16 +180,19 @@
     host.querySelector('#gpDraw').addEventListener('click', function () {
       if (busy) return;
       var g = XZ.glyphRoot();
+      var drawCid = XZ.contactId();
       if (g.left <= 0) {
-        XZ.toast('今天的字符都抽完了，零点再来。');
+        XZ.toast('今天的字符都抽完了，' + tillTomorrow() + '再来。');
         return;
       }
       busy = true;
+      bookEl.classList.add('gp-washing');
       heroEl.querySelector('.gp-big').innerHTML = '<span class="hint g-wash">洗一池字符…</span>';
       washTimer = setTimeout(function () {
         washTimer = null;
         busy = false;
-        var r = XZ.glyphDraw();
+        bookEl.classList.remove('gp-washing');
+        var r = XZ.glyphDraw(drawCid);
         paintAll();
         if (!r) return;
         var o = XZ.glyphOf(r.id) || {};
@@ -169,6 +202,38 @@
       }, WASH);
     });
 
+    /* 只看已收集：空册一行都不剩，收过哪一册才露哪一册；计数仍写总张数。 */
+    host.querySelector('#gpFilter').addEventListener('click', function () {
+      onlyGot = !onlyGot;
+      this.setAttribute('aria-pressed', onlyGot ? 'true' : 'false');
+      this.textContent = onlyGot ? '看全部字符' : '只看已收集';
+      paintBook();
+    });
+
+    /* 稀有/闪光：19 稀有＋2 闪光，跟「只看已收集」叠加，不另存偏好。 */
+    host.querySelector('#gpRare').addEventListener('click', function () {
+      onlyRare = !onlyRare;
+      this.setAttribute('aria-pressed', onlyRare ? 'true' : 'false');
+      paintBook();
+    });
+
+    /* 集邮册里点亮的字格可点开详情（2026-11-30）：跟聊天旁注复用同一张卡，
+       只给收过的格子手型；暗格保持不可点，不剧透没抽到的寓意。 */
+    bookEl.addEventListener('click', function (e) {
+      var el = e.target;
+      while (el && el !== bookEl && !(el.classList && el.classList.contains('gp-got'))) el = el.parentNode;
+      if (!el || el === bookEl) return;
+      var id = el.getAttribute('data-id');
+      if (!id) return;
+      var g = XZ.glyphRoot();
+      var gl = null;
+      for (var i = 0; i < g.log.length; i++) {
+        if (g.log[i].id === id) { gl = g.log[i]; break; }
+      }
+      if (!gl) gl = { id: id, who: g.mine[id] ? 'me' : 'ta' };
+      XZ.openGlyphSheet(gl);
+    });
+
     function onData() {
       /* 页开着时 TA 到点抽字符（glyphTick）也要照进册 */
       paintAll();
@@ -176,9 +241,29 @@
     document.addEventListener('xz:data', onData);
     paintAll();
 
+    /* 跨零点：glyphRoot 是懒重置，但页面只在 mount／xz:data 重画；
+       挂着过夜会一直写「距明天…」并让 CTA 保持置灰。每分钟只看一眼日期，
+       真换天才 touch 落账并重画；额度用完时顺手把倒计时刷新。 */
+    var lastDay = XZ.glyphRoot().day;
+    var checkDay = function () {
+      /* ⚠ 先读原始存档的 day：glyphRoot() 自己会懒重置日期，先调用它就永远比不出换日。 */
+      var today = new Date().toDateString();
+      var raw = (XZ.data.glyphs || {})[XZ.contactId()] || {};
+      if (raw.day && raw.day !== today) {
+        XZ.glyphRoot();          /* 懒补我／TA 两本额度 */
+        lastDay = today;
+        if (XZ.touch) XZ.touch();
+      } else if (XZ.glyphRoot().left <= 0) paintHero();
+    };
+    XZ.glyphRefreshCheck = checkDay;   /* 量具按它模拟零点，不用真等 60 秒 */
+    var dayTimer = setInterval(checkDay, 60000);
+
     return function () {
       document.removeEventListener('xz:data', onData);
+      clearInterval(dayTimer);
+      if (XZ.glyphRefreshCheck === checkDay) XZ.glyphRefreshCheck = null;
       if (washTimer) { clearTimeout(washTimer); washTimer = null; }
+      bookEl.classList.remove('gp-washing');
       busy = false;
     };
   };

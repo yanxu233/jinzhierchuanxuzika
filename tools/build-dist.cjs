@@ -95,8 +95,29 @@ function checkRefs() {
   return all.length;
 }
 
+/* 逐文件拷贝（不用 fs.cpSync：本机沙箱会给 cpSync 的覆盖写抛一个空的 Windows 错误，
+   症状是「assets 里某一个文件拷不动、整批中断」，而 copyFileSync 一路正常）。 */
+function copyTree(src, dst, filter) {
+  if (filter && !filter(src)) return;
+  const st = fs.statSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const name of fs.readdirSync(src)) copyTree(path.join(src, name), path.join(dst, name), filter);
+  } else {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+  }
+}
+
 async function main() {
-  fs.rmSync(OUT, { recursive: true, force: true });
+  try {
+    fs.rmSync(OUT, { recursive: true, force: true });
+  } catch (e) {
+    /* Windows 上 dist 常被别的进程占着句柄（本地预览服务、另开的一支量具），
+       整目录删不掉——有的是「设备或资源忙」，有的是安全删除策略把 rm 转进回收站时失败。
+       不因此中断：下面按文件名逐个覆盖，第二道闸门（引用完整性）仍会校验产物。 */
+    console.warn('[build] dist 清不掉，改为就地覆盖：' + (e && (e.code || e.message)));
+  }
   fs.mkdirSync(OUT, { recursive: true });
 
   let rawText = 0, minText = 0, n = 0;
@@ -120,10 +141,7 @@ async function main() {
     if (fs.existsSync(path.join(ROOT, f))) fs.copyFileSync(path.join(ROOT, f), path.join(OUT, f));
   }
   for (const d of COPY_DIRS) {
-    fs.cpSync(path.join(ROOT, d), path.join(OUT, d), {
-      recursive: true,
-      filter: (src) => !ASSET_SKIP.has(path.basename(src))
-    });
+    copyTree(path.join(ROOT, d), path.join(OUT, d), (src) => !ASSET_SKIP.has(path.basename(src)));
   }
 
   /* 静态闸门：每份 minify 出来的 JS 必须过 node 语法检查，

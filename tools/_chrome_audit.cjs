@@ -15,7 +15,7 @@ const PROFILE = path.join(os.tmpdir(), 'xz-chrome-' + Date.now());
 const VW = 430, VH = 920;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 /* ⚠ 抽字卡整页 2026-11-19 退场，这册里没有 xinxun。 */
-const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph', 'box'];
+const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'glyph', 'box'];
 
 (async () => {
   const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
@@ -45,9 +45,16 @@ const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph
     await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
     const nav = async (hash) => {
       const tok = String(Date.now()) + Math.random();
-      await send('Page.navigate', { url: BASE + '?_ms=' + tok + '#/' + hash });
-      for (let i = 0; i < 80; i++) { const ok = await ev(`location.search.indexOf(${JSON.stringify(tok)})>=0 && typeof XZ==='object' && !!document.querySelector('.view')`); if (ok) { await sleep(400); break; } await sleep(150); }
+      await send('Page.navigate', { url: BASE + '?_ms=' + tok + '#/home' });
+      for (let i = 0; i < 80; i++) { const ok = await ev(`location.search.indexOf(${JSON.stringify(tok)})>=0 && typeof XZ==='object' && !!document.querySelector('.view.cx')`); if (ok) { await sleep(400); break; } await sleep(150); }
       await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');return 1;})()`);
+      if (hash !== 'home') {
+        await ev(hash === 'profile' ? `XZ.openProfile('c0')` : `XZ.go(${JSON.stringify(hash)})`);
+        for (let i = 0; i < 80; i++) {
+          if (await ev(`XZ.view === ${JSON.stringify(hash)} && !!document.querySelector('.view')`)) break;
+          await sleep(100);
+        }
+      }
       await sleep(700);
     };
     await nav('home'); await ev('localStorage.clear()');
@@ -64,13 +71,13 @@ const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph
       }
       var view=document.querySelector('.view');
       var bar=document.querySelector('header.topbar,.topbar,.cx-hero,.pf-top,.xl-bar,.lb-bar');
-      var body=document.querySelector('.vbody,.view-body,.pf-body');
+      var body=document.querySelector('.vbody,.view-body,.pf-body,.dv-stage,.gp-scroll,.bx-scroll');
       /* 所有渲染出面的元素（面积 > 2000px²） */
       var faces=[];
       document.querySelectorAll('.view *').forEach(function(el){
         var cs=getComputedStyle(el);
         var solid = cs.backgroundColor!=='rgba(0, 0, 0, 0)' || cs.backgroundImage!=='none';
-        if(!solid) return;
+        if(!solid || +cs.opacity < .05) return;
         var r=el.getBoundingClientRect(); if(r.width*r.height<2600) return;
         faces.push({sel:el.tagName.toLowerCase()+(cls(el)?('.'+cls(el)):''), radius:cs.borderTopLeftRadius,
           shadow:cs.boxShadow.indexOf('none')>=0?'none':cs.boxShadow.replace(/rgba?\\([^)]*\\)/g,'#').slice(0,42),

@@ -15,7 +15,7 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const PROFILE = path.join(os.tmpdir(), 'xz-prot-' + Date.now());
 const VW = 430, VH = 920;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph', 'box'];
+const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'glyph', 'box'];
 
 /* 主角卡片：每个页面首屏第一块「纸面」。
    kind='card' → 必须是标准主角卡（方角 6px ＋ 内距 20px ＋ 最重的影 ＋ 满宽）
@@ -26,7 +26,6 @@ const MAIN = {
   letter: { sel: '.lt-paper', kind: 'card' },
   divine: { sel: '.dv-back', kind: 'free' },     // 例外：一张牌
   profile: { sel: '.pf-hero', kind: 'free' },    // 例外：一张名片（头像居中）
-  player: { sel: '.pl-now', kind: 'card' },
   glyph: { sel: '.gp-hero', kind: 'card' },
   box: { sel: '.bx-hero', kind: 'card' }
 };

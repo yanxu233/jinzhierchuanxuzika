@@ -3,7 +3,7 @@
    2026-11-19 定稿：快捷入口——
    日程（给 TA 写的，到点 TA 在聊天里提起）／状态（TA 的状态记录，按天一条一条；每日留言搬进右上角「翻日历」）／
    信件（与这一位的往来信）／存款（我的 / TA 两本余额 + 流水）／
-   礼物（礼物柜，照 mochi giftbox）——抽字符／抽盲盒
+   礼物（礼物柜，照 mochi giftbox）／外卖（这一位的点单记录，2026-11-30 补）——抽字符／抽盲盒
    2026-11-20 按用户口径搬去顶栏中间两枚圆钮（昵称页里已有，顶栏那句是重复）。
    ⚠ 音乐（一起听）2026-11-20 晚按用户口径搬回侧边栏「其他功能」，
    这排不再有「音乐」页签；播放器仍是 #/player 那一整页。
@@ -33,6 +33,8 @@
     bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="6" width="17.2" height="13" rx="2.4"/><path d="M16.4 12.5h.01M3.4 9.4h17.2"/></svg>',
     /* 礼物：一只礼盒 */
     gift: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9.4" width="16" height="11.2" rx="1.8"/><path d="M2.8 9.4h18.4M12 9.4v11.2M12 9.2c-1.4 0-4.4-.5-4.4-2.8 0-1.5 1.1-2.4 2.3-2.4 1.7 0 2.1 2.4 2.1 5.2Zm0 0c1.4 0 4.4-.5 4.4-2.8 0-1.5-1.1-2.4-2.3-2.4-1.7 0-2.1 2.4-2.1 5.2Z"/></svg>',
+    /* 外卖：一只直身打包纸袋（与聊天页底栏那枚同一画法） */
+    takeout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 8.4h16.8v10a2 2 0 0 1-2 2H5.6a2 2 0 0 1-2-2Z"/><path d="M8.4 8.4V7.2a3.6 3.6 0 0 1 7.2 0v1.2"/><path d="M3.6 12.2h16.8"/></svg>',
     /* 铅笔：改头像、改资料 */
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 19.6h3.8L18.6 9.2a2 2 0 0 0-2.8-2.8L5.2 16.8v2.8Z"/><path d="m14.4 8 2.8 2.8"/></svg>',
     /* 小圆点：此刻状态前的那一枚 */
@@ -41,8 +43,6 @@
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v5h-5"/></svg>',
     /* 日历：右上角那枚「翻到哪一天」 */
     cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="5" width="16.8" height="15" rx="2.2"/><path d="M8 2.8v4M16 2.8v4M3.6 10h16.8"/></svg>',
-    /* 时钟：页面末尾「下一次日常 · 约 18:40」那枚 */
-    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>',
     /* 抽盲盒：一只带盖的方盒，角上一粒四角星＝隐藏款记号（共用 XZ.icon.box） */
     box: XZ.icon.box,
     /* 左右箭头：日程记录翻日期 */
@@ -54,10 +54,7 @@
     grip: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.35"/><circle cx="15" cy="6" r="1.35"/><circle cx="9" cy="12" r="1.35"/><circle cx="15" cy="12" r="1.35"/><circle cx="9" cy="18" r="1.35"/><circle cx="15" cy="18" r="1.35"/></svg>'
   };
 
-  /* 送礼的快捷表情：心意柜 v1 就这一批，输入框里也手打 */
-  var GIFT_EMOJI = ['🎁', '💐', '🍫', '🍰', '☕', '🎵', '📷', '🧸', '🌙', '✨', '📕', '🕯️', '🌸', '🧣'];
-  /* TA 回礼的小池（60% 概率、1.5~4s 延迟，与 mochi 回礼同一套手感） */
-  /* TA 回礼池挪进了 core（XZ.GIFT_BACK）——聊天页礼物屋也要掷同一套，别留两份 */
+  /* 旧回礼池 XZ.GIFT_BACK 只留兼容；自动回赠已移除，不再从这里触发。 */
 
   /* 从 #/profile?cid=c0 里取这一位；没带就取当前开着的那位。 */
   function cidFromHash() {
@@ -247,7 +244,7 @@
     XZ.sheet('今 日 留 言', body, function (bd) {
       function paintPast() {
         var today = todayKey();
-        var past = XZ.dailyLog().filter(function (x) { return x && x.d !== today; }).reverse();
+        var past = XZ.dailyLog(cid).filter(function (x) { return x && x.d !== today; }).reverse();
         var box = bd.querySelector('#dmPast');
         if (!past.length) { box.innerHTML = '<p class="dm-empty">还没有往日的留言。</p>'; return; }
         box.innerHTML = past.map(function (e) {
@@ -259,7 +256,7 @@
         }).join('');
       }
       function paint() {
-        var e = XZ.dailyEntry(todayKey());
+        var e = XZ.dailyEntry(todayKey(), cid);
         bd.querySelector('#dmDay').textContent = dayStamp(e.t);
         var rows = [];
         if (e.text) rows.push('<div class="dm-row ta">' + XZ.esc(e.text) + '</div>');
@@ -288,7 +285,9 @@
       }
       bd.querySelector('#dmSend').addEventListener('click', send);
       bd.querySelector('#dmText').addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); send(); }
+        /* 安卓输入法选候选字那一下也会派 Enter——别把半句话当成「回一句」发出去。
+           个别 WebView 把组合中的回车报成 keyCode 229，一并挡。 */
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
       });
       var onDataInner = function () { paint(); };
       onData = onDataInner;
@@ -509,6 +508,7 @@
         /* 读完就能回：把稿纸指给这一位，跳去写信页落笔（聊天里当面摊开同一口径） */
         onReply: function (m) {
           XZ.pendingCompose = XZ.letterCid(m);
+          XZ.pendingReplyTo = m.id;
           if (XZ.go) XZ.go('letter');
         }
       });
@@ -538,8 +538,7 @@
       '<h2 class="dl-day" id="bkDay"></h2>' +
       '<span class="pf-meta" id="bkCount"></span>' +
       '</div>' +
-      '<div class="rp-list" id="bkList"></div>' +
-      '<div class="pf-end" id="bkEnd" style="display:none"></div>';
+      '<div class="rp-list" id="bkList"></div>';
 
     function paint() {
       if (XZ.rpSweep() && XZ.touch) XZ.touch();
@@ -582,7 +581,6 @@
       });
       var box = root.querySelector('#bkList');
       root.querySelector('#bkCount').textContent = rows.length ? '共 ' + rows.length + ' 笔' : '';
-      root.querySelector('#bkEnd').style.display = rows.length ? '' : 'none';
       box.classList.toggle('is-empty', !rows.length);
       if (!rows.length) {
         box.innerHTML = emptyCard(I.bank,
@@ -602,6 +600,9 @@
 
   /* 礼物柜（礼物屋的册子，照 mochi giftbox 的形制）：收到 / 送出两册 + 心意留言 + 回礼。 */
   function paneGift(root, cid, view) {
+    /* 页签记在 view 上（2026-12-01）：xz:data 一来整块面板重画，记模块层会丢，
+       记这里重画后还落回原来那一侧。须在 innerHTML 之前取——模板要用它落 sel。 */
+    var tab = view.gbTab || 'out';
     root.innerHTML =
       '<button class="tf-backtoday" id="gbViewing" type="button" style="display:none"></button>' +
       '<div class="gb-hero">' +
@@ -609,18 +610,11 @@
       '<div class="gb-stat"><b id="gbOut">0</b><span>我送' + XZ.esc(XZ.taWordOf(cid)) + '的</span></div>' +
       '</div>' +
       '<div class="gb-tabs">' +
-      '<button class="gb-tab sel" data-k="out" type="button">我送的</button>' +
-      '<button class="gb-tab" data-k="in" type="button">' + XZ.esc(XZ.taWordOf(cid)) + '送的</button>' +
+      '<button class="gb-tab' + (tab === 'out' ? ' sel' : '') + '" data-k="out" type="button">我送的</button>' +
+      '<button class="gb-tab' + (tab === 'in' ? ' sel' : '') + '" data-k="in" type="button">' + XZ.esc(XZ.taWordOf(cid)) + '送的</button>' +
       '</div>' +
       '<div class="dl-dayhd"><h2 class="dl-day" id="gbDay"></h2><span class="pf-meta" id="gbCount"></span></div>' +
-      '<div class="gb-grid" id="gbGrid"></div>' +
-      '<div class="gb-acts">' +
-      '<button class="pbtn" id="gbSend" type="button">送 一 件</button>' +
-      '<button class="pbtn ghost" id="gbRec" type="button">记一件' + XZ.esc(XZ.taWordOf(cid)) + '送的</button>' +
-      '</div>' +
-      '<div class="pf-end" id="gbEnd" style="display:none"></div>';
-
-    var tab = 'out';
+      '<div class="gb-grid" id="gbGrid"></div>';
 
     function paint() {
       spanHead(root, 'gbDay', 'gbViewing', view);
@@ -632,7 +626,7 @@
       var rows = [];
       all.forEach(function (x) {
         if (x.side !== tab || !x.t || !inSpan(x.t, view.day, view.span)) return;
-        var from = x.side === 'in' ? XZ.taWordOf(cid) + ' 送我' : '我 送 ' + XZ.taWordOf(cid);
+        var from = x.side === 'in' ? XZ.esc(XZ.taWordOf(cid)) + ' 送我' : '我 送 ' + XZ.esc(XZ.taWordOf(cid));
         rows.push({
           t: x.t,
           html: '<button class="gb-card" data-id="' + XZ.esc(x.id) + '" type="button">' +
@@ -646,12 +640,11 @@
       });
       var grid = root.querySelector('#gbGrid');
       root.querySelector('#gbCount').textContent = rows.length ? '共 ' + rows.length + ' 件' : '';
-      root.querySelector('#gbEnd').style.display = rows.length ? '' : 'none';
       if (!rows.length) {
         grid.innerHTML = emptyCard(I.gift,
           all.filter(function (x) { return x.side === tab; }).length
             ? spanEmptyWord(view) + '没有礼物记录。'
-            : (tab === 'out' ? '还没送过。挑一件，附一句心意。' : XZ.esc(XZ.taWordOf(cid)) + '还没送过你东西。'));
+            : (tab === 'out' ? '还没送过。' : XZ.esc(XZ.taWordOf(cid)) + '还没送过你东西。'));
         return;
       }
       grid.innerHTML = spanRows(rows, view);
@@ -664,60 +657,12 @@
       var b = ev.target.closest ? ev.target.closest('.gb-tab') : null;
       if (!b) return;
       tab = b.dataset.k;
+      view.gbTab = tab;
       root.querySelectorAll('.gb-tab').forEach(function (t) { t.classList.toggle('sel', t === b); });
       paint();
     });
 
-    /* 送礼 / 记一件：同一张表单，side 不同。送的要扣余额，TA 掷中回礼也进册子。 */
-    function openForm(side) {
-      var picks = GIFT_EMOJI.map(function (e) {
-        return '<button class="gb-pick" data-e="' + e + '" type="button">' + e + '</button>';
-      }).join('');
-      var body =
-        '<div class="gb-emoji-pick">' + picks + '</div>' +
-        '<div class="gb-form-row"><input class="input" id="gfName" maxlength="16" placeholder="礼物的名字（如：一支钢笔）"></div>' +
-        '<div class="gb-form-row"><input class="input" id="gfEmoji" maxlength="4" placeholder="表情（点上面挑，或自己打）"></div>' +
-        '<div class="gb-form-row"><textarea class="input" id="gfWish" maxlength="60" placeholder="附一句心意留言（可选）"></textarea></div>' +
-        (side === 'out' ? '<div class="gb-form-row"><input class="input" id="gfPrice" type="number" min="0" step="0.01" placeholder="金额（元，选填，会从我的余额里扣）"></div>' : '') +
-        '<button class="pbtn wide" id="gfOk" type="button">' + (side === 'out' ? '送 出' : '记 下') + '</button>';
-
-      XZ.sheet(side === 'out' ? '送 一 件' : '记 一 件', body, function (bd) {
-        var emoji = '🎁';
-        bd.querySelector('.gb-emoji-pick').addEventListener('click', function (ev) {
-          var b = ev.target.closest ? ev.target.closest('.gb-pick') : null;
-          if (!b) return;
-          emoji = b.dataset.e;
-          bd.querySelector('#gfEmoji').value = emoji;
-        });
-        bd.querySelector('#gfOk').addEventListener('click', function () {
-          var name = bd.querySelector('#gfName').value.trim();
-          var em = bd.querySelector('#gfEmoji').value.trim() || emoji;
-          var wish = bd.querySelector('#gfWish').value.trim();
-          var fen = 0;
-          if (side === 'out') {
-            var p = parseFloat(bd.querySelector('#gfPrice').value);
-            if (!name && !(p > 0)) { XZ.toast('至少写个名字，或标个金额。'); return; }
-            fen = isNaN(p) ? 0 : Math.max(0, Math.round(p * 100));
-            if (fen > 0) XZ.rpWalletAdd('my', -fen, cid);
-          } else if (!name) { XZ.toast('写个名字。'); return; }
-          var e = XZ.giftAdd(cid, side, name, em, wish, fen);
-          if (side === 'out') {
-            /* 出卡（2026-11-19 与聊天页礼物屋统一口径）：m.gift 带 lid 与 pending，
-               TA 3~8 秒必领（XZ.giftRespond），领取后按概率在卡上回一句／回一件卡。
-               老的「进册子＋聊天里说一句」文字口径删了——回礼由 giftRespond 统一掷。 */
-            var m = XZ.push('me', wish || ('送出一件礼物：' + e.name), {
-              kind: 'gift',
-              gift: { lid: e.id, name: e.name, emoji: e.emoji, fen: fen, wish: wish, ts: Date.now(), status: 'pending', reps: [] }
-            }, cid);
-            setTimeout(function () { XZ.giftRespond(cid, m.id); }, 3000 + Math.random() * 5000);
-          }
-          XZ.toast(side === 'out' ? '送出去了。' : '记下了。');
-          paint();
-        });
-      });
-    }
-    root.querySelector('#gbSend').addEventListener('click', function () { openForm('out'); });
-    root.querySelector('#gbRec').addEventListener('click', function () { openForm('in'); });
+    /* 送礼 / 记一件入口已撤（2026-11-28 用户口径）；送礼仍走聊天页礼物屋。 */
 
     /* 卡片点开：详情弹层——心意留言、上面的对话（双方都能追）、删这件 */
     root.querySelector('#gbGrid').addEventListener('click', function (ev) {
@@ -762,6 +707,92 @@
         });
         paintReps();
       });
+    });
+    paint();
+  }
+
+  /* 外卖记录（2026-11-30，用户报「联系人主页缺少外卖记录」；2026-12-01 补上「我点的／TA请的」
+     两枚页签，与礼物柜同一套 .gb-tabs 形制）：
+     账本本来就是 data.takeout[cid]（跟聊天页「订单」同一本，不另存一份），
+     这里只做**这一位的账**：我点的与 TA 请的分两数、两页签，下面按右上角选中的时间摊订单。
+     一单一行纸卡，沿用聊天页订单那套 .wm-hord 行语言（店名／状态／时刻 → 菜名 → 金额与去向），
+     把那几枚按钮（详情／再来一单）摘掉——这是记录页，点单仍在聊天页底栏。 */
+  function paneTakeout(root, cid, view) {
+    var tw = XZ.taWordOf(cid);
+    /* 页签记在 view 上：xz:data 重画后还落回原来那一侧（与礼物柜同款，见 paneGift）。
+       须在 innerHTML 之前取——模板要用它落 sel。 */
+    var tab = view.wmTab || 'out';
+    root.innerHTML =
+      '<button class="tf-backtoday" id="wmViewing" type="button" style="display:none"></button>' +
+      '<div class="gb-hero">' +
+      '<div class="gb-stat"><b id="wmMine">0</b><span>我点的</span></div>' +
+      '<div class="gb-stat"><b id="wmTa">0</b><span>' + XZ.esc(tw) + '请的</span></div>' +
+      '</div>' +
+      '<div class="gb-tabs">' +
+      '<button class="gb-tab' + (tab === 'out' ? ' sel' : '') + '" data-k="out" type="button">我点的</button>' +
+      '<button class="gb-tab' + (tab === 'in' ? ' sel' : '') + '" data-k="in" type="button">' + XZ.esc(tw) + '请的</button>' +
+      '</div>' +
+      '<div class="dl-dayhd"><h2 class="dl-day" id="wmDay"></h2><span class="pf-meta" id="wmCount"></span></div>' +
+      '<div class="wm-hist" id="wmList"></div>';
+
+    var ST = { placed: '接单中', accepted: '已接单', onway: '在路上', arrived: '已送到' };
+
+    function paint() {
+      spanHead(root, 'wmDay', 'wmViewing', view);
+      var all = XZ.takeoutOf(cid) || [];
+      root.querySelector('#wmMine').textContent = all.filter(function (o) { return o && o.by !== 'ta'; }).length;
+      root.querySelector('#wmTa').textContent = all.filter(function (o) { return o && o.by === 'ta'; }).length;
+
+      var rows = [];
+      all.forEach(function (o) {
+        if (!o || !o.id) return;
+        if ((o.by === 'ta') !== (tab === 'in')) return;
+        var t = o.placedAt || 0;
+        if (!t || !inSpan(t, view.day, view.span)) return;
+        var st = XZ.takeoutStatusAt(o);
+        var tone = XZ.takeoutTone(o.shopId);
+        var names = (o.items || []).map(function (it) {
+          return XZ.esc(it.name || '一份') + ' ×' + Math.max(1, Math.round(it.qty || 1));
+        }).join('、');
+        var dest = o.to === 'me' ? '送到你这边' : '送到' + XZ.esc(tw) + '那边';
+        if (o.by === 'ta') dest += ' · ' + XZ.esc(tw) + ' 请你';
+        rows.push({
+          t: t,
+          html: '<div class="wm-hord" style="--shop-ink:' + tone.ink + ';--shop-soft:' + tone.soft +
+            ';--shop-line:' + tone.line + '">' +
+            '<div class="wm-hhd"><b>' + XZ.esc(o.shop || '外卖') + '</b>' +
+            '<span>' + XZ.esc(ST[st] || '接单中') + '</span><time>' + XZ.hm(t) + '</time></div>' +
+            '<p class="wm-hitems">' + (names || '一单外卖') + '</p>' +
+            '<div class="wm-hft"><span>' + XZ.rpFen(o.fen || 0) + ' · ' + XZ.esc(dest) + '</span></div>' +
+            '</div>'
+        });
+      });
+
+      var box = root.querySelector('#wmList');
+      root.querySelector('#wmCount').textContent = rows.length ? '共 ' + rows.length + ' 单' : '';
+      if (!rows.length) {
+        var sideCount = all.filter(function (o) { return o && (o.by === 'ta') === (tab === 'in'); }).length;
+        box.innerHTML = emptyCard(I.takeout,
+          sideCount
+            ? spanEmptyWord(view) + '没有外卖记录。'
+            : (tab === 'out'
+              ? '你还没点过外卖。聊天页底栏那枚外卖点一顿，这里就有了。'
+              : XZ.esc(tw) + '还没请过你。'));
+        return;
+      }
+      box.innerHTML = spanRows(rows, view);
+    }
+    root.querySelector('#wmViewing').addEventListener('click', function () {
+      view.day = todayKey();
+      paint();
+    });
+    root.querySelector('.gb-tabs').addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('.gb-tab') : null;
+      if (!b) return;
+      tab = b.dataset.k;
+      view.wmTab = tab;
+      root.querySelectorAll('.gb-tab').forEach(function (t) { t.classList.toggle('sel', t === b); });
+      paint();
     });
     paint();
   }
@@ -1008,7 +1039,10 @@
         { k: 'status', ico: I.status, label: '状态' },
         { k: 'letter', ico: I.mail, label: '信件' },
         { k: 'bank', ico: I.bank, label: '存款' },
-        { k: 'gift', ico: I.gift, label: '礼物' }
+        { k: 'gift', ico: I.gift, label: '礼物' },
+        /* 2026-11-30 用户报「联系人主页缺少外卖记录」：外卖账在 data.takeout[cid]，
+           聊天页底栏的「订单」藏在点单面板里，这一页原先没有入口——补成第六枚。 */
+        { k: 'takeout', ico: I.takeout, label: '外卖' }
       ];
 
       root.innerHTML =
@@ -1042,11 +1076,22 @@
         '<span class="pf-nowico" aria-hidden="true">' + I.status + '</span>' +
         '<span class="pf-state" id="pfState"></span>' +
         '</div>' +
-        /* 关系摘要（2026-11-21）：条数与最近一次，用聊天账本现算，不落新字段。 */
+        /* 关系摘要（2026-11-21 加，2026-11-28 改口径）：只统计今天的条数与最近一次，
+           用聊天账本现算，不落新字段。 */
         '<p class="pf-rel" id="pfRel"></p>' +
+        /* 这一位的玩页（2026-11-30）：展柜／周边／抽字符从抽屉顶栏搬到这一页。
+           不占下面那排页签（那是档案），也不占顶栏（那排刚清空）——
+           头像下面一条安静的文字链，点一枚跳整页。 */
+        '<div class="pf-play" role="group" aria-label="这一位的玩法">' +
+        '<button type="button" class="pf-play-b" data-k="cabinet">展柜</button>' +
+        '<i aria-hidden="true">·</i>' +
+        '<button type="button" class="pf-play-b" data-k="box">周边</button>' +
+        '<i aria-hidden="true">·</i>' +
+        '<button type="button" class="pf-play-b" data-k="glyph">抽字符</button>' +
+        '</div>' +
         '</section>' +
 
-        /* ---------- 五枚快捷入口：不换页，就地换 #pfPane ---------- */
+        /* ---------- 六枚快捷入口：不换页，就地换 #pfPane ---------- */
         '<nav class="pf-tabs" id="pfTabs" aria-label="快捷入口">' +
         TABS.map(function (t, i) {
           return '<button class="pf-tab' + (i === 0 ? ' on' : '') + '" type="button" data-k="' + t.k +
@@ -1057,9 +1102,6 @@
         /* ---------- 面板：一枚入口一块，showPane 就地换 ---------- */
         '<div class="pf-pane" id="pfPane"></div>' +
 
-        /* ---------- 页尾：把列表末尾的空白收住（2026-11-21） ---------- */
-        '<div class="pf-foot" id="pfFoot"></div>' +
-
         '</div>' +
         '</div>';
 
@@ -1068,7 +1110,13 @@
       var stEl = root.querySelector('#pfState');
       var relEl = root.querySelector('#pfRel');
       var paneEl = root.querySelector('#pfPane');
-      var footEl = root.querySelector('#pfFoot');
+      /* 玩链：整页跳，先确保当前这一位就是这一页的 cid（深链 ?cid= 进来的也一样）。 */
+      root.querySelectorAll('.pf-play-b').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (XZ.contactId() !== cid && XZ.switchContact) XZ.switchContact(cid);
+          XZ.go(b.dataset.k);
+        });
+      });
       var active = 'sched';
       /* 右上角日历按钮管的「正在看哪一段」：day 是锚点、span 是档位（日／周／月），
          日程记录与状态时间线都听它（默认今天 · 日档） */
@@ -1082,7 +1130,8 @@
         status: function () { paneStatus(paneEl, cid, view); },
         letter: function () { paneLetter(paneEl, cid, view); },
         bank: function () { paneBank(paneEl, cid, view); },
-        gift: function () { paneGift(paneEl, cid, view); }
+        gift: function () { paneGift(paneEl, cid, view); },
+        takeout: function () { paneTakeout(paneEl, cid, view); }
       };
 
       function showPane(k) {
@@ -1095,34 +1144,31 @@
            不随面板摘放——原先按 active 藏了信件/存款/礼物三块，看着像抽风。 */
         paneEl.innerHTML = '';
         (painters[k] || painters.sched)();
-        paintFoot();
       }
       /* 权限中心「细调」跳进来（2026-11-19）：直接落到「装扮」那枚页签。 */
       XZ.pfShowPane = showPane;
 
-      /* 名片下那行关系摘要（2026-11-21）：只数现有聊天账本，不新增字段。
-         只写「条数 ＋ 最近一次」，不写「认识多少天」——首条消息会被裁剪，算出来不准。 */
+      /* 名片下那行关系摘要（2026-11-21 加，2026-11-28 用户圈图改口径）：
+         只统计**今天**（本地日）的条数与最近一次，不再把全部历史条数摆出来；
+         下方「今天」那块写着 1 条，上面却写 549 条，两把尺摆一起读着像坏的。
+         只数现有聊天账本，不新增字段；首条消息会被裁剪，所以不写「认识多少天」。 */
       function paintRel() {
         var msgs = (XZ.data.chats && XZ.data.chats[cid] && XZ.data.chats[cid].msgs) || [];
-        var n = msgs.length;
-        if (!n) { relEl.textContent = '还没有聊过'; return; }
-        var last = msgs[n - 1];
-        var at = last ? (last.t || (last.rp && last.rp.ts) || 0) : 0;
-        relEl.textContent = '共 ' + n + ' 条消息' + (at ? ' · 最近 ' + XZ.hm(at) : '');
+        var day = todayKey();
+        var n = 0, lastAt = 0;
+        msgs.forEach(function (m) {
+          if (!m) return;
+          var at = m.t || (m.rp && m.rp.ts) || 0;
+          if (!at || keyOf(at) !== day) return;
+          n++;
+          if (at > lastAt) lastAt = at;
+        });
+        if (!n) { relEl.textContent = '今天还没有聊过'; return; }
+        relEl.textContent = '今天共 ' + n + ' 条消息' + (lastAt ? ' · 最近 ' + XZ.hm(lastAt) : '');
       }
 
-      /* 页尾（2026-11-21）：日程看今天时写「下一拍」，其余给一句「先到这儿」，
-         把列表末尾的空白收成一句话，而不是一条悬空的线。 */
-      function paintFoot() {
-        var txt = spanEmptyWord(view) + '先到这儿';
-        if (active === 'sched' && view.span === 'day' && view.day === todayKey()) {
-          var cur = XZ.dlOf(cid) || {};
-          txt = (cur.nextAt && cur.nextAt > Date.now())
-            ? '下一次日常 · 约 ' + XZ.hm(cur.nextAt)
-            : '下一次日常 · 快到了';
-        }
-        footEl.innerHTML = (active === 'sched' ? I.clock : '') + '<span>' + txt + '</span>';
-      }
+      /* 2026-11-28：页尾那句「先到这儿／下一次日常」整块删除（用户口径：很奇怪）。
+         列表末尾留白即可，不再收口成一句话；I.clock / .pf-foot 一并退场。 */
 
       function paint() {
         var c = XZ.contact(cid);
@@ -1140,7 +1186,6 @@
 
         paintRel();
         (painters[active])();
-        paintFoot();
       }
       function openEditor() {
         if (XZ.openContactEditor) XZ.openContactEditor(cid);
@@ -1196,7 +1241,7 @@
             if (!isNow) back.textContent = '回到' + spanBackWord(tmp.span);
           }
           function paintList() {
-            /* 日子的并集：当前面板那本账（日程／状态／信件／流水／礼物）＋ 留言那本账——
+            /* 日子的并集：当前面板那本账（日程／状态／信件／流水／礼物／外卖）＋ 留言那本账——
                留言 2026-11-20 搬进这张日历后，有留言的日子也得能点着跳过去。 */
             var seen = {};
             var days = [];
@@ -1219,12 +1264,17 @@
               XZ.giftsOf(cid).forEach(function (x) {
                 if (x && x.t) addDay(keyOf(x.t));
               });
+            } else if (active === 'takeout') {
+              /* 外卖看的是下单日（跟礼物一样按记录的时刻），不是送达时刻。 */
+              XZ.takeoutOf(cid).forEach(function (o) {
+                if (o && o.placedAt) addDay(keyOf(o.placedAt));
+              });
             } else {
               XZ.dlLogOf(cid).forEach(function (x) {
                 if (x && x.t) addDay(keyOf(x.t));
               });
             }
-            XZ.dailyLog().forEach(function (e) {
+            XZ.dailyLog(cid).forEach(function (e) {
               if (e && e.d) addDay(e.d);
             });
             var today = todayKey();
@@ -1243,10 +1293,12 @@
              今天的块还给一枚「回 一 句」，点开原来的留言面板（回话／TA 接的那句都在那儿）。 */
           function paintDaily() {
             var k = tmp.day;
-            var e = XZ.dailyLog().filter(function (x) { return x && x.d === k; })[0] || null;
+            if (k === todayKey()) XZ.dailyEnsure(cid);
+            var e = XZ.dailyLog(cid).filter(function (x) { return x && x.d === k; })[0] || null;
             if (k === todayKey()) {
               if (!e) e = { d: k, t: Date.now(), text: '', mine: '', ta: '' };
-              if (XZ.data.daily && XZ.data.daily.d === k && XZ.data.daily.text) e.text = XZ.data.daily.text;
+              var dailyNow = XZ.dailyOf(cid);
+              if (dailyNow && dailyNow.d === k && dailyNow.text) e.text = dailyNow.text;
             }
             var box = bd.querySelector('#dsDaily');
             if (!e || !(e.text || e.mine || e.ta)) {
@@ -1479,7 +1531,6 @@
             view.day = tmp.day;
             view.span = tmp.span;
             (painters[active])();
-            paintFoot();
           }
         });
       });

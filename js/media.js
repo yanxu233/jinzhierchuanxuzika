@@ -25,68 +25,81 @@
      现在按张失败：这一张退回 inline，下一张照常再试 IDB。 */
   function idbFailSay() { return new Error('本机存不下'); }
 
-  /* ---------- 图片 ---------- */
-  function pickImage(cb, onErr) {
-    var input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.style.display = 'none';
-    document.body.appendChild(input);
-    input.addEventListener('change', function () {
-      var f = input.files && input.files[0];
-      document.body.removeChild(input);
-      if (!f) return;
-      /* 压到 900px 再进本机：聊天里的图是给人看的，不是存档。 */
-      XZ.readImageScaled(f, 900, function (dataUrl) {
-        var key = keyOf('img');
-        XZ.idbSet(key, dataUrl).then(function () {
-          cb({ key: key });
-        }).catch(function () {
-          cb({ key: key, inline: dataUrl });
-        });
-      }, function (err) {
-        if (onErr) onErr(err);
-      });
-    });
-    input.click();
-  }
-
-  /* 批量多选（周边架上架用）：input.multiple，逐张压缩、逐张进本机
-     （按张失败退 inline、单张读不进来就跳过——别让一张废图拖垮整批），
-     全部完成后一次 cb（数组）。pickImage 单选原样保留，两条路互不掺和。 */
-  function pickImages(cb, onErr) {
-    var input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.multiple = true;
-    input.style.display = 'none';
-    document.body.appendChild(input);
-    input.addEventListener('change', function () {
-      var files = Array.prototype.slice.call(input.files || []);
-      document.body.removeChild(input);
-      if (!files.length) return;
-      var out = [];
-      (function step(i) {
-        if (i >= files.length) {
-          if (out.length) cb(out);
-          else if (onErr) onErr(new Error('一张都读不进来'));
-          return;
-        }
-        XZ.readImageScaled(files[i], 900, function (dataUrl) {
-          var key = keyOf('img');
-          XZ.idbSet(key, dataUrl).then(function () {
-            out.push({ key: key }); step(i + 1);
-          }).catch(function () {
-            out.push({ key: key, inline: dataUrl }); step(i + 1);
+  /* ---------- 图片 ----------
+     隐藏的 file input 复用一枚（单选／多选各一枚）：以前每点一次选图就往 body
+     里塞一个 input，只有 change 才摘；在选图框里点「取消」根本没有 change，
+     连点几次就攒几个孤儿节点。现在同一枚反复用——选完把 value 清空（同一张图
+     再选一次也照样派 change），回调每次调用前重新挂，不攒节点也不串台。 */
+  var pickers = {};
+  function pickFiles(multiple, cb, onErr) {
+    var k = multiple ? 'many' : 'one';
+    var input = pickers[k];
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.multiple = !!multiple;
+      input.style.display = 'none';
+      document.body.appendChild(input);
+      var handlers = null;
+      input.addEventListener('change', function () {
+        var h = handlers;
+        handlers = null;
+        var files = Array.prototype.slice.call(input.files || []);
+        input.value = '';                 /* 同一张图再选一次也要派 change */
+        if (!h) return;
+        if (multiple) {
+          /* 批量（周边架上架用）：逐张压缩、逐张进本机，按张失败退 inline、
+             单张读不进来就跳过——别让一张废图拖垮整批，全部完成后一次 cb。 */
+          if (!files.length) return;
+          var out = [];
+          (function step(i) {
+            if (i >= files.length) {
+              if (out.length) h.cb(out);
+              else if (h.onErr) h.onErr(new Error('一张都读不进来'));
+              return;
+            }
+            /* 压到 900px 再进本机：聊天里的图是给人看的，不是存档。 */
+            XZ.readImageScaled(files[i], 900, function (dataUrl) {
+              var key = keyOf('img');
+              XZ.idbSet(key, dataUrl).then(function () {
+                out.push({ key: key }); step(i + 1);
+              }).catch(function () {
+                out.push({ key: key, inline: dataUrl }); step(i + 1);
+              });
+            }, function () { step(i + 1); });
+          })(0);
+        } else {
+          var f = files[0];
+          if (!f) return;
+          XZ.readImageScaled(f, 900, function (dataUrl) {
+            var key = keyOf('img');
+            XZ.idbSet(key, dataUrl).then(function () {
+              h.cb({ key: key });
+            }).catch(function () {
+              h.cb({ key: key, inline: dataUrl });
+            });
+          }, function (err) {
+            if (h.onErr) h.onErr(err);
           });
-        }, function () { step(i + 1); });
-      })(0);
-    });
+        }
+      });
+      /* 现代浏览器取消选图框会派 cancel（老浏览器不派也无妨：下一次调用
+         会直接覆盖 handlers，同一枚 input 不会攒出孤儿节点）。 */
+      input.addEventListener('cancel', function () { handlers = null; });
+      input.__xzHandlers = function (h) { handlers = h; };
+      pickers[k] = input;
+    }
+    input.__xzHandlers({ cb: cb, onErr: onErr });
     input.click();
   }
+  function pickImage(cb, onErr) { pickFiles(false, cb, onErr); }
+  function pickImages(cb, onErr) { pickFiles(true, cb, onErr); }
 
   /* ---------- 语音 ---------- */
   var rec = null, chunks = [], stream = null, recT0 = 0;
+  var starting = false;   /* getUserMedia 还在等许可：这期间再点不许开第二路 */
+  var recSeq = 0;         /* 代次：取消让还在等的那一声作废，别等它回来才挂上去 */
 
   function canRecord() {
     return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
@@ -108,46 +121,71 @@
       if (onErr) onErr(new Error('这台设备不支持录音'));
       return false;
     }
+    /* 重入闸：getUserMedia 是异步的，连点两次会在许可弹出来之前排两次请求；
+       第一次拿到的 stream 被第二次覆盖、那只 100ms 的钟还盯着全局 rec
+       （其实是第二枚），第一路麦克风与定时器都漏着。正在等许可或正在录就当场回绝。 */
+    if (starting || (rec && rec.state !== 'inactive')) {
+      if (onErr) onErr(new Error('正在录音'));
+      return false;
+    }
+    starting = true;
+    var mySeq = ++recSeq;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+      /* 许可还没回来就被取消了：把这一路流就地收掉，不再挂到全局，
+         也别动 starting（后来新起的那一路还在等许可）。 */
+      if (mySeq !== recSeq) { stopStream(s); return; }
+      starting = false;
       stream = s;
-      chunks = [];
+      var localChunks = chunks = [];
       var mime = pickMime();
-      try {
-        rec = mime ? new MediaRecorder(s, { mimeType: mime }) : new MediaRecorder(s);
-      } catch (e) {
-        rec = new MediaRecorder(s);
-      }
-      rec.ondataavailable = function (e) {
-        if (e.data && e.data.size) chunks.push(e.data);
+      var mr;
+      try { mr = mime ? new MediaRecorder(s, { mimeType: mime }) : new MediaRecorder(s); }
+      catch (e) { mr = new MediaRecorder(s); }
+      rec = mr;
+      var tickT = 0;
+      mr.ondataavailable = function (e) {
+        if (e.data && e.data.size) localChunks.push(e.data);
       };
-      rec.onstop = function () {
-        var type = (rec && rec.mimeType) || 'audio/webm';
-        var blob = new Blob(chunks, { type: type });
+      mr.onstop = function () {
+        /* 钟绑在自己这一枚 recorder 的 onstop 上，不再靠全局 rec 碰运气 */
+        if (tickT) { clearInterval(tickT); tickT = 0; }
+        var type = mr.mimeType || 'audio/webm';
+        var blob = new Blob(localChunks, { type: type });
         var dur = Math.max(0.1, (Date.now() - recT0) / 1000);
-        stopTracks();
-        rec = null; chunks = []; stream = null;
+        if (rec === mr) { rec = null; chunks = []; }
+        if (stream === s) stream = null;
+        stopStream(s);
         if (onDone) onDone(blob, dur);
       };
       recT0 = Date.now();
-      rec.start();
+      mr.start();
       if (onTick) {
         onTick(0);
-        var t = setInterval(function () {
-          if (!rec) { clearInterval(t); return; }
+        tickT = setInterval(function () {
+          /* 只认自己这一路：旁边又起一枚也不会把这只钟挪走/留着不停 */
+          if (mySeq !== recSeq || mr.state === 'inactive' || rec !== mr) {
+            clearInterval(tickT); tickT = 0; return;
+          }
           onTick((Date.now() - recT0) / 1000);
         }, 100);
       }
     }).catch(function (err) {
+      /* 被取消后迟到的失败别去 stopTracks——那会把后来新一路的流一起掐掉 */
+      if (mySeq !== recSeq) return;
+      starting = false;
       stopTracks();
       if (onErr) onErr(err || new Error('麦克风没打开'));
     });
     return true;
   }
 
-  function stopTracks() {
-    if (stream && stream.getTracks) {
-      stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+  function stopStream(s) {
+    if (s && s.getTracks) {
+      s.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
     }
+  }
+  function stopTracks() {
+    stopStream(stream);
     stream = null;
   }
 
@@ -158,17 +196,24 @@
   }
 
   function cancelRecord() {
-    if (rec && rec.state !== 'inactive') {
-      rec.onstop = null;
-      try { rec.stop(); } catch (e) {}
+    recSeq++;                 /* 让还在等许可的那一声作废 */
+    starting = false;
+    var mr = rec;
+    if (mr && mr.state !== 'inactive') {
+      mr.onstop = null;
+      try { mr.stop(); } catch (e) {}
     }
+    /* mr.onstop 被摘了，它那只 100ms 的钟下一拍会认出代次不对自己收掉 */
     stopTracks();
     rec = null; chunks = []; stream = null;
   }
 
-  /* ---------- 存取 ---------- */
+  /* 存字节并回那把钥匙（2026-11-28）：所有调用方（聊天/字卡库语音、小框语音）
+     都拿 then(function(key){ push(media:key) }) 接它——以前 idbSet 成功后
+     resolve 空值，语音消息的 media 是空串（听不出来但存不下），这里补上。 */
   function put(key, val) {
-    return XZ.idbSet(key, val).catch(function () { throw idbFailSay(); });
+    return XZ.idbSet(key, val).then(function () { return key; })
+      .catch(function () { throw idbFailSay(); });
   }
 
   /* 把一张 dataURL 存进本机，落一把新钥匙（2026-11-20 抠图去背用）：
@@ -200,9 +245,10 @@
       var u = URL.createObjectURL(v);
       if (urlCache) {
         if (urlCache.size >= URL_CACHE_MAX) {
-          var oldest = urlCache.keys().next().value;
-          try { URL.revokeObjectURL(urlCache.get(oldest)); } catch (e) {}
-          urlCache.delete(oldest);
+          /* 只把 Map 那一格让出来，别 revoke：这个 blob: 可能还挂在已经渲出的
+             <img>/<audio> 或 --cx-img / --callbg-img 上，revoke 后重载就空白/无声。
+             地址留到页面卸载统一收；显式换图/删图仍走下面的 forget() 当场收。 */
+          urlCache.delete(urlCache.keys().next().value);
         }
         urlCache.set(key, u);
       }
@@ -211,11 +257,19 @@
   }
 
   /* 换掉／删掉一个 key 的字节后要把地址缓存也撤掉，否则聊天卡还会端出旧图。
-     占卜牌面换图（dvimg:）走这条，普通图片从不原地覆盖，所以只有这里需要。 */
+     普通图片从不原地覆盖，只有原地替换那一类才走这条（原 dvimg: 换图已于 2026-11-26 退场）。 */
   function forget(key) {
     if (!urlCache || !urlCache.has(key)) return;
     try { URL.revokeObjectURL(urlCache.get(key)); } catch (e) {}
     urlCache.delete(key);
+  }
+
+  /* 淘汰时不 revoke 的地址，页面关掉时由浏览器一起收；这里只把 Map 清空。 */
+  if (urlCache && typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', function () {
+      urlCache.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+      urlCache.clear();
+    });
   }
 
   XZ.media = {

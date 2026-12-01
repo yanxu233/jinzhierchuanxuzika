@@ -43,14 +43,15 @@ await copyFile(path.join(nm, 'local-notifications', 'dist', 'plugin.js'),
 
 /* vendor 必须排在 native.js 之前：native.js 一加载就要读这两个全局。 */
 const inject =
-  '<script src="js/vendor/capacitor.js"></script>\n' +
-  '<script src="js/vendor/capacitor-local-notifications.js"></script>\n';
+  '<script defer src="js/vendor/capacitor.js"></script>\n' +
+  '<script defer src="js/vendor/capacitor-local-notifications.js"></script>\n';
 const htmlPath = path.join(www, 'index.html');
 let html = await readFile(htmlPath, 'utf8');
 if (!html.includes('js/vendor/capacitor.js')) {
-  const anchor = '<script src="js/version.js';
-  if (!html.includes(anchor)) { console.error('[sync-web] index.html 里找不到 version.js 插入点'); process.exit(1); }
-  html = html.replace(anchor, inject + anchor);
+  const anchor = /<script\b[^>]*src="js\/version\.js[^>]*>/;
+  const hit = html.match(anchor);
+  if (!hit) { console.error('[sync-web] index.html 里找不到 version.js 插入点'); process.exit(1); }
+  html = html.replace(anchor, inject + hit[0]);
   await writeFile(htmlPath, html, 'utf8');
 }
 

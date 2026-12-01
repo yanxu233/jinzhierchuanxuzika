@@ -115,7 +115,7 @@ function getJSON(p) {
 
     /* 收干随机性：一条回一条、纯文字、回话等 1~1.5 秒 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.pokeProb = 0; s.bubbles = 1;
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.stkLikePct = 0; s.stkWantPct = 0;
@@ -124,7 +124,6 @@ function getJSON(p) {
       s.rnOn = true; s.rnProb = 0; s.rnTipOn = true; s.rnTipProb = 0;
       s.strayOn = true; s.strayProb = 0;
       s.rpAuto = { pct: 0, daily: 0 };
-      try { var pc = XZ.plCfg(); pc.reqProb = 0; XZ.data.settings.player = pc; } catch (e) {}
       if (s.mail) s.mail.on = false;
       if (s.multiCard) s.multiCard.on = false;
       s.tsOn = false;
@@ -178,7 +177,7 @@ function getJSON(p) {
        （骰子在排期那刻已定），由在途轮的落点覆盖（回话或已读不回）。
        这里只验「后发的那句之后确实有动静」，不验必须有独立一轮。 */
     console.log('\n[C] 在途再发：上一轮在途时发下一句 → 等在途轮落点');
-    await ev(`(function(){ XZ.data.settings.rnProb = 20; XZ.data.settings.replyMin = 1; XZ.data.settings.replyMax = 3; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 20; XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 3; XZ.save(); })()`);
     await ev(`XZ.push('me', '在途组第一句', null, XZ.contactId()); XZ.cxReply(false);`);
     await sleep(300);   /* 上一轮确定已在途（1~3s 后落） */
     await ev(`XZ.push('me', '在途组第二句', null, XZ.contactId()); XZ.cxReply(false);`);
@@ -195,7 +194,7 @@ function getJSON(p) {
 
     /* ============ D. 实验：rnProb=100 → 发一句 → 切 #/letter ============ */
     console.log('\n[D] 实验：rnProb=100 → 发一句 → 立刻切 #/letter');
-    await ev(`(function(){ XZ.data.settings.rnProb = 100; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 100; XZ.save(); })()`);
     const tD = await ev(`Date.now()`);
     await ev(`XZ.push('me', '信箱组这句', null, XZ.contactId()); XZ.cxReply(false); location.hash = '#/letter';`);
     let d = await waitFor(async () => {
@@ -211,7 +210,7 @@ function getJSON(p) {
 
     /* 连击保底口径顺带对一遍：上一轮 rn 命中，这一轮必回（切页场景） */
     console.log('\n[E] 实验：上一轮 rn 命中 → 这轮必回（保底）+ 切页');
-    await ev(`(function(){ XZ.data.settings.rnProb = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 0; XZ.save(); })()`);
     await ev(`XZ.push('me', '保底组这句', null, XZ.contactId()); XZ.cxReply(false); location.hash = '#/profile';`);
     let e = await waitFor(async () => {
       const m = await lastNonMe();
@@ -221,7 +220,7 @@ function getJSON(p) {
 
     /* ============ F. 出厂节奏：发一句 → 切页 → 等满 45 秒 ============ */
     console.log('\n[F] 出厂节奏 1~40s：发一句 → 切 #/cards → 等满 45s');
-    await ev(`(function(){ XZ.data.settings.rnProb = 20; XZ.data.settings.replyMin = 1; XZ.data.settings.replyMax = 40; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 20; XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 40; XZ.save(); })()`);
     const tF = await ev(`Date.now()`);
     await ev(`XZ.push('me', '出厂节奏这句', null, XZ.contactId()); XZ.cxReply(false); location.hash = '#/cards';`);
     let f = await waitFor(async () => {
@@ -237,7 +236,7 @@ function getJSON(p) {
 
     /* ============ G. 在途刷新：发一句 → 2 秒后整页 reload → 等 45 秒 ============ */
     console.log('\n[G] 发一句 → 2 秒后整页刷新（模拟切后台被杀/重开）→ 等满 45s');
-    await ev(`(function(){ XZ.data.settings.replyMin = 1; XZ.data.settings.replyMax = 40; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 40; XZ.save(); })()`);
     const cntG0 = (await msgsOf()).length;
     await ev(`XZ.push('me', '刷新组这句', null, XZ.contactId()); XZ.cxReply(false);`);
     await sleep(2000);
@@ -265,7 +264,7 @@ function getJSON(p) {
 
     /* ============ H. 刷新后已读不回照掷：rn=100 → 发一句 → 刷新 → 补钟档 ============ */
     console.log('\n[H] rn=100 → 发一句 → 刷新 → 补钟那一轮照掷已读不回');
-    await ev(`(function(){ XZ.data.settings.rnProb = 100; XZ.data.settings.replyMin = 1; XZ.data.settings.replyMax = 40; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 100; XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 40; XZ.save(); })()`);
     const tH = await ev(`Date.now()`);
     await ev(`XZ.push('me', '补钟组这句', null, XZ.contactId()); XZ.cxReply(false);`);
     await sleep(2000);

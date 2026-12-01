@@ -7,12 +7,14 @@
    读起来成了「他说完最后一句才开始打字」（用户 2026-11-18 截图：
    「……」夹在「怎么了」和「刚刚又想到你了。」中间）。
 
-   量四件事：
+   量六件事：
    1. 回复链开跑（typing=true）时，三点存在且是 #chatList 的最后一个子节点；
    2. 关键：typing 还在时又落一条 TA 的话 / 我发的一句 —— 三点仍在最末，
       且几何上排在刚落地那条的**下面**（不是只看 class / 索引）；
    3. 反向对照：手工把三点挪回那条消息前面（复刻旧行为），量具必须量出「不在底部」；
-   4. 收尾：回复链跑完（typing=false）三点自己收起。
+   4. 收尾：回复链跑完（typing=false）三点自己收起；
+   5. 第一条实际回复落地时，三点必须在同一次重画里收起，不能等气泡链的 300~650ms 尾间隔；
+   6. 控制台无异常。
    =========================================================== */
 'use strict';
 
@@ -215,10 +217,49 @@ function getJSON(p) {
     let gone = false;
     for (let i = 0; i < 40; i++) {
       const s = await where();
-      if (!s.dots) { gone = true; break; }
+      if (!s.dots && await ev(`!XZ.cxPending()`)) { gone = true; break; }
       await sleep(250);
     }
     ok('typing=false 后三点消失', gone === true);
+
+    console.log('\n[6] 第一条实际回复落地：三点同帧收起，不等整轮收尾');
+    await sleep(1200);
+    const beforeTa = await ev(`XZ.chat().msgs.filter(function (m) { return m.from === 'ta'; }).length`);
+    await ev(`(function () {
+      var g = XZ.newGroup({ name: '正在输入回归', category: '主字卡', scope: 'public' });
+      XZ.addCards(g.id, ['这句回复落地后就不该再挂着正在输入']);
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.pokeProb = 0; s.quoteProb = 0; s.rcProb = 0;
+      s.rnOn = false; s.strayOn = false;
+      if (s.multiCard) s.multiCard.on = false;
+      XZ.touch();
+      window.__typingLateDots = 0;
+      window.__typingSawReply = false;
+      var oldMsgs = XZ.chat().msgs, oldLast = oldMsgs[oldMsgs.length - 1];
+      window.__typingBeforeLast = oldLast ? oldLast.id : '';
+      window.__typingOrigTouch = XZ.touch;
+      XZ.touch = function () {
+        window.__typingOrigTouch();
+        var msgs = XZ.chat().msgs, last = msgs[msgs.length - 1];
+        if (!window.__typingSawReply && last && last.from === 'ta' && last.id !== window.__typingBeforeLast) {
+          window.__typingSawReply = true;
+          if (document.querySelector('#chatList .msg-bubble.dots')) window.__typingLateDots++;
+        }
+      };
+    })()`);
+    await ev(`XZ.cxReply({ quick: true })`);
+    let arrived = false;
+    for (let i = 0; i < 24; i++) {
+      const n = await ev(`XZ.chat().msgs.filter(function (m) { return m.from === 'ta'; }).length`);
+      if (n > beforeTa) { arrived = true; break; }
+      await sleep(150);
+    }
+    const lateDots = await ev(`window.__typingLateDots`);
+    w = await where();
+    ok('收到 TA 的实际回复', arrived === true);
+    ok('回复落地同帧没有残留三点', lateDots === 0 && w.dots === false,
+      'late=' + lateDots + ' ' + JSON.stringify(w));
+    await ev(`XZ.touch = window.__typingOrigTouch`);
 
     ok('没有控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
 

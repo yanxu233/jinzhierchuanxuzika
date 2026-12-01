@@ -163,10 +163,8 @@ function getJSON(p) {
     ok('量到两条 with-txt', rows.length === 2, JSON.stringify(rows));
     const ta = rows[0], me = rows[1];
 
-    ok('TA 侧：图右缘贴正文列（右缝 ≤ 2px）', ta && Math.abs(ta.rightGap) <= 2, ta && ('rightGap=' + ta.rightGap));
-    ok('TA 侧：图高按源图 0.6 比例（没有 1:1 方框）', ta && Math.abs(ta.ratio - 0.6) < 0.05, ta && ('ratio=' + ta.ratio));
+    ok('TA 侧：混排表情包固定 110×110', ta && ta.imgW === 110 && ta.imgH === 110, ta && ('img=' + ta.imgW + '×' + ta.imgH));
     ok('TA 侧：文图间距就是 7px（±3）', ta && Math.abs(ta.textImgGap - 7) <= 3, ta && ('gap=' + ta.textImgGap));
-    ok('TA 侧：图宽跟正文列同宽（不再固定 180）', ta && ta.imgW > ta.bubW * 0.7, ta && ('imgW=' + ta.imgW + ' bubW=' + ta.bubW));
 
     ok('我侧（photo）：右缝 ≤ 2px', me && Math.abs(me.rightGap) <= 2, me && ('rightGap=' + me.rightGap));
     ok('我侧（photo）：高按源图比例', me && Math.abs(me.ratio - 0.6) < 0.05, me && ('ratio=' + me.ratio));
@@ -179,7 +177,7 @@ function getJSON(p) {
     })()`);
     await sleep(400);
     const shot = await send('Page.captureScreenshot', { format: 'png' });
-    const shotPath = 'C:/Users/Administrator/Desktop/序字卡/_shots/withtxt_after.png';
+    const shotPath = path.join(__dirname, '..', '_shots', 'withtxt_after.png');
     fs.writeFileSync(shotPath, Buffer.from(shot.result.data, 'base64'));
     ok('截图已存 _shots/withtxt_after.png', fs.existsSync(shotPath));
 

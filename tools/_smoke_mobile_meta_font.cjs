@@ -96,6 +96,7 @@ function getJSON(p) {
 
     console.log('\nA 移动 meta');
     ok('iOS 全屏壳 meta 有', await ev(`document.querySelector('meta[name="apple-mobile-web-app-capable"]').content === 'yes'`));
+    ok('iOS 主屏幕标题有', await ev(`document.querySelector('meta[name="apple-mobile-web-app-title"]').content === '序字卡'`));
     ok('iOS 状态栏样式 meta 有', await ev(`!!document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')`));
     ok('Android 全屏壳 meta 有', await ev(`document.querySelector('meta[name="mobile-web-app-capable"]').content === 'yes'`));
     ok('关掉电话号自动识别', await ev(`document.querySelector('meta[name="format-detection"]').content === 'telephone=no'`));

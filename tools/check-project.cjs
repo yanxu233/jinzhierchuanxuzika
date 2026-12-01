@@ -97,12 +97,17 @@ function main() {
     tag: match[0]
   }));
   const htmlStyles = tags.filter((item) => item.name === 'link' && attr(item.tag, 'rel').toLowerCase() === 'stylesheet');
-  const htmlScripts = tags.filter((item) => item.name === 'script' && attr(item.tag, 'src'));
+  const htmlScripts = tags.filter((item) => item.name === 'script' && (attr(item.tag, 'src') || attr(item.tag, 'data-lazy-src')));
+  /* 第二参要传**属性名**，不能传属性值（2026-11-26 懒加载脚本接进来时踩过：
+     传值会让正则去匹配 `js/x.js?v=1\\s*=`，一条都取不到，版本全报空）。 */
+  const refOf = (item) => item.name === 'link'
+    ? attr(item.tag, 'href')
+    : attr(item.tag, attr(item.tag, 'src') ? 'src' : 'data-lazy-src');
 
   compareList(htmlStyles.map((item) => splitVersion(attr(item.tag, 'href')).clean), manifest.styles, 'index.html 样式顺序');
-  compareList(htmlScripts.map((item) => splitVersion(attr(item.tag, 'src')).clean), manifest.scripts, 'index.html 脚本顺序');
+  compareList(htmlScripts.map((item) => splitVersion(refOf(item)).clean), manifest.scripts, 'index.html 脚本顺序');
   for (const item of [...htmlStyles, ...htmlScripts]) {
-    const ref = attr(item.tag, item.name === 'link' ? 'href' : 'src');
+    const ref = refOf(item);
     const version = splitVersion(ref).version;
     if (version !== String(manifest.assetVersion)) {
       fail(`index.html 资源版本不一致：${ref}，应为 v=${manifest.assetVersion}`);
@@ -131,12 +136,14 @@ function main() {
   const versionSrc = read('js/version.js');
   const versionMatch = versionSrc.match(/\bXZ\.VERSION\s*=\s*(['"])(.*?)\1/);
   const dateMatch = versionSrc.match(/\bXZ\.VERSION_DATE\s*=\s*(['"])(.*?)\1/);
-  const changelogMatch = versionSrc.match(/\bXZ\.CHANGELOG\s*=\s*\[\s*\{\s*v:\s*(['"])(.*?)\1\s*,\s*d:\s*(['"])(.*?)\3/m);
+  /* 记录 2026-11-27 起懒加载，搬到 js/changelog.js；版本号码仍只看 version.js。 */
+  const changelogSrc = read('js/changelog.js');
+  const changelogMatch = changelogSrc.match(/\bXZ\.CHANGELOG\s*=\s*\[\s*\{\s*v:\s*(['"])(.*?)\1\s*,\s*d:\s*(['"])(.*?)\3/m);
   if (!versionMatch || !dateMatch || !changelogMatch) {
-    fail('js/version.js 缺少产品版本、日期或首条更新记录');
+    fail('版本号码或首条更新记录缺失');
   } else {
-    if (changelogMatch[2] !== versionMatch[2]) fail('js/version.js 首条更新记录与 XZ.VERSION 不一致');
-    if (changelogMatch[4] !== dateMatch[2]) fail('js/version.js 首条更新记录与 XZ.VERSION_DATE 不一致');
+    if (changelogMatch[2] !== versionMatch[2]) fail('首条更新记录与 XZ.VERSION 不一致');
+    if (changelogMatch[4] !== dateMatch[2]) fail('首条更新记录与 XZ.VERSION_DATE 不一致');
   }
 
   const jsFiles = fs.readdirSync(path.join(ROOT, 'js')).filter((file) => file.endsWith('.js')).sort().map((file) => 'js/' + file);

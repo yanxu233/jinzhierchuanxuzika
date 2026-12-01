@@ -26,11 +26,17 @@ jobs:
         with:
           node-version: 20
 
-      # 部署产物 minify（源码不动，文件名/相对路径不变，?v= 与 SHELL 照旧有效）
-      - name: minify 到 dist/
+      # 先过一致性闸门：shell 清单、?v= 与 sw.js 版本、产品版本、JS 语法。
+      # 版本号漂移过一次（index.html 112248 / 清单 112247），CI 没拦住；
+      # 这一道放在 minify 前面，坏档直接红在 build，不往外发。
+      - name: 一致性检查
         run: |
           npm ci
-          node tools/build-dist.cjs
+          npm run check
+
+      # 部署产物 minify（源码不动，文件名/相对路径不变，?v= 与 SHELL 照旧有效）
+      - name: minify 到 dist/
+        run: node tools/build-dist.cjs
 
       - uses: actions/upload-pages-artifact@v3
         with:

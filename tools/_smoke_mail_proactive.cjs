@@ -72,6 +72,7 @@ function fresh(patch, extraGroups) {
      出厂 page 档的反向对照单独钉在 [2]（别把默认档改回去）。 */
   ctx.XZ.data.settings.letterMode = 'chat';
   ctx.XZ.__doc = ctx.document;   // 量具要按需改「人在哪一页」
+  ctx.XZ.__ctx = ctx;             // 量具可钉死 Math.random
   return ctx.XZ;
 }
 
@@ -110,13 +111,15 @@ console.log('\n[1] 出厂口径');
   ok('到点掷 60%', c.pct === 60, '→ ' + c.pct);
   ok('间隔 1~30 分钟', c.minMin === 1 && c.maxMin === 30, '→ ' + c.minMin + '~' + c.maxMin);
   ok('一封信 10~25 张卡（2026-11-20 晚改小的出厂）', c.minCards === 10 && c.maxCards === 25, '→ ' + c.minCards + '~' + c.maxCards);
-  ok('张数上限抬到 999（原先钉在 10）', (() => { XZ.data.settings.mail = { minCards: 990, maxCards: 5 }; const t = XZ.mailCfg(); const r = t.minCards === 990 && t.maxCards === 990; XZ.data.settings.mail = {}; return r; })());
+  ok('张数上限抬到 999（原先钉在 10）', (() => { XZ.behaviorOf('c0').mail = { minCards: 990, maxCards: 5 }; const t = XZ.mailCfg('c0'); const r = t.minCards === 990 && t.maxCards === 990; XZ.behaviorOf('c0').mail = {}; return r; })());
   ok('回信默认 100%（每封必回）', c.replyPct === 100, '→ ' + c.replyPct);
   ok('回信等 14~34 秒', c.replyMin === 14 && c.replyMax === 34, '→ ' + c.replyMin + '~' + c.replyMax);
   ok('组信默认带颜文字 / emoji', c.useKaomoji === true && c.useEmoji === true);
   ok('信内随机标点默认关（只用空格）', c.punct === false);
   ok('两类图源默认都勾着', c.attachSticker === true && c.attachImage === true);
   ok('夹图 0~1 张（有时期不夹）', c.minImages === 0 && c.maxImages === 1, '→ ' + c.minImages + '~' + c.maxImages);
+  ok('当面摊开默认开启', c.pushOn === true);
+  ok('摊开概率默认 30%', c.pushPct === 30, '→ ' + c.pushPct);
   ok('老档缺 mail 时不炸（回落出厂）', !!c && typeof c === 'object');
 }
 
@@ -242,7 +245,7 @@ console.log('\n[6] 组信取池');
   ok('emoji 进池', pool.indexOf('☕') >= 0);
   ok('图片钥匙挡在正文池外（idb: 不进正文）', !pool.some((x) => /^idb:/.test(x)));
 
-  XZ.data.settings.mail = Object.assign(XZ.mailCfg(), { useKaomoji: false, useEmoji: false });
+  XZ.behaviorOf('c0').mail = Object.assign(XZ.mailCfg('c0'), { useKaomoji: false, useEmoji: false });
   const pool2 = XZ.letterPool('c0');
   ok('两枚勾选都关：只剩主字卡', pool2.indexOf('(・ω・)') < 0 && pool2.indexOf('☕') < 0 && pool2.length === 6,
     '→ ' + pool2.length + ' 张');
@@ -250,11 +253,11 @@ console.log('\n[6] 组信取池');
 {
   /* punct 总闸：关着＝卡之间固定空格；开着且聊天那边选了符号＝按符号拼 */
   const XZ = fresh({ minCards: 3, maxCards: 3, punct: false });
-  XZ.data.settings.multiCard = { on: true, pct: 100, min: 2, max: 5, rand: true, syms: ['，'] };
+  XZ.behaviorOf('c0').multiCard = { on: true, pct: 100, min: 2, max: 5, rand: true, syms: ['，'] };
   const a = XZ.letterBody('c0');
   ok('信内总闸关：卡与卡只用空格', a.indexOf('，') < 0 && a.split(' ').length === 3, '→ 「' + a + '」');
 
-  XZ.data.settings.mail = Object.assign(XZ.mailCfg(), { punct: true });
+  XZ.behaviorOf('c0').mail = Object.assign(XZ.mailCfg('c0'), { punct: true });
   let hit = false;
   for (let i = 0; i < 30; i++) if (XZ.letterBody('c0').indexOf('，') >= 0) { hit = true; break; }
   ok('信内总闸开：按符号池拼（抽得到「，」）', hit);
@@ -268,7 +271,7 @@ console.log('\n[7] 信里夹图');
   ok('两类源都勾：池里三张全夹上（顶到库里那么多）', imgs.length === 3, '→ ' + imgs.join(','));
   ok('夹的都是图钥匙', imgs.every((x) => /^idb:/.test(x)));
 
-  XZ.data.settings.mail = Object.assign(XZ.mailCfg(), { attachSticker: false });
+  XZ.behaviorOf('c0').mail = Object.assign(XZ.mailCfg('c0'), { attachSticker: false });
   const imgs2 = XZ.mailImgs('c0');
   ok('关掉表情包：只剩「图片」那一张', imgs2.length === 1 && imgs2[0] === 'idb:p1', '→ ' + imgs2.join(','));
 }
@@ -301,9 +304,9 @@ console.log('\n[8] 回信');
   XZ.data.activeChat = 'c0';
   /* 甲寄出一封（写信页那一步的落库形） */
   XZ.letters().push({ id: 'sent1', from: 'me', kind: 'sent', text: '给你的信', t: Date.now() - 3000, read: true, cid: 'c0' });
-  /* 排一封回信，然后**切到乙**：答复仍该落在甲那本 */
-  XZ.data.mailReplyAt = Date.now() - 1;
-  XZ.data.mailReplyCid = 'c0';
+  /* 排一封回信并钉住 sent1，随后又寄出 sent2：到点仍应回 sent1，不串到最新那封。 */
+  XZ.mailReplySet('c0', Date.now() - 1, 'sent1');
+  XZ.letters().push({ id: 'sent2', from: 'me', kind: 'sent', text: '后来寄出的信', t: Date.now() - 2000, read: true, cid: 'c0' });
   XZ.data.activeChat = 'c1';
   const r = XZ.mailTick();
   const rs = lettersOf(XZ).filter((l) => l.kind === 'reply');
@@ -312,7 +315,16 @@ console.log('\n[8] 回信');
   ok('回信记着回的是哪封（replyTo）', rs[0] && rs[0].replyTo === 'sent1', '→ ' + (rs[0] && rs[0].replyTo));
   ok('回信留了指针（在 c0 那本）', /回了你一封信/.test(sysRows(XZ, 'c0').map((m) => m.text).join('|')));
   ok('回信落完把 mailReplyAt 清零', XZ.data.mailReplyAt === 0, '→ ' + XZ.data.mailReplyAt);
+  ok('回信落完把目标信槽清掉', !(XZ.data.mailReplyToByCid || {}).c0);
   ok('mailTodayCount 不数回信', XZ.mailTodayCount('c0') === 0, '→ ' + XZ.mailTodayCount('c0'));
+}
+{
+  const XZ = fresh({ daily: 1 });
+  XZ.letters().push({ id: 'persist-sent', from: 'me', kind: 'sent', text: '刷新后还要回这封', t: Date.now(), read: true, cid: 'c0' });
+  XZ.mailReplySet('c0', Date.now() + 60000, 'persist-sent');
+  XZ.flush();
+  XZ.load();
+  ok('在途回信的目标信刷新后仍在', (XZ.data.mailReplyToByCid || {}).c0 === 'persist-sent');
 }
 {
   const XZ = fresh({ daily: 1 });
@@ -328,10 +340,10 @@ console.log('\n[9] 接线');
   const letter = fs.readFileSync(path.join(ROOT, 'js', 'view-letter.js'), 'utf8');
   const chat = fs.readFileSync(path.join(ROOT, 'js', 'view-chuanxun.js'), 'utf8');
   ok('app.js 起了一口 30 秒的钟', /setInterval\(function \(\) \{/.test(app) && /XZ\.mailTick\(\);/, '');
-  ok('app.js 后台那一拍只跑回信（replyOnly）', /mailTick\(\{ replyOnly: true \}\)/.test(app));
-  ok('写信页回信概率读的是 mail.replyPct', /mailCfg\(\)/.test(letter) && /replyPct/.test(letter));
-  ok('写信页把回信排期写进 mailReplyAt / mailReplyCid',
-    /XZ\.data\.mailReplyAt\s*=/.test(letter) && /XZ\.data\.mailReplyCid\s*=/.test(letter));
+  ok('app.js 后台那一拍只跑回信（replyOnly）', /if \(document\.hidden\)[\s\S]{0,500}tick\('mailTick', \{ replyOnly: true \}\)/.test(app));
+  ok('写信页回信概率读的是 mail.replyPct', /mailCfg\(to\)/.test(letter) && /replyPct/.test(letter));
+  ok('写信页把回信排期与目标信写进按人待回钟',
+    /XZ\.mailReplySet\(to, at, msg\.id\)/.test(letter) && /mailReplyAtByCid/.test(letter));
   ok('写信页寄出时带 cid（分册）', /cid:\s*to/.test(letter));
   ok('写信页不再进页一把全标读', !/letters\(\)\.forEach\(function \(l\) \{ l\.read = true; \}\)/.test(letter));
   ok('列表有未读记号（.unread）', /unread/.test(letter));
@@ -365,6 +377,49 @@ console.log('\n[10] 当面摊开信');
     ok('摊开即已读', XZ.letterById('u1').read === true);
     ok('摊开时补一行当刻提示（mbPush）',
       XZ.chat('c0').msgs.some((m) => m.from === 'system' && m.mbPush && m.letter === 'u1'));
+    ok('系统消息写明联系人写了一封信',
+      XZ.chat('c0').msgs.some((m) => m.from === 'system' && m.letter === 'u1' && /写了一封信/.test(m.text || '')));
+  }
+  {
+    const { XZ, count } = ctxWith({ pushOn: true, pushPct: 30 });
+    let rolls = 0;
+    XZ.__ctx.__rand = () => { rolls++; return .99; };
+    vm.runInContext('Math.random = __rand', XZ.__ctx);
+    const first = XZ.maybePushLetter(null, 0);
+    const second = XZ.maybePushLetter(null, 0);
+    await sleep(60);
+    ok('30% 未中：不摊开', first === false && second === false && count() === 0);
+    ok('同一封未读信只掷一次（进页与来信不重复加概率）', rolls === 1, '→ rolls=' + rolls);
+  }
+  {
+    const { XZ, count } = ctxWith({ pushOn: true, pushPct: 30 });
+    XZ.push('system', '旧来信提示', { letter: 'u1' }, 'c0');
+    let rolls = 0;
+    XZ.__ctx.__rand = () => { rolls++; return .1; };
+    vm.runInContext('Math.random = __rand', XZ.__ctx);
+    const first = XZ.maybePushLetter(null, 0);
+    const second = XZ.maybePushLetter(null, 0);
+    const decisionRolls = rolls;
+    await sleep(60);
+    const rows = XZ.chat('c0').msgs.filter((m) => m.from === 'system' && m.letter === 'u1');
+    ok('30% 命中：只摊开一次', first === true && second === false && count() === 1 && decisionRolls === 1,
+      '→ first=' + first + ' second=' + second + ' opened=' + count() + ' rolls=' + decisionRolls);
+    ok('已有来信指针时更新原行，不重复落系统消息', rows.length === 1 && rows[0].mbPush === 1);
+    ok('摊开系统消息写明「写了一封信」', rows.length === 1 && /写了一封信/.test(rows[0].text || ''));
+  }
+  {
+    const XZ = fresh({ pushOn: true, pushPct: 100 });
+    let opened = 0;
+    XZ.sheet = function () { opened++; };
+    XZ.letters().push(
+      { id: 'old', from: 'ta', kind: 'proactive', cid: 'c0', text: '旧信', t: Date.now() - 2000, read: false },
+      { id: 'new', from: 'ta', kind: 'proactive', cid: 'c0', text: '新信', t: Date.now(), read: false }
+    );
+    XZ.__doc.body = { dataset: { view: 'chat' } };
+    XZ.__doc.querySelector = () => null;
+    XZ.maybePushLetter(null, 0);
+    await sleep(60);
+    ok('摊开的是最新那封未读信', opened === 1 && XZ.letterById('new').read === true && XZ.letterById('old').read === false);
   }
   {
     const { XZ, count } = ctxWith({ pushOn: false, pushPct: 100 });

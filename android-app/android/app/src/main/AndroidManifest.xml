@@ -3,8 +3,12 @@
 
     <!-- usesCleartextTraffic：网易云那条兜底官方外链会 302 到 http 的 CDN，targetSdk 28 起明文默认封死，
          不让明文就等于那一首直接哑（前两个 meting 实例是 https，只有兜底那一路要走 http） -->
+    <!-- allowBackup=false（2026-11-30）：聊天记录／字卡／图片全在 WebView 的
+         localStorage+IndexedDB 里，开着系统云备份等于把整本聊天往云上传；
+         而且 Auto Backup 有 25MB 配额，装不下就是静默失败。搬机器走站内「导出/导入」。 -->
     <application
-        android:allowBackup="true"
+        android:name=".XzApp"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -22,6 +26,7 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:screenOrientation="portrait"
             android:exported="true">
 
             <intent-filter>
@@ -29,7 +34,76 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 系统分享：别的 app 里「分享到序字卡」/ 选中文字「序字卡」，
+                 只收文字与图片，进来后存进字卡库（XZ.shareIn）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- 长按桌面图标那四枚快捷方式（res/xml/shortcuts.xml）。 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+
         </activity>
+
+        <!-- 通知栏「回一句 / 拍一拍 / 晚点回 / 全部已读」的落点。
+             用 BroadcastReceiver 是为了不打开主界面；exported=false，只让本 app 的
+             PendingIntent 发得进来。 -->
+        <receiver
+            android:name=".XzQuickActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.xuzika.app.QUICK_ACTION" />
+                <action android:name="com.xuzika.app.QUICK_ALARM" />
+                <action android:name="com.xuzika.app.WAKE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 小框回话卡：透明 Activity，不占最近任务、发完即走。
+             ⚠ 别加 android:noHistory="true"：离开这个 Activity（去相册选图）会把它当场
+             finish 掉，startActivityForResult 的回执再也没有接收者——「小框里发图」会静默失败。
+             不占最近任务靠 excludeFromRecents；发完/取消自己 finish，不会多留一层。 -->
+        <activity
+            android:name=".QuickReplyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/QuickCardTheme"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 小组件配置页：添加时固定一位联系人，不随当前聊天变化。 -->
+        <activity
+            android:name=".WidgetConfigureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Light.Dialog.Alert" />
+
+        <!-- 桌面小组件：TA 最近一句 + 未读徽标，点开直落那一位。
+             内容全由网页 widgetSync 推（updatePeriodMs=0），onUpdate 从 prefs 读兜底。 -->
+        <receiver
+            android:name=".XzWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_chat_info" />
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -56,10 +130,34 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 语音消息：Capacitor 的 BridgeWebChromeClient 收到网页 getUserMedia({audio:true})
+         时会走 permissionLauncher 请求 RECORD_AUDIO / MODIFY_AUDIO_SETTINGS 运行时权限，
+         但 Manifest 没声明的系统直接拒绝（连授权框都不弹），录音永久失败。两条必须都写：
+         前者给麦克风，后者是 Capacitor 请求列表里的另一项，漏了会把整批请求带崩。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- targetSdk 35：系统通知要运行时权限，声明了才有那一格授权框；震动给提示音与来电 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 14+ 锁屏全屏来电；未获系统放行时自动退为高优先级来电通知。 -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 系统闹钟在重启后重新排上；只恢复本站已排的事件，不做自启动。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 精确闹钟（2026-11-30）：XzQuickActionReceiver 排的是「TA 到点开口 / 来电 / 来信」，
+         没有这条时 canScheduleExactAlarms() 恒为 false，只能退成 setAndAllowWhileIdle
+         （省电模式下可能晚十几分钟才响）。这是特殊权限：13+ 默认关，用户可在
+         「闹钟和提醒」里放行；没放行时照旧走不精确那支，不崩不挡功能。 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- 前台 Service 必需；Android 14+ 还要按类型再声明一条 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 通话悬浮小窗：TYPE_APPLICATION_OVERLAY 要这个权限，且是特殊权限——
+         requestPermissions 弹不出来，只能跳 ACTION_MANAGE_OVERLAY_PERMISSION 让用户手动放行。
+         没授权时整条降级（网页那枚小卡照旧、后台来电仍发普通通知），不崩不退化。 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 导出数据落进「下载」目录：Android 10+ 走 MediaStore.Downloads，不需要权限；
+         Q 以下（API 23~28）写公共 Downloads 才要这条，maxSdkVersion 把 29+ 关在门外，
+         免得在不需要它的新系统上多一格吓人的授权框。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 </manifest>

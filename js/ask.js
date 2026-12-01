@@ -102,7 +102,8 @@
   function savePref() {
     try { localStorage.setItem(PREF_KEY, JSON.stringify(pref)); } catch (e) {}
   }
-  /* 模式中心（「回复设置」顶上「模式」页签）要读写「问答隔多久答」这一档：
+  /* 外部面板（2026-12-01 起只有出题卷自己；原先「回复设置 → 模式」页签也读这档，
+     该页签已退场）要读写「问答隔多久答」这一档：
      给一枚内核口，别处不许直接翻本模块的 pref 或这枚 localStorage 键。
      读出的是规整后的现值；写只开「隔多久答」这一档（区间/固定值几格仍在出题卷里调）。 */
   XZ.askPref = function () {
@@ -193,7 +194,7 @@
     var i2 = Number.isInteger(a.pickIdx) ? a.pickIdx : -1;
     return i2 >= 0 ? tw('TA 选了') + pickLabel(m, i2) : tw('TA 没答上来');
   }
-  function summary(m) { return '问答 · ' + String((m && m.text) || ''); }
+  function summary(m) { return '提问 · ' + String((m && m.text) || ''); }
 
   /* ---------------- 卡面 ----------------
      2026-11-21 第六版：**卡匣**。用户原话「聊天里发送问答的卡片 UI 和 mochi 太像了，
@@ -363,7 +364,7 @@
     a.status = 'answered';
 
     if (a.type === 'text') {
-      var pool = XZ.pool('main');
+      var pool = XZ.pool('main', cid, cid);
       if (!pool.length) { a.noAns = true; a.parts = []; }
       else {
         var bag = pool.slice();
@@ -408,6 +409,9 @@
       if (a.pickIdx < 0) a.noAns = true;
     }
 
+    /* 题卡答复也是这一位的一次真实回复：先结清聊天页还在等的普通回复轮，
+       否则会出现「答案已显示 → 对方已读不回 → 又补一句普通气泡」。 */
+    if (XZ.cxMarkAnswered) XZ.cxMarkAnswered(cid || XZ.contactId(), m);
     XZ.touch();
     /* 人在别的页面：给一声，别让答案悄悄落下来 */
     var o = {
@@ -530,7 +534,7 @@
       '</section>' +
 
       '<section class="ask-blk" id="askOptsBox">' +
-      '<div class="ask-blk-h"><i>03</i><b>答案</b><em id="askOptsSub">一行一个，TA 从里面挑</em></div>' +
+      '<div class="ask-blk-h"><i>03</i><b>答案</b><em id="askOptsSub">一行一个，至少 2 个，TA 才有得挑</em></div>' +
       '<div class="ask-write">' +
       /* 稿纸右上角的 ×：一把擦掉整张稿纸（题目 × 同一条规矩，空了就藏） */
       '<button class="ask-x ask-x-paper" id="askOX" type="button" aria-label="清空全部答案" hidden>×</button>' +
@@ -612,13 +616,15 @@
     if (!panel) return;
     panel.innerHTML =
       '<div class="stk-hd">' +
-      '<span class="stk-t">问答 · ' + XZ.esc(XZ.contactName()) + '</span>' +
+      '<span class="stk-t">提问 · ' + XZ.esc(XZ.contactName()) + '</span>' +
+      '<button class="stk-mng" type="button" data-act="ask-hist">历史</button>' +
       '<button class="stk-x" type="button" data-act="ask-close">收起</button>' +
       '</div>' +
       '<div class="sheet-bd">' + body + '</div>' +
       '<div class="sheet-ft">' + foot + '</div>';
     panel.hidden = false;
     panel.querySelector('[data-act="ask-close"]').addEventListener('click', closePanel);
+    panel.querySelector('[data-act="ask-hist"]').addEventListener('click', openHistory);
 
     (function (bd) {
       var qEl = bd.querySelector('#askQ');
@@ -650,9 +656,8 @@
         var isText = type === 'text';
         optsBox.hidden = isText;
         maxBox.hidden = type !== 'multi';
-        subEl.textContent = type === 'multi' ? '一行一个，TA 会勾几个'
-          : type === 'seq' ? '一行一个，TA 会排出先后'
-          : '一行一个，TA 从里面挑';
+        subEl.textContent = '一行一个，至少 ' + OMIN + ' 个，'
+          + (type === 'multi' ? 'TA 会勾几个' : type === 'seq' ? 'TA 会排出先后' : 'TA 才有得挑');
         /* 03 标题右边那行说明：写开了就换成报数（「已写 N 个 · 最多 8 个」），
            空着保留原来那句怎么写。上限从前是静默截断，现在把数摆在卷面上。 */
         paintRows();
@@ -668,19 +673,56 @@
       /* 答案报数：非空行一行一个（与 parseOpts 同一个口径，纯图行另算）。 */
       function optsVal() { return rows.join('\n'); }
       function liveRows() { return parseOpts(optsVal()).length; }
+      /* 以稿纸上真正摆着的字为准回读一行一格（2026-11-24 红米 K80 报「填了 2 个
+         却说只有一个」）：安卓 WebView 的中文输入法偶尔只把字落进 input，
+         没派 input 事件（组合输入被打断、或点发送时组合还没收尾）。
+         以前发送只认内存里的 rows，于是屏幕上两行有字、parseOpts 只数到一行。
+         回读只改内存，不重画 DOM——重画会在手指还按着的时候打断输入。 */
+      function syncFromDom() {
+        var ins = rowsEl.querySelectorAll('.ask-row-in');
+        if (!ins.length) return;
+        rows.length = ins.length;
+        for (var i = 0; i < ins.length; i++) rows[i] = ins[i].value;
+        draft.opts = optsVal();
+        paintRowX();
+        paintRows();
+        paintX();
+      }
       function paintRows() {
         var n = liveRows();
-        if (n > 0) subEl.textContent = '已写 ' + n + ' 个 · 最多 ' + OMAX + ' 个';
-        /* 擦空了要落回原来的说明句：报数是「写了几个」的话，空稿纸上还印着它就说不通了 */
-        else subEl.textContent = type === 'multi' ? '一行一个，TA 会勾几个'
+        var txt = n > 0 ? '已写 ' + n + ' 个 · 至少 ' + OMIN + ' 个 / 最多 ' + OMAX + ' 个'
+          /* 擦空了要落回原来的说明句：报数是「写了几个」的话，空稿纸上还印着它就说不通了 */
+          : type === 'multi' ? '一行一个，TA 会勾几个'
           : type === 'seq' ? '一行一个，TA 会排出先后'
           : '一行一个，TA 从里面挑';
+        /* 值没变就别写：textContent 每次赋值都会换掉那个文本节点，
+           打字时一敲一个字就多一次 DOM 变更，WebView 那边白白多一次重排。 */
+        if (subEl.textContent !== txt) subEl.textContent = txt;
       }
 
       /* 行渲染：每行一格（input ＋ 行尾 ×）。只在**增删行**时整排重画；
          打字只改值与 × 的显隐，不重画——重画会打断输入焦点。
          占位示例只在整张稿纸空着时印（写过字还印「椰子鸡」就误导了）。 */
       var EXAMPLES = ['椰子鸡', '寿司', '随便煮点'];
+      /* 2026-11-26 修「在半句话中间插字，字却跑到最后」：安卓 WebView 里在 input
+         回调内切任何同级按钮的 hidden（重排）会把正在输入的 input 选区甩到 value
+         末尾。下面几个 paint 只改按钮显隐／说明文字，包一层把光标留住；输入法
+         组词那一下（e.isComposing）不碰选区，免得提前把候选串提交掉。
+         ⚠ 2026-11-27 二修（用户再报「输入的文字插不到中间，总被塞到最末」）：
+         上一版只补了「同步」这一半。真机上是**先缩框、后甩光标**——第一下字让
+         行尾 × 露面，flex 行里的 input 当场从 303px 缩到 279px（题目框 340→308），
+         WebView 的输入法把「聚焦元素尺寸变了」当成一次打断，在回调**之后**
+         才把光标丢到末尾，所以同步 setSelectionRange 白补。
+         两条一起上：① 两枚 × 改由 CSS 用 visibility 藏（仍占位，盒子不变，
+         见 muse-views.css v134）；② 这里发现选区真被挪了，就在下一帧与 120ms
+         后各再补一次（只在值没变、手没挪走时补）。
+         以后别再给这排按钮加 display:none 一类的显隐——那正是病根。 */
+      function keepCaret(inp, fn, composing) {
+        /* 2026-11-28 收编：这一份搬进了 core.js 的 XZ.keepCaret，全站每个
+           会碰 DOM 的 input 回调共用它（聊天输入／各搜索框／占卜问句）。
+           这里留个别名，两轮真机修出来的口径不变。 */
+        return XZ.keepCaret(inp, fn, composing);
+      }
       function paintRowsDom(focusIdx) {
         var sheetEmpty = rows.every(function (r) { return !r.trim(); });
         rowsEl.innerHTML = rows.map(function (v, i) {
@@ -697,16 +739,24 @@
         rowsEl.querySelectorAll('.ask-row-in').forEach(function (inp) {
           var i = Number(inp.dataset.i);
           inp.value = rows[i];
-          inp.addEventListener('input', function () {
+          inp.addEventListener('input', function (e) {
             rows[i] = inp.value;
             draft.opts = optsVal();
-            paintRowX();
-            paintRows();
-            paintX();
+            keepCaret(inp, function () { paintRowX(); paintRows(); paintX(); }, e.isComposing);
           });
-          /* 行内回车＝下一行（稿纸还有空格）／真加一行（写满了） */
+          /* 输入法收尾：候选字落定的那一下即使没派 input，也把这一格收进稿纸 */
+          inp.addEventListener('compositionend', function () {
+            rows[i] = inp.value;
+            draft.opts = optsVal();
+            keepCaret(inp, function () { paintRowX(); paintRows(); paintX(); }, false);
+          });
+          /* 行内回车＝下一行（稿纸还有空格）／真加一行（写满了）。
+             ⚠ 组合输入时按回车是在选候选字，不是换行——别在这一刻拆稿纸；
+             安卓 WebView 有的输入法把回车报成 keyCode 13 但 key 不叫 Enter，
+             光认 e.key 会把两个答案敲进同一格，发送就只数到一个。 */
           inp.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); addRow(i); }
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); addRow(i); }
           });
           /* 多行粘贴（2026-11-19 用户「答案框被固定死了，不方便粘贴」）：
              一行一格的 input 会把换行掐掉，整段答案清单贴不进来。
@@ -753,12 +803,13 @@
         var sheetEmpty = rows.every(function (r) { return !r.trim(); });
         rowsEl.querySelectorAll('.ask-row-x').forEach(function (x) {
           var i = Number(x.dataset.i);
-          x.hidden = !(rows[i].length > 0 || (rows.length > 1 && !sheetEmpty));
+          setHidden(x, !(rows[i].length > 0 || (rows.length > 1 && !sheetEmpty)));
         });
       }
       /* 删一行：× 点掉的就是整行；删空了（或只剩空行）回到默认三行空稿纸——
          空稿纸的形制只有一种，别让面板停在一条孤线上 */
       function delRow(i) {
+        syncFromDom();
         rows.splice(i, 1);
         if (!rows.length || rows.every(function (r) { return !r.trim(); })) rows = ['', '', ''];
         draft.opts = optsVal();
@@ -772,6 +823,7 @@
          按钮：末行是空行就不重复补（刚回过车），否则往末尾补。
          到顶了给话——「点了没反应」这一族是零容忍。 */
       function addRow(at) {
+        syncFromDom();
         if (liveRows() >= OMAX) { XZ.toast('最多 ' + OMAX + ' 个答案，写不下更多了'); return; }
         var target;
         if (typeof at === 'number') {
@@ -793,9 +845,16 @@
          答案那枚连 03 的报数一起归位。 */
       var qxEl = bd.querySelector('#askQX');
       var oxEl = bd.querySelector('#askOX');
+      /* 显隐只写一次：值没变就别碰 DOM（打字时一个字一次变更＝一次无谓重排）。
+         真正的「藏」由 CSS v134 用 visibility 做，盒子不动，见 keepCaret 那段注释。 */
+      function setHidden(el, want) {
+        if (!el) return;
+        if (!!el.hidden === !!want) return;
+        el.hidden = !!want;
+      }
       function paintX() {
-        qxEl.hidden = !qEl.value;
-        oxEl.hidden = !rows.some(function (r) { return r.length > 0; });
+        setHidden(qxEl, !qEl.value);
+        setHidden(oxEl, !rows.some(function (r) { return r.length > 0; }));
       }
       qxEl.addEventListener('click', function () {
         qEl.value = '';
@@ -830,7 +889,15 @@
           paint();
         });
       });
-      qEl.addEventListener('input', function () { draft.q = qEl.value; paintX(); });
+      qEl.addEventListener('input', function (e) {
+        draft.q = qEl.value;
+        keepCaret(qEl, paintX, e.isComposing);
+      });
+      /* 题面这一格同理：候选字落定即使没派 input，也把稿收进草稿并留住光标 */
+      qEl.addEventListener('compositionend', function () {
+        draft.q = qEl.value;
+        keepCaret(qEl, paintX, false);
+      });
 
       bd.querySelector('#askAddRow').addEventListener('click', addRow);
       maxEl.addEventListener('input', function () { draft.max = maxEl.value; });
@@ -1025,6 +1092,8 @@
 
       /* 发送键在常驻底栏里，从 .sheet 那一层取（bd 里没有它） */
       (bd.parentNode.querySelector('#askGo') || bd.querySelector('#askGo')).addEventListener('click', function () {
+        /* 发出前最后回读一次稿纸：屏幕上写着几行就是几个，别拿内存里的旧账拦人 */
+        syncFromDom();
         var q = String(qEl.value || '').trim();
         if (!q && !imgs.length) {
           XZ.toast('先写下想问 TA 的话（或者配一张图）');
@@ -1113,6 +1182,188 @@
     })(panel.querySelector('.sheet-bd'));
   }
 
+  /* ---------------- 历史记录（整页） ----------------
+     提问的记录不另立一张表：每一道题本来就是聊天里的一张题卡（`kind:'ask'`），
+     它跟那本聊天一起存档、一起导出。这一页只把这一本里的题卡按时间摊成一张目录，
+     能搜、能按题型筛、能摊开看当时的卡与答案，也能把旧题原样带回出题卷再问一遍。
+     ⚠ 这页不删记录：题卡的本体在聊天里，要删该在聊天里删，不然两处各有一套生死。 */
+  function historyMsgs(cid) {
+    return (XZ.chat(cid).msgs || []).filter(function (m) {
+      return m && m.kind === 'ask' && askOf(m);
+    }).sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+  }
+
+  /* 配图在历史里现取：题卡只存钥匙（k），字节走本机库。 */
+  function hydrate(scope) {
+    if (!scope) return;
+    scope.querySelectorAll('img[data-media]:not([src])').forEach(function (img) {
+      var k = img.getAttribute('data-media');
+      if (!k || !XZ.media || !XZ.media.url) return;
+      XZ.media.url(k).then(function (u) {
+        if (u && img.isConnected) img.src = u;
+      }).catch(function () {});
+    });
+  }
+
+  /* 把一道旧题带回出题卷：题型、题目、答案原样铺回草稿；
+     配图不跟过来（消息里只存了钥匙，预览要现取），所以有图时明说一声。 */
+  function reuse(m) {
+    var a = askOf(m);
+    if (!a) return;
+    draft.type = a.type || 'choice';
+    draft.q = String(m.text || '');
+    draft.opts = (a.opts || []).join('\n');
+    draft.max = a.pickMax ? String(a.pickMax) : (draft.max || '3');
+    imgs = [];
+    optImgs = [];
+    if ((a.imgs && a.imgs.length) ||
+        (a.optImgs && a.optImgs.some(function (o) { return !!o; }))) {
+      XZ.toast('配图没有跟过来，重新选一次');
+    }
+    /* 走聊天页那枚「提问」钮：开面板、亮起底栏、贴底一条龙都在 toggleAsk 里，
+       别在这里另起一套（不然 nav 不亮、也不贴底）。 */
+    var btn = document.querySelector('[data-act="ask"]');
+    if (btn) { try { btn.click(); return; } catch (e) {} }
+    open();
+  }
+
+  function openHistory() {
+    var cid = XZ.contactId();
+    var filter = 'all';
+    var query = '';
+    var opened = {};
+    var listEl = null, countEl = null, qEl = null, qxEl = null;
+
+    function labelOf(m) {
+      var a = askOf(m);
+      return TYPE_LABEL[(a && a.type) || 'choice'] || '单选';
+    }
+
+    function matches(m) {
+      var a = askOf(m);
+      if (!a) return false;
+      if (filter !== 'all' && (a.type || 'choice') !== filter) return false;
+      var terms = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+      if (!terms.length) return true;
+      var chunks = [m.text, (a.opts || []).join(' '), (a.parts || []).join(' '), ansText(m)];
+      var hay = chunks.join(' ').toLowerCase();
+      return terms.every(function (t) { return hay.indexOf(t) >= 0; });
+    }
+
+    function rowHTML(m) {
+      var on = !!opened[m.id];
+      return '<div class="dvhist-item' + (on ? ' open' : '') + '">' +
+        '<button type="button" class="dvhist-row" data-exp="' + XZ.esc(m.id) + '" aria-expanded="' + (on ? 'true' : 'false') + '">' +
+        '<span class="dvhist-when">' + XZ.esc(XZ.dayLabel(m.t) + ' · ' + XZ.hm(m.t)) + '</span>' +
+        '<span class="dvhist-tag">' + XZ.esc(labelOf(m)) + '</span>' +
+        '<span class="dvhist-q">' + XZ.esc(m.text || '（只有配图，没写题目）') + '</span>' +
+        '<span class="dvhist-tx">' + XZ.esc(ansText(m)) + '</span>' +
+        '</button>' +
+        (on ? '<div class="dvhist-detail askh-detail">' +
+          '<div class="askh-card"><div class="msg">' + render(m) + '</div></div>' +
+          '<div class="askh-acts">' +
+          '<button type="button" class="pbtn ghost" data-again="' + XZ.esc(m.id) + '">再问一次</button>' +
+          '<button type="button" class="pbtn ghost" data-goto="' + XZ.esc(m.id) + '">去聊天里看</button>' +
+          '</div></div>' : '') +
+        '</div>';
+    }
+
+    function paint() {
+      if (!listEl) return;
+      var all = historyMsgs(cid);
+      var items = all.filter(matches);
+      listEl.innerHTML = items.length
+        ? items.map(rowHTML).join('')
+        : '<div class="empty">' + (all.length
+          ? '没有找到这一题。换个词，或清空筛选。'
+          : '还没有提过问。在底栏点「提问」，写一道题发出去。') + '</div>';
+      if (countEl) {
+        countEl.textContent = (query.trim() || filter !== 'all')
+          ? '找到 ' + items.length + ' / ' + all.length + ' 题' : '共 ' + all.length + ' 题';
+      }
+      if (qxEl) qxEl.hidden = !query.length;
+      var seg = document.querySelector('.askh-seg');
+      if (seg) seg.querySelectorAll('[data-f]').forEach(function (b) {
+        b.classList.toggle('on', b.dataset.f === filter);
+      });
+      hydrate(listEl);
+    }
+
+    var body =
+      '<div class="dvhist askh">' +
+      '<div class="dvhist-find">' + (XZ.icon.search || '') +
+      '<input class="input dvhist-qin" id="askHistQ" type="search" placeholder="搜题目、选项或答案" autocomplete="off" enterkeyhint="search" aria-label="搜索提问记录">' +
+      '<button class="dvhist-qx" type="button" id="askHistQX" aria-label="清空搜索" hidden>×</button>' +
+      '</div>' +
+      '<div class="dvhist-count" id="askHistCount" aria-live="polite"></div>' +
+      '<div class="dvhist-bar">' +
+      '<div class="seg dvhist-seg askh-seg">' +
+      '<button type="button" data-f="all" class="on">全部</button>' +
+      '<button type="button" data-f="choice">单选</button>' +
+      '<button type="button" data-f="multi">多选</button>' +
+      '<button type="button" data-f="seq">排序</button>' +
+      '<button type="button" data-f="text">文字题</button>' +
+      '</div></div>' +
+      '<div id="askHistList"></div>' +
+      '</div>';
+
+    XZ.sheet('提问记录', body, function (bd) {
+      listEl = bd.querySelector('#askHistList');
+      countEl = bd.querySelector('#askHistCount');
+      qEl = bd.querySelector('#askHistQ');
+      qxEl = bd.querySelector('#askHistQX');
+      paint();
+
+      qEl.addEventListener('input', function (e) {
+        XZ.keepCaret(qEl, function () { query = qEl.value; paint(); }, e.isComposing);
+      });
+      qEl.addEventListener('compositionend', function () {
+        XZ.keepCaret(qEl, function () { query = qEl.value; paint(); }, false);
+      });
+      qxEl.addEventListener('click', function () {
+        query = '';
+        qEl.value = '';
+        paint();
+        try { qEl.focus(); } catch (e) {}
+      });
+
+      bd.addEventListener('click', function (e) {
+        var chip = e.target.closest('.askh-seg [data-f]');
+        if (chip) { filter = chip.dataset.f; paint(); return; }
+
+        var again = e.target.closest('[data-again]');
+        if (again) {
+          var mid = again.getAttribute('data-again');
+          var mm = null;
+          XZ.chat(cid).msgs.forEach(function (x) { if (x.id === mid) mm = x; });
+          if (mm) {
+            XZ.closeSheet();
+            setTimeout(function () { reuse(mm); }, 30);
+          }
+          return;
+        }
+        var jump = e.target.closest('[data-goto]');
+        if (jump) {
+          var mid2 = jump.getAttribute('data-goto');
+          XZ.closeSheet();
+          setTimeout(function () {
+            if (typeof XZ.contactId === 'function' && XZ.contactId() !== cid && XZ.switchContact) XZ.switchContact(cid);
+            if (XZ.view !== 'chuanxun' && XZ.go) XZ.go('home');
+            if (XZ.cxFocusMsg) XZ.cxFocusMsg(mid2);
+            else XZ.pendingCxFocus = { mid: mid2, nav: null };
+          }, 40);
+          return;
+        }
+        var row = e.target.closest('[data-exp]');
+        if (row) {
+          var id = row.getAttribute('data-exp');
+          if (opened[id]) delete opened[id]; else opened[id] = 1;
+          paint();
+        }
+      });
+    }, { full: true });
+  }
+
   XZ.Ask = {
     open: open,
     close: closePanel,
@@ -1120,7 +1371,9 @@
     sweep: sweep,
     arm: arm,
     summary: summary,
-    ansText: ansText
+    ansText: ansText,
+    history: openHistory,
+    reuse: reuse
   };
 
   /* 手机切回前台时，后台被节流的定时器可能已经晚了：

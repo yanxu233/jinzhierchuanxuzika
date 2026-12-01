@@ -15,7 +15,7 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const PROFILE = path.join(os.tmpdir(), 'xz-parts2-' + Date.now());
 const VW = 430, VH = 920;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph', 'box'];
+const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'glyph', 'box'];
 
 /* 角色表：谁属于哪一档零件 */
 const ROLES = [
@@ -23,15 +23,14 @@ const ROLES = [
   ['次按钮', ['.pbtn']],
   ['小胶囊', ['.fchip', '.lib-tab', '.stk-books button', '.cd-chips button', '.pk-chip',
     '.gift-cats button', '.bx-chip', '.pf-roll', '.dl-refresh', '.lt-mgmt button',
-    '.lt-paper-tools button', '.lt-who button', '.lt-dir .fchip', '.pl-mode', '.pl-inv',
-    '.lt-libcell', '.rp-cat button', '.gb-pick']],
-  ['输入', ['.input', '.lt-q', '.lt-sel', '.pl-in', '.cd-q', '.ask-q-in', '.ask-num',
+    '.lt-paper-tools button', '.lt-who button', '.lt-dir .fchip', '.lt-libcell', '.rp-cat button', '.gb-pick']],
+  ['输入', ['.input', '.lt-q', '.lt-sel', '.cd-q', '.ask-q-in', '.ask-num',
     '.ask-fill-in', '.ask-row-in', '.composer-row input']],
   ['纸面主卡', ['.lt-paper', '.gp-hero', '.bx-hero', '.dl-card', '.lib-list', '.letter-full.lt-read']],
   ['次级卡', ['.gp-chap', '.bx-shop', '.bx-zone', '.dm-day', '.mail-row', '.cd-card', '.gb-card']],
   ['玻璃条', ['.pf-tabs', '.lib-tabs', '.composer-row', '.cx-nav', '.seg']],
-  ['图标圆钮', ['.tb', '.cb', '.cx-fab', '.pl-cb', '.cx-ava', '.pf-big']],
-  ['行', ['.lib-row', '.dl-row', '.dl-item', '.pf-lib-row', '.ask-row', '.pl-row']],
+  ['图标圆钮', ['.tb', '.cb', '.cx-fab', '.cx-ava', '.pf-big']],
+  ['行', ['.lib-row', '.dl-row', '.dl-item', '.pf-lib-row', '.ask-row']],
 ];
 
 (async () => {

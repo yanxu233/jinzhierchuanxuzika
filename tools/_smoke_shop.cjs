@@ -29,8 +29,8 @@
    A2. 默认图：SHOP_ART 覆盖全部目录条目、goodsArtHTML 三态（SVG/自传 img/.plain 纸牌）、
        自传 set→img→del→SVG 往返与 data: 内联反向；「谷子图鉴」开层格数齐全、
        自传图全站跟随（货架 img＋图鉴「自定」标）；聊天卡带默认图。
-   K. 页面：七枚页签（store/kuji/online/custom/ta/me/junk）、货架按类目分组、
-      点货架一件→确认→落小票＋聊天卡；线上面板目录行与「线上限定」签、
+   K. 页面：四条渠道＋账本（账本内 ta/me/junk）、货架按类目分组、
+      点货架一件→详情→确认→落小票＋聊天卡；线上面板目录行与「线上限定」签、
       到点出「拆包裹」钮；定制表单空要求不给下单、切品类报价跟着变。
    L. 抽屉顶栏四枚钮（展柜·周边·抽字符·搜索）、各自跳对页；周边页无柜子钮。
    M. 展柜认这本账（双向）：TA 买的/我买的各归各侧、字印纸牌渲染、
@@ -505,12 +505,14 @@ function ok(name, cond, extra) {
       var tabs = [].map.call(document.querySelectorAll('#bxTags button'), function(b){ return b.getAttribute('data-t'); });
       var storeTab = document.querySelector('#bxTags [data-t="store"]');
       var pane = document.querySelector('.bx-pane[data-p="store"]');
-      return { tabs: tabs, title: (document.querySelector('.tb-title')||{}).textContent,
+      var books = [].map.call(document.querySelectorAll('#bxBookTabs button'), function(b){ return b.getAttribute('data-t'); });
+      return { tabs: tabs, books: books, title: (document.querySelector('.tb-title')||{}).textContent,
         paneShown: !!pane && !pane.hidden,
         cabBtn: document.querySelectorAll('.bpage [data-act="cab"]').length };
     })()`);
-    ok('周边页七枚页签（逛周边店/抽赏/线上购买/定制/我抽TA/TA抽我/杂物），标题是「周边」',
-      pageInfo.tabs.join(',') === 'store,kuji,online,custom,ta,me,junk' && pageInfo.title === '周边',
+    ok('周边页顶部四条渠道＋账本，账本内三册，标题是「周边」',
+      pageInfo.tabs.join(',') === 'store,kuji,online,custom,books' &&
+      pageInfo.books.join(',') === 'ta,me,junk' && pageInfo.title === '周边',
       JSON.stringify(pageInfo));
     ok('页内不再有「柜子」钮（入口在抽屉顶栏那枚展柜）；默认落在逛店面板',
       pageInfo.cabBtn === 0 && pageInfo.paneShown, JSON.stringify(pageInfo));
@@ -519,31 +521,120 @@ function ok(name, cond, extra) {
       var goods = document.querySelectorAll('#bxStoreZone .bx-good');
       var shelves = document.querySelectorAll('#bxStoreZone .bx-shelf').length;
       var first = goods[0];
+      var grid = document.querySelector('#bxStoreZone .bx-goods');
+      var stage = first && first.querySelector('.bx-good-stage');
       return { n: goods.length, shelves: shelves,
+        cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
+        stageW: stage ? Math.round(stage.getBoundingClientRect().width) : 0,
         hasName: first && !!first.querySelector('.bj-nm'), hasPrice: first && !!first.querySelector('.bj-n'),
-        hasArt: first && !!first.querySelector('.goods-art svg') };
+        hasArt: first && !!first.querySelector('.goods-art svg'),
+        meta: first && first.querySelector('.bx-good-meta') ? first.querySelector('.bx-good-meta').textContent : '',
+        action: first && first.querySelector('.bx-good-plus') ? first.querySelector('.bx-good-plus').textContent : '' };
     })()`);
-    ok('货架按类目分组陈列，件数＝店池件数，每格有名字与价＋一幅默认图',
-      shelf.n === (await ev('XZ.SHOP_GOODS.length')) && shelf.shelves > 0 && shelf.hasName && shelf.hasPrice &&
-      shelf.hasArt, JSON.stringify(shelf));
+    ok('货架按类目分组陈列，两列大图，件数＝店池件数，每格有名字与价＋一幅默认图',
+      shelf.n === (await ev('XZ.SHOP_GOODS.length')) && shelf.shelves > 0 && shelf.cols === 2 &&
+      shelf.stageW >= 120 && shelf.hasName && shelf.hasPrice && shelf.hasArt, JSON.stringify(shelf));
+    ok('货卡露一句商品原句，动作明确写「查看」而不是像加购的加号',
+      !!shelf.meta && shelf.action === '查看', JSON.stringify({ meta: shelf.meta, action: shelf.action }));
+
+    const shopFind = await ev(`(function(){
+      var z = document.querySelector('#bxStoreZone');
+      var input = z.querySelector('[data-shop-search]');
+      input.value = '立牌'; input.dispatchEvent(new Event('input',{bubbles:true}));
+      var searched = z.querySelectorAll('.bx-good').length;
+      z.querySelector('[data-shop-reset]').click();
+      var sort = z.querySelector('[data-shop-sort]');
+      sort.value = 'priceAsc'; sort.dispatchEvent(new Event('change',{bubbles:true}));
+      var prices = [].map.call(z.querySelector('.bx-goods').querySelectorAll('.bj-n'), function(e){
+        return parseFloat(e.textContent.replace(/[^0-9.]/g,'')) || 0;
+      });
+      var sorted = prices.every(function(v,i){ return i===0 || prices[i-1] <= v; });
+      z.querySelector('[data-shop-reset]').click();
+      return { searched: searched, sorted: sorted, prices: prices };
+    })()`);
+    ok('店内搜索与价格排序当场生效，不重画顶部工具', shopFind.searched >= 1 && shopFind.sorted,
+      JSON.stringify(shopFind));
+
+    const shopFav = await ev(`(function(){
+      var z = document.querySelector('#bxStoreZone');
+      z.querySelector('[data-buy="stand"]').click();
+      var fav = document.querySelector('[data-shop-fav]');
+      fav.click();
+      var on = XZ.shopFavOn('c0','stand');
+      XZ.closeSheet();
+      z.querySelector('[data-shop-state="fav"]').click();
+      var n = z.querySelectorAll('.bx-good').length;
+      z.querySelector('[data-shop-reset]').click();
+      return { on: on, n: n };
+    })()`);
+    ok('商品详情可收藏，收藏筛选只留下这一位收藏的谷子', shopFav.on && shopFav.n >= 1,
+      JSON.stringify(shopFav));
+
+    const restockAlert = await ev(`(function(){
+      var g = XZ.boxRoot('c0');
+      var target = XZ.STORE_MORE.find(function(x){ return x.id !== g.storeNow; });
+      var other = XZ.STORE_MORE.find(function(x){ return x.id !== target.id; });
+      XZ.shopFavToggle('c0', target.id);
+      XZ.shopAlertToggle('c0', target.id);
+      g.storeNow = other.id; g.storeNextAt = Date.now()-1000;
+      var rnd = Math.random; Math.random = function(){ return 0; };
+      XZ.storeRestockTick();
+      Math.random = rnd;
+      var msgs = XZ.chat('c0').msgs || [];
+      var last = msgs[msgs.length-1] || {};
+      return { alert: XZ.shopAlertOn('c0',target.id), now: g.storeNow, target: target.id,
+        text: last.text || '', hit: String(last.text||'').indexOf('你留意') >= 0 };
+    })()`);
+    ok('收藏的限定款开启提醒后，补货钟上架时落专属提醒', restockAlert.alert &&
+      restockAlert.now === restockAlert.target && restockAlert.hit, JSON.stringify(restockAlert));
+
+    const stockQueue = await ev(`(function(){
+      var g = XZ.boxRoot('c0');
+      var target = XZ.STORE_MORE[0], other = XZ.STORE_MORE[1];
+      XZ.rpWallet('c0').my = 100000;
+      g.storeNow = target.id; g.storeStock[target.id] = 1; g.notices = [];
+      var first = XZ.storeBuyMe('c0', target.id);
+      var sold = XZ.storeSoldOut('c0', target.id);
+      var blocked = XZ.storeBuyMe('c0', target.id);
+      XZ.shopQueueToggle('c0', target.id);
+      var queued = XZ.shopQueueOn('c0', target.id);
+      g.storeNow = other.id; g.storeNextAt = Date.now()-1000;
+      var rnd = Math.random; Math.random = function(){ return 0; };
+      XZ.storeRestockTick();
+      Math.random = rnd;
+      var notice = XZ.shopNotices('c0').filter(function(n){return n.type==='restock'&&n.gid===target.id;})[0];
+      return { first: !!first, sold: sold, blocked: blocked===null, queued: queued,
+        leftQueue: XZ.shopQueueOn('c0', target.id), now: g.storeNow, target: target.id,
+        stock: XZ.storeStockOf('c0', target.id), notice: !!notice, unread: XZ.shopNoticeUnread('c0') };
+    })()`);
+    ok('限定款按余量购买、售罄拦截，补货队列到期出队并写入通知中心',
+      stockQueue.first && stockQueue.sold && stockQueue.blocked && stockQueue.queued &&
+      !stockQueue.leftQueue && stockQueue.now === stockQueue.target && stockQueue.stock >= 2 &&
+      stockQueue.notice && stockQueue.unread >= 1, JSON.stringify(stockQueue));
 
     const buyFlow = await ev(`(function(){
       var b = document.querySelector('#bxStoreZone [data-buy="stand"]');
       b.click();
+      var detail = document.querySelector('.shop-detail');
+      var go = detail && detail.querySelector('[data-shop-buy]');
+      if (go) go.click();
       var cf = document.querySelector('.confirm');
       var txt = cf ? cf.querySelector('h3').textContent : '';
       var okBtn = cf && cf.querySelector('[data-r="1"]');
       if (okBtn) okBtn.click();
-      return { had: !!cf, title: txt };
+      return { hadDetail: !!detail, had: !!cf, title: txt };
     })()`);
     await sleep(300);
     const buyFlow2 = await ev(`(function(){
       var n = XZ.shopBook('c0').filter(function(e){ return e.by === 'me' && e.src === 'store'; }).length;
-      return { n: n };
+      var card = document.querySelector('#bxStoreZone [data-buy="stand"]');
+      var meta = card && card.querySelector('.bx-good-meta');
+      return { n: n, owned: !!meta && meta.classList.contains('is-owned') && meta.textContent.indexOf('已拥有') >= 0 };
     })()`);
-    ok('点货架一件→确认框「买下…？」→确认＝落一张我买的小票',
-      buyFlow.had && buyFlow.title.indexOf('买下') >= 0 && buyFlow2.n >= 1,
+    ok('点货架一件→商品详情→购买确认→确认＝落一张我买的小票',
+      buyFlow.hadDetail && buyFlow.had && buyFlow.title.indexOf('买下') >= 0 && buyFlow2.n >= 1,
       JSON.stringify({ step1: buyFlow, step2: buyFlow2 }));
+    ok('买过的货卡当场换成「已拥有」状态', buyFlow2.owned, JSON.stringify(buyFlow2));
 
     const artBook = await ev(`(function(){
       var b = document.querySelector('#bxStoreZone [data-arts]');
@@ -603,6 +694,72 @@ function ok(name, cond, extra) {
     ok('线上面板：目录行数＝网店件数、「线上限定」签在、我的在途包裹行在',
       onlinePane.rows === (await ev('XZ.ONLINE_GOODS.length')) && onlinePane.ol >= 2 &&
       onlinePane.pkg >= 1, JSON.stringify(onlinePane));
+
+    const orderNotice = await ev(`(function(){
+      var g = XZ.boxRoot('c0');
+      g.onlineNextAt = Date.now()+3600000; g.customNextAt = Date.now()+3600000;
+      var night = XZ.nightOn; XZ.nightOn = function(){ return false; };
+      var o = XZ.onlineOrder('c0','ol-stick'); o.arriveAt = Date.now()-1000;
+      XZ.buyTick(); XZ.nightOn = night;
+      var n = XZ.shopNotices('c0').filter(function(x){return x.type==='order'&&x.oid===o.id;})[0];
+      return { had: !!n, read: n && n.read, title: n && n.title };
+    })()`);
+    ok('我的订单到货时写入一条未读到货通知', orderNotice.had && !orderNotice.read,
+      JSON.stringify(orderNotice));
+    await ev(`location.hash='#/box/notices';true`); await sleep(500);
+    const noticePage = await ev(`(function(){
+      var cards = document.querySelectorAll('.notice-card').length;
+      var stamp = document.querySelector('.gp-stamp');
+      var before = stamp ? stamp.textContent : '';
+      var b = document.querySelector('[data-notice-readall]'); if(b)b.click();
+      var stamp2 = document.querySelector('.gp-stamp');
+      var after = stamp2 ? stamp2.textContent : '';
+      return { cards: cards, before: before, after: after, has: !!document.querySelector('.bp-notices'),
+        stage: document.querySelector('#stage').innerText.slice(0,120) };
+    })()`);
+    ok('周边消息独立成页，能看全部消息并一键全部已读',
+      noticePage.cards >= 1 && noticePage.before.indexOf('0 条') < 0 &&
+      noticePage.after.indexOf('0 条') >= 0, JSON.stringify(noticePage));
+    await ev(`location.hash='#/box';true`); await sleep(450);
+    await ev(`document.querySelector('#bxTags [data-t="online"]').click();true`); await sleep(200);
+
+    const cartFlow = await ev(`(function(){
+      var z = document.querySelector('#bxOnlineZone');
+      z.querySelector('[data-cart-plus="ol-badge"]').click();
+      z.querySelector('[data-cart-plus="ol-badge"]').click();
+      z.querySelector('[data-cart-plus="ol-stick"]').click();
+      var before = { qty: XZ.shopCartList('c0').reduce(function(s,x){return s+x.q;},0),
+        total: XZ.shopCartTotal('c0') };
+      z.querySelector('[data-cart-checkout]').click();
+      var ok = document.querySelector('.confirm [data-r="1"]'); if(ok) ok.click();
+      return { before: before };
+    })()`);
+    await sleep(250);
+    const cartOrder = await ev(`(function(){
+      var order = XZ.ordersOf('c0').filter(function(o){return o.by==='me'&&o.src==='online'&&o.items;})[0];
+      return { order: order, cart: XZ.shopCartList('c0').length };
+    })()`);
+    const orderDetail = await ev(`(function(){
+      var o = XZ.ordersOf('c0').filter(function(x){return x.by==='me'&&x.src==='online'&&x.items;})[0];
+      var b = document.querySelector('[data-order-detail="'+o.id+'"]'); if(b)b.click();
+      var sh = document.querySelector('.order-detail');
+      var out = { had: !!sh, items: sh ? sh.querySelectorAll('.order-detail-item').length : 0 };
+      if(sh){var back=sh.closest('.sheet').querySelector('.sheet-back');if(back)back.click();}
+      o.arriveAt = Date.now()-1000; XZ.touch();
+      return out;
+    })()`);
+    await sleep(250);
+    const mergedOpen = await ev(`(function(){
+      var o = XZ.ordersOf('c0').filter(function(x){return x.by==='me'&&x.src==='online'&&x.items;})[0];
+      var before = XZ.shopBook('c0').length;
+      var b = document.querySelector('[data-open="'+o.id+'"]'); if(b)b.click();
+      return { before: before, after: XZ.shopBook('c0').length, left: XZ.ordersOf('c0').filter(function(x){return x.id===o.id;}).length };
+    })()`);
+    ok('网购购物车合并下单、订单详情列齐商品，到货一次拆出多张小票',
+      cartFlow.before.qty === 3 && cartFlow.before.total === 2400 && cartOrder.order &&
+      cartOrder.order.items.length === 3 && cartOrder.order.p === 2400 && cartOrder.cart === 0 && orderDetail.had &&
+      orderDetail.items === 3 && mergedOpen.after === mergedOpen.before + 3 && mergedOpen.left === 0,
+      JSON.stringify({cart:cartFlow,order:cartOrder.order,detail:orderDetail,open:mergedOpen}));
 
     /* 造一枚「我的、到点」的网上订单（内核测试里那一单已经拆掉了），刷一遍页面再看钮 */
     const seedReady = await ev(`(function(){
@@ -669,20 +826,25 @@ function ok(name, cond, extra) {
       customPick.spec === '印上一枚小月亮' && customPick.src === 'custom',
       JSON.stringify({ flow: customFlow, pick: customPick }));
 
-    /* 聊天里的谷子卡：kind 'shop' 渲染成字印纸牌（谷子·tag·来路行） */
+    /* 聊天里的谷子卡：kind 'shop' 渲染成收藏票根（左图右文＋撕口＋编号） */
     await nav('#/home', '.view.cx');
     const chatCard = await ev(`(function(){
       var el = document.querySelector('.box-card.shop-card');
       if (!el) return { had: false };
       var t = el.textContent;
-      return { had: true, tag: t.indexOf('TA 的谷子') >= 0 || t.indexOf('你的谷子') >= 0,
+      var art = el.querySelector('.shop-stub-art');
+      var copy = el.querySelector('.shop-stub-copy');
+      return { had: true, stub: !!el.classList.contains('shop-stub'),
+        split: !!art && !!copy && getComputedStyle(el).display === 'grid',
+        no: /COLLECTION · \\d{3}/.test(t),
+        tag: t.indexOf('TA 的谷子') >= 0 || t.indexOf('你的谷子') >= 0,
         src: t.indexOf('店里买的') >= 0 || t.indexOf('网上买的') >= 0 || t.indexOf('定制的') >= 0,
         art: !!el.querySelector('.goods-art svg') || !!el.querySelector('.goods-art img') ||
              !!el.querySelector('.goods-art.plain'),
         empty: el.querySelectorAll('.img-missing').length };
     })()`);
-    ok('聊天里的谷子卡：shop-card 渲染（tag＋来路行＋默认图），不是「图不见了」',
-      chatCard.had && chatCard.tag && chatCard.src && chatCard.art && chatCard.empty === 0, JSON.stringify(chatCard));
+    ok('聊天里的谷子卡：收藏票根左图右文、稳定编号、tag＋来路行＋默认图，不是「图不见了」',
+      chatCard.had && chatCard.stub && chatCard.split && chatCard.no && chatCard.tag && chatCard.src && chatCard.art && chatCard.empty === 0, JSON.stringify(chatCard));
 
     /* ---------------- L2. 端盒／本期限定／预定款（2026-11-21 查资料回填） ---------------- */
     const buyAll = await ev(`(function(){
@@ -775,10 +937,13 @@ function ok(name, cond, extra) {
       XZ.touch();
       return { lim: !!document.querySelector('#bxStoreZone .bx-limrow'),
         mark: (document.querySelector('#bxStoreZone .bx-lim-mark') || {}).textContent || '',
+        state: (document.querySelector('#bxStoreZone .bx-lim-main span') || {}).textContent || '',
         buy: !!document.querySelector('#bxStoreZone [data-buy]') };
     })()`);
-    ok('店里补货页面侧：货架顶上挂「本期限定」精选位（带限定标），点了照价买',
-      limCell.lim && limCell.mark === '限定' && limCell.buy, JSON.stringify(limCell));
+    ok('店里补货页面侧：货架顶上挂「本期限定」精选位，有限定或售罄状态',
+      limCell.lim && (limCell.mark === '限定' || limCell.mark === '售罄') && limCell.buy, JSON.stringify(limCell));
+    ok('限定款把剩余库存或售罄写在明面上',
+      /仅剩 \d+ 件|已售罄/.test(limCell.state), JSON.stringify(limCell));
 
     const buyAllBtn = await ev(`(function(){
       [0,1,2].forEach(function(i){
@@ -794,32 +959,38 @@ function ok(name, cond, extra) {
       buyAllBtn.label.indexOf('端盒') >= 0 && buyAllBtn.label.indexOf('3 枚') >= 0,
       JSON.stringify(buyAllBtn));
 
-    /* ---------------- L. 抽屉顶栏四枚钮 ---------------- */
+    /* ---------------- L. 抽屉入口（v189 起顶栏那排图标已收进列表） ---------------- */
     const drawer = await ev(`(function(){
       XZ.openDrawer();
-      var btns = [].map.call(document.querySelectorAll('.dw-top-acts .dw-ic'), function(b){ return b.getAttribute('data-act'); });
-      var aria = [].map.call(document.querySelectorAll('.dw-top-acts .dw-ic'), function(b){ return b.getAttribute('aria-label'); });
-      var bar = document.querySelector('.dw-topbar').scrollWidth + '/' + document.querySelector('.dw-topbar').clientWidth;
-      return { btns: btns, aria: aria, bar: bar };
+      var d = document.querySelector('.drawer');
+      var bar = d.scrollWidth + '/' + d.clientWidth;
+      return { list: !!d.querySelector('.drawer-list'), bar: bar,
+        n: d.querySelectorAll('.drawer-item').length };
     })()`);
-    ok('抽屉顶栏四枚钮，顺序＝展柜·周边·抽字符·搜索，且不横向溢出',
-      drawer.btns.join(',') === 'cabinet,box,glyph,search' &&
-      drawer.aria.join(',') === '展柜,周边,抽字符,搜索聊天记录' &&
-      drawer.bar.split('/')[0] === drawer.bar.split('/')[1], JSON.stringify(drawer));
+    ok('抽屉列表在场、入口齐全且不横向溢出',
+      drawer.list && drawer.n >= 6 && drawer.bar.split('/')[0] === drawer.bar.split('/')[1], JSON.stringify(drawer));
 
-    const goBox = await ev(`(function(){
-      var p = document.querySelector('.drawer [data-act="box"]');
+    /* v189 起「周边／展柜」从抽屉挪进联系人主页 .pf-play-b，别再按抽屉 data-k 找。 */
+    const goBox = await ev(`(async function(){
+      XZ.go('profile');
+      await new Promise(function (r) { setTimeout(r, 320); });
+      var p = document.querySelector('.pf-play-b[data-k="box"]');
+      if (!p) return { hash: location.hash, missing: true };
       p.click();
+      await new Promise(function (r) { setTimeout(r, 280); });
       return { hash: location.hash, drawer: !!document.querySelector('.drawer-ov') };
     })()`);
     await sleep(600);
-    ok('点「周边」收抽屉、跳 #/box', goBox.hash === '#/box' && !goBox.drawer, JSON.stringify(goBox));
+    ok('从主页点「周边」跳 #/box', goBox.hash === '#/box', JSON.stringify(goBox));
 
     await nav('#/home', '.view.cx');
-    const goCab = await ev(`(function(){
-      XZ.openDrawer();
-      var p = document.querySelector('.drawer [data-act="cabinet"]');
+    const goCab = await ev(`(async function(){
+      XZ.go('profile');
+      await new Promise(function (r) { setTimeout(r, 320); });
+      var p = document.querySelector('.pf-play-b[data-k="cabinet"]');
+      if (!p) return { hash: location.hash, missing: true };
       p.click();
+      await new Promise(function (r) { setTimeout(r, 280); });
       return { hash: location.hash, drawer: !!document.querySelector('.drawer-ov') };
     })()`);
     await sleep(900);
@@ -827,8 +998,8 @@ function ok(name, cond, extra) {
       return { title: (document.querySelector('.cabpage .tb-title')||{}).textContent,
         hasScene: !!document.querySelector('#cabScene') };
     })()`);
-    ok('点「展柜」收抽屉、跳 #/cabinet，页名写「展柜」',
-      goCab.hash === '#/cabinet' && !goCab.drawer && cabPage.title === '展柜' && cabPage.hasScene,
+    ok('从主页点「展柜」跳 #/cabinet，页名写「展柜」',
+      goCab.hash === '#/cabinet' && cabPage.title === '展柜' && cabPage.hasScene,
       JSON.stringify({ goCab: goCab, cabPage: cabPage }));
 
     const pf = await ev(`(function(){
@@ -919,18 +1090,23 @@ function ok(name, cond, extra) {
     /* ---------------- N. 刷新持久（快照自足 ＋ boxes 白名单） ---------------- */
     const beforeReload = await ev(`(function(){
       var g = XZ.boxRoot('c0');
+      XZ.shopCartSet('c0','ol-lamp',2); XZ.flush();
       return { bought: XZ.shopBook('c0').length, items: XZ.cabRoot('c0').items.length,
-        id: (g.bought[0]||{}).id };
+        id: (g.bought[0]||{}).id, fav: XZ.shopFavOn('c0','stand'),
+        alertId: Object.keys(g.alert)[0] || '', cart: XZ.shopCartList('c0').length };
     })()`);
     await nav('#/cabinet', '.cabpage');
     const afterReload = await ev(`(function(){
       var g = XZ.boxRoot('c0');
       return { bought: XZ.shopBook('c0').length, items: XZ.cabRoot('c0').items.length,
-        goods: document.querySelectorAll('.cab-goods').length, id: (g.bought[0]||{}).id };
+        goods: document.querySelectorAll('.cab-goods').length, id: (g.bought[0]||{}).id,
+        fav: XZ.shopFavOn('c0','stand'), alertId: Object.keys(g.alert)[0] || '',
+        cart: XZ.shopCartList('c0').length };
     })()`);
-    ok('刷新后小票账、柜里那两件都还在（boxes 在 load 白名单上）',
+    ok('刷新后小票、收藏、到货提醒与购物车都还在（boxes 在 load 白名单上）',
       afterReload.bought === beforeReload.bought && afterReload.items === beforeReload.items &&
-      afterReload.id === beforeReload.id && afterReload.goods >= 1,
+      afterReload.id === beforeReload.id && afterReload.goods >= 1 && afterReload.fav && beforeReload.fav &&
+      afterReload.alertId === beforeReload.alertId && afterReload.cart === beforeReload.cart,
       JSON.stringify({ a: beforeReload, b: afterReload }));
 
     const snap = await ev(`(function(){
@@ -956,12 +1132,13 @@ function ok(name, cond, extra) {
     ok('全程无控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (e) {
     fail++;
-    console.log('\n  ERROR ' + (e && e.message ? e.message : e));
+    console.log('  FAIL  量具异常：' + (e && e.message ? e.message : e));
   } finally {
     try { if (ws) ws.close(); } catch (e) {}
     try { chrome.kill(); } catch (e) {}
     try { server.kill(); } catch (e) {}
     try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (e) {}
     console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');
+    process.exitCode = fail ? 1 : 0;
   }
 })();

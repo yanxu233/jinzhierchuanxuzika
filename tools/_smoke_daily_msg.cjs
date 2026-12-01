@@ -131,8 +131,11 @@ function ok(name, cond, extra) {
 
     console.log('\n=== 今日留言 ===');
     await nav();
+    await ev(`XZ.flush()`);
 
     /* -- 前缀存档：老档形状（无 settings.dailyMsg、无 dailyLog），daily 给一句可辨认的话 -- */
+    await send('Page.navigate', { url: BASE.replace('index.html', 'favicon.ico') });
+    await sleep(250);
     await ev(`(function(){
       var raw = JSON.parse(localStorage.getItem('xuzika-v1') || '{}');
       raw.ver = 6;
@@ -140,17 +143,19 @@ function ok(name, cond, extra) {
       raw.activeChat = 'c0';
       raw.daily = { d: new Date().toDateString(), text: '今天想早点睡。' };
       /* 状态记录：今天换过两次，给状态面板的清单断言用 */
+      var day0 = new Date(); day0.setHours(0,0,0,0);
       raw.misc = {
         status: [], statusPreset: { use: true, off: {}, names: {} },
         statusLog: [
-          { cid: 'c0', text: '在听歌', t: Date.now() - 3600000 },
-          { cid: 'c0', text: '准备睡了', t: Date.now() }
+          { cid: 'c0', text: '在听歌', t: day0.getTime() + 1000 },
+          { cid: 'c0', text: '准备睡了', t: day0.getTime() + 2000 }
         ]
       };
       localStorage.setItem('xuzika-v1', JSON.stringify(raw));
       return true;
     })()`);
     await nav();
+    await ev(`XZ.flush()`);
 
     /* 2026-11-20 出厂即空库：TA 的每日留言走 planReply(1)，先给主字卡放两句；
        库空时 dailyTick 没话可递，不是 dailyMsg 机制坏了。 */
@@ -221,7 +226,7 @@ function ok(name, cond, extra) {
 
     /* 3. 回一句（先把口径钉成 100% · 1~1 秒，排钟必中、好拨） */
     await ev(`(function(){
-      XZ.data.settings.dailyMsg = { on: true, pct: 100, minSec: 1, maxSec: 1 };
+      XZ.behaviorOf(XZ.contactId()).dailyMsg = { on: true, pct: 100, minSec: 1, maxSec: 1 };
       XZ.save();
       return true;
     })()`);
@@ -285,8 +290,8 @@ function ok(name, cond, extra) {
 
     /* 反向对照 a：pct=0 回一句 → 不排钟 */
     await ev(`(function(){
-      XZ.data.dailyLog = [];
-      XZ.data.settings.dailyMsg = { on: true, pct: 0, minSec: 1, maxSec: 1 };
+      XZ.data.dailyLogByCid = {};
+      XZ.behaviorOf(XZ.contactId()).dailyMsg = { on: true, pct: 0, minSec: 1, maxSec: 1 };
       XZ.save();
       return true;
     })()`);
@@ -445,12 +450,14 @@ function ok(name, cond, extra) {
         var b = document.querySelector('#dlViewing');
         return !!b && b.style.display !== 'none' && b.textContent.indexOf('回到本周') >= 0;
       })()`));
-    ok('看上周：面板摊开这一周（不是只摊锚点那天），今天／昨天不串进来',
+    /* ⚠ 别断言「昨天」不在：**今天是周一时，昨天（周日）正落在上一周里**，
+       那时它本来就该出现。2026-11-30 撞上过一次，老断言红得毫无意义。
+       日期牌带「–」才证明是周档的区间（不是退回单日）。 */
+    ok('看上周：日期牌是区间，今天那条不串进来',
       await ev(`(function(){
         var txt = document.querySelector('#dlHist').textContent;
         var day = document.querySelector('#dlDay').textContent;
-        return day.indexOf('–') >= 0 &&
-               txt.indexOf('今天在哪') < 0 && txt.indexOf('昨天在哪') < 0;
+        return day.indexOf('–') >= 0 && txt.indexOf('今天在哪') < 0;
       })()`));
     await ev(`document.querySelector('#dlViewing').click()`);
     await sleep(150);
@@ -505,7 +512,7 @@ function ok(name, cond, extra) {
       return true;
     })()`);
     ok('改概率写进 settings.dailyMsg（pct=40）',
-      await ev(`XZ.data.settings.dailyMsg.pct === 40`));
+      await ev(`XZ.settingsOf().dailyMsg.pct === 40`));
     ok('段头摘要跟着变（掷 40%）',
       await ev(`(function(){
         var s = document.querySelector('#dmSum');

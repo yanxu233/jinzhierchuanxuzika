@@ -6,10 +6,10 @@
    0. 清单面板只管挑：#giftPanel 里没有留言框、没有送按钮；
    1. 点一件 → 面板原地换页进详情（#giftPanel 内容换成详情），**不开第二层弹层**
       （没有 .ov/.sheet——整页版和抽屉摞层版都被用户退回），
-      大 emoji/名字/价格/本来那句齐，抬头＝「‹ 挑礼物」＋商品名＋收起；
+      大 emoji/名字/价格/本来那句齐，抬头＝「‹ 回商场」＋商品名＋收起；
    2. 留言 #gfWish 在详情体里、送按钮 gf-send 在面板底部 .gf-foot 常驻行；
    3. 自定义留言随卡送出、余额照扣、面板收起回聊天；
-   4. 「‹ 挑礼物」返回清单（选中件还亮着）；
+   4. 「‹ 回商场」返回清单（选中件还亮着）；
    5. 换类只筛格子、清掉不在新类的选中；控制台无异常。
    =========================================================== */
 'use strict';
@@ -145,7 +145,7 @@ function getJSON(p) {
       return {
         panelOpen:!!p&&!p.hidden,
         noSheet:!!(document.querySelector('.ov')||document.querySelector('.sheet')),
-        back:!!p.querySelector('[data-act="gf-back"]'), close:!!p.querySelector('[data-act="gf-close"]'),
+        back:p.querySelector('[data-act="gf-back"]')?p.querySelector('[data-act="gf-back"]').textContent.trim():'', close:!!p.querySelector('[data-act="gf-close"]'),
         title:p.querySelector('.stk-t')?p.querySelector('.stk-t').textContent:'',
         emoji:bd?bd.querySelector('.gd-emoji').textContent:'',
         name:bd?bd.querySelector('.gd-name').textContent:'',
@@ -156,7 +156,7 @@ function getJSON(p) {
     })()`);
     ok('面板还开着（详情在面板内换页）', d1.panelOpen === true);
     ok('没有第二层弹层（无 .ov/.sheet）', d1.noSheet === false);
-    ok('抬头有「‹ 挑礼物」返回', d1.back === true);
+    ok('抬头有「‹ 回商场」返回', d1.back === '‹ 回商场', d1.back);
     ok('抬头有「收起」', d1.close === true);
     ok('抬头标题＝商品名', d1.title === d1.wantName, d1.title + ' / ' + d1.wantName);
     ok('大 emoji 在', !!d1.emoji, d1.emoji);
@@ -192,7 +192,7 @@ function getJSON(p) {
     ok('送出后面板收起', d3.panelOpen === false);
     ok('余额按商品价格扣了', w0 - d3.wallet === d3.firstFen, w0 + '→' + d3.wallet + ' 应扣 ' + d3.firstFen);
 
-    console.log('\n[4] 「‹ 挑礼物」返回清单、选中件还亮');
+    console.log('\n[4] 「‹ 回商场」返回清单、选中件还亮');
     await ev(`document.querySelector('[data-act="gift"]').click()`);
     await sleep(200);
     await ev(`document.querySelectorAll('#giftPanel .gift-item')[1].click()`);

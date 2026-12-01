@@ -2,12 +2,12 @@
    跳这里，不再就地嵌面板，互不挡）。
    2026-11-21 按四渠道重排（用户口径：「按 逛周边店 抽赏 线上购买 定制 4种情况分开；
    设计就是一个普通吃谷人会做的；联系人是用户喜欢的角色，同样，用户是联系人喜欢的角色」）：
-   七枚页签＝四条入手的路＋三本账：
+   顶部四条入手的路＋一本账，账本内再分三册：
    · 逛周边店（store）：街角谷子店的货架，确定性买断；TA 也常来（小票账在页下）；
    · 抽赏（kuji，原「今日」）：一番赏——额度/付款方/拆一枚/连拆/指定赏/盒况；
    · 线上购买（online）：目录下单，付钱在先货在后；我的包裹到了亲手拆，TA 的自己拆；
    · 定制（custom）：品类＋要求＋制作费（默认价 ×2），等工期取成品；
-   · 我抽 TA（ta）／TA 抽我（me）／杂物（junk）：三本账照旧。
+   · 账本（books）：我抽 TA（ta）／TA 抽我（me）／杂物（junk）三册照旧。
    收到的谷子统一进一本小票账（js/box.js 的 buyBook：by 记谁、src 记哪条路），
    展柜认这本账；TA 在途的单子由 buyTick 结算（js/app.js 30 秒一拍）。
    谁抽谁文案统一动作导向（TA 全走 XZ.ta 称呼替换）；付款两本偏好照旧。
@@ -20,22 +20,26 @@
 
   /* 「重开一盒」的标识：一把剪刀（剪旧盒封条）。跟票根的撕口同一套语义：
      重开＝封条剪开、旧盒封存、新盒重新贴封。14 格 1.5 细线。 */
+  var ICO_NOTICE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>';
+  function noticeDay(t) {
+    var d = new Date(t || 0);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+      ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
   var ICO_CUT = '<svg class="seal-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
     'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<circle cx="6.4" cy="17.4" r="1.7"/><circle cx="6.4" cy="6.6" r="1.7"/>' +
     '<path d="m7.9 7.9 10.3 8.2M7.9 16.1 18.2 7.9"/></svg>';
 
-  /* 顶栏：back 是「返回哪儿」的页名（默认 home）；acts=false ＝ 右侧不留
-     齿轮/记录（记录页自己就是记录，不再套一枚记录按钮）。 */
-  function topbar(title, back, acts, extra) {
+  /* 顶栏：back 是「返回哪儿」的页名（默认 home）；acts=false ＝ 右侧不留动作。
+     设置与记录收进同一枚「更多」，不再并排两枚图标。 */
+  function topbar(title, back, acts) {
     return '<header class="topbar">' +
       '<button class="tb" data-go="' + (back || 'home') + '" aria-label="返回">' + XZ.icon.back + '</button>' +
       '<span class="tb-title">' + title + '</span>' +
       (acts === false ? '<div class="tb-acts"></div>' :
-      '<div class="tb-acts">' + (extra || '') +
-      '<button class="tb" data-act="set" aria-label="周边设置">' + XZ.icon.gear + '</button>' +
-      '<button class="tb" data-act="rec" aria-label="周边记录">' + XZ.icon.history + '</button>' +
-      '</div>') + '</header>';
+      '<div class="tb-acts"><button class="tb" data-act="more" aria-label="更多">' + XZ.icon.dots + '</button></div>') +
+      '</header>';
   }
 
   /* 往盒一页一行的画法（2026-11-19 提到模块级）：抽周边页内的「往盒」
@@ -106,6 +110,11 @@
     }
     return yuan + ' 元';
   }
+  /* v124：页头那种「余额」摘要才用短写法；一万以下仍走 rpFen 保住分角，
+     付款确认与价签一个字都不改（把 12.34 元写成 12 元就是报错账）。 */
+  function balShort(fen) {
+    return (fen || 0) >= 1000000 ? payShort(fen) : XZ.rpFen(fen);
+  }
   function paySeg(g, key, cid) {
     var w = XZ.rpWallet(cid);
     var me = key === 'payMe';
@@ -122,20 +131,26 @@
         /* 顶栏那枚「柜子」2026-11-20 夜按用户口径搬去抽屉顶栏左侧（data-act="cabinet"）：
            这里不再摆第二个入口——「新」标跟着搬到抽屉那枚钮上（.is-new）。 */
         topbar('周边', 'home', true) +
-        '<div class="bx-urge" id="bxUrge" hidden></div>' +
-        /* 顶部 tag（2026-11-21 按四渠道重排，用户口径「按 逛周边店 抽赏 线上购买 定制
-           4种情况分开」）：前四枚＝吃谷人入手的四条路，各是各的脾气——店＝确定性、
-           抽赏＝赌、网上＝等快递、定制＝等工期；后三枚＝三本账（册子/架子/杂物）。
-           一次只露一块。往盒不占 tag，走右上角记录页。 */
-        '<div class="bx-tags" id="bxTags">' +
-        '<button type="button" data-t="store">逛周边店<i></i></button>' +
-        '<button type="button" data-t="kuji">抽赏<i></i></button>' +
-        '<button type="button" data-t="online">线上购买<i></i></button>' +
-        '<button type="button" data-t="custom">定制<i></i></button>' +
-        '<button type="button" data-t="ta">' + XZ.ta('我抽 TA') + '<i></i></button>' +
-        '<button type="button" data-t="me">' + XZ.ta('TA 抽我') + '<i></i></button>' +
-        '<button type="button" data-t="junk">杂物<i></i></button>' +
+        /* v133 页头：跟字卡库／信箱同一副左对齐标题＋一行副标；
+           原来的 .bx-tags 只是入口胶囊，不是页头，别再拿它当标题。 */
+        '<div class="lib-head">' +
+        '<h1 class="lib-book">周边</h1>' +
+        '<small class="lib-sub">逛店、抽赏、线上、定制，四条路都在这儿</small>' +
         '</div>' +
+        '<div class="bx-urge" id="bxUrge" hidden></div>' +
+        /* 顶部只留四条入手路径＋一本账；三本册子在「账本」里二次切换。
+           计数收进各页内容，不再把顶部排成一行仪表盘。 */
+        '<div class="bx-tags" id="bxTags">' +
+        '<button type="button" data-t="store">逛周边店</button>' +
+        '<button type="button" data-t="kuji">抽赏</button>' +
+        '<button type="button" data-t="online">线上购买</button>' +
+        '<button type="button" data-t="custom">定制</button>' +
+        '<button type="button" data-t="books">账本</button>' +
+        '</div>' +
+        '<div class="bx-booktabs" id="bxBookTabs" hidden>' +
+        '<button type="button" data-t="ta">' + XZ.ta('我抽 TA') + '</button>' +
+        '<button type="button" data-t="me">' + XZ.ta('TA 抽我') + '</button>' +
+        '<button type="button" data-t="junk">杂物</button></div>' +
         '<div class="bx-scroll">' +
         /* —— 渠道一：逛周边店（确定性：看见什么拿什么，付钱就走）—— */
         '<div class="bx-pane" data-p="store" hidden><div class="bx-zone" id="bxStoreZone"></div></div>' +
@@ -143,6 +158,8 @@
         '<div class="bx-pane" data-p="kuji">' +
         '<div class="bx-hero" id="bxHero"></div>' +
         '<button class="send bx-draw" id="bxDraw" type="button">' + XZ.ta('拆一枚 TA 的周边') + '</button>' +
+        /* v121：盒拆空时给一枚去上架的引导，别把人丢在一片空白里 */
+        '<button class="se-go bx-kuji-go" id="bxKujiGo" type="button" hidden>＋ 替 TA 上架几枚</button>' +
         '<div class="seg bx-multi" id="bxMulti">' +
         '<button type="button" data-n="1" class="on">×1</button>' +
         '<button type="button" data-n="3">×3</button>' +
@@ -169,9 +186,7 @@
       root.querySelector('[data-go]').addEventListener('click', function () {
         XZ.back(this.getAttribute('data-go'));
       });
-      /* 记录不再是弹层：跳独立路由 #/box/log（view-box.js 末尾的 ViewBoxLog）。 */
-      root.querySelector('[data-act="rec"]').addEventListener('click', function () { location.hash = '#/box/log'; });
-      root.querySelector('[data-act="set"]').addEventListener('click', openBoxSettings);
+      root.querySelector('[data-act="more"]').addEventListener('click', openBoxMore);
       root.querySelector('#bxUrge').addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('button') : null;
         if (!b) return;
@@ -204,58 +219,42 @@
       var stampEl = root.querySelector('#bxStamp');
       var stampTimer = 0;
 
-      /* 顶部 tag 的当前页：记在本档设置里，下次进来停在原处。
-         认 store/kuji/online/custom/ta/me/junk 七个值；老档的 today/shop
-         就地映射成 kuji/store，其余一律回逛店。 */
-      var TABS = ['store', 'kuji', 'online', 'custom', 'ta', 'me', 'junk'];
-      var curTab = 'store';
+      /* 顶部四条路＋账本；账本里仍认 ta/me/junk 三册。 */
+      var TOP_TABS = ['store', 'kuji', 'online', 'custom', 'books'];
+      var BOOK_TABS = ['ta', 'me', 'junk'];
+      var TABS = TOP_TABS.concat(BOOK_TABS);
+      var curTab = 'store', lastBook = 'ta';
+      var shopView = { q: '', cat: 'all', state: 'all', sort: 'default' };
       (function () {
         var s = XZ.data.settings || {};
         var t = s.boxTab === 'today' ? 'kuji' : (s.boxTab === 'shop' ? 'store' : s.boxTab);
+        if (t === 'books') t = lastBook;
         if (TABS.indexOf(t) >= 0) curTab = t;
+        if (XZ.pendingBoxTab && TABS.indexOf(XZ.pendingBoxTab) >= 0) {
+          curTab = XZ.pendingBoxTab;
+          delete XZ.pendingBoxTab;
+        }
+        if (BOOK_TABS.indexOf(curTab) >= 0) lastBook = curTab;
       })();
       function paintTabs() {
-        var g = XZ.boxRoot();
-        var sTa = XZ.boxStatsOf(null, 'ta');
-        var jn = XZ.BOX_JUNK.filter(function (j) { return g.junk && g.junk[j.id]; }).length;
-        var os = XZ.ordersOf();
-        var num = {
-          /* 四渠道各报各的现状：店＝货架件数；抽赏＝今日额度；网上＝在途包裹；
-             定制＝在做的单子。老三枚照旧。 */
-          store: String(XZ.SHOP_GOODS.length),
-          kuji: g.left > 0 ? String(g.left) : '0',
-          online: String(os.filter(function (o) { return o.src === 'online'; }).length),
-          custom: String(os.filter(function (o) { return o.src === 'custom'; }).length),
-          ta: sTa.got + '/' + sTa.total,
-          me: XZ.boxPool('me').length + '/' + XZ.BOX_MAX,
-          junk: jn + '/' + XZ.BOX_JUNK.length
-        };
+        var topTab = BOOK_TABS.indexOf(curTab) >= 0 ? 'books' : curTab;
         root.querySelectorAll('#bxTags button').forEach(function (b) {
-          var t = b.getAttribute('data-t');
-          b.classList.toggle('on', t === curTab);
-          var i = b.querySelector('i');
-          if (i) i.textContent = num[t] || '';
+          b.classList.toggle('on', b.getAttribute('data-t') === topTab);
+        });
+        var bookNav = root.querySelector('#bxBookTabs');
+        if (bookNav) bookNav.hidden = BOOK_TABS.indexOf(curTab) < 0;
+        root.querySelectorAll('#bxBookTabs button').forEach(function (b) {
+          b.classList.toggle('on', b.getAttribute('data-t') === curTab);
         });
         root.querySelectorAll('.bx-pane').forEach(function (p) {
           p.hidden = p.getAttribute('data-p') !== curTab;
         });
-        /* 五枚页签在窄屏上是一条可横滚的排（CSS v74）：当场把选中的那枚滚进视野，
-           免得切到最右的「TA 买的」时它自己还在屏外。 */
-        var box = root.querySelector('#bxTags');
-        var on = box ? box.querySelector('button.on') : null;
-        if (box && on) {
-          var bl = on.getBoundingClientRect(), cl = box.getBoundingClientRect();
-          if (bl.left < cl.left) box.scrollLeft -= (cl.left - bl.left + 6);
-          else if (bl.right > cl.right) box.scrollLeft += (bl.right - cl.right + 6);
-        }
       }
-      root.querySelector('#bxTags').addEventListener('click', function (e) {
-        var b = e.target.closest ? e.target.closest('button') : null;
-        if (!b) return;
-        var t = b.getAttribute('data-t');
+      function selectBoxTab(t) {
         if (TABS.indexOf(t) < 0) return;
+        if (t === 'books') t = lastBook;
         curTab = t;
-        /* 切页就把批量管理收掉：别让另一页还挂着勾选框 */
+        if (BOOK_TABS.indexOf(t) >= 0) lastBook = t;
         if (sel) { sel = null; paintTaZone(); paintMyZone(); }
         var s = XZ.data.settings || (XZ.data.settings = {});
         s.boxTab = t;
@@ -263,6 +262,14 @@
         paintTabs();
         var sc = root.querySelector('.bx-scroll');
         if (sc) sc.scrollTop = 0;
+      }
+      root.querySelector('#bxTags').addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button') : null;
+        if (b) selectBoxTab(b.getAttribute('data-t'));
+      });
+      root.querySelector('#bxBookTabs').addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button') : null;
+        if (b) selectBoxTab(b.getAttribute('data-t'));
       });
 
       /* 重开成功后在页心盖一枚「封存」印（1.35s 自己淡掉；不挡点击） */
@@ -438,7 +445,7 @@
          我的架空着时不报时间——直接劝上架，TA 才有得拆。 */
       function etaText() {
         if (!XZ.boxAvail('me').length)
-          return XZ.ta('你的架上空了——TA 暂时不会来；先上几枚，TA 才有得抽。');
+          return XZ.ta('你的架还空着——TA 没得抽。先摆几枚上去。');
         var g = XZ.boxRoot();
         var left = (g.nextAt || 0) - Date.now();
         if (left <= 0) return XZ.ta('TA 这一会儿就该来抽了。');
@@ -521,7 +528,9 @@
         if (!p.length) {
           taZoneEl.innerHTML = head +
             '<div class="sheet-empty"><p class="se-txt">' + XZ.ta('TA 的周边架还空着。') + '</p>' +
-            '<span class="se-hint">' + XZ.ta('TA 传不了图——你从下面的「批量上架」替 TA 摆几枚上来，再一枚一枚抽') + '</span></div>';
+            '<span class="se-hint">' + XZ.ta('TA 传不了图——你替 TA 摆几枚上来，再一枚一枚抽') + '</span>' +
+            '<button class="se-go" id="bxEmptyTaAdd" type="button">＋ 替 TA 上架几枚</button></div>';
+          taZoneEl.querySelector('#bxEmptyTaAdd').addEventListener('click', function () { openAdd('ta'); });
           return;
         }
         var tiers = XZ.BOX_TIERS.filter(function (t) {
@@ -620,7 +629,7 @@
           myZoneEl.innerHTML = head +
             '<div class="sheet-empty"><p class="se-txt">你的周边架还空着。</p>' +
             '<span class="se-hint">' + XZ.ta('批量传几张图、选个类目定个价——TA 每隔一阵会自己来抽一枚') + '</span>' +
-            '<button class="pbtn" id="bxEmptyAdd" type="button">＋ 批量上架第一枚</button></div>';
+            '<button class="se-go" id="bxEmptyAdd" type="button">＋ 批量上架第一枚</button></div>';
           myZoneEl.querySelector('#bxEmptyAdd').addEventListener('click', openAdd);
           return;
         }
@@ -664,7 +673,9 @@
         if (!got.length) {
           junkEl.innerHTML = '<div class="sheet-empty"><p class="se-txt">还没有摸到过杂物。</p>' +
             '<span class="se-hint">拆盒时偶尔会从盒底摸出一件不属于周边的玩意儿——都是 ' +
-            XZ.ta('TA 趁你不注意塞进去的') + '</span></div>';
+            XZ.ta('TA 趁你不注意塞进去的') + '</span>' +
+            '<button class="se-go" id="bxEmptyJunkGo" type="button">去拆一枚</button></div>';
+          junkEl.querySelector('#bxEmptyJunkGo').addEventListener('click', function () { selectBoxTab('kuji'); });
           return;
         }
         var total = got.reduce(function (s, j) { return s + (g.junk[j.id].n || 1); }, 0);
@@ -709,6 +720,24 @@
         var m = Math.max(1, Math.round((ms - Date.now()) / 60000));
         return '约 ' + m + ' 分钟';
       }
+      function orderItems(o) {
+        return (o && Array.isArray(o.items) && o.items.length) ? o.items : (o && o.gid ? [o] : []);
+      }
+      function orderName(o) {
+        var its = orderItems(o);
+        if (its.length > 1) return its[0].n + ' 等 ' + its.length + ' 件';
+        return (its[0] && its[0].n) || o.n || o.cat || '周边';
+      }
+      function goodStatus(g, cid) {
+        if (XZ.STORE_MORE.some(function (x) { return x.id === g.id; })) {
+          var now = XZ.storeNowGoods(cid);
+          if (!now || now.id !== g.id) return '未上架';
+          return XZ.storeStockOf(cid, g.id) <= 0 ? '已售罄' : '本期限定';
+        }
+        if (g.pre) return '预售';
+        if (g.ol) return '线上限定';
+        return '现货';
+      }
       var SRC_NAME = { store: '店里买的', online: '网上买的', custom: '定制的' };
       /* 一枚小票（收到的谷子）：字印＋名字＋价＋日期（＋谁买的）。
          点开看那天的话／定制要求。 */
@@ -738,20 +767,21 @@
       /* 我的在途单（网上/定制共用一枚行）：在途报时间，到了给「拆包裹／取成品」。 */
       function myOrderRow(o) {
         var ready = o.status === 'ready' || Date.now() >= o.arriveAt;
-        var nm = o.n || o.cat || '周边';
+        var nm = orderName(o);
         return '<div class="bx-ord' + (ready ? ' ready' : '') + '">' +
           XZ.goodsArtHTML(o, 'goods-art sm', o.em) +
           '<div class="bx-ord-main"><b>' + XZ.esc(nm) + '</b>' +
           '<span>' + (o.src === 'custom' ? '定制制作中' : (o.pre ? '预定做货中' : '包裹在路上')) +
           ' · ' + (ready ? '到了' : etaMin(o.arriveAt)) +
           (o.spec ? ' · ' + XZ.esc(o.spec) : '') + '</span></div>' +
+          '<button class="bx-ord-detail" type="button" data-order-detail="' + XZ.esc(o.id) + '">详情</button>' +
           (ready ? '<button class="pbtn" type="button" data-open="' + XZ.esc(o.id) + '">' +
             (o.src === 'custom' ? '取成品' : '拆包裹') + '</button>' : '') +
           '</div>';
       }
       /* TA 的在途单（只报状态，不给动手处——TA 自己会拆）。 */
       function taOrderRow(o) {
-        var nm = o.n || o.cat || '周边';
+        var nm = orderName(o);
         return '<div class="bx-ord ta">' +
           XZ.goodsArtHTML(o, 'goods-art sm', o.em) +
           '<div class="bx-ord-main"><b>' + XZ.esc(nm) + '</b>' +
@@ -760,70 +790,248 @@
           (o.spec ? ' · ' + XZ.esc(XZ.ta(o.spec)) : '') + '</span></div>' +
           '</div>';
       }
+      function openOrderDetail(o) {
+        if (!o) return;
+        var ready = o.status === 'ready' || Date.now() >= o.arriveAt;
+        var its = orderItems(o);
+        var body = '<div class="order-detail">' +
+          '<div class="order-detail-hd"><small>' + (o.src === 'custom' ? '定制订单' : '线上订单') + '</small>' +
+          '<h3>' + XZ.esc(orderName(o)) + '</h3><span>' +
+          (ready ? '已到货' : (o.src === 'custom' ? '制作中' : (o.pre ? '预定做货中' : '包裹在路上'))) +
+          '</span></div>' +
+          '<div class="order-detail-items">' + its.map(function (it) {
+            return '<div class="order-detail-item">' + XZ.goodsArtHTML(it, 'goods-art sm', it.em) +
+              '<div><b>' + XZ.esc(it.n || it.cat || '周边') + '</b>' +
+              '<small>' + XZ.esc(it.cat || '') + (it.pre ? ' · 预定款' : '') + '</small></div>' +
+              '<strong>' + (it.p > 0 ? XZ.rpFen(it.p) : '免费') + '</strong></div>';
+          }).join('') + '</div>' +
+          '<div class="order-detail-meta"><p><span>下单时间</span><b>' + shopDay(o.at) + '</b></p>' +
+          '<p><span>' + (o.src === 'custom' ? '预计做好' : '预计到货') + '</span><b>' +
+          (ready ? '已经到了' : etaMin(o.arriveAt)) + '</b></p>' +
+          '<p><span>订单合计</span><b>' + (o.p > 0 ? XZ.rpFen(o.p) : '免费') + '</b></p></div></div>';
+        XZ.sheet('订单详情', body, function (bd) { hydrate(bd); });
+      }
       function emptyBox(txt, hint, btn) {
         return '<div class="sheet-empty"><p class="se-txt">' + txt + '</p>' +
           '<span class="se-hint">' + hint + '</span>' + (btn || '') + '</div>';
       }
 
-      /* —— 渠道一：逛周边店 —— */
-      function paintStore() {
+      function buyStoreGood(g) {
         var cid = XZ.contactId();
         var w = XZ.rpWallet(cid);
-        /* 货架按类目分组陈列（XZ.MERCH_CATS 的大类顺序）——真店就是这么摆的 */
+        XZ.confirm({
+          title: '买下「' + g.n + '」？',
+          body: '价签 ' + (g.p > 0 ? XZ.rpFen(g.p) : '免费') + ' · 余额 ' + balShort(w.my) +
+            '。店里现货，付钱就走。',
+          okText: '买 下'
+        }).then(function (yes) {
+          if (!yes) return;
+          var got = XZ.storeBuyMe(cid, g.id);
+          if (!got) { XZ.toast('这件下架了。'); return; }
+          XZ.toast('买下了「' + g.n + '」' + (g.p > 0 ? '，花了 ' + XZ.rpFen(g.p) : '，没花钱'));
+          paintStore(); paintTabs();
+        });
+      }
+      function openShopDetail(g) {
+        var cid = XZ.contactId();
+        var w = XZ.rpWallet(cid);
+        var status = goodStatus(g, cid);
+        var soldOut = status === '已售罄';
+        var canBuy = status !== '未上架' && !soldOut;
+        /* v123：货池里每件都有一句自己的话，之前只用于搜索匹配、页面上一个字没露。
+           详情层先让这句话出场（仿宋一档，跟站里的白话注同一族），功能说明留下一句。 */
+        var voice = g.note ? '<p class="shop-detail-voice">' + XZ.esc(g.note) + '</p>' : '';
+        var body = '<div class="shop-detail">' +
+          '<div class="shop-detail-art">' + XZ.goodsArtHTML(g, 'goods-art lg', g.em) + '</div>' +
+          '<div class="shop-detail-copy"><small>' + XZ.esc(g.cat) + ' · ' + XZ.esc(status) + '</small>' +
+          '<h3>' + XZ.esc(g.n) + '</h3>' + voice +
+          '<p>' + (canBuy ? '买下后会落一张小票，也能摆进展柜。' :
+            (soldOut ? '这一期没赶上，下一轮再来。可以先收藏，或排队等补货。' :
+            '这一期过了，下回上架会告诉你。先收藏着也行。')) + '</p></div>' +
+          '<div class="shop-detail-foot"><span>价签 <b>' +
+          (g.p > 0 ? XZ.rpFen(g.p) : '免费') + '</b><small>余额 ' + balShort(w.my) + '</small></span>' +
+          '<div class="shop-detail-acts">' +
+          (canBuy ? '<button class="pbtn" type="button" data-shop-buy>买下来</button>' :
+            (soldOut ? '<button class="pbtn" type="button" data-shop-queue>排队等补货</button>' :
+            '<button class="pbtn" type="button" data-shop-alert>到货提醒</button>')) +
+          '<button class="shop-fav-btn" type="button" data-shop-fav>收藏</button></div></div></div>';
+        XZ.sheet('商品详情', body, function (bd) {
+          hydrate(bd);
+          var buy = bd.querySelector('[data-shop-buy]');
+          var alertBtn = bd.querySelector('[data-shop-alert]');
+          var queueBtn = bd.querySelector('[data-shop-queue]');
+          var favBtn = bd.querySelector('[data-shop-fav]');
+          function paintActions() {
+            var fav = XZ.shopFavOn(cid, g.id);
+            var alertOn = XZ.shopAlertOn(cid, g.id);
+            var queued = XZ.shopQueueOn(cid, g.id);
+            favBtn.classList.toggle('on', fav);
+            favBtn.textContent = fav ? '已收藏' : '收藏';
+            if (alertBtn) {
+              alertBtn.classList.toggle('on', alertOn);
+              alertBtn.textContent = alertOn ? '已开启提醒' : '到货提醒';
+            }
+            if (queueBtn) {
+              queueBtn.classList.toggle('on', queued);
+              queueBtn.textContent = queued ? '已排队' : '排队等补货';
+            }
+          }
+          paintActions();
+          if (buy) buy.addEventListener('click', function () {
+            XZ.closeSheet();
+            buyStoreGood(g);
+          });
+          if (alertBtn) alertBtn.addEventListener('click', function () {
+            XZ.shopAlertToggle(cid, g.id);
+            paintActions();
+            XZ.toast(XZ.shopAlertOn(cid, g.id) ? '下一期上架时会提醒你' : '到货提醒已关掉');
+          });
+          if (queueBtn) queueBtn.addEventListener('click', function () {
+            XZ.shopQueueToggle(cid, g.id);
+            paintActions();
+            XZ.toast(XZ.shopQueueOn(cid, g.id) ? '已加入补货队列' : '已退出补货队列');
+          });
+          favBtn.addEventListener('click', function () {
+            XZ.shopFavToggle(cid, g.id);
+            paintActions();
+            XZ.toast(XZ.shopFavOn(cid, g.id) ? '已放进收藏' : '已从收藏移除');
+          });
+        });
+      }
+
+      /* —— 渠道一：逛周边店 —— */
+      function storeMatch(g, cid) {
+        var q = shopView.q.trim();
+        if (q && !XZ.lang.match(g.n + ' ' + g.cat + ' ' + (g.note || ''), q)) return false;
+        if (shopView.cat !== 'all' && (XZ.merchGroupOf(g.cat) || '其他') !== shopView.cat) return false;
+        if (shopView.state === 'fav' && !XZ.shopFavOn(cid, g.id)) return false;
+        if (shopView.state === 'limited' && !XZ.STORE_MORE.some(function (x) { return x.id === g.id; })) return false;
+        return true;
+      }
+      function paintStoreToolsState() {
+        var search = storeEl.querySelector('[data-shop-search]');
+        var sort = storeEl.querySelector('[data-shop-sort]');
+        if (search && document.activeElement !== search) search.value = shopView.q;
+        if (sort) sort.value = shopView.sort;
+        storeEl.querySelectorAll('[data-shop-state]').forEach(function (b) {
+          b.classList.toggle('on', b.getAttribute('data-shop-state') === shopView.state);
+        });
+        storeEl.querySelectorAll('[data-shop-cat]').forEach(function (b) {
+          b.classList.toggle('on', b.getAttribute('data-shop-cat') === shopView.cat);
+        });
+      }
+      function paintStoreShelf() {
+        var cid = XZ.contactId();
+        var host = storeEl.querySelector('#bxStoreShelf');
+        if (!host) return;
+        var pool = XZ.SHOP_GOODS.slice();
+        if (shopView.state === 'fav') {
+          XZ.STORE_MORE.forEach(function (g) { if (XZ.shopFavOn(cid, g.id)) pool.push(g); });
+        }
+        var list = pool.filter(function (g) { return storeMatch(g, cid); });
+        if (shopView.sort === 'priceAsc') list.sort(function (a, b) { return a.p - b.p; });
+        else if (shopView.sort === 'priceDesc') list.sort(function (a, b) { return b.p - a.p; });
+        else if (shopView.sort === 'name') list.sort(function (a, b) { return a.n.localeCompare(b.n, 'zh-CN'); });
         var byGrp = {};
-        XZ.SHOP_GOODS.forEach(function (g) {
+        var owned = {};
+        (XZ.cabShopOwned ? XZ.cabShopOwned(cid) : XZ.buyBook(cid)).forEach(function (e) {
+          if (e && e.gid) owned[e.gid] = (owned[e.gid] || 0) + 1;
+        });
+        list.forEach(function (g) {
           var grp = XZ.merchGroupOf(g.cat) || '其他';
           (byGrp[grp] || (byGrp[grp] = [])).push(g);
         });
-        /* 本期限定（2026-11-21 查资料回填）：店里隔一阵补一批新货，挂着这一期就买得成；
-           没赶上就等下一轮——「现货售罄→补货」是谷子店的标准节奏。 */
         var limited = XZ.storeNowGoods(cid);
-        var limitedHtml = '';
-        if (limited) {
-          limitedHtml =
-            '<div class="bx-limwrap">' +
-            '<div class="bx-lim-hd">本期限定<span class="bx-lim-note">这一期没拿下，就得等下一轮</span></div>' +
-            '<button class="bx-limrow" type="button" data-buy="' + XZ.esc(limited.id) + '">' +
+        var showLimited = limited && storeMatch(limited, cid) && shopView.state !== 'fav';
+        var limitedStock = showLimited ? XZ.storeStockOf(cid, limited.id) : 0;
+        var limitedOwned = showLimited ? (owned[limited.id] || 0) : 0;
+        var limitedState = limitedStock <= 0 ? '已售罄' : '仅剩 ' + limitedStock + ' 件';
+        if (limitedOwned) limitedState += ' · 已拥有';
+        var limitedHtml = showLimited
+          ? '<div class="bx-limwrap' + (limitedStock <= 0 ? ' is-sold' : '') + '">' +
+            '<div class="bx-lim-hd">本期限定<span class="bx-lim-note">' +
+            (limitedStock <= 0 ? '这一期没赶上，下一轮再来' : '这一期没拿下，就得等下一轮') + '</span></div>' +
+            '<button class="bx-limrow" type="button" data-buy="' + XZ.esc(limited.id) + '" aria-label="查看 ' + XZ.esc(limited.n) + '，' + XZ.esc(limitedState) + '">' +
             XZ.goodsArtHTML(limited, 'goods-art sm', limited.em) +
-            '<div class="bx-lim-main"><b>' + XZ.esc(limited.n) + '</b>' +
-            '<span>' + (limited.p > 0 ? XZ.rpFen(limited.p) : '免费') + ' · 货架上就这一期</span></div>' +
-            '<em class="bx-lim-mark">限定</em></button></div>';
-        }
+            '<div class="bx-lim-main"><b>' + XZ.esc(limited.n) + '</b><span>' +
+            (limited.p > 0 ? XZ.rpFen(limited.p) : '免费') + ' · ' + XZ.esc(limitedState) + '</span></div>' +
+            '<em class="bx-lim-mark">' + (limitedStock <= 0 ? '售罄' : '限定') + '</em></button></div>' : '';
         var shelf = Object.keys(byGrp).map(function (grp) {
-          return '<div class="bx-shelf"><div class="bx-shelf-hd">' + XZ.esc(grp) + '</div>' +
-            '<div class="bx-goods">' + byGrp[grp].map(function (g) {
-              return '<button class="bx-good" type="button" data-buy="' + XZ.esc(g.id) + '">' +
-                XZ.goodsArtHTML(g, 'goods-art sm', g.em) +
-                '<span class="bj-nm">' + XZ.esc(g.n) + '</span>' +
-                '<i class="bj-n">' + (g.p > 0 ? XZ.rpFen(g.p) : '免费') + '</i></button>';
+          return '<div class="bx-shelf"><div class="bx-shelf-hd">' + XZ.esc(grp) + '</div><div class="bx-goods">' +
+            byGrp[grp].map(function (g) {
+              var st = goodStatus(g, cid), off = st === '未上架' || st === '已售罄';
+              /* v122：货池里大多 n 与 cat 是同一句话（「亚克力立牌」／「亚克力立牌」），
+                 第二行再写一遍纯属占位。空白差异（「PET 色纸」／「PET色纸」）也算同一句。 */
+              var sameAsName = String(g.cat || '').replace(/\s+/g, '') === String(g.n || '').replace(/\s+/g, '');
+              var ownedN = owned[g.id] || 0;
+              var meta = ownedN ? '已拥有' + (ownedN > 1 ? ' · ' + ownedN + ' 件' : '') : (g.note || (sameAsName ? '' : g.cat));
+              return '<button class="bx-good' + (off ? ' is-off' : '') + '" type="button" data-buy="' + XZ.esc(g.id) +
+                '" aria-label="查看 ' + XZ.esc(g.n) + '">' +
+                '<span class="bx-good-stage">' + XZ.goodsArtHTML(g, 'goods-art sm', g.em) +
+                (off ? '<span class="bx-good-state">' + XZ.esc(st) + '</span>' : '') + '</span>' +
+                '<span class="bx-good-body"><span class="bj-nm">' + XZ.esc(g.n) + '</span>' +
+                (meta ? '<span class="bx-good-meta' + (ownedN ? ' is-owned' : '') + '"' +
+                  (ownedN ? '' : ' title="' + XZ.esc(meta) + '"') + '>' + XZ.esc(meta) + '</span>' : '') +
+                '<span class="bx-good-foot"><i class="bj-n">' + (g.p > 0 ? XZ.rpFen(g.p) : '免费') + '</i>' +
+                '<span class="bx-good-plus" aria-hidden="true">查看</span></span></span></button>';
             }).join('') + '</div></div>';
         }).join('');
+        var count = list.length + (showLimited ? 1 : 0);
+        host.innerHTML = limitedHtml + (shelf || '<div class="sheet-empty"><p class="se-txt">没有找到合适的谷子</p>' +
+          '<span class="se-hint">换个关键词或筛选条件试试</span>' +
+          '<button class="pbtn" type="button" data-shop-reset>清空筛选</button></div>');
+        var countEl = storeEl.querySelector('[data-shop-count]');
+        if (countEl) countEl.textContent = '找到 ' + count + ' 件';
+        paintStoreToolsState();
+      }
+      function paintStore() {
+        var cid = XZ.contactId();
+        var w = XZ.rpWallet(cid);
+        var groups = [];
+        XZ.SHOP_GOODS.concat(XZ.STORE_MORE || []).forEach(function (g) {
+          var grp = XZ.merchGroupOf(g.cat) || '其他';
+          if (groups.indexOf(grp) < 0) groups.push(grp);
+        });
         var rec = XZ.buyBook(cid).filter(function (e) { return e.src === 'store'; });
         var mine = rec.filter(function (e) { return e.by === 'me'; });
         var tas = rec.filter(function (e) { return e.by === 'ta'; });
-        /* 卡化（2026-11-21 美化轮，v80 面板骨架）：节＝一张卡，卡内不画线，节间留白 */
         storeEl.innerHTML =
-          '<div class="pcard">' +
-          '<div class="pcard-hd">谷子店<span>货架 ' + XZ.SHOP_GOODS.length + ' 件 · 余额 ' + XZ.rpFen(w.my) + '</span>' +
+          '<div class="pcard shop-store">' +
+          '<div class="pcard-hd">谷子店<span>货架 ' + XZ.SHOP_GOODS.length + ' 件 · 余额 ' + balShort(w.my) + '</span>' +
           '<button class="pbtn bx-hd-btn" type="button" data-arts>谷子图鉴</button></div>' +
-          '<p class="bx-shop-note">街角那家谷子店——现货看得见，看见什么拿什么，按价签付钱就走。' +
-            XZ.ta('TA 也常来这家店。') + '</p>' +
-          limitedHtml +
-          shelf +
-          '<p class="hint">点一件＝按价签买下；买到的都在下面这摞小票里，也能摆进展柜</p>' +
-          '</div>' +
-          '<div class="pcard">' +
-          '<div class="pcard-hd">店里买到的<span>' + rec.length + ' 件 · 共 ' +
+          /* v121：页头只留一句——长解释挪到卡尾 hint，别让三块页头各占两行 */
+          '<p class="bx-shop-note">现货看得见，按价签付钱就走；' + XZ.ta('TA 也常来。') + '</p>' +
+          /* v119：筛选收成两行——第一行搜＋排，第二行状态丸＋分类丸同一行横滚；
+             计数与重置降成一行细字，不再各占一整行控件。data-* 一个没动。 */
+          '<div class="shop-tools">' +
+          /* v202：分类丸被排序与状态丸挤到只剩 51px（实测），「全部分类」被切成半字。
+             排序挪回第一行（搜索旁边），第二行放「状态丸 · 分类丸 · 结果」，分类丸拿回宽度。
+             data-* 一个没动，只是行内次序重排。 */
+          '<div class="shop-line1"><input class="input shop-search" type="search" placeholder="搜商品" data-shop-search>' +
+          '<select class="shop-sort" data-shop-sort aria-label="商品排序">' +
+          '<option value="default">默认排序</option><option value="priceAsc">价格从低到高</option>' +
+          '<option value="priceDesc">价格从高到低</option><option value="name">按名称</option></select>' +
+          '<div class="shop-resultline"><span data-shop-count></span><button type="button" data-shop-reset>重置</button></div></div>' +
+          '<div class="shop-line2"><div class="shop-filterline">' +
+          '<button type="button" data-shop-state="all">全部</button><button type="button" data-shop-state="limited">限定</button>' +
+          '<button type="button" data-shop-state="fav">收藏</button></div>' +
+          '<div class="shop-cats"><button type="button" data-shop-cat="all">全部分类</button>' +
+          groups.map(function (grp) { return '<button type="button" data-shop-cat="' + XZ.esc(grp) + '">' + XZ.esc(grp) + '</button>'; }).join('') +
+          '</div></div></div>' +
+          '<div id="bxStoreShelf"></div>' +
+          '<p class="hint">点一件先看商品详情，再决定买不买；买到的都在下面这摞小票里，也能摆进展柜</p></div>' +
+          '<div class="pcard"><div class="pcard-hd">店里买到的<span>' + rec.length + ' 件 · 共 ' +
           XZ.rpFen(rec.reduce(function (s, e) { return s + (e.p || 0); }, 0)) + '</span>' +
           '<button class="pbtn bx-hd-btn" type="button" data-shop-go>' + XZ.ta('让 TA 去逛一次') + '</button></div>' +
-          (mine.length ? '<div class="bx-grp-k">我买的</div>' +
-            '<div class="bx-junk-grid">' + mine.map(function (e) { return recRow(e); }).join('') + '</div>' : '') +
-          (tas.length ? '<div class="bx-grp-k">' + XZ.ta('TA 买的') + '</div>' +
-            '<div class="bx-junk-grid">' + tas.map(function (e) { return recRow(e); }).join('') + '</div>' +
+          (mine.length ? '<div class="bx-grp-k">我买的</div><div class="bx-junk-grid">' +
+            mine.map(function (e) { return recRow(e); }).join('') + '</div>' : '') +
+          (tas.length ? '<div class="bx-grp-k">' + XZ.ta('TA 买的') + '</div><div class="bx-junk-grid">' +
+            tas.map(function (e) { return recRow(e); }).join('') + '</div>' +
             '<p class="hint">' + XZ.ta('TA 自己逛店买的——不是从你架上抽的，钱也从 TA 自己的余额出') +
-            '；点一件看看那天 TA 说了什么</p>'
-            : '<p class="hint">' + XZ.ta('TA 还没在店里买过——每隔一阵会自己来逛，也可以点上面那枚，让 TA 现在去逛一次') + '</p>') +
+            '；点一件看看那天 TA 说了什么</p>' : '<p class="hint">' +
+            XZ.ta('TA 还没在店里买过——每隔一阵会自己来逛，也可以点上面那枚，让 TA 现在去逛一次') + '</p>') +
           '</div>';
+        paintStoreShelf();
       }
       /* ---------- 谷子图鉴（2026-11-21，默认图＋自传图）----------
          店＋网店每件谷子都在册：默认是站里那幅灰阶线稿，点开一件可以
@@ -890,27 +1098,43 @@
           });
         });
       }
+      storeEl.addEventListener('input', function (e) {
+        if (e.target.matches && e.target.matches('[data-shop-search]')) {
+          /* 2026-11-29 全站查同类：逐字重画货架（行数/高度跟着结果变），
+             包 keepCaret 兜光标；组词收尾再补一次。 */
+          var el = e.target;
+          var run = function () { shopView.q = el.value; paintStoreShelf(); };
+          if (XZ.keepCaret) XZ.keepCaret(el, run, e.isComposing);
+          else if (!e.isComposing) run();
+        }
+      });
+      storeEl.addEventListener('compositionend', function (e) {
+        if (e.target.matches && e.target.matches('[data-shop-search]')) {
+          shopView.q = e.target.value;
+          paintStoreShelf();
+        }
+      });
+      storeEl.addEventListener('change', function (e) {
+        if (e.target.matches && e.target.matches('[data-shop-sort]')) {
+          shopView.sort = e.target.value;
+          paintStoreShelf();
+        }
+      });
       storeEl.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('button') : null;
         if (!b) return;
         var cid = XZ.contactId();
+        if (b.hasAttribute('data-shop-reset')) {
+          shopView = { q: '', cat: 'all', state: 'all', sort: 'default' };
+          paintStoreShelf();
+          return;
+        }
+        if (b.hasAttribute('data-shop-cat')) { shopView.cat = b.getAttribute('data-shop-cat'); paintStoreShelf(); return; }
+        if (b.hasAttribute('data-shop-state')) { shopView.state = b.getAttribute('data-shop-state'); paintStoreShelf(); return; }
         if (b.hasAttribute('data-arts')) { openArtBook(); return; }
         if (b.hasAttribute('data-buy')) {
           var gd = XZ.goodsOf(b.getAttribute('data-buy'));
-          if (!gd) return;
-          var w = XZ.rpWallet(cid);
-          XZ.confirm({
-            title: '买下「' + gd.n + '」？',
-            body: '价签 ' + (gd.p > 0 ? XZ.rpFen(gd.p) : '免费') + ' · 余额 ' + XZ.rpFen(w.my) +
-              '。店里现货，付钱就走。',
-            okText: '买 下'
-          }).then(function (yes) {
-            if (!yes) return;
-            var got = XZ.storeBuyMe(cid, gd.id);
-            if (!got) { XZ.toast('这件下架了。'); return; }
-            XZ.toast('买下了「' + gd.n + '」' + (gd.p > 0 ? '，花了 ' + XZ.rpFen(gd.p) : '，没花钱'));
-            paintStore(); paintTabs();
-          });
+          if (gd) openShopDetail(gd);
           return;
         }
         if (b.hasAttribute('data-shop-go')) {
@@ -935,32 +1159,40 @@
         var rec = XZ.buyBook(cid).filter(function (e) { return e.src === 'online'; });
         var mineRec = rec.filter(function (e) { return e.by === 'me'; });
         var tasRec = rec.filter(function (e) { return e.by === 'ta'; });
+        var cart = XZ.shopCartList(cid);
+        var qty = cart.reduce(function (s, it) { return s + it.q; }, 0);
+        var total = XZ.shopCartTotal(cid);
+        var cartBar = qty ? '<div class="cart-bar"><span>已选 <b>' + qty + '</b> 件 · ' +
+          (total > 0 ? XZ.rpFen(total) : '免费') + '</span><button type="button" data-cart-clear>清空</button>' +
+          '<button class="pbtn" type="button" data-cart-checkout>合并下单</button></div>' : '';
         onlineEl.innerHTML =
           '<div class="pcard">' +
-          '<div class="pcard-hd">网上那家店<span>' + XZ.ONLINE_GOODS.length + ' 件 · 余额 ' + XZ.rpFen(w.my) + '</span></div>' +
-          '<p class="bx-shop-note">付钱在先、货在后——下单要等快递，到了亲手拆。' +
-          '标「预定」的要等做货，「线上限定」的只有这儿有。</p>' +
+          '<div class="pcard-hd">网上那家店<span>' + XZ.ONLINE_GOODS.length + ' 件 · 余额 ' + balShort(w.my) + '</span></div>' +
+          '<p class="bx-shop-note">付钱在先，选好一起下单，到了亲手拆。</p>' +
           '<div class="bx-catalog">' + XZ.ONLINE_GOODS.map(function (g) {
+            var q = 0;
+            cart.forEach(function (it) { if (it.g.id === g.id) q = it.q; });
             return '<div class="bx-cat-row">' + XZ.goodsArtHTML(g, 'goods-art sm', g.em) +
               '<div class="bx-cat-main"><b>' + XZ.esc(g.n) +
               (g.pre ? '<em class="bx-ol pre">预定</em>' : '') +
               (g.ol ? '<em class="bx-ol">线上限定</em>' : '') + '</b>' +
               '<span>' + (g.p > 0 ? XZ.rpFen(g.p) : '免费') + '</span></div>' +
-              '<button class="pbtn" type="button" data-order="' + XZ.esc(g.id) + '">下单</button></div>';
-          }).join('') + '</div>' +
-          '<p class="hint">下单那一刻就付钱；包裹到后不自动拆——「拆包裹」得你亲手点</p>' +
-          '</div>' +
+              /* v120：没选时只露一枚＋，− 与计数留在 DOM 里收起，选中了再展开 */
+              '<div class="cart-stepper' + (q ? '' : ' is-zero') + '"><button type="button" data-cart-minus="' + XZ.esc(g.id) + '" aria-label="减少一件">−</button>' +
+              '<span>' + q + '</span><button type="button" data-cart-plus="' + XZ.esc(g.id) + '" aria-label="增加一件">+</button></div></div>';
+          }).join('') + '</div>' + cartBar +
+          '<p class="hint">标「预定」的要等做货，「线上限定」只有这儿有；购物车按联系人保存，' +
+          '合并下单后预定款与现货按整单较慢的时长一起等。</p></div>' +
           ((mine.length || tas.length) ? '<div class="pcard">' +
             '<div class="pcard-hd">在途的包裹<span>' + (mine.length + tas.length) + ' 单</span></div>' +
             mine.map(function (o) { return myOrderRow(o); }).join('') +
-            tas.map(function (o) { return taOrderRow(o); }).join('') +
-            '</div>' : '') +
+            tas.map(function (o) { return taOrderRow(o); }).join('') + '</div>' : '') +
           (rec.length ? '<div class="pcard">' +
             '<div class="pcard-hd">网上买到的<span>' + rec.length + ' 件</span></div>' +
-            (mineRec.length ? '<div class="bx-grp-k">我买的</div>' +
-              '<div class="bx-junk-grid">' + mineRec.map(function (e) { return recRow(e); }).join('') + '</div>' : '') +
-            (tasRec.length ? '<div class="bx-grp-k">' + XZ.ta('TA 买的') + '</div>' +
-              '<div class="bx-junk-grid">' + tasRec.map(function (e) { return recRow(e); }).join('') + '</div>' +
+            (mineRec.length ? '<div class="bx-grp-k">我买的</div><div class="bx-junk-grid">' +
+              mineRec.map(function (e) { return recRow(e); }).join('') + '</div>' : '') +
+            (tasRec.length ? '<div class="bx-grp-k">' + XZ.ta('TA 买的') + '</div><div class="bx-junk-grid">' +
+              tasRec.map(function (e) { return recRow(e); }).join('') + '</div>' +
               '<p class="hint">' + XZ.ta('TA 网上买的都是你的谷子——到货 TA 自己拆，卡会落进聊天里') + '</p>' : '') +
             '</div>' : '');
       }
@@ -968,33 +1200,63 @@
         var b = e.target.closest ? e.target.closest('button') : null;
         if (!b) return;
         var cid = XZ.contactId();
-        if (b.hasAttribute('data-order')) {
-          var gd = XZ.goodsOf(b.getAttribute('data-order'));
-          if (!gd) return;
+        var gid = b.getAttribute('data-cart-plus') || b.getAttribute('data-cart-minus');
+        if (gid) {
+          var q = 0;
+          XZ.shopCartList(cid).forEach(function (it) { if (it.g.id === gid) q = it.q; });
+          var plus = b.hasAttribute('data-cart-plus');
+          XZ.shopCartSet(cid, gid, q + (plus ? 1 : -1));
+          paintOnline();
+          /* v123：整行刚被重画，按钮本身留不住 :active——给新那枚计数补一下弹动 */
+          if (plus) {
+            var nb = onlineEl.querySelector('[data-cart-plus="' + gid + '"]');
+            var num = nb && nb.parentElement.querySelector('span');
+            if (num) { num.classList.remove('qty-pop'); void num.offsetWidth; num.classList.add('qty-pop'); }
+          }
+          return;
+        }
+        if (b.hasAttribute('data-cart-clear')) {
+          XZ.shopCartClear(cid);
+          paintOnline();
+          return;
+        }
+        if (b.hasAttribute('data-cart-checkout')) {
+          var cart = XZ.shopCartList(cid);
+          if (!cart.length) { XZ.toast('购物车还是空的。'); return; }
+          var gids = [];
+          cart.forEach(function (it) { for (var i = 0; i < it.q; i++) gids.push(it.g.id); });
+          var count = cart.reduce(function (s, it) { return s + it.q; }, 0);
+          var total = XZ.shopCartTotal(cid);
           var w = XZ.rpWallet(cid);
+          var hasPre = cart.some(function (it) { return it.g.pre; });
           XZ.confirm({
-            title: (gd.pre ? '预定' : '下单') + '「' + gd.n + '」？',
-            body: '价 ' + (gd.p > 0 ? XZ.rpFen(gd.p) : '免费') + ' · 我的余额 ' + XZ.rpFen(w.my) + '。' +
-              (gd.pre
-                ? '预定款付了款要等做货，大约 ' + XZ.ONLINE_PRE_MIN[0] + '~' + XZ.ONLINE_PRE_MIN[1] +
-                  ' 分钟后发货——等到了再拆。'
-                : '现在就付钱，包裹大约 ' + XZ.ONLINE_SHIP_MIN[0] + '~' + XZ.ONLINE_SHIP_MIN[1] +
-                  ' 分钟后到，到了要亲手拆。'),
-            okText: gd.pre ? '预 定' : '下 单'
+            title: '合并下单 ' + count + ' 件？',
+            body: cart.map(function (it) { return it.g.n + ' ×' + it.q; }).join('、') +
+              '。合计 ' + (total > 0 ? XZ.rpFen(total) : '免费') + ' · 余额 ' + balShort(w.my) + '。' +
+              (hasPre ? '里面有预定款，整单会按做货时长等待。' : '付款后包裹会在路上，到了亲手拆。'),
+            okText: '合并下单'
           }).then(function (yes) {
             if (!yes) return;
-            var o = XZ.onlineOrder(cid, gd.id);
-            if (!o) { XZ.toast('这件下架了。'); return; }
-            XZ.toast(gd.pre ? '预定上了——等做货发货，到了记得拆' : '下单了——包裹在路上，到了记得拆');
+            var o = XZ.onlineOrderMany(cid, gids);
+            if (!o) { XZ.toast('购物车里有已下架的谷子。'); return; }
+            XZ.shopCartClear(cid);
+            XZ.toast('下单了 ' + count + ' 件——包裹在路上，到了记得拆');
             paintOnline(); paintTabs();
           });
+          return;
+        }
+        var did = b.getAttribute('data-order-detail');
+        if (did) {
+          var ord = null;
+          XZ.ordersOf(cid).forEach(function (o) { if (o.id === did) ord = o; });
+          if (ord) openOrderDetail(ord);
           return;
         }
         var oid = b.getAttribute('data-open');
         if (oid) {
           var got = XZ.orderOpen(cid, oid);
           if (!got) { XZ.toast('还没到——再等等。'); return; }
-          XZ.toast('拆开了——「' + (got.n || '周边') + '」到手');
+          XZ.toast(got.count ? '拆开了 ' + got.count + ' 件谷子' : '拆开了——「' + (got.n || '周边') + '」到手');
           paintOnline(); paintTabs();
           return;
         }
@@ -1016,9 +1278,8 @@
         var fee = XZ.customFeeOf(cuCat);
         customEl.innerHTML =
           '<div class="pcard">' +
-          '<div class="pcard-hd">定制<span>制作费＝默认价 ×' + Math.round(XZ.CUSTOM_FEE_PCT / 100) + ' · 余额 ' + XZ.rpFen(w.my) + '</span></div>' +
-          '<p class="bx-shop-note">店里没有的，就找店家订做一件——给一句要求，付制作费，等工期，' +
-          '做出来是独一无二的一件。</p>' +
+          '<div class="pcard-hd">定制<span>制作费＝默认价 ×' + Math.round(XZ.CUSTOM_FEE_PCT / 100) + ' · 余额 ' + balShort(w.my) + '</span></div>' +
+          '<p class="bx-shop-note">给一句要求，付制作费，等工期，做出来是独一无二的一件。</p>' +
           '<div class="bx-cuform">' +
           '<div class="bx-grp-k">要做成什么</div>' +
           '<div class="bx-grps" id="cuCats">' + XZ.CUSTOM_CATS.map(function (c) {
@@ -1069,6 +1330,13 @@
           if (!o) { XZ.toast('这件做不了。'); return; }
           XZ.toast('定制单下了——大约 ' + XZ.CUSTOM_MAKE_MIN[0] + '~' + XZ.CUSTOM_MAKE_MIN[1] + ' 分钟后做好');
           paintCustom(); paintTabs();
+          return;
+        }
+        var did = b.getAttribute('data-order-detail');
+        if (did) {
+          var ord = null;
+          XZ.ordersOf(cid).forEach(function (o) { if (o.id === did) ord = o; });
+          if (ord) openOrderDetail(ord);
           return;
         }
         var oid = b.getAttribute('data-open');
@@ -1241,7 +1509,25 @@
           '<button type="button" class="go" data-urge-go>去上架</button>' +
           '<button type="button" data-urge-x>知道了</button>';
       }
-      /* 右上角齿轮：抽周边自己的设置层（催我上架 ＋ 盒里的意外）。
+      function openBoxMore() {
+        var unread = XZ.shopNoticeUnread(XZ.contactId());
+        var body = '<div class="box-more">' +
+          '<button class="box-more-row" type="button" data-box-notices>' + ICO_NOTICE +
+          '<span><b>周边消息</b><small>到货与补货提醒' + (unread ? ' · ' + unread + ' 条未读' : '') + '</small></span><em>›</em></button>' +
+          '<button class="box-more-row" type="button" data-box-set>' + XZ.icon.gear +
+          '<span><b>周边设置</b><small>抽赏节奏、提醒与外观</small></span><em>›</em></button>' +
+          '<button class="box-more-row" type="button" data-box-rec>' + XZ.icon.history +
+          '<span><b>购买与拆赏记录</b><small>小票、包裹与往盒</small></span><em>›</em></button></div>';
+        XZ.sheet('更多', body, function (bd) {
+          var notices = bd.querySelector('[data-box-notices]');
+          var set = bd.querySelector('[data-box-set]');
+          var rec = bd.querySelector('[data-box-rec]');
+          if (notices) notices.addEventListener('click', function () { XZ.closeSheet(); location.hash = '#/box/notices'; });
+          if (set) set.addEventListener('click', function () { XZ.closeSheet(); openBoxSettings(); });
+          if (rec) rec.addEventListener('click', function () { XZ.closeSheet(); location.hash = '#/box/log'; });
+        });
+      }
+      /* 抽周边自己的设置层（催我上架 ＋ 盒里的意外）。
          开关立即落账，顺手重画提示条——不必等下一次整页重画。 */
       function openBoxSettings() {
         var m = urgeMode();
@@ -1367,7 +1653,27 @@
 
       /* 柜子的「新」标 2026-11-20 夜跟着入口一起搬到抽屉顶栏那枚展柜钮上
          （XZ.openDrawer 里读 XZ.cabNewCount 加 .is-new），页内不再留一份。 */
-      function paintAll() { paintUrge(); paintHero(); paintTaZone(); paintMyZone(); paintJunk(); paintDrawBtn(); paintTabs(); paintStore(); paintOnline(); paintCustom(); hydrate(); }
+      /* xz:data 每存一次档就派一遍：周边页十一张大面板全 innerHTML 太浪费
+         （走一遍 hydrate 还得重取一遍图）。只把这一页真读的那几本账拍成一枚
+         便宜的指纹，没变就不重画。paintAll 末尾自己刷新指纹，页内手动重画
+         之后紧跟着的那次 xz:data 就不会再画第二遍。 */
+      function boxSig() {
+        var d = XZ.data || {}, s = d.settings || {};
+        return JSON.stringify([
+          XZ.contactId(),
+          d.boxes || {}, d.boxPool || [], d.boxArchive || [],
+          d.myShopGoods || [], d.cabinet || {},
+          s.boxDrawPrice, s.boxPayMode, s.junkOn, s.junkPct, s.shopArt,
+          s.urgeMode, s.urgeAt, s.urgeSeen, s.urgeNextAt,
+          s.rpWallet
+        ]);
+      }
+      var boxSigLast = '';
+      function paintAll() {
+        paintUrge(); paintHero(); paintTaZone(); paintMyZone(); paintJunk();
+        paintDrawBtn(); paintTabs(); paintStore(); paintOnline(); paintCustom(); hydrate();
+        boxSigLast = boxSig();
+      }
 
       /* 重开一盒：二次确认后把这个池整批下架（没拆的一起作废，已拆记录清零），
          聊天卡与流水照留，额度钱包都不动。 */
@@ -1453,8 +1759,22 @@
         var tierLeft = drawTier ? XZ.boxAvail('ta', drawTier).length : avail.length;
         var left = Math.max(0, Math.min(g.left, tierLeft));
         var costEl = root.querySelector('#bxCost');
-        if (!avail.length) { btn.textContent = '这一盒拆完了'; if (costEl) costEl.hidden = true; return; }
-        if (!g.left) { btn.textContent = '今日额度用完了'; if (costEl) costEl.hidden = true; return; }
+        var goEl = root.querySelector('#bxKujiGo');
+        if (!avail.length) {
+          btn.textContent = '这一盒空了，等下一批';
+          btn.classList.add('is-done');
+          if (costEl) costEl.hidden = true;
+          if (goEl) goEl.hidden = false;
+          return;
+        }
+        if (goEl) goEl.hidden = true;
+        if (!g.left) {
+          btn.textContent = '今天拆到这儿了，零点再来';
+          btn.classList.add('is-done');
+          if (costEl) costEl.hidden = true;
+          return;
+        }
+        btn.classList.remove('is-done');
         /* 连抽/指定的即时说明：额度、赏级余量不够时当场点明，别等拆到一半停 */
         var note = '';
         if (drawTier && tierLeft < multiN) note = '（' + XZ.tierName(drawTier) + '只剩 ' + tierLeft + ' 枚）';
@@ -1553,8 +1873,9 @@
          数量可改、图必须**正好**选够这个赏的数量才能生成（一枚＝一张图，
          同一个赏里可以有 N 种不同样式）；名字自己取（不填沿用类目名，多枚自动带序号）；
          「自动」与「TA 随机归入」按模板比例整批配赏级，不满意上架后点格子改。 */
-      function openAdd() {
-        var st = { imgs: [], pool: 'me', mode: 'fix', cat: '', p: 0, tier: '', qty: 1, fin: -1, cutted: {}, cutting: false };
+      /* v121：空态那枚引导钮可以指定落到哪个架（抽赏／我抽 TA 都拆 TA 的架） */
+      function openAdd(pool) {
+        var st = { imgs: [], pool: pool === 'ta' ? 'ta' : 'me', mode: 'fix', cat: '', p: 0, tier: '', qty: 1, fin: -1, cutted: {}, cutting: false };
         XZ.sheet('批量上架周边',
           '<button class="bx-pick" id="bxPickBtn" type="button"><span class="bx-pick-ph">选图（可多选）</span></button>' +
           '<div class="bx-thumbs" id="bxThumbs"></div>' +
@@ -1578,6 +1899,10 @@
           '<p class="bx-pay-note">每枚上架时会随机摇一个票号（No.001~No.099，同一架不重号）；票根、聊天卡上印的就是它。</p>' +
           '<button class="pbtn wide" id="bxAddOk" type="button">上 架</button>',
           function (bd) {
+            if (st.pool === 'ta')
+              bd.querySelectorAll('#bxPoolSeg button').forEach(function (x) {
+                x.classList.toggle('on', x.getAttribute('data-v') === 'ta');
+              });
             var catWrap = bd.querySelector('#bxCatWrap');
             var priceIn = bd.querySelector('#bxAddP');
             var nameField = bd.querySelector('#bxNameField');
@@ -2007,7 +2332,7 @@
       root.querySelector('#bxBuyAll').addEventListener('click', function () {
         if (busy) return;
         var avail = XZ.boxAvail('ta');
-        if (!avail.length) { XZ.toast('这一盒拆完了。'); return; }
+        if (!avail.length) { XZ.toast('这一盒空了，先上架几枚。'); return; }
         if (avail.length < 3) { XZ.toast('剩下不足 3 枚——直接拆完就行。'); return; }
         var cfg = XZ.boxPayCfg();
         var sum = 0;
@@ -2032,10 +2357,11 @@
       });
 
       /* ---------- 拆一枚 TA 的周边（洗牌停顿再翻卡；drawTier 指定了就加价指定） ---------- */
+      root.querySelector('#bxKujiGo').addEventListener('click', function () { openAdd('ta'); });
       root.querySelector('#bxDraw').addEventListener('click', function () {
         if (busy) return;
         if (!XZ.boxAvail('ta').length) {
-          XZ.toast('这一盒拆完了——重新批量上架一批，开新的一盒。');
+          XZ.toast('这一盒空了——上架一批新的，就能再开一盒。');
           return;
         }
         if (drawTier && !XZ.boxAvail('ta', drawTier).length) {
@@ -2082,7 +2408,13 @@
       });
 
       function onData() {
-        /* 页开着时 TA 到点来货架（boxTick）也要照进册 */
+        /* 页已经切走，或正卡在 View Transition 的旧快照里（XZ.view 已换、body 还没拆），
+           就别再碰 DOM：cleanup 正常会摘监听，这里再守一道。 */
+        if (XZ.view !== 'box' || !root.isConnected) return;
+        /* 页开着时 TA 到点来货架（boxTick）也要照进册——但只有这一页真读的
+           那几本账变了才重画，别的一次存档（聊天、字卡、设置…）浪费十一张面板。 */
+        var sig = boxSig();
+        if (sig === boxSigLast) return;
         paintAll();
       }
       document.addEventListener('xz:data', onData);
@@ -2206,19 +2538,53 @@
             r.n || 0, r.got || 0, r.hid || 0,
             ((r.spent || 0) / 100).toFixed(2), by].map(csvCell).join(','));
         });
-        var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement('a');
-        link.href = url;
-        link.download = '周边-往盒.csv';
-        document.body.appendChild(link);
-        link.click();
-        setTimeout(function () {
-          URL.revokeObjectURL(url);
-          if (link.parentNode) link.parentNode.removeChild(link);
-        }, 1000);
+        /* CSV 也走唯一出口：APK 里转给原生桥写「下载」，浏览器仍是 <a download>。
+           BOM 留着（Excel 打开中文才不乱码），当普通文本交出去。 */
+        XZ.download('周边-往盒.csv', '\ufeff' + lines.join('\r\n'), 'text/csv');
         XZ.toast('账单导出成 CSV 了。');
       });
+    }
+  };
+
+  /* 周边消息中心：到货与补货提醒独立成页，未读只认真的点开。 */
+  XZ.ViewBoxNotices = {
+    mount: function (root) {
+      var cid = XZ.contactId();
+      function paint() {
+        var ns = XZ.shopNotices(cid);
+        var unread = ns.filter(function (n) { return !n.read; }).length;
+        root.innerHTML =
+          '<div class="view bpage bp-notices">' + topbar('消息', 'box', false) +
+          '<div class="bx-scroll"><div class="bx-zone">' +
+          '<div class="bx-shop-hd"><b>周边消息</b><span class="gp-stamp">' + unread + ' 条未读</span>' +
+          (ns.length ? '<div class="notice-acts"><button class="pbtn" type="button" data-notice-readall>全部已读</button>' +
+            '<button class="pbtn ghost" type="button" data-notice-clear>清空已读</button></div>' : '') + '</div>' +
+          (ns.length ? '<div class="notice-list">' + ns.map(function (n) {
+            return '<button class="notice-card' + (n.read ? '' : ' unread') + '" type="button" data-notice="' +
+              XZ.esc(n.id) + '" data-target="' + (n.type === 'order' ? 'online' : 'store') + '">' +
+              '<span class="notice-type">' + (n.type === 'order' ? '到货' : '补货') + '</span>' +
+              '<span class="notice-copy"><b>' + XZ.esc(n.title) + '</b><span>' + XZ.esc(n.body) + '</span>' +
+              '<small>' + noticeDay(n.at) + '</small></span>' +
+              (n.read ? '' : '<em class="notice-unread">未读</em>') + '</button>';
+          }).join('') + '</div>' : '<div class="sheet-empty"><p class="se-txt">还没有周边消息</p>' +
+            '<span class="se-hint">限定补货和订单到货后，会统一收在这里</span></div>') +
+          '</div></div></div>';
+        root.querySelector('[data-go]').addEventListener('click', function () {
+          XZ.back(this.getAttribute('data-go'));
+        });
+        var readAll = root.querySelector('[data-notice-readall]');
+        var clear = root.querySelector('[data-notice-clear]');
+        if (readAll) readAll.addEventListener('click', function () { XZ.shopNoticeReadAll(cid); paint(); });
+        if (clear) clear.addEventListener('click', function () { XZ.shopNoticeClearRead(cid); paint(); });
+        root.querySelector('.notice-list') && root.querySelector('.notice-list').addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('[data-notice]') : null;
+          if (!b) return;
+          XZ.shopNoticeRead(cid, b.getAttribute('data-notice'));
+          XZ.pendingBoxTab = b.getAttribute('data-target');
+          location.hash = '#/box';
+        });
+      }
+      paint();
     }
   };
 })();

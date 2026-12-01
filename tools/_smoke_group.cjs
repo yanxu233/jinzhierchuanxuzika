@@ -11,7 +11,7 @@
      [5] push 自动署名（程序口）：无 sender 就地抽一位；显式 sender 优先
      [6] 拍一拍成员：点头像面板抬头是成员名，动作落 pokeWho，回话由被拍者来
      [7] 群编辑器：改名、拉人/踢人落系统行、全不勾被拦（toast）
-     [8] 闸门：群页通话钮隐藏／抽屉无装扮权限行／齿轮无回复设置与通话设置行／
+     [8] 闸门：群页通话钮隐藏／外观页无装扮页签／齿轮无回复设置与通话设置行／
          长按头像不进精神体／信箱 chips 无群；单聊反向（钮都在）
      [9] 成员被删：群名单留快照条目，memberName 念快照名
      [10] 刷新持久：kind/members/消息（含 sender）都还在
@@ -95,6 +95,12 @@ function getJSON(p) {
       }
       return r.result && r.result.result ? r.result.result.value : undefined;
     };
+    /* 等应用真挂起来再量：Chrome 带 URL 启动，CDP 附上时脚本可能还没跑完（并发时尤甚） */
+    for (let i = 0; i < 100; i++) {
+      const ready = await ev(`typeof XZ === 'object' && !!document.querySelector('#chatList')`).catch(() => false);
+      if (ready) break;
+      await sleep(150);
+    }
     /* 真鼠标点：按元素中心发 mousePressed/Released（不用 el.click()，那是模拟） */
     const mouseClick = async (sel) => {
       const r = await ev(`(function(){
@@ -149,7 +155,7 @@ function getJSON(p) {
     const bCid = await ev(`XZ.addContact({ name: '小乙', gender: 'she' }).id`);
     const cCid = await ev(`XZ.addContact({ name: '小丙', gender: 'he' }).id`);
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf('c0');
       s.replyMin = 0.5; s.replyMax = 1.2; s.bubbles = 1;
       s.rnProb = 0; s.strayProb = 0; s.pokeProb = 0; s.rcProb = 0;
       s.quoteProb = 0; s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0;
@@ -160,6 +166,8 @@ function getJSON(p) {
     ok('铺底完成', 'b=' + bCid + ' c=' + cCid);
 
     console.log('\n[1] 抽屉建群：＋新的 → 创建群聊 → 勾成员 → 建群');
+    /* 首访公告的遮罩会吃掉真点（它与抽屉顶部的 .dw-add 不再同一高度了）——先摘掉。 */
+    await ev(`document.querySelectorAll('.confirm,.night-ask').forEach(function(e){e.remove()}); 1`);
     await ev('XZ.openDrawer("contacts")');
     await sleep(400);
     await mouseClick('.dw-add[data-act="add"]');
@@ -365,14 +373,21 @@ function getJSON(p) {
     leaveLine ? ok('踢人落系统行', leaveLine) : no('踢人落系统行');
     await ev('XZ.closeSheet()');
 
-    console.log('\n[8] 闸门：群页通话钮隐藏／抽屉无装扮权限行／齿轮无回复设置与通话设置行／长按头像不进精神体／信箱 chips 无群');
-    const callHidden = await ev('(function(){ var b = document.querySelector(\'[data-act="call"]\'); return !b || b.hidden === true; })()');
-    callHidden ? ok('群页通话钮隐藏') : no('群页通话钮隐藏');
-    await ev('XZ.openDrawer()');
-    await sleep(450);
-    const decoGone = await ev('!document.querySelector(".drawer-item[data-k=\\"deco\\"]")');
-    decoGone ? ok('抽屉里没有装扮权限行（群）') : no('抽屉里没有装扮权限行（群）');
-    await ev('XZ.closeDrawer()');
+    console.log('\n[8] 闸门：群页通话钮在（选人拨）／外观页无装扮页签／齿轮无回复设置与通话设置行／长按头像不进精神体／信箱 chips 无群');
+    /* 2026-11-26 群通话上线：钮不再藏；点开菜单还是只有语音/视频两枚，
+       选中哪一档才摊选人名单。反向对照：没有活成员时才藏。 */
+    const callShown = await ev('(function(){ var b = document.querySelector(\'[data-act="call"]\'); return !!b && b.hidden !== true; })()');
+    callShown ? ok('群页通话钮在（选人拨）') : no('群页通话钮在（选人拨）');
+    const menuTwo = await ev('document.querySelectorAll("#cxCallMenu [data-call]").length === 2');
+    menuTwo ? ok('群通话菜单仍是两枚') : no('群通话菜单仍是两枚');
+    /* 2026-11-28 装扮并进「外观」当第四枚页签：群里那道守卫从「抽屉不摆 deco 行」
+       变成「外观页签里没有装扮那一枚」（openAppearance 按 isGroup 收）。 */
+    await ev('XZ.openDrawer(); XZ.closeDrawer(); XZ.openAppearance(); 1');
+    await sleep(500);
+    const decoTabGone = await ev('!document.querySelector(\'.sheet-tabs [data-tk="deco"]\')'
+      + ' && document.querySelectorAll(".sheet-tabs [data-tk]").length === 5');
+    decoTabGone ? ok('群聊外观页只有五页签（没有装扮权限那枚）') : no('群聊外观页只有五页签（没有装扮权限那枚）');
+    await ev('XZ.closeSheet()');
     await ev('XZ.openDevicePanel()');
     await sleep(450);
     const devRows = await ev(`(function(){
@@ -384,6 +399,14 @@ function getJSON(p) {
     })()`);
     (!devRows.ta && !devRows.callset && devRows.sound) ? ok('齿轮目录：回复设置/通话设置收起，设备行照常', JSON.stringify(devRows)) : no('齿轮目录：回复设置/通话设置收起，设备行照常', JSON.stringify(devRows));
     await ev('XZ.closeSheet()');
+    /* v153：设置从弹层升成路由页（#/settings）——查完必须回聊天页，
+       下面长按群头像用的 #cxAva 只在聊天页上。 */
+    await ev(`XZ.go('home')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`!!document.querySelector('#cxAva')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(300);
     /* 长按群头像：hash 不动、不进精神体 */
     const hashBefore = await ev('location.hash');
     await ev(`(function(){
@@ -403,6 +426,14 @@ function getJSON(p) {
       el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
       return true;
     })()`);
+    await ev(`location.hash = ${JSON.stringify('#/spirit?cid=' + gid)}`);
+    await sleep(150);
+    const groupSpiritRoute = await until(`document.body.dataset.view === 'chuanxun' && location.hash.indexOf('/spirit') < 0`, 3000, 100);
+    groupSpiritRoute ? ok('直接路由群 cid 也不进精神体') : no('直接路由群 cid 也不进精神体', await ev('location.hash'));
+    await ev(`location.hash = '#/spirit?cid=not-a-contact'`);
+    await sleep(150);
+    const badSpiritRoute = await until(`document.body.dataset.view === 'chuanxun' && location.hash.indexOf('/spirit') < 0`, 3000, 100);
+    badSpiritRoute ? ok('无效 cid 回落聊天页，不冒用第一位') : no('无效 cid 回落聊天页，不冒用第一位', await ev('location.hash'));
     /* 信箱 chips 无群（有成员名才算数——单只剩一位时 chips 整排不摆） */
     await ev('location.hash = "#/letter"');
     await sleep(900);
@@ -416,16 +447,17 @@ function getJSON(p) {
     await ev('XZ.go("home")');
     await sleep(700);
 
-    console.log('\n[8b] 单聊反向：通话钮与装扮权限行都在');
+    console.log('\n[8b] 单聊反向：通话钮与装扮页签都在');
     await ev('XZ.switchContact("c0")');
     await sleep(500);
     const callBack = await ev('(function(){ var b = document.querySelector(\'[data-act="call"]\'); return !!b && b.hidden !== true; })()');
     callBack ? ok('单聊通话钮在（反向）') : no('单聊通话钮在（反向）');
-    await ev('XZ.openDrawer()');
-    await sleep(450);
-    const decoBack = await ev('!!document.querySelector(".drawer-item[data-k=\\"deco\\"]")');
-    decoBack ? ok('单聊抽屉有装扮权限行（反向）') : no('单聊抽屉有装扮权限行（反向）');
-    await ev('XZ.closeDrawer()');
+    await ev('XZ.openDrawer(); XZ.closeDrawer(); XZ.openAppearance(); 1');
+    await sleep(500);
+    const decoBack = await ev('!!document.querySelector(\'.sheet-tabs [data-tk="deco"]\')'
+      + ' && document.querySelectorAll(".sheet-tabs [data-tk]").length === 6');
+    decoBack ? ok('单聊外观页六页签、装扮权限那枚在（反向）') : no('单聊外观页六页签、装扮权限那枚在（反向）');
+    await ev('XZ.closeSheet()');
 
     console.log('\n[9] 成员被删：群名单留快照，memberName 念快照名');
     const bName = await ev(`XZ.contactName(${JSON.stringify(bCid)})`);

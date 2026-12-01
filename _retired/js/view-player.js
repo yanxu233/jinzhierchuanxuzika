@@ -1,3 +1,5 @@
+/* 已退场（2026-11-26）：功能整体删除，此文件仅留档，运行时不加载。
+   路由与懒加载引用已从 app.js / index.html / sw.js / shell-manifest.json 一并撤掉。 */
 /* ===== 一起听 · 播放器页（#/player，2026-11-18）=====
    一张页三段：正在播（碟片＋当前句词＋进度＋控制排）→ 添加（本机 ∶ 直链 ∶ 网易云）→ 曲单（＋TA 的歌单）。
    零件全引 muse 那套（topbar/tb/pbtn/sheet/confirm/row/seg/num），本件只排位置；
@@ -217,8 +219,8 @@
       function paintList() {
         var p = XZ.plRoot();
         var all = XZ.plTracks();
-        var q = String(findText || '').trim().toLowerCase();
-        var list = q ? all.filter(function (x) { return (nm(x) + ' ' + ar(x)).toLowerCase().indexOf(q) >= 0; }) : all;
+        var q = String(findText || '').trim();
+        var list = q ? all.filter(function (x) { return XZ.lang.match(nm(x) + ' ' + ar(x), q); }) : all;
 
         /* 添加区：网易云那一路只在填了接口时出现（own-only） */
         el('plNcmRow').hidden = !XZ.plNcmBase();
@@ -621,9 +623,9 @@
         var act = b.dataset.b;
         var ids = selIds();
         if (act === 'all') {
-          var q = String(findText || '').trim().toLowerCase();
+          var q = String(findText || '').trim();
           var all = XZ.plTracks().filter(function (x) {
-            return !q || (nm(x) + ' ' + ar(x)).toLowerCase().indexOf(q) >= 0;
+            return !q || XZ.lang.match(nm(x) + ' ' + ar(x), q);
           });
           if (ids.length === all.length) batch.sel = {};
           else { batch.sel = {}; all.forEach(function (t) { batch.sel[t.id] = 1; }); }

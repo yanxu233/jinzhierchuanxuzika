@@ -81,17 +81,23 @@ function makeCtx(opts) {
   ctx.__notifCount = function () { return notifCount; };
   ctx.__notifTags = function () { return notifTags.slice(); };
   ctx.__notifTagsReset = function () { notifTags.length = 0; };
-  /* Audio / Blob / URL：给 keepalive.js 造静音 WAV + <audio> */
-  let audioCount = 0, playing = 0;
-  ctx.Audio = function () {
-    audioCount++; this.loop = false; this.volume = 1; this.paused = true;
-    this.play = function () { this.paused = false; playing++; return undefined; };
-    this.pause = function () { this.paused = true; };
-    this.removeAttribute = function () {}; this.load = function () {};
-    this.setAttribute = function () {};
+  /* AudioContext：给 keepalive.js 的 WebAudio 循环做假（2026-11-28 起不走 <audio>，
+     WebAudio 不请求 audio focus，跟别的音乐并行播放）。 */
+  let acCount = 0, srcStarted = 0, srcStopped = 0;
+  function FakeSrc() { this.loop = false; this.buffer = null; this.started = 0; this.stopped = 0;
+    this.connect = function () {}; this.disconnect = function () {}; }
+  FakeSrc.prototype.start = function () { this.started++; srcStarted++; };
+  FakeSrc.prototype.stop = function () { this.stopped++; srcStopped++; };
+  ctx.AudioContext = function () {
+    acCount++; this.state = 'running'; this.destination = {};
+    this.createBuffer = function (ch, n, rate) { return { getChannelData: function () { return new Float32Array(n); } }; };
+    this.createBufferSource = function () { return new FakeSrc(); };
+    this.createGain = function () { return { gain: { value: 1 }, connect: function () {} }; };
+    this.resume = function () { return { catch: function () {} }; };
   };
-  ctx.__audioCount = function () { return audioCount; };
-  ctx.__playing = function () { return playing; };
+  ctx.__acCount = function () { return acCount; };
+  ctx.__srcStarted = function () { return srcStarted; };
+  ctx.__srcStopped = function () { return srcStopped; };
   ctx.Blob = function (parts, o) { this.parts = parts; this.type = o && o.type; };
   ctx.URL = { createObjectURL: function () { return 'blob:silent-wav'; } };
   ctx.navigator = opts.navigator || {};
@@ -271,6 +277,8 @@ console.log('\n[6] UI 接线：三开关归在「这台设备 → 消息提醒�
   ok('回复设置里已无 stBgNotify（无副本）', !/id="stBgNotify"/.test(replyBody));
   ok('保活开关走 XZ.keep.set（同一把尺）', /XZ\.keep\.set\(this\.checked\)/.test(notifyBody));
   ok('boot 在 load 后启动保活 keepArm', /XZ\.keepArm\(\)/.test(app));
+  /* 2026-11-30：服务起落异步，面板必须探一次原生真值再回写状态行 */
+  ok('保活状态异步回读真值', /XZ\.keep\.probe\(\)/.test(notifyBody));
   ok('index.html 加载 keepalive.js',
     /js\/keepalive\.js/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')));
   ok('前台开关写回 settings.deskPop', /\.deskPop\s*=\s*this\.checked/.test(notifyBody));
@@ -298,15 +306,16 @@ console.log('\n[7] 后台保活：默认开 / 只在后台播（前台建元素�
   ok('keepAlive 出厂默认开', XZ.data.settings.keepAlive === true, 'got=' + XZ.data.settings.keepAlive);
   ok('缺字段老档也算开（state.on=true）', (delete XZ.data.settings.keepAlive, XZ.keep.state().on === true));
   XZ.data.settings.keepAlive = true;
-  const a = ctx.__audioCount();
-  /* 2026-11-18 新口径：前台只建元素（好让首次手势解锁它），不播——前台空转耗电是旧病 */
-  ok('keep.on() 前台建起静音 <audio>（先不播）', XZ.keep.on() === false && ctx.__audioCount() === a + 1);
+  const a = ctx.__acCount();
+  /* 2026-11-28 新口径：独立 AudioContext（WebAudio，不抢 audio focus），前台只建不播 */
+  ok('keep.on() 前台建起独立 AudioContext（先不播）', XZ.keep.on() === false && ctx.__acCount() === a + 1);
   ok('前台 state().audio=false（歇着不空转）', XZ.keep.state().audio === false);
   ok('state().armed 已武装', XZ.keep.state().armed === true);
-  /* 前台手势只为解锁 autoplay：播一下立刻按住（播没播过看 mock 的 play 计数） */
-  const plays = ctx.__playing();
+  /* 前台手势只为解锁：起了头立刻按住（看源 start/stop 计数，净播放为 0） */
+  const s0 = ctx.__srcStarted(), p0 = ctx.__srcStopped();
   ctx.__fire('pointerdown');
-  ok('前台手势解锁：播过一下又按住', ctx.__playing() === plays + 1 && XZ.keep.state().audio === false);
+  ok('前台手势解锁：起了头又按住', ctx.__srcStarted() === s0 + 1 && ctx.__srcStopped() === p0 + 1 &&
+    XZ.keep.state().audio === false);
   /* 切后台：真正在播 */
   ctx.document.hidden = true;
   ctx.__fire('visibilitychange');
@@ -332,10 +341,10 @@ console.log('\n[7] 后台保活：默认开 / 只在后台播（前台建元素�
   const XZ = load(ctx);
   XZ.data.settings.keepAlive = false;
   XZ.keepArm();
-  ok('存档关着 → keepArm 不起音频', ctx.__audioCount() === 0 && XZ.keep.state().armed === false);
+  ok('存档关着 → keepArm 不起音频', ctx.__acCount() === 0 && XZ.keep.state().armed === false);
   XZ.data.settings.keepAlive = true;
   XZ.keepArm();
-  ok('存档开着 → keepArm 起音频', ctx.__audioCount() === 1 && XZ.keep.state().armed === true);
+  ok('存档开着 → keepArm 起音频', ctx.__acCount() === 1 && XZ.keep.state().armed === true);
 }
 {
   /* 反向对照：复刻「保活没接线」的旧实现——arm 啥也不干，
@@ -345,9 +354,9 @@ console.log('\n[7] 后台保活：默认开 / 只在后台播（前台建元素�
   XZ.data.settings.keepAlive = true;
   const oldArm = function () { /* 旧实现：从没读过 keepAlive，也没起音频 */ };
   oldArm();
-  const oldAudio = ctx.__audioCount();
+  const oldAudio = ctx.__acCount();
   XZ.keepArm();
-  const newAudio = ctx.__audioCount();
+  const newAudio = ctx.__acCount();
   ok('旧实现（没接线）audio=0', oldAudio === 0, 'old=' + oldAudio);
   ok('新实现 audio=1（量具抓得到「保活没接线」）', newAudio === 1, 'new=' + newAudio);
   ok('新旧不同（反向对照成立，非空转）', newAudio !== oldAudio, oldAudio + ' vs ' + newAudio);

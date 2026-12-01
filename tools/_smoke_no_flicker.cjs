@@ -23,7 +23,7 @@ const WebSocket = require('ws');
 
 const URL = process.env.XZ_URL || 'http://127.0.0.1:8766/index.html';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const OLD_LINE = 'var append = renderedCtx === ctx && renderedKeys.length > 0 && keys.length >= renderedKeys.length;';
+const OLD_LINE = 'var append = renderedCtx === ctx && renderedMsgKeys.length > 0 && msgKeys.length >= renderedMsgKeys.length;';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function getJSON(port, p) {

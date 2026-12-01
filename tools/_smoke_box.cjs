@@ -102,7 +102,8 @@ function ok(name, cond, extra) {
     ws.on('message', (raw) => {
       const m = JSON.parse(raw);
       if (m.method === 'Runtime.exceptionThrown') {
-        errors.push(String((m.params && m.params.exceptionDetails && m.params.exceptionDetails.text) || 'exception'));
+        const d=(m.params&&m.params.exceptionDetails)||{};
+        errors.push(String(d.text||'exception')+' :: '+String((d.exception&&(d.exception.description||d.exception.value))||''));
       }
       if (m.id && waits.has(m.id)) { waits.get(m.id)(m); waits.delete(m.id); }
     });
@@ -596,20 +597,23 @@ function ok(name, cond, extra) {
     })()`);
     ok('联系人页顶栏不再有「抽周边」钮（那排整块摘掉，不留空壳）',
       !pfGone.baracts && !pfGone.shell && pfGone.anyBox === 0, JSON.stringify(pfGone));
-    const drBox = await ev(`(function(){
-      XZ.openDrawer();
-      var b = document.querySelector('.dw-topbar [data-act="box"]');
+    /* 2026-11-30：抽屉顶栏那枚「周边」搬进联系人页的玩链；入口仍是整页 #/box，不就地嵌面板。 */
+    const drBox = await ev(`(async function(){
+      var b = document.querySelector('.pf-play-b[data-k="box"]');
       if (!b) return { btn: false };
-      var o = { btn: true, label: (b.getAttribute('aria-label') || '') === '周边',
+      var o = { btn: true, label: b.textContent === '周边',
         noPaneBefore: !document.querySelector('.pf-pane .bx-scroll') };
       b.click();
+      await new Promise(function (r) { setTimeout(r, 280); });
       o.hash = location.hash;
       o.hashBox = location.hash === '#/box';
-      o.drawerGone = !document.querySelector('.drawer');
       return o;
     })()`);
-    ok('抽屉顶栏「周边」钮点它收抽屉、跳独立整页 #/box（不再就地嵌面板）',
-      drBox.btn && drBox.label && drBox.noPaneBefore && drBox.hashBox && drBox.drawerGone,
+    await sleep(350);
+    drBox.hash = await ev(`location.hash`);
+    drBox.hashBox = drBox.hash === '#/box';
+    ok('联系人页「周边」玩链点它跳独立整页 #/box（不再就地嵌面板）',
+      drBox.btn && drBox.label && drBox.noPaneBefore && drBox.hashBox,
       JSON.stringify(drBox));
     await nav('#/profile?cid=c0', '.pfpage');
     const pfBack = await ev(`(function(){
@@ -656,10 +660,15 @@ function ok(name, cond, extra) {
     /* 抽前看清花费（2026-11-20）：设置里切形式，抽按钮下那行当场换口径 */
     const costUI = await ev(`(function(){
       var out = {};
-      var set = document.querySelector('[data-act="set"]');
+      var more = document.querySelector('[data-act="more"]');
+      if (more) more.click();
+      var set = document.querySelector('[data-box-set]');
+      out.more = !!more; out.set = !!set;
       if (set) set.click();
       var s = XZ.data.settings || (XZ.data.settings = {});
       var pre = document.querySelector('#bxPayMode [data-v="pre"]');
+      out.payFound = !!pre;
+      out.sheetTitle = document.querySelector('.ov .sheet-hd b') ? document.querySelector('.ov .sheet-hd b').textContent : '';
       if (pre) pre.click();
       s.boxDrawPrice = 600;
       var c1 = document.querySelector('#bxCost');
@@ -1104,7 +1113,7 @@ function ok(name, cond, extra) {
       return { defK: d0.k, defMin: d0.min, defMax: d0.max,
         fastK: fast.k, fastN: fast.n, afterFast: afterFast,
         slowK: slow.k, slowMin: slow.min, backK: afterSlow.k,
-        saved: XZ.data.settings.boxGap };
+        saved: XZ.settingsOf('c0').boxGap };
     })()`);
     ok('TA 来的节奏三档：默认「正常 30~90 分」，换「勤快」当场收钟、换「慢」生效并存档',
       gap.defK === 'norm' && gap.defMin === 30 && gap.defMax === 90 &&
@@ -1194,7 +1203,7 @@ function ok(name, cond, extra) {
 
     /* -- 7b. 批量管理（多选 → 改价） -- */
     await nav('#/box', '.bpage');
-    await ev(`(function(){ document.querySelector('#bxTags [data-t="me"]').click(); return true; })()`);
+    await ev(`(function(){ document.querySelector('#bxTags [data-t="books"]').click(); document.querySelector('#bxBookTabs [data-t="me"]').click(); return true; })()`);
     const batch0 = await ev(`(function(){
       var btn = document.querySelector('#bxMyZone [data-sel="me"]');
       if (!btn) return { noBtn: true };

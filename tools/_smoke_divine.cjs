@@ -1,24 +1,21 @@
 /* ===========================================================
-   _smoke_divine.cjs — 占卜页：牌的大小、洗牌、自己挑牌（2026-11-20）
+   _smoke_divine.cjs — 占卜页（2026-11-26 纯文字版）
    跑法：先 python -m http.server 8766，再 node tools/_smoke_divine.cjs（CDP，需 Chrome）
 
-   用户两张口径：「抽出来的牌面太大一个了，与页面都不符，明明大小是图二这样」＋
-   「没有抽牌的动画，可以用户自己选择抽牌」。量这些：
+   用户口径「序字卡只需要显示牌面意思 / 去掉图片，纯文字」＋
+   「ui 到历史记录到输入文字整个功能都不完善」。量这些：
 
-   0. 牌背与牌面同宽（同一枚 --dv-card-w），牌面不再拖一块 139 高的说明纸壳
-      （反向对照：老口径是 art 160×267 ＋ 说明纸 = 406 高，牌宽占屏 40%+）。
-   1. 点一下 → 先洗牌（.dv-back.busy，屏上还没有牌面）→ 再摊五张暗牌。
-   2. 铺开 12 张暗牌（4 列 × 3 行）都扣着（没有 .on、没有 img.src），不是直接丢一张翻开的过来。
-   3. 自己挑：点第 3 张 → 只有那张翻（.on），计数文案跟着减。
-   4. 翻完 1 张 → 落结果页（.dv-face），写进 s.divine.cards，牌册记一条。
-   4b. 牌面图不再随包：默认无图走 .noart 纸卡／翻面牌名；自己导入后从 IndexedDB 取回。
-   5. 反向对照：洗牌期间再点一次不多抽一手（busy 挡住）。
-   6. 反向对照：挑到一半换牌副 → 这一手作废，回牌背。
-   7. TA 抽：他自己一张一张翻，翻完这一手当场落进聊天（kind:'divine'，from:'ta'）。
-   8. 抽 3 张：点三张不同的 → 结果 .dv-hand 三张、.dv-read 三行、牌不重复。
-   9. 想问的事（2026-11-22）：抽牌前写的问题 → 牌桌、结果页、s.divine.q、历史、聊天卡都带着。
-   10. 牌面册（2026-11-22）：自己导入牌面图——牌库不再 ship 图；逐张换/删、按文件名
-       与按牌序批量导入都落 dvimg:<deck>:<i>；无图是常态（纸卡/牌名兜底），有图能取回。
+   0. 顶栏两枚：牌意（图鉴）／历史记录；牌背宽高仍是令牌那一档。
+   1. 点一下先洗牌（.dv-back.busy）再摊 12 张暗牌，洗牌期间再点不排第二手。
+   2. 12 张都扣着，翻开的那张写牌名＋正逆，没有 <img>。
+   3. 结果页：牌名＋关键词＋一句核心牌意；塔罗正逆两栏，抽到那面 is-on。
+   4. 整手牌意可复制／导出文本，带日期、牌副、问题、正逆位与牌意，不改存档。
+   5. 牌库 118 张都有 kw/core，塔罗都有 rvKw/rv；divineMeaning 能取逆位那一面。
+   6. 换牌副作废手里那半手；TA 抽当场落进聊天；三张不重复。
+   7. 问句：textarea 120 字、无任何预设问题（v138 反向对照），草稿、牌桌、结果、历史、聊天都带。
+   8. 牌意图鉴整页：按牌副列全 118 张、可搜、点开看正逆两栏。
+   9. 历史记录整页：按问题／牌名／日期搜索、牌副筛选、就地展开、删单条、清空。
+   10. 反向对照：页面无 dvimg 取图、无 dvArtKey、牌库无 art 字段。
    =========================================================== */
 'use strict';
 
@@ -117,7 +114,6 @@ function getJSON(p) {
 
     const shot = async (name) => {
       if (!SHOT) return;
-      /* 操作回执 toast 会盖在牌面册格子上，纯为出图先摘掉（不碰功能）。 */
       await ev(`(function(){var a=document.querySelectorAll('.toast-stack'); for(var i=0;i<a.length;i++) a[i].parentNode.removeChild(a[i]); return a.length;})()`);
       await sleep(60);
       const r = await send('Page.captureScreenshot', { format: 'png' });
@@ -137,27 +133,28 @@ function getJSON(p) {
         if (await ev(`typeof XZ === 'object' && !!document.querySelector('#chatList')`)) break;
         await sleep(150);
       }
-      /* 冷启动一律落回聊天页（app.js boot 的 replaceState），进占卜页得自己跳 */
       await ev(`(function(){ location.hash = '#/divine'; return 1; })()`);
       for (let i = 0; i < 80; i++) { if (await ev(`!!document.querySelector('#dvBox') && (!!document.querySelector('.dv-back') || !!document.querySelector('.dv-face'))`)) break; await sleep(150); }
-      /* 开屏（#boot）盖满整屏 */
       for (let i = 0; i < 60; i++) {
         const gone = await ev(`(function(){var b=document.querySelector('#boot'); if(!b||b.hidden) return true; var s=getComputedStyle(b); return s.pointerEvents==='none'||+s.opacity===0;})()`);
         if (gone) break;
         await sleep(250);
       }
-      /* 关掉首次进入那张公告卡：它在 boot 退场后 700ms 才由 cleanupTimer 创建，
-         所以先等够它出现，再直接摘掉 DOM（点 × 也行，但摘节点最干净）。纯为出图，不碰功能。 */
       await sleep(900);
       await ev(`(function(){var a=document.querySelectorAll('.hello'); for(var i=0;i<a.length;i++) a[i].parentNode.removeChild(a[i]); return a.length;})()`);
       await sleep(150);
+      for (let i = 0; i < 20; i++) {
+        const dismissed = await ev(`(function(){var b=document.querySelector('.confirm [data-r="off"]');if(b){b.click();return true;}return false;})()`);
+        if (!dismissed) break;
+        await sleep(120);
+      }
     };
 
     const rect = (sel) => ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;var r=e.getBoundingClientRect();return {w:+r.width.toFixed(1),h:+r.height.toFixed(1),top:+r.top.toFixed(1),left:+r.left.toFixed(1)};})()`);
     const has = (sel) => ev(`!!document.querySelector(${JSON.stringify(sel)})`);
     const slots = () => ev(`(function(){
       return Array.prototype.map.call(document.querySelectorAll('.dv-slot'), function (e) {
-        return { on: e.classList.contains('on'), src: (e.querySelector('.dv-pk .f img') || {}).getAttribute ? (e.querySelector('.dv-pk .f img').getAttribute('src') || '') : '' };
+        return { on: e.classList.contains('on'), name: ((e.querySelector('.dv-pk .f .dv-fname')||{}).textContent||'') };
       });
     })()`);
     const clickSel = (sel) => ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)}); if(e) e.click(); return !!e;})()`);
@@ -167,63 +164,62 @@ function getJSON(p) {
       for (var i = 0; i < m.length; i++) if (m[i].kind === 'divine') out.push({ from: m[i].from, n: (m[i].divine || []).length });
       return out;
     })()`);
+    const shut = async () => { await ev(`XZ.closeSheet ? XZ.closeSheet() : 1`); await sleep(180); };
+    const confirmOK = async () => {
+      await sleep(120);
+      await clickSel('.confirm [data-r="1"]');
+      await sleep(260);
+    };
 
     await nav();
 
-    console.log('\n[0] 顶栏那枚按钮＋牌的大小');
-    /* 2026-11-21 用户口径：「右上角的牌册应该修改为历史记录」——按钮文案与面板抬头都得改，
-       且四个字比原来两个字宽，别跟中间的页名挤在一起。 */
+    console.log('\n[0] 顶栏两枚与牌的大小');
     const bar = await ev(`(function(){
-      var t=document.querySelector('.tb-title'), a=document.querySelector('.tb-txt[data-act="album"]');
-      if(!t||!a) return null;
+      var t=document.querySelector('.tb-title'), a=document.querySelector('.tb-txt[data-act="album"]'), d=document.querySelector('.tb-txt[data-act="dex"]');
+      if(!t||!a||!d) return null;
       var rt=t.getBoundingClientRect(), ra=a.getBoundingClientRect();
-      return { txt:a.textContent.trim(), gap:Math.round(ra.left-rt.right), w:Math.round(ra.width) };
+      return { txt:a.textContent.trim(), dexd:(d.textContent||'').trim(), gap:Math.round(ra.left-rt.right), w:Math.round(ra.width) };
     })()`);
     ok('右上那枚按钮写的是「历史记录」', !!bar && bar.txt === '历史记录', bar && bar.txt);
-    ok('它跟中间的页名不挤（间隙 ≥8px）', !!bar && bar.gap >= 8, bar && ('gap=' + bar.gap + ' w=' + bar.w));
+    ok('还有一枚「牌意」入口', !!bar && bar.dexd === '牌意', bar && bar.dexd);
+    ok('按钮跟中间页名不挤（间隙 ≥8px）', !!bar && bar.gap >= 8, bar && ('gap=' + bar.gap + ' w=' + bar.w));
     await clickSel('[data-act="album"]');
     await sleep(300);
-    const sheetTitle = await ev(`(document.querySelector('.sheet-hd b')||{}).textContent || ''`);
-    ok('点开的面板抬头也是「历史记录」', /历史记录/.test(sheetTitle), sheetTitle);
-    ok('还没有记录时给一句空态（「还没有抽过牌」）',
-      await ev(`/还没有抽过牌/.test((document.querySelector('.sheet')||document.body).textContent||'')`));
-    await ev(`XZ.closeSheet ? XZ.closeSheet() : 1`);
-    await sleep(250);
+    ok('历史记录是整页面板', await ev(`!!document.querySelector('.sheet-full')`));
+    ok('面板抬头也是「历史记录」', /历史记录/.test(await ev(`(document.querySelector('.sheet-hd b')||{}).textContent || ''`)));
+    ok('还没有记录时给空态「还没有抽过牌」', await ev(`/还没有抽过牌/.test((document.querySelector('.sheet')||document.body).textContent||'')`));
+    await shut();
 
-    console.log('\n[0b] 牌背与牌面同一块矩形');
+    console.log('\n[0b] 牌背尺寸');
     const back = await rect('.dv-back');
     ok('空态是一张牌背', !!back && back.w > 60 && back.h > 60, JSON.stringify(back));
-    /* 令牌 clamp(112,30vw,136)；矮屏（≤720）另有一档 clamp(104,28vw,124)，320×640 落到 104 */
-    ok('牌背宽度＝令牌量级（30vw 上下，不是半屏大牌）', back.w >= 100 && back.w <= 136, 'w=' + back.w + ' vw=' + VW);
-    ok('牌背是竖牌（高/宽 ≈ 1.6）', Math.abs(back.h / back.w - 1.6) < 0.06, 'ratio=' + (back.h / back.w).toFixed(2));
+    ok('牌背宽度＝令牌量级（100~136）', !!back && back.w >= 100 && back.w <= 136, 'w=' + (back && back.w));
+    ok('牌背是竖牌（高/宽 ≈ 1.6）', !!back && Math.abs(back.h / back.w - 1.6) < 0.06, back && 'ratio=' + (back.h / back.w).toFixed(2));
 
-    console.log('\n[1] 点一下先洗牌，不是当场丢一张牌过来');
+    console.log('\n[1] 点一下先洗牌');
     await clickSel('#dvDraw');
     await sleep(200);
-    ok('洗牌段：牌背在摇（.dv-back.busy）', await has('.dv-back.busy'));
-    ok('洗牌段：还没有牌面、也还没有暗牌', !(await has('.dv-face')) && !(await has('.dv-slot')));
-    /* 反向对照：洗牌期间再点一次，不许排第二手（截图放最后，别把几百毫秒算进窗口） */
+    ok('洗牌段牌背在摇（.dv-back.busy）', await has('.dv-back.busy'));
+    ok('洗牌段还没有牌面、也还没有暗牌', !(await has('.dv-face')) && !(await has('.dv-slot')));
     await ev(`(function(){ var b=document.querySelector('.dv-back'); if(b) b.click(); return 1; })()`);
     await sleep(120);
     ok('洗牌期间再点不排第二手（busy 挡住）', !(await has('.dv-pile')));
     await shot('dv-smoke-wash.png');
 
-    console.log('\n[2] 洗开之后铺开一张 4×3 的牌阵');
+    console.log('\n[2] 铺开 12 张暗牌，全部扣着');
     for (let i = 0; i < 40 && !(await has('.dv-slot')); i++) await sleep(100);
     const sl0 = await slots();
     ok('铺开 12 张（4 列 × 3 行）', sl0.length === 12, 'n=' + sl0.length);
-    ok('12 张都扣着（没有一张已经翻开）', sl0.every(s => !s.on && !s.src));
-    ok('挑牌段有提示行（还差几张）', await has('.dv-pick-n'));
-    /* 牌阵是 grid 平铺，真实占位（包围盒）不许出页。
-       发牌逐张淡入，落定后再量。 */
-    await sleep(900);   /* 12 张逐张淡入，最后一张延迟 ~374ms ＋ 420ms 动画 */
+    ok('12 张都扣着、正面还没有牌名', sl0.every(s => !s.on && !s.name));
+    ok('挑牌段有提示行', await has('.dv-pick-n'));
+    await sleep(900);
     const spanBox = await ev(`(function(){
-      var a = document.querySelectorAll('.dv-slot'), L = 1e9, R = -1e9, B = -1e9;
-      for (var i = 0; i < a.length; i++) { var r = a[i].getBoundingClientRect(); L = Math.min(L, r.left); R = Math.max(R, r.right); B = Math.max(B, r.bottom); }
-      return { l: Math.round(L), r: Math.round(R), b: Math.round(B) };
+      var a = document.querySelectorAll('.dv-slot'), L = 1e9, R = -1e9;
+      for (var i = 0; i < a.length; i++) { var r = a[i].getBoundingClientRect(); L = Math.min(L, r.left); R = Math.max(R, r.right); }
+      return { l: Math.round(L), r: Math.round(R) };
     })()`);
-    ok('牌阵不出页（最左 ≥0、最右 ≤ 页宽）', spanBox.l >= 0 && spanBox.r <= VW, JSON.stringify(spanBox) + ' vw=' + VW);
-    ok('牌阵排成 3 行（行数由 top 分组数看出）', await ev(`(function(){
+    ok('牌阵不出页', spanBox.l >= 0 && spanBox.r <= VW, JSON.stringify(spanBox) + ' vw=' + VW);
+    ok('牌阵排成 3 行', await ev(`(function(){
       var a = document.querySelectorAll('.dv-slot'), tops = {};
       for (var i = 0; i < a.length; i++) tops[Math.round(a[i].getBoundingClientRect().top)] = 1;
       return Object.keys(tops).length === 3;
@@ -235,43 +231,77 @@ function getJSON(p) {
     await sleep(120);
     const sl1 = await slots();
     ok('第 3 张开始翻（.on）', sl1[2].on);
-    ok('只翻这一张（其余仍扣着）', sl1.filter(s => s.on).length === 1);
-    /* 默认无图（图不再随包）：翻开的那一面写牌名兜底，不再塞 assets/divine 路径。 */
-    ok('翻开的槽位没图也写牌名兜底（.dv-fname）', await ev(`(function(){var f=document.querySelector('.dv-slot.on .dv-pk .f');return !!(f && f.querySelector('.dv-fname') && f.querySelector('.dv-fname').textContent.length>0);})()`));
-    ok('翻开的槽位没有随包图路径', !sl1[2].src || sl1[2].src.indexOf('assets/divine/') < 0, sl1[2].src);
+    ok('只翻这一张', sl1.filter(s => s.on).length === 1);
+    ok('翻开的槽位写牌名（纯文字，无图）', !!sl1[2].name && sl1[2].name.length > 0, sl1[2].name);
+    ok('整页没有任何牌面 <img>', await ev(`document.querySelectorAll('#dvBox img, .dv-art').length === 0`));
     ok('翻牌过渡是真 3D 旋转', await ev(`(function(){var p=document.querySelector('.dv-slot.on .dv-pk'); if(!p) return false; var s=getComputedStyle(p); return /matrix3d/.test(s.transform) || s.transformStyle==='preserve-3d';})()`));
-    /* 反向对照：再点一次已经翻开的那张＝什么都不做（别掉进「自动挑一张扣着的」那条分支） */
     await ev(`(function(){ document.querySelectorAll('.dv-slot')[2].click(); return 1; })()`);
     await sleep(120);
-    ok('再点已翻开的那张不再多翻一张', (await slots()).filter(s => s.on).length === 1);
-    await sleep(500);
+    ok('再点已翻开的那张不再多翻', (await slots()).filter(s => s.on).length === 1);
     await shot('dv-smoke-flip.png');
 
-    console.log('\n[4] 翻完落结果页，无图走纸卡兜底');
+    console.log('\n[4] 结果页：牌名＋关键词＋核心牌意＋正逆两栏');
     for (let i = 0; i < 40 && !(await has('.dv-face')); i++) await sleep(100);
-    await sleep(450);   /* 牌面入场那一下是 rotateY：转着量宽度会小一两像素 */
-    ok('结果页出来了（.dv-face）', await has('.dv-face'));
-    /* 图不再随包：默认这一手没导入图 → .dv-face.noart 纸卡，牌名牌意落在上面。 */
-    ok('默认无图走纸卡兜底（.dv-face.noart）', await has('.dv-face.noart'));
-    ok('纸卡上有牌名', await ev(`(function(){var h=document.querySelector('.dv-face.noart h3');return !!(h && h.textContent.length>0);})()`));
-    const faceBox = await rect('.dv-face');
-    ok('纸卡不过半屏宽', !!faceBox && faceBox.w < VW * 0.7 && faceBox.w > 100, JSON.stringify(faceBox));
-    ok('纸卡高度合理（不成瘦长条）', !!faceBox && faceBox.h > 100 && faceBox.h < 500, 'h=' + (faceBox && faceBox.h));
-    const d1 = await divine();
-    ok('这一手记进了 s.divine（1 张）', !!d1 && d1.n === 1, JSON.stringify(d1));
-    ok('抽的是「我」抽的', !!d1 && d1.by === 'me');
-    ok('历史记录记了一条', await ev(`(XZ.data.xinxun.sessions||[]).length >= 1`));
-    /* 面板打开时截一张：那摞记录（牌副 · 牌名——牌意 · 日期时刻）才是这一页该有的样子 */
-    await clickSel('[data-act="album"]');
-    await sleep(350);
-    ok('记录里写着这一手的牌名', await ev(`(function(){
-      var s=document.querySelector('.sheet'); if(!s) return false;
-      return s.textContent.indexOf(${JSON.stringify('')} + XZ.data.xinxun.sessions[0].text.slice(0, 2)) >= 0;
+    await sleep(450);
+    ok('结果页出来了（.dv-face.is-text）', await has('.dv-face.is-text'));
+    ok('纸卡上有牌名', await ev(`(function(){var h=document.querySelector('.dv-face h3');return !!(h && h.textContent.length>0);})()`));
+    ok('塔罗给正位＋逆位两栏', await ev(`document.querySelectorAll('.dv-face .dv-side').length === 2`));
+    ok('只亮抽到的那一面', await ev(`(function(){var a=document.querySelectorAll('.dv-face .dv-side.is-on'); return a.length===1 && /逆位|正位/.test(a[0].textContent);})()`));
+    ok('两栏都有关键词与一句牌意', await ev(`(function(){
+      var a=document.querySelectorAll('.dv-face .dv-side');
+      return a.length===2 && Array.prototype.every.call(a,function(s){return !!s.querySelector('.dv-kw') && s.querySelector('.dv-kw').textContent.length>0 && !!s.querySelector('.dv-core') && s.querySelector('.dv-core').textContent.length>0;});
     })()`));
-    await shot('dv-smoke-history.png');
-    await ev(`XZ.closeSheet ? XZ.closeSheet() : 1`);
-    await sleep(200);
+    const faceBox = await rect('.dv-face');
+    /* 纯文字纸卡按可用宽度铺（窄屏留 20px 页边距即可），不再照旧「半屏大牌」那条限。 */
+    ok('纸卡不出页、左右留白', !!faceBox && faceBox.w <= VW - 24 && faceBox.w > 100, JSON.stringify(faceBox) + ' vw=' + VW);
+    ok('纸卡高度合理（不成瘦长条）', !!faceBox && faceBox.h > 100 && faceBox.h < 560, 'h=' + (faceBox && faceBox.h));
+    const d1 = await divine();
+    ok('这一手记进 s.divine（1 张）', !!d1 && d1.n === 1, JSON.stringify(d1));
+    ok('抽的是「我」抽的', !!d1 && d1.by === 'me');
+    ok('历史记了一条，带牌快照', await ev(`(function(){var s=XZ.data.xinxun.sessions||[];return s.length>=1 && !!(s[0].cards&&s[0].cards.length===1 && s[0].cards[0].i);})()`));
     await shot('dv-smoke-face.png');
+
+    console.log('\n[4c] 整手牌意复制与导出');
+    ok('结果页有复制牌意钮', await has('[data-a="copy"]'));
+    ok('结果页有导出文本钮', await has('[data-a="export"]'));
+    const rawBefore = await ev(`JSON.stringify(XZ.data.xinxun.sessions||[])`);
+    await ev(`(function(){
+      window.__dvCopied='';
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:function(t){window.__dvCopied=String(t);return Promise.resolve();}}});
+      window.__dvDownload=null;
+      XZ.download=function(name,text,mime){window.__dvDownload={name:name,text:String(text),mime:mime};return true;};
+      return 1;
+    })()`);
+    await clickSel('[data-a="copy"]');
+    await sleep(80);
+    const copied = await ev(`window.__dvCopied||''`);
+    ok('复制内容带日期与牌副', /日期：/.test(copied) && /牌副：/.test(copied), copied.slice(0, 80));
+    ok('复制内容带这一张牌与正逆位', !!d1 && copied.indexOf(d1.names[0]) >= 0 && /（正位）|（逆位）/.test(copied), d1 && d1.names[0]);
+    ok('复制内容带关键词与完整牌意', /关键词：/.test(copied) && /牌意：/.test(copied));
+    await clickSel('[data-a="export"]');
+    await sleep(80);
+    const dl = await ev(`window.__dvDownload`);
+    ok('导出走文本下载口', !!dl && dl.mime === 'text/plain', dl && dl.mime);
+    ok('导出内容与复制内容一致', !!dl && dl.text === copied);
+    ok('导出文件名带日期与时分', !!dl && /^序字卡-占卜-\d{8}-\d{4}\.txt$/.test(dl.name), dl && dl.name);
+    ok('复制导出不改牌册存档', rawBefore === await ev(`JSON.stringify(XZ.data.xinxun.sessions||[])`));
+    await ev(`delete window.__dvCopied; delete window.__dvDownload;`);
+
+    console.log('\n[4b] 牌库数据完整性');
+    ok('118 张牌都有 kw 与 core', await ev(`(function(){
+      var all=(XZ.DIVINE.tarot||[]).concat(XZ.DIVINE.lenormand||[]);
+      return all.length===118 && all.every(function(c){return !!c.kw && !!c.core && !!c.i && !!c.deck;});
+    })()`));
+    ok('塔罗 78 张都有 rvKw 与 rv', await ev(`(function(){
+      var a=XZ.DIVINE.tarot||[]; return a.length===78 && a.every(function(c){return !!c.rvKw && !!c.rv;});
+    })()`));
+    ok('divineMeaning 能取逆位那一面，雷诺曼恒正', await ev(`(function(){
+      var t=XZ.DIVINE.tarot.filter(function(c){return c.i==='t00';})[0];
+      var l=XZ.DIVINE.lenormand[0];
+      var tr=XZ.divineMeaning(t,true), lr=XZ.divineMeaning(l,true);
+      return tr.rev===true && tr.kw===t.rvKw && tr.text===t.rv && lr.rev===false && lr.text===l.core;
+    })()`));
+    ok('按 deck+i 能反查牌', await ev(`(function(){var c=XZ.divineCardOf('tarot','t00');return !!c && c.name==='愚人';})()`));
 
     console.log('\n[5] 反向对照：挑到一半换牌副，这一手作废');
     await clickSel('[data-a="again"]');
@@ -282,30 +312,30 @@ function getJSON(p) {
     await sleep(120);
     await clickSel('#dvDecks [data-d="lenormand"]');
     await sleep(250);
-    ok('换牌副之后牌阵收掉、回到牌背', !(await has('.dv-slot')) && (await has('.dv-back')));
+    ok('换牌副之后牌阵收掉、回牌背', !(await has('.dv-slot')) && (await has('.dv-back')));
 
-    console.log('\n[6] 让 TA 抽：他自己翻，翻完当场落进聊天');
+    console.log('\n[6] 让 TA 抽：翻完当场落进聊天');
     const before = (await chatDivine()).length;
     await clickSel('#dvWho [data-w="ta"]');
     await sleep(150);
     await clickSel('#dvDraw');
     for (let i = 0; i < 60 && !(await has('.dv-slot')); i++) await sleep(100);
-    ok('TA 抽也走「摊开再翻」', await has('.dv-slot'));
-    ok('TA 抽的那一摊不给手插（.dv-pile.auto）', await has('.dv-pile.auto'));
+    ok('TA 抽也走摊开再翻', await has('.dv-slot'));
+    ok('TA 抽的那一摊不给手插', await has('.dv-pile.auto'));
     for (let i = 0; i < 80 && !(await has('.dv-face')); i++) await sleep(100);
     const d2 = await divine();
     ok('TA 抽的结果页出来了', await has('.dv-face'));
     ok('记成 TA 抽的', !!d2 && d2.by === 'ta', JSON.stringify(d2));
+    ok('雷诺曼结果页只一栏牌意', await ev(`document.querySelectorAll('.dv-face .dv-side').length === 1`));
     const after = await chatDivine();
     ok('聊天里多了一条 TA 的牌面卡', after.length === before + 1 && after[after.length - 1].from === 'ta', JSON.stringify(after));
     await shot('dv-smoke-ta.png');
 
-    console.log('\n[7] 抽 3 张：点三张不同的，三张都进结果');
+    console.log('\n[7] 抽 3 张：三张都进结果，牌意不重复写两遍');
     await clickSel('#dvWho [data-w="me"]');
     await sleep(120);
     await clickSel('#dvCounts [data-c="3"]');
     await sleep(120);
-    /* 回「再抽一手」把上一手撤掉（换 hash 不重挂页面，得走页面上那枚钮） */
     await clickSel('[data-a="again"]');
     for (let i = 0; i < 30 && !(await has('#dvDraw')); i++) await sleep(100);
     await clickSel('#dvDraw');
@@ -318,33 +348,45 @@ function getJSON(p) {
     await ev(`(function(){ document.querySelectorAll('.dv-slot')[4].click(); return 1; })()`);
     for (let i = 0; i < 50 && !(await has('.dv-hand')); i++) await sleep(100);
     ok('抽三张也有 12 张暗牌可挑', n0 === 12, 'n=' + n0);
-    ok('结果页三张并排（.dv-hand 三枚）', await ev(`document.querySelectorAll('.dv-hand .dv-mini').length === 3`));
-    await sleep(300);   /* 无图兜底要等 dvArtUrl 异步回「没有」才落牌名 */
-    const dbgMini = await ev(`(function(){
-      var a=document.querySelectorAll('.dv-hand .dv-mini');
-      return Array.prototype.map.call(a,function(m){return {cls:m.className, fn:(m.querySelector('.dv-fname')||{}).textContent||'', im:!!m.querySelector('img')};});
-    })()`);
-    ok('三张小牌无图也写牌名兜底（不留空纸）', await ev(`(function(){
-      var a=document.querySelectorAll('.dv-hand .dv-mini.noart .dv-fname');
+    ok('结果页三张小牌都有牌名', await ev(`(function(){
+      var a=document.querySelectorAll('.dv-hand .dv-mini .dv-fname');
       return a.length===3 && Array.prototype.every.call(a,function(e){return (e.textContent||'').length>0;});
-    })()`), JSON.stringify(dbgMini));
+    })()`));
     ok('三张各一行牌意（.dv-read 三行）', await ev(`document.querySelectorAll('.dv-read li').length === 3`));
+    ok('清单里每张给牌意栏', await ev(`document.querySelectorAll('.dv-read .dv-side').length >= 3`));
     const d3 = await divine();
     ok('三张牌不重复', !!d3 && d3.n === 3 && new Set(d3.names).size === 3, JSON.stringify(d3));
     const handRect = await rect('.dv-hand');
-    ok('三张并排不超过页宽', handRect.w <= VW, 'w=' + handRect.w);
-    await sleep(600);   /* 三张是逐个淡入的，落定再截 */
+    ok('三张并排不超过页宽', !!handRect && handRect.w <= VW, 'w=' + (handRect && handRect.w));
+    await ev(`(function(){
+      window.__dvCopied='';
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:function(t){window.__dvCopied=String(t);return Promise.resolve();}}});
+      return 1;
+    })()`);
+    await clickSel('[data-a="copy"]');
+    await sleep(80);
+    const copied3 = await ev(`window.__dvCopied||''`);
+    ok('多张复制把三张牌都带上', !!d3 && d3.names.every(function (name) { return copied3.indexOf(name) >= 0; }), copied3.slice(0, 100));
+    ok('多张复制按 1/2/3 列整手', /1\. /.test(copied3) && /2\. /.test(copied3) && /3\. /.test(copied3));
     await shot('dv-smoke-three.png');
 
-    console.log('\n[8] 想问的事：问题跟着牌走完整条链');
-    /* 避开「他／她／TA」——那三个字会被全站称呼口径 taPaint 换词，跟本功能无关 */
+    console.log('\n[8] 想问的事：多行输入＋示例胶囊＋整条链');
     const Q = '这次的工作面试顺利吗';
     await clickSel('#dvCounts [data-c="1"]');
     await sleep(120);
     await clickSel('[data-a="again"]');
     for (let i = 0; i < 30 && !(await has('#dvDraw')); i++) await sleep(100);
-    ok('抽牌前有「想问的事」输入行', await has('#dvAsk'));
-    /* 模拟真输入：设值后派 input 事件（应用读 askEl.value 并落 s.divQ） */
+    const askShape = await ev(`(function(){
+      var a=document.querySelector('#dvAsk'); if(!a) return null;
+      return { tag:a.tagName, max:a.maxLength, rows:a.rows, counter:(document.querySelector('#dvAskN')||{}).textContent||'', samples:document.querySelectorAll('.dv-sample').length };
+    })()`);
+    ok('问句是 textarea、120 字', !!askShape && askShape.tag === 'TEXTAREA' && askShape.max === 120, JSON.stringify(askShape));
+    ok('没有任何预设问题胶囊（v138 撤四枚示例）', !!askShape && askShape.samples === 0, JSON.stringify(askShape));
+    ok('字数反馈从 0 / 120 起', !!askShape && /^0\s*\/\s*120/.test(askShape.counter.trim()), askShape && askShape.counter);
+    await ev(`(function(){var a=document.querySelector('#dvAsk');a.focus();a.value=${JSON.stringify(Q)};a.dispatchEvent(new Event('blur'));return 1;})()`);
+    await sleep(120);
+    ok('未派 input 时失焦不回滚稿纸', await ev(`document.querySelector('#dvAsk').value === ${JSON.stringify(Q)}`));
+    ok('未派 input 时失焦也同步草稿', await ev(`XZ.data.xinxun.divQ === ${JSON.stringify(Q)}`));
     await ev(`(function(){
       var a = document.querySelector('#dvAsk'); a.value = ${JSON.stringify(Q)};
       a.dispatchEvent(new Event('input', { bubbles: true })); return 1;
@@ -352,16 +394,15 @@ function getJSON(p) {
     await sleep(120);
     ok('问题草稿落进 s.divQ', await ev(`XZ.data.xinxun.divQ === ${JSON.stringify(Q)}`));
     ok('有字时清空钮出现', await ev(`!document.querySelector('#dvAskClr').hidden`));
+    ok('计数跟着走', await ev(`(document.querySelector('#dvAskN')||{}).textContent.indexOf(${JSON.stringify(String(Q.length))})>=0`));
     await clickSel('#dvDraw');
     for (let i = 0; i < 40 && !(await has('.dv-slot')); i++) await sleep(100);
     ok('牌桌上显示写下的问题', await ev(`(function(){var e=document.querySelector('.dv-pile').parentNode.querySelector('.dv-q');return !!e && e.textContent.indexOf(${JSON.stringify(Q)})>=0;})()`));
     await ev(`(function(){ document.querySelectorAll('.dv-slot')[5].click(); return 1; })()`);
     for (let i = 0; i < 50 && !(await has('.dv-face')); i++) await sleep(100);
     ok('结果页显示问题', await ev(`(function(){var e=document.querySelector('.dv-q');return !!e && e.textContent.indexOf(${JSON.stringify(Q)})>=0;})()`));
-    const dq = await ev(`(function(){var d=XZ.data.xinxun.divine;return d?(d.q||''):null;})()`);
-    ok('问题存进 s.divine.q', dq === Q, 'q=' + dq);
-    ok('历史记录那条带着问题', await ev(`(function(){var s=XZ.data.xinxun.sessions;return !!(s&&s[0]&&s[0].q===${JSON.stringify(Q)});})()`));
-    /* 手动「记进聊天」：聊天消息文本与 divine.q 都带问题 */
+    ok('问题存进 s.divine.q', await ev(`XZ.data.xinxun.divine.q === ${JSON.stringify(Q)}`));
+    ok('历史那条带着问题与牌快照', await ev(`(function(){var s=XZ.data.xinxun.sessions;return !!(s&&s[0]&&s[0].q===${JSON.stringify(Q)}&&s[0].cards&&s[0].cards.length===1);})()`));
     await clickSel('[data-a="keep"]');
     await sleep(250);
     ok('聊天卡的 divine.q 带着问题', await ev(`(function(){
@@ -370,104 +411,108 @@ function getJSON(p) {
     ok('聊天消息文本里写了问题', await ev(`(function(){
       var m=XZ.data.chats[XZ.contactId()].msgs; for(var i=m.length-1;i>=0;i--) if(m[i].kind==='divine') return (m[i].text||'').indexOf(${JSON.stringify(Q)})>=0; return false;
     })()`));
-    await sleep(300);
+    ok('聊天气泡换成纯文字牌意', await ev(`(function(){
+      var m=XZ.data.chats[XZ.contactId()].msgs; for(var i=m.length-1;i>=0;i--) if(m[i].kind==='divine') return (m[i].divine||[]).every(function(c){return !!c.i && !!c.name;}); return false;
+    })()`));
     await shot('dv-smoke-question.png');
-    /* 清空钮：点一下问题清空、草稿也清 */
     await clickSel('[data-a="again"]');
     for (let i = 0; i < 30 && !(await has('#dvDraw')); i++) await sleep(100);
     await clickSel('#dvAskClr');
     await sleep(120);
     ok('清空钮把问题和草稿都清掉', await ev(`(function(){return document.querySelector('#dvAsk').value==='' && !XZ.data.xinxun.divQ;})()`));
 
-    console.log('\n[10] 牌面册：图不再随包，自己导入');
-
-    /* 牌面册按 s.divDeck 决定当前牌副；前面 [5] 切过牌副，这里固定回塔罗，
-       否则册子列的是雷诺曼 40 张，下面按塔罗 78 断言就会假红。 */
+    console.log('\n[9] 牌意图鉴：118 张纯文字，可搜可展开');
     await ev(`(function(){ XZ.data.xinxun.divDeck='tarot'; XZ.save(); return 1; })()`);
     await sleep(150);
-
-    /* 11a. 牌库里已经没有 assets/divine 路径；一律按 deck+i 换钥匙。 */
-    ok('牌库不再 ship 图片路径', await ev(`(function(){
-      var all=(XZ.DIVINE.tarot||[]).concat(XZ.DIVINE.lenormand||[]);
-      return all.length===118 && all.every(function(c){ return !c.art && !!c.deck && !!c.i; });
+    await clickSel('[data-act="dex"]');
+    await sleep(350);
+    ok('牌意图鉴是整页面板', await ev(`!!document.querySelector('.sheet-full')`));
+    ok('面板抬头写「牌意」', /牌意/.test(await ev(`(document.querySelector('.sheet-hd b')||{}).textContent||''`)));
+    ok('塔罗列出 78 张', await ev(`document.querySelectorAll('.dvdx-item').length===78`));
+    ok('每行有牌名＋关键词', await ev(`(function(){
+      var a=document.querySelectorAll('.dvdx-item'); return a.length===78 && Array.prototype.every.call(a,function(e){return !!e.querySelector('b') && !!e.querySelector('.dvdx-kw') && e.querySelector('.dvdx-kw').textContent.length>0;});
     })()`));
-    ok('有 dvimg 存储豁免（不被当孤儿清掉）', await ev(`XZ.idbPinned ? XZ.idbPinned('dvimg:tarot:t00') : false`));
-    ok('dvArtKey 按 deck+i 拼钥匙', await ev(`XZ.dvArtKey({deck:'tarot',i:'t00'})==='dvimg:tarot:t00' && XZ.dvArtKey({deck:'lenormand',i:'l1'})==='dvimg:lenormand:l1'`));
+    ok('图鉴里没有任何图片', await ev(`document.querySelectorAll('.sheet img').length===0`));
+    await clickSel('.dvdx-seg [data-v="lenormand"]');
+    await sleep(200);
+    ok('切雷诺曼列 40 张', await ev(`document.querySelectorAll('.dvdx-item').length===40`));
+    await clickSel('.dvdx-seg [data-v="tarot"]');
+    await sleep(200);
+    await ev(`(function(){var a=document.querySelector('#dvDxQ'); a.value='愚人'; a.dispatchEvent(new Event('input',{bubbles:true})); return 1;})()`);
+    await sleep(180);
+    ok('搜索把牌筛到一张', await ev(`document.querySelectorAll('.dvdx-item').length===1`));
+    await clickSel('.dvdx-item');
+    await sleep(180);
+    ok('点一张展开正逆两栏', await ev(`(function(){var d=document.querySelector('.dvdx-detail');return !!d && d.querySelectorAll('.dv-side').length===2;})()`));
+    await shot('dv-smoke-dex.png');
+    await shut();
 
-    /* 11b. 顶栏「牌面」入口 → 册子面板：列出当前牌副所有牌。 */
-    ok('顶栏有「牌面」入口', await has('[data-act="arts"]'));
-    await clickSel('[data-act="arts"]');
-    await sleep(400);
-    ok('牌面册面板打开', /牌面册/.test(await ev(`(document.querySelector('.sheet-hd b')||{}).textContent||''`)));
-    ok('册子列出当前牌副全部牌（塔罗 78）', await ev(`document.querySelectorAll('.dv-art-grid .dv-art-cell').length===78`));
-    ok('每张有一枚换图格与删除钮', await ev(`document.querySelectorAll('.dv-art-cell .dv-art-face').length===78 && document.querySelectorAll('.dv-art-cell .dv-art-del').length===78`));
-    ok('批量三钮齐全（按文件名/按牌序/清空）', await ev(`(function(){
-      var a=Array.prototype.map.call(document.querySelectorAll('.dv-art-ops [data-batch]'),function(b){return b.dataset.batch;});
-      return a.indexOf('name')>=0 && a.indexOf('order')>=0 && a.indexOf('clear')>=0;
+    console.log('\n[10] 反向对照：图片链路整段退场');
+    ok('牌库无 art 字段', await ev(`(function(){var all=(XZ.DIVINE.tarot||[]).concat(XZ.DIVINE.lenormand||[]);return all.length===118 && all.every(function(c){return !('art' in c);});})()`));
+    ok('dvArtKey / dvimg 豁免都不在了', await ev(`(typeof XZ.dvArtKey==='undefined') && !(XZ.idbPinned && XZ.idbPinned('dvimg:tarot:t00'))`));
+    ok('结果页与牌桌都没有 img[data-dvart]', await ev(`(function(){
+      var box=document.querySelector('#dvBox'); return !!box && box.querySelectorAll('img, [data-dvart]').length===0;
     })()`));
-    ok('默认无图：格子里没有 img，只有星号占位', await ev(`document.querySelectorAll('.dv-art-face img').length===0`));
-    await shot('dv-smoke-artbook-empty.png');
 
-    /* 11c. 切到雷诺曼 → 40 张。 */
-    await clickSel('.dv-art-seg [data-v="lenormand"]');
-    await sleep(200);
-    ok('切牌副后列出雷诺曼 40 张', await ev(`document.querySelectorAll('.dv-art-grid .dv-art-cell').length===40`));
-    await clickSel('.dv-art-seg [data-v="tarot"]');
-    await sleep(200);
+    console.log('\n[11] 历史记录整页：展开、删单条、清空');
+    ok('历史里已有好几手', await ev(`(XZ.data.xinxun.sessions||[]).length >= 3`));
+    await clickSel('[data-act="album"]');
+    await sleep(300);
+    ok('历史整页列出全部', await ev(`document.querySelectorAll('.dvhist-item').length >= 3`));
 
-    /* 11d. 模拟导入一张：直接写 dvimg: 钥匙（file input 交互无法在 CDP 直接塞文件，
-           但渲染取回链路与真实导入完全一致——都从这把钥匙读）。 */
-    const ART = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="200"><rect width="120" height="200" fill="#7ab"/></svg>');
-    /* 真实导入走 putOne → dvArtForget 会清内存缓存；这里直写 IDB 也要照做，
-       否则 dvArtUrl 仍拿着「无图」的旧缓存，缩略图与结果页都取不到新图。 */
-    await ev(`(function(){ XZ.dvArtForget({deck:'tarot',i:'t00'}); return XZ.idbSet('dvimg:tarot:t00', ${JSON.stringify(ART)}); })()`);
-    await sleep(150);
-    /* 关掉再开册子，让缩略图重取一次 */
-    await ev(`XZ.closeSheet ? XZ.closeSheet() : 1`);
-    await sleep(200);
-    await clickSel('[data-act="arts"]');
-    await sleep(450);
-    ok('导入的图在册子里显示出来（缩略图 img）', await ev(`(function(){
-      var c=document.querySelector('.dv-art-cell[data-card="t00"]'); return !!(c && c.querySelector('.dv-art-face img'));
-    })()`));
-    ok('有图的格子才露出删除钮', await ev(`(function(){
-      var c=document.querySelector('.dv-art-cell[data-card="t00"]'); return !!(c && !c.querySelector('.dv-art-del').hidden);
-    })()`));
-    ok('有图的格子没图的仍是星号', await ev(`(function(){
-      var c=document.querySelector('.dv-art-cell[data-card="t01"]'); return !!(c && !c.querySelector('.dv-art-face img'));
-    })()`));
-    await shot('dv-smoke-artbook-filled.png');
+    console.log('\n[11b] 历史搜索：问题／牌名／日期＋牌副筛选');
+    const histTotal = await ev(`(XZ.data.xinxun.sessions||[]).length`);
+    const histFirst = await ev(`(function(){var s=(XZ.data.xinxun.sessions||[])[0]||{};var c=(s.cards||[])[0]||{};return {t:Number(s.t)||0,g:s.g||'',q:s.q||'',card:c.name||''};})()`);
+    const setHistQ = async (value) => {
+      await ev(`(function(){var q=document.querySelector('#dvHistQ');q.value=${JSON.stringify(value)};q.dispatchEvent(new Event('input',{bubbles:true}));return 1;})()`);
+      await sleep(120);
+    };
+    ok('历史页有搜索框与清空钮', await has('#dvHistQ') && await has('#dvHistQX'));
+    ok('搜索框提示问题、牌名或日期', await ev(`/问题、牌名或日期/.test((document.querySelector('#dvHistQ')||{}).placeholder||'')`));
+    await setHistQ(Q);
+    ok('按问题筛到那一手', await ev(`(function(){var a=document.querySelectorAll('.dvhist-item');return a.length===1 && (a[0].textContent||'').indexOf(${JSON.stringify(Q)})>=0;})()`));
+    ok('筛选计数报找到 1 / 总数', await ev(`/找到\\s*1\\s*\\//.test((document.querySelector('#dvHistCount')||{}).textContent||'')`));
+    ok('有字时清空钮露面', await ev(`!document.querySelector('#dvHistQX').hidden`));
+    await shot('dv-smoke-history-search.png');
+    await clickSel('#dvHistQX');
+    await sleep(120);
+    ok('清空词后恢复全部', await ev(`document.querySelectorAll('.dvhist-item').length === ${histTotal}`));
+    ok('清空词后清空钮收起', await ev(`document.querySelector('#dvHistQX').hidden`));
+    await setHistQ(histFirst.card);
+    ok('按牌名能筛到记录', await ev(`document.querySelectorAll('.dvhist-item').length >= 1`));
+    const hd = new Date(histFirst.t);
+    const p2 = (n) => ('0' + n).slice(-2);
+    const isoDay = hd.getFullYear() + '-' + p2(hd.getMonth() + 1) + '-' + p2(hd.getDate());
+    await setHistQ(isoDay);
+    ok('按 ISO 日期能筛到记录', await ev(`document.querySelectorAll('.dvhist-item').length >= 1`), isoDay);
+    await clickSel('.dvhist-seg [data-f="' + histFirst.g + '"]');
+    await sleep(120);
+    ok('牌副筛选留下对应记录', await ev(`(function(){var a=document.querySelectorAll('.dvhist-item');return a.length>=1 && Array.prototype.every.call(a,function(e){return (e.textContent||'').indexOf(${JSON.stringify(histFirst.g === 'tarot' ? '塔罗' : '雷诺曼')})>=0;});})()`));
+    await setHistQ(histFirst.card);
+    ok('牌副与牌名可以组合筛选', await ev(`document.querySelectorAll('.dvhist-item').length >= 1`));
+    await setHistQ('__xz_no_such_reading__');
+    ok('没有命中时给空态', await ev(`/没有找到这一手/.test((document.querySelector('#dvHistList')||{}).textContent||'')`));
+    ok('空态计数为 0', await ev(`/找到\\s*0\\s*\\//.test((document.querySelector('#dvHistCount')||{}).textContent||'')`));
+    await clickSel('#dvHistQX');
+    await clickSel('.dvhist-seg [data-f="all"]');
+    await sleep(120);
+    ok('搜索与筛选不改历史存档', histTotal === await ev(`(XZ.data.xinxun.sessions||[]).length`));
+    ok('清空筛选后全部记录回来', await ev(`document.querySelectorAll('.dvhist-item').length === ${histTotal}`));
 
-    /* 11e. 导入后抽牌：结果页能取回图（.dv-art 有 src，不再是纸卡）。 */
-    await ev(`XZ.closeSheet ? XZ.closeSheet() : 1`);
-    await sleep(200);
-    await clickSel('#dvCounts [data-c="1"]');
-    await clickSel('[data-a="again"]');
-    for (let i = 0; i < 30 && !(await has('#dvDraw')); i++) await sleep(100);
-    /* 把牌副固定成塔罗，s.divine 清掉后重抽；t00 是否被抽中随机，所以这里直接
-       验证渲染函数能把已导入的图塞进去：写一手已知的 t00 进 s.divine 再重画。 */
-    await ev(`(function(){
-      var c=XZ.DIVINE.tarot.filter(function(x){return x.i==='t00';})[0];
-      XZ.data.xinxun.divine={deck:'tarot',card:c,cards:[c],by:'me',q:''};
-      XZ.save(); document.dispatchEvent(new Event('xz:data')); return 1;
-    })()`);
-    await sleep(500);
-    ok('导入图后结果页不再是纸卡', !(await has('.dv-face.noart')));
-    ok('结果页牌面 img 取回了导入的图', await ev(`(function(){var im=document.querySelector('.dv-face .dv-art');return !!(im && (im.getAttribute('src')||'').indexOf('data:image')===0);})()`));
-    await shot('dv-smoke-face-imported.png');
-
-    /* 11f. 删图：清掉 dvimg 钥匙后，图内存缓存也失效，回到纸卡兜底。 */
-    await ev(`(function(){ XZ.idbDel('dvimg:tarot:t00'); XZ.dvArtForget({deck:'tarot',i:'t00'}); return 1; })()`);
-    await sleep(200);
-    await clickSel('[data-a="again"]');
-    for (let i = 0; i < 30 && !(await has('#dvDraw')); i++) await sleep(100);
-    await ev(`(function(){
-      var c=XZ.DIVINE.tarot.filter(function(x){return x.i==='t00';})[0];
-      XZ.data.xinxun.divine={deck:'tarot',card:c,cards:[c],by:'me',q:''};
-      XZ.save(); document.dispatchEvent(new Event('xz:data')); return 1;
-    })()`);
-    await sleep(500);
-    ok('删图后结果页回到纸卡兜底', await has('.dv-face.noart'));
+    await clickSel('.dvhist-row');
+    await sleep(180);
+    ok('点一行就地展开牌意', await ev(`!!document.querySelector('.dvhist-detail .dv-side')`));
+    await shot('dv-smoke-history.png');
+    const nBefore = await ev(`(XZ.data.xinxun.sessions||[]).length`);
+    await clickSel('.dvhist-del');
+    await confirmOK();
+    ok('删单条少一条', await ev(`(XZ.data.xinxun.sessions||[]).length === ${nBefore - 1}`));
+    /* 删完后面板自动重画；再清空 */
+    await clickSel('#dvHistClear');
+    await confirmOK();
+    ok('清空后一条不剩', await ev(`(XZ.data.xinxun.sessions||[]).length === 0`));
+    ok('空态文案回来', await ev(`/还没有抽过牌/.test((document.querySelector('.sheet')||document.body).textContent||'')`));
+    await shut();
 
     ok('整轮没有控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
 

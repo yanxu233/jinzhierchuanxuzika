@@ -125,8 +125,8 @@ function runTool(tool, logPath) {
       const dur = ((Date.now() - t0) / 1000);
       try { fs.writeFileSync(logPath, out); } catch (e) {}
       /* 判红三路：退出码非 0 ／ 有 FAIL 行 ／ 一条 PASS 都没有（脚本起不来）。 */
-      const failItems = out.split('\n').filter(l => /^\s*FAIL\s+\S/.test(l)).map(l => l.trim());
-      const passN = out.split('\n').filter(l => /^\s*(?:PASS|ok)\s+\S/.test(l)).length;
+      const failItems = out.split('\n').filter(l => /^\s*(?:FAIL|✗)\s+\S/.test(l)).map(l => l.trim());
+      const passN = out.split('\n').filter(l => /^\s*(?:PASS|ok|✓)\s+\S/.test(l)).length;
       let verdict = 'ok', why = '';
       if (timedOut) { verdict = 'timeout'; why = '超时 ' + timeoutS + 's（进程树已杀，详情 ' + path.basename(logPath) + '）'; }
       else if (code !== 0) {
@@ -145,14 +145,19 @@ function runTool(tool, logPath) {
    runner 自己起的能让路：先杀、跑完再起；8766 是外部进程（你的 dev server）
    就让不了——这类量具标 skip，不算红。
    ⚠ 判定认**真绑 8766**（listen(8766 或 PORT=8766+listen(PORT），不认「源码里
-   出现过 8766」——pl_together 源里有 createServer（自家 mock 绑端口 0）＋
-   字符串 8766（BASE 常量），首版启发式把它误判成自绑，全量时被让路杀了共享
-   server，自己反而「页面没挂起来」（2026-11-20 实抓）。 */
+   出现过 8766」——曾有量具源里带 createServer（自家 mock 绑端口 0）＋字符串
+   8766（BASE 常量），首版启发式把它误判成自绑，全量时被让路杀了共享 server，
+   自己反而「页面没挂起来」（2026-11-20 实抓）。 */
 function selfBinds8766(tool) {
   try {
     const src = fs.readFileSync(tool, 'utf8');
+    /* 先探活再决定是否 listen 的脚本本来就能复用外部 server；
+       不能因为源码里留着一条 fallback listen 就把整支跳过。 */
+    if (/const probe\s*=\s*await new Promise/.test(src) && /server\.listen\(/.test(src)) return false;
+    if (/\breuse\b/.test(src) && /\.listen\(/.test(src)) return false;
+    if (/function startServer\(/.test(src) && /fetch\(BASE\)/.test(src)) return false;
     if (/spawn\('python'/.test(src) && /8766/.test(src)) return true;   // 自起 python 且要 8766
-    if (/\.listen\(\s*8766\b/.test(src)) return true;                   // node 直接 listen(8766
+    if (/\.listen\(\s*8766\b/.test(src)) return true;                   // node 直接 listen(8766)
     if (/PORT\s*=\s*8766\b/.test(src) && /\.listen\(\s*PORT\b/.test(src)) return true;
     return false;
   } catch (e) { return false; }

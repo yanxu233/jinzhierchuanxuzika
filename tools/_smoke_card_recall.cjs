@@ -157,7 +157,7 @@ function getJSON(p) {
     /* 基线设置：关掉所有会岔开回话的掷签，只留 rcProb 这一枚变量。
        multiCard 开到 100%·2~3 张＝必出多卡气泡；取词钉成四张无分隔短卡。 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.pokeProb = 0; s.bubbles = 1;
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.stkLikePct = 0; s.stkWantPct = 0;
@@ -167,7 +167,6 @@ function getJSON(p) {
       s.strayOn = true; s.strayProb = 0;
       s.tsOn = false;
       s.rpAuto = { pct: 0, daily: 0 };
-      try { var pc = XZ.plCfg(); pc.reqProb = 0; XZ.data.settings.player = pc; } catch (e) {}
       if (s.mail) s.mail.on = false;
       s.multiCard = { on: true, pct: 100, min: 2, max: 3, rand: false, syms: [' '] };
       if (!XZ._pickCard) XZ._pickCard = XZ.pick;
@@ -229,7 +228,7 @@ function getJSON(p) {
 
     /* ============ [2] 自动链：多卡气泡只撤几张（rcProb=100 / rcRefix=0） ============ */
     console.log('\n[2] 自动撤回走撤卡分支：气泡留在原地，尾部折叠钮');
-    await ev(`(function(){ XZ.data.settings.rcProb = 100; XZ.data.settings.rcRefix = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rcProb = 100; XZ.behaviorOf(XZ.contactId()).rcRefix = 0; XZ.save(); })()`);
     let before = await taN();
     let rvBefore = await ev(`document.querySelectorAll('.msg.sys.revoke').length`);
     await ev(`XZ.push('me', '多卡试试', null, XZ.contactId()); XZ.cxReply(false);`);
@@ -350,7 +349,7 @@ function getJSON(p) {
 
     /* ============ [3] 反向：rcProb=0 谁也别撤 ============ */
     console.log('\n[3] 反向对照：rcProb=0 不撤卡');
-    await ev(`(function(){ XZ.data.settings.rcProb = 0; XZ.data.settings.rcRefix = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rcProb = 0; XZ.behaviorOf(XZ.contactId()).rcRefix = 0; XZ.save(); })()`);
     before = await taN();
     await ev(`XZ.push('me', '不撤的对照', null, XZ.contactId()); XZ.cxReply(false);`);
     await waitFor(async () => (await taN()) > before, 8000);
@@ -362,8 +361,8 @@ function getJSON(p) {
     /* ============ [4] 单卡气泡 → 整条撤回（不撤卡） ============ */
     console.log('\n[4] 单卡气泡：退回整条撤回');
     await ev(`(function(){
-      XZ.data.settings.rcProb = 100; XZ.data.settings.rcRefix = 0;
-      XZ.data.settings.multiCard = { on: false, pct: 100, min: 2, max: 3, rand: false, syms: [' '] };
+      XZ.behaviorOf(XZ.contactId()).rcProb = 100; XZ.behaviorOf(XZ.contactId()).rcRefix = 0;
+      XZ.behaviorOf(XZ.contactId()).multiCard = { on: false, pct: 100, min: 2, max: 3, rand: false, syms: [' '] };
       XZ.save();
     })()`);
     before = await taN();
@@ -384,7 +383,7 @@ function getJSON(p) {
        真正整条撤的只有：无句读无空格的短卡、图/语音。 */
     console.log('\n[4b] 单卡自带句读：拆得出两段就只撤卡');
     await ev(`(function(){
-      XZ.data.settings.rcProb = 100; XZ.data.settings.rcRefix = 0;
+      XZ.behaviorOf(XZ.contactId()).rcProb = 100; XZ.behaviorOf(XZ.contactId()).rcRefix = 0;
       if (!XZ._pickCard2) XZ._pickCard2 = XZ.pick;
       XZ.pick = function(){ return '今天降温了，记得多穿一点。'; };
       XZ.save();
@@ -418,7 +417,7 @@ function getJSON(p) {
     /* ============ [5] 媒体气泡 → 整条撤回（拆不了卡） ============ */
     console.log('\n[5] 媒体气泡：拆不了卡，整条撤回');
     await ev(`(function(){
-      XZ.data.settings.stickerProb = 100;
+      XZ.behaviorOf(XZ.contactId()).stickerProb = 100;
       var keep = XZ.data.groups;
       /* 表情包池空着时 bubbleMedia 会落空，那就临时注一张（idb: 钥匙口径由 mediaOf 验） */
       var has = false;
@@ -438,7 +437,7 @@ function getJSON(p) {
       return m && m.kind === 'revoke' ? m : null;
     }, 12000);
     ok('媒体：整条撤回（kind:revoke）', !!rv2, JSON.stringify(rv2).slice(0, 80));
-    await ev(`(function(){ XZ.data.settings.stickerProb = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).stickerProb = 0; XZ.save(); })()`);
 
     /* ============ [6] 取词口径：导出/引用不给撤掉的原文 ============ */
     console.log('\n[6] 取词口径：exportText 只给剩下的卡');

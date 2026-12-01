@@ -52,6 +52,10 @@
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
+/* iOS 在旋转／全屏壳里会自动放大正文；移动端只保留用户主动缩放。
+   页面自己管滚动边界，避免 Safari 把整页下拉刷新带出来。 */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior:none}
+body{overscroll-behavior:none}
 /* hidden 属性必须压得住作者样式：录音条、表情面板都用 hidden 开关，
    它们自己设了 display:flex，不兜住就会一直露在页面上。 */
 [hidden]{display:none !important}
@@ -61,14 +65,19 @@ body{
   background-color:var(--bg);
   /* 那两团雾斑原来写死成 rgba(206,216,232,.42)/rgba(198,210,230,.34)——
      一支写死的蓝，换色时它不动，就成了「另一个蓝」。
-     现在跟 --haze-1/--haze-2 走，跟强调色同一支冰蓝（2026-11-17）。 */
+     现在跟 --haze-1/--haze-2 走，跟强调色同一支冰蓝（2026-11-17）。
+     ⚠ 2026-11-28：顶上那团天光原来 .85 白，整页被它刷成白纸；收到 .5，
+     壁纸与底下那两团灰雾才有层次。 */
+  /* 2026-11-29 光源：新增一束 --xzk-beam 斜光（白灰明度、零色相、不加图），
+     天光/地光仍走原来那两团径向渐变；夜里与用户壁纸档在下面各自关掉这束光。 */
   background-image:
     linear-gradient(180deg,var(--veil),var(--veil)),
-    radial-gradient(62% 44% at 16% 4%, rgba(255,255,255,.85), rgba(255,255,255,0) 72%),
+    var(--xzk-beam,none),
+    radial-gradient(62% 44% at 16% 4%, rgba(255,255,255,.5), rgba(255,255,255,0) 72%),
     radial-gradient(56% 42% at 86% 12%, var(--haze-1), rgba(255,255,255,0) 74%),
     radial-gradient(64% 46% at 74% 96%, var(--haze-2), rgba(255,255,255,0) 74%),
     var(--bg-img, none);
-  background-size:cover;background-position:center;background-attachment:fixed;
+  background-size:cover;background-position:center;background-attachment:scroll;
   color:var(--text);
   font-family:var(--f-sans);font-size:13.5px;line-height:1.6;
   -webkit-font-smoothing:antialiased;overflow:hidden;
@@ -83,8 +92,17 @@ body::before{
  /* 输入光标跟全站那一支冰蓝走：不设的话是浏览器默认色，
     夜里/换肤后跟强调色对不上。 */
  input,textarea{caret-color:var(--text-2)}
-button{font:inherit;color:inherit}
-a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;touch-action:manipulation}
+a{color:inherit;text-decoration:none;touch-action:manipulation}
+[role="button"]{touch-action:manipulation}
+
+/* iOS 小于 16px 的输入会在聚焦时自动放大；触屏统一守住原生输入的字号。 */
+@supports (-webkit-touch-callout:none){
+  input,textarea,select{font-size:max(16px,var(--input-f,13.5px)) !important}
+}
+@media (hover:none) and (pointer:coarse){
+  body::before{display:none}
+}
 
 /* 滚动条不画出来，但能滚 */
 *{scrollbar-width:none;-ms-overflow-style:none}
@@ -105,9 +123,18 @@ a{color:inherit;text-decoration:none}
 /* ===================== 壳 ===================== */
 .app{
   position:relative;z-index:1;width:100%;max-width:430px;margin:0 auto;
-  height:100vh;height:100dvh;background:transparent;
+  height:100vh;height:calc(100dvh - var(--xzk-kb,0px));background:transparent;
   overflow:hidden;display:flex;flex-direction:column;
 }
+/* ---------- 键盘开着时锁根滚动层（2026-11-28 红米 K80 APK 第四报） ----------
+   APK 边到边：键盘只缩 visualViewport、不缩布局视口，html/body 还是整屏高，
+   根滚动层多出「键盘高」一段可滑范围——手指一滑整页被推上去，露出 .app
+   底下的空白画布（用户报「屏幕莫名其妙能滑动到空白地方」）。
+   触摸这一路在 viewport.js 的 touchmove 闸里拦（唯一出口仍是 --xzk-kb）；
+   这里补非触摸路径：键盘开着时根滚动层 overflow:hidden，滚轮／程序滚动也
+   推不动（WebView 聚焦时的程序性平移另由 viewport.js 的 scroll 归零兜住）。
+   键盘一收 data-kb 摘掉，这条自动还原，桌面浏览器量不到键盘、从不命中。 */
+html[data-kb]{overflow:hidden}
 @media (min-width:520px){
   /* 宽屏上别把 430px 的窄条浮在空白里 —— 露出两侧的底色看着像一条灰带。
      改成「一台设备放在桌上」：外面是桌面，.app 自己是圆角、有边、有影。 */
@@ -120,14 +147,20 @@ a{color:inherit;text-decoration:none}
       var(--shadow-app),
       var(--shadow-sm);
     margin-top:18px;margin-bottom:18px;
-    height:calc(100vh - 36px);height:calc(100dvh - 36px);
+    height:calc(100vh - 36px);height:calc(100dvh - 36px - var(--xzk-kb,0px));
     border:1px solid var(--edge-lit-soft);
     overflow:hidden;
   }
-  /* 屏内那层底：设备自己的底色＋一点天光。 */
+  /* 屏内那层底：设备自己的底色＋一点天光。
+     ⚠ 2026-11-28：这层是**不透明**的，body 上那道 --veil 压暗层原本到壳里就断了，
+     宽屏整块屏比手机白一档（手机 ≈214，宽屏 ≈241）——这才是「过于白」的真因。
+     只补回同一道 veil，屏内外一个口径；底色与白天光一个值都没动
+     （压深底色那两轮被用户否了：「太灰了不好看」「太暗沉，还不如原来的好看」）。 */
   .app::before{
     content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
     background:
+      linear-gradient(180deg,var(--veil),var(--veil)),
+      var(--xzk-beam,none),
       radial-gradient(120% 60% at 50% -10%, rgba(255,255,255,.55), rgba(255,255,255,0) 70%),
       var(--bg);
   }
@@ -143,6 +176,10 @@ a{color:inherit;text-decoration:none}
    「上传了背景图片，但是没有应用，没有反应」。
    有图时两层都不再铺底色，只留顶上那道天光——照片这才透得进壳里。
    窄屏本来 .app 就是透明的，这一条主要补宽屏那套。 */
+/* 斜窗光只在白天、且没上传自己的壁纸时出现：夜里那束白光会把深底刷灰，
+   用户壁纸是他的图，不能被我的光盖住——两处都把变量关成 none（比逐条改 background 稳）。 */
+html[data-theme="night"]{--xzk-beam:none}
+html[data-bg="user"]{--xzk-beam:none}
 html[data-bg="user"] .app{background:transparent}
 html[data-bg="user"] .app::before{
   background:radial-gradient(120% 60% at 50% -10%, rgba(255,255,255,.46), rgba(255,255,255,0) 72%);
@@ -155,10 +192,10 @@ html[data-theme="night"][data-bg="user"] .app::before{
    抽屉里的开关只切这一枚 html.xz-fs：壳铺满整个视口，去掉桌面上的
    圆角/边框/投影/留白。浏览器支援时另走 Fullscreen API 隐藏浏览器栏，
    但即使 API 被拒，这一层兜底仍让「全屏」看得见。 */
-html.xz-fs body{background-color:var(--bg);background-attachment:fixed}
+html.xz-fs body{background-color:var(--bg);background-attachment:scroll}
 html.xz-fs .app{
   width:100vw;max-width:none;margin:0;
-  height:100vh;height:100dvh;
+  height:100vh;height:calc(100dvh - var(--xzk-kb,0px));
   border:0;border-radius:0;box-shadow:none;
 }
 .stage{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1}
@@ -166,7 +203,7 @@ html.xz-fs .app{
 .vbody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   /* 滚动渐隐整层撤掉（2026-11-21 用户定稿：「所有页面都不需要渐隐」）。
      以前这里按 --scroll-fade 在上下缘各裁 12px，但页面滚动器顶边就是第一张
-     卡的边（一起听、联系人页上内距 0；聊天页贴底排，上缘永远压着消息），
+     卡的边（联系人页上内距 0；聊天页贴底排，上缘永远压着消息），
      常驻渐隐会把卡/消息的边一直淡掉，看着像「顶部莫名其妙的虚化」。
      ⚠ 别再按 --scroll-fade 加回来：这一层还会立 backdrop root，影响玻璃取样。 */
 }
@@ -177,14 +214,14 @@ html.xz-fs .app{
 .topbar{
   position:relative;z-index:6;flex:0 0 auto;
   display:flex;align-items:center;justify-content:center;gap:10px;
-  padding:10px 14px 8px;min-height:52px;color:var(--text-2);
+  padding:calc(10px + var(--xzk-safe-top,0px)) 14px 8px;min-height:calc(52px + var(--xzk-safe-top,0px));color:var(--text-2);
 }
-.topbar > .tb{position:absolute;left:14px;top:10px}
-.tb-acts{position:absolute;right:14px;top:10px;display:flex;align-items:center;gap:8px}
+.topbar > .tb{position:absolute;left:14px;top:calc(10px + var(--xzk-safe-top,0px))}
+.tb-acts{position:absolute;right:14px;top:calc(10px + var(--xzk-safe-top,0px));display:flex;align-items:center;gap:8px}
 /* 动作组里的文字钮：跟着组排，不要再绝对定位（否则跟圆钮叠在一处）。 */
 .tb-acts .tb-txt{position:static;margin-right:2px}
 .tb-txt{
-  position:absolute;right:14px;top:10px;appearance:none;border:0;background:transparent;
+  position:absolute;right:14px;top:calc(10px + var(--xzk-safe-top,0px));appearance:none;border:0;background:transparent;
   cursor:pointer;padding:6px 2px;
   font-family:var(--f-mono);font-size:10px;letter-spacing:.14em;color:var(--text-3);
 }
@@ -192,7 +229,7 @@ html.xz-fs .app{
 .tb{
   appearance:none;border:0;cursor:pointer;color:var(--text-2);
   width:34px;height:34px;display:grid;place-items:center;border-radius:50%;flex:0 0 auto;
-  background:var(--card);border:1px solid var(--line-2);
+  background:var(--card);border:1px solid var(--edge-hair);
   box-shadow:var(--shadow-1);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
   transition:background .16s var(--ease-out),color .16s var(--ease-out),transform .12s var(--ease-out);
@@ -201,7 +238,7 @@ html.xz-fs .app{
 .tb:active{transform:scale(.93)}
 .tb svg{width:19px;height:19px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .tb-title{
-  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  position:absolute;left:50%;top:calc(26px + var(--xzk-safe-top,0px));transform:translate(-50%,-50%);
   flex:0 0 auto;width:max-content;max-width:calc(100% - 132px);
   font-family:var(--f-serif);font-size:15px;font-weight:600;
   /* 纯中文标题：字距收到 .06em —— 中文方块自带字面，
@@ -270,7 +307,7 @@ html[data-theme="night"] .paper-mat::after{mix-blend-mode:overlay}
 }
 @media (hover:hover){.pbtn:hover{filter:brightness(1.03)}}
 .pbtn:active{transform:translateY(1px)}
-.pbtn.ghost{background:var(--card-2);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line-2)}
+.pbtn.ghost{background:var(--card-2);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--edge-hair)}
 @media (hover:hover){.pbtn.ghost:hover{background:var(--tint);color:var(--text)}}
 .pbtn.wide{width:100%;display:block;text-align:center;margin-top:4px}
 /* 夜里的主按钮：夜里的淡冰蓝底 ＋ 亮字，也不加描边。
@@ -297,7 +334,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .sw:checked::after{transform:translateX(19px)}
 
 .seg{
-  display:flex;gap:3px;padding:3px;border:1px solid var(--line-2);border-radius:999px;flex-wrap:wrap;
+  display:flex;gap:3px;padding:3px;border:1px solid var(--edge-hair);border-radius:999px;flex-wrap:wrap;
   background:var(--card-2);
 }
 .seg button{
@@ -351,7 +388,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .sym-pick button{
   appearance:none;-webkit-appearance:none;cursor:pointer;
   min-width:46px;height:33px;padding:0 13px;border-radius:99px;
-  border:1px solid var(--line-2);background:var(--card-2);color:var(--text-2);
+  border:1px solid var(--edge-hair);background:var(--card-2);color:var(--text-2);
   font-family:var(--f-sans);font-size:12px;line-height:1;
   transition:border-color .14s var(--ease-out),background .14s var(--ease-out),color .14s var(--ease-out),transform .1s var(--ease-out);
 }
@@ -362,7 +399,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
    ⚠ 别退回白底浮起那一版（试过）：淡玻璃底（--card-2）在近白纸上本来就白，
    两档都白，只靠字重分不出来（截图里读不出哪几枚是开的）。 */
 .sym-pick button.on{
-  border-color:var(--line-2);background:var(--tint);
+  border-color:var(--edge-hair);background:var(--tint);
   color:var(--text);font-weight:600;
 }
 .sym-pick button:active{transform:scale(.94)}
@@ -371,17 +408,17 @@ html[data-theme="night"] .pbtn:not(.ghost){
    才压得住，否则说明文字会跟标题挤在同一行（截图里就是这么挤的）。
    这块**不做整排变灰**：随机关着时符号还能先挑好，打开上一枚就生效。 */
 .mc-sym > .k{display:block;margin:0 0 10px}
-.mc-sym > .k small{display:block;margin-top:4px;font-size:10.5px;line-height:1.6;color:var(--text-3)}
+.mc-sym > .k small{display:block;margin-top:4px;font-size:11px;line-height:1.6;color:var(--text-3)}
 
 /* 音效设置：每档一张卡（开关一行 + 音色/上传/试听一行）。
    卡片用极轻的一层底把五档分开，但不用第二色相（全站只冰蓝一支）。 */
 .snd-card{padding:2px 0 12px}
-.snd-card + .snd-card{margin-top:6px;border-top:1px dashed var(--line-2);padding-top:12px}
+.snd-card + .snd-card{margin-top:6px;border-top:1px dashed var(--edge-hair);padding-top:12px}
 .snd-tones{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:2px 0 4px}
 .snd-tones .sym-pick button,.snd-tones > button{
   appearance:none;-webkit-appearance:none;cursor:pointer;
   min-width:44px;height:31px;padding:0 12px;border-radius:99px;
-  border:1px solid var(--line-2);background:var(--card-2);color:var(--text-2);
+  border:1px solid var(--edge-hair);background:var(--card-2);color:var(--text-2);
   font-family:var(--f-sans);font-size:11.5px;line-height:1;
   transition:border-color .14s var(--ease-out),background .14s var(--ease-out),color .14s var(--ease-out),transform .1s var(--ease-out);
 }
@@ -409,7 +446,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
    点整块都算点它。文件名太长就省略号，别把框撑破。 */
 .filepick{
   display:flex;align-items:center;gap:10px;padding:5px;
-  border-radius:var(--radius-sm);border:1px solid var(--line-2);
+  border-radius:var(--radius-sm);border:1px solid var(--edge-hair);
   background:var(--field-bg);
   transition:border-color .14s var(--ease-out),background .14s var(--ease-out);
 }
@@ -442,7 +479,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 }
 .pic-th{
   position:relative;margin:0;aspect-ratio:1/1;border-radius:10px;overflow:hidden;
-  background:var(--card-2);border:1px solid var(--line-2);cursor:pointer;
+  background:var(--card-2);border:1px solid var(--edge-hair);cursor:pointer;
   transition:box-shadow .14s var(--ease-out),transform .12s var(--ease-out);
 }
 .pic-th img{display:block;width:100%;height:100%;object-fit:cover}
@@ -473,7 +510,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .ta-gender button{
   appearance:none;-webkit-appearance:none;cursor:pointer;
   min-width:46px;height:33px;padding:0 13px;border-radius:99px;
-  border:1px solid var(--line-2);background:var(--card-2);color:var(--text-2);
+  border:1px solid var(--edge-hair);background:var(--card-2);color:var(--text-2);
   font-family:var(--f-sans);font-size:12px;line-height:1;
   transition:border-color .14s var(--ease-out),background .14s var(--ease-out),color .14s var(--ease-out),transform .1s var(--ease-out);
 }
@@ -491,7 +528,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
   width:62px;height:62px;flex:0 0 62px;padding:0;border:0;border-radius:50%;
   overflow:hidden;cursor:pointer;
   display:block;background:var(--card-2);color:var(--text-2);
-  box-shadow:inset 0 0 0 1px var(--line-2);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
   transition:box-shadow .16s var(--ease-out),transform .12s var(--ease-out);
 }
 @media (hover:hover){.cd-ava:hover{box-shadow:inset 0 0 0 1px var(--text-3)}}
@@ -502,17 +539,17 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .cd-pick{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
 .cd-pick .hint{margin:0}
 
-.row{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line-2)}
+.row{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--edge-hair)}
 .row:last-child{border-bottom:0}
 .row .k{flex:1;min-width:0;font-size:13px}
-.row .k small{display:block;margin-top:3px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+.row .k small{display:block;margin-top:3px;font-size:11px;color:var(--text-3);line-height:1.6}
 .num{display:flex;align-items:center;gap:6px}
 .num .input{width:62px;text-align:center;padding:0 6px}
 .num span{font-size:10px;color:var(--text-3)}
 /* 只读数值：查看存储那类「报个数给你看」的行，次要字色、不抢强调色。 */
 .v{font-family:var(--f-sans);font-size:12px;color:var(--text-2);text-align:right;white-space:nowrap}
 .hint{font-size:10.5px;line-height:1.9;color:var(--text-3)}
-.divider{height:1px;background:var(--line-2);margin:4px 0}
+.divider{height:1px;background:var(--edge-hair);margin:4px 0}
 .empty{
   padding:26px 18px;text-align:center;font-size:11.5px;letter-spacing:.04em;color:var(--text-3);
   border-radius:var(--radius-sm);background:var(--card-2);
@@ -520,7 +557,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .pick-list{display:flex;flex-direction:column;gap:7px}
 .pick{
   appearance:none;text-align:left;cursor:pointer;width:100%;
-  border:1px solid var(--line-2);background:var(--card-2);border-radius:var(--radius-sm);
+  border:1px solid var(--edge-hair);background:var(--card-2);border-radius:var(--radius-sm);
   padding:11px 13px;font-size:12.5px;line-height:1.7;color:var(--text);
   transition:background .16s var(--ease-out),border-color .16s var(--ease-out);
 }
@@ -536,7 +573,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 /* 引用块：回信里抬起你写过的话。左侧一道细线 + 弱一档的字，不抢正文。 */
 .letter-full .lq{
   display:block;margin:12px 0 0;padding:2px 0 3px 12px;
-  border-left:2px solid var(--line-2);
+  border-left:2px solid var(--edge-hair);
   font-size:13.5px;line-height:1.9;color:var(--text-2);
 }
 .letter-full .lq .lq-src{
@@ -546,7 +583,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 /* 信箱列表：带引用的回信在抬头挂一枚「引」标 */
 .mail-row .lq-tag{
   display:inline-block;margin-right:6px;padding:1px 4px;border-radius:2px;
-  background:var(--card-2);border:1px solid var(--line-2);
+  background:var(--card-2);border:1px solid var(--edge-hair);
   font-family:var(--f-serif);font-size:11px;line-height:1;color:var(--text-3);
 }
 
@@ -559,7 +596,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 @keyframes ovin{from{opacity:0}to{opacity:1}}
 .sheet{
   width:100%;max-height:86%;display:flex;flex-direction:column;
-  background:var(--sheet-bg);border:1px solid var(--line-2);border-bottom:0;
+  background:var(--sheet-bg);border:1px solid var(--edge-hair);border-bottom:0;
   border-radius:var(--radius) var(--radius) 0 0;
   box-shadow:var(--shadow-rise);
   animation:shup .24s cubic-bezier(.22,.8,.3,1);
@@ -567,7 +604,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 @keyframes shup{from{transform:translateY(14px);opacity:.6}to{transform:none;opacity:1}}
 .sheet-hd{
   position:relative;display:flex;align-items:center;justify-content:center;
-  padding:14px 16px 10px;border-bottom:1px solid var(--line-2);
+  padding:14px 16px 10px;border-bottom:1px solid var(--edge-hair);
 }
 /* 整页弹层贴到屏幕最上：刘海机上不加这一条，左上返回键会落进状态栏，
    手指点下去被系统吃掉——表现就是「点了没反应」。
@@ -597,7 +634,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .sheet-ft{
   position:relative;flex:0 0 auto;
   padding:10px 20px calc(12px + env(safe-area-inset-bottom,0px));
-  border-top:1px solid var(--line-2);
+  border-top:1px solid var(--edge-hair);
   background:var(--sheet-bg);
 }
 /* 底栏上沿一道淡淡的白：内容滚到这儿被切开时，不至于像被人用刀剁了一刀 */
@@ -637,7 +674,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
   position:relative;
   display:flex;flex-direction:column;gap:9px;
   margin:2px 0 14px;padding:16px 14px;border-radius:var(--radius-sm);
-  border:1px solid var(--line-2);overflow:hidden;background-color:var(--bg);
+  border:1px solid var(--edge-hair);overflow:hidden;background-color:var(--bg);
   background-image:linear-gradient(180deg,var(--veil),var(--veil)),var(--bg-img,none);
   background-size:cover;background-position:center;background-repeat:no-repeat;
 }
@@ -652,16 +689,16 @@ html[data-theme="night"] .pbtn:not(.ghost){
 
 /* 这几行改成上下：左边标题、右边色板的写法在 430 屏上把色板压到 200px，
    七个点只能排成 6+1，最后一格孤零零掉在第二行。整行给色板，一行就排完。 */
-.lk-row{display:block;padding:13px 0;border-bottom:1px solid var(--line-2)}
+.lk-row{display:block;padding:13px 0;border-bottom:1px solid var(--edge-hair)}
 .lk-row .k{display:block;margin:0 0 10px}
-.lk-row .k small{display:block;margin-top:4px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+.lk-row .k small{display:block;margin-top:4px;font-size:11px;color:var(--text-3);line-height:1.6}
 
 /* 色板：一格一个预设。圆点＝气泡底色，胶囊＝档位（圆角、压暗）。 */
 .lk-sw{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;max-width:none}
 .lk-b{
   appearance:none;cursor:pointer;padding:0;border-radius:50%;position:relative;
   width:28px;height:28px;display:grid;place-items:center;
-  border:1px solid var(--line-2);background:var(--sw,var(--card-2));
+  border:1px solid var(--edge-hair);background:var(--sw,var(--card-2));
   box-shadow:inset 0 0 0 1px var(--edge-dark);
   font-family:var(--f-serif);font-size:10px;line-height:1;
   transition:transform .12s var(--ease-out),box-shadow .16s var(--ease-out);
@@ -686,7 +723,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .snowbtn{
   width:42px;height:42px;flex:0 0 auto;
   display:grid;place-items:center;
-  border:1px solid var(--line-2);border-radius:50%;
+  border:1px solid var(--edge-hair);border-radius:50%;
   background:var(--card-2);color:var(--text-2);
   box-shadow:var(--shadow-1);cursor:pointer;touch-action:manipulation;
   transition:color .25s var(--ease-out),border-color .25s var(--ease-out),background .25s var(--ease-out);
@@ -697,7 +734,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 
 .lk-snowwin{
   display:block;width:92px;height:44px;flex:0 0 auto;position:relative;overflow:hidden;
-  border-radius:10px;border:1px solid var(--line-2);
+  border-radius:10px;border:1px solid var(--edge-hair);
   background:
     radial-gradient(80% 70% at 50% 108%,rgba(188,188,188,.34),rgba(188,188,188,0) 72%),
     linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0) 62%),
@@ -714,12 +751,12 @@ html[data-theme="night"] .pbtn:not(.ghost){
   background:var(--card-2);color:var(--text-3);
   font-family:var(--f-sans);font-size:11.5px;letter-spacing:.04em;
 }
-.lk-tx .lk-b.on{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 0 0 1px var(--line-2)}
+.lk-tx .lk-b.on{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 0 0 1px var(--edge-hair)}
 .lk-tx .lk-with{font-size:11px}
 
 /* 分组标题：把「只改聊天页」和「改整站」隔开，别混成一列 */
 .lk-sec{
-  margin:18px 0 2px;padding-top:14px;border-top:1px solid var(--line-2);
+  margin:18px 0 2px;padding-top:14px;border-top:1px solid var(--edge-hair);
   font-family:var(--f-sans);font-size:10px;letter-spacing:.14em;color:var(--text-3);
 }
 
@@ -734,7 +771,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 }
 .lk-tabs button.on{
   background:var(--card);color:var(--text);
-  box-shadow:var(--shadow-1),inset 0 0 0 1px var(--line-2);
+  box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-hair);
 }
 .lk-tabs button.on::after{
   content:"";position:absolute;left:50%;bottom:2px;width:12px;height:1px;
@@ -762,17 +799,20 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .sheet-empty .se-go,.chat-empty .se-go,.stk-go{
   margin-top:14px;appearance:none;cursor:pointer;
   padding:6px 15px;border-radius:999px;
-  border:1px solid var(--line-2);background:var(--card-2);
+  border:1px solid var(--edge-hair);background:var(--card-2);
   font-family:var(--f-sans);font-size:11px;letter-spacing:.04em;color:var(--text-2);
 }
 
 /* ===================== 开屏（窗景）=====================
    一扇窗：室内永远一样（窗、窗帘、窗台、一点暖光），窗外是**用户自己传的照片**
    （2026-11-24 十五改：内置霜枝景撤掉，settings.bootPic 存 'idb:bootbg-…'，
-   入口「这台设备 → 开屏图片」；没传＝一片天光），玻璃上四角凝雾＋两层飘雪；
+   入口「这台设备 → 开屏图片」；没传＝空窗＋引导）。玻璃 canvas 画四角凝雾 ＋
+   2026-11-27 起每发随机抽中的一档天气（十档，空窗也播，雪系档复用原来那两层飘雪）；
    每天那句寄语（HI 25 句按日期取模，js/boot.js）逐字浮在窗户下方。
    引擎与分层见 js/boot.js 头注——窗外照片由 backdrop canvas 画（cover 铺满＋
-   一层很淡的中性压暗），玻璃凝雾与飘雪走玻璃 canvas。
+   一层很淡的中性压暗），凝雾与天气都走玻璃 canvas。
+   ⚠ 天气不搬 winter.js 那层 .atmo（它在 z-index:120 的开屏背后，根本看不见）；
+     .boot-guide 的 z-index:4 高于 .boot-glass 的 3，空窗播天气时引导仍可读可点。
 
    规矩：
      ① 这是**壳**，不是页面：它盖住 .app，等首页挂好了再退场。
@@ -780,20 +820,28 @@ html[data-theme="night"] .pbtn:not(.ghost){
         浅墙，昼/夜同一套——夜色的氛围交给窗外的照片与那层压暗去演；
         照片里是别人的颜色，别在 CSS 层再染。
      ③ 尺寸走 --ww/--wh 两枚变量，窗帘/杆/台/寄语的位置全部由它们算。
-     ④ 动效要能关：减少动画档 backdrop 画一帧静景，雪/帘不演。 */
+     ④ 动效要能关：减少动画档 backdrop 画一帧静景，帘停、天气与雪只放慢一档（定住＝开屏空了）。 */
 .boot{
   --ww:min(86vw,384px);            /* 窗宽 */
   --wh:min(56vh,548px);            /* 窗高 */
-  --wall1:#f8f9fa; --wall2:#edeff1;
+  /* 2026-11-28（用户：「开屏四周太白，没有任何设计」）：墙从一片近白改成
+     有出处的房间——四层全白灰、零新色相：顶光 → 墙裙一道发丝（起点跟着窗台
+     的 44%+wh/2 走，约 73%）→ 极淡竖壁纸纹 → 底墙稍深一档；外缘一圈柔暗角。 */
+  --wall1:#f3f5f6; --wall2:#e8ebee;
   --frame:#ffffff; --frame2:#f0f2f4;
   --curt:#ffffff; --curt-fold:rgba(30,40,52,.05);
   --sill:#ffffff; --note:#454b53;
   position:absolute;inset:0;z-index:120;
   background:
-    radial-gradient(140% 100% at 50% 0%, rgba(255,255,255,0) 58%, rgba(148,158,170,.14)),
+    radial-gradient(120% 88% at 50% 4%, rgba(255,255,255,.78) 0%, rgba(255,255,255,0) 62%),
+    linear-gradient(180deg,
+      transparent 0 72.8%, rgba(30,42,56,.07) 72.8% calc(72.8% + 1px),
+      rgba(30,42,56,.028) calc(72.8% + 1px) 100%),
+    repeating-linear-gradient(90deg, rgba(30,42,56,.014) 0 1px, transparent 1px 36px),
     linear-gradient(180deg, var(--wall1), var(--wall2));
+  box-shadow:inset 0 0 100px rgba(30,42,56,.06);
   /* 兜底：万一脚本没跑起来，自己也退场，别把整个应用挡住（活着时 mount 会摘掉）。 */
-  animation:boot-fallback .5s ease 7.5s forwards;
+  animation:boot-fallback .5s ease 5s forwards;
 }
 /* 室内全白，昼/夜同一套（2026-11-21 用户口径「我只喜欢白的」）——
    夜色的氛围交给窗外的天空演，白框压深蓝天就是最好看的一笔。 */
@@ -806,7 +854,8 @@ html[data-theme="night"] .pbtn:not(.ghost){
   width:var(--ww);height:var(--wh);
   border:8px solid var(--frame);border-radius:6px;
   background:#11161d;overflow:hidden;
-  box-shadow:0 24px 50px rgba(24,32,42,.20), 0 2px 10px rgba(24,32,42,.10);
+  /* 一圈卡纸边（半透白，不染墙色）把白框从墙上托起来；细框的 --edge 由 .boot-frame 收口 */
+  box-shadow:0 0 0 10px rgba(255,255,255,.58), var(--shadow-boot-win);
 }
 .boot-out,.boot-glass{position:absolute;inset:0;width:100%;height:100%;display:block}
 .boot-out{filter:none;transform:scale(1.03)}   /* 照片直出，不再叠糊——窗外必须一眼看懂（2026-11-21 二改） */
@@ -843,7 +892,7 @@ html[data-theme="night"] .boot-lamp{
   background:linear-gradient(112deg,
     rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 26%,
     rgba(255,255,255,0) 64%, rgba(255,255,255,.08) 90%);
-  box-shadow:inset 0 0 22px rgba(10,16,26,.16);
+  box-shadow:var(--shadow-boot-sheen);
 }
 
 
@@ -853,7 +902,7 @@ html[data-theme="night"] .boot-lamp{
   top:calc(44% + var(--wh)/2 + 7px);
   width:calc(var(--ww) + 40px);height:15px;border-radius:3px;
   background:linear-gradient(180deg, #ffffff, var(--sill) 40%, #e5e8eb);
-  box-shadow:0 12px 26px rgba(24,32,42,.18), inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(20,28,38,.07);
+  box-shadow:var(--shadow-boot-sill);
 }
 
 /* 窗帘：杆在窗上，两片垂到窗台下沿，随 openings 轻轻晃 */
@@ -862,7 +911,7 @@ html[data-theme="night"] .boot-lamp{
   top:calc(44% - var(--wh)/2 - 28px);
   width:calc(var(--ww) + 190px);height:4px;border-radius:2px;
   background:linear-gradient(180deg, #ffffff, #e3e6ea);
-  box-shadow:0 1px 2px rgba(24,32,42,.14), inset 0 1px 0 rgba(255,255,255,.9);
+  box-shadow:var(--shadow-boot-rod);
 }
 .boot-curt{
   position:absolute;top:calc(44% - var(--wh)/2 - 24px);
@@ -871,7 +920,8 @@ html[data-theme="night"] .boot-lamp{
     repeating-linear-gradient(90deg, rgba(255,255,255,0) 0 13px, var(--curt-fold) 13px 20px),
     linear-gradient(90deg, #f1f3f5, #ffffff 30%, #eef1f4 88%, #e4e7eb);
   border-radius:2px 2px 10px 10px;
-  box-shadow:0 8px 20px rgba(24,32,42,.12), inset 1px 0 0 rgba(255,255,255,.8), inset -1px 0 0 rgba(20,28,38,.05);
+  border-bottom:1px solid rgba(30,42,56,.05);   /* 帘脚一道收边，不再是两片悬空的白 */
+  box-shadow:var(--shadow-boot-curt);
 }
 .boot-curt.cL{left:calc(50% - var(--ww)/2 - 26px);transform-origin:top left;animation:bs-curtL 7.5s ease-in-out infinite alternate}
 .boot-curt.cR{right:calc(50% - var(--ww)/2 - 26px);transform-origin:top right;animation:bs-curtR 7.5s ease-in-out infinite alternate;animation-delay:-3.7s}
@@ -888,15 +938,62 @@ html[data-theme="night"] .boot-lamp{
   font-family:var(--f-fang);font-size:17px;line-height:1.9;
   letter-spacing:.08em;color:var(--note);
 }
+/* 寄语上方的日期小标：开屏一上来就在，不走逐字动画，日期由 boot.js 写进
+   data-date。（2026-12-01 用户发话：下方那枚短发丝不要，已整段摘掉。） */
+.boot-note::before{
+  content:attr(data-date);display:block;margin-bottom:9px;
+  font-family:var(--f-mono);font-size:10px;letter-spacing:.22em;
+  /* 用固定灰，不用 --text-4：夜间档那枚是给深底用的浅灰，落在白墙上会消失 */
+  color:rgba(69,75,83,.55);
+}
 .bh-ch{
   display:inline-block;opacity:0;transform:translateY(12px);filter:blur(4px);
   animation:bs-ch .6s var(--ease-out) calc(1.6s + var(--ci,0)*.05s) forwards;
 }
 @keyframes bs-ch{to{opacity:1;transform:none;filter:none}}
 
+/* 寄语点播的小喇叭（2026-12-01）：MiniMax 开着且至少一位绑了音色时，
+   寄语字下多一枚 30px 圆钮——点一下把今天这句念出来，音色从绑了 voice_id
+   的联系人里现掷一枚（js/boot.js 的 mountSay/sayPlay，合成在 js/minimax.js）。
+   与 .boot-guide 同族：无底色无边框、白灰一族不加色相；念着时按钮换停的实心块。
+   busy＝合成中，轻轻呼吸；逐字浮现照常走，小喇叭一上来就在（与日期小标同拍）。 */
+.boot-note .boot-say{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:30px;height:30px;margin-top:4px;padding:0;
+  border:0;border-radius:999px;background:none;
+  color:var(--note);opacity:.72;cursor:pointer;
+}
+.boot-note .boot-say svg{width:19px;height:19px;display:block}
+.boot-note .boot-say:hover,.boot-note .boot-say:focus-visible{opacity:1}
+.boot-note .boot-say.busy{animation:bs-say-busy 1.1s ease-in-out infinite}
+.boot-note .boot-say.playing{opacity:1}
+@keyframes bs-say-busy{0%,100%{opacity:.4}50%{opacity:.85}}
+html[data-theme="night"] .boot-note .boot-say{color:#cfd5dc}
+
+/* 空窗引导（2026-11-26 十六改）：没传照片时窗外只有一张中性纸和这一句，
+   点一下关掉开屏直接进「开屏图片」面板批量传图。传了照片 js 会把 hidden 打开。
+   ⚠ 这是开屏壳里唯一可点的东西（.boot 是 aria-hidden 的壳），role 用按钮语义但
+     tabindex=-1——开屏几秒就退场，不占键盘焦点。字色走 --note 一族，不加色相。 */
+.boot-guide{
+  position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(84%,300px);padding:14px 12px;border:0;border-radius:12px;
+  background:none;color:var(--note);text-align:center;cursor:pointer;
+  font-family:var(--f-sans);line-height:1.7;
+}
+.boot-guide[hidden]{display:none}
+/* 字号/字重走无衬线 15/500：衬线栈本机只有一枚 Heavy，中文加粗会糊成一团（AGENTS v56 那笔债）。 */
+.boot-guide .boot-guide-tt{display:block;font-size:15px;font-weight:500;letter-spacing:.06em}
+.boot-guide .boot-guide-sub{
+  display:block;margin-top:6px;
+  font-size:11px;line-height:1.6;color:var(--text-3);
+}
+html[data-theme="night"] .boot-guide{color:#cfd5dc}
+html[data-theme="night"] .boot-guide .boot-guide-sub{color:#9aa4b0}
+
 @media (prefers-reduced-motion:reduce){
   /* 不演：静景一帧（js 侧），雨丝/窗帘/逐字全停 */
   .boot-curt.cL,.boot-curt.cR{animation:none}
+  .boot-note .boot-say.busy{animation:none}
   .bh-ch{animation:none;opacity:1;transform:none;filter:none}
 }
 /* ===================== 版本更新面板 =====================
@@ -906,20 +1003,20 @@ html[data-theme="night"] .boot-lamp{
      `.ver-day` 之间是分天（一道 --line-2），`.ver-entry` 之间是分版（一道 --paper-line）。 */
 .ver-hd{
   display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 10px;
-  padding:4px 2px 14px;margin-bottom:14px;border-bottom:1px solid var(--line-2);
+  padding:4px 2px 14px;margin-bottom:14px;border-bottom:1px solid var(--edge-hair);
 }
 .ver-no{font-family:var(--f-mono);font-size:22px;letter-spacing:.06em;color:var(--text)}
 .ver-tag{
-  padding:3px 9px;border:1px solid var(--line-2);border-radius:999px;
+  padding:3px 9px;border:1px solid var(--edge-hair);border-radius:999px;
   font-size:10px;letter-spacing:.12em;text-indent:.12em;color:var(--text-3);
 }
 .ver-meta{flex:1 0 100%;margin:0;font-size:10.5px;letter-spacing:.04em;color:var(--text-4)}
-.ver-day + .ver-day{margin-top:18px;padding-top:16px;border-top:1px solid var(--line-2)}
+.ver-day + .ver-day{margin-top:18px;padding-top:16px;border-top:1px solid var(--edge-hair)}
 .ver-day-hd{display:flex;align-items:baseline;gap:8px;padding:0 2px;margin-bottom:10px}
 .ver-day-hd time{font-family:var(--f-mono);font-size:12px;letter-spacing:.06em;color:var(--text-2)}
 .ver-day-n{font-size:10.5px;letter-spacing:.06em;color:var(--text-3)}
 .ver-entry{padding:0 2px 12px}
-.ver-entry + .ver-entry{border-top:1px solid var(--paper-line);padding-top:10px}
+.ver-entry + .ver-entry{border-top:1px solid var(--edge-line);padding-top:10px}
 .ver-v{
   display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 7px;
   font-family:var(--f-mono);font-size:12px;color:var(--text-2);
@@ -971,7 +1068,7 @@ html[data-theme="night"] .boot-lamp{
    底色/字色/圆角/阴影/字号都读令牌（2026-11-21「横幅美化」那一页写值），
    缺省时整组落回主题那一档——这一条跟联系人无关，不是聊天页的美化。 */
 .fg-stack{
-  position:absolute;top:12px;left:0;right:0;z-index:80;
+  position:absolute;top:calc(12px + var(--xzk-safe-top,0px));left:0;right:0;z-index:80;
   display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 14px;pointer-events:none;
 }
 .fg{
@@ -1025,7 +1122,7 @@ html[data-theme="night"] .boot-lamp{
    所以不参与弹窗的出入场；底下垫一块页面底色，半透／实底一眼看得出。 */
 .fg-pv{
   position:relative;margin:2px 0 14px;padding:24px 14px 20px;
-  border-radius:var(--radius-sm);border:1px solid var(--line-2);
+  border-radius:var(--radius-sm);border:1px solid var(--edge-hair);
   background:var(--bg);display:flex;justify-content:center;
 }
 .fg-pv::before{
@@ -1039,7 +1136,7 @@ html[data-theme="night"] .boot-lamp{
    点一格色块当场看见，不用退出面板再去别处找。 */
 .ac-pv{
   position:relative;margin:2px 0 14px;padding:22px 14px 16px;
-  border-radius:var(--radius-sm);border:1px solid var(--line-2);background:var(--bg);
+  border-radius:var(--radius-sm);border:1px solid var(--edge-hair);background:var(--bg);
 }
 .ac-pv::before{
   content:"预览";position:absolute;right:10px;top:8px;
@@ -1061,7 +1158,7 @@ html[data-theme="night"] .boot-lamp{
 .ac-pick{position:relative;display:flex;align-items:center;gap:10px}
 .ac-dot{
   width:30px;height:30px;border-radius:50%;padding:0;cursor:pointer;
-  border:1px solid var(--line-2);background:var(--sw,var(--card-2));
+  border:1px solid var(--edge-hair);background:var(--sw,var(--card-2));
   box-shadow:inset 0 0 0 1px var(--edge-dark);
 }
 .ac-dot.on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--accent-2)}
@@ -1092,20 +1189,20 @@ html[data-theme="night"] .boot-lamp{
 .pal-chip{
   width:44px;height:32px;border-radius:9px;position:relative;overflow:hidden;
   background:var(--pc-bg,#f1f2f2);
-  border:1px solid var(--line-2);
+  border:1px solid var(--edge-hair);
   box-shadow:inset 0 0 0 1px var(--edge-dark);
 }
 .pal-chip::after{
   content:"";position:absolute;left:36%;top:30%;right:0;bottom:0;
   background:var(--pc-paper,#fff);
   border-radius:7px 0 0 0;
-  box-shadow:-1px -1px 0 var(--line-2);
+  box-shadow:-1px -1px 0 var(--edge-hair);
 }
 .pal-b.on .pal-chip{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--text)}
 .ac-b i{
   width:29px;height:29px;border-radius:50%;display:grid;place-items:center;
   background:var(--sw,var(--card-2));color:var(--text-3);
-  border:1px solid var(--line-2);
+  border:1px solid var(--edge-hair);
   box-shadow:inset 0 0 0 1px var(--edge-dark);
   font-style:normal;font-size:10.5px;font-family:var(--f-serif);
 }
@@ -1113,7 +1210,7 @@ html[data-theme="night"] .boot-lamp{
 .ac-b.plain i{background:var(--card-2);color:var(--text-3)}
 /* 自由取色的三行：点色点＝开原生取色器，色号写在右边 */
 .pal-free .row{border-bottom:0;padding:9px 0}
-.pal-free .row + .row{border-top:1px solid var(--line-2)}
+.pal-free .row + .row{border-top:1px solid var(--edge-hair)}
 
 /* ===================== 操作回执 toast =====================
    跟横幅彻底分开的一条通道：一句话、不可点、不占横幅的行，
@@ -1151,9 +1248,9 @@ html[data-theme="night"] .boot-lamp{
 @keyframes ovout{from{opacity:1}to{opacity:0}}
 @keyframes shdn{from{transform:none;opacity:1}to{transform:translateY(12px);opacity:0}}
 @keyframes shfdn{from{transform:none;opacity:1}to{transform:translateY(20px);opacity:0}}
-.drawer-ov.closing{animation:ovout .2s ease forwards}
-.drawer-ov.closing .drawer{animation:drout .22s cubic-bezier(.5,0,.8,.4) forwards}
-@keyframes drout{from{transform:none}to{transform:translateX(-100%)}}
+.drawer-ov.closing{animation:none}
+.drawer-ov.closing .drawer{animation:drout .2s cubic-bezier(.5,0,.8,.4) forwards}
+@keyframes drout{from{transform:translateX(var(--xz-drawer-dx,0px))}to{transform:translateX(-100%)}}
 ::view-transition-old(root){animation:vtout .16s ease both}
 ::view-transition-new(root){animation:vtin .22s cubic-bezier(.22,.8,.3,1) both}
 @keyframes vtout{from{opacity:1}to{opacity:0}}
@@ -1162,10 +1259,12 @@ html[data-theme="night"] .boot-lamp{
    采样不到背景层，顶栏圆钮等玻璃件在部分机型上直接渲染成黑色块，
    模糊本身也让快照生成变慢（切页动画显得延迟）。html.xz-vt 由 app.js
    在 startViewTransition 前挂上、finished 后摘下，平时完全不生效。 */
-html.xz-vt, html.xz-vt *{
+html.xz-vt, html.xz-turning, html.xz-vt *, html.xz-turning *{
   -webkit-backdrop-filter:none !important;
   backdrop-filter:none !important;
 }
+html.xz-vt .flakes,html.xz-vt .atmo *,html.xz-vt .view *,
+html.xz-turning .flakes,html.xz-turning .atmo *,html.xz-turning .view *{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){
   ::view-transition-old(root),::view-transition-new(root),::view-transition-group(root){animation:none !important}
 }
@@ -1213,7 +1312,7 @@ body{font-variant-numeric:tabular-nums}
   display:block;width:100%;box-sizing:border-box;
   min-height:132px;max-height:38vh;padding:11px 13px;
   appearance:none;-webkit-appearance:none;outline:none;resize:vertical;
-  border:1px solid var(--line-2);border-radius:var(--radius-sm);
+  border:1px solid var(--edge-hair);border-radius:var(--radius-sm);
   background:var(--card-2);color:var(--text);
   font-family:var(--f-mono);font-size:12.5px;line-height:1.7;
   tab-size:2;-moz-tab-size:2;white-space:pre;overflow:auto;
@@ -1234,7 +1333,7 @@ body{font-variant-numeric:tabular-nums}
    一律沿用面板的 .lk-row / .lk-sec 骨架；颜色只有墨与纸，冰蓝仍只表示状态。 */
 .lk-scope{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 10px}
 .lk-scope button{
-  appearance:none;cursor:pointer;border:1px solid var(--line-2);background:none;
+  appearance:none;cursor:pointer;border:1px solid var(--edge-hair);background:none;
   color:var(--text-2);font-family:var(--f-sans);font-size:12px;line-height:1;
   padding:8px 13px;border-radius:999px;transition:background var(--dur-2) var(--ease-out),color var(--dur-2) var(--ease-out);
 }
@@ -1244,7 +1343,7 @@ body{font-variant-numeric:tabular-nums}
 .lk-range{display:flex;align-items:center;gap:10px}
 .lk-range input[type="range"]{
   flex:1 1 auto;min-width:0;appearance:none;height:3px;border-radius:2px;
-  background:var(--line-2);outline:none;
+  background:var(--edge-hair);outline:none;
 }
 .lk-range input[type="range"]::-webkit-slider-thumb{
   appearance:none;width:18px;height:18px;border-radius:50%;
@@ -1256,7 +1355,7 @@ body{font-variant-numeric:tabular-nums}
 }
 .lk-rv{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.04em;color:var(--text-3);min-width:44px;text-align:right}
 .lk-rr{
-  appearance:none;cursor:pointer;border:1px solid var(--line-2);background:none;
+  appearance:none;cursor:pointer;border:1px solid var(--edge-hair);background:none;
   color:var(--text-3);font-size:10.5px;line-height:1;padding:5px 8px;border-radius:7px;
 }
 .lk-rr:active{background:var(--tint)}
@@ -1265,7 +1364,7 @@ body{font-variant-numeric:tabular-nums}
 
 .lk-sch-list{display:flex;flex-direction:column;gap:10px;margin:6px 0 2px}
 .lk-sch{
-  border:1px solid var(--line-2);border-radius:14px;background:var(--card-2);
+  border:1px solid var(--edge-hair);border-radius:14px;background:var(--card-2);
   padding:12px 13px;
 }
 .lk-sch-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
@@ -1283,7 +1382,7 @@ body{font-variant-numeric:tabular-nums}
 .lk-gal:empty{display:none}
 .lk-gal-i{
   appearance:none;cursor:pointer;position:relative;padding:0;aspect-ratio:1/1;
-  border:1px solid var(--line-2);border-radius:10px;overflow:hidden;background:var(--card-2);
+  border:1px solid var(--edge-hair);border-radius:10px;overflow:hidden;background:var(--card-2);
 }
 .lk-gal-i.on{border-color:var(--text);box-shadow:0 0 0 1px var(--text)}
 .lk-gal-i img{display:block;width:100%;height:100%;object-fit:cover}
@@ -1299,4 +1398,28 @@ body{font-variant-numeric:tabular-nums}
 }
 .lk-prevbar[hidden]{display:none}
 .lk-prevt{flex:1 1 auto;font-size:12px;color:var(--text-2)}
+
+/* 全站横滑翻页：手指跟手时只移动当前页，松手后接横向 View Transition。 */
+.stage > .view{position:relative;will-change:transform}
+.stage > .view.xz-page-ghost,.view.xz-page-ghost{
+  position:absolute!important;inset:0;z-index:4;margin:0;pointer-events:none;
+  background:var(--bg);will-change:transform;
+}
+.stage > .view.xz-swiping{transition:none;cursor:grabbing}
+.stage > .view.xz-swiping[data-swipe-dir="back"]{box-shadow:inset 18px 0 28px var(--scrim-soft)}
+.stage > .view.xz-swiping[data-swipe-dir="forward"]{box-shadow:inset -18px 0 28px var(--scrim-soft)}
+html.xz-swiping,html.xz-swiping *{user-select:none!important;-webkit-user-select:none!important}
+html[data-nav-dir="back"]::view-transition-old(root){animation:nav-back-out .26s cubic-bezier(.22,.8,.3,1) both}
+html[data-nav-dir="back"]::view-transition-new(root){animation:nav-back-in .26s cubic-bezier(.22,.8,.3,1) both}
+html[data-nav-dir="forward"]::view-transition-old(root){animation:nav-forward-out .26s cubic-bezier(.22,.8,.3,1) both}
+html[data-nav-dir="forward"]::view-transition-new(root){animation:nav-forward-in .26s cubic-bezier(.22,.8,.3,1) both}
+@keyframes nav-back-out{from{transform:translateX(var(--xz-swipe-dx,0px));opacity:1}to{transform:translateX(100%);opacity:.96}}
+@keyframes nav-back-in{from{transform:translateX(-22%);opacity:.72}to{transform:translateX(0);opacity:1}}
+@keyframes nav-forward-out{from{transform:translateX(var(--xz-swipe-dx,0px));opacity:1}to{transform:translateX(-100%);opacity:.96}}
+@keyframes nav-forward-in{from{transform:translateX(22%);opacity:.72}to{transform:translateX(0);opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  html[data-nav-dir]::view-transition-old(root),html[data-nav-dir]::view-transition-new(root){animation:none!important}
+  .stage > .view.xz-swiping{box-shadow:none}
+}
+
 .lk-prevbar .pbtn{padding:6px 12px;font-size:11px}

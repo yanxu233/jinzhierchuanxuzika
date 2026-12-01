@@ -102,8 +102,20 @@ function getJSON(p) {
     const txt = async k => ev(`(function(){var e=document.querySelector('#${k}');return e?e.textContent:'';})()`);
     ok('面板开得起来', await ev(`!!document.querySelector('#svClean')`));
     ok('整份存档不是「…」', (await txt('svSave')) !== '…', await txt('svSave'));
-    ok('本机其他字节 60 B（图 40 + 草稿 20）', (await txt('svLocalOther')).indexOf('60 B') >= 0, await txt('svLocalOther'));
-    ok('小字点出内联图与其余项数', /内联图/.test(await txt('svLocalTip')) && /1 项/.test(await txt('svLocalTip')), await txt('svLocalTip'));
+    const localExpected = await ev(`(function(){
+      var pics=0,other=0,n=0;
+      for(var i=0;i<localStorage.length;i++){
+        var k=localStorage.key(i);if(k==null)continue;
+        var b=(localStorage.getItem(k)||'').length*2;
+        if(k==='xuzika-v1')continue;
+        if(k===XZ.PICS_KEY)pics+=b;else{other+=b;n++;}
+      }
+      return {total:pics+other,pics:pics,otherN:n};
+    })()`);
+    ok('本机其他字节按 localStorage 实账统计', (await txt('svLocalOther')).indexOf(localExpected.total + ' B') >= 0,
+      await txt('svLocalOther') + ' / 预期 ' + localExpected.total + ' B');
+    ok('小字点出内联图与其余项数', (await txt('svLocalTip')).indexOf('内联图 ' + localExpected.pics + ' B') >= 0 &&
+      (await txt('svLocalTip')).indexOf('其余 ' + localExpected.otherN + ' 项') >= 0, await txt('svLocalTip'));
 
     console.log('\n[2] 孤儿报数 / 就地刷新 / 真删');
     ok('孤儿报出 1 项', /1 项/.test(await txt('svOrphanTip')), await txt('svOrphanTip'));

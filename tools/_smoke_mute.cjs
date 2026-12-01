@@ -8,7 +8,6 @@
        总闸拦住消息音与来电铃，存档里 settings.muted 落 true；
      C 刷新后开关仍开，而各音效自己的 on 一格没被改写；
      D 再点一下恢复：消息音档还是原样，存档落 false；
-     E 一起听的音量跟着静音归零、解除后回档（不暂停播放）。
    顺带截两张图到 _shots/_mute_*.png。每次跑自删 Chrome profile。
    =========================================================== */
 'use strict';
@@ -127,15 +126,16 @@ function getJSON(p) {
     console.log('\nA 侧边栏入口');
     await openDrawer();
     const toolOrder = await ev(`[].map.call(document.querySelectorAll('.dw-foot .dw-tool'),e=>e.dataset.k).join(',')`);
-    ok('静音搬到底栏、免打扰排它后面（2026-11-21 六枚）', toolOrder === 'night,fullscreen,mute,dnd,notify,device', toolOrder);
-    /* 2026-11-21 免打扰也搬进底栏后，「其他功能」首行回归字卡库（静音/免打扰都不在列表里）。 */
-    ok('其他功能首行回归字卡库（静音与免打扰都在底栏）', await ev(`document.querySelector('.dw-grp .drawer-item').dataset.k`) === 'cards',
+    ok('静音搬到底栏、免打扰排它后面（当前七枚）', toolOrder === 'night,fullscreen,mute,dnd,weather,notify,device', toolOrder);
+    /* 2026-12-01：其他功能首行已是「占卜」（divine），字卡库在其后——
+       这条只断「静音/免打扰都不在列表里、在底栏」，首行跟着抽屉现状走。 */
+    ok('其他功能首行不在底栏（静音与免打扰都在底栏）', await ev(`document.querySelector('.dw-grp .drawer-item').dataset.k`) === 'divine',
       await ev(`document.querySelector('.dw-grp .drawer-item').dataset.k`));
     ok('默认是关', await ev(`!XZ.sound.muted() && ${mute()}.getAttribute('aria-pressed')==='false'`));
     ok('副标题/状态字报当前关',
       (await ev(`${mute()}.querySelector('small').textContent`)).indexOf('当前关') > 0 &&
       (await ev(`${mute()}.querySelector('.fs-state').textContent`)) === '关');
-    ok('底栏六枚钮（人已搬去顶栏，宽度够）', await ev(`document.querySelectorAll('.dw-foot .dw-tool').length`) === 6);
+    ok('底栏七枚钮（人已搬去顶栏，宽度够）', await ev(`document.querySelectorAll('.dw-foot .dw-tool').length`) === 7);
     ok('开关钮不吃触点音', await ev(`${mute()}.hasAttribute('data-tap-silent')`));
     await shot('_mute_off.png');
 
@@ -176,20 +176,6 @@ function getJSON(p) {
     ok('总闸松开', await ev(`XZ.sound.muted()`) === false);
     ok('存档里落了 muted:false', await ev(`XZ.data.settings.muted === false`));
     ok('音效档仍原样', (await ev(`XZ.sound.probe().on`)) === onBefore);
-
-    console.log('\nE 一起听音量跟着走');
-    const tid = await ev(`(function(){var t=XZ.plAddLink('http://127.0.0.1:8766/__silent__.mp3','测试');return t&&t.id||''})()`);
-    ok('测试曲目已入册', !!tid, tid);
-    await ev(`XZ.plVol(70);XZ.plPlay(${JSON.stringify(tid)})`);
-    await sleep(120);
-    ok('未静音时按 70% 出声', Math.abs((await ev(`XZ.plPos().vol`)) - 0.7) < 0.01, String(await ev(`XZ.plPos().vol`)));
-    await ev(`XZ.sound.setMuted(true)`);
-    await sleep(120);
-    ok('静音后音量压到 0', (await ev(`XZ.plPos().vol`)) === 0, String(await ev(`XZ.plPos().vol`)));
-    ok('用户音量档没被抹掉', await ev(`XZ.plCfg().vol`) === 70);
-    await ev(`XZ.sound.setMuted(false);XZ.plStopAll();XZ.plDel(${JSON.stringify(tid)})`);
-    await sleep(120);
-    ok('解除后音量回档', Math.abs((await ev(`XZ.plPos().vol`)) - 0.7) < 0.01, String(await ev(`XZ.plPos().vol`)));
 
     ok('无控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
     console.log('\n合计 PASS=' + pass + '  FAIL=' + fail);

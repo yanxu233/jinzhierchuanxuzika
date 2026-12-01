@@ -220,14 +220,14 @@ function getJSON(p) {
     console.log('\nB 「现在开启」手动开一晚');
     await ev(`document.querySelector('#stNightNow').click()`);
     await sleep(260);
-    ok('存档 on=true、by=manual', await ev(`XZ.data.night.on === true && XZ.data.night.by === 'manual'`));
-    ok('状态句报「开着 · 夜里 23:00–07:00 生效」',
-      await ev(`document.querySelector('#stNightState').textContent`) === '开着 · 夜里 23:00–07:00 生效' &&
-      await ev(`XZ.nightStatusText()`) === '开着 · 夜里 23:00–07:00 生效');
+    ok('存档 on=true、by=manual、exp 记成今晚夜键',
+      await ev(`XZ.data.night.on === true && XZ.data.night.by === 'manual' && XZ.data.night.exp === XZ.nightNightKey()`));
+    ok('状态句跟着窗口走（夜里＝开着·早上自动解除／白天＝今晚生效）',
+      await ev(`XZ.nightStatusText()`) === await ev(`XZ.nightWindow() ? '开着 · 早上 7 点自动解除' : '今晚生效 · 早上 7 点结束'`));
     await ev(`document.querySelector('#stNightNow').click()`);
     await sleep(220);
-    ok('关掉＝on 清、by 清、夜键记成今晚',
-      await ev(`XZ.data.night.on === false && XZ.data.night.by === '' && XZ.data.night.askedDay === XZ.nightNightKey()`));
+    ok('关掉＝on 清、by 清、exp 清、夜键记成今晚',
+      await ev(`XZ.data.night.on === false && XZ.data.night.by === '' && XZ.data.night.exp === '' && XZ.data.night.askedDay === XZ.nightNightKey()`));
     await closeSheet();
 
     console.log('\nC 三档 seg');
@@ -255,12 +255,22 @@ function getJSON(p) {
       await ev(`XZ.nightWindow(new Date('2026-11-21T07:00:00')) === false`) &&
       await ev(`XZ.nightWindow(new Date('2026-11-20T12:00:00')) === false`));
     await ev(`XZ.nightSetNow(true)`);
+    ok('手动开＝exp 记成今晚夜键',
+      await ev(`XZ.data.night.on === true && XZ.data.night.exp === XZ.nightNightKey()`));
     ok('白天手动开着＝压着不生效（nightOn 白天 false）',
       await ev(`XZ.data.night.on === true`) &&
       await ev(`XZ.nightOn(new Date('2026-11-20T12:00:00')) === false`));
+    /* 量具喂的是假钟（2026-11-20 那一晚），把 exp 拨到那一晚再验窗口语义；
+       一只 eval 里做完（真钟那拍 nightTick 也认 exp，拆开跑会被它收走）。 */
     ok('夜里手动开着＝生效（nightOn 夜里 true）',
-      await ev(`XZ.nightOn(new Date('2026-11-20T23:30:00')) === true`) &&
-      await ev(`XZ.nightOn(new Date('2026-11-21T03:00:00')) === true`));
+      await ev(`(function(){
+        XZ.data.night.exp = '2026-11-20'; XZ.save();
+        var night = XZ.nightOn(new Date('2026-11-20T23:30:00')) && XZ.nightOn(new Date('2026-11-21T03:00:00'));
+        XZ.data.night.exp = '2026-11-19';   /* 隔天开的旧档 */
+        var stale = XZ.nightOn(new Date('2026-11-20T23:30:00'));
+        XZ.data.night.exp = '2026-11-20'; XZ.save();
+        return { night: night, stale: stale };
+      })()`).then(v => v.night === true && v.stale === false));
     ok('夜键：凌晨算前一晚',
       await ev(`XZ.nightNightKey(new Date('2026-11-20T23:30:00'))`) === '2026-11-20' &&
       await ev(`XZ.nightNightKey(new Date('2026-11-21T00:30:00'))`) === '2026-11-20' &&
@@ -308,12 +318,48 @@ function getJSON(p) {
     ok('出窗（07:00 后）那一拍自动解除',
       await ev(`(function(){XZ.nightTick(new Date('2026-11-21T12:00:00'));return XZ.data.night.on === false && XZ.data.night.by === ''})()`));
 
+    console.log('\nD2 手动开只开一晚（exp 收摊；2026-11-28 用户报「昨晚开的今天还在拦」）');
+    /* 每条都在一只 eval 里「造局面→喂假钟→读结果」：真钟那拍 nightTick 也认 exp，
+       拆开跑会被它用真时钟把局面收走。 */
+    ok('白天开（exp＝今晚）：白天那拍不收、今晚 23:00 起夜里生效',
+      await ev(`(function(){
+        var s = XZ.nightCfg(); s.mode = 'ask'; s.on = false; s.by = ''; s.exp = ''; s.askedDay = '2026-11-20'; XZ.save();
+        XZ.nightSetNow(true);
+        XZ.data.night.exp = '2026-11-20'; XZ.save();   /* 与假钟那一晚对齐 */
+        XZ.nightTick(new Date('2026-11-20T15:00:00'));
+        return { dayKept: XZ.data.night.on === true, night: XZ.nightOn(new Date('2026-11-20T23:30:00')) };
+      })()`).then(v => v.dayKept === true && v.night === true));
+    ok('第二天 07:00 出窗那一拍＝on/by/exp 全收（钮跟着灭）',
+      await ev(`(function(){
+        var s = XZ.nightCfg(); s.mode = 'ask'; s.on = true; s.by = 'manual'; s.exp = '2026-11-20'; s.askedDay = ''; XZ.save();
+        XZ.nightTick(new Date('2026-11-21T07:01:00'));
+        s = XZ.data.night;
+        return s.on === false && s.by === '' && s.exp === '';
+      })()`));
+    ok('隔天再打开不巧落在窗里：旧档不拦人（nightOn false）',
+      await ev(`(function(){
+        var s = XZ.nightCfg(); s.mode = 'ask'; s.on = true; s.by = 'manual'; s.exp = '2026-11-20'; s.askedDay = ''; XZ.save();
+        return XZ.nightOn(new Date('2026-11-21T23:30:00')) === false;
+      })()`));
+    ok('老档没有 exp（旧版手动开）＝第一拍就收掉，不再无限拦',
+      await ev(`(function(){
+        var s = XZ.nightCfg(); s.mode = 'ask'; s.on = true; s.by = 'manual'; s.exp = ''; s.askedDay = ''; XZ.save();
+        XZ.nightTick(new Date('2026-11-21T12:00:00'));
+        return XZ.data.night.on === false && XZ.data.night.exp === '';
+      })()`));
+    ok('auto 档不受影响：窗里照常自动开（exp 不记）',
+      await ev(`(function(){
+        var s = XZ.nightCfg(); s.mode = 'auto'; s.on = false; s.by = ''; s.exp = ''; s.askedDay = ''; XZ.save();
+        XZ.nightTick(new Date('2026-11-21T23:05:00'));
+        return { on: XZ.data.night.on, by: XZ.data.night.by, exp: XZ.data.night.exp };
+      })()`).then(v => v.on === true && v.by === 'auto' && v.exp === ''));
+
     console.log('\nE 六道闸（夜里让过去，白天照旧）');
     /* 每道闸一次 eval 里「造局面→拨 nightOn→跑 tick→数增量」，
        中途 30 秒钟（隐藏那一拍也在跑 dl/glyph/box/urge）插不进来。 */
     /* —— asTick：主动开口 —— */
     await ev(`(function(){
-      var s = XZ.asCfg(); s.on = true; s.pct = 100; XZ.data.settings.asChat = s;
+      var s = XZ.asCfg('c0'); s.on = true; s.pct = 100;
       return true;
     })()`);
     ok('夜里：主动开口让过去、钟往后排（不落话）',
@@ -335,7 +381,7 @@ function getJSON(p) {
 
     /* —— mailTick：主动写信（回信不归它管） —— */
     await ev(`(function(){
-      var c = XZ.mailCfg(); c.on = true; c.pct = 100; c.daily = 50; XZ.data.settings.mail = c;
+      var c = XZ.mailCfg('c0'); c.on = true; c.pct = 100; c.daily = 50;
       return true;
     })()`);
     ok('夜里：主动信让过去（不落信、钟往后排）',
@@ -424,22 +470,22 @@ function getJSON(p) {
 
     /* —— boxUrgeTick：催上架 —— */
     await ev(`(function(){
-      XZ.data.settings.urgeMode = 'chat';
+      XZ.behaviorOf('c0').urgeMode = 'chat';
       return true;
     })()`);
     ok('夜里：不来催上架（钟往后排、不落行）',
       ev(`(function(){
         XZ.nightOn = function(){ return true; };
-        XZ.data.settings.urgeNextAt = Date.now() - 1000;
+        XZ.behaviorOf('c0').urgeNextAt = Date.now() - 1000;
         var n0 = XZ.chat().msgs.length;
         XZ.boxUrgeTick();
-        return { at: XZ.data.settings.urgeNextAt > Date.now(), n: XZ.chat().msgs.length - n0 };
+        return { at: XZ.behaviorOf('c0').urgeNextAt > Date.now(), n: XZ.chat().msgs.length - n0 };
       })()`).then(v => v.at === true && v.n === 0));
     ok('白天：架上空着照旧催（落一行系统叙述，反向对照）',
       ev(`(function(){
         XZ.nightOn = function(){ return false; };
-        XZ.data.settings.urgeNextAt = Date.now() - 1000;
-        XZ.data.settings.urgeSeen = '';
+        XZ.behaviorOf('c0').urgeNextAt = Date.now() - 1000;
+        XZ.behaviorOf('c0').urgeSeen = '';
         var n0 = XZ.chat().msgs.length;
         XZ.boxUrgeTick();
         return { n: XZ.chat().msgs.length - n0 };
@@ -447,7 +493,7 @@ function getJSON(p) {
 
     /* —— decoTick：换装扮 —— */
     await ev(`(function(){
-      var c = XZ.decoCfg(); c.on = true; c.pct = 100; XZ.data.settings.deco = c;
+      var c = XZ.decoCfg('c0'); c.on = true; c.pct = 100;
       return true;
     })()`);
     ok('夜里：不换装扮（钟往后排、不落系统行）',
@@ -488,13 +534,13 @@ function getJSON(p) {
       (async () => {
         /* 已读不回／话没说出口／拍一拍三枚概率闸都关掉——这一节只验「免打扰不拦回话」 */
         await ev(`(function(){
-          var s = XZ.data.settings;
+          var s = XZ.behaviorOf('c0');
           s.rnOn = false; s.strayOn = false; s.pokeProb = 0;
           return true;
         })()`);
         const n0 = await ev(`XZ.chat().msgs.length`);
         await ev(`(function(){
-          XZ.data.cxReplyAt = { cid: 'c0', at: Date.now() - 1, dice: false };
+          XZ.cxReplySet('c0', { at: Date.now() - 1, dice: false });
           XZ.cxReplay();
           return true;
         })()`);
@@ -515,14 +561,17 @@ function getJSON(p) {
     await ev(`XZ.nightSetMode('auto'); XZ.nightSetNow(true)`);
     await nav();
     await hidePage();
-    ok('重开页面：on/manual 与 auto 档都在（load 白名单没漏）',
-      await ev(`XZ.data.night.on === true && XZ.data.night.by === 'manual' && XZ.data.night.mode === 'auto'`));
+    ok('重开页面：on/manual/exp 与 auto 档都在（load 白名单没漏）',
+      await ev(`XZ.data.night.on === true && XZ.data.night.by === 'manual' && XZ.data.night.mode === 'auto' && typeof XZ.data.night.exp === 'string'`));
     ok('重开页面：nightOn 判据照走（夜里 true / 白天 false）',
-      await ev(`XZ.nightOn(new Date('2026-11-20T23:30:00')) === true`) &&
-      await ev(`XZ.nightOn(new Date('2026-11-20T12:00:00')) === false`));
+      await ev(`(function(){
+        XZ.data.night.exp = '2026-11-20'; XZ.save();   /* 与量具假钟那一晚对齐 */
+        return { night: XZ.nightOn(new Date('2026-11-20T23:30:00')), day: XZ.nightOn(new Date('2026-11-20T12:00:00')) };
+      })()`).then(v => v.night === true && v.day === false));
     await openDrawer();
-    ok('底栏钮副标跟着报「开着」',
-      (await ev(`document.querySelector('.dw-foot .dw-tool[data-k="dnd"] small').textContent`)).indexOf('开着') > 0);
+    ok('底栏钮副标跟着报状态（夜里「开着」／白天「今晚生效」）',
+      (await ev(`document.querySelector('.dw-foot .dw-tool[data-k="dnd"] small').textContent`)).indexOf('开着') > 0 ||
+      (await ev(`document.querySelector('.dw-foot .dw-tool[data-k="dnd"] small').textContent`)).indexOf('今晚') > 0);
     await shot('_dnd_on.png');
 
     if (errors.length) {

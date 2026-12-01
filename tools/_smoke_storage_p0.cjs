@@ -144,7 +144,6 @@ const src = function (name) {
 const app = src('app.js');
 const core = src('core.js');
 const sound = src('sound.js');
-const player = src('player.js');
 const storageFn = (app.match(/  XZ\.openStorage = function \(\) \{[\s\S]*?\n  \};\n/) || [''])[0];
 
 console.log('\n[1] 源码接线');
@@ -157,7 +156,7 @@ console.log('\n[1] 源码接线');
   ok('面板不再自己硬列 sound:/plfile: 前缀', !/indexOf\('sound:'\)/.test(storageFn) && !/plfile\|pllyr/.test(storageFn));
   ok('core 暴露 idbPinned / idbPin 单一豁免表', /XZ\.idbPinned\s*=\s*function/.test(core) && /XZ\.idbPin\s*=\s*function/.test(core));
   ok('写入侧登记 sound: 豁免', /XZ\.idbPin\('sound:'\)/.test(sound));
-  ok('写入侧登记 plfile:/pllyr: 豁免', /XZ\.idbPin\('plfile:'\)/.test(player) && /XZ\.idbPin\('pllyr:'\)/.test(player));
+  ok('一起听退场后老字节 plfile:/pllyr: 仍在豁免表', /'plfile:'/.test(core) && /'pllyr:'/.test(core));
   ok('idbRefs 不再截在 12 层', /depth > 20/.test(core));
 }
 

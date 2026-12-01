@@ -2,28 +2,26 @@
    _smoke_glyph.cjs — 抽字符（QQ 幸运字符口径，带反向对照）
    跑法：node tools/_smoke_glyph.cjs（自起 8781 server）
 
-   2026-11-19 晚重做＋扩池＋字母重排：每枚字符＝**英文字母 ＋ 英文词 ＋ 中文名 ＋ 一句寓意**
-   （2026-11-19 晚 54→72、2026-11-20 再 72→90→114：十册 心愿/星夜/时序/山海/烟火/草木/
-   信物/好运/暖屋/晴雨）。图案＝**英文字母 ＋ 花饰**（QQ 幸运字符口径：字母＝词的第一个字母，
-   花饰＝同字母的第几枚，26 字母 × 8 变体）；**字母摊平到 26 个字母全用上、每字母 4~6 款**
-   （改名的旧 id 走 GLYPH_ALIAS 迁移，老集邮册不丢）；TA 抽字符按概率分两档说法
-   （特意为你挑的 will／没控制住系统随机 stray）——只改说法不改抽取。
+   2026-11-20 定稿：每枚字符＝**一个 emoji ＋ 一个英文词（当 id）＋ 中文名 ＋ 一句寓意**；
+   十册 114 枚（心愿/星夜/时序/山海/烟火/草木/信物/好运/暖屋/晴雨）。字母 SVG 六版全否，
+   图案一律 emoji；旧 id 走 GLYPH_ALIAS 迁移，老集邮册不丢。**纯随机、不编叙事**——
+   will/stray 两档说法与 mode 字段已删，重复只说「又叠上一枚」。
    我每日限抽 3 枚（零点补满）；TA 挂 30 秒钟，每 2~5 小时自己抽一枚、
-   每天最多 2 枚（XZ.GLYPH_TA_DAILY，2026-11-19 晚补：之前只有间隔没有上限，
-   挂一整天十几枚，用户报「联系人一直在抽字符」；首次进站 5~15 分钟先来一枚）
-   落一张居中符牌卡进聊天。字池与字卡库硬隔离。
+   每天最多 2 枚（XZ.GLYPH_TA_DAILY：之前只有间隔没有上限，挂一整天十几枚，
+   用户报「联系人一直在抽字符」；首次进站 5~15 分钟先来一枚）
+   落一条聊天旁注（点开摊详情）。字池与字卡库硬隔离。
 
    量这些：
-   1. 出厂字符池：十册、词与名全唯一、总 90 枚、档位表一致；
-      两种图案都在（emoji ＋ SVG）、寓意一句不空。
+   1. 出厂字符池：十册、词与名全唯一、总 114 枚、档位表一致；
+      每枚都有 emoji 图案（无 SVG）、寓意一句不空。
    2. 抽取分布：纯随机、档位出货率 ≈ 85/13/2（5000 次统计）。
    3. 我抽：每日 3 枚、抽一枚落 mine、额度用尽给话不落账；跨天懒重置。
    4. TA 钟（glyphTick）：没到点不动、到点只抽一枚再重排、过点不补一串；
       按天额度 taLeft（出 2 枚后不再落卡、钟拨到明天；跨天补满）；
-      落卡带 m.glyph（id＋mode 两档之一）与可读 m.text。
+      落卡带 m.glyph（id＋tier＋dup，无 mode）与可读 m.text。
    5. 硬隔离：池里的字符不进 XZ.pool('main')、不算 cardCount。
-   6. 聊天符牌卡：图案＋英文词＋名＋寓意画得出；m.glyph 进 msgKey——
-      改档位旧卡跟着换。说法两档（will／stray）文案对得上。
+   6. 聊天旁注：{昵称} 抽到了字符「emoji」，点开是 emoji＋词＋名/档位/谁抽的＋寓意；
+      m.glyph 进 msgKey——payload 一变那行跟着换。
    7. 白名单：刷新后账还在；旧字池的键（按字记）当场清掉。
    8. 反向对照：
       a) 池里的词注进主池 → 「不进 pool」断言必须翻红；
@@ -332,22 +330,22 @@ function ok(name, cond, extra) {
     })()`);
     /* 入口（2026-11-20 晚用户口径）：抽字符搬去侧边栏——抽屉顶栏放大镜左边那枚字牌钮，
        跟搜索聊天记录同一套范围（在谁的聊天页打开就是谁的册子）；联系人页不再有它。 */
-    await nav('#/home', '.view.cx');
-    const drawerGlyph = await ev(`(function(){
-      XZ.openDrawer();
-      var b = document.querySelector('.dw-topbar [data-act="glyph"]');
-      var search = document.querySelector('.dw-topbar [data-act="search"]');
+    /* 2026-11-30：抽字符从抽屉顶栏搬进联系人页的玩链（头像下面那行），入口仍是整页 #/glyph。 */
+    await nav('#/profile?cid=c0', '.pfpage');
+    const playGlyph = await ev(`(async function(){
+      var b = document.querySelector('.pf-play-b[data-k="glyph"]');
       var listRow = !!document.querySelector('.drawer-item[data-k="glyph"]');
       if (!b) return { btn: false };
       b.click();
-      return { btn: true, beforeSearch: !!(search && b.nextElementSibling === search),
-        listRow: listRow, hash: location.hash, drawerGone: !document.querySelector('.drawer') };
+      await new Promise(function (r) { setTimeout(r, 280); });
+      return { btn: true, listRow: listRow, hash: location.hash };
     })()`);
-    ok('侧边栏顶栏放大镜左边有「抽字符」钮：点了收抽屉、跳 #/glyph；列表里不重复摆',
-      drawerGlyph.btn && drawerGlyph.beforeSearch && !drawerGlyph.listRow &&
-      drawerGlyph.hash === '#/glyph' && drawerGlyph.drawerGone, JSON.stringify(drawerGlyph));
+    await sleep(350);
+    playGlyph.hash = await ev(`location.hash`);
+    ok('联系人页「抽字符」玩链：点了跳 #/glyph；抽屉里不重复摆',
+      playGlyph.btn && !playGlyph.listRow && playGlyph.hash === '#/glyph', JSON.stringify(playGlyph));
     await nav('#/profile?cid=c0', '.pfpage');
-    ok('联系人页顶栏不再有「抽字符」钮（整枚搬去侧边栏；那排玩卡钮当夜整块撤掉）',
+    ok('玩链不进顶栏那一排（.pf-baracts 仍是空的）',
       await ev(`!document.querySelector('.pf-baracts') && !document.querySelector('.pf-bar [data-k="glyph"]')`));
     /* 跟人走：标题写清这一位的名字，换一位就换一本账（glyphRoot 按 cid 存）。 */
     await nav('#/glyph', '.gpage');
@@ -376,6 +374,7 @@ function ok(name, cond, extra) {
       })()`));
     await ev(`(function(){ XZ.data.glyphs.c0.left = 1; return true; })()`);
     await click('#gpDraw');
+    ok('v201：洗牌那一秒册子带轻闪标记', await ev(`!!document.querySelector('.gp-book.gp-washing')`));
     await sleep(1400);
     const drew = await ev(`(function(){
       var g = XZ.glyphRoot('c0');
@@ -402,6 +401,86 @@ function ok(name, cond, extra) {
     await sleep(300);
     ok('额度用尽再点：不落新账（toast 给话）',
       await ev(`XZ.glyphRoot('c0').left === 0 && Object.keys(XZ.data.glyphs.c0.mine).length === 1`));
+
+    /* -- 3b. v198 集邮册可用性（2026-11-30）：TA 行上移、册名吸顶、点格详情、额度用尽置灰 -- */
+    const v198 = await ev(`(function(){
+      var s = document.querySelector('.gp-stats'), t = document.querySelector('.gp-ta'),
+          b = document.querySelector('.gp-book'), d = document.querySelector('#gpDraw');
+      var got = document.querySelector('.gp-c.gp-got');
+      var off = document.querySelector('.gp-c.off');
+      var follows = function(a, z){ return !!(a && z && (a.compareDocumentPosition(z) & 4)); };
+      return {
+        order: follows(s, t) && follows(t, b),
+        sticky: getComputedStyle(document.querySelector('.gp-chap-hd')).position === 'sticky',
+        spent: d.textContent.indexOf('零点再来') >= 0 && d.getAttribute('aria-disabled') === 'true',
+        luck: (document.querySelector('.gp-luck')||{}).textContent || '',
+        got: !!got, off: !!off, offClickable: off ? off.classList.contains('gp-got') : false
+      };
+    })()`);
+    ok('v198：TA 行在统计与册子之间、册名吸顶、额度用尽按钮改名置灰',
+      v198.order && v198.sticky && v198.spent, JSON.stringify(v198));
+    ok('v201：抽完额度报剩余时间，不只说零点再来',
+      v198.luck.indexOf('距明天') >= 0 && /\d+\s*(小时|分)/.test(v198.luck), JSON.stringify(v198.luck));
+    ok('v198：只给收过的字格挂点区，没抽到的暗格不剧透',
+      v198.got && v198.off && !v198.offClickable, JSON.stringify(v198));
+    await ev(`(function(){ var g=document.querySelector('.gp-c.gp-got'); if(g) g.click(); return 1; })()`);
+    await sleep(350);
+    const tileSheet = await ev(`(function(){
+      var bd = document.querySelector('.sheet .sheet-bd .gp-big');
+      if (!bd) return null;
+      return { word:(bd.querySelector('.w')||{}).textContent,
+        cap:(bd.querySelector('.cap')||{}).textContent,
+        lore:(bd.querySelector('.lore')||{}).textContent,
+        em:!!bd.querySelector('.em .ge') };
+    })()`);
+    ok('v198：点集邮册里点亮的字格摊开详情（emoji＋词＋名/档位/谁抽的＋寓意）',
+      !!tileSheet && !!tileSheet.word && tileSheet.cap.indexOf('抽到的') >= 0 &&
+      tileSheet.lore.length > 6 && tileSheet.em, JSON.stringify(tileSheet));
+    await ev(`(function(){ if (XZ.closeSheet) XZ.closeSheet(); return 1; })()`);
+    await sleep(250);
+
+    /* -- 3c. v201 只看已收集：只留收过的册与格，再点回看全部 -- */
+    const filter = await ev(`(function(){
+      var b = document.querySelector('#gpFilter');
+      if (!b) return null;
+      var before = { chaps:document.querySelectorAll('.gp-chap').length, tiles:document.querySelectorAll('.gp-c').length };
+      b.click();
+      var after = { chaps:document.querySelectorAll('.gp-chap').length, tiles:document.querySelectorAll('.gp-c').length,
+        off:document.querySelectorAll('.gp-c.off').length, pressed:b.getAttribute('aria-pressed'), label:b.textContent.trim() };
+      b.click();
+      var back = { chaps:document.querySelectorAll('.gp-chap').length, tiles:document.querySelectorAll('.gp-c').length };
+      return { before:before, after:after, back:back };
+    })()`);
+    ok('v201：只看已收集只留收过的册与格，再点回看全部',
+      !!filter && filter.before.chaps === 10 && filter.before.tiles === 114 &&
+      filter.after.chaps < 10 && filter.after.tiles < 114 && filter.after.off === 0 &&
+      filter.after.pressed === 'true' && filter.after.label === '看全部字符' &&
+      filter.back.chaps === 10 && filter.back.tiles === 114, JSON.stringify(filter));
+
+    /* -- 3d. v210 稀有/闪光筛选：19＋2 枚，跟已收集 AND，再点回全池 -- */
+    const rareFilter = await ev(`(function(){
+      var b = document.querySelector('#gpRare');
+      if (!b) return null;
+      b.click();
+      var r = { tiles:document.querySelectorAll('.gp-c').length,
+        chaps:document.querySelectorAll('.gp-chap').length,
+        plain:document.querySelectorAll('.gp-c:not(.g-rare):not(.g-flash)').length,
+        pressed:b.getAttribute('aria-pressed') };
+      b.click();
+      r.back = document.querySelectorAll('.gp-c').length;
+      return r;
+    })()`);
+    ok('v210：稀有/闪光只留 21 枚（19 稀有＋2 闪光），再点回 114',
+      !!rareFilter && rareFilter.tiles === 21 && rareFilter.plain === 0 &&
+      rareFilter.pressed === 'true' && rareFilter.back === 114, JSON.stringify(rareFilter));
+    const chipLayout = await ev(`(function(){
+      var a = document.querySelector('#gpFilter').getBoundingClientRect();
+      var b = document.querySelector('#gpRare').getBoundingClientRect();
+      return { sameRow:Math.abs(a.y - b.y) < 2, gap:Math.round(b.x - a.right),
+        display:getComputedStyle(document.querySelector('.gp-filters')).display };
+    })()`);
+    ok('v210：两枚筛选丸同一行、留缝不重叠',
+      chipLayout.sameRow && chipLayout.gap >= 4 && chipLayout.display === 'flex', JSON.stringify(chipLayout));
 
     /* -- 4. TA 的钟：到点落一枚（2026-11-20 起只有卡、没有系统行与两档说法） -- */
     const taIdle = await ev(`(function(){
@@ -531,6 +610,31 @@ function ok(name, cond, extra) {
     ok('点那条旁注摊开详情：emoji ＋ 英文词 ＋ 中文名/档位/谁抽的 ＋ 寓意',
       !!sheet && !!sheet.word && !!sheet.zh && sheet.zh.indexOf('抽到的') >= 0 &&
       sheet.lore.length > 6 && sheet.em, JSON.stringify(sheet));
+    /* -- v201：详情补册子的账，以及「在册子里看这枚」的跨页闭环 -- */
+    const gsCount = await ev(`(function(){
+      var c = document.querySelector('.sheet .gs-count');
+      return c ? c.textContent.trim() : null;
+    })()`);
+    ok('v201：详情卡写出合册的账（我 N · TA N）',
+      !!gsCount && /我\s*\d+/.test(gsCount) && /\d+\s*$/.test(gsCount), JSON.stringify(gsCount));
+    const gsChap = await ev(`(function(){
+      var c = document.querySelector('.sheet .gs-chap');
+      return c ? c.textContent.trim() : null;
+    })()`);
+    ok('v210：详情卡写明这一枚住哪一册',
+      !!gsChap && /^在\s*\S+\s*册$/.test(gsChap), JSON.stringify(gsChap));
+    await ev(`(function(){ var b=document.querySelector('.gs-goto'); if(b) b.click(); return 1; })()`);
+    await sleep(550);
+    const jumped = await ev(`(function(){
+      var el = document.querySelector('.gp-c.gp-hit');
+      if (!el) return { hash:location.hash, hit:false };
+      var r = el.getBoundingClientRect();
+      return { hash:location.hash, hit:true, id:el.getAttribute('data-id'),
+        inView:r.top > 50 && r.top < innerHeight - 40 };
+    })()`);
+    ok('v201：详情里点「在册子里看这枚」跳 #/glyph 并把那一格滚到视口',
+      jumped.hash === '#/glyph' && jumped.hit && jumped.inView, JSON.stringify(jumped));
+    await nav('#/home', '.view.cx');
     await ev(`(function(){ if (XZ.closeSheet) XZ.closeSheet(); return 1; })()`);
     await sleep(250);
     /* m.glyph 进 msgKey：payload 一变（换一枚字符）→ 那一行当场重画。 */
@@ -597,6 +701,23 @@ function ok(name, cond, extra) {
     ok('刷新后账还在（mine／ta／log 一条不丢、day 不重置）',
       snapshot.mine === after.mine && snapshot.ta === after.ta && snapshot.log === after.log && snapshot.day === after.day,
       JSON.stringify({ snapshot: snapshot, after: after }));
+
+    /* -- 8. v210 跨零点：用钩子模拟换日，不用真等 60 秒 -- */
+    const midnight = await ev(`(function(){
+      var g = XZ.glyphRoot('c0');
+      if (typeof XZ.glyphRefreshCheck !== 'function') return null;
+      var oldDay=g.day, oldLeft=g.left, oldTaDay=g.taDay, oldTaLeft=g.taLeft;
+      g.day = 'Sun Nov 29 2026'; g.left = 0;
+      XZ.glyphRefreshCheck();
+      var out = { left:XZ.glyphRoot('c0').left,
+        luck:(document.querySelector('.gp-luck')||{}).textContent || '',
+        btn:(document.querySelector('#gpDraw')||{}).textContent || '' };
+      g.day=oldDay; g.left=oldLeft; g.taDay=oldTaDay; g.taLeft=oldTaLeft;
+      return out;
+    })()`);
+    ok('v210：跨零点那次检查补满额度并刷新额度行与按钮',
+      !!midnight && midnight.left === 3 && midnight.luck.indexOf('还可抽 3 枚') >= 0 &&
+      midnight.btn.indexOf('抽一枚字符') >= 0, JSON.stringify(midnight));
 
     /* ---- 反向对照 a：把一枚池里的词当句子注进主池，「不进 pool」必须翻红 ---- */
     const revertPool = await ev(`(function(){

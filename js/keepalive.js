@@ -2,12 +2,16 @@
    后台通知（XZ.notify.bg）才弹得出来——所以它和「浏览器后台通知」必须成对开。
 
    做法（精简自 _retired/js/keepalive.js，跟随言字卡现行口径去掉屏保 Wake Lock）：
-     ① 一段 2 秒的近无声 WAV 循环播放，绑定到独立 <audio> 元素
-        （不碰 js/sound.js 的 AudioContext 单例，两条音频通道互不干扰）；
-     ② MediaSession 元数据，让浏览器把它当成媒体播放，后台不掐；
-     ③ **只在后台播**（2026-11-18）：切后台那一拍起播、回前台歇着——
-        前台本来就有人看着，一直空转耗电还常驻系统媒体托盘。首次手势
-        解锁 autoplay（iOS 认「元素在手势里播过」），前台那一下播完立刻按住。
+     ① 一段 2 秒的近无声循环用**独立的 AudioContext**（WebAudio）放——
+        2026-11-28 起不再走 <audio> 元素：HTMLMediaElement 在安卓 WebView/Chrome
+        上会向系统要 audio focus（transient may duck），别人的音乐会被压低；
+        WebAudio 不请求焦点，跟外面的歌**并行播放**，谁也不压谁。
+        仍不碰 js/sound.js 的 AudioContext 单例——这里自己 new 一枚，两条通道互不干扰；
+     ② **只在后台播**（2026-11-18）：切后台那一拍起播、回前台歇着——
+        前台本来就有人看着，一直空转耗电。首次手势解锁（ctx.resume 认手势），
+        前台那一下起了头立刻按住。
+     ③ MediaSession 那层随 <audio> 一起退场：WebAudio 不进媒体托盘，
+        后台也不会多出一条「正在播放」的卡片。
 
    它不保证「一定活着」——浏览器/系统说了不算的地方我们只尽力：
    钟尽量继续走；真被挂起了，回来那刻回复链照旧按存档接着走（消息不丢）。
@@ -16,95 +20,96 @@
 (function () {
   'use strict';
   var XZ = window.XZ;
-  var audio = null, url = null, armed = false, unlocked = false;
+  var ctx = null, src = null, buf = null, armed = false, unlocked = false;
+  var nativeDesired = null;   /* 上次请求原生 Service 的意图（tri-state），挡重复启停 */
 
-  /* 2 秒 8kHz 单声道静音 WAV —— 全 128（PCM 中点），不是一个字节的 0 */
-  function silentURL() {
-    if (url) return url;
+  /* 2 秒 8kHz 单声道近无声 buffer：交替 ±0.0005（真非零，系统认「在放音」；
+     不是全零——全零会被有的实现当没声直接摘掉设备占用），听感上是零。 */
+  function silentBuffer(c) {
     var rate = 8000, secs = 2, n = rate * secs;
-    var buf = new ArrayBuffer(44 + n), v = new DataView(buf);
-    function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
-    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt ');
-    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-    v.setUint32(24, rate, true); v.setUint32(28, rate, true);
-    v.setUint16(32, 1, true); v.setUint16(34, 8, true);
-    w(36, 'data'); v.setUint32(40, n, true);
-    for (var i = 0; i < n; i++) v.setUint8(44 + i, 128);
-    url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-    return url;
+    var b = c.createBuffer(1, n, rate);
+    var d = b.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = (i % 2) ? 0.0005 : -0.0005;
+    return b;
+  }
+
+  /* 只建不播：context 先立起来（首次手势好 resume 它），播不播交给可见性。 */
+  function ensureCtx() {
+    if (ctx) return true;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();              /* 独立的一枚，不碰 sound.js 的单例 */
+      buf = silentBuffer(ctx);
+      return true;
+    } catch (e) { ctx = null; return false; }
   }
 
   function play() {
-    if (!audio) return false;
-    var p;
-    try { p = audio.play(); } catch (e) { return false; }
-    if (p && p.catch) p.catch(function () { /* autoplay 没解锁：等首次手势 */ });
-    return true;
-  }
-
-  /* 只造元素不播：元素先立起来（首次手势好解锁它），播不播交给可见性。 */
-  function ensureAudio() {
-    if (audio) return true;
+    if (!ctx || !buf) return false;
+    if (ctx.state === 'suspended') {
+      try { var p = ctx.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    }
+    if (src) return true;
     try {
-      audio = new Audio(silentURL());
-      audio.loop = true;
-      audio.volume = 0.001;          /* 近无声，不吵人 */
-      audio.setAttribute('playsinline', '');
-      session();
+      src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      var g = ctx.createGain();
+      g.gain.value = 0.001;        /* 近无声，不吵人 */
+      src.connect(g);
+      g.connect(ctx.destination);
+      src.start();
       return true;
-    } catch (e) { audio = null; return false; }
+    } catch (e) { src = null; return false; }
   }
 
   function stopAudio() {
-    if (!audio) return;
-    try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
-    audio = null;
+    if (!src) return;
+    try { src.stop(); } catch (e) {}
+    try { src.disconnect(); } catch (e) {}
+    src = null;
   }
 
-  function session() {
-    if (!('mediaSession' in navigator) || !window.MediaMetadata) return;
-    try {
-      navigator.mediaSession.metadata = new window.MediaMetadata({
-        title: '序字卡 后台保活', artist: '静音', album: 'XZ'
-      });
-    } catch (e) {}
-  }
-
-  /* 首次手势解锁：浏览器不让无交互自动播放。就在第一次手势里 play 一下
-     （iOS 认「元素在手势里播过」，这一下就是解锁）——前台的这一次播完立刻按住，
-     真正让它响起来的是切后台那一拍（onVisible）。 */
+  /* 首次手势解锁：浏览器不让无交互自动发声。就在第一次手势里 resume/起一下
+     ——前台的这一次起了头立刻按住，真正让它响起来的是切后台那一拍（onVisible）。 */
   function bindUnlock() {
     if (unlocked) return;
     unlocked = true;
     ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) {
       document.addEventListener(ev, function tryPlay() {
-        if (!armed || !audio || !audio.paused) return;
+        if (!armed || !ctx || src) return;
         play();
-        if (!document.hidden) { try { audio.pause(); } catch (e) {} }
+        if (!document.hidden) stopAudio();
       }, { passive: true });
     });
   }
 
   function onVisible() {
-    if (!armed || !audio) return;
+    /* 有临近回话/来电才保活；没有就把音频与前台 Service 一起收掉。 */
+    if (keep.sync) { keep.sync(); if (!document.hidden) stopAudio(); return; }
+    if (!armed || !ctx) return;
     if (document.hidden) { play(); return; }
-    /* 回前台就让它歇着：保活只服务「切后台不被冻结」，前台空转耗电、
-       还在系统媒体托盘常驻一条「后台保活」，都是白占。 */
-    if (!audio.paused) { try { audio.pause(); } catch (e) {} }
+    stopAudio();
   }
 
-  /* 原生 APK 里再叠一层前台 Service（通知栏常驻，进程不被杀）；
-     静音音频照旧——它保的是 JS timer，两者互补，谁也替不了谁。 */
+  /* 原生 APK 的前台 Service：Android 12+ 不允许从后台起，旧写法
+     `on && document.hidden`（只在切后台那一拍才请求）正是「保活一会儿就失效」的根源——
+     后台那一次必被系统拒，服务从头到尾没起来。现在改成只要想守就在前台先起好，
+     切后台时服务已在跑；再加同步幂等，挡住 30 秒 tick／xz:data 的重复启停。 */
   function nativeKeep(on) {
     if (!XZ.native || !XZ.native.keepAvailable) return;
-    if (on) XZ.native.keepStart(); else XZ.native.keepStop();
+    var want = !!on;
+    if (nativeDesired === want) return;
+    nativeDesired = want;
+    if (want) XZ.native.keepStart(); else XZ.native.keepStop();
   }
 
   var keep = XZ.keep = {
     on: function () {
       armed = true;
       nativeKeep(true);
-      ensureAudio();
+      ensureCtx();
       bindUnlock();
       /* 前台不起播：等切后台那一拍（onVisible）再真播 */
       if (document.hidden) play();
@@ -126,17 +131,59 @@
       XZ.save();
       return v ? keep.on() : keep.off();
     },
+    /* 按需保活的两个口径（2026-12-01 分家）：
+       ① APK 的前台 Service **常驻**——只要设置开着就不收。原来的口径是「十分钟内
+          没有事件就整份收掉」，收掉的不只是音频还有 FGS：进程当场退化成 cached，
+          系统一回手就杀；进程死了 AlarmManager 那条兜底只能弹占位通知（没有
+          WebView 跑不了 asTick，消息生成不出来），HyperOS 还可能直接压掉闹钟
+          ——用户看到的就是「后台彻底收不到 TA 的消息」。app.js 2026-11-30 承诺
+          的本来就是「APK 里后台保活常驻」，这里对齐。FGS 是 IMPORTANCE_MIN 的
+          沉底通知，常驻的代价很小；音频（真耗电的那条）仍然按需。
+       ② 音频照旧按需：十分钟内有钟才播，防的是定时器被节流到 1/分钟；
+          真被节流到那一档，闹钟才是准点的那条路。 */
+    sync: function () {
+      if (!XZ.data || !XZ.data.settings || XZ.data.settings.keepAlive === false) return keep.off();
+      if (!XZ.apk || !XZ.apk.on()) return keep.on();
+      nativeKeep(true);
+      armed = true;
+      var e = XZ.apkNextEvent ? XZ.apkNextEvent() : null;
+      if (!e) { stopAudio(); return keep.state(); }
+      ensureCtx();
+      bindUnlock();
+      if (document.hidden) play();
+      return keep.state();
+    },
     /* 唯一判据：on 是设置意图，audio 是真实有没有在播
        （前台歇着＝false；autoplay 没解锁的hidden＝也是false） */
     state: function () {
       var nk = !!(XZ.native && XZ.native.keepAvailable);
       return {
         on: XZ.data && XZ.data.settings ? XZ.data.settings.keepAlive !== false : false,
-        audio: !!(audio && !audio.paused),
+        audio: !!(src && ctx && ctx.state !== 'closed' && ctx.state !== 'suspended'),
         armed: !!armed,
         nativeKeep: nk,                                  /* 有没有前台 Service 这条真保活 */
         service: nk ? XZ.native.keepCache() : false      /* 它此刻在不在跑 */
       };
+    },
+    /* 异步回读原生真值：startForegroundService 是异步的，插件 start() 的回包不能当真。
+       设置页打开与点「试试」后各调一次；探到「想守但没在跑」就把幂等标记清掉，
+       下一次 sync 再试一次——这样系统把服务杀了也能自愈，而不是一直报假状态。 */
+    probe: function () {
+      if (!XZ.native || !XZ.native.keepAvailable || !XZ.native.keepState) {
+        return Promise.resolve(null);
+      }
+      try {
+        return Promise.resolve(XZ.native.keepState()).then(function (r) {
+          if (nativeDesired && !r) nativeDesired = null;
+          return !!r;
+        }, function () {
+          nativeDesired = null;
+          return false;
+        });
+      } catch (e) {
+        nativeDesired = null;
+        return Promise.resolve(false);
+      }
     }
   };
 

@@ -303,10 +303,13 @@ function ok(name, cond, extra) {
     const taB = await ev(`XZ.rpWallet().ta`);
     await ev(`(function(){var c=document.querySelector('[data-rp=${JSON.stringify(inc3.id)}]');c.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));return true;})()`);
     await sleep(700); /* 越过 550ms 长按闸 */
+    /* 2026-11-28 手势收编：计时到只置旗，手指还按着不许弹确认框（WebView 铁律）。 */
+    ok('按住不松手不弹确认框', await ev(`!document.querySelector('.confirm h3')`));
+    await ev(`(function(){var c=document.querySelector('[data-rp=${JSON.stringify(inc3.id)}]'); if(c){c.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));c.dispatchEvent(new PointerEvent('pointerleave',{bubbles:true}));} return true;})()`);
+    await sleep(120);
     ok('长按弹站内确认框「退回这个红包？」',
       await ev(`(function(){var h=document.querySelector('.confirm h3');return !!h && h.textContent.indexOf('退回这个红包')>=0;})()`));
     await ev(`(function(){var b=document.querySelector('.confirm [data-r="1"]'); if(b) b.click(); return true;})()`);
-    await ev(`(function(){var c=document.querySelector('[data-rp=${JSON.stringify(inc3.id)}]'); if(c){c.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));c.dispatchEvent(new PointerEvent('pointerleave',{bubbles:true}));} return true;})()`);
     await sleep(300);
     const taA = await ev(`XZ.rpWallet().ta`);
     ok('退回：ta 入账 99 分', taA === taB + 99, taB + ' -> ' + taA);

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小组件的夜纸：深灰圆角（跟站内夜间 bg 底色同一档）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#2A2A2A" />
+    <corners android:radius="16dp" />
+</shape>

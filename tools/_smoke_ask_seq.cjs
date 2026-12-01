@@ -148,7 +148,7 @@ function ok(name, cond, extra) {
     await nav();
     await ev(`localStorage.clear()`);
     await nav();
-    await ev(`XZ.data.settings.pokeProb = 0;`);   /* 量具别被拍一拍打断 */
+    await ev(`XZ.behaviorOf(XZ.contactId()).pokeProb = 0;`);   /* 量具别被拍一拍打断 */
 
     /* 答案稿纸 2026-11-19 起是一行一格（#askRows，每行 input＋×）：
        量具统一走这对助手写/读答案（与 _smoke_ask_extras 同一对）。 */

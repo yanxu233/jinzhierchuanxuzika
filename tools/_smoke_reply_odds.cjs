@@ -8,9 +8,10 @@
       =0 反向不挂；我唯一一条被撤回时跳过（不引「撤回了一条消息」）。
    3. 撤回与补发（rcProb/rcRefix）：=100/0 → 回话最后一条原地变 kind:'revoke'、不补发；
       =100/100 → 撤回后再补一条；=0 反向谁也不撤。
-   4. 已读不回 / 话没说出口：rn=100 → 只落「对方已读不回」不发气泡；保底＝
-      下一轮必回（rn 归 0 后仍必答）；两枚都 100 时保底让开、连击第 2 次起换小注；
-      stray=100 优先于 rn=100；quick 档（继续说）不掷；两开关全关反向照常回。
+   4. 已读不回：rn=100 → 只落「对方已读不回」不发气泡；保底＝
+      下一轮必回（rn 归 0 后仍必答）；连击第 2 次起换小注；
+      quick 档（继续说）不掷；开关关掉反向照常回。
+      （2026-11-28「话没说出口」已按用户口径删除，相关断言随功能退场。）
    5. 主动开口（asChat/asTick）：首拍只排期；到点掷中落 minN~maxN 条；
       pct=0 / on=false 反向；过期（超宽限）只重排不补发；asAt 进 load 白名单
       ——写档刷新后那只钟还在（dailylife 漏白名单＝刷新即丢，同一课）。
@@ -138,6 +139,13 @@ function getJSON(p) {
     })()`);
 
     const msgsOf = () => ev(`(XZ.data.chats[XZ.contactId()] || {}).msgs || []`);
+    const sendFromInput = (text) => ev(`(function(){
+      var input = document.querySelector('#cxInput');
+      input.value = ${JSON.stringify(text)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#cxSend').click();
+      return input.value;
+    })()`);
     const taN = async () => (await msgsOf()).filter(m => m.from === 'ta').length;
     const clockAhead = () => ev(`(XZ.data.asAt || {}).c0 > Date.now()`);
     const lastTa = async () => { const a = (await msgsOf()).filter(m => m.from === 'ta'); return a[a.length - 1] || null; };
@@ -148,6 +156,18 @@ function getJSON(p) {
       while (!v && Date.now() - t0 < ms) { await sleep(250); v = await fn(); }
       return v;
     };
+    const waitTa = async (before, ms) => {
+      const hit = await waitFor(async () => (await taN()) > before ? 'hit' : '', ms || 6000);
+      if (hit) await waitSettled();
+      return hit;
+    };
+    const waitSettled = async () => {
+      for (let i = 0; i < 60; i++) {
+        if (await ev(`!XZ.cxPending() && !document.querySelector('.msg-bubble.dots') && XZ.data.cxReplyAt === null`)) return true;
+        await sleep(150);
+      }
+      return false;
+    };
 
     /* ============ [1] 面板：三节新行、出厂值、绑定（先量，别被后面的收随机盖掉） ============ */
     console.log('\n[1] 回复设置 →【聊天】：新行都在、出厂值对、绑定写档');
@@ -156,7 +176,7 @@ function getJSON(p) {
       var g = function(id){ var el = document.querySelector('#' + id); return el ? (el.type === 'checkbox' ? el.checked : el.value) : null; };
       var out = {
         rnOn: g('stRnOn'), rnProb: g('stRnProb'), rnTipOn: g('stRnTipOn'), rnTipProb: g('stRnTipProb'),
-        strayOn: g('stStrayOn'), strayProb: g('stStrayProb'),
+        hasStray: !!document.querySelector('#stStrayOn') || !!document.querySelector('#stStrayProb'),
         quote: g('stQuote'), rc: g('stRc'), rcFix: g('stRcFix'),
         asOn: g('stAsOn'), asPct: g('stAsPct'), asMin: g('stAsMin'), asMax: g('stAsMax'), asNMin: g('stAsNMin'), asNMax: g('stAsNMax')
       };
@@ -164,7 +184,7 @@ function getJSON(p) {
       return out;
     })()`);
     ok('已读不回 出厂 开·20·换说明语 开·35', panel.rnOn === true && panel.rnProb === '20' && panel.rnTipOn === true && panel.rnTipProb === '35', JSON.stringify(panel));
-    ok('话没说出口 出厂 开·5', panel.strayOn === true && panel.strayProb === '5', 'stray=' + panel.strayProb);
+    ok('「话没说出口」行已随功能删除', panel.hasStray === false);
     ok('引用/撤回/补发 出厂 30·25·35', panel.quote === '30' && panel.rc === '25' && panel.rcFix === '35', 'q=' + panel.quote + ' rc=' + panel.rc + ' fix=' + panel.rcFix);
     ok('主动开口 出厂 开·30·1~10分·1~2条', panel.asOn === true && panel.asPct === '30' && panel.asMin === '1' && panel.asMax === '10' && panel.asNMin === '1' && panel.asNMax === '2', JSON.stringify(panel));
     const bindTest = await ev(`(function(){
@@ -173,26 +193,24 @@ function getJSON(p) {
       q.value = 77; q.dispatchEvent(new Event('change'));
       p.value = 66; p.dispatchEvent(new Event('change'));
       XZ.closeSheet();
-      return { quoteProb: XZ.data.settings.quoteProb, pct: XZ.asCfg().pct };
+      return { quoteProb: XZ.behaviorOf(XZ.contactId()).quoteProb, pct: XZ.asCfg().pct };
     })()`);
     ok('输入框 change → settings 真的变了（quoteProb/asChat.pct）',
       bindTest.quoteProb === 77 && bindTest.pct === 66, JSON.stringify(bindTest));
-    await ev(`(function(){ XZ.data.settings.quoteProb = 0; XZ.data.settings.asChat.pct = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 0; XZ.behaviorOf(XZ.contactId()).asChat.pct = 0; XZ.save(); })()`);
 
     /* 收干随机性：一条回话一条、纯文字（媒体/拍一拍/收纳/拼句全关）、信箱闭嘴，
-       红包自动与「一起听」的 TA 邀请也关掉（它们都在「回完一批话」那个收尾上掷签，
+       红包自动也关掉（它在「回完一批话」那个收尾上掷签，
        不关的话任何一轮都可能多出一张卡搅局）；回话等 1~1.5 秒。 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.pokeProb = 0; s.bubbles = 1;
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.stkLikePct = 0; s.stkWantPct = 0;
       s.replyMin = 1; s.replyMax = 1.5;
       s.quoteProb = 0; s.rcProb = 0; s.rcRefix = 0;
       s.rnOn = true; s.rnProb = 0; s.rnTipOn = true; s.rnTipProb = 0;
-      s.strayOn = true; s.strayProb = 0;
       s.rpAuto = { pct: 0, daily: 0 };
-      try { var pc = XZ.plCfg(); pc.reqProb = 0; XZ.data.settings.player = pc; } catch (e) {}
       if (s.mail) s.mail.on = false;
       s.multiCard = Object.assign({}, s.multiCard || {}, { on: false });
       XZ.touch(); XZ.flush();
@@ -201,29 +219,30 @@ function getJSON(p) {
 
     /* ============ [2] 引用 quoteProb ============ */
     console.log('\n[2] 引用：TA 回话带上你最近一条话');
-    await ev(`(function(){ XZ.data.settings.quoteProb = 100; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 100; XZ.save(); })()`);
     await ev(`XZ.push('me', '我最近说的这句', null, XZ.contactId()); XZ.cxReply(false);`);
     let qm = await waitFor(async () => {
       const a = (await msgsOf()).filter(m => m.from === 'ta' && m.quote);
       return a.length ? a[a.length - 1] : null;
     }, 6000);
     ok('=100：回话带了引用块', !!qm, qm && JSON.stringify(qm.quote));
+    await sleep(850);
     ok('引用的是我最近那句（from:me / 原文）',
       qm && qm.quote && qm.quote.from === 'me' && qm.quote.text === '我最近说的这句',
       qm && JSON.stringify(qm.quote));
     const domQ = await ev(`document.querySelectorAll('.msg-quote').length`);
     ok('屏上画出了引用块（.msg-quote）', domQ >= 1, 'count=' + domQ);
     /* 反向：=0 不挂 */
-    await ev(`(function(){ XZ.data.settings.quoteProb = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 0; XZ.save(); })()`);
     let before = await taN();
     await ev(`XZ.push('me', '再测一句', null, XZ.contactId()); XZ.cxReply(false);`);
-    await waitFor(async () => (await taN()) > before, 6000);
+    await waitTa(before, 6000);
     const noQ = await ev(`(function(){ var a = (XZ.data.chats[XZ.contactId()]||{}).msgs||[]; for (var i=a.length-1;i>=0;i--) if (a[i].from==='ta') return a[i].quote ? 'has' : 'none'; return 'none'; })()`);
     ok('反向 =0：这一条没挂引用', noQ === 'none', noQ);
     /* 我的正话**全都**被撤回＝没有可引的，这条就不挂引用
        （撤回的那条没有正文；往前找也找不到，就不硬引）。 */
     await ev(`(function(){
-      XZ.data.settings.quoteProb = 100; XZ.save();
+      XZ.behaviorOf(XZ.contactId()).quoteProb = 100; XZ.save();
       var a = (XZ.data.chats[XZ.contactId()]||{}).msgs||[];
       for (var i = a.length - 1; i >= 0; i--) {
         if (a[i].from === 'me' && !a[i].kind) XZ.revokeMsg(a[i]);
@@ -232,10 +251,10 @@ function getJSON(p) {
     })()`);
     before = await taN();
     await ev(`XZ.cxReply(false);`);
-    await waitFor(async () => (await taN()) > before, 6000);
+    await waitTa(before, 6000);
     const noQ2 = await ev(`(function(){ var a = (XZ.data.chats[XZ.contactId()]||{}).msgs||[]; for (var i=a.length-1;i>=0;i--) if (a[i].from==='ta') return a[i].quote ? 'has' : 'none'; return 'none'; })()`);
     ok('我唯一的正话被撤回＝这条不挂引用（撤回的那条没有正文可引）', noQ2 === 'none', noQ2);
-    await ev(`(function(){ XZ.data.settings.quoteProb = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 0; XZ.save(); })()`);
 
     /* ============ [3] 撤回与补发 rcProb / rcRefix ============ */
     console.log('\n[3] 撤回与补发：说错又撤回');
@@ -244,10 +263,10 @@ function getJSON(p) {
        那是 _smoke_card_recall 的地盘；这里不钉就会被撤卡分支截胡。 */
     await ev(`(function(){ if (!XZ._pickOdds) XZ._pickOdds = XZ.pick; XZ.pick = function(){ return '好呀'; }; })()`);
     /* a) =100 / 补发=0：最后一条原地变 revoke，不补 */
-    await ev(`(function(){ XZ.data.settings.rcProb = 100; XZ.data.settings.rcRefix = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rcProb = 100; XZ.behaviorOf(XZ.contactId()).rcRefix = 0; XZ.save(); })()`);
     before = await taN();
     await ev(`XZ.push('me', '撤回这条试试', null, XZ.contactId()); XZ.cxReply(false);`);
-    await waitFor(async () => (await taN()) > before, 6000);
+    await waitTa(before, 6000);
     const revoked = await waitFor(async () => {
       const m = await lastTa();
       return m && m.kind === 'revoke' ? m : null;
@@ -260,10 +279,10 @@ function getJSON(p) {
     await sleep(3500);                    /* 撤回后 0.6~1.8s 是补发窗口，补发=0 不该有 */
     ok('补发=0：撤回后没有新话', (await taN()) === n1, 'n=' + n1);
     /* b) =100 / 补发=100：撤回后再补一条 */
-    await ev(`(function(){ XZ.data.settings.rcRefix = 100; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rcRefix = 100; XZ.save(); })()`);
     before = await taN();
     await ev(`XZ.push('me', '再撤一条', null, XZ.contactId()); XZ.cxReply(false);`);
-    await waitFor(async () => (await taN()) > before, 6000);
+    await waitTa(before, 6000);
     await waitFor(async () => {
       const m = await lastTa();
       return m && m.kind === 'revoke' ? m : null;
@@ -274,21 +293,21 @@ function getJSON(p) {
     const lastAfter = await lastTa();
     ok('补发的是普通气泡（不是 revoke）', lastAfter && lastAfter.kind !== 'revoke' && !!(lastAfter.text || lastAfter.media), JSON.stringify(lastAfter).slice(0, 80));
     /* c) 反向 =0 */
-    await ev(`(function(){ XZ.data.settings.rcProb = 0; XZ.data.settings.rcRefix = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rcProb = 0; XZ.behaviorOf(XZ.contactId()).rcRefix = 0; XZ.save(); })()`);
     before = await taN();
     await ev(`XZ.push('me', '不撤的对照', null, XZ.contactId()); XZ.cxReply(false);`);
-    await waitFor(async () => (await taN()) > before, 6000);
+    await waitTa(before, 6000);
     await sleep(4500);                    /* 撤回窗口 1.5~3.5s + 补发窗口 */
     const lastC = await lastTa();
     ok('反向 =0：这条好好的没被撤', !!lastC && lastC.kind !== 'revoke', JSON.stringify(lastC).slice(0, 60));
     /* 本节用完把取词还回去（后面的节照真库抽） */
     await ev(`(function(){ if (XZ._pickOdds) { XZ.pick = XZ._pickOdds; delete XZ._pickOdds; } })()`);
 
-    /* ============ [4] 已读不回 / 话没说出口 ============ */
-    console.log('\n[4] 回不回的闸：已读不回 / 话没说出口');
-    const sysN = async () => (await msgsOf()).filter(m => m.from === 'system' && (m.text === '对方已读不回' || m.text === '有句话没说出口')).length;
+    /* ============ [4] 已读不回 ============ */
+    console.log('\n[4] 回不回的闸：已读不回');
+    const sysN = async () => (await msgsOf()).filter(m => m.from === 'system' && m.text === '对方已读不回').length;
     /* a) rn=100 → 只落一行，不发气泡 */
-    await ev(`(function(){ XZ.data.settings.rnProb = 100; XZ.data.settings.strayProb = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 100; XZ.save(); })()`);
     let sysBefore = await sysN();
     before = await taN();
     await ev(`XZ.push('me', '你会回我吗', null, XZ.contactId()); XZ.cxReply(false);`);
@@ -297,16 +316,17 @@ function getJSON(p) {
     await sleep(2500);
     ok('那几秒里也没有气泡补落', (await taN()) === before, 'before=' + before);
     /* b) 保底：rn 归 0，上一轮没回 → 这轮必答 */
-    await ev(`(function(){ XZ.data.settings.rnProb = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 0; XZ.save(); })()`);
     before = await taN();
     await ev(`XZ.push('me', '这轮该回了吧', null, XZ.contactId()); XZ.cxReply(false);`);
-    const forced = await waitFor(async () => (await taN()) > before ? 'hit' : '', 8000);
+    const forced = await waitTa(before, 8000);
     ok('保底：上一轮没回，这一轮必回（不掷骰子）', forced === 'hit', forced);
-    /* c) 两枚都 100 → 保底让开：连击第 2 次起换小注 */
-    await ev(`(function(){ XZ.data.settings.rnProb = 100; XZ.data.settings.rnTipProb = 100; XZ.save(); })()`);
+    /* c) rn=100 连击 → 保底让开：第 2 次起换小注 */
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 100; XZ.behaviorOf(XZ.contactId()).rnTipProb = 100; XZ.save(); })()`);
     sysBefore = await sysN();
     await ev(`XZ.push('me', '连着不回试试', null, XZ.contactId()); XZ.cxReply(false);`);
     await waitFor(async () => (await sysN()) > sysBefore, 6000);         /* 第 1 击 */
+    await waitSettled();
     await ev(`XZ.push('me', '再连一次', null, XZ.contactId()); XZ.cxReply(false);`);
     const tipTexts = ['消息被阻挡 · 需要静心等待', 'TA 还没想好说什么', 'TA 在翻找字卡中', 'TA 还在忙碌中'];
     const tipLine = await waitFor(async () => {
@@ -317,38 +337,276 @@ function getJSON(p) {
       return '';
     }, 8000);
     ok('两枚都 100＝保底让开，连击第 2 次起换了一句小注', !!tipLine, tipLine);
-    /* d) stray 优先于 rn（拿落行的时间戳当记号，别认上一轮的旧行） */
-    await ev(`(function(){ XZ.data.settings.strayProb = 100; XZ.data.settings.rnProb = 100; XZ.save(); })()`);
-    const tD = await ev(`Date.now()`);
-    await ev(`XZ.push('me', '先掷哪枚', null, XZ.contactId()); XZ.cxReply(false);`);
-    const strayLine = await waitFor(async () => {
-      const a = await msgsOf();
-      for (let i = a.length - 1; i >= 0; i--) {
-        if (a[i].from === 'system' && a[i].t > tD) {
-          if (a[i].text === '有句话没说出口') return 'stray';
-          if (a[i].text === '对方已读不回') return 'rn';
-        }
-      }
-      return '';
-    }, 6000);
-    ok('两枚都 100：先掷「话没说出口」（它优先）', strayLine === 'stray', strayLine);
-    /* e) quick 档不掷（「继续说」必答） */
-    await ev(`(function(){ XZ.data.settings.rnProb = 100; XZ.data.settings.strayProb = 100; XZ.save(); })()`);
+    /* d) quick 档不掷（「继续说」必答） */
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnProb = 100; XZ.save(); })()`);
     before = await taN();
     await ev(`XZ.cxReply({ quick: true })`);
-    const quickHit = await waitFor(async () => (await taN()) > before ? 'hit' : '', 6000);
-    ok('quick 档不掷：继续说必答（rn/stray 全 100 也照回）', quickHit === 'hit', quickHit);
-    /* f) 反向：两枚开关全关 */
-    await ev(`(function(){ XZ.data.settings.rnOn = false; XZ.data.settings.strayOn = false; XZ.save(); })()`);
+    const quickHit = await waitTa(before, 6000);
+    ok('quick 档不掷：继续说必答（rn 100 也照回）', quickHit === 'hit', quickHit);
+    /* e) 反向：开关关掉 */
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).rnOn = false; XZ.save(); })()`);
     before = await taN();
     await ev(`XZ.push('me', '都关了', null, XZ.contactId()); XZ.cxReply(false);`);
-    const offHit = await waitFor(async () => (await taN()) > before ? 'hit' : '', 6000);
+    const offHit = await waitTa(before, 6000);
     ok('反向：开关全关＝照常回话', offHit === 'hit', offHit);
     await ev(`(function(){
-      XZ.data.settings.rnOn = true; XZ.data.settings.rnProb = 0; XZ.data.settings.rnTipProb = 0;
-      XZ.data.settings.strayOn = true; XZ.data.settings.strayProb = 0;
+      XZ.behaviorOf(XZ.contactId()).rnOn = true; XZ.behaviorOf(XZ.contactId()).rnProb = 0; XZ.behaviorOf(XZ.contactId()).rnTipProb = 0;
       XZ.save();
     })()`);
+
+    /* f2) 真实发送路径：上一轮多气泡还没收尾时再发一句，不能撞 pending 被吞。
+       钉住随机数让两条气泡间隔接近 650ms，给第二条消息留出明确的在途窗口。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.bubbles = 2; s.rnProb = 0;
+      window.__xzReplyRand = Math.random;
+      Math.random = function(){ return 0.99; };
+      XZ.save();
+    })()`);
+    before = await taN();
+    await sendFromInput('在途轮的第一句');
+    const midRound = await waitFor(async () => (await taN()) > before && await ev(`XZ.cxPending()`) ? 'hit' : '', 6000);
+    ok('真实发送：先等到上一轮第一条气泡落地、第二轮仍在途', midRound === 'hit', midRound);
+    await ev(`(function(){
+      XZ.behaviorOf(XZ.contactId()).rnProb = 100;
+      XZ.behaviorOf(XZ.contactId()).rnTipProb = 0;
+      Math.random = window.__xzReplyRand;
+      delete window.__xzReplyRand;
+      XZ.save();
+    })()`);
+    const tQueued = await ev(`Date.now()`);
+    await sendFromInput('在途轮的第二句');
+    await waitSettled();
+    const falseSilent = await ev(`(function(){
+      var t = ${tQueued};
+      return (XZ.chat(XZ.contactId()).msgs || []).some(function(m){
+        return m.from==='system' && m.t>=t && m.text==='对方已读不回';
+      });
+    })()`);
+    ok('在途时真实发送：前一轮随后答了，后一条不误报已读不回', falseSilent === false);
+    ok('连续发送：前一轮的答复没有把后一条吞掉', (await taN()) > before);
+    await ev(`(function(){
+      XZ.behaviorOf(XZ.contactId()).bubbles = 1; XZ.behaviorOf(XZ.contactId()).rnProb = 0;
+      XZ.save();
+    })()`);
+
+    /* h) 到点上限：数字字符串的 2~2 也必须严格等 2 秒，不能拼成 20.99 秒。
+       这条同时守「老档字符串」与「上下限相等多送 0.5 秒」两个时间线问题。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = '2'; s.replyMax = '2'; s.rnProb = 100;
+      window.__xzReplyRand = Math.random;
+      Math.random = function(){ return 0.99; };
+      XZ.save();
+    })()`);
+    sysBefore = await sysN();
+    const tBound = await ev(`Date.now()`);
+    await ev(`XZ.push('me', '两秒到点', null, XZ.contactId()); XZ.cxReply(false);`);
+    const boundLine = await waitFor(async () => {
+      const a = await msgsOf();
+      return a.find(m => m.from === 'system' && m.text === '对方已读不回' && m.t >= tBound) || false;
+    }, 3500);
+    ok('2~2 秒（字符串档）：约 2 秒到点，没有被拼成 20 秒', !!boundLine &&
+      boundLine.t - tBound >= 1500 && boundLine.t - tBound <= 2800,
+      boundLine ? 'elapsed=' + (boundLine.t - tBound) + 'ms' : 'none');
+    await ev(`(function(){
+      Math.random = window.__xzReplyRand; delete window.__xzReplyRand;
+      XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 1; XZ.save();
+    })()`);
+
+    /* h2) 用户口径：1~40 秒的局，一旦判定已读不回，最多 5 秒就触发。
+       结果必须在发送时掷定并落档，不能等 40 秒到点才知道自己不会回。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 1; s.replyMax = 40; s.rnProb = 100;
+      XZ.save();
+    })()`);
+    sysBefore = await sysN();
+    const tFive = await ev(`Date.now()`);
+    const fivePlan = await ev(`(function(){
+      XZ.push('me', '五秒内给出不回', null, XZ.contactId());
+      var sentAt = Date.now();
+      XZ.cxReply(false);
+      var r = XZ.data.cxReplyAt;
+      return r ? { at:r.at, sentAt:sentAt, silent:r.silent, dice:r.dice } : null;
+    })()`);
+    ok('发送时预掷：命中已读不回，结果写进在途档', !!fivePlan && fivePlan.silent === 'rn' && fivePlan.dice === true,
+      JSON.stringify(fivePlan));
+    ok('已读不回等待上限：到点时刻不超过发送后 5 秒', !!fivePlan && fivePlan.at - fivePlan.sentAt <= 5000,
+      fivePlan ? 'wait=' + (fivePlan.at - fivePlan.sentAt) + 'ms' : 'none');
+    const fiveLine = await waitFor(async () => {
+      const a = await msgsOf();
+      return a.find(m => m.from === 'system' && m.text === '对方已读不回' && m.t >= tFive) || false;
+    }, 5600);
+    ok('1~40 秒的局：已读不回实际在 5 秒内显示', !!fiveLine && fiveLine.t - tFive <= 5500,
+      fiveLine ? 'elapsed=' + (fiveLine.t - tFive) + 'ms' : 'none');
+
+    /* h3) 普通回复不受这 5 秒上限影响：仍然按自己的随机区间等待。 */
+    const normalPlan = await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 8; s.replyMax = 8; s.rnProb = 0;
+      XZ.push('me', '普通回复仍按八秒', null, XZ.contactId());
+      XZ.cxReply(false);
+      var r = XZ.data.cxReplyAt;
+      var out = r ? { wait:r.at-Date.now(), silent:r.silent } : null;
+      XZ.cxMarkAnswered(XZ.contactId());
+      return out;
+    })()`);
+    ok('普通回复不被误压到 5 秒：8 秒档仍排在未来', !!normalPlan && normalPlan.wait > 6000 && normalPlan.silent === '',
+      JSON.stringify(normalPlan));
+
+    /* h4) 刷新恢复沿用发送时掷出的 rn，不重掷、也不把 5 秒上限丢掉。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 1; s.replyMax = 40; s.rnProb = 100;
+      XZ.push('me', '刷新也守住五秒', null, XZ.contactId());
+      XZ.cxReply(false);
+      XZ.flush();
+    })()`);
+    sysBefore = await sysN();
+    await nav();
+    const replayPlan = await ev(`(function(){
+      var r = XZ.data.cxReplyAt;
+      return r ? { wait:r.at-Date.now(), silent:r.silent } : null;
+    })()`);
+    ok('刷新恢复：预掷的已读不回结果还在', !!replayPlan && replayPlan.silent === 'rn', JSON.stringify(replayPlan));
+    const replayLine = await waitFor(async () => (await sysN()) > sysBefore, 5600);
+    ok('刷新恢复：仍按 5 秒内的原到点时刻显示', replayLine === true);
+    await ev(`(function(){
+      XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 1; XZ.save();
+    })()`);
+
+    /* h5) 连续发送的独立沉默钟也要能刷新恢复：原消息带着 noReplyAt。 */
+    await ev(`(function(){
+      var cid = XZ.contactId(), s = XZ.behaviorOf(cid);
+      s.replyMin = 30; s.replyMax = 30; s.rnProb = 0;
+      var first = XZ.push('me', '先让上一轮跑着', null, cid);
+      XZ.cxReply({ cid:cid, trigger:first });
+      s.rnProb = 100;
+      var second = XZ.push('me', '这条独立五秒', null, cid);
+      XZ.cxReply({ cid:cid, trigger:second });
+      window.__xzLongFirstId = first.id;
+      XZ.flush();
+    })()`);
+    sysBefore = await sysN();
+    await nav();
+    const independentLine = await waitFor(async () => (await sysN()) > sysBefore, 6000);
+    ok('连续发送＋刷新：独立已读不回钟仍会补落', independentLine === true);
+    await ev(`(function(){
+      var msgs = XZ.chat(XZ.contactId()).msgs || [];
+      var first = msgs.find(function(m){ return m.text==='先让上一轮跑着'; });
+      if (first) XZ.cxMarkAnswered(XZ.contactId(), first);
+      XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 1;
+      XZ.behaviorOf(XZ.contactId()).rnProb = 0; XZ.save();
+    })()`);
+
+    /* g) 问答已经作答：当前普通回复轮必须当场结清，不能随后补「已读不回」。
+       先造一个 rn=100 必不回复的局，再让题卡在 1 秒内作答；旧逻辑会等到
+       聊天钟到点又落一行已读不回，新逻辑应当只留下答案。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 1; s.replyMax = 1; s.bubbles = 1;
+      s.rnOn = true; s.rnProb = 100;
+      XZ.push('me', '这道题你会怎么答', null, XZ.contactId());
+      XZ.cxReply(false);
+      XZ.save();
+    })()`);
+    const wrongCidCancel = await ev(`XZ.cxMarkAnswered('not-this-chat')`);
+    ok('问答作答只结清当前联系人：别个会话不误取消', wrongCidCancel === false);
+    const askId = await ev(`(function(){
+      var m = XZ.push('me', '选一个', { kind:'ask', ask:{
+        type:'choice', opts:['嗯','没有'], optImgs:null, imgs:[], pickMax:null,
+        status:'waiting', pickIdx:null, picksIdx:null, order:null, parts:null,
+        noAns:false, dueAt:Date.now()+120
+      }}, XZ.contactId());
+      XZ.Ask.arm(m, XZ.contactId());
+      return m.id;
+    })()`);
+    const askAnswered = await waitFor(async () => {
+      const a = await msgsOf();
+      const m = a.find(x => x.id === askId);
+      return m && m.ask && m.ask.status === 'answered';
+    }, 3000);
+    const afterAsk = await ev(`({ pending:XZ.cxPending(), at:XZ.data.cxReplyAt })`);
+    ok('问答到点：答案已经落卡', !!askAnswered, askId);
+    ok('问答作答：聊天回复轮当场结清、在途钟摘掉', !afterAsk.pending && !afterAsk.at, JSON.stringify(afterAsk));
+    const tAsk = await ev(`Date.now()`);
+    const taBeforeAskWait = await taN();
+    const sysBeforeAskWait = await sysN();
+    await sleep(1600);
+    const lateSilent = await ev(`(function(){
+      var t = ${tAsk};
+      return (XZ.chat(XZ.contactId()).msgs || []).some(function(m){
+        return m.from==='system' && m.t>=t && m.text==='对方已读不回';
+      });
+    })()`);
+    ok('问答作答后：不再补「已读不回」', lateSilent === false);
+    ok('问答作答后：也不再补一条重复的普通气泡', (await taN()) === taBeforeAskWait &&
+      (await sysN()) === sysBeforeAskWait);
+    await ev(`(function(){
+      XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 40;
+      XZ.behaviorOf(XZ.contactId()).rnProb = 0;
+      XZ.save();
+    })()`);
+
+    /* g2) 旧问答晚答：只能结清题卡之前的那一轮，不能误取消随后新消息。 */
+    const staleAsk = await ev(`(function(){
+      var cid = XZ.contactId(), s = XZ.behaviorOf(cid);
+      s.replyMin = 8; s.replyMax = 8; s.rnProb = 0;
+      var old = XZ.push('me', '很早以前的问题', { kind:'ask', ask:{
+        type:'choice', opts:['A','B'], optImgs:null, imgs:[], pickMax:null,
+        status:'answered', pickIdx:0, picksIdx:null, order:null, parts:null,
+        noAns:false, dueAt:Date.now()-10000
+      }}, cid);
+      old.t = Date.now()-10000;
+      var newer = XZ.push('me', '后来发的新消息', null, cid);
+      XZ.cxReply({ cid:cid, trigger:newer });
+      var before = XZ.cxPending();
+      var changed = XZ.cxMarkAnswered(cid, old);
+      var after = XZ.cxPending();
+      var cleaned = XZ.cxMarkAnswered(cid, newer);
+      return { before:before, changed:changed, after:after, cleaned:cleaned };
+    })()`);
+    ok('旧问答晚答：不会取消更新消息的回复轮', staleAsk.before && !staleAsk.changed && staleAsk.after,
+      JSON.stringify(staleAsk));
+    ok('当前消息自己的问答答复：仍能正常结清回复轮', staleAsk.cleaned === true);
+
+    /* i) 刷新恢复：聊天钟与题卡都从档上接回来时，问答作答同样要结清回复轮。
+       这是「发题后立刻刷新」的真实路径，不能只在当前页面里有效。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 5; s.replyMax = 5; s.rnProb = 100;
+      XZ.push('me', '刷新后这题也要答', null, XZ.contactId());
+      XZ.cxReply(false);
+      var m = XZ.push('me', '刷新后选一个', { kind:'ask', ask:{
+        type:'choice', opts:['好','再说'], optImgs:null, imgs:[], pickMax:null,
+        status:'waiting', pickIdx:null, picksIdx:null, order:null, parts:null,
+        noAns:false, dueAt:Date.now()+1500
+      }}, XZ.contactId());
+      XZ.Ask.arm(m, XZ.contactId());
+      window.__xzReloadAskId = m.id;
+      XZ.flush();
+    })()`);
+    const reloadAskId = await ev(`window.__xzReloadAskId`);
+    await nav();
+    const reloadAnswered = await waitFor(async () => {
+      const a = await msgsOf();
+      const m = a.find(x => x.id === reloadAskId);
+      return m && m.ask && m.ask.status === 'answered';
+    }, 4000);
+    const reloadState = await ev(`({ pending:XZ.cxPending(), at:XZ.data.cxReplyAt })`);
+    ok('刷新后：补回来的问答正常作答', !!reloadAnswered, reloadAskId);
+    ok('刷新后：问答作答也结清补回来的聊天回复轮', !reloadState.pending && !reloadState.at,
+      JSON.stringify(reloadState));
+    const tReloadAsk = await ev(`Date.now()`);
+    await sleep(4000);
+    const reloadLateSilent = await ev(`(function(){
+      var t = ${tReloadAsk};
+      return (XZ.chat(XZ.contactId()).msgs || []).some(function(m){
+        return m.from==='system' && m.t>=t && m.text==='对方已读不回';
+      });
+    })()`);
+    ok('刷新后：过了原聊天钟也不再补「已读不回」', reloadLateSilent === false);
 
     /* ============ [5] 主动开口 asChat / asTick ============ */
     console.log('\n[5] TA 主动开口：排钟、掷中、反向、持久');
@@ -362,7 +620,7 @@ function getJSON(p) {
     /* b) 到点掷中：说 minN~maxN 条 */
     await ev(`(function(){
       var c = XZ.asCfg(); c.on = true; c.pct = 100; c.minN = 2; c.maxN = 2; c.minMin = 30; c.maxMin = 30;
-      XZ.data.settings.asChat = c;
+      XZ.behaviorOf(XZ.contactId()).asChat = c;
       XZ.data.asAt.c0 = Date.now() - 1000;
       XZ.save();
     })()`);
@@ -372,16 +630,16 @@ function getJSON(p) {
       rB.spoke === 'c0' && (await taN()) - nA === 2, 'spoke=' + rB.spoke + ' Δ=' + ((await taN()) - nA));
     ok('说完钟重排在未来（不连发）', await clockAhead());
     /* c) 反向 pct=0 */
-    await ev(`(function(){ var c = XZ.asCfg(); c.pct = 0; XZ.data.settings.asChat = c; XZ.data.asAt.c0 = Date.now() - 1000; XZ.save(); })()`);
+    await ev(`(function(){ var c = XZ.asCfg(); c.pct = 0; XZ.behaviorOf(XZ.contactId()).asChat = c; XZ.data.asAt.c0 = Date.now() - 1000; XZ.save(); })()`);
     nA = await taN();
     let rC = await ev(`XZ.asTick()`);
     ok('反向 pct=0：重排不投', rC.reason === 'miss' && (await taN()) === nA, JSON.stringify(rC));
     /* d) 反向 on=false */
-    await ev(`(function(){ var c = XZ.asCfg(); c.on = false; XZ.data.settings.asChat = c; XZ.data.asAt.c0 = Date.now() - 1000; XZ.save(); })()`);
+    await ev(`(function(){ var c = XZ.asCfg(); c.on = false; XZ.behaviorOf(XZ.contactId()).asChat = c; XZ.data.asAt.c0 = Date.now() - 1000; XZ.save(); })()`);
     let rD = await ev(`XZ.asTick()`);
     ok('反向 on=false：钟照走、话不说', rD.reason === 'off', JSON.stringify(rD));
     /* e) 过期（超 3 分钟宽限）＝只重排不补发 */
-    await ev(`(function(){ var c = XZ.asCfg(); c.on = true; c.pct = 100; XZ.data.settings.asChat = c; XZ.data.asAt.c0 = Date.now() - 10 * 60000; XZ.save(); })()`);
+    await ev(`(function(){ var c = XZ.asCfg(); c.on = true; c.pct = 100; XZ.behaviorOf(XZ.contactId()).asChat = c; XZ.data.asAt.c0 = Date.now() - 10 * 60000; XZ.save(); })()`);
     nA = await taN();
     let rE = await ev(`XZ.asTick()`);
     ok('过期不补发：只重排（后台冻结回来的口径）', rE.reason === 'stale' && (await taN()) === nA, JSON.stringify(rE));
@@ -402,6 +660,34 @@ function getJSON(p) {
       return r;
     })()`);
     ok('池空＝重排不投（reason:empty）', emptyRes.reason === 'empty', JSON.stringify(emptyRes));
+
+    console.log('\n[6] 跨联系人取卡：主动开口 / 每日留言 / 延迟回话各用目标 cid');
+    const scoped = await ev(`(function(){
+      var a = 'c0', b = XZ.addContact({name:'范围B'}).id;
+      var ga = XZ.newGroup({name:'A专属',category:'主字卡',scope:'own',contactId:a});
+      var gb = XZ.newGroup({name:'B专属',category:'主字卡',scope:'own',contactId:b});
+      XZ.addCards(ga.id,['A的专属句']); XZ.addCards(gb.id,['B的专属句']);
+      XZ.data.groups.forEach(function(g){ g.off = g.id!==ga.id && g.id!==gb.id; });
+      XZ.data.activeChat = a;
+      var c = XZ.asCfg(b); c.on=true; c.pct=100; c.minN=1; c.maxN=1; c.minMin=30; c.maxMin=30;
+      XZ.behaviorOf(b).multiCard = { on:false, pct:0, min:2, max:5, rand:false, syms:[' '] };
+      XZ.data.asAt[a] = Date.now()+3600000; XZ.data.asAt[b] = Date.now()-1000;
+      XZ.asTick();
+      var as = XZ.chat(b).msgs.filter(function(m){return m.from==='ta';});
+      var asText = as.length ? as[as.length-1].text : '';
+      XZ.dailyLog(b).push({d:new Date().toDateString(),t:Date.now(),text:'给B留言',mine:'给B留言',mineAt:Date.now(),ta:'',taAt:Date.now()-1000,taDone:false,miss:false,cid:b});
+      XZ.dailyTick();
+      var dm = XZ.chat(b).msgs.filter(function(m){return m.from==='ta'&&m.kind==='daily';});
+      var dailyText = dm.length ? dm[dm.length-1].text : '';
+      XZ.behaviorOf(b).replyMin=1; XZ.behaviorOf(b).replyMax=1;
+      XZ.cardReplyLater(b);
+      return {b:b,asText:asText,dailyText:dailyText};
+    })()`);
+    await sleep(1500);
+    const laterText = await ev(`(function(){ var a=XZ.chat(${JSON.stringify(scoped.b)}).msgs.filter(function(m){return m.from==='ta';}); return a.length?a[a.length-1].text:''; })()`);
+    ok('主动开口用目标联系人的专属池', scoped.asText === 'B的专属句', JSON.stringify(scoped));
+    ok('每日留言用目标联系人的专属池', scoped.dailyText === 'B的专属句', JSON.stringify(scoped));
+    ok('延迟回话用目标联系人的专属池', laterText === 'B的专属句', laterText);
 
     ok('没有控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
 

@@ -5,12 +5,37 @@ apply plugin: 'com.android.application'
    versionCode 用上海时间的秒数，保证每次重打都比上一发大（系统才肯装）。
    最后那行 XZ_VERSION 给 build-apk.mjs 读回去拼交付文件名。 */
 def xzNow = new Date()
-def xzVersionName = '0.3.67-native'
+def xzVersionName = '0.3.276-native'
 def xzVersionCode = (int) ((xzNow.time - 1577836800000L) / 1000L)
 logger.lifecycle("XZ_VERSION ${xzVersionName} ${xzVersionCode}")
 
+/* 正式签名（2026-11-28）：密钥与口令不进仓库，build-apk.mjs --release 时把仓库外的
+   xuzika-signing.env 写成构建树里的 local.properties，这里只读那一格。
+   没有这份文件时照旧出 debug 包，开发流程不受影响。 */
+def xzSigning = new Properties()
+def xzSigningFile = rootProject.file('local.properties')
+if (xzSigningFile.exists()) xzSigningFile.withInputStream { xzSigning.load(it) }
+def xzStore = xzSigning.getProperty('xzk.storeFile')
+def xzHasSigning = xzStore && file(xzStore).exists()
+
 android {
     namespace "com.xuzika.app"
+    /* 源码含大量中文注释，一律按 UTF-8 读。不写这一格时，某些 gradle/JDK 组合会
+       落到平台默认编码（中文 Windows 上是 GBK），把 UTF-8 的全角标点读成非法字符
+       （「非法字符: '\u300d'」＝「」被按 GBK 拆错）。这一格是显式口径，不是补丁。 */
+    compileOptions {
+        encoding "UTF-8"
+    }
+    signingConfigs {
+        release {
+            if (xzHasSigning) {
+                storeFile file(xzStore)
+                storePassword xzSigning.getProperty('xzk.storePassword')
+                keyAlias xzSigning.getProperty('xzk.keyAlias')
+                keyPassword xzSigning.getProperty('xzk.keyPassword')
+            }
+        }
+    }
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.xuzika.app"
@@ -29,6 +54,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (xzHasSigning) signingConfig signingConfigs.release
         }
     }
 }

@@ -28,22 +28,22 @@
     return (+p[1]) + '月' + (+p[2]) + '日';
   }
 
-  /* 某天落在哪一条已记的经期里（含首尾），返回那一条；没落就 null */
+  /* 某天落在哪一条已记的经期里——判定收口到内核 activeOn，
+     进行中且过了推算结束日的那条也算「还没完」，跟大卡/日历同一口径 */
   function recAt(day) {
-    var rec = P.records(), i, sp;
-    for (i = 0; i < rec.length; i++) {
-      sp = P.spanOf(rec[i]);
-      if (day >= sp.start && day <= sp.end) return rec[i];
-    }
-    return null;
+    return P.activeOn(day);
   }
 
   XZ.ViewPeriod = {
     mount: function (root) {
       P = XZ.Period;
-      var todayStr = P.today();
-      var tp = P.parse(todayStr);
-      var viewY = tp.getFullYear(), viewM = tp.getMonth();   // 日历当前查看的年月
+      var viewY, viewM, lastDay = '';
+      /* 今天与「回到这个月」一律现取（2026-11-30）：页面挂着过午夜/跨月不再停在昨天那格 */
+      function syncToday() {
+        var tp = P.parse(P.today());
+        viewY = tp.getFullYear(); viewM = tp.getMonth(); lastDay = P.today();
+      }
+      syncToday();
 
       root.innerHTML =
         '<div class="view pdpage">' + topbar() +
@@ -73,24 +73,51 @@
       var calEl = root.querySelector('#pdCal');
       var listEl = root.querySelector('#pdList');
       var countEl = root.querySelector('#pdCount');
+      var wrapEl = root.querySelector('.pd-list-wrap');
+      var addEl = root.querySelector('#pdAdd');
+
+      function basisText() {
+        var b = P.basis();
+        /* 起伏大到平均值不代表任何一次时，照实把几次间隔说出来，不报一个假「平均 28 天」 */
+        if (b.volatile) {
+          return '最近几次间隔 ' + b.gaps.join('、') + ' 天，起伏较大；下一次按最近一次的 ' +
+            b.gaps[b.gaps.length - 1] + ' 天算，前后浮动约 ' + b.fuzz + ' 天，仅供参考。';
+        }
+        if (!b.count) return '还没有可用的周期间隔，先按基准 ' + b.baseline + ' 天推算；记满两三次会更有参考价值。';
+        if (b.count === 1) return '只参考最近 1 次间隔，预测仅供参考；前后浮动约 ' + b.fuzz + ' 天，再记几次会更稳。';
+        return '按最近 ' + b.count + ' 次有效间隔推算，前后浮动约 ' + b.fuzz + ' 天。';
+      }
 
       /* ---------- 顶部状态：一句安静的话 + 一个大数 ---------- */
       function paintHero() {
-        var s = P.status();
+        var s = P.status(), basis = P.basis();
         var big, lead, sub;
         var rg = s.next ? P.rangeOf(s.next) : null;
-        var nextTxt = s.next ? (+s.next.split('-')[1]) + '/' + (+s.next.split('-')[2]) : '—';
+        var nextTxt = s.next ? dayCN(s.next) : '—';
         if (s.kind === 'period') {
           big = '<em>' + s.dayN + '</em><span class="pd-big-u">天</span>';
           lead = '今天，第 ' + s.dayN + ' 天';
-          /* 经期中也把下次说出来——这时候恰恰最想知道，别只丢一个天数 */
-          sub = '约 ' + dayCN(s.endSp) + ' 结束；下次在 ' + dayCN(rg.lo) + ' — ' + dayCN(rg.hi) + ' 之间。';
+          /* 经期中也把下次说出来——这时候恰恰最想知道，别只丢一个天数。
+             推算的结束日已经过去时不能说「约过去某天结束」，改成请补结束日。 */
+          sub = s.over
+            ? '已经第 ' + s.dayN + ' 天，还没记结束；记上之后，下次的日子才算得准。'
+            : '约 ' + dayCN(s.endSp) + ' 结束；下次在 ' + dayCN(rg.lo) + ' — ' + dayCN(rg.hi) + ' 之间。';
         } else if (s.kind === 'wait') {
-          big = s.days > 0
-            ? '<em>' + s.days + '</em><span class="pd-big-u">天后</span>'
-            : '<em>就</em><span class="pd-big-u">是这几天</span>';
-          lead = '照从前的间隔，就在这些天';
-          sub = '大约 ' + dayCN(rg.lo) + ' — ' + dayCN(rg.hi) + '，前后浮动几天都算准。';
+          if (s.days < 0) {
+            /* 旧账里最近一次早过了：再拿老区间说「就是这几天」会骗人 */
+            big = '<em>已过</em>';
+            lead = '预计的日子过了，记一次新的吧';
+            sub = '接着往下记，往后推的日子才准。';
+          } else {
+            big = s.days > 0
+              ? '<em>' + s.days + '</em><span class="pd-big-u">天后</span>'
+              : '<em>就</em><span class="pd-big-u">就是这几天</span>';
+            /* 起伏大时按最近一次真实间隔说，不拿假平均数当「照从前的间隔」 */
+            lead = basis.volatile ? '这几回忽长忽短，按最近一次往下望' : '照从前的间隔，就在这些天';
+            sub = basis.volatile
+              ? '最近几次 ' + basis.gaps.join('、') + ' 天，前后浮动约 ' + basis.fuzz + ' 天，仅供参考。'
+              : '大约 ' + dayCN(rg.lo) + ' — ' + dayCN(rg.hi) + '，前后浮动几天都算准。';
+          }
         } else {
           big = '<em>—</em>';
           lead = '还没有记过';
@@ -104,8 +131,12 @@
           '<div class="pd-stats">' +
           '<div><b>' + s.cycle + '</b><small>平均周期 · 天</small></div>' +
           '<div><b>' + s.len + '</b><small>持续 · 天</small></div>' +
-          '<div><b>' + nextTxt + '</b><small>下次预计 · 月/日</small></div>' +
-          '</div>';
+          (s.next
+            ? '<button type="button" class="pd-nextjump" id="pdNextJump" aria-label="在月历里看 ' + dayCN(s.next) + '">' +
+              '<b>' + nextTxt + '</b><small>下次预计 ›</small></button>'
+            : '<div><b>' + nextTxt + '</b><small>下次预计</small></div>') +
+          '</div>' +
+          '<p class="pd-basis" id="pdBasis">' + XZ.esc(basisText()) + '</p>';
       }
 
       /* ---------- 进行中却早过了平均天数：提醒补结束日，不然下次推算偏早 ---------- */
@@ -115,12 +146,13 @@
         nudgeEl.innerHTML =
           '<button type="button" class="pd-nudge" id="pdNudgeBtn">' +
           '<i class="pd-nd-dot" aria-hidden="true"></i>' +
-          '<span>' + dayCN(c.start) + ' 那次还没记结束？补上结束日，下次推算才准。</span>' +
+          '<span>' + dayCN(c.start) + ' 那次还没记结束？点这里补上。</span>' +
           '<em aria-hidden="true">›</em></button>';
       }
 
       /* ---------- 月历：周一打头，实际经期实底、预测描边、今天一点 ---------- */
       function paintCal() {
+        var tdy = P.today();
         var first = new Date(viewY, viewM, 1);
         var dow = (first.getDay() + 6) % 7;             // 周一＝0
         var dim = new Date(viewY, viewM + 1, 0).getDate();
@@ -129,9 +161,11 @@
         for (d = 1; d <= dim; d++) {
           day = viewY + '-' + ('0' + (viewM + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
           st = P.dayState(day);
-          cls = 'pd-cell' + (st ? ' ' + st : '') + (day === todayStr ? ' today' : '');
+          cls = 'pd-cell' + (st ? ' ' + st : '') + (day === tdy ? ' today' : '');
           cells += '<button type="button" class="' + cls + '" data-day="' + day + '"' +
-            ' aria-label="' + day + (st === 'period' ? ' 经期' : st === 'predict' ? ' 预计' : '') + '">' +
+            (day === tdy ? ' aria-current="date"' : '') +
+            ' aria-label="' + day + (day === tdy ? ' 今天' : '') +
+            (st === 'period' ? ' 经期' : st === 'predict' ? ' 预计' : '') + '">' +
             '<span>' + d + '</span></button>';
         }
         calEl.innerHTML =
@@ -153,34 +187,119 @@
       function paintList() {
         var rec = P.records().slice().reverse(), i;
         countEl.textContent = rec.length ? '共 ' + rec.length + ' 次' : '';
+        wrapEl.classList.toggle('is-empty', !rec.length);
         if (!rec.length) {
-          listEl.innerHTML = '<p class="pd-empty">还没有记录。点上面的日子，或按「记一次」。</p>';
+          /* 大卡已经说过「还没有记过／记下一次开始的日期」，这里不再重复一遍 */
+          listEl.innerHTML = '';
           return;
         }
+        var avg = P.avgCycle(), newestId = rec.length ? rec[0].id : '';
+        /* rec 是倒序，rec[0] 才是日期最近的一次；别的未收尾都是老账，只标记不弹提示 */
         listEl.innerHTML = rec.map(function (c, idx) {
           var sp = P.spanOf(c);
           var older = rec[idx + 1];              // 倒序里下一条＝时间上更早的一次
           var gap = older ? P.diff(older.start, c.start) : 0;   // 距上次的间隔，恒为正
+          var delta = gap ? gap - avg : 0;
+          /* 偏差满两天才说，差一天是噪音；写成「晚/早」不带负号 */
+          var offset = Math.abs(delta) >= 2
+            ? ' · 比平时' + (delta > 0 ? '晚' : '早') + Math.abs(delta) + ' 天' : '';
           var tail = c.end ? '记到 ' + dayCN(c.end) : '进行中';
-          return '<button type="button" class="pd-row" data-id="' + XZ.esc(c.id) + '">' +
+          /* 老账已经不催补了（stale 不弹、check 不挡），列表里也别再写「点这行补上」——
+             只留一句中性事实，免得几十天前的账天天催。 */
+          var oldOpen = !c.end && c.id !== newestId ? ' · 没收尾' : '';
+          /* 长跨度这条本身横跨好几个周期，标题已经说了「共 N 天」；
+             再拿「距上次/比平时」这两个按开始日算的指标上去，读着像算错。
+             这类行只报「跨度偏长 + 核对」，间隔与偏差都不摆。 */
+          var gapPart = sp.long ? '' : (gap ? ' · 距上次 ' + gap + ' 天' : '') + offset;
+          var longTip = sp.long ? ' · 跨度偏长，核对下结束日' : '';
+          return '<button type="button" class="pd-row' + (oldOpen || longTip ? ' pd-row-tip' : '') + '" data-id="' + XZ.esc(c.id) + '">' +
             '<span class="pd-row-d">' + (+sp.start.split('-')[1]) + '/' + (+sp.start.split('-')[2]) + '</span>' +
             '<span class="pd-row-m"><b>' + dayCN(sp.start) + ' 起 · 共 ' + sp.days + ' 天</b>' +
-            '<small>' + XZ.esc(tail) + (gap ? ' · 距上次 ' + gap + ' 天' : '') +
-            (c.note ? ' · ' + XZ.esc(c.note) : '') + '</small></span>' +
+            '<small>' + XZ.esc(tail) + gapPart +
+            (c.note ? ' · ' + XZ.esc(c.note) : '') + oldOpen + longTip + '</small></span>' +
             '<span class="pd-row-go">›</span></button>';
         }).join('');
       }
 
-      function paintAll() { paintHero(); paintNudge(); paintCal(); paintList(); }
+      function paintAction() {
+        var s = P.status(), stale = P.stale(), active = recAt(P.today());
+        var label = '记 一 次', mode = 'form';
+        if (stale) {
+          label = '补上次结束日'; mode = 'stale';
+        } else if (s.kind === 'period') {
+          if (active && !active.end) { label = '这次今天结束'; mode = 'end'; }
+          else { label = '查看这次记录'; mode = 'view'; }
+        } else if (s.kind === 'wait') {
+          var rg = P.rangeOf(s.next);
+          if (s.days <= 0 || (P.today() >= rg.lo && P.today() <= rg.hi)) {
+            label = '这次今天来了'; mode = 'start';
+          }
+        }
+        addEl.textContent = label;
+        addEl.dataset.mode = mode;
+      }
+
+      function paintAll() { paintHero(); paintNudge(); paintCal(); paintList(); paintAction(); }
+
+      function conflictText(chk) {
+        if (!chk || !chk.conflict) return '这段日子没能记下。';
+        if (chk.code === 'duplicate') return '这一天已经记过了。';
+        if (chk.code === 'open-previous') return dayCN(chk.conflict.start) + ' 那次还没结束，先给它补个结束日。';
+        return '这段时间和 ' + dayCN(chk.conflict.start) + ' 那次重叠了。';
+      }
+
+      function continueAfterClose(chk, start) {
+        XZ.confirm({
+          title: '上一次还没记结束',
+          body: dayCN(chk.conflict.start) + ' 那次还在进行中。先补上结束日，再记这次开始，可以吗？',
+          okText: '去补结束日', cancelText: '再想想'
+        }).then(function (yes) {
+          if (!yes) return;
+          XZ.closeSheet();
+          openRecord(chk.conflict.id, null, start);
+        });
+      }
+
+      function quickStart() {
+        var input = { start: P.today(), end: '', note: '' };
+        var chk = P.check(input, null, true);
+        if (!chk.ok) {
+          if (chk.code === 'open-previous') continueAfterClose(chk, input.start);
+          else XZ.toast(conflictText(chk));
+          return;
+        }
+        if (!P.add(input)) { XZ.toast('这次没能记下，请再试一次。'); return; }
+        paintAll();
+        XZ.toast('记下了，这次从今天开始。');
+      }
+
+      function quickEnd() {
+        var cur = recAt(P.today());
+        if (!cur || cur.end) { if (cur) openRecord(cur.id, null); return; }
+        if (!P.update(cur.id, { end: P.today() })) { openRecord(cur.id, null); return; }
+        paintAll();
+        XZ.toast('这次记全了。');
+      }
+
+      function runPrimary() {
+        var mode = addEl.dataset.mode;
+        if (mode === 'start') quickStart();
+        else if (mode === 'end') quickEnd();
+        else if (mode === 'stale') { var c = P.stale(); if (c) openRecord(c.id, null); }
+        else if (mode === 'view') { var cur = recAt(P.today()); if (cur) openRecord(cur.id, null); }
+        else openRecord(null, P.today());
+      }
 
       /* ---------- 记一次 / 改一次 ----------
          id 为空＝新增；传 start 预填那天（点日历进来）。结束日留空＝还在进行中。 */
-      function openRecord(id, presetDay) {
+      function openRecord(id, presetDay, followStart) {
         var cur = id ? P.byId(id) : null;
         var st = P.stale();
-        /* 过期太久的记录不该一键「就在今天结束」——那会拉出一条几十天的假经期 */
-        var canFinish = cur && !cur.end && (!st || st.id !== cur.id);
-        var start = cur ? cur.start : (presetDay || todayStr);
+        var nextStart = followStart || '';
+        /* 过期太久的记录不该一键「就在今天结束」——那会拉出一条几十天的假经期。
+           接着要记新一次时也不能一键收到今天，否则两次会重叠。 */
+        var canFinish = cur && !cur.end && !nextStart && (!st || st.id !== cur.id);
+        var start = cur ? cur.start : (presetDay || P.today());
         var end = cur ? cur.end : '';
         var note = cur ? cur.note : '';
         var body =
@@ -193,6 +312,9 @@
           '<input class="input" id="pdEnd" value="' + XZ.esc(end) + '"></div>' +
           '<div class="pd-frow"><label for="pdNote">记一句 <small>（选填）</small></label>' +
           '<input class="input" type="text" id="pdNote" maxlength="60" placeholder="比如：这几天有点累" value="' + XZ.esc(note) + '"></div>' +
+          /* 跨度明显偏长只提示核对，不自动改数据——也许是真忘了收尾，也许真就那么长 */
+          (cur && P.spanOf(cur).long
+            ? '<p class="pd-longtip">这次记了 ' + P.spanOf(cur).days + ' 天，比平常长不少；结束日是不是填错了？</p>' : '') +
           (canFinish ? '<button type="button" class="pd-finish" id="pdFinish">就在今天结束</button>' : '') +
           (cur ? '<button type="button" class="pd-del" id="pdDel">删掉这一次</button>' : '') +
           '</div>';
@@ -203,15 +325,30 @@
           XZ.dateField(sEl);                /* 站内自绘日历，替掉浏览器默认那张 */
           XZ.dateField(eEl, { placeholder: '还没结束' });
           function save() {
-            var s = sEl.value, e = eEl.value;
+            var s = sEl.value, e = eEl.value, note = nEl.value.trim();
             if (!P.valid(s)) { XZ.toast('先选一个开始的日子。'); return; }
+            if (s > P.today()) { XZ.toast('还没到的日子，先不记。'); return; }
             if (e && !P.valid(e)) { XZ.toast('结束那天填得不对。'); return; }
+            if (e && e > P.today()) { XZ.toast('还没到的日子，先不记。'); return; }
             if (e && P.diff(s, e) < 0) { XZ.toast('结束那天在开始之前了。'); return; }
-            if (cur) P.update(cur.id, { start: s, end: e, note: nEl.value.trim() });
-            else P.add({ start: s, end: e, note: nEl.value.trim() });
+            if (nextStart && e && e >= nextStart) { XZ.toast('上一次的结束日要早于这次开始。'); return; }
+            var input = { start: s, end: e, note: note };
+            var chk = P.check(input, cur ? cur.id : null, !cur);
+            if (!chk.ok) {
+              if (!cur && chk.code === 'open-previous') continueAfterClose(chk, s);
+              else XZ.toast(conflictText(chk));
+              return;
+            }
+            var saved = cur ? P.update(cur.id, input) : P.add(input);
+            if (!saved) { XZ.toast('这段日子没能记下，请再试一次。'); return; }
+            if (nextStart && !P.add({ start: nextStart, end: '', note: '' })) {
+              XZ.closeSheet(); paintAll();
+              XZ.toast('上一次收好了，但新的一次没能记下；请再点一次主按钮。');
+              return;
+            }
             XZ.closeSheet();
             paintAll();
-            XZ.toast(cur ? '改好了。' : '记下了。');
+            XZ.toast(nextStart ? '上一次收好了，这次也记下了。' : cur ? '改好了。' : '记下了。');
           }
           /* 底栏常驻存钮：内容长出滚动条也够得着（从当前 sheet 内取，别全局摸） */
           var ft = bd.parentNode.querySelector('.sheet-ft');
@@ -237,7 +374,7 @@
         var del = bd.querySelector('#pdDel');
         if (del) del.addEventListener('click', function () {
             XZ.confirm({
-              title: '删掉这一次？', body: '删了就找不回来了，推算也会跟着变。',
+              title: '删掉这一次？', body: '删了就找不回来了。',
               okText: '删掉', cancelText: '再想想', danger: true
             }).then(function (yes) {
               if (!yes) return;
@@ -255,7 +392,7 @@
         var s = P.settings();
         var body =
           '<div class="pd-form">' +
-          '<p class="pd-hint">记满两三次之后，周期与天数会按你实际记的算；这里填的只在开头兜个底。</p>' +
+          '<p class="pd-hint">这里填的只在开头兜个底，之后按你实际记的算。</p>' +
           '<div class="pd-frow"><label for="pdCycle">周期大概几天</label>' +
           '<input class="input" type="number" id="pdCycle" min="18" max="60" value="' + s.cycleLen + '"></div>' +
           '<div class="pd-frow"><label for="pdLen">通常持续几天</label>' +
@@ -284,8 +421,19 @@
 
       /* ---------- 事件 ---------- */
       root.querySelector('[data-go]').addEventListener('click', function () { XZ.back('home'); });
-      root.querySelector('#pdAdd').addEventListener('click', function () { openRecord(null, todayStr); });
+      addEl.addEventListener('click', runPrimary);
       root.querySelector('#pdSet').addEventListener('click', openSettings);
+      /* 「下次预计」一点，月历直接翻到那个月——跨月预测不必自己按好几次下个月 */
+      heroEl.addEventListener('click', function (e) {
+        var jump = e.target.closest ? e.target.closest('#pdNextJump') : null;
+        if (!jump) return;
+        var next = P.status().next;
+        if (!next) return;
+        var tp = P.parse(next);
+        viewY = tp.getFullYear(); viewM = tp.getMonth();
+        paintCal();
+        if (calEl.scrollIntoView) calEl.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
       nudgeEl.addEventListener('click', function (e) {
         if (!e.target.closest || !e.target.closest('#pdNudgeBtn')) return;
         var c = P.stale();
@@ -296,7 +444,7 @@
         var nav = e.target.closest ? e.target.closest('[data-nav]') : null;
         if (nav) {
           var n = +nav.dataset.nav;
-          if (n === 0) { viewY = tp.getFullYear(); viewM = tp.getMonth(); }
+          if (n === 0) { syncToday(); }
           else {
             viewM += n;
             if (viewM < 0) { viewM = 11; viewY--; }
@@ -309,7 +457,7 @@
         if (!cell) return;
         var day = cell.dataset.day;
         /* 还没到的日子只读：点未来格弹个空表单，容易误记成一个不存在的开始日 */
-        if (day > todayStr) { XZ.toast('还没到的日子，先不记。'); return; }
+        if (day > P.today()) { XZ.toast('还没到的日子，先不记。'); return; }
         var hit = recAt(day);
         if (hit) openRecord(hit.id, null);
         else openRecord(null, day);
@@ -321,8 +469,15 @@
       });
 
       paintAll();
-      /* 这一页没有常驻钟、没有 document 级监听，返回 null 即无需 cleanup。 */
-      return null;
+
+      /* 跨午夜/跨月：页面挂着不刷时，切回前台发现「今天」变了就整页重画。
+         不挂常驻钟，离开页面由路由调 cleanup 撤监听。 */
+      function onVisible() {
+        if (document.visibilityState !== 'visible') return;
+        if (P.today() !== lastDay) { syncToday(); paintAll(); }
+      }
+      document.addEventListener('visibilitychange', onVisible);
+      return function () { document.removeEventListener('visibilitychange', onVisible); };
     }
   };
 })();

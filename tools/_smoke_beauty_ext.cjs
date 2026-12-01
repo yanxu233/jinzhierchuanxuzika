@@ -7,7 +7,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
-const ROOT = 'C:/Users/Administrator/Desktop/序字卡', OUT = __dirname;
+const ROOT = path.resolve(__dirname, '..'), OUT = __dirname;
 const PORT = 8792;
 const URL = 'http://127.0.0.1:' + PORT + '/index.html';
 const PROFILE = path.join(require('os').tmpdir(), 'xz-beauty-ext-' + Date.now());

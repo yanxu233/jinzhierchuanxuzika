@@ -1,0 +1,583 @@
+/* ===========================================================
+   序字卡 · 诊断（信息诊断 / 屏幕诊断）
+   ------------------------------------------------------------
+   为什么要有：用户报「闪退 / 排版错 / 键盘挡住输入框」时，手机上的控制台拿不到，
+   光靠截图只能猜。这里给两条只读的出口，都在「设置 → 这台设备」里：
+     · 信息诊断：应用与设备、运行环境、存档体量、关键设置、APK 原生状态、最近错误；
+     · 屏幕诊断：视口 / 安全区 / 键盘、横向溢出、过小字号、浮层 z-index、当前页面。
+   两页都能「复制」和「导出 .txt」；导出的文件走 XZ.download（APK 里直接落「下载」）。
+
+   错误沉淀从本文件加载那一刻就挂上（它排在 core.js 之前）：window error、
+   unhandledrejection、资源加载失败，各记最近 40 条到 localStorage——
+   「打开 App 就报错」那一发也抓得到，不用等用户学会开控制台。
+
+   ⚠ 两条纪律：
+     ① 只读：不写样式、不改数据、不新开定时器（屏幕诊断的 FPS 是点开面板才量 0.5 秒）；
+     ② 不收集内容：只记条数、字节数、版本与错误堆栈，绝不把聊天正文/字卡正文写进报告。
+   ============================================================ */
+(function () {
+  'use strict';
+  var XZ = window.XZ = window.XZ || {};
+
+  var EKEY = 'xz-diag-errs';
+  var CAP = 40;
+
+  /* ---------------- 小工具 ---------------- */
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  function hhmmss(d) { return pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()); }
+  function ymd(d) { return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()); }
+  function stamp(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  function bytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + 'MB';
+    if (n >= 1024) return (n / 1024).toFixed(1) + 'KB';
+    return n + 'B';
+  }
+  function yes(v) { return v ? '是' : '否'; }
+  function safe(fn, dflt) { try { return fn(); } catch (e) { return dflt; } }
+
+  function uaParse(ua) {
+    ua = String(ua || '');
+    var os = /Android/i.test(ua) ? 'Android ' + ((/Android\s([\d.]+)/i.exec(ua) || [])[1] || '?')
+      : /iPhone|iPad|iPod/i.test(ua) ? 'iOS ' + ((/OS\s([\d_]+)/.exec(ua) || [])[1] || '?').replace(/_/g, '.')
+      : /Windows/i.test(ua) ? 'Windows'
+      : /Mac OS X/i.test(ua) ? 'macOS'
+      : '其它';
+    var br = /MicroMessenger/i.test(ua) ? '微信内置'
+      : /EdgA?\//i.test(ua) ? 'Edge'
+      : /Chrome\/([\d.]+)/i.test(ua) ? 'Chrome ' + (/Chrome\/([\d.]+)/i.exec(ua) || [])[1]
+      : /Safari\/([\d.]+)/i.test(ua) ? 'Safari'
+      : /Firefox\/([\d.]+)/i.test(ua) ? 'Firefox ' + (/Firefox\/([\d.]+)/i.exec(ua) || [])[1]
+      : '未知内核';
+    if (/; wv\)/i.test(ua) || /Version\/[\d.]+.*Chrome/i.test(ua)) br += '（WebView）';
+    return os + ' / ' + br;
+  }
+
+  function lsBytes() {
+    var n = 0;
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i) || '';
+        n += (k.length + String(localStorage.getItem(k) || '').length) * 2;
+      }
+    } catch (e) {}
+    return n;
+  }
+
+  function envSafe() {
+    var v = { top: 0, right: 0, bottom: 0, left: 0 };
+    try {
+      var el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+        'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+      document.body.appendChild(el);
+      var cs = getComputedStyle(el);
+      v = {
+        top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0,
+        bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0
+      };
+      el.parentNode.removeChild(el);
+    } catch (e) {}
+    return v;
+  }
+
+  function gpuName() {
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+      if (!gl) return '';
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+    } catch (e) { return ''; }
+  }
+
+  function nativeInfo() {
+    try {
+      if (window.XZAndroid && typeof window.XZAndroid.diagNative === 'function') {
+        return JSON.parse(window.XZAndroid.diagNative() || '{}');
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function apkOn() { return !!(XZ.apk && XZ.apk.on && safe(function () { return XZ.apk.on(); }, false)); }
+
+  function counts() {
+    var out = { contacts: 0, groups: 0, chats: 0, msgs: 0, cards: 0, letters: 0 };
+    /* ⚠ 只读 XZ.data 里的现成桶：XZ.chat() 会顺手建一本空聊天、XZ.contacts() 会兜底建一位，
+       诊断页不该改存档（哪怕只是空壳）。 */
+    try {
+      var cs = (XZ.data && XZ.data.contacts) || [];
+      out.contacts = cs.length;
+      cs.forEach(function (c) { if (c && c.kind === 'group') out.groups++; });
+    } catch (e) {}
+    try {
+      var chats = (XZ.data && XZ.data.chats) || {};
+      Object.keys(chats).forEach(function (cid) {
+        var ch = chats[cid];
+        if (ch && ch.msgs && ch.msgs.length) { out.chats++; out.msgs += ch.msgs.length; }
+      });
+    } catch (e) {}
+    out.cards = safe(function () { return XZ.cardCount ? XZ.cardCount() : 0; }, 0);
+    out.letters = safe(function () {
+      return (XZ.data && XZ.data.letters && XZ.data.letters.length) ||
+        (typeof XZ.letters === 'function' && (XZ.letters() || []).length) || 0;
+    }, 0);
+    return out;
+  }
+
+  function settingsSummary() {
+    var s = {};
+    try { s = (XZ.data && XZ.data.settings) || {}; } catch (e) {}
+    var parts = [];
+    parts.push('主题=' + (s.theme === 'night' ? '夜' : '昼'));
+    parts.push('语言=' + (s.lang || 'zh-CN'));
+    parts.push('通知档=' + (s.notifyMode || 'all'));
+    parts.push('后台保活=' + (s.keepAlive === false ? '关' : '开'));
+    /* 聊天小窗不是 settings 里的键，是 localStorage 的本机偏好（xuzika-chatfloat）。
+       原来读 s.chatFloat 恒为 undefined → 永远报「关」，报障时反而误导（2026-12-01）。 */
+    parts.push('聊天小窗=' + safe(function () {
+      if (!XZ.apkFloatOn) return '?';
+      return XZ.apkFloatOn() ? '开' : '关';
+    }, '?'));
+    parts.push('夜间免打扰=' + (s.nightDnd ? '开' : '关'));
+    parts.push('被监视=' + (safe(function () { return XZ.watchOn && XZ.watchOn(); }, false) ? '开' : '关'));
+    return parts.join(' · ');
+  }
+
+  /* ---------------- 错误沉淀（加载即挂） ---------------- */
+  function readErrs() {
+    try {
+      var a = JSON.parse(localStorage.getItem(EKEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+  function writeErrs(a) {
+    try { localStorage.setItem(EKEY, JSON.stringify(a.slice(-CAP))); } catch (e) {}
+  }
+  function pushErr(kind, msg, stack) {
+    if (!msg) return;
+    var list = readErrs();
+    list.push({
+      t: Date.now(),
+      k: String(kind || '错误').slice(0, 12),
+      m: String(msg).slice(0, 300),
+      s: String(stack || '').split('\n').slice(0, 4).join('\n').slice(0, 600),
+      v: (XZ.VERSION || ''),
+      h: String(location.hash || '#/home').slice(0, 60)
+    });
+    writeErrs(list);
+  }
+  function onErr(ev) {
+    try {
+      if (ev && ev.target && ev.target !== window && (ev.target.src || ev.target.href)) {
+        pushErr('资源', String(ev.target.src || ev.target.href).slice(0, 200));
+        return;
+      }
+      pushErr('脚本', (ev && ev.message) || '未知脚本错误', ev && ev.error && ev.error.stack);
+    } catch (e) {}
+  }
+  function onRej(ev) {
+    try {
+      var r = ev && ev.reason;
+      pushErr('Promise', (r && (r.message || r)) || '未处理的 Promise 拒绝', r && r.stack);
+    } catch (e) {}
+  }
+  if (!XZ.__diagSink) {
+    XZ.__diagSink = true;
+    window.addEventListener('error', onErr, true);
+    window.addEventListener('unhandledrejection', onRej);
+  }
+
+  /* ---------------- 信息诊断 ---------------- */
+  function infoText() {
+    var L = [];
+    var d = new Date();
+    var ua = navigator.userAgent || '';
+    var scr = window.screen || {};
+    var na = nativeInfo();
+    var c = counts();
+
+    L.push('=== 序字卡 · 信息诊断 ===');
+    L.push('生成时间: ' + stamp(d));
+    L.push('');
+    L.push('--- 应用 ---');
+    L.push('版本: ' + (XZ.VERSION || '?') + ' · ' + (XZ.VERSION_STAGE || ''));
+    var assetV = '';
+    try {
+      var lk = document.querySelector('link[rel="stylesheet"]');
+      var mv = lk && /[?&]v=(\d+)/.exec(lk.href || '');
+      if (mv) assetV = mv[1];
+    } catch (e) {}
+    L.push('资源版本: ?v=' + (assetV || '?'));
+    L.push('页面模式: ' + (apkOn() ? 'APK' : (window.matchMedia('(display-mode: standalone)').matches ? '已添加到主屏幕' : '普通网页')));
+    L.push('当前页面: ' + (location.hash || '#/home'));
+    L.push('页面地址: ' + String(location.href || '').replace(/[?#].*$/, ''));
+    L.push('');
+    L.push('--- 设备信息 ---');
+    L.push('平台: ' + (navigator.platform || '?'));
+    L.push('UA: ' + ua);
+    L.push('UA解析: ' + uaParse(ua));
+    L.push('语言: ' + (navigator.language || '?') + ' · 可用: ' + ((navigator.languages || []).join(', ') || '?'));
+    L.push('时区: ' + safe(function () { return Intl.DateTimeFormat().resolvedOptions().timeZone; }, '?'));
+    L.push('CPU 核心: ' + (navigator.hardwareConcurrency || '?') + ' · 触摸点: ' + (navigator.maxTouchPoints || 0) +
+      (navigator.deviceMemory ? ' · 内存: ' + navigator.deviceMemory + 'GB' : ''));
+    L.push('屏幕: ' + (scr.width || '?') + '×' + (scr.height || '?') + ' · 可用: ' + (scr.availWidth || '?') + '×' + (scr.availHeight || '?') +
+      ' · DPR: ' + (window.devicePixelRatio || 1) + ' · 色深: ' + (scr.colorDepth || '?') + 'bit');
+    L.push('视口: ' + window.innerWidth + '×' + window.innerHeight +
+      ' · visual: ' + safe(function () { return Math.round(visualViewport.width) + '×' + Math.round(visualViewport.height); }, '?') +
+      ' · 根字号: ' + safe(function () { return getComputedStyle(document.documentElement).fontSize; }, '?'));
+    L.push('安全区(实测): top=' + envSafe().top + 'px bottom=' + envSafe().bottom + 'px');
+    L.push('安全区(桥): --xzk-safe-top=' + safe(function () {
+      return (getComputedStyle(document.documentElement).getPropertyValue('--xzk-safe-top') || '').trim() || '0px';
+    }, '?'));
+    L.push('');
+    L.push('--- 系统偏好 ---');
+    var mq = function (q) { return safe(function () { return window.matchMedia(q).matches; }, false); };
+    L.push('深色: ' + (mq('(prefers-color-scheme: dark)') ? '深色' : '浅色') +
+      ' · 减少动态: ' + (mq('(prefers-reduced-motion: reduce)') ? '开' : '关') +
+      ' · 减少透明: ' + (mq('(prefers-reduced-transparency: reduce)') ? '开' : '关'));
+    L.push('指针: ' + (mq('(pointer: coarse)') ? '粗(触摸)' : '细(鼠标)') +
+      ' · 悬停: ' + (mq('(hover: hover)') ? '支持' : '不支持') +
+      ' · 方向: ' + safe(function () { return screen.orientation.type; }, '?'));
+    L.push('');
+    L.push('--- 运行环境 ---');
+    L.push('安全上下文: ' + yes(window.isSecureContext) + ' · 协议: ' + (location.protocol || '?'));
+    L.push('Service Worker: ' + safe(function () { return navigator.serviceWorker.controller ? '已接管' : '未接管'; }, '?'));
+    var idbOk = safe(function () { return !!window.indexedDB; }, false);
+    L.push('IndexedDB: ' + (idbOk ? '可用' : '不可用') + ' · localStorage: ' + lsBytes() + ' · WebGL: ' + (gpuName() ? '支持' : '不支持'));
+    if (gpuName()) L.push('GPU: ' + gpuName());
+    L.push('网络: ' + (navigator.onLine ? '在线' : '离线') + safe(function () {
+      var c2 = navigator.connection;
+      return c2 ? ' · ' + (c2.effectiveType || '?') + (c2.saveData ? ' · 省流开' : '') : '';
+    }, ''));
+    L.push('JS 堆: ' + safe(function () {
+      var m = performance.memory;
+      return m ? 'used=' + bytes(m.usedJSHeapSize) + ' limit=' + bytes(m.jsHeapSizeLimit) : '不可读';
+    }, '不可读'));
+    L.push('');
+    L.push('--- 存档（只记条数，不含内容） ---');
+    L.push('联系人: ' + c.contacts + '（群 ' + c.groups + '） · 有消息的会话: ' + c.chats + ' · 消息: ' + c.msgs +
+      ' · 字卡: ' + c.cards + ' · 信件: ' + c.letters);
+    L.push('localStorage 占用: ' + bytes(lsBytes()));
+    L.push('设置摘要: ' + settingsSummary());
+    if (na) {
+      L.push('');
+      L.push('--- APK 原生 ---');
+      L.push('版本: ' + (na.versionName || '?') + '（' + (na.versionCode || '?') + '）');
+      L.push('WebView: ' + (na.webView || '?'));
+      L.push('通知权限: ' + (na.notif || '?') + ' · 悬浮窗: ' + yes(na.overlay));
+      /* 两张系统小窗出不来时，先看这一行：开关是本机偏好、悬浮窗是系统权限，
+         两件都满足才浮得出来（2026-12-01 用户报「小窗没了」后补的判据）。 */
+      L.push('聊天小窗: ' + safe(function () { return XZ.apkFloatOn() ? '开' : '关'; }, '?') +
+        ' · 通话小窗: ' + safe(function () { return XZ.apkCallFloatOn() ? '开' : '关'; }, '?') +
+        ' · 浮窗权限: ' + (yes(na.overlay) === '是' ? '有' : '没有') +
+        (na.overlay && !safe(function () { return XZ.apkFloatOn(); }, false) ? '（开关没开）' : '') +
+        (na.safeMode ? ' · ⚠ 安全模式（本次启动跳过了原生桥/保活）' : ''));
+      L.push('保活服务: ' + (na.keepAlive ? '在跑' : '没跑') + ' · 连续异常启动: ' + (na.badBoots || 0) +
+        ' · 崩溃文件: ' + (na.crashFiles || 0));
+      if (na.bootTail) {
+        L.push('启动轨迹（末尾）:');
+        String(na.bootTail).split('\n').forEach(function (l) { if (l) L.push('  ' + l); });
+      }
+    } else if (apkOn()) {
+      L.push('');
+      L.push('--- APK 原生 ---');
+      L.push('（老壳没有 diagNative，升到最新 APK 才有这一节）');
+    } else if (safe(function () {
+      return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    }, false)) {
+      /* 跑在 APK 里却连 XZAndroid 都没有：小窗/通知/导出全体不可用。
+         安全模式（连续异常启动 ≥3 次，本次跳过原生桥）是一条；壳初始化异常是另一条。
+         两种都只能重启 App 一次——启动成功一次计数即归零。 */
+      L.push('');
+      L.push('--- APK 原生 ---');
+      L.push('⚠ 原生桥没挂上（XZAndroid 缺失）：小窗 / 通知 / 导出都不可用。');
+      L.push('多半是安全模式或壳初始化失败；完全退出 App 再开一次即可恢复。');
+    }
+    var errs = readErrs();
+    L.push('');
+    L.push('--- 最近错误（' + errs.length + ' 条，最多留 ' + CAP + '） ---');
+    if (!errs.length) L.push('无');
+    else {
+      errs.slice(-12).forEach(function (e) {
+        L.push(stamp(new Date(e.t)) + ' [' + e.k + '] v' + (e.v || '?') + ' ' + (e.h || '') + ' — ' + e.m);
+        if (e.s) String(e.s).split('\n').forEach(function (l) { L.push('    ' + l); });
+      });
+    }
+    return L.join('\n');
+  }
+
+  /* ---------------- 屏幕诊断 ---------------- */
+  function fitWidth() {
+    var vv = window.visualViewport;
+    var sc = vv ? Number(vv.scale) || 1 : 1;
+    var w = vv ? Number(vv.width) || 0 : 0;
+    return (sc < 0.99 && w > 0) ? Math.round(w * sc) : (window.innerWidth || 0);
+  }
+
+  function overflowScan(fit) {
+    var out = { total: 0, scanned: 0, list: [] };
+    try {
+      var all = document.body.querySelectorAll('div,section,main,button,input,textarea,img,svg,pre,table,a,span,p');
+      out.total = all.length;
+      var lim = Math.min(all.length, 6000);
+      out.scanned = lim;
+      var app = document.querySelector('.app') || document.body;
+      var ar = app.getBoundingClientRect();
+      for (var i = 0; i < lim && out.list.length < 5; i++) {
+        var el = all[i];
+        var r = el.getBoundingClientRect();
+        if (!(r.width > 0) || !(r.height > 0)) continue;
+        if (r.right <= fit + 1) continue;
+        /* 与壳同宽（左右缘都对上）＝被撑大后的度量残留，不点名 */
+        if (ar && Math.abs(r.left - ar.left) <= 2 && Math.abs(r.right - ar.right) <= 2) continue;
+        var name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+          (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '');
+        out.list.push(name + ' 右缘超出 ' + Math.round(r.right - fit) + 'px');
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function smallFontScan() {
+    var out = [];
+    try {
+      var els = document.body.querySelectorAll('p,span,div,li,b,small,em,button,a,label,time');
+      var lim = Math.min(els.length, 1500);
+      for (var i = 0; i < lim && out.length < 10; i++) {
+        var el = els[i];
+        if (el.classList && (el.classList.contains('diag-out') || el.closest && el.closest('.diag-wrap'))) continue;
+        var r = el.getBoundingClientRect();
+        if (!(r.width > 0) || !(r.height > 0)) continue;
+        if (!(el.textContent || '').trim()) continue;
+        /* 只认「真文字块」：子节点里还有可见文字的不算，免得每层容器都报一遍 */
+        var txt = '';
+        for (var j = 0; j < el.childNodes.length; j++) {
+          if (el.childNodes[j].nodeType === 3) txt += el.childNodes[j].nodeValue;
+        }
+        if (!txt.trim()) continue;
+        var fs = parseFloat(getComputedStyle(el).fontSize) || 0;
+        /* v156 口径：正文与标签 ≥11px，只有 mono 小戳（pcard-hd span / lib-stamp / gp-stamp）留 9.5 */
+        if (el.closest && el.closest('.pcard-hd, .lib-stamp, .gp-stamp')) continue;
+        if (fs > 0 && fs < 10.9) {
+          out.push((el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ')[0] : '')) +
+            '=' + fs + 'px 「' + txt.trim().slice(0, 12) + '」');
+        }
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function layers() {
+    var out = [];
+    try {
+      var all = document.body.querySelectorAll('*');
+      var lim = Math.min(all.length, 3000);
+      for (var i = 0; i < lim; i++) {
+        var el = all[i];
+        var cs = getComputedStyle(el);
+        if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+        var r = el.getBoundingClientRect();
+        if (!(r.width > 0) || !(r.height > 0)) continue;
+        var z = parseInt(cs.zIndex, 10);
+        if (!z && z !== 0) continue;
+        if (z < 20) continue;
+        out.push({ z: z, name: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+          (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '') });
+      }
+      out.sort(function (a, b) { return b.z - a.z; });
+    } catch (e) {}
+    return out.slice(0, 8);
+  }
+
+  function vhProbe() {
+    var r = {};
+    try {
+      var el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;visibility:hidden;pointer-events:none';
+      document.body.appendChild(el);
+      ['100vh', '100dvh', '100svh', '100lvh'].forEach(function (u) {
+        el.style.height = u;
+        r[u] = Math.round(el.getBoundingClientRect().height);
+      });
+      el.parentNode.removeChild(el);
+    } catch (e) {}
+    return r;
+  }
+
+  function screenText(fps) {
+    var L = [];
+    var d = new Date();
+    var fit = fitWidth();
+    var over = overflowScan(fit);
+    var small = smallFontScan();
+    var ly = layers();
+    var vh = vhProbe();
+    var sa = envSafe();
+    var kb = safe(function () {
+      return (getComputedStyle(document.documentElement).getPropertyValue('--kb') || '').trim();
+    }, '');
+    var docW = safe(function () { return document.documentElement.scrollWidth; }, 0);
+    var S = window.screen || {};
+
+    L.push('=== 序字卡 · 屏幕诊断 ===');
+    L.push('生成时间: ' + stamp(d));
+    L.push('');
+    L.push('--- 视口 ---');
+    L.push('屏幕: ' + (S.width || '?') + '×' + (S.height || '?') + ' · 可用: ' + (S.availWidth || '?') + '×' + (S.availHeight || '?'));
+    L.push('inner: ' + window.innerWidth + '×' + window.innerHeight + ' · outer: ' + window.outerWidth + '×' + window.outerHeight);
+    L.push('visualViewport: ' + safe(function () {
+      return Math.round(visualViewport.width) + '×' + Math.round(visualViewport.height) +
+        ' · scale=' + (visualViewport.scale || 1).toFixed(2) +
+        ' · offset=' + Math.round(visualViewport.offsetTop) + '/' + Math.round(visualViewport.offsetLeft);
+    }, '不可用'));
+    L.push('DPR: ' + (window.devicePixelRatio || 1) + ' · 方向: ' + safe(function () { return screen.orientation.type; }, '?'));
+    L.push('文档宽: ' + docW + '（视口 ' + window.innerWidth + '）' + (docW > window.innerWidth + 1 ? ' ⚠ 横向可滚' : ' ✓ 不横向滚'));
+    L.push('100vh=' + (vh['100vh'] || '?') + 'px · 100dvh=' + (vh['100dvh'] || '?') + 'px · 100svh=' + (vh['100svh'] || '?') + 'px');
+    L.push('');
+    L.push('--- 安全区与键盘 ---');
+    L.push('env(): top=' + sa.top + ' right=' + sa.right + ' bottom=' + sa.bottom + ' left=' + sa.left + '（CSS px）');
+    L.push('--xzk-safe-top: ' + safe(function () {
+      return (getComputedStyle(document.documentElement).getPropertyValue('--xzk-safe-top') || '0px').trim();
+    }, '?'));
+    L.push('键盘 --kb: ' + (kb || '0px') + (parseFloat(kb) > 0 ? '（键盘弹起中）' : ''));
+    L.push('');
+    L.push('--- 检查 ---');
+    L.push((over.list.length ? '✗' : '✓') + ' 横向溢出：' + (over.list.length ? over.list.length + ' 枚（扫了 ' + over.scanned + '/' + over.total + ' 个节点）' : '没找到越界元素（扫了 ' + over.scanned + ' 个节点）'));
+    over.list.forEach(function (s) { L.push('    ' + s); });
+    if (over.total > over.scanned) L.push('    ⚠ 节点太多，只扫了前 ' + over.scanned + ' 个；名单为空不代表整页都没越界');
+    L.push((small.length ? '✗' : '✓') + ' 字号地板（正文 ≥11px）：' + (small.length ? small.length + ' 枚偏小' : '符合'));
+    small.forEach(function (s) { L.push('    ' + s); });
+    L.push('✓ 视口单位：dvh 与 inner 高差 ' + Math.abs((vh['100dvh'] || window.innerHeight) - window.innerHeight) + 'px');
+    L.push((parseFloat(kb) > 0 ? '⚠' : '✓') + ' 键盘让位：' + (parseFloat(kb) > 0 ? '键盘弹起 ' + kb + '，正文区应已缩' : '键盘没弹起'));
+    L.push('');
+    L.push('--- 浮层（fixed/sticky，z≥20，取最高 8 层） ---');
+    if (!ly.length) L.push('无');
+    ly.forEach(function (x) { L.push('z=' + x.z + '  ' + x.name); });
+    L.push('');
+    L.push('--- 当前页面 ---');
+    L.push('hash: ' + (location.hash || '#/home') + ' · 视图类: ' + safe(function () {
+      var v = document.querySelector('.view');
+      return v ? String(v.className).replace(/\s+/g, ' ').trim() : '无';
+    }, '?'));
+    L.push('滚动: scrollY=' + Math.round(window.scrollY || 0) + ' · 根字号: ' + safe(function () {
+      return getComputedStyle(document.documentElement).fontSize;
+    }, '?') + ' · 元素数: ' + document.getElementsByTagName('*').length);
+    L.push('帧率: ' + (fps ? fps + ' fps（0.5 秒实测）' : '未测'));
+    return L.join('\n');
+  }
+
+  /* ---------------- 面板 ---------------- */
+  function esc(s) {
+    return safe(function () { return XZ.esc(s); }, String(s || '').replace(/[&<>]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c];
+    }));
+  }
+
+  function fileOf(kind) {
+    var d = new Date();
+    return '序字卡-' + kind + '-' + ymd(d) + '-' + hhmmss(d) + '.txt';
+  }
+
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          if (XZ.toast) XZ.toast('已复制，粘贴给作者就行');
+        }, function () { fallbackCopy(text); });
+        return;
+      }
+    } catch (e) {}
+    fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.parentNode.removeChild(ta);
+      if (XZ.toast) XZ.toast('已复制，粘贴给作者就行');
+    } catch (e) {
+      if (XZ.toast) XZ.toast('这台机器不让复制，用「导出 .txt」吧');
+    }
+  }
+
+  function open(kind) {
+    kind = kind === 'screen' ? 'screen' : 'info';
+    var title = kind === 'screen' ? '屏幕诊断' : '信息诊断';
+    var kindName = kind === 'screen' ? '屏幕诊断' : '信息诊断';
+    var text = kind === 'screen' ? screenText() : infoText();
+    var errCount = readErrs().length;
+    var body =
+      '<div class="diag-wrap">' +
+      '<p class="hint">这一页只读：把下面这段发给作者，比截图更容易定位。不含聊天、字卡正文。</p>' +
+      '<div class="diag-acts">' +
+      '<button type="button" class="diag-btn" data-act="copy">复制</button>' +
+      '<button type="button" class="diag-btn" data-act="save">导出 .txt</button>' +
+      (kind === 'screen' ? '<button type="button" class="diag-btn" data-act="remeasure">重新量</button>' : '') +
+      (kind === 'info' ? '<button type="button" class="diag-btn" data-act="clear"' + (errCount ? '' : ' disabled') + '>清空错误（' + errCount + '）</button>' : '') +
+      '</div>' +
+      '<pre class="diag-out" id="diagOut">' + esc(text) + '</pre>' +
+      '</div>';
+    XZ.sheet(title, body, function (bd) {
+      var out = bd.querySelector('#diagOut');
+      function render(t) { if (out) out.textContent = t; }
+      function wire() {
+        bd.querySelectorAll('[data-act]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var act = b.getAttribute('data-act');
+            if (act === 'copy') copyText(out ? out.textContent : '');
+            else if (act === 'save') {
+              var ok = safe(function () {
+                return XZ.download && XZ.download(fileOf(kindName), out ? out.textContent : '', 'text/plain');
+              }, false);
+              if (XZ.toast) XZ.toast(ok ? '已导出到「下载」' : '没导出去，先用「复制」');
+            } else if (act === 'clear') {
+              try { localStorage.removeItem(EKEY); } catch (e) {}
+              b.disabled = true;
+              b.textContent = '清空错误（0）';
+              if (XZ.toast) XZ.toast('错误记录已清空');
+            } else if (act === 'remeasure') {
+              var t2 = screenText();
+              render(t2);
+              measureFps(function (fps) { render(screenText(fps)); });
+            }
+          });
+        });
+      }
+      wire();
+      if (kind === 'screen') measureFps(function (fps) { render(screenText(fps)); });
+    }, { full: true });
+  }
+
+  /* 0.5 秒实测帧率：只在这一页点开时跑，静息零开销。 */
+  function measureFps(cb) {
+    try {
+      var frames = 0;
+      var t0 = performance.now();
+      (function tick() {
+        frames++;
+        var dt = performance.now() - t0;
+        if (dt < 500) requestAnimationFrame(tick);
+        else cb(Math.round(frames * 1000 / dt));
+      })();
+    } catch (e) { cb(0); }
+  }
+
+  XZ.Diag = {
+    open: open,
+    info: infoText,
+    screen: screenText,
+    errs: readErrs,
+    clearErrs: function () { try { localStorage.removeItem(EKEY); } catch (e) {} },
+    pushErr: pushErr
+  };
+})();

@@ -84,6 +84,8 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
       await sleep(150);
     }
 
+    await ev(`(function(){XZ.data.night.mode='off';XZ.data.night.on=false;var b=document.querySelector('.confirm [data-r="never"]');if(b)b.click();if(XZ.confirmClose)XZ.confirmClose();return 1;})()`);
+
     const c0 = await ev(`XZ.contactId()`);
     const c1 = await ev(`XZ.addContact({name:'二号'}).id`);
     pass(await ev(`XZ.view`) === 'chuanxun', '前置 当前在聊天页');

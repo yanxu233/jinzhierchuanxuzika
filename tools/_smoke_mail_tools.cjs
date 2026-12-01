@@ -5,9 +5,11 @@
      ② 写信夹图（本机/字卡库入口存在、夹图随信落库、读信显示）；
      ③ 草稿（输入即存、切分册不串、封寄后清空）；
      ④ 整理（搜索/分组/全部标已读/批量删/清空）；
-     ⑤ 收发分栏（全部/来信/寄出/收藏 + 新·已回标签）；
-     ⑥ 收藏（读信弹层一枚、列表星标）；
-     ⑦ 信箱单独导出/导入（按 id 合并、不覆盖、纯图信也收）。
+     ⑤ 收发与处理分栏（全部/未读/待回/来信/寄出/收藏 + 新·已回标签）；
+     ⑥ 未读优先、往来连排、读信往来条与手工回信写回 replyTo；
+     ⑦ 选中批量标已读与当前栏标已读；
+     ⑧ 收藏（读信弹层一枚、列表星标）；
+     ⑨ 信箱单独导出/导入（按 id 合并、不覆盖、纯图信也收）。
    跑法：node tools/_smoke_mail_tools.cjs
    =========================================================== */
 'use strict';
@@ -95,6 +97,13 @@ function ok(name, cond, extra) {
         throw new Error((d.text || 'err') + ' :: ' + ((d.exception && (d.exception.description || d.exception.value)) || '') + ' :: ' + expr.slice(0, 120));
       }
       return r.result && r.result.result ? r.result.result.value : undefined;
+    };
+    const shot = async (name) => {
+      if (!process.env.SHOT_DIR) return;
+      await ev(`(function(){document.querySelectorAll('#boot,.hello,.toast-stack').forEach(function(el){el.remove()});return true})()`);
+      fs.mkdirSync(process.env.SHOT_DIR, { recursive: true });
+      const r = await send('Page.captureScreenshot', { format: 'png' });
+      if (r.result && r.result.data) fs.writeFileSync(path.join(process.env.SHOT_DIR, name + '.png'), Buffer.from(r.result.data, 'base64'));
     };
     await send('Runtime.enable');
     await send('Page.enable');
@@ -193,9 +202,60 @@ function ok(name, cond, extra) {
     ok('稿纸有「传一张图」入口', tools.local);
     ok('稿纸有「从字卡库挑」入口', tools.lib);
     ok('夹图预览区存在', tools.attach);
-    ok('收发分栏四栏齐全', tools.dirs === 4, 'dirs=' + tools.dirs);
+    ok('处理与收发分栏六栏齐全', tools.dirs === 6, 'dirs=' + tools.dirs);
+    ok('未读、待回、收藏都有快捷入口', await ev(`(function(){
+      return ['unread','reply','fav'].every(function(k){return !!document.querySelector('#ltDir [data-dir='+k+']')});
+    })()`));
     ok('整理工具（搜索/分组/已读/批量/导出/导入/清空）齐全',
       tools.q && tools.grp && tools.readAll && tools.batch && tools.exp && tools.imp && tools.clear);
+
+    /* 信箱设置：当面摊开的开关与概率就在这一页，和回复设置共用同一份账。 */
+    await ev(`document.querySelector('[data-act="set"]').click()`);
+    await sleep(250);
+    const pushUi = await ev(`(function(){
+      var sw=document.querySelector('#ltMailPush'), pct=document.querySelector('#ltMailPushPct');
+      return { sw:!!sw, pct:!!pct, on:sw?sw.checked:false, value:pct?+pct.value:-1 };
+    })()`);
+    ok('信箱设置有「当面摊开信」开关', pushUi.sw);
+    ok('信箱设置有摊开概率输入', pushUi.pct);
+    ok('当面摊开默认开启、30%', pushUi.on === true && pushUi.value === 30,
+      '→ on=' + pushUi.on + ' pct=' + pushUi.value);
+    await ev(`(function(){var sw=document.querySelector('#ltMailPush');sw.checked=false;sw.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await sleep(120);
+    const pushOff = await ev(`XZ.mailCfg().pushOn`);
+    ok('信箱设置关掉后真的落账', pushOff === false);
+    await ev(`(function(){var sw=document.querySelector('#ltMailPush');sw.checked=true;sw.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await ev(`(function(){var pct=document.querySelector('#ltMailPushPct');pct.value='0';pct.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await sleep(120);
+    const pushPct = await ev(`XZ.mailCfg().pushPct`);
+    ok('信箱设置改概率后真的落账', pushPct === 0);
+    await ev(`(function(){var pct=document.querySelector('#ltMailPushPct');pct.value='30';pct.dispatchEvent(new Event('change',{bubbles:true}));XZ.closeSheet();return true})()`);
+    await sleep(200);
+
+    /* 自动摊开的真实 DOM：页内提醒档没有来信指针时，摊开动作自己补一行当刻消息。 */
+    await nav('#/home');
+    await ev(`(function(){
+      XZ.behaviorOf('c0').letterMode='page';
+      var c=XZ.mailCfg('c0'); c.pushOn=true; c.pushPct=100;
+      XZ.data.letters.push({id:'PUSHTEST',from:'ta',kind:'proactive',cid:'c0',text:'自动摊开测试信',t:Date.now(),read:false});
+      XZ.maybePushLetter('c0',0); return true;
+    })()`);
+    await sleep(350);
+    const pushDom = await ev(`(function(){
+      var rows=[].slice.call(document.querySelectorAll('.msg.sys-letter[data-letter="PUSHTEST"]'));
+      return { rows:rows.length, text:rows.map(function(r){return r.textContent||''}).join('|'), sheet:!!document.querySelector('.sheet') };
+    })()`);
+    ok('自动摊开在聊天里显示「写了一封信」', /写了一封信/.test(pushDom.text), '→ ' + pushDom.text);
+    ok('自动摊开只落一行系统消息', pushDom.rows === 1, '→ rows=' + pushDom.rows);
+    ok('自动摊开确实打开信纸', pushDom.sheet);
+    await ev(`(function(){
+      XZ.closeSheet();
+      XZ.data.letters=XZ.data.letters.filter(function(l){return l.id!=='PUSHTEST'});
+      XZ.chat('c0').msgs=XZ.chat('c0').msgs.filter(function(m){return m.letter!=='PUSHTEST'});
+      XZ.flush(); XZ.touch(); return true;
+    })()`);
+    await sleep(200);
+    await nav('#/letter');
 
     /* 直接注入一份「带夹图」的草稿再进页，验草稿恢复 + 发出去图随信落库 */
     await ev(`(function(){
@@ -308,6 +368,124 @@ function ok(name, cond, extra) {
     ok('来信未读判「新」', states.newS === 'new', 's=' + states.newS);
     ok('被回过的来信判「已回」', states.replied === 'replied', 's=' + states.replied);
     ok('寄出的信判「寄出」', states.sent === 'sent', 's=' + states.sent);
+
+    /* ========== ⑤b 未读优先 + 待回快捷视图 ========== */
+    await ev(`(function(){
+      var now=Date.now();
+      XZ.data.letters=[
+        {id:'U_READ',from:'ta',kind:'proactive',cid:'c0',text:'读过的新信',t:now-1000,read:true},
+        {id:'U_NEW',from:'ta',kind:'proactive',cid:'c0',text:'未读的旧信',t:now-5000,read:false},
+        {id:'U_OUT',from:'me',kind:'sent',cid:'c0',text:'我寄出的信',t:now-500,read:true}
+      ];
+      XZ.flush(); XZ.touch(); return true;
+    })()`);
+    await sleep(250);
+    await ev(`document.querySelector('#ltDir [data-dir=all]').click()`);
+    await sleep(180);
+    const unreadOrder = await ev(`[].map.call(document.querySelectorAll('#ltList .mail-row'),function(r){return r.getAttribute('data-id')})`);
+    ok('未读优先于更新的已读信', unreadOrder[0] === 'U_NEW', JSON.stringify(unreadOrder));
+    await ev(`document.querySelector('#ltDir [data-dir=unread]').click()`);
+    await sleep(180);
+    const unreadRows = await ev(`[].map.call(document.querySelectorAll('#ltList .mail-row'),function(r){return r.getAttribute('data-id')})`);
+    ok('未读栏只列未读来信', unreadRows.length === 1 && unreadRows[0] === 'U_NEW', JSON.stringify(unreadRows));
+    await ev(`document.querySelector('#ltReadAll').click()`);
+    await sleep(220);
+    const readView = await ev(`(function(){return {read:XZ.letterById('U_NEW').read,rows:document.querySelectorAll('#ltList .mail-row').length}})()`);
+    ok('本栏标已读只处理当前筛选结果', readView.read && readView.rows === 0, JSON.stringify(readView));
+
+    /* ========== ⑤c 往来连排 + 读信往来条 + 手工回信 ========== */
+    await ev(`(function(){
+      var now=Date.now();
+      XZ.data.letters=[
+        {id:'R1',from:'ta',kind:'proactive',cid:'c0',text:'最早的原信',t:now-9000,read:true},
+        {id:'R2',from:'me',kind:'sent',cid:'c0',text:'我的第一封回信',t:now-8000,read:true,replyTo:'R1'},
+        {id:'R3',from:'ta',kind:'reply',cid:'c0',text:'TA 又回了一封',t:now-7000,read:true,replyTo:'R2'},
+        {id:'P1',from:'ta',kind:'proactive',cid:'c0',text:'还没回的信',t:now-6000,read:false}
+      ];
+      XZ.data.mailReplyAtByCid={}; XZ.data.mailReplyToByCid={}; XZ.data.mailReplyAt=0; XZ.data.mailReplyCid='';
+      XZ.flush(); XZ.touch(); return true;
+    })()`);
+    await sleep(250);
+    await ev(`document.querySelector('#ltDir [data-dir=all]').click()`);
+    await sleep(180);
+    const threadOrder = await ev(`[].map.call(document.querySelectorAll('#ltList .mail-row'),function(r){return r.getAttribute('data-id')})`);
+    const rAt = threadOrder.indexOf('R1'), r2At = threadOrder.indexOf('R2'), r3At = threadOrder.indexOf('R3');
+    ok('原信与回信按往来连排', rAt >= 0 && r2At === rAt + 1 && r3At === r2At + 1, JSON.stringify(threadOrder));
+    await ev(`(function(){var h=document.querySelector('.lt-boxhd');if(h)h.scrollIntoView({block:'start'});return true})()`);
+    await shot('mail_thread_list');
+    const replyMark = await ev(`(function(){var r=document.querySelector('#ltList .mail-row[data-id=R2]');return !!r&&r.classList.contains('is-reply')&&/回信/.test(r.textContent)})()`);
+    ok('回信行带往来标记', replyMark);
+    await ev(`document.querySelector('#ltDir [data-dir=reply]').click()`);
+    await sleep(180);
+    const pendingRows = await ev(`[].map.call(document.querySelectorAll('#ltList .mail-row'),function(r){return r.getAttribute('data-id')})`);
+    ok('待回栏只列尚未回过的来信', pendingRows.length === 2 && pendingRows.indexOf('P1') >= 0 && pendingRows.indexOf('R3') >= 0, JSON.stringify(pendingRows));
+    await ev(`document.querySelector('#ltDir [data-dir=all]').click()`);
+    await sleep(180);
+    await ev(`document.querySelector('#ltList .mail-row[data-id=R1]').click()`);
+    await sleep(300);
+    const threadBar = await ev(`(function(){
+      return {n:document.querySelectorAll('.lf-thread-item').length,cur:(document.querySelector('.lf-thread-item.is-current')||{}).getAttribute?document.querySelector('.lf-thread-item.is-current').getAttribute('data-thread-jump'):''};
+    })()`);
+    ok('读信纸显示整条往来', threadBar.n === 3, 'n=' + threadBar.n);
+    await shot('mail_thread_sheet');
+    ok('当前来信在往来条里标出', threadBar.cur === 'R1', 'cur=' + threadBar.cur);
+    await ev(`document.querySelector('.lf-thread-item[data-thread-jump=R3]').click()`);
+    await sleep(260);
+    const threadJump = await ev(`(function(){var c=document.querySelector('.lf-thread-item.is-current');return c?c.getAttribute('data-thread-jump'):''})()`);
+    ok('点往来条能跳到另一封', threadJump === 'R3', 'cur=' + threadJump);
+    await ev(`document.querySelector('#lfReply').click()`);
+    await sleep(260);
+    const replyCtx = await ev(`(function(){var b=document.querySelector('#ltReplyCtx');return [!!b,b?b.hidden:null,b?b.textContent:'',b?b.outerHTML:'']})()`);
+    ok('回信按钮把稿纸指回原信', replyCtx[0] && replyCtx[1] === false && /TA 又回了一封/.test(replyCtx[2] || ''), JSON.stringify(replyCtx));
+    await ev(`(function(){var t=document.querySelector('#letterTxt');t.value='手工回信要接在原信下面';t.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+    await sleep(120);
+    await ev(`document.querySelector('#ltSend').click()`);
+    await sleep(300);
+    const manualReply = await ev(`(function(){
+      var l=XZ.letters().filter(function(x){return x.text==='手工回信要接在原信下面'})[0];
+      return {id:l?l.id:'',replyTo:l?l.replyTo:'',replied:l?XZ.letterRepliedByMe('R3'):false,pinned:l?(XZ.data.mailReplyToByCid||{}).c0:'',ctx:!!document.querySelector('#ltReplyCtx')&&!document.querySelector('#ltReplyCtx').hidden};
+    })()`);
+    ok('手工回信写回 replyTo', manualReply.replyTo === 'R3', 'replyTo=' + manualReply.replyTo);
+    ok('原信立即判为已回', manualReply.replied === true);
+    ok('自动回信锁定我寄出的这一封', manualReply.pinned === manualReply.id, 'pinned=' + manualReply.pinned + ' id=' + manualReply.id);
+    ok('寄出后回信上下文收起', manualReply.ctx === false);
+
+    /* ========== ⑤d 批量标已读 ========== */
+    await ev(`(function(){
+      var now=Date.now();
+      XZ.data.letters=[
+        {id:'B1',from:'ta',kind:'proactive',cid:'c0',text:'批量未读一',t:now-3000,read:false},
+        {id:'B2',from:'ta',kind:'proactive',cid:'c0',text:'批量未读二',t:now-2000,read:false},
+        {id:'B3',from:'ta',kind:'proactive',cid:'c0',text:'已经读过',t:now-1000,read:true}
+      ];
+      XZ.data.mailReplyAtByCid={}; XZ.data.mailReplyToByCid={}; XZ.data.mailReplyAt=0; XZ.data.mailReplyCid='';
+      XZ.flush(); XZ.touch(); return true;
+    })()`);
+    await sleep(250);
+    await ev(`document.querySelector('#ltDir [data-dir=all]').click();document.querySelector('#ltBatch').click()`);
+    await sleep(220);
+    await ev(`(function(){document.querySelector('#ltList .mail-row[data-id=B1]').click();document.querySelector('#ltList .mail-row[data-id=B2]').click();return true})()`);
+    await sleep(150);
+    const bbReadOn = await ev(`!document.querySelector('#bbRead').disabled`);
+    ok('选中未读来信后批量标已读可用', bbReadOn);
+    await ev(`document.querySelector('#bbRead').click()`);
+    await sleep(250);
+    const batchRead = await ev(`(function(){return {b1:XZ.letterById('B1').read,b2:XZ.letterById('B2').read,b3:XZ.letterById('B3').read}})()`);
+    ok('批量标已读只改选中的未读来信', batchRead.b1 && batchRead.b2 && batchRead.b3, JSON.stringify(batchRead));
+    await ev(`document.querySelector('#ltBatch').click()`);
+    await sleep(180);
+
+    /* 下面恢复原有寄出/收藏场景 */
+    await ev(`(function(){
+      var now=Date.now();
+      XZ.data.letters=[
+        {id:'T1',from:'ta',kind:'proactive',cid:'c0',text:'未读的新信',t:now-5000,read:false},
+        {id:'T2',from:'ta',kind:'proactive',cid:'c0',text:'已回过的信',t:now-4000,read:true},
+        {id:'T3',from:'me',kind:'sent',cid:'c0',text:'我寄出的信',t:now-3000,read:true,replyTo:'T2'}
+      ];
+      XZ.flush(); XZ.touch(); return true;
+    })()`);
+    await sleep(250);
     await ev(`(function(){var b=document.querySelector('[data-dir=out]');if(b)b.click();return true})()`);
     await sleep(200);
     const outRows = await ev(`[].map.call(document.querySelectorAll('#ltList .mail-row'),function(r){return r.getAttribute('data-id')})`);
@@ -378,6 +556,10 @@ function ok(name, cond, extra) {
     /* 全程无横向溢出 */
     const ovf = await ev(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
     ok('这一页没有横向溢出', ovf <= 0, 'overflow=' + ovf);
+    await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
+    await sleep(180);
+    const narrow = await ev(`(function(){var d=document.querySelector('#ltDir');return {doc:document.documentElement.scrollWidth-document.documentElement.clientWidth,dir:d?d.scrollWidth-d.clientWidth:0}})()`);
+    ok('360 窄屏六枚筛选不溢出', narrow.doc <= 0 && narrow.dir <= 0, JSON.stringify(narrow));
 
     ok('全程无控制台异常', errors.length === 0, errors.length ? errors.slice(0, 3).join(' | ') : '');
 

@@ -140,14 +140,14 @@ function getJSON(p) {
        「点了没反应」「1.8 秒时还没落」这两条反向对照就会误红（2026-11-19 踩过：
        撤回补发在 1.5~3.5 秒后补一句，正好落进 2.5 秒窗口）。 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.pokeProb = 0; s.bubbles = 1;
       s.rnProb = 0; s.strayProb = 0;
       s.rcProb = 0; s.rcRefix = 0;
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0;
       s.kaomojiProb = 0; s.quoteProb = 0; s.tsOn = false; s.stkLikePct = 0;
       if (s.mail) s.mail.on = false;
-      XZ.permSetMany({ rpAuto: false, dlAuto: false, glyph: false, box: false, player: false });
+      XZ.permSetMany({ rpAuto: false, dlAuto: false, glyph: false, box: false });
       if (XZ.asCfg) { var a = XZ.asCfg(); a.on = false; s.asChat = a; }
       if (XZ.multiCfg) { var m = XZ.multiCfg(); m.on = false; s.multiCard = m; }
       XZ.touch();
@@ -167,6 +167,18 @@ function getJSON(p) {
       await sleep(300);
     }
 
+    /* 真时钟过了 23 点：新档会按 ask 档弹夜间免打扰问询（.confirm 盖住名字）。
+       量的是昵称点击，不是这个弹窗——先把它关掉（「先不用」）。 */
+    await ev(`(function(){
+      for (var i = 0; i < 8; i++) {
+        var c = document.querySelector('.confirm'); if (!c) break;
+        var bs = [].slice.call(c.querySelectorAll('button'));
+        var b = bs.filter(function (x) { return /先不用|别再问我|不用了/.test(x.textContent); })[0] || bs[bs.length - 1];
+        if (!b) break;
+        b.click();
+      }
+    })()`);
+    await sleep(150);
     const taCount = () => ev(`(function(){
       var c = XZ.data.chats[XZ.contactId()];
       var m = (c && c.msgs) || [];
@@ -192,7 +204,9 @@ function getJSON(p) {
       var r=el.getBoundingClientRect();
       var x=r.left+r.width/2, y=r.top+r.height*0.75;
       var h=document.elementFromPoint(x,y);
+      var cf = h && h.closest ? h.closest('.confirm') : null;
       return {x:x, y:y, hit:h?(h.id||h.className||h.tagName):'',
+        confirm: cf ? cf.textContent.replace(/\s+/g,' ').slice(0,120) : '',
         ok:!!(h && (h===el || (h.closest && h.closest('#cxName'))))};
     })()`);
     const realClick = async (x, y) => {
@@ -240,7 +254,7 @@ function getJSON(p) {
     ok('快速档只回一条（planReply(1) 封顶）', got1 === 1, '新增 ' + got1 + ' 条');
 
     console.log('\n[2] 反向对照 a：入口关（csTriggerName=false）→ 点了没话');
-    await ev(`(function(){ XZ.data.settings.csTriggerName = false; XZ.touch(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).csTriggerName = false; XZ.touch(); })()`);
     await sleep(300);
     st = await nameState();
     ok('手型已摘（cursor 不再是 pointer）', st.cursor !== 'pointer', JSON.stringify(st));
@@ -249,14 +263,14 @@ function getJSON(p) {
     await clickName();
     await sleep(2500);
     ok('反向：2.5 秒内没有新话', (await taCount()) === before, 'before=' + before);
-    await ev(`(function(){ XZ.data.settings.csTriggerName = true; XZ.touch(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).csTriggerName = true; XZ.touch(); })()`);
     await sleep(300);
 
     console.log('\n[3] 反向对照 b：csNormal 开＝按正常回复时间等（2.5~3 秒）');
     await ev(`(function(){
-      XZ.data.settings.csNormal = true;
-      XZ.data.settings.replyMin = 2.5;
-      XZ.data.settings.replyMax = 3;
+      XZ.behaviorOf(XZ.contactId()).csNormal = true;
+      XZ.behaviorOf(XZ.contactId()).replyMin = 2.5;
+      XZ.behaviorOf(XZ.contactId()).replyMax = 3;
       XZ.touch();
     })()`);
     await sleep(300);
@@ -292,16 +306,16 @@ function getJSON(p) {
     }
     ok('两封都落（第一封＋补的一封）', got4 === 2, '新增 ' + got4 + ' 条');
     await ev(`(function(){
-      XZ.data.settings.csNormal = false;
-      XZ.data.settings.replyMin = 1;
-      XZ.data.settings.replyMax = 6;
+      XZ.behaviorOf(XZ.contactId()).csNormal = false;
+      XZ.behaviorOf(XZ.contactId()).replyMin = 1;
+      XZ.behaviorOf(XZ.contactId()).replyMax = 6;
       XZ.touch();
     })()`);
     await sleep(300);
 
     console.log('\n[5] planReply 封顶单测（不点屏，直接量函数）');
     const capTest = await ev(`(function(){
-      XZ.data.settings.bubbles = 5;
+      XZ.behaviorOf(XZ.contactId()).bubbles = 5;
       var bad = 0, wide = 0;
       for (var i = 0; i < 60; i++) if (XZ.planReply(1).length !== 1) bad++;
       for (var i = 0; i < 60; i++) { var n = XZ.planReply().length; if (n < 1 || n > 5) wide++; }
@@ -340,7 +354,7 @@ function getJSON(p) {
       sw.checked=false; sw.dispatchEvent(new Event('change',{bubbles:true}));
     })()`);
     await sleep(300);
-    const offState = await ev(`({v:XZ.data.settings.csTriggerName})`);
+    const offState = await ev(`({v:XZ.behaviorOf(XZ.contactId()).csTriggerName})`);
     ok('关掉写进 settings.csTriggerName=false', offState.v === false, JSON.stringify(offState));
     await ev(`XZ.closeSheet()`);
     await sleep(400);
@@ -366,16 +380,72 @@ function getJSON(p) {
 
     /* 预设也要管到这一枚：关掉 → 点「恢复出厂」→ 必须回到可点（它没有 perm id，
        不补这一行就会被三枚预设漏掉）。 */
-    await ev(`(function(){ XZ.data.settings.csTriggerName = false; XZ.touch(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).csTriggerName = false; XZ.touch(); })()`);
     await sleep(250);
     await ev(`XZ.openTaPanel()`);
     await sleep(400);
     await ev(`document.querySelector('.pc-preset[data-preset="all"]').click()`);
     await sleep(300);
-    const afterPreset = await ev(`({v: XZ.data.settings.csTriggerName, normal: !!XZ.data.settings.csNormal})`);
+    const afterPreset = await ev(`({v: XZ.behaviorOf(XZ.contactId()).csTriggerName, normal: !!XZ.behaviorOf(XZ.contactId()).csNormal})`);
     ok('「恢复出厂」把这一枚也打开', afterPreset.v !== false, JSON.stringify(afterPreset));
     await ev(`XZ.closeSheet()`);
     await sleep(300);
+
+    /* ---- [7] 整枚名牌都点得动（2026-11-28 用户报「点昵称无法触发」） ----
+       v156 把名字与天气合成 .cx-namecard 之后，可点区域没跟着长：实心胶囊 67×42，
+       pointer-events:auto 只有里面 38×15 那行字，观众去点的 padding 全穿到消息上。
+       这里按「观众真正会点的地方」量：胶囊左内距／下内距各按一下，都得落话。 */
+    console.log('\n[7] 整枚名牌（名字＋天气那层胶囊）都点得动');
+    const cardGeo = await ev(`(function(){
+      var c=document.querySelector('.cx-namecard'), n=document.querySelector('#cxName');
+      if(!c) return {missing:true};
+      var r=c.getBoundingClientRect(), nr=n.getBoundingClientRect();
+      function hit(x,y){ var e=document.elementFromPoint(x,y); return e?{tag:(e.id||e.className||e.tagName),inCard:!!e.closest('.cx-namecard')}:null; }
+      return { csOn:c.classList.contains('cs-on'),
+        pe:getComputedStyle(c).pointerEvents,
+        padX:Math.round(nr.left-r.left), padBottom:Math.round(r.bottom-nr.bottom),
+        left:hit(r.left+r.width/2, r.top+3), right:hit(r.left+6, r.top+r.height/2), bottom:hit(r.left+r.width/2, r.bottom-3),
+        rect:{x:r.left,y:r.top,w:r.width,h:r.height} };
+    })()`);
+    ok('名牌挂了 cs-on 且开口（pointer-events:auto）',
+      !cardGeo.missing && cardGeo.csOn === true && cardGeo.pe === 'auto', JSON.stringify(cardGeo.pe));
+    ok('左内距／下内距命中名牌（不再穿到消息上）',
+      !cardGeo.missing && cardGeo.right && cardGeo.right.inCard === true &&
+      cardGeo.bottom && cardGeo.bottom.inCard === true, JSON.stringify({ r: cardGeo.right, b: cardGeo.bottom }));
+    /* 名牌整枚在 sound.js 的 TAP_SEL 里：点它除了让 TA 回话，还得跟别的按钮一样
+       有那一记触点音（普通按钮音走 XZ.sound.play('tap')，tapVariant 只管发送/开关/整行那几个特例）。
+       开关关着时 .cs-on 被摘掉，两样一起没有。 */
+    await ev(`(function(){
+      window.__tapPlays = 0;
+      XZ.__playOrig = XZ.sound.play;
+      XZ.sound.play = function(k){ if (k === 'tap') window.__tapPlays++; return XZ.__playOrig.apply(XZ.sound, arguments); };
+    })()`);
+    let before7 = await taCount();
+    await realClick(cardGeo.rect.x + 6, cardGeo.rect.y + cardGeo.rect.h / 2);
+    let got7 = 0;
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      got7 = (await taCount()) - before7;
+      if (got7 > 0) break;
+    }
+    ok('真点胶囊左内距：TA 落话', got7 === 1, '新增 ' + got7 + ' 条');
+    ok('点名牌也有一记按钮音', (await ev(`window.__tapPlays`)) >= 1, 'plays=' + await ev(`window.__tapPlays`));
+    /* 反向对照：入口关着时整枚名牌一起闭嘴 */
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).csTriggerName=false; XZ.touch(); window.__tapPlays=0; })()`);
+    await sleep(300);
+    const offGeo = await ev(`(function(){
+      var c=document.querySelector('.cx-namecard'); var r=c.getBoundingClientRect();
+      var e=document.elementFromPoint(r.left+6, r.top+r.height/2);
+      return { pe:getComputedStyle(c).pointerEvents, inCard:!!(e&&e.closest&&e.closest('.cx-namecard')), csOn:c.classList.contains('cs-on') };
+    })()`);
+    ok('反向：入口关掉后名牌整枚摘掉可点态', offGeo.csOn === false && offGeo.pe === 'none' && offGeo.inCard === false, JSON.stringify(offGeo));
+    let before7b = await taCount();
+    await realClick(cardGeo.rect.x + 6, cardGeo.rect.y + cardGeo.rect.h / 2);
+    await sleep(2000);
+    ok('反向：那样点下去没有新话', (await taCount()) === before7b, 'before=' + before7b);
+    ok('反向：关掉后也没有按钮音', (await ev(`window.__tapPlays`)) === 0, 'plays=' + await ev(`window.__tapPlays`));
+    await ev(`(function(){ XZ.sound.play = XZ.__playOrig; XZ.behaviorOf(XZ.contactId()).csTriggerName=true; XZ.touch(); })()`);
+    await sleep(200);
 
     ok('没有控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
 

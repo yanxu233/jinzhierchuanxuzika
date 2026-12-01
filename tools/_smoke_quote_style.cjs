@@ -8,9 +8,9 @@ const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
 
-const ROOT = 'C:/Users/Administrator/Desktop/序字卡';
-const PORT = 8766;
-const URL = 'http://127.0.0.1:' + PORT + '/index.html';
+const ROOT = path.resolve(__dirname, '..');
+const PORT = Number(process.env.XZ_PORT) || 8766;
+const URL = process.env.XZ_URL || 'http://127.0.0.1:' + PORT + '/index.html';
 const PROFILE = path.join(require('os').tmpdir(), 'xz-qsmoke-' + Date.now());
 /* 退出时自清临时 profile（防 C 盘堆积） */
 process.on('exit', function () {
@@ -39,7 +39,16 @@ let pass=0, fail=0;
 function ok(name, cond, detail){ if(cond){pass++;console.log('  PASS '+name)} else {fail++;console.log('  FAIL '+name+(detail?' :: '+detail:''))} }
 
 (async()=>{
-  await new Promise(r=>srv.listen(PORT,'127.0.0.1',r));
+  const alreadyUp = await new Promise(res => {
+    const req = http.get(URL, { timeout: 1500 }, r => {
+      let s = '';
+      r.on('data', d => { if (s.length < 4096) s += d; });
+      r.on('end', () => res(r.statusCode === 200 && /序字卡/.test(s) && /js\/(core|app)\.js/.test(s)));
+    });
+    req.on('timeout', () => { req.destroy(); res(false); });
+    req.on('error', () => res(false));
+  });
+  if (!alreadyUp) await new Promise(r => srv.listen(PORT, '127.0.0.1', r));
   try{fs.unlinkSync(path.join(PROFILE,'DevToolsActivePort'))}catch(e){}
   const chrome=spawn(CHROME,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',
     '--remote-debugging-port=0','--user-data-dir='+PROFILE,'--window-size=430,900','about:blank'],{stdio:'ignore'});
@@ -102,6 +111,6 @@ function ok(name, cond, detail){ if(cond){pass++;console.log('  PASS '+name)} el
   ok('负值回退 0', (await ev(`document.documentElement.getAttribute('data-qstyle')`))==='0');
 
   console.log('\n结果：'+pass+' PASS / '+fail+' FAIL');
-  ws.close(); chrome.kill(); srv.close();
+  ws.close(); chrome.kill(); if (srv.listening) srv.close();
   process.exit(fail?1:0);
-})().catch(e=>{console.error('FAIL',e);try{srv.close()}catch(_){}process.exit(1)});
+})().catch(e=>{console.error('FAIL',e);try{if(srv.listening)srv.close()}catch(_){}process.exit(1)});

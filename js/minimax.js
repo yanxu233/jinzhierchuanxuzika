@@ -121,7 +121,9 @@
     return s.replace(/\s+/g, ' ').trim().slice(0, 500);
   }
   function stamp(words, timbre, emo, sp, model) {
-    var src = words.slice(0, 200) + '\n' + timbre + '\n' + sp + '\n' + model + (emo ? '\n#' + emo : '');
+    /* 整句进哈希：只取前 200 字会让「同头不同尾」的两句落到同一份缓存、念错内容。
+       words 已被 speakable 截到 500 字，没有额外开销；旧缓存键自然失效，下次点播重合成一次。 */
+    var src = words + '\n' + timbre + '\n' + sp + '\n' + model + (emo ? '\n#' + emo : '');
     var h = 5381;
     for (var i = 0; i < src.length; i++) h = ((h << 5) + h + src.charCodeAt(i)) | 0;
     return 't' + (h >>> 0).toString(36);
@@ -152,11 +154,14 @@
   function why(e) {
     var m = String((e && e.message) || e || '');
     var low = m.toLowerCase();
-    if (/fetch|network|timeout|failed|offline/i.test(low) || (e && e.net)) return TEXTS.noNet;
-    if ((e && e.auth) || /auth|token|key|permission|un-author/i.test(low)) return m + '（API Key 不对，或者不是这个账户的 Key）';
+    /* 具体的先认：GroupId 不匹配的回话里也含 token，落到下面那句「Key 不对」就指错了地方。
+       网络判断放末尾——像 "authentication failed" 这种英文错误里带 failed，
+       先按网络报会把 Key 错说成断网。 */
     if (/token not match group/i.test(low)) return '这个 Key 和填的 GroupId 不是一组，去掉 GroupId 试试';
+    if ((e && e.auth) || /auth|token|key|permission|un-author/i.test(low)) return m + '（API Key 不对，或者不是这个账户的 Key）';
     if (/insufficient|balance|quota|limit/i.test(low)) return m + '（账户额度不够或被限流了，去 MiniMax 控制台看看）';
     if (/_sensitive|sensitive|risk/i.test(low)) return m + '（这句话被接口的内容风控拦下了，换一句试试）';
+    if (/fetch|network|timeout|failed|offline/i.test(low) || (e && e.net)) return TEXTS.noNet;
     return m || TEXTS.allMiss;
   }
 
@@ -193,11 +198,18 @@
       body: JSON.stringify(body)
     }).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (j) {
-        if (!j) throw errOf('HTTP ' + res.status + '：没拿到语音数据', res.status === 401 || res.status === 403 ? 'auth' : '');
+        if (!j) {
+          var he = errOf('HTTP ' + res.status + '：没拿到语音数据');
+          if (res.status === 401 || res.status === 403) { he.auth = true; he.noRetry = true; }
+          throw he;
+        }
         var st = j.base_resp;
         if (st && st.status_code !== 0) {
-          var e = errOf(st.status_msg || ('错误码 ' + st.status_code));
-          e.auth = /auth|token|key|permission|un-author/i.test(String(st.status_msg || ''));
+          var em = String(st.status_msg || '');
+          var e = errOf(em || ('错误码 ' + st.status_code));
+          e.auth = /auth|token|key|permission|un-author/i.test(em);
+          /* 账户/额度/内容问题换地址换模型都没用，标住别轮询一整轮。 */
+          e.noRetry = e.auth || /insufficient|balance|quota|limit|_sensitive|sensitive|risk|invalid|param/i.test(em);
           throw e;
         }
         var hex = j.data && j.data.audio;
@@ -214,8 +226,7 @@
     for (var k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
     return 'data:audio/mpeg;base64,' + btoa(bin);
   }
-  function synth(words, timbre, emo) {
-    var v = cfg();
+  function synthesize(v, words, timbre, emo) {
     if (!v.on) return Promise.reject(errOf(TEXTS.off));
     if (!v.key.trim()) return Promise.reject(errOf(TEXTS.noKey));
     if (!timbre) return Promise.reject(errOf(TEXTS.noTimbre));
@@ -232,6 +243,9 @@
     }
     return next();
   }
+  /* synth＝聊天页/通话那条主线（跟着 XZ.data 走）；开屏点播走下面的
+     splashSpeak——它自己带一份配置，不经过 cfg()。 */
+  function synth(words, timbre, emo) { return synthesize(cfg(), words, timbre, emo); }
 
   /* ---------- 播放：一次只响一条，尊重静音 ---------- */
   var cur = null, gen = 0;
@@ -246,7 +260,7 @@
     }
     cur = null;
   }
-  function play(url, btn, onEnded) {
+  function play(url, btn, onEnded, onError, onStarted) {
     stop();
     var my = ++gen, a = new Audio(url);
     var un = XZ.sound && XZ.sound.guardAudio ? XZ.sound.guardAudio(a) : null;
@@ -261,9 +275,16 @@
       if (my !== gen) { try { a.pause(); } catch (e) {} return; }
       if (btn) { btn.classList.add('playing'); btn.innerHTML = ICON_STOP; }
       cur = { audio: a, btn: btn, un: un };
+      if (onStarted) onStarted();
     }).catch(function () {
+      if (my !== gen) return;
       if (un) { try { un(); } catch (e) {} }
-      XZ.toast('浏览器把这个音频拦下了。');
+      cur = null;
+      /* 自动播（开屏寄语）被拦要单独走 onError：那不是「念完了」，不能退场，
+         得把喇叭留给人点。没传 onError 的（聊天点播/通话）照旧 toast＋onEnded。 */
+      if (onError) { onError(); return; }
+      if (XZ.toast) XZ.toast('浏览器把这个音频拦下了。');
+      if (onEnded) onEnded();
     });
   }
 
@@ -348,12 +369,26 @@
       var q = h.legacy && v.group.trim() ? '?GroupId=' + encodeURIComponent(v.group.trim()) : '';
       return fetch(h.host + path + q, opt).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) {
-          if (!j) throw errOf('HTTP ' + r.status);
+          if (!j) {
+            var he = errOf('HTTP ' + r.status);
+            if (r.status === 401 || r.status === 403) { he.auth = true; he.noRetry = true; }
+            throw he;
+          }
           var st = j.base_resp;
-          if (st && st.status_code !== 0) throw errOf(st.status_msg || ('错误码 ' + st.status_code));
+          if (st && st.status_code !== 0) {
+            var em = String(st.status_msg || '');
+            var e = errOf(em || ('错误码 ' + st.status_code));
+            e.auth = /auth|token|key|permission|un-author/i.test(em);
+            e.noRetry = e.auth || /insufficient|balance|quota|limit/i.test(em);
+            throw e;
+          }
           return { data: j.data, host: h.host };
         });
-      }).catch(function (e) { last = e; return next(); });
+      }).catch(function (e) {
+        last = e;
+        if (e && e.noRetry) return Promise.reject(e);
+        return next();
+      });
     }
     return next();
   }
@@ -379,6 +414,67 @@
     return synth('你好，这是序字卡的一句话试听。', timbre, '').then(function (u) {
       play(u, null);
       return '已经念了一句，听听看。';
+    });
+  }
+
+  /* ---------- 开屏寄语点播（js/boot.js 调，2026-12-01）----------
+     开屏那句每日寄语下面的小喇叭：点一下把那句话念出来。
+     音色从「绑了 voice_id 的联系人」里现掷一枚——有几个人绑就几个人的声音
+     随机挑一个，每次点各掷各的，不落盘。
+     开屏跑在 XZ.load() 之前，XZ.data 这会儿多半还没挂：这里自己读一眼原档
+     （localStorage 'xuzika-v1'，键名与 js/boot.js 的 STORE_KEY 同源），
+     拿到一份临时配置直接走 synthesize()，**不写 XZ.data**——正式 load 会
+     自己把整档挂回来，中途塞半份档反而会骗过别的读取方。 */
+  function rawCfg() {
+    if (XZ.data && XZ.data.minimax && typeof XZ.data.minimax === 'object') return cfg();
+    try {
+      var raw = JSON.parse(localStorage.getItem('xuzika-v1') || 'null');
+      var mm = raw && raw.minimax;
+      if (mm && typeof mm === 'object' && !Array.isArray(mm)) {
+        mm.on = mm.on === true;
+        mm.key = typeof mm.key === 'string' ? mm.key : '';
+        mm.group = typeof mm.group === 'string' ? mm.group : '';
+        mm.host = typeof mm.host === 'string' ? mm.host : '';
+        mm.model = typeof mm.model === 'string' ? mm.model : '';
+        var sp = Number(mm.speed); mm.speed = isFinite(sp) ? Math.min(2, Math.max(0.5, sp)) : 1;
+        mm.emotionOn = mm.emotionOn !== false;
+        if (!mm.voiceByCid || typeof mm.voiceByCid !== 'object' || Array.isArray(mm.voiceByCid)) mm.voiceByCid = {};
+        return mm;
+      }
+    } catch (e) {}
+    return cfg();
+  }
+  /* 音色池：绑了 voice_id 的联系人各出一枚，去重（两个人绑同一音色算一枚）。 */
+  function voicePoolOf(v) {
+    var m = (v && v.voiceByCid) || {}, out = [], seen = {};
+    Object.keys(m).forEach(function (k) {
+      var id = String(m[k] || '').trim();
+      if (id && !seen[id]) { seen[id] = 1; out.push(id); }
+    });
+    return out;
+  }
+  function voicePool() { return voicePoolOf(rawCfg()); }
+  /* 开屏那只小喇叭摆不摆：开着＋填了 Key＋至少一位绑了音色。 */
+  function splashAvail() {
+    var v = rawCfg();
+    return !!(v.on && v.key.trim() && voicePoolOf(v).length);
+  }
+  /* 念开屏那句：音色现掷一枚，其余（情绪/缓存/计费口径）与聊天点播同一条线。 */
+  function splashSpeak(words) {
+    var v = rawCfg();
+    var pool = voicePoolOf(v);
+    if (!v.on) return Promise.reject(errOf(TEXTS.off));
+    if (!v.key.trim()) return Promise.reject(errOf(TEXTS.noKey));
+    if (!pool.length) return Promise.reject(errOf(TEXTS.noTimbre));
+    var timbre = pool[Math.floor(Math.random() * pool.length)];
+    var emo = v.emotionOn === false ? '' : emotionOf(words);
+    var st = stamp(words, timbre, emo, v.speed, v.model || TRY_MODELS[0]);
+    return cacheGet(st).then(function (url) {
+      if (url) return url;
+      return synthesize(v, words, timbre, emo).then(function (u) {
+        cachePut(st, u);
+        return u;
+      });
     });
   }
 
@@ -516,9 +612,10 @@
   XZ.MiniMax = {    cfg: cfg, usable: usable, set: set,
     voiceFor: voiceFor, setVoice: setVoice, voiceLabel: voiceLabel,
     emotionOf: emotionOf, emotionLabel: emotionLabel, speakable: speakable,
-    speakBtnHTML: speakBtnHTML, wire: wire, stop: stop,
+    speakBtnHTML: speakBtnHTML, wire: wire, stop: stop, play: play,
     openPanel: openPanel, voiceRowHTML: voiceRowHTML, wireVoiceRow: wireVoiceRow,
     check: check, liveTest: liveTest, speak: callSpeak,
+    splashAvail: splashAvail, splashSpeak: splashSpeak, voicePool: voicePool,
     hosts: HOSTS, models: MODEL_PICKS,
     _cacheGet: cacheGet, _cachePut: cachePut, _stamp: stamp
   };

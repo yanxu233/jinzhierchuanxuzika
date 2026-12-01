@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小组件元数据：内容全由网页经 widgetSync 推（updatePeriodMillis=0 不轮询），
+     网页推 payload 时顺手落一份进 prefs，系统重建 widget（onUpdate）时从那里读。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="56dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_chat"
+    android:previewLayout="@layout/widget_chat"
+    android:configure="com.xuzika.app.WidgetConfigureActivity"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

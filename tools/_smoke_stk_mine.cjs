@@ -123,7 +123,7 @@ function ok(name, cond, extra) {
     };
 
     const openStk = async () => {
-      await ev(`(function(){var b=document.querySelector('.cx-nav [data-act="sticker"]'); if(b) b.click(); return true;})()`);
+      await ev(`(function(){var b=document.querySelector('.cx-sticker[data-act="sticker"]'); if(b) b.click(); return true;})()`);
       await sleep(300);
     };
     const modeChip = () => ev(`(function(){var b=document.querySelector('#stkPanel .stk-hd .stk-mode'); return b?b.textContent:'无';})()`);
@@ -346,6 +346,8 @@ function ok(name, cond, extra) {
       return true;
     })()`);
     await sleep(150);
+    /* 导入导出内核已改成进字卡库才加载；这里先预载再走自家包。 */
+    await ev(`XZ.preloadRoute('cards')`);
     const pack = JSON.parse(await ev(`XZ.io.emit('xuzika').then(function(s){ window.__pack = s; return s; })`));
     ok('自家包带 mine 格（cat/name/list 齐全）',
       Array.isArray(pack.mine) && pack.mine.length === 1 &&

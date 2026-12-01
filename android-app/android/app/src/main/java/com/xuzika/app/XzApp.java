@@ -1,0 +1,34 @@
+package com.xuzika.app;
+
+import android.app.Application;
+
+/**
+ * 进程入口：装一枚默认异常处理器，并把「这次启动走到哪一步」逐行落盘。
+ *
+ * 用户报「打开就闪退」时，手机上的 logcat 拿不到；这一层保证：
+ *   · Java 异常 → 立即写「下载/序字卡-崩溃-*.txt」（含堆栈＋最近的面包屑）；
+ *   · 进程被系统杀掉 / WebView 渲染进程崩掉（不走 Java 异常）→ 下一次启动时
+ *     把上一次的 `files/boot/trace.txt` 导成「下载/序字卡-上次启动-*.txt」，
+ *     最后一行就是它死之前做的最后一件事。
+ *
+ * ⚠ 这里只做登记，不做任何业务初始化：Application.onCreate 比 Activity 更早，
+ * 在这里抛异常等于每个版本都起不来。全部 try/catch 包住，链回系统原处理器。
+ */
+public class XzApp extends Application {
+
+    /** 连续「没走到 onResume」的启动次数；MainActivity 用它决定要不要跳过保活服务。 */
+    static volatile int badBoots = 0;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        try { badBoots = XzLog.startBoot(this); } catch (Throwable ignored) {}
+        try {
+            final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+                try { XzLog.crash(XzApp.this, t, e); } catch (Throwable ignored) {}
+                if (prev != null) prev.uncaughtException(t, e);
+            });
+        } catch (Throwable ignored) {}
+    }
+}

@@ -171,8 +171,8 @@ function getJSON(p) {
 
     /* --- 造几条各形态的消息 --- */
     await ev(`(function(){
-      XZ.data.settings.pokeProb = 0;      /* 量具别被拍一拍打断 */
-      XZ.data.settings.msgDelete = false; /* 出厂：删除关着 */
+      XZ.behaviorOf(XZ.contactId()).pokeProb = 0;      /* 量具别被拍一拍打断 */
+      XZ.behaviorOf(XZ.contactId()).msgDelete = false; /* 出厂：删除关着 */
       XZ.push('ta', '量具-今天降温了你多穿点', null);
       XZ.push('me', '量具-知道啦我刚加了外套', null);
       XZ.push('ta', '', { kind:'image', imgKind:'image', inline:'data:image/gif;base64,R0lGODlhAQABAAAAACw=' });
@@ -194,18 +194,27 @@ function getJSON(p) {
     ok('面板里有这枚开关', await ev(`!!document.querySelector('#stMsgDel')`) === true);
     await ev(`(function(){var el=document.querySelector('#stMsgDel');el.checked=true;el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await sleep(100);
-    ok('打开后写进 settings.msgDelete', await ev(`XZ.data.settings.msgDelete === true`) === true);
+    ok('打开后写进 settings.msgDelete', await ev(`XZ.behaviorOf(XZ.contactId()).msgDelete === true`) === true);
     await ev(`(function(){var el=document.querySelector('#stMsgDel');el.checked=false;el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await sleep(100);
-    ok('关回去也写进 settings（反向）', await ev(`XZ.data.settings.msgDelete === false`) === true);
+    ok('关回去也写进 settings（反向）', await ev(`XZ.behaviorOf(XZ.contactId()).msgDelete === false`) === true);
     await ev(`XZ.closeSheet && XZ.closeSheet()`);
     await sleep(250);
 
-    console.log('\n[1] 长按我的文本消息：菜单出现，项＝复制/引用/撤回（删除默认关着＝没有）');
-    await longPress(`.msg[data-mid="${myMid}"] .msg-bubble`, 650);
+    console.log('\n[1] 长按我的文本消息：菜单出现，项＝复制/引用/多选/撤回（删除默认关着＝没有）');
+    /* 2026-11-28 手势收编：计时到只置旗，手指还按着不许往 body 挂菜单。 */
+    {
+      const r = await ev(`(function(){var el=document.querySelector('.msg[data-mid="${myMid}"] .msg-bubble');if(!el)return null;var b=el.getBoundingClientRect();return {x:Math.round(b.left+b.width/2),y:Math.round(b.top+b.height/2)};})()`);
+      await ev(`(function(){var el=document.querySelector('.msg[data-mid="${myMid}"] .msg-bubble');el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,clientX:${r.x},clientY:${r.y},button:0,pointerId:7,isPrimary:true}));})()`);
+      await sleep(650);
+      ok('按住不松手不出菜单（置旗不执行）', await menuGone());
+      await ev(`(function(){var el=document.querySelector('.msg[data-mid="${myMid}"] .msg-bubble');if(el)el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,clientX:${r.x},clientY:${r.y},button:0,pointerId:7,isPrimary:true}));})()`);
+      await sleep(80);
+    }
     let its = await menuItems();
     ok('菜单出现', Array.isArray(its), JSON.stringify(its));
-    ok('项＝复制/引用/撤回（无删除）', JSON.stringify(its) === JSON.stringify(['复制', '引用', '撤回']), JSON.stringify(its));
+    ok('项＝复制/引用/多选/撤回（无删除）', JSON.stringify(its) === JSON.stringify(['复制', '引用', '多选', '撤回']), JSON.stringify(its));
+    ok('监视期外没有「从别处引用」（反向）', !its || its.indexOf('从别处引用') < 0, JSON.stringify(its));
     ok('反向：删除默认关着时不出现', !its || its.indexOf('删除') < 0, JSON.stringify(its));
 
     console.log('\n[2] TA 的消息没有「撤回」；图片消息没有「复制」（反向对照）');
@@ -213,13 +222,13 @@ function getJSON(p) {
     const taMid = M.ta;
     await longPress(`.msg[data-mid="${taMid}"] .msg-bubble`, 650);
     its = await menuItems();
-    ok('TA 文本消息项＝复制/引用', JSON.stringify(its) === JSON.stringify(['复制', '引用']), JSON.stringify(its));
+    ok('TA 文本消息项＝复制/引用/多选', JSON.stringify(its) === JSON.stringify(['复制', '引用', '多选']), JSON.stringify(its));
     ok('反向：TA 的消息没有撤回', !its || its.indexOf('撤回') < 0, JSON.stringify(its));
     await closeMenuByOutside();
     const imgMid = M.img;
     await longPress(`.msg[data-mid="${imgMid}"] .msg-bubble`, 650);
     its = await menuItems();
-    ok('图片消息项＝只有引用', JSON.stringify(its) === JSON.stringify(['引用']), JSON.stringify(its));
+    ok('图片消息项＝引用/多选', JSON.stringify(its) === JSON.stringify(['引用', '多选']), JSON.stringify(its));
     ok('反向：图片消息没有复制', !its || its.indexOf('复制') < 0, JSON.stringify(its));
     await closeMenuByOutside();
     ok('点外面菜单收起', await menuGone());
@@ -228,7 +237,7 @@ function getJSON(p) {
     await rightClick(`.msg[data-mid="${myMid}"] .msg-bubble`);
     await sleep(120);
     its = await menuItems();
-    ok('右键也出菜单', Array.isArray(its) && its.length === 3, JSON.stringify(its));
+    ok('右键也出菜单', Array.isArray(its) && its.length === 4, JSON.stringify(its));
     await closeMenuByOutside();
 
     console.log('\n[4] 引用：引用条 + 发送带 m.quote；✕ 取消后不带（反向）');
@@ -250,7 +259,7 @@ function getJSON(p) {
     await clickItem('quote');
     await ev(`(function(){var i=document.querySelector('#cxInput');i.value='量具-回你这一句';document.querySelector('#cxSend').click();})()`);
     await sleep(250);
-    const lastQ = await ev(`(function(){var a=XZ.chat().msgs;return a[a.length-1];})()`);
+    const lastQ = await ev(`(function(){var a=XZ.chat().msgs;return a.slice().reverse().find(function(m){return m.from==='me'&&m.text==='量具-回你这一句'});})()`);
     ok('发送的那句带 m.quote.from/text', !!(lastQ && lastQ.quote && lastQ.quote.from === 'ta' && /量具-今天降温了你多穿点/.test(lastQ.quote.text)), JSON.stringify(lastQ && lastQ.quote));
     ok('气泡里画了 .msg-quote', await ev(`!!document.querySelector('.msg[data-mid="${lastQ.id}"] .msg-quote')`) === true);
     ok('引用条发完收起', await ev(`!document.querySelector('#quoteBar') || document.querySelector('#quoteBar').hidden`) === true);
@@ -286,7 +295,7 @@ function getJSON(p) {
     ok('撤回行不可再长按（无 data-mid）', await ev(`!document.querySelector('.msg.sys.revoke[data-mid]')`) === true);
 
     console.log('\n[7] 删除：开关打开才出现；确认 ok 才删、取消不删（反向）');
-    await ev(`(function(){XZ.data.settings.msgDelete=true;XZ.save();})()`);
+    await ev(`(function(){XZ.behaviorOf(XZ.contactId()).msgDelete=true;XZ.save();})()`);
     const delMid = M.ta;
     await longPress(`.msg[data-mid="${delMid}"] .msg-bubble`, 650);
     its = await menuItems();
@@ -307,7 +316,7 @@ function getJSON(p) {
     await sleep(250);
     ok('确认后消息从 DOM 消失', await ev(`!document.querySelector('.msg[data-mid="${delMid}"]')`) === true);
     ok('确认后消息从 data 消失', await ev(`(function(){var f=false;XZ.chat().msgs.forEach(function(x){if(x.id===${JSON.stringify(delMid)})f=true;});return !f;})()`) === true);
-    await ev(`(function(){XZ.data.settings.msgDelete=false;XZ.save();})()`);
+    await ev(`(function(){XZ.behaviorOf(XZ.contactId()).msgDelete=false;XZ.save();})()`);
     await longPress(`.msg[data-mid="${imgMid}"] .msg-bubble`, 650);
     its = await menuItems();
     ok('反向：开关关回去后「删除」消失', its && its.indexOf('删除') < 0, JSON.stringify(its));

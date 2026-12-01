@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 静态快捷方式只留两枚兜底（装完还没跑过网页、动态那四枚还没推上来时用）：
+     「回一句」＝通用入口，「信箱」＝功能入口。
+     最近聊的几位由网页经 MainActivity.setShortcuts 推四枚动态，
+     按 data URI 的 cid 直达那位；动态排前，长按菜单不再有「回一句 / 回给 X」并列的重复感。 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="reply"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_reply"
+        android:shortcutLongLabel="@string/sc_reply_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.xuzika.app"
+            android:targetClass="com.xuzika.app.MainActivity"
+            android:data="xuzika://shortcut?compose=1" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="letter"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_letter"
+        android:shortcutLongLabel="@string/sc_letter_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.xuzika.app"
+            android:targetClass="com.xuzika.app.MainActivity"
+            android:data="xuzika://shortcut?route=letter" />
+    </shortcut>
+
+</shortcuts>

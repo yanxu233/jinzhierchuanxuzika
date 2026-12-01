@@ -374,18 +374,14 @@
     return FLAT.norm.length + FLAT.rare.length + FLAT.flash.length;
   };
 
-  /* 这枚字符叫什么（页面与卡面共用一处口径，别各写一套）：
-     · emoji 款 → 英文词（AMULET）
-     · 字母款   → 字母 ＋ 款号（A / A·二）。字母款没有英文词了——
-                  字母本身就是角色，寓意挂在它身上。 */
-  /* 这枚字符叫什么（页面与卡面共用一处口径）：emoji 款＝它的英文词 */
+  /* 这枚字符叫什么（页面与卡面共用一处口径）：英文词（AMULET）。
+     字母款与款号随 2026-11-20 的 emoji 定稿一起退役，别照旧注释加回来。 */
   XZ.glyphName = function (idOrG) {
     var g = typeof idOrG === 'string' ? XZ.glyphOf(idOrG) : idOrG;
     return g ? g.w : '';
   };
 
-  /* 一枚字符的图案（HTML）：**完整的英文字母 SVG** 或 **emoji**，定死宽高
-     （inline svg 没尺寸会被当 300×150 替换元素，把旁边的字挤散——换肤的坑同一条）。 */
+  /* 一枚字符的图案（HTML）：emoji，字号写死在行内，别让父级排版把它撑变形。 */
   XZ.glyphEmblemHTML = function (idOrG, size) {
     var g = typeof idOrG === 'string' ? XZ.glyphOf(idOrG) : idOrG;
     if (!g) return '';
@@ -490,7 +486,7 @@
     return g;
   };
 
-  /* 抽字符记录：新的在前，封顶 200 剪回 60（msgs/dailyLog 同款「删一批」口径）。 */
+  /* 抽字符记录：新的在前，超过 200 条从尾巴剪掉、留 200 条（集邮册详情按它取最近那次）。 */
   function glyphLog(g, who, id, dup) {
     g.log.unshift({ t: Date.now(), who: who, id: id, dup: dup });
     if (g.log.length > 200) g.log.splice(200);
@@ -548,12 +544,11 @@
      XZ.pick('main')（TA 的话术只来自字卡库，不另写一套文案；
      池空不说）。 */
   XZ.glyphTick = function () {
-    /* 权限中心关着就不抽、也不推进 nextAt；重新打开按老钟继续。 */
-    if (!XZ.permOn('glyph')) return;
     var cs = (XZ.data.contacts && XZ.data.contacts.length)
       ? XZ.data.contacts : [{ id: 'c0' }];
     cs.forEach(function (c) {
       if (!c || !c.id) return;
+      if (!XZ.permOn('glyph', c.id)) return;
       var g = XZ.glyphRoot(c.id);
       if (Date.now() < g.nextAt) return;
       /* 夜间免打扰（2026-11-20）：夜里 TA 不抽字符——到点让过去，钟往后排；
@@ -572,7 +567,7 @@
          现在**只落一枚卡**（卡自己带 m.text，导出 TXT 读得通）。 */
       XZ.push('ta', text, { kind: 'glyph', glyph: gl }, c.id);
       if (gl.tier === 'flash') {
-        var say = XZ.pick('main');
+        var say = XZ.pick('main', c.id, c.id);
         if (say) XZ.push('ta', say, null, c.id);
       }
       XZ.touch();
@@ -600,16 +595,61 @@
     var tier = t === 'flash' ? '✦✦ 闪光' : t === 'rare' ? '✦ 稀有' : '普通';
     var cid = XZ.contactId();
     var who = gl.who === 'ta' ? XZ.contactName(cid) : (XZ.meName(cid) || '我');
-    var when = (XZ.dayLabel ? XZ.dayLabel(gl.t) + ' · ' + XZ.hm(gl.t) : '');
-    XZ.sheet('字符',
-      '<div class="gp-big gs-one">' +
-        '<span class="em' + (t === 'flash' ? ' g-flash' : t === 'rare' ? ' g-rare' : '') + '">' +
-          XZ.glyphEmblemHTML(o, 56) + '</span>' +
-        '<span class="w">' + XZ.esc(XZ.glyphName(o)) + '</span>' +
-        '<span class="cap">' + XZ.esc(o.zh) + ' · ' + tier + ' · ' + XZ.esc(who + ' 抽到的') + '</span>' +
-        '<span class="lore">' + XZ.esc(o.lore) + '</span>' +
-        (when ? '<span class="note">' + XZ.esc(when) + '</span>' : '') +
+    /* 从集邮册点开的老格可能没有 log 时间，别拿 undefined 去 dayLabel。 */
+    var when = (gl.t && XZ.dayLabel ? XZ.dayLabel(gl.t) + ' · ' + XZ.hm(gl.t) : '');
+    /* 2026-11-30 v201：合册的账也摆出来——字格上的 ×N 与霜边说的是同一件事，
+       详情不该只说「谁抽到的这一次」。 */
+    var root = XZ.glyphRoot(cid);
+    var mineN = root.mine[gl.id] || 0, taN = root.ta[gl.id] || 0;
+    var countLine = (mineN || taN)
+      ? '<span class="gs-count">' + XZ.esc('这本册子：我 ' + mineN + ' · ' + XZ.taWord() + ' ' + taN) + '</span>'
+      : '';
+    /* 2026-11-30 v210：顺手说清它住哪一册，省一次「在册子里看这枚」的来回。 */
+    var chapName = '';
+    XZ.GLYPHS.some(function (c) {
+      var inChap = (c.list || []).some(function (x) { return x.w === gl.id; });
+      if (inChap) { chapName = c.name; return true; }
+      return false;
+    });
+    var chapLine = chapName ? '<span class="gs-chap">在 ' + XZ.esc(chapName) + ' 册</span>' : '';
+    var ov = XZ.sheet('字符',
+      '<div class="gs-wrap">' +
+        '<div class="gp-big gs-one">' +
+          '<span class="em' + (t === 'flash' ? ' g-flash' : t === 'rare' ? ' g-rare' : '') + '">' +
+            XZ.glyphEmblemHTML(o, 56) + '</span>' +
+          '<span class="w">' + XZ.esc(XZ.glyphName(o)) + '</span>' +
+          '<span class="cap">' + XZ.esc(o.zh) + ' · ' + tier + ' · ' + XZ.esc(who + ' 抽到的') + '</span>' +
+          '<span class="lore">' + XZ.esc(o.lore) + '</span>' +
+          (when ? '<span class="note">' + XZ.esc(when) + '</span>' : '') +
+          countLine + chapLine +
+        '</div>' +
+        '<button class="gs-goto" type="button" data-goto-glyph="' + XZ.esc(gl.id) + '">在册子里看这枚 ›</button>' +
       '</div>');
+    /* 这一页只有一张卡、大片留白，.sheet 的 --sheet-bg（.97 半透）会让底下
+       聊天字与雪花浮上来跟卡面重叠（2026-11-27 用户截图）。打标记让 CSS 换不透纸。 */
+    if (ov && ov.classList) ov.classList.add('gs-ov');
+    /* 详情 → 册子：关层、跳 #/glyph，再把那一格滚到视口中间并轻闪一下。
+       老格/新格都按 data-id 找，不拼选择器（词全是英文，但也别赌它永远没特殊字符）。 */
+    var go = ov && ov.querySelector ? ov.querySelector('.gs-goto') : null;
+    if (go) go.addEventListener('click', function () {
+      var id = this.getAttribute('data-goto-glyph');
+      if (XZ.closeSheet) XZ.closeSheet();
+      if (XZ.go) XZ.go('glyph');
+      setTimeout(function () {
+        var tiles = document.querySelectorAll('.gp-c'), el = null;
+        for (var i = 0; i < tiles.length; i++) {
+          if (tiles[i].getAttribute('data-id') === id) { el = tiles[i]; break; }
+        }
+        if (!el) return;
+        var scroll = document.querySelector('.gp-scroll');
+        if (scroll) {
+          var eb = el.getBoundingClientRect(), sb = scroll.getBoundingClientRect();
+          scroll.scrollTop += (eb.top - sb.top) - (scroll.clientHeight - eb.height) / 2;
+        }
+        el.classList.add('gp-hit');
+        setTimeout(function () { el.classList.remove('gp-hit'); }, 1600);
+      }, 260);
+    });
   };
 
   /* 这一本合册的统计（页头总览条用）：收了几枚、稀有几枚、闪光几枚。

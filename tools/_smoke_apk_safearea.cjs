@@ -10,7 +10,7 @@
    量这些（带浏览器反向对照）：
      A. 无 XZAndroid：变量不挂、顶栏 20、面板无状态栏开关
      B. 有桥 + 全屏：真实高度进变量，圆钮/头像/页眉/抽屉一起下移
-     C. 手动 --cx-top-shift 与真实安全区叠加
+     C. 手动 --cx-top-shift 与真实安全区叠加（全屏默认 -20，显式 0 保留旧起点）
      D. 显示系统状态栏：变量归零、顶栏回 20、状态栏颜色跟主题
      E. 面板开关只在 APK 出现，真 dispatch change 能切换
      F. 全程无控制台异常
@@ -35,8 +35,8 @@ process.on('exit', function () {
   }
 });
 
-const VW = 430, VH = 920;
-const SAFE = 32;
+const VW = Number(process.env.XZ_VW || 430), VH = Number(process.env.XZ_VH || 920);
+const SAFE = Number(process.env.XZ_SAFE || 32);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 let pass = 0, fail = 0;
@@ -45,8 +45,34 @@ function ok(name, cond, extra) {
   else { fail++; console.log('  FAIL ' + name + (extra ? '  ' + extra : '')); }
 }
 
+const nativeJava = fs.readFileSync(path.join(ROOT,
+  'android-app/android/app/src/main/java/com/xuzika/app/MainActivity.java'), 'utf8');
+const manifestXml = fs.readFileSync(path.join(ROOT,
+  'android-app/android/app/src/main/AndroidManifest.xml'), 'utf8');
+const variablesGradle = fs.readFileSync(path.join(ROOT,
+  'android-app/android/variables.gradle'), 'utf8');
+
 (async () => {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
+
+  console.log('\nN. Android 原生桥（不靠浏览器 mock）');
+  ok('N1 XZAndroid 真注入 WebView', /addJavascriptInterface\(new XzAndroidBridge\(\),\s*"XZAndroid"\)/.test(nativeJava));
+  ok('N2 安全区方法存在', /@JavascriptInterface[\s\S]{0,120}public int getSafeTop\(/.test(nativeJava));
+  ok('N3 状态栏切换方法存在', /@JavascriptInterface[\s\S]{0,160}public void setStatusBarShown\(/.test(nativeJava));
+  ok('N4 Android 边到边已关闭系统自动留白', /WindowCompat\.setDecorFitsSystemWindows\(window,\s*false\)/.test(nativeJava));
+  ok('N5 挖孔 inset 已接', /WindowInsetsCompat\.Type\.displayCutout\(\)/.test(nativeJava));
+  ok('N6 adjustResize 已声明', /android:windowSoftInputMode="adjustResize"/.test(manifestXml));
+  ok('N7 targetSdk 35', /targetSdkVersion\s*=\s*35/.test(variablesGradle));
+  ok('N8 APK 与 PWA 同持竖屏', /android:screenOrientation="portrait"/.test(manifestXml));
+  ok('N9 状态栏图标按当前底色重算', /private void applyBarAppearance\(\)/.test(nativeJava) && /applyBarAppearance\(\);/.test(nativeJava));
+  /* 2026-11-26「屏幕下移很多」：原生量到的是物理像素，CSS 变量要 dp。
+     桥边界必须换一次，否则 2.75x 机上 24dp 状态栏会写成 66 CSS px。 */
+  ok('N10 getSafeTop 把物理像素换成 dp', /public int getSafeTop\(\)[\s\S]{0,420}?pxToDp\(/.test(nativeJava));
+  ok('N11 pxToDp 用 displayMetrics.density', /private int pxToDp\(int px\)[\s\S]{0,240}?getDisplayMetrics\(\)\.density/.test(nativeJava));
+  ok('N12 状态栏切换等 inset 落 padding 后再通知网页', /v\.setPadding\([\s\S]{0,260}?postWebPaint\(\);/.test(nativeJava));
+  ok('N13 状态栏显隐偏好跨进程保存', /APK_PREFS/.test(nativeJava) && /KEY_STATUS_BAR_SHOWN/.test(nativeJava) &&
+    /getBoolean\(KEY_STATUS_BAR_SHOWN/.test(nativeJava) && /putBoolean\(KEY_STATUS_BAR_SHOWN/.test(nativeJava));
+
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
   const errors = [];
@@ -142,6 +168,17 @@ function ok(name, cond, extra) {
       if(!e) return null; return Math.round(e.getBoundingClientRect().top*100)/100;})()`);
     const padTop = (sel) => ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});
       if(!e) return null; return parseFloat(getComputedStyle(e).paddingTop);})()`);
+    const goRoute = async (route, ready) => {
+      await ev(`location.hash = '#/${route}'; true`);
+      for (let i = 0; i < 80; i++) {
+        if (await ev(`!!document.querySelector(${JSON.stringify(ready)})`)) {
+          await sleep(350);
+          return;
+        }
+        await sleep(100);
+      }
+      throw new Error('路由未挂载：' + route);
+    };
     const inlineSafe = () => ev(`document.documentElement.style.getPropertyValue('--xzk-safe-top') || ''`);
 
     await nav('home');
@@ -157,6 +194,9 @@ function ok(name, cond, extra) {
     ok('A5 面板无 APK 开关（反向对照）', await ev(`!document.querySelector('#sfStatusBar')`));
     await ev(`XZ.closeSheet()`);
     await sleep(200);
+    await goRoute('cards', '.lib-bar');
+    ok('A6 浏览器独立页顶栏不吃安全区', (await top('.lib-bar > .tb')) === 10, 'got ' + await top('.lib-bar > .tb'));
+    await goRoute('home', '.cx-hero');
 
     console.log('\nB. APK 全屏：真实安全区进变量，全站顶栏一起下移');
     await ev(`(function(){
@@ -164,26 +204,81 @@ function ok(name, cond, extra) {
       window.XZAndroid={
         getSafeTop:function(){return ${SAFE};},
         isStatusBarShown:function(){return !!window.__apkShown;},
-        setStatusBarShown:function(v){window.__apkShown=!!v; window.__apkCalls.push('shown:'+v);},
+        setStatusBarShown:function(v){window.__apkShown=!!v; window.__apkCalls.push('shown:'+v); setTimeout(function(){XZ.apk.paint();},0);},
         setStatusBarColor:function(c){window.__apkCalls.push('color:'+c);}
       };
       XZ.apk.paint(); return true;
     })()`);
     await park(); await sleep(150);
     ok('B1 桥识别', await ev(`XZ.apk.on()`));
+    ok('B1a 全屏默认偏移=-20', await ev(`XZ.cxTopShift() === -20 && XZ.cxTopDefault() === -20`),
+      'shift=' + await ev(`XZ.cxTopShift()`));
     ok('B2 变量=32px', (await inlineSafe()) === SAFE + 'px', 'got ' + await inlineSafe());
     const fabTop = await top('.cx-fab[data-act="menu"]');
-    ok('B3 主页圆钮 20+32=52', fabTop === 20 + SAFE, 'got ' + fabTop);
+    ok('B3 主页圆钮默认贴安全区（20-20+32=32）', fabTop === SAFE, 'got ' + fabTop);
     const callTop = await top('.cx-fab[data-act="call"]');
     ok('B4 通话钮同高', callTop === fabTop, 'got ' + callTop);
     const avaTop = await top('.cx-hero-mid .cx-ava');
     ok('B5 头像跟着走（不脱队）', avaTop === fabTop, 'got ava=' + avaTop + ' fab=' + fabTop);
     const heroPad = await padTop('.cx-hero');
-    ok('B6 hero padding 14+32=46', heroPad === 14 + SAFE, 'got ' + heroPad);
+    ok('B6 hero padding 14-20+32=26', heroPad === SAFE - 6, 'got ' + heroPad);
+    ok('B6b 首条消息留白跟着顶栏上移', (await padTop('.chat-list')) === 110 + SAFE,
+      'got ' + await padTop('.chat-list'));
+    if (process.env.XZ_SHOT) {
+      const shot = await send('Page.captureScreenshot', { format: 'png',
+        clip: { x: 0, y: 0, width: VW, height: 190, scale: 2 } });
+      const out = path.join(ROOT, '_shots', '_topbar_apk_default.png');
+      fs.writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
+      console.log('  → ' + out);
+    }
+    await ev(`XZ.notify.fg({uid:'safe-area-test',cid:'__safe_other__',title:'安全区测试',body:'前台横幅也要避开状态栏',src:'chat'}); true`);
+    await sleep(80);
+    ok('B6a 前台通知横幅避让状态栏', (await top('.fg-stack')) === 12 + SAFE, 'got ' + await top('.fg-stack'));
+    await ev(`XZ.notify.dismissChat('__safe_other__'); true`);
+
+    /* 独立路由页不再各写一套页眉：全部复用 .topbar。旧量具只测聊天/sheet/抽屉，
+       漏掉了这一类，APK 上才会出现「很多页面顶部被挡」。 */
+    const routeTops = [
+      ['cards', '.lib-bar'],
+      ['letter', '.lt-bar'],
+      ['divine', '.dv-page .topbar'],
+      ['profile?cid=c0', '.pf-bar'],
+      ['glyph', '.gpage .topbar'],
+      ['box', '.bpage .topbar'],
+      ['box/log', '.bpage .topbar'],
+      ['box/notices', '.bpage .topbar'],
+      ['cabinet', '.cabpage .topbar'],
+      ['spirit?cid=c0', '.sppage .topbar'],
+      ['period', '.pd-bar'],
+      ['settings', '.stpage .topbar'],
+      ['records', '.pane-page .topbar'],
+      ['records/calls', '.pane-page .topbar'],
+      ['appearance', '.pane-page .topbar'],
+      ['ta', '.pane-page .topbar']
+    ];
+    for (let i = 0; i < routeTops.length; i++) {
+      const route = routeTops[i][0], bar = routeTops[i][1];
+      await goRoute(route, bar);
+      const gotPad = await padTop(bar);
+      const gotTop = await top(bar + ' > .tb');
+      const gotHeight = await ev(`Math.round(document.querySelector(${JSON.stringify(bar)}).getBoundingClientRect().height)`);
+      const gotTitleTop = await top(bar + ' > .tb-title');
+      ok('B6.' + (i + 1) + ' #/' + route + ' 页眉让位', gotPad === 10 + SAFE, 'padding=' + gotPad);
+      ok('B6.' + (i + 1) + ' #/' + route + ' 页眉高度包含安全区', gotHeight === 52 + SAFE, 'height=' + gotHeight);
+      ok('B6.' + (i + 1) + ' #/' + route + ' 返回键不被状态栏压住', gotTop === 10 + SAFE, 'top=' + gotTop);
+      if (gotTitleTop != null) {
+        ok('B6.' + (i + 1) + ' #/' + route + ' 标题不被挖孔压住', gotTitleTop >= SAFE, 'top=' + gotTitleTop);
+      }
+      if (await ev(`!!document.querySelector(${JSON.stringify(bar + ' > .tb-acts .tb, ' + bar + ' > .tb-acts .tb-txt')})`)) {
+        const gotActs = await top(bar + ' > .tb-acts');
+        ok('B6.' + (i + 1) + ' #/' + route + ' 右侧动作同高', gotActs === 10 + SAFE, 'top=' + gotActs);
+      }
+    }
+    await goRoute('home', '.cx-hero');
 
     /* 内页：整页 sheet 的页眉与返回键 */
     await ev(`XZ.openScreenFit()`);
-    await sleep(250);
+    await sleep(500);
     const hdPad = await padTop('.ov-full .sheet-hd');
     ok('B7 内页页眉 14+32=46', hdPad === 14 + SAFE, 'got ' + hdPad);
     const backTop = await top('.ov-full .sheet-back');
@@ -196,11 +291,19 @@ function ok(name, cond, extra) {
     await ev(`XZ.closeSheet()`);
     await sleep(200);
 
-    /* 抽屉列表（另一处 env 用法） */
+    /* 抽屉（另一处 env 用法）。2026-11-30 起抽屉顶排整条撤掉：安全区改由
+       .drawer-list 自己吃（10px + 安全区），联系人目录从安全区下面起跑。 */
     await ev(`(function(){var f=document.querySelector('.cx-fab[data-act="menu"]'); if(f) f.click(); return true;})()`);
     await sleep(300);
-    const dlPad = await padTop('.drawer-list');
-    ok('B11 抽屉列表吃安全区', dlPad >= 6 + SAFE, 'got ' + dlPad);
+    const dwPad = await padTop('.drawer-list');
+    ok('B11 抽屉列表自己吃安全区', dwPad === 10 + SAFE, 'got ' + dwPad);
+    const drawerTop = await top('.drawer');
+    const cbookTop = await top('.dw-cbook-hd');
+    ok('B11a 联系人目录从安全区下面起跑', cbookTop >= drawerTop + SAFE, 'cbook=' + cbookTop + ' drawerTop=' + drawerTop);
+    const addTop = await top('.dw-add');
+    ok('B11b 「＋新的」在目录节头里、不被状态栏压住', addTop >= drawerTop + SAFE, 'add=' + addTop);
+    ok('B11c 抽屉顶排与旧联系人面板都已退场',
+      await ev(`!document.querySelector('.dw-topbar') && !document.querySelector('.dw-chd') && !document.querySelector('.dw-pane[data-pane="contacts"]')`));
     await ev(`(function(){XZ.closeDrawer&&XZ.closeDrawer(); var s=document.querySelector('.scrim'); if(s) s.click(); return true;})()`);
     await sleep(250);
 
@@ -208,34 +311,83 @@ function ok(name, cond, extra) {
     await ev(`XZ.cxTopShiftSet(10)`);
     await park(); await sleep(150);
     const fabTop10 = await top('.cx-fab[data-act="menu"]');
-    ok('C1 20+32+10=62', fabTop10 === 20 + SAFE + 10, 'got ' + fabTop10);
+    ok('C1 显式 shift=10：20+32+10=62', fabTop10 === 20 + SAFE + 10, 'got ' + fabTop10);
     await ev(`XZ.cxTopShiftSet(0)`);
     await park(); await sleep(150);
-    ok('C2 回落 52', (await top('.cx-fab[data-act="menu"]')) === 20 + SAFE);
+    ok('C2 显式 0 保留旧起点 52', (await top('.cx-fab[data-act="menu"]')) === 20 + SAFE);
+    await ev(`localStorage.removeItem('xuzika-cx-top'); XZ.cxTopShiftApply(); true`);
+    await park(); await sleep(150);
+    ok('C2a 摘键后回全屏默认 32', (await top('.cx-fab[data-act="menu"]')) === SAFE);
+    await ev(`XZ.cxTopShiftSet(-999)`);
+    await park(); await sleep(150);
+    ok('C3 负偏移不会把圆钮推进安全区', await ev(`XZ.cxTopShift() === -20`) && (await top('.cx-fab[data-act="menu"]')) === SAFE,
+      'shift=' + await ev(`XZ.cxTopShift()`) + ' top=' + await top('.cx-fab[data-act="menu"]'));
+    await ev(`XZ.cxTopShiftSet(0)`);
 
-    console.log('\nD. 显示系统状态栏：安全区归零，顶栏回出厂');
+    console.log('\nD. 显示系统状态栏：安全区归零，默认偏移回 0');
+    await ev(`localStorage.removeItem('xuzika-cx-top'); XZ.cxTopShiftApply(); true`);
     await ev(`(function(){
       var e=document.querySelector('#sfStatusBar'); return true;
     })()`);
     await ev(`XZ.openScreenFit()`);
     await sleep(220);
-    await ev(`(function(){var e=document.querySelector('#sfStatusBar');
-      e.checked=true; e.dispatchEvent(new Event('change',{bubbles:true})); return e.checked;})()`);
+    const immediateSafe = await ev(`(function(){var e=document.querySelector('#sfStatusBar');
+      e.checked=true; e.dispatchEvent(new Event('change',{bubbles:true}));
+      return document.documentElement.style.getPropertyValue('--xzk-safe-top') || '';})()`);
+    ok('D3a 网页不抢在原生 inset 前改安全区', immediateSafe === SAFE + 'px', 'got ' + immediateSafe);
     await park(); await sleep(200);
     ok('D1 原生收到 shown:true', await ev(`window.__apkCalls.indexOf('shown:true')>=0`));
     ok('D2 data-apk-sb=1', (await ev(`document.documentElement.getAttribute('data-apk-sb')`)) === '1');
     ok('D3 变量归零', (await inlineSafe()) === '0px', 'got ' + await inlineSafe());
     const fabShown = await top('.cx-fab[data-act="menu"]');
-    ok('D4 圆钮回 20（WebView 从状态栏下方排）', fabShown === 20, 'got ' + fabShown);
+    ok('D4 圆钮回 20（显示状态栏时默认偏移=0）', fabShown === 20 && await ev(`XZ.cxTopShift() === 0`), 'got ' + fabShown);
     ok('D5 状态栏颜色跟主题', await ev(`window.__apkCalls.some(function(s){return /^color:#[0-9a-f]{6}$/.test(s);})`));
     await ev(`XZ.closeSheet()`);
     await sleep(200);
+    await goRoute('cards', '.lib-bar');
+    ok('D6 显示状态栏时独立页不重复留白', (await top('.lib-bar > .tb')) === 10, 'got ' + await top('.lib-bar > .tb'));
+    await goRoute('home', '.cx-hero');
 
     console.log('\nE. 反向：关掉状态栏恢复全屏安全区');
     await ev(`(function(){ window.XZAndroid.setStatusBarShown(false); XZ.apk.paint(); return true; })()`);
     await park(); await sleep(180);
     ok('E1 变量恢复 32px', (await inlineSafe()) === SAFE + 'px', 'got ' + await inlineSafe());
-    ok('E2 圆钮回 52', (await top('.cx-fab[data-act="menu"]')) === 20 + SAFE);
+    ok('E2 再进全屏，圆钮回安全区 32', (await top('.cx-fab[data-act="menu"]')) === SAFE && await ev(`XZ.cxTopShift() === -20`),
+      'got ' + await top('.cx-fab[data-act="menu"]'));
+    await ev(`XZ.toggleNight(); true`);
+    await sleep(80);
+    ok('E3 隐藏状态栏时也同步主题色', await ev(`window.__apkCalls.some(function(s){return /^color:#[0-9a-f]{6}$/.test(s);})`));
+    await ev(`XZ.toggleNight(); true`);
+    await sleep(80);
+
+    console.log('\nE2. 通话覆盖层与视频舞台');
+    await ev(`(function(){XZ.callSet({answerProb:100,ringMin:1,ringMax:1});XZ.openCall('video');return true;})()`);
+    await sleep(800);
+    ok('E2a 通话页头避让状态栏', (await padTop('.call-head')) === 18 + SAFE, 'got ' + await padTop('.call-head'));
+    ok('E2b 视频小窗避让状态栏', Math.abs((await top('.call-me')) - ((VH <= 640 ? 46 : 58) + SAFE)) <= 3, 'got ' + await top('.call-me'));
+    for (let i = 0; i < 100; i++) {
+      if (await ev(`!!document.querySelector('.call-ov[data-state="connected"]')`)) break;
+      await sleep(100);
+    }
+    await ev(`(function(){var b=document.querySelector('.call-btn[data-act="min"]');if(b)b.click();return true;})()`);
+    for (let i = 0; i < 100; i++) {
+      if (await ev(`!!document.querySelector('.cx-vstage.on')`)) break;
+      await sleep(100);
+    }
+    const callDbg = await ev(`JSON.stringify(XZ.callState ? XZ.callState() : null)`);
+    ok('E2c 视频舞台自身只吃一次安全区', (await padTop('.cx-vstage')) === 12 + SAFE, 'got ' + await padTop('.cx-vstage') + ' state=' + callDbg);
+    ok('E2d 视频舞台不再叠加聊天顶栏留白', (await padTop('.chat-list')) === 16, 'got ' + await padTop('.chat-list'));
+    await ev(`(function(){var b=document.querySelector('.cvs-minibtn');if(b)b.click();return true;})()`);
+    await sleep(250);
+    await ev(`(function(){localStorage.setItem('xuzika-call-mini',JSON.stringify({left:300,top:0}));window.dispatchEvent(new CustomEvent('xz:apk-safe',{detail:{px:${SAFE},shown:false}}));return true;})()`);
+    await sleep(80);
+    /* 2026-12-01 用户口径「无法移动到顶」：小卡是自己摆的浮标，上沿只夹到 0，
+       不再按状态栏安全区让位；这里钉两件事——存的 top:0 原样落位、且不越出屏幕。 */
+    const e2top = await top('.call-mini');
+    ok('E2e 通话小卡可贴顶（top:0 原样落位，不再让安全区）', e2top === 0, 'got ' + e2top);
+    ok('E2e2 安全区变化后小卡仍在可视区内', e2top >= 0 && e2top <= VH - 40, 'got ' + e2top);
+    await ev(`(function(){var b=document.querySelector('.cm-hang');if(b)b.click();return true;})()`);
+    await sleep(400);
 
     console.log('\nF. 异常');
     ok('F1 无控制台异常', errors.length === 0, errors.join(' | '));

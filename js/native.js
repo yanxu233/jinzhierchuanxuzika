@@ -31,10 +31,24 @@
     }, function () {});
   }
 
-  /* 保活缓存，同权限：设置页同步读，原生状态异步拉。 */
+  /* 保活缓存，同权限：设置页同步读，原生状态异步拉。
+     keepSeq 是「最后一次意图」的代次：start/stop 的异步回包只有最新那次能写缓存，
+     否则一轮回话里 30 秒 tick／xz:data 多次启停，晚到的 stop 会把刚起的服务记成关。 */
   var keepCache = false;
+  var keepSeq = 0;
   if (KA && KA.isRunning) {
     Promise.resolve(KA.isRunning()).then(function (r) { keepCache = !!(r && r.running); }, function () {});
+  }
+
+  /* startForegroundService 是异步的：插件 resolve 那会儿服务往往还没 onCreate。
+     落地后再 isRunning() 读一次真值，别信 start() 的回包（那只是「请求已发出」）。 */
+  function keepSettle(seq) {
+    if (!KA || !KA.isRunning) return Promise.resolve(false);
+    return Promise.resolve(KA.isRunning()).then(function (r) {
+      if (seq !== keepSeq) return keepCache;
+      keepCache = !!(r && r.running);
+      return keepCache;
+    }, function () { return false; });
   }
 
   var nextId = 1;
@@ -71,39 +85,125 @@
         }, function () { permCache = 'denied'; return 'denied'; });
       } catch (e) { permCache = 'denied'; return Promise.resolve('denied'); }
     },
-    /* 立刻弹一条系统通知。o: { title, body, cid, src } */
+    /* 立刻弹一条系统通知。o: { title, body, cid, src, avatar?, image? }
+       avatar/image 是图片 dataURL：APK 自己的通知构建器能把它们画成头像与大图
+       （LocalNotifications 在安卓端只认打包的 drawable，画不了动态图）。
+       老包没有 XZAndroid.notify 时回落到插件的纯文字通知，不至于整条不弹。 */
     notify: function (o) {
       if (!native.available) return Promise.resolve(false);
       o = o || {};
       var body = String(o.body || '').slice(0, 120);
       if (!body) return Promise.resolve(false);
+      var payload = {
+        title: String(o.title || '序字卡'),
+        body: body,
+        cid: o.cid || '',
+        src: o.src || ''
+      };
+      if (typeof o.avatar === 'string' && o.avatar) payload.avatar = o.avatar;
+      if (typeof o.image === 'string' && o.image) payload.image = o.image;
+      if (o.mode === 'vibrate' || o.mode === 'silent') payload.mode = o.mode;
+      if (o.lock === 'name' || o.lock === 'hidden') payload.lock = o.lock;
+      if (typeof o.ringtone === 'string' && o.ringtone) payload.ringtone = o.ringtone;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.notify === 'function') {
+          window.XZAndroid.notify(JSON.stringify(payload));
+          return Promise.resolve(true);
+        }
+      } catch (e) {}
       try {
         var req = {
           notifications: [{
             id: notifId(),
-            title: String(o.title || '序字卡'),
+            title: payload.title,
             body: body,
             schedule: { at: new Date(Date.now() + 80) },
-            extra: { cid: o.cid || '', src: o.src || '' }
+            extra: { cid: payload.cid, src: payload.src }
           }]
         };
         return Promise.resolve(LN.schedule(req)).then(function () { return true; }, function () { return false; });
       } catch (e) { return Promise.resolve(false); }
     },
 
+    /* 后台 TA 来电：系统来电通知 + 全屏意图 + 接听/拒绝。
+       老包没有这两支时 incoming() 自动退回普通通知。 */
+    get callAvailable() {
+      if (!isNative) return false;
+      try { return !!(window.XZAndroid && typeof window.XZAndroid.callNotify === 'function'); }
+      catch (e) { return false; }
+    },
+    callNotify: function (o) {
+      if (!native.callAvailable) return false;
+      try {
+        var p = {
+          title: String((o && o.title) || '序字卡'),
+          body: String((o && o.body) || '来电了'),
+          cid: (o && o.cid) || '',
+          avatar: (o && o.avatar) || '',
+          mode: (o && o.mode) || 'all',
+          lock: (o && o.lock) || 'full',
+          ringtone: (o && o.ringtone) || '',
+          video: !!(o && o.video)
+        };
+        window.XZAndroid.callNotify(JSON.stringify(p));
+        return true;
+      } catch (e) { return false; }
+    },
+    callCancel: function (cid) {
+      if (!native.callAvailable) return false;
+      try { window.XZAndroid.callCancel(String(cid || '')); return true; }
+      catch (e) { return false; }
+    },
+    pickRingtone: function (cid, current) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.pickRingtone === 'function') {
+          window.XZAndroid.pickRingtone(String(cid || ''), String(current || '')); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 系统闹钟：进程被杀也能在最近的回话/来电/来信时刻被唤醒。 */
+    scheduleWake: function (o) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.scheduleWake === 'function') {
+          window.XZAndroid.scheduleWake(JSON.stringify(o || {})); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    cancelWake: function () {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.cancelWake) { window.XZAndroid.cancelWake(); return true; } }
+      catch (e) {}
+      return false;
+    },
+
     keepStart: function () {
       if (!native.keepAvailable) return Promise.resolve(false);
+      var seq = ++keepSeq;
       try {
-        return Promise.resolve(KA.start()).then(function (r) {
-          keepCache = !(r && r.running === false);
-          return keepCache;
-        }, function () { keepCache = false; return false; });
-      } catch (e) { keepCache = false; return Promise.resolve(false); }
+        return Promise.resolve(KA.start()).then(function () {
+          return keepSettle(seq);
+        }, function () {
+          if (seq === keepSeq) keepCache = false;
+          return false;
+        });
+      } catch (e) {
+        if (seq === keepSeq) keepCache = false;
+        return Promise.resolve(false);
+      }
     },
     keepStop: function () {
       if (!native.keepAvailable) return Promise.resolve(false);
-      try { return Promise.resolve(KA.stop()).then(function () { keepCache = false; return true; }, function () { return false; }); }
-      catch (e) { return Promise.resolve(false); }
+      var seq = ++keepSeq;
+      try {
+        return Promise.resolve(KA.stop()).then(function () {
+          if (seq === keepSeq) keepCache = false;
+          return false;
+        }, function () { return false; });
+      } catch (e) { return Promise.resolve(false); }
     },
     keepState: function () {
       if (!native.keepAvailable) return Promise.resolve(null);
@@ -113,6 +213,120 @@
           return keepCache;
         }, function () { return false; });
       } catch (e) { return Promise.resolve(false); }
+    },
+
+    /* ---------- 通话悬浮小窗（APK 专属；浏览器整段空转）----------
+       网页那枚 .call-mini 只在 App 内飘，切到别的页面就没了。这几支把通话状态
+       交给原生挂到 WindowManager 上，App 退到后台也还在、点得动。
+       ⚠ 只有 App 不在前台时才落窗：前台仍用网页那枚小卡，两套不同时亮（由
+       view-chuanxun 那头按 document.hidden 决定调 sync 还是 hide）。
+       权限是 SYSTEM_ALERT_WINDOW 特殊权限，requestPermissions 弹不出来，
+       floatAsk() 只能跳系统设置页让用户手动放行；没授权时下面几支全空转，
+       后台来电仍走原来那条普通通知，不退化。 */
+    /* ⚠ 不能用模块加载时的快照：XZAndroid 是 MainActivity 在 super.onCreate()
+       之后才 addJavascriptInterface 的，页面可能先于桥注入就加载完 native.js——
+       那时读到的是 undefined，快照会恒为 false、悬浮窗整条失效。改成运行时 getter。 */
+    get floatAvailable() {
+      if (!isNative) return false;
+      try { return !!(window.XZAndroid && typeof window.XZAndroid.floatPerm === 'function'); }
+      catch (e) { return false; }
+    },
+    floatPerm: function () {
+      if (!native.floatAvailable) return true;   /* 浏览器/老包：当作没必要申请，别挡通话 */
+      try { return !!window.XZAndroid.floatPerm(); } catch (e) { return false; }
+    },
+    floatAsk: function () {
+      if (!native.floatAvailable) return;
+      try { window.XZAndroid.floatAsk(); } catch (e) {}
+    },
+    /* o: { state: incoming|calling|connected, name, startAt(ms), avatar(dataURL), night } */
+    floatSync: function (o) {
+      if (!native.floatAvailable) return;
+      try { window.XZAndroid.floatSync(JSON.stringify(o || {})); } catch (e) {}
+    },
+    floatHide: function () {
+      if (!native.floatAvailable) return;
+      try { window.XZAndroid.floatHide(); } catch (e) {}
+    },
+
+    /* ---------- 聊天小窗 / 屏幕常亮 / 小框回话（2026-11-28，APK 专属）----------
+       与通话那支 float* 是两套东西：那支显示通话中，这支显示「最后一句 + 回」。
+       全走运行时 getter 判 XZAndroid（同上面那条注释：桥注入晚于本模块加载）。 */
+    setKeepScreenOn: function (on) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.setKeepScreenOn) {
+          window.XZAndroid.setKeepScreenOn(!!on); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* o = { cid, name, last, lines?, unread?, night?, mode?, size?, safeTop? }：交给原生画那张系统浮条。 */
+    chatFloat: function (o) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloat) {
+          window.XZAndroid.chatFloat(JSON.stringify(o || {})); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    chatFloatHide: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloatHide) {
+          window.XZAndroid.chatFloatHide(); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    chatFloatResetSize: function (mode) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloatResetSize) {
+          window.XZAndroid.chatFloatResetSize(mode === 'card' ? 'card' : mode === 'chat' ? 'chat' : 'caption'); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    chatFloatResetPos: function (mode) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloatResetPos) {
+          window.XZAndroid.chatFloatResetPos(mode === 'card' ? 'card' : mode === 'chat' ? 'chat' : 'caption'); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 悬浮小窗点「回」→ 透明小输入卡（QuickReplyActivity），不把主界面顶上来。 */
+    openQuickReply: function (cid) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.openQuickReply) {
+          window.XZAndroid.openQuickReply(String(cid || '')); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 动态快捷方式：list = [{ label:'回给 · 名字', cid }]，长按桌面图标最前面一枚。 */
+    setShortcuts: function (list) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.setShortcuts) {
+          window.XZAndroid.setShortcuts(JSON.stringify(list || [])); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 桌面小组件：o = { cid, name, last, unread, night }。 */
+    widgetSync: function (o) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.widgetSync) {
+          window.XZAndroid.widgetSync(JSON.stringify(o || {})); return true;
+        }
+      } catch (e) {}
+      return false;
     }
   };
 

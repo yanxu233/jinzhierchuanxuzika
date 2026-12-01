@@ -22,8 +22,12 @@
   var XZ = window.XZ;
 
   /* 天气档位。'none' 就是收掉这一层。
-     sleet＝雨夹雪，fog＝薄雾，glow＝雪光（雪停后的返光，夜里最亮）。 */
-  var TYPES = ['none', 'rain', 'sleet', 'snow', 'flake', 'fog', 'glow'];
+     sleet＝雨夹雪，fog＝薄雾，glow＝雪光（雪停后的返光，夜里最亮）。
+     2026-11-26 又添四档：storm＝雷雨（云＋细雨＋极慢的远光，不闪白）、
+     wind＝大风（长而慢的风线）、afterrain＝雨后（几粒水珠）、clear＝晴天（一团暖光）。
+     这四档跟雨／薄雾同族，不带冬天底色。 */
+  var TYPES = ['none', 'rain', 'sleet', 'snow', 'flake', 'fog', 'glow',
+    'storm', 'wind', 'afterrain', 'clear'];
 
   /* 雪花形：遮罩地址**只在 CSS 里写一次**（css/winter.css 的 .flake、
      css/muse.css 的 .lk-snowwin i，同一张 ornate）。
@@ -35,9 +39,9 @@
     return document.documentElement.getAttribute('data-theme') === 'night';
   }
 
-  /* 系统「减少动画」开着时，天气不能整层消失——那等于开关点了没反应
-     （Windows 的「动画效果」关掉就会命中这条）：改成**不动的天气**，
-     位置直接写进 --t / --y，CSS 那边只停掉 animation。 */
+  /* 系统「减少动画」开着时也照常飘——这层天气是氛围本体，定住＝开关点了没反应
+     （Windows 关掉「动画效果」就命中这条，用户报的是「切换天气还是没有动画」）。
+     只把节奏放慢一档；CSS 那边只让出 will-change，不再停 animation。 */
   function calm() {
     try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
     catch (e) { return false; }
@@ -52,7 +56,7 @@
   }
 
   /* 带冬天底色的几档：雪、小雪、雨夹雪、雪光。
-     雨与薄雾只落天气，不换整页底色。 */
+     雨、薄雾与新增的雷雨／大风／雨后／晴天只落天气，不换整页底色。 */
   function winterish(t) { return t === 'snow' || t === 'flake' || t === 'sleet' || t === 'glow'; }
   function snowpiece(t) { return t === 'snow' || t === 'flake'; }
 
@@ -70,15 +74,19 @@
   function rainCount(t) {
     if (t === 'rain') return night() ? 18 : 22;
     if (t === 'sleet') return night() ? 10 : 12;
+    if (t === 'storm') return night() ? 26 : 32;   /* 雷雨比雨密一点，仍不糊屏 */
     return 0;
   }
+  /* 大风：几根又长又慢的风线，复用 .rainfall 那一套，只把长度与时长拉开。
+     「不快不密」照旧——风是慢慢过去的，不是被吹成一片雨。 */
+  function windCount(t) { return t === 'wind' ? (night() ? 7 : 9) : 0; }
 
   function dot() {
     var s = (1.2 + Math.random() * 1.6).toFixed(2);
     var d = (12 + Math.random() * 4).toFixed(1);
     var dl = (-Math.random() * 22).toFixed(1);
     var x = Math.round(Math.random() * 40 - 20);
-    var o = (0.22 + Math.random() * 0.26).toFixed(2);
+    var o = (0.30 + Math.random() * 0.28).toFixed(2);
     return '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
       '--s:' + s + 'px;--d:' + d + 's;--dl:' + dl + 's;--x:' + x + 'px;--o:' + o + '"></i>';
   }
@@ -96,30 +104,45 @@
     var d = (light ? 32 + Math.random() * 6 : 24 + Math.random() * 4).toFixed(1);
     var dl = (-Math.random() * (light ? 28 : 20)).toFixed(1);
     var x = Math.round(Math.random() * (light ? 24 : 52) - (light ? 12 : 26));
-    var o = (light ? 0.30 + Math.random() * 0.18 : 0.38 + Math.random() * 0.20).toFixed(2);
-    /* 减少动画：不飘、就地铺开（--t 给一个竖位置），屏上仍是雪。 */
+    var o = (light ? 0.42 + Math.random() * 0.20 : 0.50 + Math.random() * 0.22).toFixed(2);
+    /* 减少动画：照常飘，只是慢一档——定住就等于「切换天气没动画」。 */
     if (calm()) {
-      return '<i class="flake still" style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
-        'top:' + (4 + Math.random() * 84).toFixed(1) + '%;' +
-        '--w:' + w + 'px;--o:' + o + '"></i>';
+      return '<i class="flake" style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
+        '--w:' + w + 'px;--d:' + (d * 1.25).toFixed(1) + 's;--dl:' + dl + 's;--x:' + x + 'px;--o:' + o + '"></i>';
     }
     return '<i class="flake" style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
       '--w:' + w + 'px;--d:' + d + 's;--dl:' + dl + 's;--x:' + x + 'px;--o:' + o + '"></i>';
   }
 
-  function drop() {
+  function drop(t) {
     /* 细雨：一根根短发丝，不是水柱。
-       时长 4.6~5.6s、水平只偏 ±4px——像慢慢落，不像被风刮。 */
-    var h = (14 + Math.random() * 12).toFixed(0);
+       时长 4.6~5.6s、水平只偏 ±4px——像慢慢落，不像被风刮。
+       雷雨的雨丝略长一点，仍是同一支笔，不另画一套。 */
+    var h = (t === 'storm' ? 18 + Math.random() * 16 : 14 + Math.random() * 12).toFixed(0);
     var w = (0.7 + Math.random() * 0.5).toFixed(2);
     var d = (4.6 + Math.random() * 1.0).toFixed(1);
     var dl = (-Math.random() * 5).toFixed(1);
     var x = Math.round(Math.random() * 8 - 4);
-    var o = (0.14 + Math.random() * 0.12).toFixed(2);
+    var o = (0.26 + Math.random() * 0.18).toFixed(2);
     if (calm()) {
       return '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
-        'top:' + (4 + Math.random() * 86).toFixed(1) + '%;' +
-        '--h:' + h + 'px;--w:' + w + 'px;--o:' + o + '"></i>';
+        '--h:' + h + 'px;--w:' + w + 'px;--d:' + (d * 1.25).toFixed(1) + 's;--dl:' + dl + 's;--x:' + x + 'px;--o:' + o + '"></i>';
+    }
+    return '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
+      '--h:' + h + 'px;--w:' + w + 'px;--d:' + d + 's;--dl:' + dl + 's;--x:' + x + 'px;--o:' + o + '"></i>';
+  }
+
+  /* 大风的一根风线：长短在 60~110px，走得比雨慢一倍多，只偏 ±9px。 */
+  function streak() {
+    var h = (60 + Math.random() * 50).toFixed(0);
+    var w = (0.6 + Math.random() * 0.4).toFixed(2);
+    var d = (9 + Math.random() * 4).toFixed(1);
+    var dl = (-Math.random() * 8).toFixed(1);
+    var x = Math.round(Math.random() * 18 - 9);
+    var o = (0.12 + Math.random() * 0.10).toFixed(2);
+    if (calm()) {
+      return '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
+        '--h:' + h + 'px;--w:' + w + 'px;--d:' + (d * 1.25).toFixed(1) + 's;--dl:' + dl + 's;--x:' + x + 'px;--o:' + o + '"></i>';
     }
     return '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
       '--h:' + h + 'px;--w:' + w + 'px;--d:' + d + 's;--dl:' + dl + 's;--x:' + x + 'px;--o:' + o + '"></i>';
@@ -139,27 +162,45 @@
     if (type === 'glow') {
       return '<div class="wx-sky" data-wx="glow"><span class="wx-glow"></span><span class="wx-reflect"></span></div>';
     }
+    if (type === 'clear') {
+      return '<div class="wx-sky" data-wx="clear"><span class="wx-warm"></span></div>';
+    }
+    if (type === 'afterrain') {
+      return '<div class="wx-sky" data-wx="afterrain">' +
+        '<span class="wx-fogband"></span><span class="wx-drop"></span><span class="wx-drop"></span>' +
+        '</div>';
+    }
+    if (type === 'wind') {
+      var gusts = '';
+      for (var g = 0; g < 4; g++) {
+        gusts += '<i class="wx-wind" style="top:' + (12 + g * 21) + '%;' +
+          '--w:' + (54 + (g % 3) * 12) + 'px;--d:' + (6 + g * .8).toFixed(1) + 's;' +
+          '--dl:' + (-(g * 1.3)).toFixed(1) + 's;--o:' + (0.32 + (g % 2) * .10).toFixed(2) + '"></i>';
+      }
+      return '<div class="wx-sky" data-wx="wind">' + gusts + '</div>';
+    }
     var seeds = type === 'flake'
       ? [[12, 12], [31, 44], [56, 20], [78, 58]]
       : [[8, 10], [24, 46], [40, 20], [57, 58], [74, 28], [90, 64]];
     var out = '';
     for (var i = 0; i < seeds.length; i++) {
-      var isRain = type === 'rain' || (type === 'sleet' && i % 2 === 0);
+      var isRain = type === 'rain' || type === 'storm' || (type === 'sleet' && i % 2 === 0);
       if (isRain) {
         out += '<i class="wx-rain" style="left:' + seeds[i][0] + '%;top:' + seeds[i][1] + '%;' +
           '--h:' + (7 + (i % 3) * 2) + 'px;--w:1px;' +
           '--d:' + (3.8 + (i % 4) * 0.35).toFixed(2) + 's;' +
           '--dl:' + (-(i * 0.7)).toFixed(1) + 's;' +
-          '--o:' + (0.30 + (i % 3) * 0.06).toFixed(2) + '"></i>';
+          '--o:' + (0.48 + (i % 3) * 0.08).toFixed(2) + '"></i>';
       } else {
         out += '<i class="wx-snow" style="left:' + seeds[i][0] + '%;top:' + seeds[i][1] + '%;' +
           '--w:' + (10 + (i % 3) * 2) + 'px;' +
           '--d:' + (7.5 + (i % 4) * 0.8).toFixed(1) + 's;' +
           '--dl:' + (-(i * 0.9)).toFixed(1) + 's;' +
-          '--o:' + (0.46 + (i % 3) * 0.08).toFixed(2) + '"></i>';
+          '--o:' + (0.62 + (i % 3) * 0.08).toFixed(2) + '"></i>';
       }
     }
-    return '<div class="wx-sky" data-wx="' + type + '">' + out + '</div>';
+    return '<div class="wx-sky" data-wx="' + type + '">' + out +
+      (type === 'storm' ? '<span class="wx-rumble"></span>' : '') + '</div>';
   }
 
   /* 聊天页自己有背景图，氛围层留在 .app 里会被整张盖住。
@@ -179,16 +220,21 @@
     var atmo = document.querySelector('.atmo');
     if (atmo) return rehome();
     var body = '', i;
-    if (t === 'rain' || t === 'sleet') {
+    if (t === 'rain' || t === 'sleet' || t === 'storm') {
       var drops = '', sleetFlakes = '';
-      for (i = 0; i < rainCount(t); i++) drops += drop();
+      for (i = 0; i < rainCount(t); i++) drops += drop(t);
       for (i = 0; i < flakeCount(t); i++) sleetFlakes += flake(t);
       body =
         (t === 'sleet'
           ? '<div class="atmo-cloud"></div><div class="atmo-cold"></div><div class="atmo-snowfield"></div>'
           : '<div class="atmo-cloud"></div>') +
         '<div class="rainfall">' + drops + '</div>' +
+        (t === 'storm' ? '<div class="atmo-rumble"></div>' : '') +
         (sleetFlakes ? '<div class="flakes">' + sleetFlakes + '</div>' : '');
+    } else if (t === 'wind') {
+      var gusts = '';
+      for (i = 0; i < windCount(t); i++) gusts += streak();
+      body = '<div class="atmo-windveil"></div><div class="rainfall">' + gusts + '</div>';
     } else if (snowpiece(t)) {
       var dots = '', flakes = '';
       for (i = 0; i < dotCount(t); i++) dots += dot();
@@ -212,6 +258,12 @@
         '<div class="atmo-cold"></div>' +
         '<div class="atmo-snowfield"></div>' +
         '<div class="atmo-moon"></div>';
+    } else if (t === 'afterrain') {
+      /* 雨后：比薄雾还淡的一层水汽，玻璃上几粒慢慢滑的水珠。 */
+      body = '<div class="atmo-fog atmo-fog--thin"></div><div class="atmo-drops"></div>';
+    } else if (t === 'clear') {
+      /* 晴天与「停」的分界就是这一团很淡的暖光；不放任何粒子。 */
+      body = '<div class="atmo-warm"></div>';
     }
     atmo = document.createElement('div');
     atmo.className = 'atmo';
@@ -225,6 +277,251 @@
   function dropLayer() {
     var a = document.querySelector('.atmo');
     if (a && a.parentNode) a.parentNode.removeChild(a);
+  }
+
+  /* ---------- 天气层点一下：一记天气音 ＋ 一小圈反馈（2026-11-28） ----------
+     用户口径：先是「点击屏幕上的雪花要有互动音效」，接着说「还有别的天气可以做什么」，
+     拍板做**雪／雨（含雷雨、雨夹雪、雨后）／雪光／晴天**四族。
+
+     为什么按几何判命中：这层是背景——`.atmo` 自身 pointer-events:none，还压在 `.vbody`
+     下面，粒子永远收不到 click。按下时量实时 rect（含 CSS transform 的落点），
+     落进 26px 就算点中最近的那一颗；雨丝很细（1px 宽），同样是「离线心 26px 内」。
+     雪光那枚月亮是整幅大小的渐变层（`inset:0`），按**同一套几何**算椭圆命中：
+     光晕是 `radial-gradient(40% 32% at 74% 6%)`，落点在这个椭圆里就算点中月亮；
+     白天没有月亮，退到雪地上那圈返光（`.atmo-snowfield` 的 rect）。
+     晴天那层 `.atmo-warm` 铺满整幅，点空白处就是「点了一下那团光」。
+
+     音：`XZ.sound.weatherTap()`——固定走「随天气」那套音色（雨 2600Hz／雪 1700Hz 颗粒／
+     晴天 3200Hz），不看按钮音选了什么档；静音、按钮音开关与音量、天气音总闸全照吃，
+     天气音关掉时它会自己回落成「弹一下」，不让这一下哑掉。雷雨另掷 8% 打一次闪＋远低鸣。
+     跳过交互件与消息气泡：点按钮有按钮自己那声、点气泡是长按菜单的地盘。 */
+  var ATMO_TAP_R = 26, atmoTapAt = 0;
+  var ATMO_SKIP = 'button,a,input,textarea,select,label,summary,[role="button"],' +
+    '.msg-row,.msg-bubble,.c-row,.drawer-item,.member-pick,.pcard,.sheet-bd,.lib-item';
+
+  function atmoQ(sel) { return document.querySelector('.atmo ' + sel); }
+
+  /* 一组粒子：找离落点最近、且落进半径的那一枚 */
+  function nearEls(layer, sel, x, y, r) {
+    if (!layer) return null;
+    var els = layer.querySelectorAll(sel);
+    var rr = (r || ATMO_TAP_R) * (r || ATMO_TAP_R);
+    var best = null, bestD = rr;
+    for (var i = 0; i < els.length; i++) {
+      var b = els[i].getBoundingClientRect();
+      if (!b.width && !b.height) continue;
+      var dx = x - (b.left + b.width / 2);
+      var dy = y - (b.top + b.height / 2);
+      var d = dx * dx + dy * dy;
+      if (d <= bestD) { bestD = d; best = els[i]; }
+    }
+    return best;
+  }
+
+  /* 雨后那两粒水珠是 `::before/::after`（量不到 rect），但它们的列位置写死：
+     24% 与 68%。落点离某一列 26px 内就算碰到那一粒。 */
+  function beadNear(x) {
+    var layer = atmoQ('.atmo-drops');
+    if (!layer) return null;
+    var r = layer.getBoundingClientRect();
+    var cols = [r.left + r.width * .24, r.left + r.width * .68];
+    for (var i = 0; i < cols.length; i++) {
+      if (Math.abs(x - cols[i]) <= ATMO_TAP_R) return { col: i, x: cols[i] };
+    }
+    return null;
+  }
+
+  /* 雪光：夜里点月亮（椭圆），白天点雪地（矩形） */
+  function moonNear(x, y) {
+    var layer = atmoQ('.atmo-moon');
+    if (!layer) return null;
+    var cs = window.getComputedStyle(layer);
+    if (!cs || cs.display === 'none') return null;
+    var r = layer.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    var cx = r.left + r.width * .74, cy = r.top + r.height * .06;
+    var rx = r.width * .40, ry = r.height * .32;
+    var dx = (x - cx) / rx, dy = (y - cy) / ry;
+    if (dx * dx + dy * dy <= 1) {
+      return { x: cx, y: cy, cx: cx, cy: cy };
+    }
+    return null;
+  }
+  function fieldNear(x, y) {
+    var layer = atmoQ('.atmo-snowfield');
+    if (!layer) return null;
+    var r = layer.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+    return { x: x, y: y };
+  }
+
+  function flakePop(layer, flake, cx, cy) {
+    var lr = layer.getBoundingClientRect();
+    var fr = flake.getBoundingClientRect();
+    var w = Math.max(10, Math.round(fr.width) || 14);
+    var b = document.createElement('b');
+    b.className = 'flake-pop';
+    b.style.setProperty('--w', w + 'px');
+    b.style.setProperty('--px', (cx - lr.left).toFixed(1) + 'px');
+    b.style.setProperty('--py', (cy - lr.top).toFixed(1) + 'px');
+    layer.appendChild(b);
+    /* 涟漪只是视觉反馈：600ms 自己收，别攒 DOM（WebView 里删除节点比停动画划算） */
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 620);
+  }
+
+  /* 通用反馈：一枚 <b> 一波，落到哪一层就画在哪一层（跟着那层一起被裁剪/淡出） */
+  function atmoPop(layer, cls, x, y, size, life) {
+    if (!layer) return null;
+    var lr = layer.getBoundingClientRect();
+    var b = document.createElement('b');
+    b.className = 'atmo-pop ' + cls;
+    b.style.setProperty('--w', (size || 24) + 'px');
+    b.style.setProperty('--px', (x - lr.left).toFixed(1) + 'px');
+    b.style.setProperty('--py', (y - lr.top).toFixed(1) + 'px');
+    layer.appendChild(b);
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, life || 760);
+    return b;
+  }
+
+  /* 雷雨那一下：一道很淡的白闪 ＋ 远低鸣（同时给；低鸣自己更轻） */
+  function stormFlash(x) {
+    var atmo = document.querySelector('.atmo');
+    if (!atmo) return;
+    var ar = atmo.getBoundingClientRect();
+    var b = document.createElement('b');
+    b.className = 'atmo-flash';
+    /* 用这一层的 rect 算百分比：桌面宽窗里 app 只是一只手机壳，window.innerWidth 会算偏 */
+    b.style.setProperty('--fx', (ar.width ? (x - ar.left) / ar.width * 100 : 50).toFixed(1) + '%');
+    atmo.appendChild(b);
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 520);
+    if (XZ.sound && XZ.sound.rumble) XZ.sound.rumble(.55);
+  }
+
+  /* 这一档「点哪儿算点中了什么」——返回 {kind, ...}；null＝这一下不算 */
+  function atmoHit(t, x, y) {
+    if (snowpiece(t)) {
+      var f = nearEls(atmoQ('.flakes'), '.flake', x, y);
+      if (f) return { kind: 'snow', el: f };
+    }
+    if (t === 'rain' || t === 'storm' || t === 'sleet') {
+      var d = nearEls(atmoQ('.rainfall'), 'i', x, y);
+      if (d) return { kind: 'rain', el: d };
+      /* 雨夹雪：雨丝没碰到，再试那几片雪 */
+      if (t === 'sleet') {
+        var f2 = nearEls(atmoQ('.flakes'), '.flake', x, y);
+        if (f2) return { kind: 'snow', el: f2 };
+      }
+    }
+    if (t === 'afterrain') {
+      var bd = beadNear(x);
+      if (bd) return { kind: 'drop', x: bd.x };
+    }
+    if (t === 'glow') {
+      var m = moonNear(x, y);
+      if (m) return { kind: 'moon', x: m.x, y: m.y };
+      var fl = fieldNear(x, y);
+      if (fl) return { kind: 'field', x: x, y: y };
+      return null;
+    }
+    if (t === 'wind' || t === 'fog') {
+      /* 这两档没有「一颗可点的小东西」：风是几道长线、雾是一整片纱。
+         所以整幅空白都能点，风另记下落点在左半还是右半——风从那一侧起。 */
+      var atmo = document.querySelector('.atmo');
+      if (!atmo) return null;
+      var ar = atmo.getBoundingClientRect();
+      if (!ar.width || !ar.height) return null;
+      if (t === 'wind') return { kind: 'wind', x: x, y: y, dir: x < ar.left + ar.width / 2 ? 1 : -1 };
+      return { kind: 'fog', x: x, y: y };
+    }
+    if (t === 'clear') return { kind: 'sun', x: x, y: y };
+    return null;
+  }
+
+  var gustT = 0;
+  function windGust(hit) {
+    var atmo = document.querySelector('.atmo');
+    if (!atmo) return;
+    atmo.style.setProperty('--gust-x', (hit.dir > 0 ? 48 : -48) + 'px');
+    atmo.classList.remove('is-gust');
+    void atmo.offsetWidth;       /* 连点两次也要重新起势，别让 class 没变就不重放 */
+    atmo.classList.add('is-gust');
+    clearTimeout(gustT);
+    gustT = setTimeout(function () { atmo.classList.remove('is-gust'); }, 980);
+    /* 四道短弧：贴着落点那一侧生成，顺着风向扫过去 */
+    var layer = atmoQ('.rainfall');
+    if (!layer) return;
+    var lr = layer.getBoundingClientRect();
+    for (var i = 0; i < 4; i++) {
+      var b = document.createElement('b');
+      b.className = 'atmo-gust';
+      b.style.setProperty('--gy', Math.max(24, Math.min(lr.height - 30, hit.y - lr.top + (i - 1.5) * 46)).toFixed(1) + 'px');
+      b.style.setProperty('--gx', hit.dir > 0 ? '1' : '-1');
+      b.style.setProperty('--gstart', (hit.x - lr.left + (i - 1.5) * 12).toFixed(1) + 'px');
+      layer.appendChild(b);
+      (function (node) { setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 980); })(b);
+    }
+  }
+
+  function atmoFx(t, hit, x, y) {
+    var kind = hit.kind;
+    if (kind === 'snow') {
+      flakePop(atmoQ('.flakes'), hit.el, x, y);
+    } else if (kind === 'rain') {
+      /* 落在水面的一圈扁椭圆：宽 30、压到 .40 才像地上的一摊水 */
+      atmoPop(atmoQ('.rainfall'), 'atmo-rain', x, y, 30, 680);
+      if (t === 'storm' && Math.random() < .08) stormFlash(x);
+    } else if (kind === 'drop') {
+      /* 玻璃上的水珠：正圆、小一圈，像被指尖碰掉 */
+      atmoPop(atmoQ('.atmo-drops'), 'atmo-drop', hit.x, y, 20, 700);
+    } else if (kind === 'moon') {
+      atmoPop(atmoQ('.atmo-moon'), 'atmo-halo', hit.x, hit.y, 260, 980);
+      atmoPop(atmoQ('.atmo-moon'), 'atmo-star', x, y, 14, 900);
+      if (Math.random() < .5) {
+        atmoPop(atmoQ('.atmo-moon'), 'atmo-star', x + 18, y - 14, 10, 900);
+      }
+    } else if (kind === 'field') {
+      atmoPop(atmoQ('.atmo-snowfield'), 'atmo-field', x, y, 46, 700);
+    } else if (kind === 'sun') {
+      atmoPop(atmoQ('.atmo-warm'), 'atmo-sun', x, y, 78, 1140);
+    } else if (kind === 'wind') {
+      windGust(hit);
+    } else if (kind === 'fog') {
+      atmoPop(atmoQ('.atmo-fog'), 'atmo-wipe', x, y, 150, 1260);
+    }
+  }
+
+  function onAtmoDown(e) {
+    var t = current();
+    if (t === 'none') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var el = e.target;
+    if (!el || !el.closest) return;
+    if (el.closest(ATMO_SKIP)) return;
+    var hit = atmoHit(t, e.clientX, e.clientY);
+    if (!hit) return;
+    var now = Date.now();
+    if (now - atmoTapAt < 45) return;     /* 同一下的连带（多指/重放）只算一次 */
+    atmoTapAt = now;
+    if (XZ.sound && XZ.sound.weatherTap) XZ.sound.weatherTap(1);
+    else if (XZ.sound && XZ.sound.play) XZ.sound.play('tap');
+    if (XZ.haptic) XZ.haptic(4);
+    atmoFx(t, hit, e.clientX, e.clientY);
+  }
+  document.addEventListener('pointerdown', onAtmoDown, { passive: true });
+  /* 探针口：量具按它拿「这一点附近有没有雪」而不必自己算 rect */
+  function flakeAt(x, y) {
+    var layer = atmoQ('.flakes');
+    if (!layer) return null;
+    var f = nearEls(layer, '.flake', x, y);
+    if (!f) return null;
+    var r = f.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  /* 探针口：这一档在这一点的命中类型（''＝不算点中）。量具不复制几何逻辑。 */
+  function hitAt(x, y) {
+    var h = atmoHit(current(), x, y);
+    return h ? h.kind : '';
   }
 
   function apply() {
@@ -265,6 +562,8 @@
     weather: current,
     setWeather: setWeather,
     rehome: rehome,
+    flakeAt: flakeAt,
+    hitAt: hitAt,
     types: TYPES
   };
   /* 天气是季节开关的延伸：同一套实现，给新入口一个直白的名字。 */

@@ -4,7 +4,9 @@
   "private": true,
   "description": "序字卡 · 本地测试工具链依赖",
   "scripts": {
-    "check": "node tools/check-project.cjs"
+    "check": "node tools/check-project.cjs",
+    "test": "node tools/run_all.cjs",
+    "build": "node tools/build-dist.cjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

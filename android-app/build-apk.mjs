@@ -4,7 +4,9 @@
    D:\android-toolchain\build-home\xuzika（全 ASCII），这里每次把源码同步过去。
    桌面中文路径只作为最后复制 APK 的落点，不进构建树。
 
-   用法：node android-app/build-apk.mjs   （从仓库根或 android-app 目录跑都行） */
+   用法：node android-app/build-apk.mjs            出 debug 包
+         node android-app/build-apk.mjs --release  出正式签名包
+   （从仓库根或 android-app 目录跑都行） */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, copyFileSync, statSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -17,6 +19,7 @@ const TOOL = 'D:\\android-toolchain';
 const BUILD = path.join(TOOL, 'build-home', 'xuzika');
 const GRADLE_HOME = path.join(TOOL, 'gradle-home');
 const DESKTOP = 'C:\\Users\\Administrator\\Desktop';
+const RELEASE = process.argv.includes('--release');
 
 function run(cmd, args, cwd) {
   console.log('  $ ' + cmd + ' ' + args.join(' '));
@@ -83,14 +86,30 @@ mkdirSync(path.dirname(BUILD), { recursive: true });
 mirror(path.join(here, 'android'), path.join(BUILD, 'android'));
 mirror(path.join(here, 'node_modules'), path.join(BUILD, 'node_modules'));
 
-console.log('[5/6] gradlew assembleDebug');
+/* 签名材料不进仓库：只在 --release 时把仓库外的 signing.env 写进构建树的
+   local.properties（robocopy /MIR 刚跑完，必须在这之后写，否则会被镜像抹掉）。 */
+if (RELEASE) {
+  const envPath = path.join(TOOL, 'xuzika-signing.env');
+  if (!existsSync(envPath)) { console.error('[build-apk] 缺 ' + envPath + '，无法出正式包'); process.exit(1); }
+  const lp = path.join(BUILD, 'android', 'local.properties');
+  /* sdk.dir 也在这一份里（源码 android/local.properties 镜像过来），整份覆盖会让
+     release 找不到 SDK——只摘掉旧的 xzk.* 行再追加签名四行。 */
+  const keep = existsSync(lp)
+    ? readFileSync(lp, 'utf8').split(/\r?\n/).filter(l => !/^xzk\./.test(l))
+    : [];
+  writeFileSync(lp, keep.filter(Boolean).concat(
+    readFileSync(envPath, 'utf8').split(/\r?\n/).filter(Boolean)).join('\r\n') + '\r\n');
+  console.log('  签名材料已从仓库外并入构建树 local.properties（保留 sdk.dir）');
+}
+
+console.log('[5/6] gradlew ' + (RELEASE ? 'assembleRelease' : 'assembleDebug'));
 const bat = path.join(TOOL, 'run-xz-assemble.cmd');
 writeFileSync(bat,
   '@echo off\r\n' +
   'set JAVA_HOME=' + JAVA_HOME + '\r\n' +
   'set GRADLE_USER_HOME=' + GRADLE_HOME + '\r\n' +
   'cd /d ' + path.join(BUILD, 'android') + '\r\n' +
-  'call gradlew.bat assembleDebug --no-daemon --console=plain --max-workers=1\r\n' +
+  'call gradlew.bat ' + (RELEASE ? 'assembleRelease' : 'assembleDebug') + ' --no-daemon --console=plain --max-workers=1\r\n' +
   'exit /b %ERRORLEVEL%\r\n', 'utf8');
 const g = spawnSync('cmd.exe', ['/c', bat], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 process.stdout.write(g.stdout || '');
@@ -100,9 +119,11 @@ if (g.status !== 0) { console.error('[build-apk] gradle 退出码 ' + g.status);
 console.log('[6/6] 交付');
 const ver = /XZ_VERSION (\S+) (\d+)/.exec(g.stdout || '');
 if (!ver) { console.error('[build-apk] gradle 输出里没有 XZ_VERSION 行'); process.exit(1); }
-const apk = path.join(BUILD, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+const variant = RELEASE ? 'release' : 'debug';
+const apk = path.join(BUILD, 'android', 'app', 'build', 'outputs', 'apk', variant,
+  RELEASE ? 'app-release.apk' : 'app-debug.apk');
 if (!existsSync(apk)) { console.error('[build-apk] 构建成功但 ' + apk + ' 不在'); process.exit(1); }
-const OUT = path.join(DESKTOP, '序字卡_v' + ver[1] + '-debug.apk');
+const OUT = path.join(DESKTOP, '序字卡_v' + ver[1] + '-' + variant + '.apk');
 copyFileSync(apk, OUT);
 const sha = createHash('sha256').update(readFileSync(OUT)).digest('hex').slice(0, 12);
 console.log('[build-apk] versionName=' + ver[1] + ' versionCode=' + ver[2]);

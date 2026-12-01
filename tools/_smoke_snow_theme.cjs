@@ -7,13 +7,16 @@
 
    看六件事：
      A 原样主题：聊天页没有背景图、气泡没有霜玻璃、日期没有小雪花；
-     B 雪天主题（昼）：背景是 chat-snow.webp、雾层＋雪地层在、气泡半透＋模糊、
-       日期两侧挂雪花、顶栏浮钮带霜边；图片气泡不跟着染。
+     B 雪天主题（昼）：⚠ 2026-11-28 用户口径「把聊天页面默认的背景图片删掉」——
+       出厂那张霜枝底（chat-snow.webp）与配套雾层/雪地层整段退场，
+       雪主题只剩霜玻璃气泡、日期两侧雪花、顶栏浮钮霜边；图片气泡与头像不跟着染。
+       ⚠ 带反向对照：临时注入旧铺图规则后必须当场量到图，撤掉又回 none——
+         否则「没有背景图」可能是量具空转。
        ⚠ 气泡角上那枚雪花 2026-11-22 按用户口径退场（「把默认气泡上的雪花删掉」），
          这一节改成反向对照：气泡 ::after 不许再有 snowflake 遮罩。
        ⚠ 这一节天气是 none——主题（data-skin）与天气（data-season）已经解耦；
-     C 雪天主题（夜）：换 chat-snow-night.webp、气泡那圈白边退到 ≤0.12；
-     D 边界：TA 换过背景（.deco-cx）／用户传了整站背景（data-bg=user）都不铺雪景；
+     C 雪天主题（夜）：夜里也不许冒出 chat-snow-night.webp、气泡那圈白边退到 ≤0.12；
+     D 边界：出厂图退场不能误伤用户自己的图——挂上 --cx-img 仍要能铺；
        用户在聊天美化里自选的气泡色仍然作数（只被调成半透，色相没被换掉）；
      E 切回原样，背景与模糊一起撤干净（只改一枚属性，不重画页面）；
      F 面板入口：聊天美化 → 页 →「页面主题」两档，点了当场生效并落盘。
@@ -173,11 +176,18 @@ function getJSON(p) {
     const viewBg = `getComputedStyle(document.querySelector('.view.cx')).backgroundImage`;
     const bf = (sel) => `getComputedStyle(${sel}).backdropFilter || getComputedStyle(${sel}).webkitBackdropFilter`;
     const chipMask = `getComputedStyle(document.querySelector('.chat-day span'),'::before').maskImage || getComputedStyle(document.querySelector('.chat-day span'),'::before').webkitMaskImage`;
+    const avaStyle = (sel) => `(function(){
+      var e=document.querySelector(${JSON.stringify(sel)}); if(!e) return 'missing';
+      var s=getComputedStyle(e);
+      return [s.boxShadow,s.backgroundColor,s.borderTopWidth,s.borderTopColor,s.borderRadius,s.outline,s.filter,s.backdropFilter].join('|');
+    })()`;
 
     console.log('\nA 原样主题：不许有雪景与霜玻璃');
     await night(false);
     await ev(`XZ.skinSet('plain')`);
     await setWx('none');
+    const plainMavDay = String(await ev(avaStyle('.mav')));
+    const plainTopAvaDay = String(await ev(avaStyle('.cx-ava')));
     ok('data-skin 落到 plain', (await ev(`document.documentElement.getAttribute('data-skin')`)) === 'plain');
     ok('聊天页没有背景图', (await ev(viewBg)) === 'none', await ev(viewBg));
     ok('气泡没有 backdrop-filter', (await ev(bf(bubble))) === 'none', await ev(bf(bubble)));
@@ -187,14 +197,31 @@ function getJSON(p) {
 
     console.log('\nB 雪天主题（昼）：霜林 + 霜玻璃气泡（跟天气解耦）');
     await ev(`XZ.skinSet('snow')`);
+    await sleep(250);
+    const snowMavDay = String(await ev(avaStyle('.mav')));
+    const snowTopAvaDay = String(await ev(avaStyle('.cx-ava')));
+    ok('雪天不改变消息头像外观', snowMavDay === plainMavDay, snowMavDay.slice(0, 90));
+    ok('雪天不改变顶栏头像外观', snowTopAvaDay === plainTopAvaDay, snowTopAvaDay.slice(0, 90));
     ok('data-skin 落到 snow', (await ev(`document.documentElement.getAttribute('data-skin')`)) === 'snow');
     ok('天气仍是 none（主题不等天气）', (await ev(`document.documentElement.getAttribute('data-weather')`)) === 'none');
     const bgDay = String(await ev(viewBg));
-    ok('背景是 chat-snow.webp', bgDay.includes('chat-snow.webp'), bgDay.slice(0, 90));
-    ok('场景两份（背景图 + 雾/雪地两层伪元素）',
-      bgDay.includes('url(') &&
-      String(await ev(`getComputedStyle(document.querySelector('.view.cx'),'::before').backgroundImage`)).includes('gradient') &&
-      String(await ev(`getComputedStyle(document.querySelector('.view.cx'),'::after').backgroundImage`)).includes('gradient'));
+    ok('雪天主题默认没有背景图片（出厂图已退场）', bgDay === 'none', bgDay.slice(0, 90));
+    ok('雾层与雪地层也撤净（不留半截白雾挂在纯色底上）',
+      !String(await ev(`getComputedStyle(document.querySelector('.view.cx'),'::before').backgroundImage`)).includes('gradient') &&
+      !String(await ev(`getComputedStyle(document.querySelector('.view.cx'),'::after').backgroundImage`)).includes('gradient'));
+    /* 反向对照：把旧铺图规则临时注入回来，必须当场量到那张图；撤掉又回 none。
+       没有这一条，「none」可能只是选择器写错导致整段 CSS 没生效（量具空转）。 */
+    const rev = JSON.parse(await ev(`(function(){
+      var s=document.createElement('style'); s.id='xzOldBgProbe';
+      s.textContent='html[data-skin="snow"] .view.cx{background-image:url("/assets/winter/chat-snow.webp")!important}';
+      document.head.appendChild(s);
+      var withRule=getComputedStyle(document.querySelector('.view.cx')).backgroundImage;
+      s.remove();
+      var without=getComputedStyle(document.querySelector('.view.cx')).backgroundImage;
+      return JSON.stringify({withRule:withRule,without:without});
+    })()`));
+    ok('反向对照：旧铺图规则一注入就量到图', rev.withRule.includes('chat-snow.webp'), rev.withRule.slice(0, 80));
+    ok('反向对照：撤掉规则立刻回 none', rev.without === 'none', rev.without.slice(0, 80));
     /* Chrome 现在把 color-mix 的结果写成 color(srgb 1 1 1 / .76)，不是 rgba()——
        别拿 rgba 的正则去认，认 alpha 就行。 */
     const dayColor = String(await ev(`getComputedStyle(${bubble}).backgroundColor`));
@@ -207,9 +234,15 @@ function getJSON(p) {
     ok('日期两侧挂雪花',
       String(await ev(chipMask)).includes('snowflake-ornate'), String(await ev(chipMask)).slice(0, 60));
     ok('我那侧也走霜玻璃', String(await ev(bf(outBub))).includes('blur('));
-    /* 顶栏那几枚也吃到霜边（「可以切换不同的顶部栏和底部栏 UI 美化」里的顶栏那一半） */
+    /* 顶栏那几枚也吃到霜边（「可以切换不同的顶部栏和底部栏 UI 美化」里的顶栏那一半）。
+       box-shadow 有 160ms 过渡，切档后等落定再量，避免读到透明中间帧。 */
+    await sleep(250);
     const fabShadow = String(await ev(`getComputedStyle(document.querySelector('.cx-fab')).boxShadow`));
     ok('顶栏浮钮带白霜边与光', /255,\s*255,\s*255/.test(fabShadow) && fabShadow.split('rgba').length >= 3, fabShadow.slice(0, 90));
+    await setWx('snow');
+    ok('下雪天气不改变消息头像外观', String(await ev(avaStyle('.mav'))) === snowMavDay);
+    ok('下雪天气不改变顶栏头像外观', String(await ev(avaStyle('.cx-ava'))) === snowTopAvaDay);
+    await setWx('none');
     /* 图片气泡：白纸底不能被换成气泡色 */
     await ev(`(function(){
       var l=document.getElementById('chatList'); if(!l) return 0;
@@ -231,8 +264,18 @@ function getJSON(p) {
 
     console.log('\nC 雪天主题（夜）：换夜图、白边退淡');
     await night(true);
+    const snowMavNight = String(await ev(avaStyle('.mav')));
+    const snowTopAvaNight = String(await ev(avaStyle('.cx-ava')));
+    await ev(`XZ.skinSet('plain')`);
+    await sleep(250);
+    const plainMavNight = String(await ev(avaStyle('.mav')));
+    const plainTopAvaNight = String(await ev(avaStyle('.cx-ava')));
+    ok('夜间雪天不改变消息头像外观', snowMavNight === plainMavNight, snowMavNight.slice(0, 90));
+    ok('夜间雪天不改变顶栏头像外观', snowTopAvaNight === plainTopAvaNight, snowTopAvaNight.slice(0, 90));
+    await ev(`XZ.skinSet('snow')`);
+    await sleep(250);
     const bgNight = String(await ev(viewBg));
-    ok('背景换成 chat-snow-night.webp', bgNight.includes('chat-snow-night.webp'), bgNight.slice(0, 90));
+    ok('夜里也不冒出夜景图', bgNight === 'none' && !bgNight.includes('chat-snow'), bgNight.slice(0, 90));
     const ringA = await ev(`(function(){
       var s=getComputedStyle(${bubble}).boxShadow || '';
       var m=s.match(/rgba?\\(255,\\s*255,\\s*255,\\s*([0-9.]+)\\)/);
@@ -246,13 +289,24 @@ function getJSON(p) {
     await night(false);
     await ev(`document.querySelector('.view.cx').classList.add('deco-cx')`);
     await sleep(200);
-    ok('TA 换过这一场背景时不铺雪景', (await ev(viewBg)) === String(await ev(`getComputedStyle(document.querySelector('.view.cx')).backgroundImage`)) && !String(await ev(viewBg)).includes('chat-snow'),
+    ok('TA 换过这一场背景时也不冒出出厂图', !String(await ev(viewBg)).includes('chat-snow'),
       String(await ev(viewBg)).slice(0, 60));
     await ev(`document.querySelector('.view.cx').classList.remove('deco-cx')`);
     await ev(`document.documentElement.setAttribute('data-bg','user')`);
     await sleep(200);
-    ok('用户传了整站背景照时不铺雪景', !String(await ev(viewBg)).includes('chat-snow'));
+    ok('用户传了整站背景照时也不冒出出厂图', !String(await ev(viewBg)).includes('chat-snow'));
     await ev(`document.documentElement.removeAttribute('data-bg')`);
+    /* 出厂图退场不能误伤用户自己的图：按聊天美化那条 --cx-img 挂一张，必须还能铺。 */
+    const userImg = String(await ev(`(function(){
+      var e=document.querySelector('.view.cx');
+      e.style.setProperty('--cx-img','url("/icon-192.png")');
+      document.documentElement.setAttribute('data-cx','user');
+      var v=getComputedStyle(e).backgroundImage;
+      document.documentElement.removeAttribute('data-cx');
+      e.style.removeProperty('--cx-img');
+      return v;
+    })()`));
+    ok('用户自己的聊天图仍能铺（未被误伤）', userImg.includes('icon-192.png'), userImg.slice(0, 80));
     /* 自选气泡色：LAYOUT 里 ta 那枚挑一个非默认的，applyLook 之后必须还是那个色相 */
     const custom = await ev(`(function(){
       var L=XZ.LOOK, idx=-1;
@@ -290,8 +344,8 @@ function getJSON(p) {
     ok('当下选中的是「原样」', await ev(`(document.querySelector('#lkSkin button.on')||{dataset:{}}).dataset.v`) === 'plain');
     await ev(`document.querySelector('#lkSkin button[data-v="snow"]').click()`);
     await sleep(350);
-    ok('点一下就换回雪天（面板里当场生效）',
-      String(await ev(viewBg)).includes('chat-snow') &&
+    ok('点一下就换回雪天（面板里当场生效，且仍无出厂图）',
+      (await ev(viewBg)) === 'none' &&
       (await ev(`document.documentElement.getAttribute('data-skin')`)) === 'snow');
     ok('选档进了存档', (await ev(`XZ.data.settings.skin`)) === 'snow');
     await ev(`XZ.closeSheet()`);

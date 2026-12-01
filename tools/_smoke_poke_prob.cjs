@@ -61,7 +61,7 @@ function loadCore(ctx) {
 /* ---------- 回话链接线标记（view-chuanxun.js）---------- */
 const MARKERS = [
   ['读设置并兜底 10（缺字段不是 0）', "var pp = s.pokeProb == null ? 10 : s.pokeProb;"],
-  ['权限闸先行 + 0 档让开 + 掷签', "XZ.permOn('poke') && pp > 0 && Math.random() * 100 < pp"],
+  ['权限闸先行 + 0 档让开 + 掷签', "!isG && XZ.permOn('poke', cid) && pp > 0 && Math.random() * 100 < pp"],
   ['中了只拍一下（kind:"poke"，这一轮不写字）', "XZ.push('ta', act, { kind: 'poke' }, cid);"],
   ['动作取自动作库 pokePick', "XZ.pokePick ? XZ.pokePick() : ''"],
   ['通知正文走 pokeSay', "XZ.pokeSay('ta', act)"]
@@ -85,7 +85,7 @@ const vcSrc = fs.readFileSync(path.join(ROOT, 'js', 'view-chuanxun.js'), 'utf8')
   const missing = probe(vcSrc);
   for (const m of MARKERS) ok(m[0], missing.indexOf(m[0]) < 0);
   /* 顺序：掷签在 streakClear 之后、poke push 之前——闸先过，形态后掷。 */
-  const iGate = vcSrc.indexOf("XZ.permOn('poke')");
+  const iGate = vcSrc.indexOf("!isG && XZ.permOn('poke', cid)");
   const iPush = vcSrc.indexOf("XZ.push('ta', act, { kind: 'poke' }, cid);");
   ok('闸在 push 之前（先掷形态再落卡）', iGate > 0 && iPush > iGate,
     'gate@' + iGate + ' push@' + iPush);
@@ -106,7 +106,7 @@ console.log('\n[3] 链路零件与面板口径');
 
 console.log('\n[4] 反向对照：接线摘掉必须翻红');
 {
-  const noGate = vcSrc.replace("XZ.permOn('poke') && ", '');
+  const noGate = vcSrc.replace("!isG && XZ.permOn('poke', cid) && ", '');
   ok('摘掉 permOn 闸 -> probe 抓得到', probe(noGate).indexOf('权限闸先行 + 0 档让开 + 掷签') >= 0);
   const noRead = vcSrc.replace("var pp = s.pokeProb == null ? 10 : s.pokeProb;", '');
   ok('摘掉读设置行 -> probe 抓得到', probe(noRead).indexOf('读设置并兜底 10（缺字段不是 0）') >= 0);

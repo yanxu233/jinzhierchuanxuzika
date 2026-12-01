@@ -235,7 +235,7 @@ function cleanup() {
     /* 范围 chips：全部 vs 这一位 */
     var scopeAll = await ev(`document.querySelectorAll('#stScope [data-s]').length`);
     pass(scopeAll === 2, '范围 chips：全部 ＋ 出厂那一位＝2 枚');
-    /* 换回「全部」再看时光线（时光线的「第一次一起听」只在全部里列） */
+    /* 换回「全部」再看时光线 */
     await ev(`document.querySelector('#stScope [data-s="all"]').click(); 1`); await sleep(120);
     await ev(`document.querySelector('#stTabs [data-t="timeline"]').click(); 1`); await sleep(150);
     var tl = await ev(`(function(){
@@ -285,11 +285,31 @@ function cleanup() {
     pass(await ev(`document.querySelectorAll('#clList .cl-rec .cl-mn i')[0].textContent === '视频通话'`), '卡头写明「视频通话」');
     await ev(`XZ.closeSheet(); 1`); await sleep(150);
 
-    console.log('\n[6] 抽屉入口 ＋ 范围分开算');
+    console.log('\n[6] 抽屉入口 ＋ 范围分开算（2026-11-24 两页并成一入口）');
     await ev(`XZ.openDrawer(); 1`); await sleep(250);
-    pass(await ev(`!!document.querySelector('.drawer-item[data-k="stats"]') && !!document.querySelector('.drawer-item[data-k="calllog"]')`), '抽屉「其他功能」有聊天统计与通话记录两行');
-    await ev(`document.querySelector('.drawer-item[data-k="stats"]').click(); 1`); await sleep(250);
-    pass(await ev(`!!document.querySelector('.ov-full .sheet-full') && document.querySelector('.ov .sheet b').textContent === '聊天统计'`), '点抽屉行 → 统计整页');
+    pass(await ev(`!!document.querySelector('.drawer-item[data-k="records"]')`), '抽屉「其他功能」有「记录与统计」一行');
+    pass(await ev(`!document.querySelector('.drawer-item[data-k="stats"]') && !document.querySelector('.drawer-item[data-k="calllog"]')`), '反向对照：老 stats/calllog 两行已撤，不再各占一处');
+    await ev(`document.querySelector('.drawer-item[data-k="records"]').click(); 1`);
+    /* v154：记录与统计是**路由页**（#/records），不再是两层弹层；等这一页挂上来。 */
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`XZ.view === 'records' && !!document.querySelector('#stTabs')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(250);
+    pass(await ev(`XZ.view === 'records' && !!document.querySelector('.pane-host #stTabs') && !document.querySelector('.ov')`),
+      '点抽屉行 → 记录与统计整页（路由，不压弹层）');
+    pass(await ev(`!document.querySelector('.sheet-tabs') && !!document.querySelector('#stTabs') && !!document.querySelector('#stScope')`),
+      '只有一层页签（外层「聊天统计/通话明细」那排已撤）＋ 范围一排');
+    /* 通话明细：统计「通话」那格里一枚「看每一通 ›」钻进去（#/records/calls）。 */
+    await ev(`document.querySelector('#stTabs [data-t="calls"]').click(); 1`); await sleep(250);
+    await ev(`(document.querySelector('#stToCalls')||{click:function(){}}).click(); 1`); await sleep(500);
+    pass(await ev(`XZ.view === 'records/calls' && !!document.querySelector('#clSeg') && !!document.querySelector('#clList')`),
+      '「看每一通 ›」→ 通话明细整页（#/records/calls）');
+    pass(await ev(`(document.querySelector('.tb-title')||{}).textContent === '通话明细'`), '明细页标题＝通话明细');
+    await ev(`document.querySelector('.topbar .tb[data-go]').click(); 1`); await sleep(500);
+    pass(await ev(`XZ.view === 'records' && !!document.querySelector('#stTabs') && !document.querySelector('#clList')`),
+      '返回落回统计页，明细层已收');
+    await ev(`document.querySelector('#stTabs [data-t="overview"]').click(); 1`); await sleep(150);
     await ev(`document.querySelector('#stTabs [data-t="overview"]').click(); 1`); await sleep(120);
     /* 换一位：第二位联系人的空账不该吃到 c0 的数（chips 是 paint 时画的——
        点一枚**没开着的**页签触发重画；点已开的会因 early-return 不重画） */
@@ -302,8 +322,9 @@ function cleanup() {
     pass(await ev(`!!document.querySelector('#stScope [data-s="c9"]')`), '新增联系人后范围 chips 重画带上他');
     await ev(`document.querySelector('#stScope [data-s="c9"]').click(); 1`); await sleep(150);
     await ev(`document.querySelector('#stTabs [data-t="overview"]').click(); 1`); await sleep(120);
-    var acc9 = await ev(`(document.querySelector('#stPanel .st-acc')||{textContent:''}).textContent`);
-    pass(acc9 && acc9.indexOf('还没有聊天记录') >= 0, '这一位的空账：陪伴句退成空态话');
+    /* v154：空态从「一张大白卡里一句 .st-acc」改成单一表面两行（.pane-empty b + small）。 */
+    var acc9 = await ev(`(document.querySelector('#stPanel .pane-empty')||{textContent:''}).textContent`);
+    pass(acc9 && acc9.indexOf('还没有聊天记录') >= 0, '这一位的空账：空态换成两行轻纸（.pane-empty）');
     await ev(`document.querySelector('#stTabs [data-t="calls"]').click(); 1`); await sleep(150);
     pass(await ev(`(document.querySelector('#stPanel .empty')||{textContent:''}).textContent.indexOf('这位还没有通话记录') >= 0`), '通话页签按范围说「这位还没有」');
     await ev(`XZ.closeSheet(); XZ.closeDrawer(); 1`); await sleep(150);

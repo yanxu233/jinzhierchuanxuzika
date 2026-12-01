@@ -7,6 +7,8 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -18,23 +20,56 @@ import androidx.core.app.NotificationCompat;
  * 这是国产 ROM 上唯一合规且稳定的保活姿势——不搞自启动、不搞互相拉起、
  * 不藏进程；代价就是通知栏永远有一条「序字卡正在后台守着」。
  * Web 侧 js/keepalive.js 的静音音频照旧（它保的是 JS timer），两条路互补。
+ *
+ * 2026-11-30：Android 12+ 不允许从后台起 FGS，网页调 start 只落「用户想守」这个意图，
+ * 真正拉起只走 Activity 前台的 onCreate/onNewIntent/onResume（startIfWanted）。
  */
 public class XzKeepAliveService extends Service {
 
-    public static final String CHANNEL_ID = "xuzika_keepalive";
+    /** 2026-11-28 起 IMPORTANCE_MIN（沉到通知栏最底、不响不震不占显眼位）。
+        渠道建成即 immutable，改档只能换新 id——旧渠道当场删掉，不让 LOW 那条留尸。 */
+    public static final String CHANNEL_ID = "xuzika_keepalive_min";
+    private static final String CHANNEL_ID_OLD = "xuzika_keepalive";
     private static final int NOTIF_ID = 20261122;
 
     /** 进程内判据，够用：进程被杀这个 boolean 也跟着没，重启后 Service 自己会再置 true。 */
     static volatile boolean running = false;
 
+    private static final String PREFS = "xzk_keepalive";
+    private static final String KEY_WANTED = "wanted";
+
+    /* 用户意图的原生影子（网页 settings.keepAlive）。默认开＝跟出厂一致；
+       只有网页明确关过才落 false，避免网页还没起来时 App 一进来就不守。 */
+    static void setWanted(Context ctx, boolean on) {
+        try {
+            prefs(ctx).edit().putBoolean(KEY_WANTED, on).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static boolean isWanted(Context ctx) {
+        try {
+            return prefs(ctx).getBoolean(KEY_WANTED, true);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private static SharedPreferences prefs(Context ctx) {
+        return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
     static void createChannel(Context ctx) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null || nm.getNotificationChannel(CHANNEL_ID) != null) return;
+        if (nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL_ID_OLD) != null) {
+            try { nm.deleteNotificationChannel(CHANNEL_ID_OLD); } catch (Exception ignored) {}
+        }
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return;
         NotificationChannel ch = new NotificationChannel(
                 CHANNEL_ID,
                 "序字卡后台守候",
-                NotificationManager.IMPORTANCE_LOW   // 静默、不响、不震动，但常驻
+                NotificationManager.IMPORTANCE_MIN   // 沉底、静默、不震动，常驻但几乎看不见
         );
         ch.setDescription("让 TA 的回话在后台照常到达");
         ch.setSound(null, null);
@@ -43,34 +78,97 @@ public class XzKeepAliveService extends Service {
         nm.createNotificationChannel(ch);
     }
 
-    static void start(Context ctx) {
-        createChannel(ctx);
-        Intent i = new Intent(ctx, XzKeepAliveService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ctx.startForegroundService(i);   // Android 8+ 必须走这个，且 Service 要在 5s 内 startForeground
-        } else {
-            ctx.startService(i);
+    /* 进程刚起来的前 2.5 秒不真的起服务（2026-12-01，红米 K80 闪退）。
+       Capacitor 在 `super.onCreate` 内部会回调一次 Activity.onNewIntent，网页的
+       keepalive 也会在页面一加载就调过来——两路都会在最敏感的时刻起前台服务。
+       这一刻 Activity 还没上屏，个别 ROM 会直接把进程带走；延后到首帧之后再起，
+       功能一个不少。BOOT_AT 取类加载时刻，足够覆盖启动那一小段。 */
+    private static final long BOOT_AT = android.os.SystemClock.elapsedRealtime();
+    private static final long BOOT_DELAY = 2500;
+
+    /* 起服务。Android 12+ 从后台调 startForegroundService 会抛
+       ForegroundServiceStartNotAllowedException——这里吞掉并返回 false，
+       真正的起法是把时机挪到 Activity 前台（MainActivity 的 onCreate/onNewIntent/onResume），
+       见下面的 startIfWanted。 */
+    static boolean start(Context ctx) {
+        long age = android.os.SystemClock.elapsedRealtime() - BOOT_AT;
+        if (age >= 0 && age < BOOT_DELAY) {
+            final Context app = ctx.getApplicationContext();
+            try {
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    try { start(app); } catch (Throwable ignored) {}
+                }, BOOT_DELAY - age);
+            } catch (Throwable ignored) {}
+            return true;
+        }
+        try {
+            createChannel(ctx);
+            Intent i = new Intent(ctx, XzKeepAliveService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(i);   // Android 8+ 必须走这个，且 Service 要在 5s 内 startForeground
+            } else {
+                ctx.startService(i);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
+    /** 前台入口专用：用户没关保活才拉，进程被杀后用户一回来就靠它重起。 */
+    static boolean startIfWanted(Context ctx) {
+        if (!isWanted(ctx)) return false;
+        return start(ctx);
+    }
+
     static void stop(Context ctx) {
+        XzLog.trace("keepAliveService.stop（网页侧收的）");
         running = false;
         ctx.stopService(new Intent(ctx, XzKeepAliveService.class));
+    }
+
+    /* 清单声明了 foregroundServiceType="specialUse"，targetSdk 35 上必须显式传类型：
+       API 34+ 用 SPECIAL_USE，API 29~33 传 0（那几档还不认这个常量），29 以下只能两参。
+       ⚠ 失败不能只把 running 归位：startForegroundService 已经欠着系统一次
+       startForeground，5 秒内不补上，系统会往主线程抛
+       ForegroundServiceDidNotStartInTimeException —— 那是一条无法 catch 的进程级崩溃，
+       在国产 ROM 上表现就是「过几秒自己闪退」。所以失败时立刻 stopSelf() 把这次
+       前台请求作废；网页侧读到 running=false 会按「没起来」处理，功能降级但不崩。 */
+    private boolean startForegroundCompat(Notification n) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, n, 0);
+            } else {
+                startForeground(NOTIF_ID, n);
+            }
+            XzLog.mark("keepAlive.startForeground 成功");
+            return true;
+        } catch (Throwable e) {
+            running = false;
+            XzLog.mark("keepAlive.startForeground 失败: " + e);
+            try { stopSelf(); } catch (Throwable ignored) {}
+            return false;
+        }
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        /* trace 不止 mark：进程被杀、服务被 ROM 停掉都不走 Java 异常，
+           文件里没有这行＝服务当时就不在——后台保活失效时先看这里。 */
+        XzLog.trace("keepAliveService.onCreate");
         running = true;
         createChannel(this);
-        startForeground(NOTIF_ID, buildNotification());
+        startForegroundCompat(buildNotification());
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         running = true;
         createChannel(this);
-        startForeground(NOTIF_ID, buildNotification());
+        startForegroundCompat(buildNotification());
         return START_STICKY;   // 系统资源紧张杀掉后，有条件时自己起来
     }
 
@@ -95,6 +193,9 @@ public class XzKeepAliveService extends Service {
 
     @Override
     public void onDestroy() {
+        /* 被系统/ROM 收掉也会走到这里：文件里 stop 行在前＝网页主动收，
+           只有这一行没有 stop 行＝被系统拿走的（诊断后台保活用）。 */
+        XzLog.trace("keepAliveService.onDestroy");
         running = false;
         super.onDestroy();
     }

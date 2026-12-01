@@ -132,7 +132,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     const openStk = async () => {
       const open = await ev(`(function(){var p=document.querySelector('#stkPanel'); return !!p && !p.hidden;})()`);
       if (open) return;
-      await ev(`(function(){var b=document.querySelector('.cx-nav [data-act="sticker"]'); if(b) b.click(); return true;})()`);
+      await ev(`(function(){var b=document.querySelector('.cx-sticker[data-act="sticker"]'); if(b) b.click(); return true;})()`);
       await sleep(300);
     };
     const clickCat = async (name) => {
@@ -148,7 +148,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 
     /* -- 造局面：两张表情包、两张图片（真落 IndexedDB）。
           ⚠ 回话链不能冻（replyMin 拉大会把 pending 卡死一小时，cxReply 全被吞）——
-          压到 1 秒让它快落，静音的是它带来的旁支：rn/stray/poke/quote/rc/自动红包/一起听。
+          压到 1 秒让它快落，静音的是它带来的旁支：rn/stray/poke/quote/rc/自动红包。
           后面所有「我发的」断言一律认 from:'me' 的最后一条，不受 TA 什么时候回话牵连。 */
     await ev(`(async function(){
       await XZ.idbSet('ts-a', ${JSON.stringify(TINY)});
@@ -167,7 +167,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       /* 颜文字也要一组：[A] 段要切到颜文字类验文字两档的钮，没这组页签都不摆 */
       var g4 = XZ.newGroup({ name: '小表情', category: '颜文字', scope: 'public' });
       XZ.addCards(g4.id, ['( ˘ ω ˘ )甲', '( ˘ ω ˘ )乙']);
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.replyMin = 1; s.replyMax = 1; s.bubbles = 1;
       s.rnOn = false; s.strayOn = false; s.pokeProb = 0;
       s.quoteProb = 0; s.rcProb = 0; s.rcRefix = 0;
@@ -282,7 +282,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
        链上那一头全用 XZ.cxReply(true)（强制路径：800~1800ms 必落、不掷已读不回）。 */
     await sleep(1600);
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.bubbles = 1;
       s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.tsOn = true; s.tsMin = 2; s.tsMax = 2;
@@ -299,7 +299,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     ok('池子只认 idb 钥匙（两张都在库里）',
       ts1.extra.imgs.every(x => /^ts-img-[ab]$/.test(x.k)), JSON.stringify(ts1.extra.imgs));
 
-    await ev(`(function(){ var s = XZ.data.settings; s.imageProb = 0; s.stickerProb = 100; s.tsMin = 1; s.tsMax = 3; return true; })()`);
+    await ev(`(function(){ var s = XZ.behaviorOf(XZ.contactId()); s.imageProb = 0; s.stickerProb = 100; s.tsMin = 1; s.tsMax = 3; return true; })()`);
     let sawN = [];
     for (let i = 0; i < 6; i++) {
       const t = await ev(`XZ.tsAttach(XZ.contactId(), '正文一句')`);
@@ -311,20 +311,20 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       sawN.join(','));
 
     ok('开关关了就不带（反向）',
-      (await ev(`(function(){XZ.data.settings.tsOn=false; var r=XZ.tsAttach(XZ.contactId(),'正文'); XZ.data.settings.tsOn=true; return r;})()`)) === null);
+      (await ev(`(function(){XZ.behaviorOf(XZ.contactId()).tsOn=false; var r=XZ.tsAttach(XZ.contactId(),'正文'); XZ.behaviorOf(XZ.contactId()).tsOn=true; return r;})()`)) === null);
     ok('正文空着不带（附在字上才有意义）',
       (await ev(`XZ.tsAttach(XZ.contactId(), '')`)) === null);
     ok('选中的那一类池子空 → 自动跳过（这一条不带）',
-      (await ev(`(function(){var s=XZ.data.settings; s.imageProb=100; s.stickerProb=0; XZ.groups().forEach(function(g){if(g.category==='图片')g.off=true;}); var r=XZ.tsAttach(XZ.contactId(),'正文'); XZ.groups().forEach(function(g){if(g.category==='图片')g.off=false;}); return r;})()`)) === null);
+      (await ev(`(function(){var s=XZ.behaviorOf(XZ.contactId()); s.imageProb=100; s.stickerProb=0; XZ.groups().forEach(function(g){if(g.category==='图片')g.off=true;}); var r=XZ.tsAttach(XZ.contactId(),'正文'); XZ.groups().forEach(function(g){if(g.category==='图片')g.off=false;}); return r;})()`)) === null);
 
     /* 回话链接线：把「整条换」短路掉，ts 的掷签就能确定性地走通全链 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.stickerProb = 0; s.imageProb = 100;
       s.tsMin = 2; s.tsMax = 2; s.tsOn = true;
       window.__bmBak = XZ.bubbleMedia; XZ.bubbleMedia = function(){ return null; };
       XZ.data.stkFav[XZ.contactId()] = { like: [], want: [] };
-      XZ.data.settings.stkLikePct = 100;
+      XZ.behaviorOf(XZ.contactId()).stkLikePct = 100;
       return true;
     })()`);
     await ev(`(function(){ XZ.cxReply(true); return true; })()`);
@@ -336,7 +336,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 
     /* 附带的表情包走 ts 那一侧的收纳（仍短路 bubbleMedia，stickerProb=100 → ts 必中） */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.stickerProb = 100; s.imageProb = 0; s.tsMin = 1; s.tsMax = 1;
       XZ.data.stkFav[XZ.contactId()] = { like: [], want: [] };
       return true;
@@ -350,7 +350,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       JSON.stringify(lmC) + ' like=' + likeN);
 
     /* ts 关掉：正文气泡干干净净（反向） */
-    await ev(`(function(){ var s=XZ.data.settings; s.stickerProb=0; s.imageProb=0; s.tsOn=false; return true; })()`);
+    await ev(`(function(){ var s=XZ.behaviorOf(XZ.contactId()); s.stickerProb=0; s.imageProb=0; s.tsOn=false; return true; })()`);
     await ev(`(function(){ XZ.cxReply(true); return true; })()`);
     await sleep(2400);
     const lm4 = JSON.parse(await lastMsg() || '{}');
@@ -360,7 +360,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     /* 整条换不受牵连：bubbleMedia 还原，stickerProb=100 → 纯表情包、字没了 */
     await ev(`(function(){
       XZ.bubbleMedia = window.__bmBak;
-      var s=XZ.data.settings; s.tsOn=true; s.stickerProb=100; s.imageProb=0;
+      var s=XZ.behaviorOf(XZ.contactId()); s.tsOn=true; s.stickerProb=100; s.imageProb=0;
       return true;
     })()`);
     await ev(`(function(){ XZ.cxReply(true); return true; })()`);

@@ -97,7 +97,7 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     const tok = 'sp' + Date.now() + Math.random().toString(36).slice(2);
     await send('Page.navigate', { url: URL_BASE + '?_ms=' + tok + '#/home' });
     for (let i = 0; i < 80; i++) {
-      const ready = await ev(`location.search.indexOf(${JSON.stringify(tok)}) >= 0 && typeof XZ === 'object' && !!document.querySelector('.view.cx')`).catch(() => false);
+      const ready = await ev(`location.search.indexOf(${JSON.stringify(tok)}) >= 0 && typeof XZ === 'object' && !!XZ.data && !!XZ.data.spirit && !!document.querySelector('.view.cx')`).catch(() => false);
       if (ready) { await sleep(400); break; }
       await sleep(150);
     }
@@ -105,14 +105,17 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     const tok2 = tok + 'b';
     await ev(`location.search='?_ms=${tok2}'; location.hash='#/home'; location.reload(); 1`);
     for (let i = 0; i < 80; i++) {
-      const ready = await ev(`location.search.indexOf(${JSON.stringify(tok2)}) >= 0 && typeof XZ === 'object' && !!document.querySelector('.view.cx')`).catch(() => false);
+      const ready = await ev(`location.search.indexOf(${JSON.stringify(tok2)}) >= 0 && typeof XZ === 'object' && !!XZ.data && !!XZ.data.spirit && !!document.querySelector('.view.cx')`).catch(() => false);
       if (ready) { await sleep(400); break; }
       await sleep(150);
     }
 
     console.log('\n[1] 内核与出厂');
+    /* 2026-11-27：内核与视图都改成进页时才取，先按需取一份再断言。 */
+    await ev(`XZ.preloadRoute('spirit')`);
+    for (let i = 0; i < 40 && !(await ev(`typeof XZ.Spirit === 'object'`)); i++) await sleep(100);
     pass(await ev(`typeof XZ.Spirit === 'object' && !!XZ.icon.spirit`), 'XZ.Spirit / 猫脸图标都在');
-    pass(await ev(`XZ.Spirit.CATS.length === 7 && XZ.Spirit.MOODS.length >= 6`), '七类语境 + 心情池');
+    pass(await ev(`XZ.Spirit.CATS.length === 7 && XZ.Spirit.MOODS.length === 4 && XZ.Spirit.MOODS.map(function(m){return m.n;}).join('')==='半阖呼噜偏头立尾'`), '七类语境 + 四种神态');
     pass(await ev(`XZ.data.spirit && typeof XZ.data.spirit === 'object'`), 'data.spirit 在出厂档里');
 
     /* [1b] 2026-11-20 用户报「精神体猫猫的耳朵飞了」：
@@ -132,7 +135,7 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
         document.body.appendChild(box);
         var svg = box.querySelector('svg');
         var root = svg.getScreenCTM();
-        Array.prototype.forEach.call(svg.querySelectorAll('.sp-cat-body > g'), function(g){
+        Array.prototype.forEach.call(svg.querySelectorAll('.sp-ear'), function(g){
           var p = null;
           Array.prototype.forEach.call(g.querySelectorAll('path'), function(q){
             if (!p && q.getAttribute('fill') === cfg.coat) p = q;   /* 每组第一笔＝耳根；粉内耳与折尖跳过 */
@@ -154,7 +157,7 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
       return bad;
     })()`);
     pass(Array.isArray(earBad) && earBad.length === 0,
-      '九档心情耳朵根都扎在头圆里（耳朵不会飞）' + (earBad && earBad.length ? ' → ' + JSON.stringify(earBad) : ''));
+      '四种神态耳朵根都扎在头圆里（耳朵不会飞）' + (earBad && earBad.length ? ' → ' + JSON.stringify(earBad) : ''));
 
     console.log('\n[2] 聊天页长按头像 → 整页');
     await ev(`location.hash = '#/home'; 1`); await sleep(450);
@@ -201,6 +204,13 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     })()`);
     pass(ratio >= 0.65 && ratio <= 0.85, '双猫体型比在 0.65~0.85（我的猫小一号，不是两个物种）→ ' + (ratio || 0).toFixed(2));
     pass(await ev(`!!document.querySelector('.sp-nm-me') && !!document.querySelector('.sp-mine')`), '我的精神体名牌 + 它自处的一句');
+    pass(await ev(`document.querySelectorAll('.sp-mine .sp-mine-row').length === 2 &&
+      /TA的精神体[\\s\\S]*我的精神体/.test(document.querySelector('.sp-mine').textContent)`),
+      '小动作成双：TA 与我的精神体各一行，仍收在同一个 .sp-mine 里');
+    pass(await ev(`document.querySelectorAll('.sp-sig .sp-sig-row').length === 2 &&
+      document.querySelectorAll('.sp-sig .sp-sig-bar').length === 2 &&
+      document.querySelectorAll('.sp-sig .sp-sig-bar i').length === 10`),
+      '精神信号成双：TA 与我的两排五格');
     pass(await ev(`!!document.querySelector('.sp-page-head time') && document.querySelectorAll('.sp-pair .sp-person').length === 2`),
       '观察手账：时间签 + 双方独立名牌');
     pass(await ev(`!!document.querySelector('.sp-read-hd') && document.querySelectorAll('.sp-read .sp-rd').length === 5`),
@@ -222,8 +232,8 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     await ev(`location.hash = '#/spirit?cid=c0'; 1`); await sleep(450);
 
     console.log('\n[3] 随机逻辑（场场新抽 / recent 不连重 / 七类都抽得到）');
-    var sceneN = await ev(`(function(){var set={};for(var i=0;i<60;i++){set[JSON.stringify(XZ.Spirit.scene().mood.k)]=1;}return Object.keys(set).length;})()`);
-    pass(sceneN >= 5, '60 次场景抽到 >=5 种心情（实抽 ' + sceneN + '）');
+    var sceneN = await ev(`(function(){XZ.Spirit.resetRecent();var set={};for(var i=0;i<80;i++){set[XZ.Spirit.mood().k]=1;}return Object.keys(set).length;})()`);
+    pass(sceneN === 4, '60 次场景抽到全部 4 种神态（实抽 ' + sceneN + '）');
     var consec = await ev(`(function(){XZ.Spirit.resetRecent();var last=null,bad=0;for(var i=0;i<40;i++){var x=XZ.Spirit.mood().k;if(x===last)bad++;last=x;}return bad;})()`);
     pass(consec === 0, 'recent 口径：心情不连着抽同一枚（连重 ' + consec + '）');
     var catsHit = await ev(`(function(){XZ.Spirit.resetRecent();var s={};XZ.Spirit.CATS.forEach(function(c){for(var i=0;i<30;i++)s[c.k]=(s[c.k]||0)+(XZ.Spirit.line(c.k).k===c.k?1:0);});return Object.keys(s).length;})()`);
@@ -267,12 +277,16 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     console.log('\n[5] 设定：名字/毛色/瞳色/花纹 落账 + SVG 上色');
     await ev(`document.querySelector('[data-act=set]').click(); 1`); await sleep(250);
     pass(await ev(`!!document.querySelector('.ov .sheet-full .sp-set')`), '设定面板走整页壳');
-    pass(await ev(`!!document.querySelector('#spFormTa [data-role=preview] .sp-cat-svg') && document.querySelectorAll('#spFormTa .sp-sp-art .sp-cat-svg').length === 4`),
-      '设定页有实时形象预览与四枚形态小像');
+    pass(await ev(`!!document.querySelector('#spFormTa [data-role=preview] .sp-cat-svg') && document.querySelectorAll('#spFormTa .sp-sp-art .sp-cat-svg').length === 3`),
+      '设定页有实时形象预览与三枚形态小像');
+    pass(await ev(`document.querySelectorAll('#spFormTa .sp-color-row').length === 2 && !!document.querySelector('#spFormTa [data-role=coat]') && !!document.querySelector('#spFormTa [data-role=eye]')`),
+      '毛色与瞳色合并成一张颜色卡');
     pass(await ev(`document.querySelectorAll('#spFormTa [data-role=coat] .sp-sw').length === XZ.Spirit.COATS.length`), '毛色预设色卡在');
     pass(await ev(`document.querySelectorAll('#spFormTa [data-role=eye] .sp-sw').length === XZ.Spirit.EYES.length`), '瞳色预设色卡在');
     pass(await ev(`document.querySelectorAll('#spFormTa [data-role=pats] .sp-pat').length === 4`), '花纹四档在');
-    /* 改名字：橘毛 + 金瞳 + 三花 + 名字 */
+    pass(await ev(`XZ.Spirit.PATTERNS.map(function(p){return p.n;}).join('/') === '纯色/条纹/花斑/白肚皮'`),
+      '花纹名称对猫兔狐都适用，不用猫专用色系名');
+    /* 改名字：橘毛 + 金瞳 + 花斑 + 名字 */
     await ev(`(function(){var n=document.querySelector('#spSetName-ta');n.value='小雪';n.dispatchEvent(new Event('change',{bubbles:true}));
       document.querySelector('#spFormTa [data-role=coat] .sp-sw[data-v="#c98f5a"]').click();
       document.querySelector('#spFormTa [data-role=eye] .sp-sw[data-v="#c9a227"]').click();
@@ -296,15 +310,77 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     pass(cfgMe && cfgMe.name === '团子', '我的猫名字落账（data.spirit[cid].me）');
     pass(cfgMe && cfgMe.coat.toLowerCase() === '#cfd3d6' && cfgMe.eye.toLowerCase() === '#7fa9b8', '我的猫毛色瞳色落账');
     pass(await ev(`(function(){XZ.Spirit.setCfg('c0',{lastAt:Date.now()}); return XZ.Spirit.cfgMe('c0').name === '团子';})()`), '改 TA 的猫不冲掉我的猫');
-    pass(await ev(`XZ.Spirit.mutual().indexOf('小雪') >= 0 && XZ.Spirit.mutual().indexOf('团子') >= 0`), '两猫互动文案带上两位的名字');
-    pass(await ev(`XZ.Spirit.scene().mutual.length > 0 && XZ.Spirit.scene().me.act.length > 0`), '场景自带互动一句 + 我的猫自处一句');
+    pass(await ev(`XZ.Spirit.mutual().indexOf('小雪') >= 0 && XZ.Spirit.mutual().indexOf('团子') >= 0`), '双向互动文案带上两位的名字');
+    var behaviorBad = await ev(`(function(){
+      var marks={
+        cat:{link:/绕上你的手腕/,territory:/横过尾巴/,play:/追自己的尾巴/,emotion:/尾巴一下一下拍地板/,separation:/尾巴搭在箱扣/},
+        rabbit:{link:/竖起耳朵/,territory:/前爪扒住门缝/,play:/草叶/,emotion:/后脚一下一下蹬地/,separation:/后脚在原地蹬/},
+        fox:{link:/蓬松的尾巴/,territory:/大尾巴扫过/,play:/尾巴扫过你的裤脚/,emotion:/脸埋进蓬松/,separation:/咬住你的衣摆/}
+      },bad=[];
+      Object.keys(marks).forEach(function(sp){
+        Object.keys(marks[sp]).forEach(function(k){
+          var hit=false;
+          for(var i=0;i<30;i++)if(marks[sp][k].test(XZ.Spirit.line(k,sp).text)){hit=true;break;}
+          if(!hit)bad.push(sp+'/'+k);
+        });
+      });return bad;
+    })()`);
+    pass(Array.isArray(behaviorBad) && behaviorBad.length === 0,
+      '猫兔狐五类行为都有各自动作文案' + (behaviorBad && behaviorBad.length ? ' → ' + JSON.stringify(behaviorBad) : ''));
+    pass(await ev(`(function(){var bad=false;for(var i=0;i<80;i++)['link','territory','play','emotion','separation'].forEach(function(k){var t=XZ.Spirit.line(k,'rabbit').text;if(/绕上你的手腕|追自己的尾巴|尾巴一下一下拍地板|大尾巴|蓬松|叼走/.test(t))bad=true;});return !bad;})()`),
+      '兔子不会抽到卷长尾、追尾、叼笔等猫狐动作');
+    var sceneSpeciesBad = await ev(`(function(){
+      var marks={
+        cat:{link:/绕上你的手腕|颈侧卧下|前爪搭/,me:/猫身边|猫的耳朵|猫的爪子/,mutual:/尾巴搭在|尾尖|用爪子按住/},
+        rabbit:{link:/竖起耳朵|后脚贴着|身体压低/,me:/兔旁边|兔并肩|兔身边/,mutual:/竖起耳朵|短尾巴|后脚蹬了蹬草/},
+        fox:{link:/蓬松的尾巴|叼着你的袖口|尾巴一圈一圈/,me:/狐身边|狐脚边|狐嘴边/,mutual:/大尾巴铺到|尾尖|叼来一片羽毛/}
+      },bad=[];
+      Object.keys(marks).forEach(function(sp){
+        XZ.Spirit.setCfg('c0',{species:sp});XZ.Spirit.setCfgMe('c0',{species:sp});XZ.Spirit.resetRecent();
+        for(var i=0;i<20;i++){
+          var s=XZ.Spirit.scene('c0');
+          if(!marks[sp].link.test(s.read)||!marks[sp].me.test(s.me.act)||!marks[sp].mutual.test(s.mutual)){bad.push(sp);break;}
+        }
+      });return bad;
+    })()`);
+    pass(Array.isArray(sceneSpeciesBad) && sceneSpeciesBad.length === 0,
+      '真实场景的靠近、自处、双向都按物种抽取' + (sceneSpeciesBad && sceneSpeciesBad.length ? ' → ' + JSON.stringify(sceneSpeciesBad) : ''));
+    pass(await ev(`(function(){XZ.Spirit.setCfg('c0',{species:'cat'});XZ.Spirit.setCfgMe('c0',{species:'rabbit'});XZ.Spirit.resetRecent();var cat=false,rabbit=false,fox=false;for(var i=0;i<60;i++){var t=XZ.Spirit.mutual('c0');if(/尾巴搭在|尾尖|用爪子按住/.test(t))cat=true;if(/竖起耳朵|短尾巴|后脚蹬了蹬草/.test(t))rabbit=true;if(/大尾巴|蓬松|叼来一片羽毛/.test(t))fox=true;}return cat&&rabbit&&!fox;})()`),
+      '猫兔混搭：双方物种都能发起互动，不会抽到狐的动作');
+    pass(await ev(`(function(){
+      XZ.Spirit.setCfg('c0',{species:'fox'});XZ.Spirit.setCfgMe('c0',{species:'rabbit'});XZ.Spirit.resetRecent();
+      var a=XZ.Spirit.name('c0'),b=XZ.Spirit.nameMe('c0');
+      for(var i=0;i<80;i++){
+        var t=XZ.Spirit.mutual('c0');
+        if(t.indexOf(a+'拿短尾巴')>=0||t.indexOf(b+'把大尾巴')>=0)return false;
+        if(/短尾巴/.test(t)&&t.indexOf(b+'拿短尾巴')<0)return false;
+        if(/大尾巴/.test(t)&&t.indexOf(a+'把大尾巴')<0)return false;
+      }
+      return true;
+    })()`), '狐兔混搭：短尾巴只归兔，大尾巴只归狐');
+    pass(await ev(`(function(){
+      XZ.Spirit.setCfg('c0',{species:'fox'});XZ.Spirit.setCfgMe('c0',{species:'fox'});XZ.Spirit.resetRecent();
+      for(var i=0;i<80;i++){
+        var l=XZ.Spirit.line('link','cat').text,s=XZ.Spirit.line('separation','cat').text,m=XZ.Spirit.mutual('c0');
+        if(/绕了两圈|盖住膝盖/.test(l)||/绕在箱扣|怎么解都不松/.test(s)||/叼来一团草/.test(m))return false;
+      }
+      return true;
+    })()`), '猫狐文案没有不可能的尾巴动作或物种错配');
+    pass(await ev(`XZ.Spirit.scene().mutual.length > 0 && XZ.Spirit.scene().me.act.length > 0`), '场景自带互动一句 + 我的精神体自处一句');
+    await ev(`XZ.Spirit.setCfg('c0',{species:'cat'});XZ.Spirit.setCfgMe('c0',{species:'cat'});1`);
     pass(await ev(`document.querySelector('.sp-nm-me').textContent.indexOf('团子') >= 0`), '卡上我的精神体名牌带上「团子」');
     /* 关面板 */
     await ev(`XZ.closeSheet(); 1`); await sleep(150);
 
-    console.log('\n[5c] 四种形态 + 体型四档 + 开场换形');
-    pass(await ev(`XZ.Spirit.SPECIES.length === 4 && XZ.Spirit.SPECIES.map(function(s){return s.n;}).join('') === '猫狗兔狐'`),
-      '四种形态齐：猫狗兔狐（鹿/狼/蛇/鸟已撤）');
+    console.log('\n[5c] 三种形态 + 体型四档 + 开场换形');
+    pass(await ev(`XZ.Spirit.SPECIES.length === 3 && XZ.Spirit.SPECIES.map(function(s){return s.n;}).join('') === '猫兔狐'`),
+      '三种形态齐：猫兔狐（狗/鹿/狼/蛇/鸟已撤）');
+    pass(await ev(`!XZ.Spirit.SPECIES.some(function(s){return s.k==='dog';}) && XZ.Spirit.speciesName('dog')==='猫'`),
+      '狗已从形态池删除，硬传名字也回落猫');
+    pass(await ev(`(function(){XZ.data.spirit.c7={species:'dog',me:{species:'dog'}};var a=XZ.Spirit.cfg('c7').species,b=XZ.Spirit.cfgMe('c7').species;delete XZ.data.spirit.c7;return a==='cat'&&b==='cat';})()`),
+      '老档选了狗：TA 与我的都自动回落猫');
+    pass(await ev(`(function(){var c={coat:'#b9b8b6',eye:'#6d8b9c',pattern:'solid',species:'dog'},m=XZ.Spirit.MOODS[0];var d=XZ.Spirit.catSVG(c,m);c.species='cat';return d===XZ.Spirit.catSVG(c,m);})()`),
+      '狗画法已删除，硬传 dog 画出来与猫一致');
     var spSvg = await ev(`(function(){
       var m = XZ.Spirit.MOODS[0], bad = [];
       XZ.Spirit.SPECIES.forEach(function(s){
@@ -314,35 +390,74 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
       return bad;
     })()`);
     pass(Array.isArray(spSvg) && spSvg.length === 0,
-      '四种形态都画得出（catSVG 非空）' + (spSvg && spSvg.length ? ' → ' + JSON.stringify(spSvg) : ''));
+      '三种形态都画得出（catSVG 非空）' + (spSvg && spSvg.length ? ' → ' + JSON.stringify(spSvg) : ''));
+    var moodArt = await ev(`(function(){
+      var cfg={coat:'#b9b8b6',eye:'#6d8b9c',pattern:'solid',species:'cat'};
+      var by={}; XZ.Spirit.MOODS.forEach(function(m){by[m.k]=XZ.Spirit.catSVG(cfg,m);});
+      return {
+        keys: XZ.Spirit.MOODS.map(function(m){return m.k;}).join(',')==='calm,happy,shy,miss-you',
+        happyEye: by.happy.indexOf('M116 100 Q123 92')>=0,
+        shyEar: by.shy.indexOf('rotate(-8 145 98)')>=0,
+        highTail: by['miss-you'].indexOf('M186 190 C 214 184')>=0,
+        calmTail: by.calm.indexOf('M186 190 C 214 184')<0
+      };
+    })()`);
+    pass(moodArt && moodArt.keys && moodArt.happyEye && moodArt.shyEar && moodArt.highTail && moodArt.calmTail,
+      '四种神态：半阖/呼噜/偏头/立尾，眼型、耳位与尾形各有区别');
 
-    /* 2026-11-24 用户圈图：猫耳不能像两片椭圆，兔尾不能像三颗分开的圆球。
-       狗/狐仍守前十/十一改的辨识特征；猫兔按本轮新轮廓守。 */
+    /* 猫耳、兔尾、狐耳与狐尾的现行轮廓。 */
     var newArt = await ev(`(function(){
-      var m = XZ.Spirit.MOODS[0];
+      var m = XZ.Spirit.MOODS.filter(function(x){return x.k==='calm';})[0];
       function svg(sp){ return XZ.Spirit.catSVG({coat:'#b9b8b6',eye:'#6d8b9c',pattern:'solid',species:sp},m); }
-      var c=svg('cat'), d=svg('dog'), r=svg('rabbit'), f=svg('fox');
+      var c=svg('cat'), r=svg('rabbit'), f=svg('fox');
       var want = {
-        '狗外露垂耳': d.indexOf('M114 74 C 88 78') >= 0,
-        '狐收拢干净耳': f.indexOf('M108 102 Q98 62 102 26') >= 0,
+        '狐高尖内白耳': f.indexOf('M104 90 C98 68') >= 0 && f.indexOf('M110 62 Q108 42') >= 0,
         '狐白尾尖': f.indexOf('M218 158 C 228 146') >= 0,
-        '猫圆角三角耳': c.indexOf('M102 105 C94 79') >= 0,
+        '猫圆润加大耳': c.indexOf('M103 96 C97 74') >= 0,
         '兔整笔短绒尾': r.indexOf('M177 202 C179 197') >= 0
       };
       return Object.keys(want).filter(function(k){ return !want[k]; });
     })()`);
     pass(Array.isArray(newArt) && newArt.length === 0,
-      '圆萌轮廓：狗狐特征 + 猫耳 + 兔尾都在' + (newArt && newArt.length ? ' → 缺 ' + JSON.stringify(newArt) : ''));
+      '猫兔狐轮廓特征都在' + (newArt && newArt.length ? ' → 缺 ' + JSON.stringify(newArt) : ''));
     var oldArt = await ev(`(function(){
       var m = XZ.Spirit.MOODS[0];
       function svg(sp){ return XZ.Spirit.catSVG({coat:'#b9b8b6',eye:'#6d8b9c',pattern:'solid',species:sp},m); }
-      var all = ['cat','dog','rabbit','fox'].map(function(sp){ return svg(sp); }).join('');
-      var dead = ['M104 104 Q90 61 94 18','<circle cx="196" cy="198"','M178 191 C184 182','M178 196 C180 188','M145 112 C 128 112',
-        'M110 84 C 86 90','M182 194 C 226 210','Q100 44 104 14','M104 14 L114 30'];
+      var all = ['cat','rabbit','fox'].map(function(sp){ return svg(sp); }).join('');
+      var dead = ['M102 105 C94 79','M105 94 C100 76','M103 88 C96 66','M104 104 Q90 61 94 18','M108 102 Q98 62 102 26','M108 12 L115 22','<circle cx="196" cy="198"','M178 191 C184 182','M178 196 C180 188',
+        'M145 112 C 128 112','M110 84 C 86 90','M182 194 C 226 210','Q100 44 104 14','M104 14 L114 30'];
       return dead.filter(function(s){ return all.indexOf(s) >= 0; });
     })()`);
     pass(Array.isArray(oldArt) && oldArt.length === 0,
-      '反向：椭圆猫耳与三球兔尾都不在' + (oldArt && oldArt.length ? ' → ' + JSON.stringify(oldArt) : ''));
+      '反向：旧椭圆猫耳、三球兔尾与飞狐耳都不在' + (oldArt && oldArt.length ? ' → ' + JSON.stringify(oldArt) : ''));
+
+    var clipped = await ev(`(function(){
+      var host=document.createElement('div'),bad=[];
+      host.style.cssText='position:fixed;left:-10000px;top:0;width:300px';
+      document.body.appendChild(host);
+      function bodyBox(svg,g){
+        var body=g.querySelector('.sp-cat-body'),b=body.getBBox();
+        var m=svg.getScreenCTM().inverse().multiply(body.getScreenCTM()),pts=[];
+        [[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].forEach(function(p){
+          var q=svg.createSVGPoint();q.x=p[0];q.y=p[1];q=q.matrixTransform(m);pts.push(q);
+        });
+        return {top:Math.min.apply(null,pts.map(function(p){return p.y;})),bottom:Math.max.apply(null,pts.map(function(p){return p.y;}))};
+      }
+      XZ.Spirit.SPECIES.forEach(function(s){
+        XZ.Spirit.MOODS.forEach(function(m){
+          ['big','small'].forEach(function(role){
+            var a={species:role==='big'?s.k:'cat',coat:'#b9b8b6',eye:'#6d8b9c',pattern:'solid'};
+            var b={species:role==='small'?s.k:'cat',coat:'#b9b8b6',eye:'#6d8b9c',pattern:'solid'};
+            host.innerHTML=XZ.Spirit.pairSVG(a,m,b,XZ.Spirit.MOODS[0],role==='big'?'ta':'me');
+            var svg=host.querySelector('svg'),g=svg.querySelectorAll('g[data-sp]')[role==='big'?0:1],box=bodyBox(svg,g);
+            if(box.top<0||box.bottom>260)bad.push(s.k+'/'+m.k+'/'+role+' '+box.top.toFixed(1)+'..'+box.bottom.toFixed(1));
+          });
+        });
+      });
+      host.remove();return bad;
+    })()`);
+    pass(Array.isArray(clipped) && clipped.length === 0,
+      '三种形态四种神态居大/居小都不裁耳朵' + (clipped && clipped.length ? ' → ' + JSON.stringify(clipped) : ''));
 
     /* 2026-11-21 九改：用户嫌蛇/鸟形象太丑，两种从池子/画法/面板一并撤掉。
        反向对照三连：① 池子里认不出蛇鸟；② 老档存着 snake/bird 自动回落猫；
@@ -384,18 +499,32 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     })()`), '默认名字跟着形态走（我的猫 → 我的狐）');
 
     await ev(`document.querySelector('[data-act=set]').click(); 1`); await sleep(250);
-    pass(await ev(`document.querySelectorAll('#spFormTa [data-role=sps] .sp-sp').length === 4`), '设定面板四枚形态钮');
+    pass(await ev(`document.querySelectorAll('#spFormTa [data-role=sps] .sp-sp').length === 3`), '设定面板三枚形态钮');
+    pass(await ev(`!document.querySelector('#spFormTa [data-role=sps] .sp-sp[data-v="dog"]') && !document.querySelector('#spFormMe [data-role=sps] .sp-sp[data-v="dog"]')`),
+      '设定面板 TA 与我的两页都没有狗钮');
     pass(await ev(`!document.querySelector('#spFormTa [data-role=sps] .sp-sp[data-v="snake"]') &&
       !document.querySelector('#spFormTa [data-role=sps] .sp-sp[data-v="bird"]') &&
       !document.querySelector('#spFormMe [data-role=sps] .sp-sp[data-v="snake"]') &&
       !document.querySelector('#spFormMe [data-role=sps] .sp-sp[data-v="bird"]')`),
       '反向：设定面板 TA 与我的两页都不再有蛇/鸟钮');
     pass(await ev(`document.querySelectorAll('#spSizes .sp-size').length === 4`), '体型四档在（一样大/TA 大/我 大/随机）');
+    var moodBefore = await ev(`document.querySelector('#spStage').dataset.mood`);
+    var timeBefore = await ev(`document.querySelector('.sp-page-time').textContent`);
     await ev(`document.querySelector('#spFormTa [data-role=sps] .sp-sp[data-v="fox"]').click(); 1`); await sleep(200);
     pass(await ev(`XZ.Spirit.cfg('c0').species === 'fox'`), '形态落账（TA 的猫 → 狐）');
+    pass(await ev(`document.querySelector('#spStage').dataset.mood === ${JSON.stringify(moodBefore)} && document.querySelector('.sp-page-time').textContent === ${JSON.stringify(timeBefore)}`),
+      '换物种只刷行为层，当前神态与显现时间不重掷');
     pass(await ev(`document.querySelector('#spSetTabs .sp-tab[data-t="ta"]').textContent.indexOf('狐') > 0`),
       '页签跟着写「' + 'TA' + ' 的狐」');
     pass(await ev(`!!document.querySelector('.sp-cat-svg g[data-sp="fox"]')`), '同框里那只真按狐画');
+    pass(await ev(`/蓬松的尾巴|叼着你的袖口|尾巴一圈一圈/.test(document.querySelectorAll('.sp-read .sp-rd p')[1].textContent)`),
+      'TA 切成狐后，靠近文案立即换成狐动作');
+    pass(await ev(`/尾巴盖在鼻子上|守着你坐过的位置/.test(document.querySelector('.sp-mine .sp-mine-row').textContent)`),
+      'TA 切成狐后，TA 那行自处文案也跟着换成狐动作');
+    await ev(`document.querySelector('#spSetTabs .sp-tab[data-t="me"]').click(); 1`); await sleep(120);
+    await ev(`document.querySelector('#spFormMe [data-role=sps] .sp-sp[data-v="rabbit"]').click(); 1`); await sleep(200);
+    pass(await ev(`/兔旁边|兔并肩|兔身边/.test(document.querySelector('.sp-mine').textContent)`),
+      '我的切成兔后，自处文案立即换成兔动作');
 
     await ev(`document.querySelector('#spSizes .sp-size[data-v="same"]').click(); 1`); await sleep(200);
     pass(await ev(`XZ.Spirit.cfg('c0').sizeMode === 'same'`), '体型落账（一样大）');
@@ -487,11 +616,49 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     await sleep(180);
     pass(await ev(`(function(){var s=document.querySelector('.sp-stage').getBoundingClientRect();return document.documentElement.scrollWidth<=innerWidth+1 && s.left>=0 && s.right<=innerWidth+1;})()`),
       '360 窄屏主场不横向溢出');
+    pass(await ev(`(function(){var b=document.querySelector('.sp-body');if(b)b.scrollTop=0;window.scrollTo(0,0);var r=document.querySelectorAll('.sp-read .sp-rd')[1];return !!r && r.getBoundingClientRect().bottom<=innerHeight+1;})()`),
+      '360×800 首屏能看到观察记录前两则');
     await ev(`document.querySelector('[data-act=set]').click(); 1`); await sleep(220);
     pass(await ev(`(function(){var b=document.querySelector('.sheet-full .sheet-bd');return !!b && b.scrollWidth<=b.clientWidth+1 && !!document.querySelector('#spFormTa [data-role=preview]');})()`),
       '360 窄屏设定页不横向溢出，实时预览仍在');
     await ev(`XZ.closeSheet(); XZ.data.settings.theme='day'; XZ.applyTheme(); 1`);
     await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 900, deviceScaleFactor: 2, mobile: true });
+
+    console.log('\n[8b] 物种神态名称与 SVG 微动作零件');
+    pass(await ev(`(function(){var m={calm:XZ.Spirit.MOODS[0],happy:XZ.Spirit.MOODS[1],shy:XZ.Spirit.MOODS[2],'miss-you':XZ.Spirit.MOODS[3]};return XZ.Spirit.moodName('rabbit',m.calm)==='半垂耳'&&XZ.Spirit.moodName('rabbit',m.happy)==='鼻尖轻动'&&XZ.Spirit.moodName('fox',m.calm)==='半阖眼'&&XZ.Spirit.moodName('fox',m.happy)==='轻摆尾'&&XZ.Spirit.moodName('cat',m.happy)==='呼噜';})()`),
+      '猫兔狐各有自己的神态名称');
+    var motionBad = await ev(`(function(){
+      var host=document.querySelector('#spCatWrap'),old=host.innerHTML,bad=[];
+      var tails={cat:'spCatTail',rabbit:'spRabbitTail',fox:'spFoxTail'};
+      var noses={cat:'none',rabbit:'spRabbitNose',fox:'spFoxNose'};
+      XZ.Spirit.SPECIES.forEach(function(s){
+        var cfg={coat:'#b9b8b6',eye:'#6d8b9c',pattern:'solid',species:s.k};
+        host.innerHTML=XZ.Spirit.pairSVG(cfg,XZ.Spirit.MOODS[0],cfg,XZ.Spirit.MOODS[0],'same');
+        var g=host.querySelector('g[data-sp="'+s.k+'"]'),ears=g.querySelectorAll('.sp-ear');
+        var tail=getComputedStyle(g.querySelector('.sp-tail')).animationName;
+        var nose=getComputedStyle(g.querySelector('.sp-nose')).animationName;
+        if(ears.length!==2||g.querySelectorAll('.sp-eye').length!==2||!g.querySelector('.sp-nose')||tail!==tails[s.k]||nose!==noses[s.k])bad.push(s.k+'/parts');
+        if(ears[1].getAttribute('transform')||ears[1].parentElement.getAttribute('transform')!=='translate(290,0) scale(-1,1)')bad.push(s.k+'/mirror');
+        var a=ears[0].getBoundingClientRect(),b=ears[1].getBoundingClientRect();
+        if(Math.abs((a.left+a.width/2)-(b.left+b.width/2))<5)bad.push(s.k+'/overlap '+((a.left+a.width/2)-(b.left+b.width/2)).toFixed(1));
+        g.dataset.mood='happy';
+        if(s.k==='rabbit'&&getComputedStyle(g.querySelector('.sp-haunch')).animationName!=='spRabbitThump')bad.push('rabbit/thump');
+      });
+      host.innerHTML=old;return bad;
+    })()`);
+    pass(Array.isArray(motionBad) && motionBad.length === 0,
+      '双耳镜像独立、耳鼻尾动画分物种，亲近时兔后脚轻蹬' + (motionBad && motionBad.length ? ' → ' + JSON.stringify(motionBad) : ''));
+
+    console.log('\n[9] 微动效：呼吸 / 摇尾 / 偏头，减少动画时停下');
+    pass(await ev(`(function(){var m=document.querySelector('#spStage').dataset.mood;return ['calm','happy','shy','miss-you'].indexOf(m)>=0 && document.querySelectorAll('.sp-cat-svg .sp-tail').length===2;})()`),
+      '舞台记录四种神态之一，两只动物都有独立尾巴');
+    pass(await ev(`(function(){var b=getComputedStyle(document.querySelector('.sp-cat-body')).animationName;var t=getComputedStyle(document.querySelector('.sp-tail')).animationName;return b.indexOf('spBreathe')>=0 && /sp(TailSway|CatTail|RabbitTail|FoxTail)/.test(t);})()`),
+      '身体轻呼吸、尾巴按物种慢摆已接入');
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await sleep(120);
+    pass(await ev(`(function(){var sels=['.sp-cat-body','.sp-tail','.sp-eye','.sp-ear','.sp-nose','.sp-haunch'];return sels.every(function(s){var e=document.querySelector(s);return !e||getComputedStyle(e).animationName==='none';});})()`),
+      '系统减少动画时呼吸、摇尾和耳鼻后脚全部停止');
+    await send('Emulation.setEmulatedMedia', { features: [] });
 
     console.log('\n控制台异常：' + errs.length);
     if (errs.length) errs.slice(0, 5).forEach(e => console.log('  ! ' + e.slice(0, 200)));

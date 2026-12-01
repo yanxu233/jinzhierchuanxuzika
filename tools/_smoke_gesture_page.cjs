@@ -102,6 +102,10 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
        旧 row detach。真实对应「长按期间 TA 装扮钟到点换了昵称/头像」。 */
     await ev(`XZ.setContact(XZ.contactId(),{name:'换名了'}); 1`);
     await sleep(700);
+    /* 2026-11-28 手势收编：计时到只置旗，松手才挂菜单。松手前先确认没被钉到左上角。 */
+    pass(await ev(`!document.querySelector('.msg-menu')`) === true, '① 按住期间不提前弹菜单');
+    await ev(`(function(){window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,pointerId:7}));return 1;})()`);
+    await sleep(120);
     const menuPos = await ev(`(function(){
       var m=document.querySelector('.msg-menu');if(!m)return {open:0};
       var r=m.getBoundingClientRect();return {open:1,left:Math.round(r.left),top:Math.round(r.top),w:Math.round(r.width)};

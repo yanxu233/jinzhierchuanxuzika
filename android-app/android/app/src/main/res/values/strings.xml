@@ -4,4 +4,11 @@
     <string name="title_activity_main">序字卡</string>
     <string name="package_name">com.xuzika.app</string>
     <string name="custom_url_scheme">com.xuzika.app</string>
+
+    <!-- 长按桌面图标那四枚快捷方式（res/xml/shortcuts.xml）。
+         short 给折叠态，long 给拖出来时的大字。 -->
+    <string name="sc_reply">回一句</string>
+    <string name="sc_reply_long">回一句给 TA</string>
+    <string name="sc_letter">信箱</string>
+    <string name="sc_letter_long">看信箱</string>
 </resources>

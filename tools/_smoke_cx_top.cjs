@@ -3,7 +3,7 @@
    跑法：node tools/_smoke_cx_top.cjs（自起 8798 server）
 
    不同手机屏幕高度/刘海不同，聊天页顶栏贴得太顶或太低时各机各调：
-     · 位置＝--cx-top-shift（px，-40~160，0＝出厂），XZ.cxTopShift/Set/Apply，
+     · 位置＝--cx-top-shift（px，-20~160；浏览器出厂 0，APK 全屏出厂 -20），XZ.cxTopShift/Set/Apply，
        存本机 localStorage 'xuzika-cx-top'（不进 data、不随整档导出）；
        整条顶栏一起挪（hero 上内距 ＋ 两枚浮钮 top 吃同一个变量），
        20px 起跑线（muse-views.css .cx-fab 那段注释）原样保留。
@@ -19,7 +19,7 @@
      1. 出厂 0：浮钮 top=20、hero padding-top=14、头像 top=20（对齐不变）；
         hero 可见、浮标 hidden。
      2. set(40)：变量在位、浮钮/头像 top=60、hero=54、key='40'；浮钮===头像（对齐）。
-     3. 夹取：999→160、-999→-40、脏值→0、0→键摘＋变量摘。
+     3. 夹取：999→160、-999→-20、脏值→0、0→键摘＋变量摘。
      4. 刷新持久（位置）。
      5. 隐藏：Set(true) → hero display:none、浮标露出、key='1'；浮标真点 →
         回来、key='0'；反向：hero 可见时浮标必须 [hidden]。
@@ -220,7 +220,7 @@ function ok(name, cond, extra) {
     await ev(`localStorage.clear()`);
     await nav('home');
     /* 安静一点：TA 主动开口关掉，别在量几何的时候插话 */
-    await ev(`(function(){if(XZ.data.settings.asChat){XZ.data.settings.asChat.on=false;XZ.save();}return true;})()`);
+    await ev(`(function(){if(XZ.asCfg()){XZ.behaviorOf(XZ.contactId()).asChat.on=false;XZ.save();}return true;})()`);
 
     console.log('\n[1] 出厂 0：三件对齐在 20px，hero 可见、浮标藏着');
     let g = await geo();
@@ -248,7 +248,7 @@ function ok(name, cond, extra) {
     ok('999 → 160', g.shiftVal === 160 && g.key === '160', 'v=' + g.shiftVal + ' key=' + g.key);
     await ev(`XZ.cxTopShiftSet(-999)`);
     g = await geo();
-    ok('-999 → -40', g.shiftVal === -40 && g.key === '-40', 'v=' + g.shiftVal + ' key=' + g.key);
+    ok('-999 → -20', g.shiftVal === -20 && g.key === '-20', 'v=' + g.shiftVal + ' key=' + g.key);
     await ev(`XZ.cxTopShiftSet('abc')`);
     g = await geo();
     ok("脏值 'abc' → 0、键摘、变量摘", g.shiftVal === 0 && g.key === null && g.shift === '', 'key=' + g.key + ' shift=' + g.shift);
@@ -284,6 +284,7 @@ function ok(name, cond, extra) {
     await longPress(fabC.x, fabC.y, 560);
     g = await geo();
     ok('滑杆条出现', g.strip === true && g.bodyAdj === true, '');
+    ok('调整条下限不会把顶栏推进安全区', await ev(`(function(){var s=document.querySelector('.cx-topadj input'); return s && s.min === '-20';})()`), '');
     ok('反向：长按进态后那一下 click 被吞，抽屉没开', !(await ev(`!!document.querySelector('.drawer-ov')`)));
     ok('杆上初值跟现值一致', await ev(`(function(){var s=document.querySelector('.cx-topadj input'); return s && Number(s.value) === XZ.cxTopShift();})()`), '');
 

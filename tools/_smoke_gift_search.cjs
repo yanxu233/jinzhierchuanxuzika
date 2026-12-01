@@ -222,8 +222,13 @@ function serve() {
       document.querySelector('[data-act="gift"]').click();
     })()`);
     await sleep(200);
-    const s8 = await ev(`(function(){var p=document.querySelector('#giftPanel');var e=p&&p.querySelector('.rp-balance');return e?e.textContent:'';})()`);
-    ok('余额行显示 1000000 元', s8.indexOf('1000000 元') >= 0, s8.slice(0, 60));
+    /* 2026-11-29：商场那行余额连「点这里申请」按用户圈图删了，
+       账还是同一本（上面三条已验），这里改钉「面板上不再有余额行」。 */
+    const s8 = await ev(`(function(){var p=document.querySelector('#giftPanel');return {
+      bal:!!p.querySelector('.rp-balance'), tools:!!p.querySelector('.gf-tools, [data-gfprice], [data-gfsort]'),
+      q:!!p.querySelector('#gfQ')};})()`);
+    ok('商场面板已无余额行/价位行，搜索仍在',
+      s8.bal === false && s8.tools === false && s8.q === true, JSON.stringify(s8));
     ok('无运行时异常', errors.length === 0, errors.slice(0, 2).join(' | '));
 
     console.log('\n=== 结果 ===');

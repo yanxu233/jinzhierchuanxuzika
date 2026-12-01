@@ -16,13 +16,26 @@
      前台横幅是 DOM，观察器自己会盖到。 */
 (function () {
   'use strict';
-  var T = XZ.LANG_TABLE;
-  /* 无表（旧缓存/离线漏文件）＝整个功能不启用，页面照常；面板给一句实话。 */
-  if (!T) {
-    XZ.openLangPanel = function () { XZ.toast('语言包没加载，刷新一次再试。'); };
-    XZ.lang = { get: function () { return 's'; }, set: function () {}, on: function () { return false; },
-      conv: function (s) { return s; }, norm: function (s) { return s; } };
-    return;
+  var T = XZ.LANG_TABLE || null;
+  var tableLoad = null;
+  /* 简体档不下载 277KB 转换表；切到繁體或刷新后发现已选繁體时再按需取。
+     文件仍在 SW SHELL 里，离线切档与 GitHub Pages 部署都能拿到。 */
+  function ensureTable(cb, onErr) {
+    if (T) { cb(); return; }
+    if (tableLoad) { tableLoad.then(cb, onErr); return; }
+    tableLoad = new Promise(function (resolve, reject) {
+      var tag = document.querySelector('script[data-lazy-src^="js/lang-table.js"]');
+      var s = document.createElement('script');
+      s.src = tag ? tag.getAttribute('data-lazy-src') : 'js/lang-table.js';
+      s.async = true;
+      s.onload = function () {
+        if (XZ.LANG_TABLE) resolve();
+        else reject(new Error('语言包没加载'));
+      };
+      s.onerror = function () { reject(new Error('语言包没加载')); };
+      document.head.appendChild(s);
+    });
+    tableLoad.then(function () { T = XZ.LANG_TABLE; cb(); }, onErr);
   }
 
   var CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
@@ -95,10 +108,29 @@
     return out;
   }
 
+  function match(text, q) {
+    if (!q) return true;
+    var hay = String(text || ''), needle = String(q);
+    if (on) { hay = norm(hay); needle = norm(needle); }
+    return hay.toLowerCase().indexOf(needle.toLowerCase()) >= 0;
+  }
+
   /* ---------- 铺到页面上 ---------- */
   function skipOf(el) { return !!(el && el.closest && el.closest(SKIP)); }
+  /* 观察器早退（2026-11-26）：[data-no-conv] 是语言逃生口，[data-ta-skip] 是
+     换称呼时不许动的原文/名字。沿父链摸这两枚标记比整棵 TreeWalker 便宜得多；
+     文字节点从 parentNode 起走。 */
+  function skipConv(n) {
+    if (!n) return false;
+    for (var p = n.nodeType === 3 ? n.parentNode : n; p; p = p.parentNode) {
+      if (p.nodeType === 1 && p.hasAttribute &&
+          (p.hasAttribute('data-no-conv') || p.hasAttribute('data-ta-skip'))) return true;
+    }
+    return false;
+  }
 
   function convTextNode(n) {
+    if (skipConv(n)) return;
     var s = n.nodeValue, t = conv(s);
     if (t !== s) n.nodeValue = t;
   }
@@ -107,7 +139,7 @@
     if (!root) return;
     if (root.nodeType === 3) { if (!skipOf(root.parentNode)) convTextNode(root); return; }
     if (root.nodeType !== 1) return;
-    if (skipOf(root)) return;
+    if (skipOf(root) || skipConv(root)) return;
     var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     var n;
     while ((n = tw.nextNode())) { if (!skipOf(n.parentNode)) convTextNode(n); }
@@ -122,7 +154,7 @@
       /* 属性要转，但只认 [data-no-conv]：SKIP 里那些是「里面的**文字**不许碰」，
          placeholder 恰恰长在 input / textarea 自己身上，按 SKIP 跳会把搜索框提示漏掉
          （2026-11-21 量具实抓）。输入框的 value 我们从来不写，不需要防。 */
-      if (el.closest && el.closest('[data-no-conv]')) return;
+      if (skipConv(el)) return;
       ATTRS.forEach(function (a) {
         var v = el.getAttribute(a);
         if (!v) return;
@@ -131,6 +163,11 @@
       });
     });
   }
+
+  var OBS_OPTS = {
+    childList: true, subtree: true, characterData: true,
+    attributes: true, attributeFilter: ATTRS
+  };
 
   function observe() {
     if (mo) return;
@@ -150,10 +187,10 @@
         }
       }
     });
-    mo.observe(document.body, {
-      childList: true, subtree: true, characterData: true,
-      attributes: true, attributeFilter: ATTRS
-    });
+    mo.observe(document.body, OBS_OPTS);
+    /* core.js 的整页重画闸门：批量换 innerHTML 时两枚观察器一起摘、一起接，
+       免得繁體档白扫两遍树。core 先于本文件加载，量具不带这个 API 时照旧自跑。 */
+    if (XZ.registerDomObserver) XZ.registerDomObserver(function () { if (mo) mo.disconnect(); }, function () { if (mo && on) mo.observe(document.body, OBS_OPTS); });
   }
 
   function init() {
@@ -169,25 +206,33 @@
     observe();
   }
 
+  function boot() {
+    if (inited) return;
+    if (langOf() !== 't') { init(); return; }
+    ensureTable(init, function () { XZ.toast('语言包没加载，刷新一次再试。'); });
+  }
+  function commitLang(v) {
+    if (!XZ.data.settings) XZ.data.settings = {};
+    XZ.data.settings.lang = v;
+    XZ.save();
+    /* save 是 120ms 尾随防抖，紧跟着 reload 会在落盘前就把文档换掉——
+       用 flush 同步写下去再刷新（lang 一旦丢了，刷新回来还是原来的字形）。 */
+    if (XZ.flush) XZ.flush();
+    location.reload();
+  }
   XZ.lang = {
     get: langOf,
     on: function () { return on; },
     conv: conv,
     norm: norm,
-    /* app.js 的 boot() 在 XZ.load() 之后调（load 之前 XZ.data 还不存在——
-       lang.js 比 app.js 先加载，脚本一执行就 init 会读不到 settings.lang，
-       2026-11-21 量具实抓：切了繁體、刷新后 on() 仍是 false）。 */
-    boot: init,
+    match: match,
+    /* app.js 的 boot() 在 XZ.load() 之后调；简体不取表，繁體先取表再铺页面。 */
+    boot: boot,
     set: function (v) {
       if (v !== 't' && v !== 's') return;
       if (langOf() === v) return;
-      if (!XZ.data.settings) XZ.data.settings = {};
-      XZ.data.settings.lang = v;
-      XZ.save();
-      /* save 是 120ms 尾随防抖，紧跟着 reload 会在落盘前就把文档换掉——
-         用 flush 同步写下去再刷新（lang 一旦丢了，刷新回来还是原来的字形）。 */
-      if (XZ.flush) XZ.flush();
-      location.reload();
+      if (v === 't') ensureTable(function () { commitLang(v); }, function () { XZ.toast('语言包没加载，刷新一次再试。'); });
+      else commitLang(v);
     }
   };
 

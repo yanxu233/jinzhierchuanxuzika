@@ -165,7 +165,7 @@ function pass(cond, name) { fired = true; if (cond) { okN++; console.log('  ok  
     /* 2026-11-20：这一节要的是「必回一条普通气泡」，所以把「回不回」的闸也钉死——
        2026-11-19 加的已读不回（rnProb 20%）／话没说出口（strayProb 5%）没钉的话，
        这一节约四分之一概率假红（红了两轮才逮到是它）。 */
-    await ev(`(function(){var s=XZ.data.settings;s.replyMin=0.3;s.replyMax=0.5;s.pokeProb=0;s.rnOn=false;s.strayOn=false;XZ.save&&XZ.save();return 1;})()`);
+    await ev(`(function(){var s=XZ.behaviorOf(XZ.contactId());s.replyMin=0.3;s.replyMax=0.5;s.pokeProb=0;s.rnOn=false;s.strayOn=false;XZ.save&&XZ.save();return 1;})()`);
     /* 主字卡也要有一组（2026-11-21 补，出厂空库同批）：pool 空时 TA 没话可回，
        ⑨ 的「链路活着」永远假红。给一句普通话。 */
     await ev(`(function(){
@@ -181,6 +181,38 @@ function pass(cond, name) { fired = true; if (cond) { okN++; console.log('  ok  
     const gotReply = await ev(`XZ.chat('` + cur9 + `').msgs.filter(function(m){return m.from==='ta';}).length > 0`);
     pass(gotReply, '⑨ TA 真的回了话（链路活着）');
     pass(await fgCount() === 0, '⑨ 聊天页收回复 0 横幅');
+
+    /* ⑩ 通话层之上：通话开着时，别的联系人来消息横幅不能被 .call-ov 盖住
+       （2026-11-30 用户报「不同联系人发消息，桌面前台弹窗没正常显示」：
+         .fg-stack 原来 z-index:80 < .call-ov 的 96，横幅在 DOM 里但看不见。CSS v223） */
+    await ev(`XZ.notify.hide()`);
+    await ev(`(function(){
+      XZ.settingPatch(XZ.contactId(),'asChat',{on:false});
+      XZ.openCall('voice');
+      return 1;
+    })()`);
+    await sleep(700);
+    const callUp = await ev(`!!document.querySelector('.call-ov')`);
+    pass(callUp, '⑩前置 通话层开着');
+    const zs = await ev(`(function(){
+      var st=document.querySelector('.fg-stack'), ov=document.querySelector('.call-ov');
+      return {st:st?parseInt(getComputedStyle(st).zIndex,10):0, ov:ov?parseInt(getComputedStyle(ov).zIndex,10):0};
+    })()`);
+    pass(zs.st > zs.ov, '⑩ 横幅层级高于通话层（' + zs.st + ' > ' + zs.ov + '）');
+    const other = (cur9 === c1) ? c0 : c1;
+    await ev(`XZ.notify.fg({title:XZ.contactName('` + other + `'),body:'通话中来一句',src:'chat',uid:'chat:` + other + `',cid:'` + other + `'})`);
+    await sleep(450);
+    const onTop = await ev(`(function(){
+      var e=document.querySelector('.fg'); if(!e) return null;
+      var r=e.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
+      var t=document.elementFromPoint(cx,cy);
+      return {hit:!!(t && (t===e || e.contains(t))), tx:e.querySelector('.fg-tx').textContent};
+    })()`);
+    pass(!!onTop && onTop.hit && onTop.tx === '通话中来一句', '⑩ 通话中横幅真的画在最上层（不是只进 DOM）');
+    await ev(`(function(){var b=document.querySelector('.call-btn[data-act="end"]'); if(b) b.click(); return 1;})()`);
+    await sleep(500);
+    pass(await ev(`!document.querySelector('.call-ov') || !document.querySelector('.call-ov').offsetParent`), '⑩清场 通话层收起');
+    await ev(`XZ.notify.hide()`);
 
     pass(errs.length === 0, '控制台无异常' + (errs.length ? '：' + errs[0] : ''));
     console.log('\\n==== ' + okN + ' ok / ' + failN + ' FAIL ====');

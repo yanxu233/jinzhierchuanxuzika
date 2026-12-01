@@ -130,7 +130,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       /* 已经开着就别再点那枚钮（点一下是「收起」，收起会清空面板） */
       const open = await ev(`(function(){var p=document.querySelector('#stkPanel'); return !!p && !p.hidden;})()`);
       if (open) return;
-      await ev(`(function(){var b=document.querySelector('.cx-nav [data-act="sticker"]'); if(b) b.click(); return true;})()`);
+      await ev(`(function(){var b=document.querySelector('.cx-sticker[data-act="sticker"]'); if(b) b.click(); return true;})()`);
       await sleep(300);
     };
     const chips = () => ev(`Array.from(document.querySelectorAll('#stkPanel .stk-gchips > *')).map(function(b){return b.className.indexOf('pk-sep')>=0?'|':(b.getAttribute('data-shelf')||'g:'+b.textContent);}).join(' ')`);
@@ -155,6 +155,8 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       XZ.addCards(gk.id, ['( ˘ ω ˘ )测1', '( ˃ ᵕ ˂ )测2', '( ・ω・ )测3']);
       var ge = XZ.newGroup({ name: '物件', category: 'emoji', scope: 'public' });
       XZ.addCards(ge.id, ['🐱', '🌫', '☕']);
+      var gm = XZ.newGroup({ name: '回话', category: '主字卡', scope: 'public' });
+      XZ.addCards(gm.id, ['回复测试']);
       XZ.touch();
       return true;
     })()`);
@@ -188,7 +190,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
           ⚠ 被动收纳只认【喜欢】——【想收到】2026-11-19 起改成面板里点一下让 TA 抽，
           stkWantPct 作废（塞 100 也不认）。 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.stickerProb = 100; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.pokeProb = 0; s.bubbles = 1;
       s.stkLikePct = 100; s.stkWantPct = 100;
@@ -344,7 +346,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     /* 11. 我发出去的那张也算（2026-11-18 用户补：「应该在我使用时，也有概率被联系人归入」）。
           先把 TA 那一侧的媒体掷签全关掉，免得回话又往架子里塞别的卡。 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.pokeProb = 0; s.bubbles = 1;
       s.stkLikePct = 100; s.stkWantPct = 0;
@@ -374,7 +376,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 
     /* 13. 旧键想收到的概率已作废：喜欢 0、stkWantPct 塞 100，
           我发一张两边都不动（想收到只走面板里点一下的抽取）。 */
-    await ev(`(function(){ var s = XZ.data.settings; s.stkLikePct = 0; s.stkWantPct = 100; return true; })()`);
+    await ev(`(function(){ var s = XZ.behaviorOf(XZ.contactId()); s.stkLikePct = 0; s.stkWantPct = 100; return true; })()`);
     await sendFirst();
     ok('旧键 stkWantPct 已作废：发一张两边都不动',
       await ev(`(XZ.stkFav(XZ.contactId()).want || []).length`) === 0 &&
@@ -384,7 +386,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       await ev(`(XZ.stkFav(XZ.contactId()).want || []).length`) === 0);
 
     /* 14. TA 那一侧同样：同一条卡掷两次也只收一条 */
-    await ev(`(function(){ var s = XZ.data.settings; s.stkLikePct = 100; s.stkWantPct = 0; return true; })()`);
+    await ev(`(function(){ var s = XZ.behaviorOf(XZ.contactId()); s.stkLikePct = 100; s.stkWantPct = 0; return true; })()`);
     await ev(`XZ.data.stkFav[XZ.contactId()] = { like: [], want: [] }`);
     const twice = await ev(`(function(){
       XZ.stkFavCollect(XZ.contactId(), { cat: 'emoji', card: '🐱', book: 'public' });

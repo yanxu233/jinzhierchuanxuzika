@@ -120,9 +120,11 @@ function getJSON(p) {
     };
 
     const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    /* 内容去重写进后两张图必须真的不同（旧版这里两次都用 PNG1，会被去重挡住）。 */
+    const PNG2 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
     await ev(`
-      window.__mkFile = function(name){
-        var s = atob('${PNG1}'); var arr = new Uint8Array(s.length);
+      window.__mkFile = function(name, b64){
+        var s = atob(b64 || '${PNG1}'); var arr = new Uint8Array(s.length);
         for (var i=0;i<s.length;i++) arr[i]=s.charCodeAt(i);
         return new File([arr], name, {type:'image/png'});
       };
@@ -161,7 +163,7 @@ function getJSON(p) {
     console.log('\nC TA 换我（池子点选 + 批量）');
     await openPanel();
     await gotoTab('me');
-    await ev(`__stuff('#dkMeAvaFile', [__mkFile('m1.png'), __mkFile('m2.png')])`);
+    await ev(`__stuff('#dkMeAvaFile', [__mkFile('m1.png', '${PNG1}'), __mkFile('m2.png', '${PNG2}')])`);
     let meAvaN = 0;
     for (let i = 0; i < 40; i++) {
       meAvaN = await ev(`XZ.decoOf(XZ.contactId()).meAva.pool.length`);

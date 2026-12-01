@@ -23,6 +23,11 @@
      取词口径没变：只有主字卡进 XZ.pool，表情面板另走 XZ.stickerGroups。 */
   XZ.CATS = ['主字卡', '颜文字', 'emoji', '表情包', '图片', '拍一拍', '语音'];
   XZ.LIVE_CATS = XZ.CATS.slice();
+  /* 字卡主题册标记（2026-11-30 开放到 UI）：'unsaid' 没说出口 / 'wished' 想收到 /
+     'secret' 秘密（private 恒 true，不进通用池）。空串＝普通组。
+     ⚠ app.js 那个 THEMES 是换肤，不是这一枚，别混。 */
+  XZ.CARD_THEMES = ['unsaid', 'wished', 'secret'];
+  XZ.CARD_THEME_NAME = { unsaid: '没说出口', wished: '想收到', secret: '秘密' };
   /* 卡里存的是本机钥匙而不是原文 */
   XZ.IDB_PREFIX = 'idb:';
   XZ.isIdbKey = function (s) {
@@ -40,6 +45,9 @@
       /* v8（2026-11-20）：字卡库出厂不再给预设卡——出厂即空库，全靠自建与导入。
          老档那批预设组由下面的预设卡清理摘走（认值不认 ver，可重入，见那段注释）。 */
       ver: 8,
+      /* 整份存档上次导出的时刻（2026-11-29）：这是存档自己的账，不是用户设置；
+         换机/清缓存就没了，设置页据此给一行轻提醒。裸数字在 load 里单独接回。 */
+      lastExportAt: 0,
       /* 头像/名字/一句话现在挂在 contacts 上；profile 只剩全站共用的那几张图。 */
       profile: { pics: { bg: '', chuanxun: '', letter: '', xinxun: '' } },
       me: { name: '我' },
@@ -84,9 +92,16 @@
       groups: [],
       /* 这一位从哪两本书取卡：{ c0: { pub: true, own: true } } */
       cardSrc: {},
+      /* 语音字卡的真实时长（2026-11-30）：{ '<idb key>': 秒 }。
+         录音完成时把 media 报的 dur 记在这里，卡里仍只留 idb: 钥匙；
+         聊天回话推语音时读它，不再现掷一个假秒数。老档没有这一格＝空对象。 */
+      voiceDur: {},
       chats: { c0: { id: 'c0', msgs: [] } },
       activeChat: 'c0',
+      cxReplyAt: null,
+      cxReplyAtByCid: {},
       xinxun: { sessions: [], hands: { me: [], ta: [] } },
+      xinxunByCid: {},
       letters: [],
       /* 信箱的两只钟（都是绝对时刻，不是倒计时）：
          mailNextAt  ＝ TA 下一封主动信大约落在什么时候（排期见 XZ.mailTick）；
@@ -97,15 +112,24 @@
          mailNextAt 留着只当升级时的种子（摊给每一位当起点，不摊＝升级那一刻全体同时到点）。 */
       mailNextAt: 0,
       mailReplyAt: 0,
-      /* 那封在路上回信是回给谁的（我可能中途切去另一位聊天：
-         只记时刻不记人，回信就落到此刻开着的那位头上——2026-11-18 补） */
+      /* 那封在路上回信是回给谁的（老档兼容槽；新档按 mailReplyAtByCid 分人）。 */
       mailReplyCid: '',
+      mailReplyAtByCid: {},
+      /* 在途回信具体回哪一封：只存信 id，刷新后仍把回信接回原信。 */
+      mailReplyToByCid: {},
       mailAt: {},
       /* TA 主动开口的钟（2026-11-19，按人各一条，mailAt 同口径）：
          asAt[cid]＝这一位下一次「自己说话」掷签的绝对时刻，排期见 XZ.asTick。
          ⚠ 这只桶在 load 白名单里（跟 dailylife/dlCustom/gifts 同一课：
            漏登记＝存档写进去了、读档整桶扔掉，刷新即丢）。 */
       asAt: {},
+      /* 被监视状态（2026-11-30）：全站随机时段，不看是哪一位。
+         watch.until     ＝这一轮监视到什么时候结束（0＝没在监视）；
+         watch.lastLeakAt＝上一次「跨会话转发」漏话的时刻（冷却用）；
+         watchNextAt     ＝下一次点检掷签的绝对时刻（排期见 XZ.watchTick）。
+         ⚠ 三只都在 load 白名单里（跟 asAt 同一课：漏登记＝刷新即丢）。 */
+      watch: { until: 0, lastLeakAt: 0 },
+      watchNextAt: 0,
       /* 抽字符（#/glyph，2026-11-19）：QQ 幸运字符口径的集邮账，按人各一本
          （glyphRoot 懒补厂，形状由 js/glyph.js 现场清洗）。
          ⚠ 这只桶也在 load 白名单里（跟 dailylife/gifts/asAt 同一课：
@@ -113,25 +137,55 @@
       glyphs: {},
       seen: {},
       daily: null,
-      /* 今日留言的账本：一天一块（见下面 XZ.dailyLog 一节）。
-         数组整体接档（load 白名单里），缺档＝空账。 */
+      /* 今日留言按联系人各一本；daily/dailyLog 只留给老档迁移。 */
+      dailyByCid: {},
+      dailyLogByCid: {},
       dailyLog: [],
       /* 表情收纳的架子（2026-11-18，按联系人一本）：{ c0: { like: [...], want: [...] } }。
          条目＝{ t: 卡内容（真图是 idb:<key>）, cat: 哪一类, book: 公用/专属, n: 记过几次, at: 最后一次 }。
          这里只记「TA 用过的那张」，字节不进主档（真图仍是钥匙）。 */
       stkFav: {},
-      /* 礼物屋常用分类（2026-11-22，用户「默认把最近使用的分类放前面，其他分类选择后打开」）：
+      /* 商场常用分类（2026-11-22 定折叠机制，2026-11-24 扩常用位）：
          数组＝按最近使用排序的类名，只露前几枚，其余收进「更多」。
-         **全局一本，不按联系人**——挑礼物的习惯是我自己的，跟这会儿聊的是谁无关。
-         脏值/已下线的类由 XZ.giftRecentCats() 现场洗掉，老档缺键＝出厂这四类（零迁移）。
+         **全局一本，不按联系人**——挑东西的习惯是我自己的，跟这会儿聊的是谁无关。
+         脏值/已下线的类由 XZ.giftRecentCats() 现场洗掉。
+         ⚠ 2026-11-24：出厂从四枚扩到九枚——穿戴/香气/洗护/数码/手作五个新柜台用户当场看不见，
+         加在「更多」后面等于白加；chips 是横滚＋「更多」sticky 钉右端，多露几枚不会挤掉折叠入口。
+         九枚＝日常 ＋ 五个新柜台 ＋ 原三枚（睡眠/照顾/书房）；吃食四类与出门/运动/花草/陪伴仍收在更多里。
+         ⚠ 顺序要「新柜台紧跟在日常后面」：390 宽的 chips 区一屏只放得下 4~5 枚，
+         把新柜台排在睡眠/照顾/书房后头，它们照样在屏外（2026-11-24 截图实测，量具补了可视区断言）。
+         老档「恰好是旧出厂四枚」在 XZ.load 里一次性升到这九枚；用户点过排过序的一个不碰。
          ⚠ 在 load 白名单里（跟 stkFav/glyphs 同一课：漏登记＝刷新即丢）。 */
-      giftRecentCats: ['日常', '睡眠', '照顾', '书房'],
+      giftRecentCats: ['日常', '穿戴', '香气', '洗护', '数码', '手作', '睡眠', '照顾', '书房'],
+      /* 我加的商品（2026-11-24，商场自定义柜台）：全局一本，只装用户亲手添的
+         {id:'g_custom_…',name,emoji,fen,cat,wish,imgRef}。跟出厂 XZ.GIFTS 硬隔离；
+         图片只留 idb: 钥匙，字节在 IndexedDB。
+         ⚠ 在 load 白名单里（跟 giftRecentCats/gifts 同一课：漏登记＝刷新即丢）。 */
+      myShopGoods: [],
+      /* 礼物柜（2026-11-29 批量购入）：全局一本 `{ [gid]: qty }`，装**买进来还没送**的礼物。
+         这是「库存」不是「账本」——送出去就扣掉；已送出的历史仍在 data.gifts。
+         gid 必须是 XZ.allGifts() 里有的，qty 1~99，最多 200 种；图片仍只留 idb: 钥匙。
+         ⚠ 在 load 白名单里（跟 myShopGoods/giftRecentCats 同一课：漏登记＝刷新即丢）。 */
+      giftStock: {},
+      /* 我添的外卖菜品：{id:'wm_custom_…',name,emoji,fen,cat,note,imgRef}。
+         全局一本，图片只留 idb: 钥匙；跟商场自添商品分开记账。 */
+      myTakeoutGoods: [],
+      /* TA 自动送礼的日账（2026-11-28 照 mochi 心意集市拆出）：
+         { cid:{d:本地日期键,n:今天送了几件} }。它与我送礼后的回话无关，
+         只在用户发消息后独立掷一次；default 5%、每天最多 3 件。
+         ⚠ 在 load 白名单里，漏登记＝刷新即丢。 */
+      giftAutoDay: {},
       /* 外卖（2026-11-22，底栏第六枚）：按人一本的订单账
          { c0: [ {id, shopId, shop, items, fen, note, to, placedAt, stepAt, status, replied} ] }。
          钱仍走 settings.rpWalletByCid 那一本（跟红包/礼物同一条「余额」）；
          stepAt＝接单/路上/送到三个绝对时刻，刷新后接着算，不存倒计时。
          ⚠ 在 load 白名单里（跟 gifts/asAt 同一课：漏登记＝刷新即丢）。 */
       takeout: {},
+      /* TA 请你吃外卖的钟与日额度（2026-11-24）：
+         { at:{cid: 下次掷签的绝对时刻}, day:{cid:{d:本地日期键,n:今天点了几顿}} }。
+         存时刻不存 setTimeout —— 刷新、切后台回来接着算（asAt 同口径）。
+         ⚠ 在 load 白名单里（跟 takeout/asAt 同一课：漏登记＝刷新即丢）。 */
+      takeoutAuto: { at: {}, day: {} },
       /* 「我的」书（2026-11-20，表情包面板第三本，言字卡 mine / mochi「我的」同款）：
          数组＝我自己攒的分组册，一组一条 { id:'gm-…', cat: 四类之一, name, list:[卡] }。
          **跟字卡库硬隔离**：XZ.pool / XZ.stickerGroups（TA 取词、抽架子的池）都不认它，
@@ -183,6 +237,14 @@
          不许直翻 data.callSettingsBy。
          ⚠ 这只桶在 load 白名单里（漏登记＝刷新即丢）。 */
       callSettingsBy: {},
+      /* 通话里的动静·TA 自己挑的频率档（2026-11-30 用户口径「频率要做多种档，联系人自行选择」）：
+         callBoostBy[cid]＝这位联系人自己挑的那一档（'chatty'|'steady'|'quiet'），
+         首次读到时加权随机落签并落盘——像每个人都有自己的通话习惯，不是共用一把尺子。
+         钉档（auto 之外的 boostStyle）在 settings.call / callSettingsBy 的 boostStyle 里，
+         这只桶只存「TA 自己挑的」。读侧一律走 XZ.callBoostOf / XZ.callBoostPick。
+         ⚠ 这只桶在 load 白名单里（漏登记＝刷新即丢，callSettingsBy 同一课），
+         删联系人时随人收走（dropContact 那串名单）。 */
+      callBoostBy: {},
       /* 夜间免打扰（2026-11-20，言字卡 night 同口径）：夜里 23:00–07:00（固定窗）
          这一档只拦【TA 主动】——主动开口／主动来信／日程往聊天里推的那一句／
          抽字符／拆盲盒／催上架；你发消息他照回，回信照到（判据见各 tick 里的闸）。
@@ -190,7 +252,7 @@
          on＝现在开着（by: manual 手动｜auto 到点；到点开的那档出窗自动解，
          手动开的留着但出窗本来就不生效）；askedDay＝这一晚问过了（夜键，见 nightNightKey）。
          ⚠ night 在 load 白名单里（漏登记＝刷新即丢，callAt 同一课）。 */
-      night: { mode: 'ask', on: false, by: '', askedDay: '' },
+      night: { mode: 'ask', on: false, by: '', exp: '', askedDay: '' },
       settings: {
         /* 出厂回复节奏（v5，§11）：一问一答之间等 1~40 秒，平均二十来秒——
            像真人在那头打字，不是秒回。老档还是旧出厂 1~6 的由 load 一次性抬上来。 */
@@ -217,6 +279,10 @@
         /* 后台通知是否每条单独弹（言字卡 bgNotifyNoDedup 同口径）：
            默认关＝同一来源连发只留最后一条，不然一次回话三条能糊一屏。 */
         bgNotifyNoDedup: false,
+        /* APK 后台通知的声音/震动档（2026-11-28）：all＝响铃＋震动 / vibrate＝只震动 /
+           silent＝静音。原生侧据此挑通知渠道；浏览器 Notification 没这能力，只在 APK 露出。
+           走 settings 整格存档，不用另进 load 白名单。 */
+        notifyMode: 'all',
         /* 前台横幅最多几行／要不要画 × 关闭钮（言字卡 deskPopRows / deskPopCloseToggle 同口径）。 */
         deskPopRows: 2,
         deskPopClose: false,
@@ -225,9 +291,14 @@
         theme: 'glass',
         season: 'winter',
         /* 静音模式（2026-11-20）：主闸，管全站出声的地方——消息音、来电铃、
-           按钮触点音、语音播放、一起听的音量；只改音量不暂停你主动点的歌。
-           随 settings 整格进存档，老档缺键＝没静音。开关在侧边栏「其他功能」首行。 */
+           按钮触点音、语音播放；只改音量不暂停你主动点的歌。
+           随 settings 整格进存档，老档缺键＝没静音。开关在侧边栏底栏那枚图标钮。 */
         muted: false,
+        /* 天气背景音（2026-11-26）：换天气时自动放一层很轻的底噪，出厂开、音量 30。
+           用户口径「要安静的氛围和声音」——它是陪着窗外的那一层，不是主角。
+           跟总闸 muted 是两件事：静音只把声音让掉，这一档的开关与音量原样留着。
+           settings 整桶在 load 白名单里，老档缺键＝出厂值，不另设迁移桶。 */
+        wxNoise: { on: true, vol: 30 },
         /* 拍一拍：TA 回话时有多大概率改成拍你一下（0～100，出厂 10，0＝从不）。
            这是**换掉**那一轮，不是多加一条。 */
         pokeProb: 10,
@@ -256,7 +327,7 @@
            出厂 6%——收纳是彩蛋，不该把架子塞满。 */
         stkLikePct: 6,
         /* ---------- 回话的语气与去留（2026-11-19，照言字卡 defaults.behavior 补全） ----------
-           五组出厂值逐枚对齐言字卡 v32.2.9；判定在 view-chuanxun 的 reply 链与
+           这几组出厂值照言字卡 v32.2.9 对齐；判定在 view-chuanxun 的 reply 链与
            core 的 XZ.asTick，这里只存数。
            · quoteProb  TA 回话有概率引用你最近一条话（言字卡 doQuote 同口径）。
            · rcProb/rcRefix  TA 一批回话落地后有概率把最后一条**原地撤回**
@@ -265,11 +336,11 @@
            · rnOn/rnProb + rnTipOn/rnTipProb  已读不回：回话钟到点先掷这一把，
              中了不写字、只落一行系统话（「对方已读不回」；连续第 2 次起按
              rnTipProb 换一句小注，四句照言字卡原文）。保底＝上一轮没回，
-             这一轮两枚骰子都不掷、必回（等待已压到 45 秒内），连着的不回最多一次。
-           · strayOn/strayProb  话没说出口（言字卡「话没挤过来」同位）：先于已读不回掷，
-             命中那一轮同样只落一行、不发气泡。言字卡原句「有句话没挤过两个世界」
-             带它自己的世界观，这里按站内主题册「没说出口的话」写「有句话没说出口」。
-           quick 档（「让对方继续说」）不掷这两枚——点了没反应是本仓零容忍一族。 */
+             这一轮这枚骰子不掷、必回（等待已压到 45 秒内），连着的不回最多一次。
+           ⚠ 2026-11-28 按用户口径删掉「话没说出口」（原 strayOn/strayProb）：
+             删后 TA 不再有「有句话没说出口」那种只落一行、不回话的形态；
+             老档残留的这两个键不再读（load 不登记、判定不看），等同没这功能。
+           quick 档（「让对方继续说」）不掷这枚骰子——点了没反应是本仓零容忍一族。 */
         quoteProb: 30,
         rcProb: 25,
         rcRefix: 35,
@@ -277,14 +348,23 @@
         rnProb: 20,
         rnTipOn: true,
         rnTipProb: 35,
-        strayOn: true,
-        strayProb: 5,
+        /* 被监视状态（2026-11-30）：全站随机的「有人正看着这些对话」时段。
+           只存在全局这一本（不按人分桶）——被看见的是所有会话之间的关系。
+             on      是否允许进入监视期；
+             pct     每次点检进入监视的概率（0～100）；
+             minMin~maxMin  两次点检的间隔（分钟）；
+             durMin~durMax  每一次监视持续多久（分钟）；
+             quotePct 监视期里 TA 回话改成「引用别处的话」的概率；
+             leakPct  监视期里 TA 把别处的一段转给当前会话的概率。
+           设定与判定在 core 的 XZ.watchCfg/watchSet/watchTick；
+           串话的取词与落卡在 view-chuanxun（那边的可引白名单与计账都在）。 */
+        watch: { on: true, pct: 25, minMin: 30, maxMin: 120, durMin: 5, durMax: 15, quotePct: 40, leakPct: 25 },
         /* TA 主动开口（言字卡 as*「主动发送」同口径）：没人理他也会按
            minMin~maxMin 分钟排一次钟，到点掷 pct，中了自己说 minN~maxN 条。
            钟在 core.js 的 XZ.asTick（mailTick 同骨架），时刻记 data.asAt[cid]
            （按人各一条，load 白名单已登记）。老档缺键＝出厂值，零迁移。
            出厂区间 1~10 分（2026-11-19 用户口径：言字卡的 1~5 对单联系人站太密）。 */
-        asChat: { on: true, pct: 30, minMin: 1, maxMin: 10, minN: 1, maxN: 2 },
+        asChat: { on: true, pct: 30, minMin: 1, maxMin: 10, minN: 1, maxN: 2, grpPct: 18 },
         /* 让对方继续说（言字卡 cs-* 同款，2026-11-18）：点聊天页顶部的 TA 名字，
            让 TA 接着当前话题再说一轮。
            csTriggerName = 触发入口（唯一入口＝点顶部昵称；false＝名字不可点）；
@@ -379,11 +459,14 @@
            底色与字色成对给，才保证字一定落在够清楚的那一档上。
            null / 缺项＝跟随主题，不写内联变量。 */
         look: { me: null, ta: null, radius: null, veil: null },
-        /* 开屏窗外那张照片（2026-11-24 十五改）：只存一把本机钥匙（'idb:bootbg-xxx'），
-           字节在 IndexedDB，入口在「这台设备 → 开屏图片」（app.js 的 XZ.openBootPic）。
-           空串＝没传，开屏只有天光与雪。settings 跟着存档走，导出到别的机器时
-           这把钥匙指向的字节不在那边，js/boot.js 读不到就退天光，不会空窗。 */
-        bootPic: '',
+        /* 开屏窗外的背景图（2026-11-26 十六改）：用户批量传的一小组照片，存的是
+           本机钥匙数组（['idb:bootbg-xxx', …]），字节在 IndexedDB，入口在
+           「这台设备 → 开屏图片」（app.js 的 XZ.openBootPic）；每次开屏随机抽一张。
+           空数组＝没传，窗外不摆任何图、也不下雪，只留一句引导去传图。
+           settings 跟着存档走，导出到别的机器时钥匙指向的字节不在那边，
+           js/boot.js 读不到就退空窗+引导，不会卡住。
+           ⚠ 老档的 bootPic（单张字符串）在 load 里一次性搬进 bootPics 后摘掉。 */
+        bootPics: [],
         /* ---------- 红包（2026-11-18 照 mochi 的发红包设计） ----------
            余额**按人一本**（2026-11-19 用户三诉「每个联系人和我各自默认 100 万」）：
            my＝我的、ta＝这位联系人的，各 1,000,000 元（单位**分**，整数才不会漂）。
@@ -393,11 +476,21 @@
         rpWalletByCid: {},
         rpAuto: { pct: 4, daily: 5 },
         rpDay: { day: '', n: 0 },
+        /* TA 自动送礼物（2026-11-28）：与「我送礼后 TA 回一句」彻底分开。
+           用户发消息后独立掷一次，默认 5%、每天最多 3 件；夜里与群聊不触发。
+           开关在权限中心 giftAuto，日账在 data.giftAutoDay。 */
+        giftAutoCfg: { pct: 5, daily: 3 },
+        /* TA 请你吃外卖（2026-11-24）：按人各排一次钟，到点掷 pct，
+          中了就从 TA 的余额里付钱，给这一位点一顿送到你这边。
+          出厂 开（权限中心 takeoutAuto 默认开）· 35% · 2~6 小时 · 一天最多 1 顿；
+          老档缺键＝出厂值（跟 rpAuto 同族，零迁移）。
+          ⚠ 参数只放这里，开关只在 perm 桶，两处不存副本。 */
+        takeoutAutoCfg: { pct: 35, minMin: 120, maxMin: 360, daily: 1 },
         /* ---------- 联系人行为权限中心（2026-11-19） ----------
            抽屉顶部那一枚入口管的是「TA 会自己做什么、回话会玩什么花样」，
            不是把原来的参数再抄一份。这里只放**没有布尔总闸**的那几项；
            已有总闸的（asChat.on / mail.on / dailyMsg.on / deco.on / multiCard.on /
-           rnOn / strayOn / tsOn）权限中心直接读写原来那枚键，两边永远同一份账。
+           rnOn / tsOn）权限中心直接读写原来那枚键，两边永远同一份账。
            perm 桶整格跟着 settings 走白名单，老档缺键＝全开、lean＝关（零迁移）。 */
         perm: {}
       }
@@ -532,15 +625,24 @@
     return out;
   }
 
-  /* 群成员名单规整（2026-11-21）：[{id, name}]，id 不能空。
-     normContact 与 setContact（编辑器整份重存）共用这一把尺。 */
+  /* 群成员名单规整（2026-11-21；2026-11-26 补三位按成员设置）：
+     [{id, name, nick?, voice?, bh?}]，id 不能空。
+     normContact 与 setContact（编辑器整份重存）共用这一把尺——
+     新增字段必须在这里落形，否则刷新就没了。
+     · nick＝群里单独称呼（署名、@、导出都认它）；
+     · voice＝这一位在群里的朗读音色（空＝用他自己那一份）；
+     · bh＝群内记号，只给管理界面看，不参与判定。 */
   function normMembers(arr) {
     var out = [];
     (Array.isArray(arr) ? arr : []).forEach(function (x) {
       if (!x || typeof x !== 'object') return;
       var mid = String(x.id || '').trim();
       if (!mid) return;
-      out.push({ id: mid, name: String(x.name == null ? '' : x.name).trim() });
+      var one = { id: mid, name: String(x.name == null ? '' : x.name).trim() };
+      ['nick', 'voice', 'bh'].forEach(function (k) {
+        if (typeof x[k] === 'string') one[k] = x[k].trim().slice(0, 24);
+      });
+      out.push(one);
     });
     return out;
   }
@@ -566,6 +668,13 @@
       /* 当前状态：名片上「此刻」那句，从 misc.status 抽出来后钉在这一位身上。
          老档没有就是空，名片打开时现抽一张，不强行给旧联系人写死一句。 */
       status: typeof c.status === 'string' ? c.status : '',
+      /* 这一位的通知声音档（2026-11-28）：''＝跟随全局；all/vibrate/silent。
+         每个联系人独立一本，APK 侧按 cid 建自己的通知渠道——不同人的消息
+         不能共用一个渠道，否则声音根本改不动（安卓渠道 importance 不可变）。 */
+      notifyMode: (c.notifyMode === 'all' || c.notifyMode === 'vibrate' || c.notifyMode === 'silent')
+        ? c.notifyMode : '',
+      /* 这一位单独选的通知铃声 URI；空＝跟随系统默认。 */
+      notifyRingtone: typeof c.notifyRingtone === 'string' ? c.notifyRingtone.slice(0, 500) : '',
       /* 群标记（2026-11-21）：只认 'group'，别的（含缺省）都是单聊。
          群不认称呼/状态/装扮那套——那些是「一位人」的事。 */
       kind: c.kind === 'group' ? 'group' : 'single',
@@ -608,21 +717,56 @@
     var rawVer = 0;
     if (raw && typeof raw === 'object') {
       rawVer = raw.ver || 1;
-      /* player（一起听，2026-11-18）整格照收：形状由 js/player.js 的 plRoot ∶ plCfg 现场清洗，
-         这里不做深合并（tracks 是数组，浅合并会把两条账叠坏）。 */
+      /* player（一起听，2026-11-26 已退场）整格照收：只为兼容老存档留着，
+         运行时没有任何入口读它；代码在 _retired/js/player.js，要接回时仍用原清洗口径。 */
       /* dailylife / dlCustom / dlLib / dlPreset / gifts（日程、老自添日程卡、日程字卡库、礼物册）：
          之前漏在白名单外——存档写进去了，load 时整桶扔掉，刷新即丢。
          量具 tools/_smoke_dl_lib.cjs 实抓：自添的日程句刷新后不见了。
          dlCustom 是老桶（2026-11-20 起由 dlLib 接手，load 里搬完就摘）。 */
-         ['me', 'settings', 'chats', 'xinxun', 'seen', 'daily', 'dailyLog', 'cardSrc', 'player', 'stkFav', 'myStk', 'myPoke',
-           'dailylife', 'dlCustom', 'dlLib', 'dlPreset', 'gifts', 'giftRecentCats', 'glyphs', 'deco', 'cdDraw', 'boxPool', 'boxes', 'boxArchive', 'cabinet', 'spirit', 'period', 'anniv', 'calls', 'minimax', 'callAt', 'night', 'callSettingsBy', 'takeout'].forEach(function (k) {
+         ['me', 'settings', 'chats', 'xinxun', 'xinxunByCid', 'seen', 'daily', 'dailyLog', 'dailyByCid', 'dailyLogByCid', 'cardSrc', 'player', 'stkFav', 'myStk', 'myPoke',
+           'dailylife', 'dlCustom', 'dlLib', 'dlPreset', 'gifts', 'giftRecentCats', 'myShopGoods', 'giftStock', 'myTakeoutGoods', 'giftAutoDay', 'glyphs', 'deco', 'cdDraw', 'boxPool', 'boxes', 'boxArchive', 'cabinet', 'spirit', 'period', 'anniv', 'calls', 'minimax', 'callAt', 'night', 'callSettingsBy', 'callBoostBy', 'takeout', 'takeoutAuto', 'cxReplyAtByCid', 'mailReplyAtByCid', 'mailReplyToByCid', 'voiceDur'].forEach(function (k) {
         if (raw[k] === undefined || raw[k] === null) return;
         if (typeof raw[k] === 'object' && !Array.isArray(raw[k]) && d[k] && typeof d[k] === 'object') {
-          d[k] = Object.assign(d[k], raw[k]);
+          /* 整包导入是别人的字：__proto__/constructor/prototype 这几枚键不能进
+             Object.assign（改到的是原型不是数据）。chats 那本账再按条目洗一遍：
+             条目不是对象、msgs 不是数组的整条重建，别让坏档把 XZ.chat().msgs
+             之类的读法带崩；形状对的条目原样保留，下面的迁移照旧走。 */
+          var src = {};
+          Object.keys(raw[k]).forEach(function (kk) {
+            if (kk === '__proto__' || kk === 'constructor' || kk === 'prototype') return;
+            var vv = raw[k][kk];
+            if (k === 'chats' && (!vv || typeof vv !== 'object' || Array.isArray(vv) || !Array.isArray(vv.msgs))) {
+              vv = { id: kk, msgs: [] };
+            }
+            src[kk] = vv;
+          });
+          d[k] = Object.assign(d[k], src);
         } else {
           d[k] = raw[k];
         }
       });
+      /* 混合快照：老 daily 与新 dailyByCid 同时存在时，按人桶已有空壳不能挡住旧正文。 */
+      if (raw.daily && typeof raw.daily === 'object' && raw.daily.d && raw.daily.text) {
+        d.dailyByCid = d.dailyByCid || {};
+        var oldDailyOwner = (d.contacts && d.contacts[0] && d.contacts[0].id) || 'c0';
+        if (!d.dailyByCid[oldDailyOwner] || !d.dailyByCid[oldDailyOwner].text) {
+          d.dailyByCid[oldDailyOwner] = raw.daily;
+        }
+      }
+      if (Array.isArray(raw.dailyLog)) {
+        d.dailyLogByCid = d.dailyLogByCid || {};
+        var oldDailyLog = d.dailyLogByCid.c0 || (d.dailyLogByCid.c0 = []);
+        raw.dailyLog.forEach(function (e) {
+          if (!e || typeof e !== 'object' || !e.d) return;
+          if (!oldDailyLog.some(function (x) { return x && x.d === e.d; })) oldDailyLog.push(e);
+        });
+        oldDailyLog.sort(function (a, b) { return (a.t || 0) - (b.t || 0); });
+        if (oldDailyLog.length > 400) oldDailyLog.splice(0, oldDailyLog.length - 400);
+      }
+      if (raw.xinxun && typeof raw.xinxun === 'object' && !Array.isArray(raw.xinxun)) {
+        d.xinxunByCid = d.xinxunByCid || {};
+        if (!d.xinxunByCid.c0) d.xinxunByCid.c0 = raw.xinxun;
+      }
       /* 老档迁移：旧版「通知→申请」按钮点过会把 notif 写成 true，那时后台通知是弹的。
          两枚新开关是后加的，老档里没有 → defaults 已给 deskPop:true / bgNotify:false。
          这里把 notif:true 的老用户升级成 bgNotify:true，保持他们原本收得到后台通知，
@@ -637,6 +781,31 @@
           d.settings.rpWallet = { my: 100000000, ta: 100000000 };
         }
       }
+      /* 商场常用分类出厂从四枚扩到九枚（2026-11-24 用户要新柜台默认可见）。
+         判据＝恰好是旧出厂那四枚、顺序也一字不差；用户点过任何一类都会触发
+         giftCatUse 把那类提到队首（顺序就变了），所以「恰好旧形状」必然是没动过的档。
+         动过的一键不碰：他自己排的常用位，不替他做主。 */
+      var OLD_GIFT_RECENT = ['日常', '睡眠', '照顾', '书房'];
+      if (Array.isArray(raw.giftRecentCats) && raw.giftRecentCats.length === 4 &&
+          OLD_GIFT_RECENT.every(function (c, i) { return raw.giftRecentCats[i] === c; })) {
+        d.giftRecentCats = defaults().giftRecentCats.slice();
+      }
+      /* 开屏背景图从单张搬成一组（2026-11-26 十六改）：老档 settings.bootPic
+         是一把 'idb:bootbg-xxx'，新档是 bootPics 数组。只认老键还在、新键还没
+         用过的档——用户已经在面板里传过图的新档一个字不碰。搬完摘掉老键，
+         别让同一把钥匙在 data 树里出现两遍（idbRefs 按引用认活字节，重复无害但脏）。 */
+      if (raw.settings && typeof raw.settings === 'object' &&
+          typeof raw.settings.bootPic === 'string' && raw.settings.bootPic &&
+          (!Array.isArray(raw.settings.bootPics) || !raw.settings.bootPics.length)) {
+        if (d.settings.bootPic) {
+          d.settings.bootPics = [d.settings.bootPic];
+          delete d.settings.bootPic;
+        }
+      } else if (!Array.isArray(d.settings.bootPics)) {
+        d.settings.bootPics = [];
+      }
+      delete d.settings.bootPic;
+
       /* 多字卡概率的出厂值从 50% 调成 38%（2026-11-18 用户口径）。
          旧档里存着的那份 50 是「面板从没动过」的老出厂值——原样接着跑的话，
          用户刷多少次都还是 50%，会以为新出厂值没生效，所以这里一次性升到 38。
@@ -700,11 +869,34 @@
         }
       } catch (e) {}
       if (Array.isArray(raw.letters)) d.letters = raw.letters;
+      /* 上次导出的时刻也是裸数字，照 mailNextAt 那一条验数再接回：脏档里的字符串
+         不能混进来（stWhen 拿它 new Date 会出 Invalid Date），老档缺键＝0＝还没导过。 */
+      if (typeof raw.lastExportAt === 'number' && isFinite(raw.lastExportAt) && raw.lastExportAt > 0) {
+        d.lastExportAt = raw.lastExportAt;
+      }
       /* 信箱那两只钟是顶层的裸数字，不在上面那份白名单里，得单独接回来——
          漏了它，刷新一次「下一封大约什么时候到」就重新掷一遍，永远等不到。 */
       if (typeof raw.mailNextAt === 'number' && isFinite(raw.mailNextAt)) d.mailNextAt = raw.mailNextAt;
       if (typeof raw.mailReplyAt === 'number' && isFinite(raw.mailReplyAt)) d.mailReplyAt = raw.mailReplyAt;
       if (typeof raw.mailReplyCid === 'string') d.mailReplyCid = raw.mailReplyCid;
+      if (raw.mailReplyAtByCid && typeof raw.mailReplyAtByCid === 'object' && !Array.isArray(raw.mailReplyAtByCid)) {
+        Object.keys(raw.mailReplyAtByCid).forEach(function (k) {
+          var v = raw.mailReplyAtByCid[k];
+          if (k && typeof v === 'number' && isFinite(v) && v > 0) d.mailReplyAtByCid[k] = v;
+        });
+      }
+      if (raw.mailReplyToByCid && typeof raw.mailReplyToByCid === 'object' && !Array.isArray(raw.mailReplyToByCid)) {
+        d.mailReplyToByCid = {};
+        Object.keys(raw.mailReplyToByCid).forEach(function (k) {
+          var v = raw.mailReplyToByCid[k];
+          if (k && k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && typeof v === 'string' && v) {
+            d.mailReplyToByCid[k] = v;
+          }
+        });
+      }
+      if (d.mailReplyAt > 0 && d.mailReplyCid && !d.mailReplyAtByCid[d.mailReplyCid]) {
+        d.mailReplyAtByCid[d.mailReplyCid] = d.mailReplyAt;
+      }
       /* 按人那一本钟：只接干净的数字，脏值一律丢掉（读侧会自己重排） */
       if (raw.mailAt && typeof raw.mailAt === 'object' && !Array.isArray(raw.mailAt)) {
         Object.keys(raw.mailAt).forEach(function (k) {
@@ -719,13 +911,65 @@
           if (typeof v === 'number' && isFinite(v)) d.asAt[k] = v;
         });
       }
-      /* 回话在途的那只钟（cxReplyAt，2026-11-19）：{cid, at, dice}。
-         不接回来＝刷新一次在途的回话轮就永远没了（没有回话也没有已读不回，
-         用户口径「被截断了」）；形状不干净一律丢，读侧宁可少一轮也不乱掷。 */
-      if (raw.cxReplyAt && typeof raw.cxReplyAt === 'object' && !Array.isArray(raw.cxReplyAt) &&
-          typeof raw.cxReplyAt.at === 'number' && isFinite(raw.cxReplyAt.at) &&
-          typeof raw.cxReplyAt.cid === 'string' && raw.cxReplyAt.cid) {
-        d.cxReplyAt = { cid: raw.cxReplyAt.cid, at: raw.cxReplyAt.at, dice: raw.cxReplyAt.dice === true };
+      /* 被监视状态的两只钟（2026-11-30）：只接干净数字，脏档丢掉由 watchTick 重排。 */
+      if (raw.watch && typeof raw.watch === 'object' && !Array.isArray(raw.watch)) {
+        if (typeof raw.watch.until === 'number' && isFinite(raw.watch.until) && raw.watch.until > 0) {
+          d.watch.until = raw.watch.until;
+        }
+        if (typeof raw.watch.lastLeakAt === 'number' && isFinite(raw.watch.lastLeakAt) && raw.watch.lastLeakAt > 0) {
+          d.watch.lastLeakAt = raw.watch.lastLeakAt;
+        }
+        /* 这一轮是谁在看（2026-11-30）：只接非空字符串，联系人没了由 watchTick 重挑。 */
+        if (typeof raw.watch.by === 'string' && raw.watch.by) d.watch.by = raw.watch.by;
+        /* 小框探头（2026-11-30）：本段留意期已探过几次、下次什么时候掷签。 */
+        if (typeof raw.watch.peekN === 'number' && isFinite(raw.watch.peekN) && raw.watch.peekN > 0) {
+          d.watch.peekN = raw.watch.peekN;
+        }
+        if (typeof raw.watch.peekNextAt === 'number' && isFinite(raw.watch.peekNextAt) && raw.watch.peekNextAt > 0) {
+          d.watch.peekNextAt = raw.watch.peekNextAt;
+        }
+        if (raw.watch.seen && typeof raw.watch.seen === 'object' && !Array.isArray(raw.watch.seen)) {
+          d.watch.seen = {
+            kind: typeof raw.watch.seen.kind === 'string' ? raw.watch.seen.kind : '',
+            cid: typeof raw.watch.seen.cid === 'string' ? raw.watch.seen.cid : '',
+            name: typeof raw.watch.seen.name === 'string' ? raw.watch.seen.name : '',
+            text: typeof raw.watch.seen.text === 'string' ? raw.watch.seen.text : '',
+            at: (typeof raw.watch.seen.at === 'number' && isFinite(raw.watch.seen.at)) ? raw.watch.seen.at : 0
+          };
+        }
+      }
+      if (typeof raw.watchNextAt === 'number' && isFinite(raw.watchNextAt) && raw.watchNextAt > 0) {
+        d.watchNextAt = raw.watchNextAt;
+      }
+      /* 回话在途钟：新档按 cid 各一条，老档的单槽搬进 c0 对应的那一本。 */
+      function normCxReply(r) {
+        if (!r || typeof r !== 'object' || Array.isArray(r) ||
+            typeof r.at !== 'number' || !isFinite(r.at) ||
+            typeof r.cid !== 'string' || !r.cid) return null;
+        var o = { cid: r.cid, at: r.at, dice: r.dice === true };
+        if (typeof r.triggerAt === 'number' && isFinite(r.triggerAt)) o.triggerAt = r.triggerAt;
+        if (r.silent === '' || r.silent === 'rn') o.silent = r.silent;
+        else if (r.silent === 'stray') o.silent = '';
+        /* 断点续发（2026-12-01）：TA 一批话说到一半被重载/进程被杀截断时，
+           已经排好的剩下几条就挂在这笔账上（≤8 条、每条 ≤4000 字，只收真字符串）。
+           ⚠ 漏接＝回来只剩前半批、后半批凭空消失（用户报「联系人说到一半停住」）。 */
+        if (Array.isArray(r.plan)) {
+          var pl = r.plan.filter(function (x) { return typeof x === 'string' && x && x.length <= 4000; }).slice(0, 8);
+          if (pl.length) o.plan = pl;
+        }
+        if (typeof r.primary === 'string' && r.primary && r.primary.length <= 64) o.primary = r.primary;
+        return o;
+      }
+      if (raw.cxReplyAtByCid && typeof raw.cxReplyAtByCid === 'object' && !Array.isArray(raw.cxReplyAtByCid)) {
+        Object.keys(raw.cxReplyAtByCid).forEach(function (k) {
+          var o = normCxReply(raw.cxReplyAtByCid[k]);
+          if (o && o.cid === k) d.cxReplyAtByCid[k] = o;
+        });
+      }
+      var oldCxReply = normCxReply(raw.cxReplyAt);
+      if (oldCxReply) {
+        d.cxReplyAt = oldCxReply;
+        if (!d.cxReplyAtByCid[oldCxReply.cid]) d.cxReplyAtByCid[oldCxReply.cid] = oldCxReply;
       }
       if (Array.isArray(raw.groups) && raw.groups.length) d.groups = raw.groups.map(normGroup).filter(Boolean);
       if (raw.activeChat) d.activeChat = raw.activeChat;
@@ -924,11 +1168,59 @@
     return d;
   };
 
+  /* 联系人行为设置：全局只作出厂默认，byCid 存这一位的稀疏覆盖。 */
+  var BEHAVIOR_OBJECT_KEYS = ['mail', 'asChat', 'dailyMsg', 'multiCard', 'deco', 'rpAuto', 'giftAutoCfg', 'takeoutAutoCfg', 'perm'];
+  var BEHAVIOR_SCALAR_KEYS = ['replyMin', 'replyMax', 'bubbles', 'csTriggerName', 'csNormal',
+    'rnOn', 'rnProb', 'rnTipOn', 'rnTipProb', 'pokeProb', 'stickerProb', 'imageProb',
+    'voiceProb', 'emojiProb', 'kaomojiProb', 'quoteProb', 'rcProb', 'rcRefix',
+    'stkLikePct', 'quoteLetterPct', 'mentionChatPct', 'msgDelete', 'urgeMode', 'urgeAt',
+    'letterMode', 'tsOn', 'tsMin', 'tsMax', 'heroFade', 'urgeNextAt', 'urgeAt', 'urgeSeen', 'boxGap'];
+  XZ.settingsOf = function (cid) {
+    cid = cid || XZ.contactId();
+    var base = XZ.data.settings || {};
+    var over = (base.byCid && base.byCid[cid]) || {};
+    var out = {};
+    Object.keys(base).forEach(function (k) { if (k !== 'byCid') out[k] = base[k]; });
+    Object.keys(over).forEach(function (k) { out[k] = over[k]; });
+    BEHAVIOR_OBJECT_KEYS.forEach(function (k) {
+      if (over[k] && typeof over[k] === 'object' && !Array.isArray(over[k])) out[k] = over[k];
+    });
+    return out;
+  };
+  XZ.behaviorOf = function (cid) {
+    cid = cid || XZ.contactId();
+    var base = XZ.data.settings || {};
+    base.byCid = base.byCid || {};
+    base.byCid[cid] = base.byCid[cid] || {};
+    var over = base.byCid[cid];
+    BEHAVIOR_SCALAR_KEYS.forEach(function (k) {
+      if (base[k] !== undefined && !Object.prototype.hasOwnProperty.call(over, k)) over[k] = base[k];
+    });
+    BEHAVIOR_OBJECT_KEYS.forEach(function (k) {
+      if ((base[k] || over[k]) && (!over[k] || typeof over[k] !== 'object' || Array.isArray(over[k]))) {
+        over[k] = Object.assign({}, base[k] || {});
+      }
+    });
+    return over;
+  };
+  XZ.settingSet = function (cid, key, value) {
+    cid = cid || XZ.contactId();
+    XZ.data.settings.byCid = XZ.data.settings.byCid || {};
+    XZ.data.settings.byCid[cid] = XZ.data.settings.byCid[cid] || {};
+    XZ.data.settings.byCid[cid][key] = value;
+  };
+  XZ.settingPatch = function (cid, key, patch) {
+    cid = cid || XZ.contactId();
+    XZ.data.settings.byCid = XZ.data.settings.byCid || {};
+    XZ.data.settings.byCid[cid] = XZ.data.settings.byCid[cid] || {};
+    XZ.data.settings.byCid[cid][key] = Object.assign({}, XZ.data.settings[key] || {}, XZ.data.settings.byCid[cid][key] || {}, patch || {});
+  };
+
   /* 落盘：存不下（配额满、隐私模式禁用 localStorage）时**不能再装作存好了**。
      以前 catch 里什么都不做，结果「上传的背景照当场看着换上了，刷新又回去了」——
      用户只会觉得上传没生效。现在记一枚 saveBad，flush 把成败交回调用方，
      换图那几处据此弹一句话（别让人第二天才发现丢了）。 */
-  var saveT = null, saveBad = false;
+  var saveT = null, saveBad = false, saveAt = 0, saveBadNotified = false;
   function persist() {
     var d = XZ.data;
     var pics = (d.profile && d.profile.pics) ? d.profile.pics : null;
@@ -942,24 +1234,51 @@
     if (okPics) {
       /* 主档序列化前把 pics 摘出去（同步窗口内没人读它），大 base64 不再跟着走 */
       if (pics) { try { d.profile.pics = undefined; } catch (e) {} }
+      /* 老全局桶只用于迁移；运行时真值在按人分桶，别把同一份内容再序列化一份。 */
+      var oldXinxun = d.xinxun, oldDaily = d.daily, oldDailyLog = d.dailyLog;
+      try { d.xinxun = undefined; d.daily = undefined; d.dailyLog = undefined; } catch (e) {}
       try { localStorage.setItem(KEY, JSON.stringify(d)); }
       catch (e) { okMain = false; }
+      d.xinxun = oldXinxun; d.daily = oldDaily; d.dailyLog = oldDailyLog;
       if (pics) d.profile.pics = pics;
     }
+    var wasBad = saveBad;
     saveBad = !(okMain && okPics);
+    /* 存不下时不能再装作没事（2026-11-30）：信件改成一封不删之后，主档可能真的写不进去。
+       只在「由好变坏」那一拍派一次 xz:store-full，让信箱页提示先导出备份——
+       每 120ms 的防抖落盘不能每次都吵一句。恢复了就解锁，下次还能再报。 */
+    if (saveBad && !wasBad && !saveBadNotified) {
+      saveBadNotified = true;
+      try { document.dispatchEvent(new CustomEvent('xz:store-full')); } catch (e) {}
+    }
+    if (!saveBad) saveBadNotified = false;
     return okMain && okPics;
   }
   XZ.saveBad = function () { return saveBad; };
   XZ.save = function () {
+    var now = Date.now();
+    /* 滑杆一路拖会把 120ms 尾随钟每次往后推，永远不落盘。记下第一次挂起的
+       时刻，等过 600ms 就直接写一次（最多等这么久），这一轮落完再重新起钟。 */
+    if (saveT && now - saveAt > 600) {
+      clearTimeout(saveT);
+      saveT = null; saveAt = 0;
+      persist();
+      return;
+    }
     if (saveT) clearTimeout(saveT);
+    else saveAt = now;
     saveT = setTimeout(function () {
-      saveT = null;
+      saveT = null; saveAt = 0;
       persist();
     }, 120);
   };
   XZ.flush = function () {
-    if (saveT) { saveT = null; clearTimeout(saveT); }
+    if (saveT) { saveT = null; saveAt = 0; clearTimeout(saveT); }
     return persist();
+  };
+  /* 导入/清空会直接替换存储：只取消旧待写，不能先把旧 XZ.data 写回去。 */
+  XZ.cancelSave = function () {
+    if (saveT) { saveT = null; saveAt = 0; clearTimeout(saveT); }
   };
   /* 有没有还没落盘的防抖挂着（pagehide 兜底用）：没有就别写——
      离场时无条件 persist 会把别人刚写进 localStorage 的东西盖掉
@@ -985,20 +1304,22 @@
     { id: 'dailyReply',group: 'initiative', name: '回每日留言',         desc: '你在状态页留言，TA 会接一句',       go: { p: 'rp', tab: 'dm' }, key: 'dailyMsg.on' },
     { id: 'deco',      group: 'initiative', name: 'TA 自己换装扮',     desc: '从你授权的池子里换头像等',       go: { p: 'deco' }, key: 'deco.on', def: false },
     { id: 'rpAuto',    group: 'initiative', name: 'TA 自动发红包',     desc: '回完话有概率顺手发一枚',         go: { p: 'rpauto' }, key: '' },
+    { id: 'giftAuto',  group: 'initiative', name: 'TA 自动送礼物',     desc: '你说话后独立按概率挑一件送你',     go: { p: 'rp', tab: 'chat', a: 'TA 自动送礼物' }, key: '' },
+    /* TA 请你吃外卖（2026-11-24）：另一个「主动花钱」的口子——红包是回话顺手发，
+       这一枚是隔一阵按概率点一顿送到你这边；钱都从 TA 的余额里扣。 */
+    { id: 'takeoutAuto', group: 'initiative', name: 'TA 请你吃外卖',   desc: '隔一阵按概率给你点一顿',         go: { p: 'rp', tab: 'chat', a: 'TA 请你吃外卖' }, key: '' },
     { id: 'dlAuto',    group: 'initiative', name: '日程自动更新',       desc: '日程那三句隔几小时自己换',       key: '' },
     { id: 'glyph',     group: 'initiative', name: 'TA 抽到字符',       desc: '隔 2~5 小时抽一枚字符给你（每天最多 2 枚）', key: '' },
     { id: 'box',       group: 'initiative', name: 'TA 来抽你的周边',   desc: '隔一阵来你的周边架拆你上架的周边', key: '' },
-    { id: 'cabinet',   group: 'initiative', name: 'TA 来摆柜子',       desc: '把拆到的周边摆进柜子，偶尔压一张纸条', key: '' },
+    { id: 'cabinet',   group: 'initiative', name: 'TA 来摆柜子',       desc: '把拆到的周边摆进柜子', key: '' },
     /* TA 自己买周边（2026-11-20 夜起家，2026-11-21 扩成四渠道）：不从 TA 上架的池子里出，
        是自己花自己的钱买的日常——逛店（确定性）、网购（等快递）、定制（等工期）三条路
        都归这一枚开关；抽赏那条路归 box（来抽我的周边）。
        与 box 是两条手：一条是「来我这儿拆」，一条是「自己上街入手」。 */
     { id: 'shop',      group: 'initiative', name: 'TA 自己去买周边',   desc: '隔一阵自己逛店、网上下单、定制谷子——花自己的余额', key: '' },
-    { id: 'player',    group: 'initiative', name: '一起听里 TA 搭话',  desc: '放歌时邀请、切歌、说词',         go: { p: 'pl' }, key: '' },
 
     { id: 'multiCard', group: 'manner',     name: '多字卡拼成一句',     desc: '一条回话可能由几张卡拼成',       go: { p: 'rp', tab: 'chat', a: '多字卡拼句' }, key: 'multiCard.on' },
     { id: 'rnOn',      group: 'manner',     name: '已读不回',           desc: '偶尔看见了先不回你',             go: { p: 'rp', tab: 'chat', a: '回不回那一轮' }, key: 'rnOn' },
-    { id: 'strayOn',   group: 'manner',     name: '话没说出口',         desc: '偶尔有句话想说又没说',           go: { p: 'rp', tab: 'chat', a: '回不回那一轮' }, key: 'strayOn' },
     { id: 'quote',     group: 'manner',     name: '引用你的话',         desc: '回话挂上你最近一句引用',         go: { p: 'rp', tab: 'chat', a: 'TA 的语气' }, key: '' },
     { id: 'recall',    group: 'manner',     name: 'TA 撤回又补发',     desc: '发出的话有时撤了再补',           go: { p: 'rp', tab: 'chat', a: 'TA 的语气' }, key: '' },
     { id: 'poke',      group: 'manner',     name: '用拍一拍代替回话',   desc: '这一轮不写字，拍你一下',         go: { p: 'rp', tab: 'chat', a: '拍一拍' }, key: '' },
@@ -1014,10 +1335,10 @@
 
   /* 读一枚权限：老档缺键走表里的 def（绝大多数＝开）。true/false 之外的值
      一律按「不是 false 就是开」处理——别让导入档里一个字符串把功能全掐了。 */
-  XZ.permOn = function (id) {
+  XZ.permOn = function (id, cid) {
     var m = PERM_MAP[id];
     if (!m) return true;
-    var s = (XZ.data && XZ.data.settings) || {};
+    var s = XZ.settingsOf(cid);
     var v;
     if (m.key) {
       v = s;
@@ -1031,22 +1352,23 @@
     v = (s.perm && typeof s.perm === 'object') ? s.perm[id] : undefined;
     return v === undefined || v === null ? m.def !== false : v !== false;
   };
-  /* 写一枚权限：有原键的写原键（回复设置里那枚开关跟着变），没有的落 perm 桶。 */
-  XZ.permSet = function (id, on) {
+  /* 写一枚权限：有原键的写回对应行为设置，没有的落这一位的 perm 桶。 */
+  XZ.permSet = function (id, on, cid) {
     var m = PERM_MAP[id];
     if (!m) return;
-    var s = (XZ.data && XZ.data.settings) || (XZ.data.settings = {});
+    cid = cid || XZ.contactId();
     var yes = !!on;
     if (m.key) {
-      var parts = m.key.split('.'), o = s;
-      for (var i = 0; i < parts.length - 1; i++) {
-        if (!o[parts[i]] || typeof o[parts[i]] !== 'object') o[parts[i]] = {};
-        o = o[parts[i]];
+      var parts = m.key.split('.');
+      if (parts.length === 1) XZ.settingSet(cid, parts[0], yes);
+      else {
+        var patch = {};
+        patch[parts[1]] = yes;
+        XZ.settingPatch(cid, parts[0], patch);
       }
-      o[parts[parts.length - 1]] = yes;
     } else {
-      if (!s.perm || typeof s.perm !== 'object') s.perm = {};
-      s.perm[id] = yes;
+      var p = {}; p[id] = yes;
+      XZ.settingPatch(cid, 'perm', p);
     }
     if (id === 'lean') XZ.permApply();
     XZ.touch();
@@ -1058,22 +1380,23 @@
     return { on: on.length, total: XZ.PERMS.length, list: on };
   };
   /* 预设一次写一批：只落一次盘、只派一次 xz:data，别让 20 枚开关点一下抖 20 回。 */
-  XZ.permSetMany = function (map) {
-    var s = (XZ.data && XZ.data.settings) || (XZ.data.settings = {});
+  XZ.permSetMany = function (map, cid) {
+    cid = cid || XZ.contactId();
     Object.keys(map).forEach(function (id) {
       var m = PERM_MAP[id];
       if (!m) return;
       var yes = !!map[id];
       if (m.key) {
-        var parts = m.key.split('.'), o = s;
-        for (var i = 0; i < parts.length - 1; i++) {
-          if (!o[parts[i]] || typeof o[parts[i]] !== 'object') o[parts[i]] = {};
-          o = o[parts[i]];
+        var parts = m.key.split('.');
+        if (parts.length === 1) XZ.settingSet(cid, parts[0], yes);
+        else {
+          var patch = {};
+          patch[parts[1]] = yes;
+          XZ.settingPatch(cid, parts[0], patch);
         }
-        o[parts[parts.length - 1]] = yes;
       } else {
-        if (!s.perm || typeof s.perm !== 'object') s.perm = {};
-        s.perm[id] = yes;
+        var p = {}; p[id] = yes;
+        XZ.settingPatch(cid, 'perm', p);
       }
     });
     if ('lean' in map) XZ.permApply();
@@ -1088,6 +1411,10 @@
   XZ.icon = {
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 8 12l6.5 7"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>',
+    /* 放大镜（2026-11-27）：抽屉搜索与字卡库搜索共用这一枚，24 格 / 1.5 细线，
+       别再在页面里另画一副。v131 字卡库顶栏曾误用 XZ.icon.search 而这里没注册，
+       真机渲染出字面量 undefined，故收进全局图标表统一给两处取。 */
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.4 15.4 4.4 4.4"/></svg>',
     dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6.2" cy="12" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="17.8" cy="12" r="1.25"/></svg>',
     /* 切功能页：三道横线。抽屉就是从这儿出来的。 */
     menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
@@ -1243,6 +1570,414 @@
     if (XZ.data && XZ.data.settings && XZ.data.settings.muted === true) return;
     try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) {}
   };
+
+  /* ---------- 手势收编（2026-11-28） ----------
+     最近 110ms 的横向速度（px/ms）。旧版各处拿 Date.now()-按下时刻 摊平均，
+     按住一会儿再甩就被摊薄、速度闸失效；只取近端样本才跟「松手那一下」一致。
+     供全站横滑翻页（swipe-nav.js）与抽屉侧滑（app.js）共用同一把尺。 */
+  XZ.recentSpeed = function (samples) {
+    if (!samples || samples.length < 2) return 0;
+    var a = samples[0], b = samples[samples.length - 1];
+    var dt = b.t - a.t;
+    return dt > 0 ? Math.abs(b.x - a.x) / dt : 0;
+  };
+  /* 长按统一收尾：计时到只**置旗**，真正的动作等松手（window 捕获层 pointerup）再跑。
+     ⚠ 铁律（2026-11-22 红米 K80 两次实报）：手指还按着不许拆触摸目标所在的 DOM——
+       hash 换页／closeDrawer／整表重画都算。计时即开那几处全改到这里。
+     pointercancel（来电横幅／系统手势抢走）＝不进，也不吞下一次点击。
+     吞 click 只挂在 el 自己身上、一次性且 300ms 后自摘：不会像全局时间闸那样
+     把下一跳合法点击一起吃掉。contextmenu 一律先挡住原生菜单（WebView 会顺势进
+     文本选择态）；opts.ctx==='mouse' 时桌面右键就地开（触屏仍走松手那条路）。
+
+       opts.ms      长按毫秒，默认 500
+       opts.slop    手指蹭动容忍，默认 8
+       opts.hit(e)  返回真值算这一按有效，命中信息交给 fire
+       opts.fire(hit, x, y)  松手后执行的动作
+       opts.ctx     true（默认，只挡）／'mouse'（桌面右键就地开）／false（不挡）
+       opts.click   false 不吞 click，默认吞
+     返回 dispose()，cleanup 里调一次即可。 */
+  XZ.holdPress = function (el, opts) {
+    if (!el || !opts || typeof opts.fire !== 'function') return function () {};
+    var ms = opts.ms || 500;
+    var slop = opts.slop == null ? 8 : opts.slop;
+    var timer = null, fired = false, hit = null, px = 0, py = 0, mouse = false;
+    var disarm = null, swallowT = null;
+
+    function stop() { if (timer) { clearTimeout(timer); timer = null; } }
+    function unarm() { if (disarm) { disarm(); disarm = null; } }
+    function run(h, x, y) { try { opts.fire(h, x, y); } catch (e) {} }
+    function swallow() {
+      if (opts.click === false) return;
+      var cap = function (e) {
+        el.removeEventListener('click', cap, true);
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      el.addEventListener('click', cap, true);
+      clearTimeout(swallowT);
+      swallowT = setTimeout(function () { el.removeEventListener('click', cap, true); }, 300);
+    }
+    function arm(h, x, y) {
+      fired = true;
+      var up = function () {
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', cancel, true);
+        disarm = null;
+        swallow();      /* 一次性 capture，不靠 fired 等 click */
+        fired = false;  /* 复位：下一次裸右键不会被误判成「还在按」 */
+        run(h, x, y);
+      };
+      var cancel = function () {
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', cancel, true);
+        disarm = null;
+        fired = false;   /* cancel 回滚：不吞下一次点击 */
+      };
+      disarm = function () {
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', cancel, true);
+        disarm = null;
+      };
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('pointercancel', cancel, true);
+    }
+    function down(e) {
+      /* 右键的 pointerdown（button=2）也要记下 pointerType，后面的 contextmenu
+         才知道这是桌面那一支、可以就地开。 */
+      mouse = e.pointerType === 'mouse';
+      if (e.button && e.button !== 0) return;
+      stop(); unarm();
+      fired = false;
+      hit = opts.hit ? opts.hit(e) : true;
+      if (!hit) return;
+      px = e.clientX; py = e.clientY;
+      timer = setTimeout(function () {
+        timer = null;
+        var h = hit; hit = null;
+        if (!h) return;
+        fired = true;
+        arm(h, px, py);   /* 只置旗，动作等松手 */
+      }, ms);
+    }
+    function move(e) {
+      if (!timer) return;
+      if (Math.abs(e.clientX - px) > slop || Math.abs(e.clientY - py) > slop) { stop(); hit = null; }
+    }
+    function end() { stop(); hit = null; }
+    function ctx(e) {
+      if (opts.ctx === false) return;
+      e.preventDefault();
+      if (opts.ctx !== 'mouse') return;
+      var h = opts.hit ? opts.hit(e) : true;
+      if (!h) return;
+      /* 手上有正在按的一按＝触屏长按冒的原生菜单：只挡，动作等松手那条路。
+         裸 contextmenu（桌面右键、量具与辅助技术都这么派）＝就地开。 */
+      if (!mouse && !fired && !timer) {
+        swallow(); run(h, e.clientX, e.clientY);
+        return;
+      }
+      if (!mouse) return;
+      stop(); unarm();
+      swallow(); run(h, e.clientX, e.clientY);
+    }
+    el.addEventListener('pointerdown', down, true);
+    el.addEventListener('pointermove', move, true);
+    el.addEventListener('pointerup', end, true);
+    el.addEventListener('pointercancel', end, true);
+    el.addEventListener('pointerleave', end, true);
+    if (opts.ctx !== false) el.addEventListener('contextmenu', ctx, true);
+    function dispose() {
+      stop(); unarm(); clearTimeout(swallowT);
+      el.removeEventListener('pointerdown', down, true);
+      el.removeEventListener('pointermove', move, true);
+      el.removeEventListener('pointerup', end, true);
+      el.removeEventListener('pointercancel', end, true);
+      el.removeEventListener('pointerleave', end, true);
+      if (opts.ctx !== false) el.removeEventListener('contextmenu', ctx, true);
+    }
+    var api = dispose;
+    /* 滚动时只取消当前这一按，监听器留着（下次还能长按）；cleanup 才调 dispose。 */
+    api.cancel = function () { stop(); unarm(); hit = null; fired = false; };
+    return api;
+  };
+  /* ---------- 打字保光标（2026-11-28 全站收编，2026-11-29 补强） ----------
+     病根（ask.js 2026-11-26／11-27 两轮真机实抓）：input 回调里只要动了
+     兄弟节点的显隐（hidden/display 切换、flex 行重排），正在输入的那只
+     输入框盒子跟着变——安卓 WebView 与桌面输入法都把「聚焦元素尺寸变了」
+     当一次打断，在回调**之后**把光标甩到 value 末尾，正在打的字就被塞到
+     最末。同步 setSelectionRange 白补，要下一帧与 120ms 后再补。
+     所以两条腿：
+       ① 显隐一律走 layout 中性（visibility／恒占位），见 muse-views.css v157；
+       ② 每个会碰 DOM 的 input 回调都包一层 XZ.keepCaret，真被挪了就补回去。
+     ⚠ 2026-11-29：输入法那次甩光标发生在回调**之后**——回调里量不到盒子变没变，
+     旧版只在「回调自己把选区挪了／盒子变了」时才排补拍，安卓上仍有漏网的
+     （用户复报聊天输入栏还是插不进中间）。现在只要焦点还在、值没变，一律在
+     下一帧与 120ms 后各补一次：platform 晚一步甩的光标也收得回来；用户真用
+     手指挪了光标也不会被抢——`put` 只在值仍是同一串时补，真挪过（值变了）
+     立刻放手。
+     inp        聚焦中的输入框
+     fn         原本的回调（改状态／重画），可为 null
+     composing  e.isComposing——组词那一下连重排都不能有，直接不跑 fn
+     （ask.js 出题稿纸那排是第一处用例，那排按钮的显隐已改 visibility）。 */
+  /* ---------- 用户亲手碰光标的记号（2026-12-01 四修） ----------
+     补拍 put 有个自伤：打完一个字、马上点句子中间想接着插——点上去之后
+     **值没变**（动的只是选区），120ms 的 put 就把光标抢回句尾，于是
+     「怎么插都在最末」。而且点输入框、拖输入法的光标把手都**不派任何
+     指针事件给页面**，put 毫无察觉。所以全站记一枚「用户亲手碰过这只框」
+     的记号：userCaret＝最近一次可信的手动光标动作（时刻＋元素）；
+     lastInputAt＝该元素最近一次 input 回调（供 selectionchange 分拣）。
+     put 一看记号比回调新，立刻撒手——用户摆的光标就是他要的光标。 */
+  var userCaret = { el: null, at: 0 };
+  var lastInputAt = new WeakMap();
+  var composingNow = false;      /* 组词中的 selectionchange 全是临时态，别认 */
+  var caretHook = null;          /* 下面输入法兜底 IIFE 挂进来：可信的选区变化也喂给 last */
+  function isCaretField(el) {
+    return el && el.nodeType === 1 && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+  }
+  function noteUserCaret(el, t) {
+    if (!isCaretField(el)) return;
+    userCaret.el = el; userCaret.at = t || Date.now();
+  }
+  /* 点／按输入框本身＝在摆光标（按下就记，抢在平台甩之前） */
+  document.addEventListener('pointerdown', function (e) { noteUserCaret(e.target); }, true);
+  document.addEventListener('pointerup', function (e) { noteUserCaret(e.target); }, true);
+  /* selectionchange 要两头分拣：平台甩光标也派它（离上一次 input 回调
+     <150ms 的不算人挪，留给 put 补）；输入法光标把手拖动又只派它
+     （没有任何指针事件）——所以按「离上次 input 够久」分拣：
+     久的是人挪的，记下来还要喂给兜底那层的 last。 */
+  document.addEventListener('selectionchange', function () {
+    if (composingNow) return;
+    var el = document.activeElement;
+    if (!isCaretField(el)) return;
+    var now = Date.now();
+    var lastIn = lastInputAt.get(el) || 0;
+    if (now - lastIn < 150) return;   /* 平台甩的那一下，别认 */
+    noteUserCaret(el, now);
+    if (caretHook) caretHook(el);
+  }, true);
+
+  XZ.keepCaret = function (inp, fn, composing) {
+    if (composing) return;
+    var focused = inp && document.activeElement === inp;
+    if (!focused) { if (fn) fn(); return; }
+    var s = inp.selectionStart, e = inp.selectionEnd, v = inp.value;
+    var t0 = Date.now();
+    lastInputAt.set(inp, t0);
+    if (fn) fn();
+    var moved = inp.selectionStart !== s || inp.selectionEnd !== e;
+    var put = function () {
+      if (document.activeElement !== inp || inp.value !== v) return;
+      /* 四修：回调之后用户亲手碰过这只框（点了中间／拖了把手）＝
+         现在的选区就是他要的，别再补拍抢回去 */
+      if (userCaret.el === inp && userCaret.at > t0) return;
+      if (inp.selectionStart === s && inp.selectionEnd === e) return;
+      try { inp.setSelectionRange(s, e); } catch (err) {}
+    };
+    if (moved) put();
+    /* 不再拿 moved/resized 当开关：输入法那次甩光标在回调之后，回调里量不到。
+       只要还聚焦、值没变，就排两拍补（put 自己会再核一遍值/焦点）。 */
+    requestAnimationFrame(put);
+    setTimeout(put, 120);
+  };
+  /* ---------- 输入法把新字插到句末的兜底（2026-11-30 用户第三报） ----------
+     现象（用户两张真机图）：在句子中间点好位置（光标把手停在「交」后），
+     打中文提交后那一个字却跑到整句末尾。
+     ⚠ 这不是 keepCaret 能补的：字已经落到末尾，补选区等于承认这个错位置。
+     真机时序是「组词开始时位置还对，提交那一下平台把插入点挪到 value 末尾」，
+     于是新串成了「原串 + 追加」。这里在 capture 阶段（先于页面自己的
+     compositionend / input 回调读到 value）兜两种情形：
+       A 组词开始时光标已甩到末尾，而刚才那个可信位置还在中间
+         → 先把光标放回去，再让输入法组词；
+       B 提交后 value 恰好是「原串 + 追加」，组词起点却在中间
+         → 把追加的那一小段挪回组词起点。
+     三道判据同时成立才动手：只认 INPUT/TEXTAREA、只认纯追加、只认起点不在
+     末尾。桌面浏览器、正常输入法、正当的句尾输入，一个字都不会被搬走。 */
+  (function () {
+    var TA = { INPUT: 1, TEXTAREA: 1 };
+    var last = null;          /* 即时可信选区：{ el, v, s, e }（点的、键盘挪的、打完的） */
+    var selStable = null;     /* 选区快照：{ el, v, s, e, at }——selectionchange 记的，带时刻 */
+    var base = null;          /* 组词开始那一刻：{ el, v, s, e } */
+
+    function field(el) {
+      return el && el.nodeType === 1 && TA[el.tagName || ''] ? el : null;
+    }
+    function remember(el) {
+      el = field(el);
+      if (!el || document.activeElement !== el) return;
+      last = { el: el, v: el.value, s: el.selectionStart, e: el.selectionEnd };
+    }
+    /* 用户点的位置、拖的光标、键盘挪的，都算「可信位置」——
+       A 判据靠它区分「平台甩到末尾」和「用户自己点到末尾」。
+       ⚠ 指针抬起后隔一拍再记：WebView 常常在 touchup 之后才把光标落到位。 */
+    document.addEventListener('pointerup', function (e) {
+      var el = e.target;
+      setTimeout(function () { remember(el); }, 0);
+      setTimeout(function () { remember(el); }, 60);
+    }, true);
+    document.addEventListener('click', function (e) { remember(e.target); }, true);
+    document.addEventListener('focusin', function (e) { remember(e.target); }, true);
+    document.addEventListener('keyup', function (e) {
+      /* 输入法的 229 keyup 别记：组词中间态会把可信位置污染掉，case A 就瞎了 */
+      if (e.keyCode === 229 || e.isComposing) return;
+      remember(document.activeElement);
+    }, true);
+    /* 可信的 selectionchange（远离上一次 input、非组词）只记快照不写 last——
+       输入法光标把手拖动不派指针事件，只有这条路能把「人挪的位置」记上账；
+       但平台甩光标也派它，所以用的时候还要看它「稳不稳」（trustedPos）。 */
+    caretHook = function (el) {
+      if (!el || document.activeElement !== el) return;
+      selStable = { el: el, v: el.value, s: el.selectionStart, e: el.selectionEnd, at: Date.now() };
+    };
+    /* 这一笔该落在哪：优先一块**稳定的**快照（人挪的、离现在 >250ms、串没变），
+       否则用 last；都不行返回 null。250ms 这道门是分水岭——平台甩光标和
+       commit 是同一口气（相差几毫秒），人拖把手到落笔中间隔得远。 */
+    function trustedPos(el, v) {
+      var now = Date.now();
+      if (selStable && selStable.el === el && selStable.v === v
+          && selStable.s <= v.length && now - selStable.at > 250) {
+        return { s: selStable.s, e: Math.min(selStable.e, v.length) };
+      }
+      if (last && last.el === el && last.v === v && last.s <= v.length) {
+        return { s: last.s, e: Math.min(last.e, v.length) };
+      }
+      return null;
+    }
+
+    document.addEventListener('compositionstart', function (e) {
+      composingNow = true;
+      var el = field(e.target);
+      if (!el) return;
+      var s = el.selectionStart, e2 = el.selectionEnd;
+      /* A：起点已被甩到末尾，可信位置却还在中间 → 放回去再组词 */
+      var tp = trustedPos(el, el.value);
+      if (tp && s === el.value.length && e2 === s && tp.s < el.value.length) {
+        s = tp.s;
+        e2 = Math.min(tp.e, el.value.length);
+        try { el.setSelectionRange(s, e2); } catch (err) {}
+      }
+      base = { el: el, v: el.value, s: s, e: e2 };
+    }, true);
+
+    /* 前后两串只差「中间多插了一段」时，返回插入点与插入段；替换/删除返回 null。
+       真机上平台还可能「字插对了、只是把光标甩到末尾」——那种也要认出来。 */
+    function pureInsert(before, after) {
+      if (after.length <= before.length) return null;
+      var n = before.length, i = 0;
+      while (i < n && before.charAt(i) === after.charAt(i)) i++;
+      var j = 0;
+      while (j < n - i && before.charAt(n - 1 - j) === after.charAt(after.length - 1 - j)) j++;
+      return { at: i, ins: after.slice(i, after.length - j) };
+    }
+
+    /* 非组词路径的句尾兜底（2026-12-01 四修）：很多中文输入法点**联想条**落词
+       不走组词事件，直接 commitText——平台要是刚好把光标甩到了末尾，字就
+       落在最末，composition 那套兜底（case A/B）全程不在场。这里对同样的
+       三道判据补一份：只认纯句尾追加、只认可信位置还在中间、只认现在
+       选区被甩到了末尾。正当的句尾输入一个字都不会被搬走。 */
+    function fixAppend(el) {
+      var l = last;
+      if (!l || l.el !== el || document.activeElement !== el) return;
+      var v = el.value;
+      if (!v || v === l.v) return;
+      var d = pureInsert(l.v, v);
+      if (!d || !d.ins) return;                    /* 替换/删除，不猜 */
+      if (d.at < l.v.length) { remember(el); return; }   /* 插在中间＝插对了 */
+      if (el.selectionStart !== v.length || el.selectionEnd !== v.length) return;
+      var tp = trustedPos(el, l.v);
+      var s = tp ? tp.s : l.s, e2 = tp ? tp.e : l.e;
+      if (s >= l.v.length || s >= d.at) return;    /* 本来就在句尾打，正当 */
+      var fixed = l.v.slice(0, s) + d.ins + l.v.slice(e2);
+      var back = s + d.ins.length;
+      try { el.value = fixed; } catch (err) { return; }
+      try { el.setSelectionRange(back, back); } catch (err) {}
+      last = { el: el, v: fixed, s: back, e: back };
+      var put = function () {
+        if (document.activeElement !== el || el.value !== fixed) return;
+        if (el.selectionStart === back && el.selectionEnd === back) return;
+        try { el.setSelectionRange(back, back); } catch (err) {}
+      };
+      requestAnimationFrame(put);
+      setTimeout(put, 120);
+    }
+
+    document.addEventListener('compositionend', function (e) {
+      composingNow = false;
+      var b = base; base = null;
+      var el = field(e.target);
+      if (!b || !el || b.el !== el) return;
+      var v = el.value;
+      if (!v || v === b.v) return;                 /* 取消了组词，没落字 */
+      var d = pureInsert(b.v, v);
+      if (!d || !d.ins) return;                    /* 替换/删除，不猜 */
+      var caret = d.at + d.ins.length;             /* 这一笔本来该停的位置 */
+      var atEnd = el.selectionStart === v.length && el.selectionEnd === v.length;
+      if (d.at < b.v.length) {
+        /* 字插在中间（插对了）——只有光标被甩到末尾时补一下，不动字 */
+        if (!atEnd || caret >= v.length) { last = { el: el, v: v, s: el.selectionStart, e: el.selectionEnd }; return; }
+        try { el.setSelectionRange(caret, caret); } catch (err) {}
+        last = { el: el, v: v, s: caret, e: caret };
+        requestAnimationFrame(function () {
+          if (document.activeElement === el && el.value === v && el.selectionStart === v.length) {
+            try { el.setSelectionRange(caret, caret); } catch (err) {}
+          }
+        });
+        setTimeout(function () {
+          if (document.activeElement === el && el.value === v && el.selectionStart === v.length) {
+            try { el.setSelectionRange(caret, caret); } catch (err) {}
+          }
+        }, 120);
+        return;
+      }
+      /* 平台把字接到了末尾（d.at === b.v.length）。组词起点也在末尾＝正当追加；
+         起点在中间＝那次甩光标，把追加段搬回组词起点。
+         ⚠ 值我们改过，页面随后的 compositionend/input 回调读 el.value 就是对的，
+           不需要再派一遍事件。 */
+      if (b.s >= b.v.length || b.s >= d.at) { last = { el: el, v: v, s: el.selectionStart, e: el.selectionEnd }; return; }
+      var fixed = b.v.slice(0, b.s) + d.ins + b.v.slice(b.e);
+      var back = b.s + d.ins.length;          /* 搬回来之后光标该停的位子 */
+      try { el.value = fixed; } catch (err) { return; }
+      try { el.setSelectionRange(back, back); } catch (err) {}
+      last = { el: el, v: fixed, s: back, e: back };
+      /* 平台那次甩光标可能又晚一步：值没变就再补两拍 */
+      var put = function () {
+        if (document.activeElement !== el || el.value !== fixed) return;
+        if (el.selectionStart === back && el.selectionEnd === back) return;
+        try { el.setSelectionRange(back, back); } catch (err) {}
+      };
+      requestAnimationFrame(put);
+      setTimeout(put, 120);
+    }, true);
+
+    document.addEventListener('input', function (e) {
+      /* 组词中 value 是临时串，别当成可信位置；非组词的 input 先过一遍句尾兜底 */
+      if (e.isComposing) return;
+      var el = field(e.target);
+      if (el) fixAppend(el);
+      remember(e.target);
+    }, true);
+  })();
+  /* v139→v140 手感：松手回弹的一下「Q」。由 sound.js 的全局触点委托调用
+     （那里已经判住滑动／长按／输入框，不重复造第二条监听器）。
+     ⚠ 只动独立变换属性 scale，绝不碰 transform——.cx-hero-reveal / .cx-ava 那类
+       靠 transform 定位或手势的控件会被 transform 动画整个搬走。scale 与 transform
+       是两套独立属性，相乘合成，因此原有 :active 的 scale(.985) 压缩照旧生效。
+     ⚠ scale 写「两个值」才有 Q 弹：先横压竖拉（按下），再横伸竖压（过冲），最后回 1。
+       比单一 scale 更像按在一颗软东西上，不是整块均匀放大。
+     ⚠ CSS 的 reduced-motion 全局 kill switch 只管 CSS 动画，管不到 WAAPI，这里必须自己判。
+     ⚠ 动画自带回收，不挂类、不改 DOM；「手指按着时不拆触摸目标 DOM」的铁律照旧。 */
+  XZ.qPop = function (el, big, strong) {
+    if (!el || typeof el.animate !== 'function') return;
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      /* 三档：整行宽的条目收着弹（别顶出容器）；开关类给足形变配「弹开/弹合」；其余标准。 */
+      var kf = big
+        ? [{ scale: '0.98 1.01', offset: 0 }, { scale: '1.012 .995', offset: .55 }, { scale: '1 1', offset: 1 }]
+        : strong
+          ? [{ scale: '0.92 1.06', offset: 0 }, { scale: '1.07 .94', offset: .55 }, { scale: '1 1', offset: 1 }]
+          : [{ scale: '0.94 1.04', offset: 0 }, { scale: '1.05 .96', offset: .55 }, { scale: '1 1', offset: 1 }];
+      el.animate(kf, { duration: 280, easing: 'cubic-bezier(.2,1.45,.35,1)' });
+    } catch (e) {}
+  };
   XZ.hm = function (ts) {
     var d = new Date(ts || Date.now());
     return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
@@ -1295,6 +2030,32 @@
       '<path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>' +
       '</g></svg>';
   };
+  /* 头像 src 白名单（2026-11-26）：整包导入能把任意字符串塞进 avatar，
+     早先直接拼进 '<img src="' + a + '"' 的写法，一条 " onerror=… 就能跑出来。
+     只放 data:image/、blob: 与同源 http(s)，其余当没头像、回落默认人形。
+     用正则不用 new URL：畸形串进 new URL 会抛，头像渲染不该被一条脏档带崩。 */
+  function safeSrc(v) {
+    if (typeof v !== 'string' || !v) return '';
+    var ok = false;
+    if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(v)) ok = true;
+    else if (/^blob:/i.test(v)) ok = true;
+    else if (/^https?:\/\//i.test(v) && typeof location !== 'undefined' && location.host) {
+      var m = /^(https?):\/\/([^\/?#:]+)(:\d+)?(?=[\/?#]|$)/i.exec(v);
+      if (m) {
+        var sch = m[1].toLowerCase();
+        var port = m[3] ? m[3].slice(1) : (sch === 'https' ? '443' : '80');
+        var lp = location.port || (location.protocol === 'https:' ? '443' : '80');
+        ok = sch + ':' === location.protocol.toLowerCase() &&
+          m[2].toLowerCase() === location.hostname.toLowerCase() && port === lp;
+      }
+    }
+    if (!ok) return '';
+    if (typeof XZ.esc === 'function') return XZ.esc(v);
+    /* XZ.esc 在本文件靠后定义；真赶上初始化期调用也不能把引号漏出去。 */
+    return String(v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
   XZ.faceHTML = function (cid) {
     var c = XZ.contact(cid);
     /* 群头像（2026-11-21，言字卡 groupAvatarHTML 同形）：成员各自的聊天头像
@@ -1302,18 +2063,22 @@
        挂 class 而不是直接 <img>，格子排法交给 CSS（muse-views.css v78）。
        单聊那支一字未动。 */
     if (c.kind === 'group') {
+      /* 2026-11-26：群编辑器里上传过头像就用那一张；没传才回 2×2 拼格。
+         走同一把 safeSrc，老档没这一键／脏值都自然落回拼格（量具那条还在）。 */
+      var groupAva = safeSrc(c.avatar);
+      if (groupAva) return '<img src="' + groupAva + '" alt="">';
       var cells = XZ.membersOf(c.id).slice(0, 4).map(function (mm) {
         var ava = '';
         var list = XZ.contacts();
         for (var i = 0; i < list.length; i++) {
-          if (list[i].id === mm.id) { ava = list[i].avatar || ''; break; }
+          if (list[i].id === mm.id) { ava = safeSrc(list[i].avatar); break; }
         }
         return '<span class="gava-cell">' + (ava ? '<img src="' + ava + '" alt="">' : XZ.face()) + '</span>';
       });
       if (!cells.length) return XZ.face();
       return '<span class="group-ava g' + cells.length + '">' + cells.join('') + '</span>';
     }
-    var a = c.avatar;
+    var a = safeSrc(c.avatar);
     return a ? '<img src="' + a + '" alt="">' : XZ.face();
   };
 
@@ -1331,7 +2096,8 @@
   };
   XZ.meHTML = function (cid) {
     var m = XZ.meOf(cid);
-    return m.avatar ? '<img src="' + XZ.esc(m.avatar) + '" alt="">' : XZ.face();
+    var a = safeSrc(m.avatar);
+    return a ? '<img src="' + a + '" alt="">' : XZ.face();
   };
   XZ.meName = function (cid) { return XZ.meOf(cid).name || '我'; };
 
@@ -1413,7 +2179,14 @@
     root = root || document.getElementById('app') || document.body;
     if (!root || !root.nodeType) return;
     var doc = root.ownerDocument || document;
-    var walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        var el = node.nodeType === 1 ? node : node.parentNode;
+        if (!el || el.nodeType !== 1) return NodeFilter.FILTER_ACCEPT;
+        if (TA_SKIP_TAG[el.nodeName] || (el.closest && el.closest(TA_SKIP))) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
     var hits = [], n = walker.nextNode();
     while (n) {
       var orig = TA_ORIG.has(n) ? TA_ORIG.get(n) : n.nodeValue;
@@ -1430,6 +2203,24 @@
     /* 遍历走完再统一落字：边走边改会打断 TreeWalker 的即时语义 */
     for (var i = 0; i < hits.length; i += 2) hits[i].nodeValue = hits[i + 1];
   };
+  /* 整页重画的观察器闸门（2026-11-26）：繁體档有两枚全页 MutationObserver
+     （这里换称呼、lang.js 转繁），一次 innerHTML 重画两枚各走一遍树。批量替换
+     的地方先用 XZ.domBatch 把它们摘掉，收尾再接回——中间那段改动不再触发回调。 */
+  var domObs = [];
+  XZ.registerDomObserver = function (disc, conn) {
+    domObs.push({ disc: disc, conn: conn });
+  };
+  XZ.domBatch = function (fn) {
+    var i, live = [];
+    for (i = 0; i < domObs.length; i++) {
+      live.push(domObs[i]);
+      try { domObs[i].disc(); } catch (e) {}
+    }
+    try { return fn(); } finally {
+      for (i = 0; i < live.length; i++) { try { live[i].conn(); } catch (e) {} }
+    }
+  };
+
   /* 后到的文案：弹层、抽屉、现画的清单都在首屏之后才进 DOM，
      挂一枚观察器兜住——只订阅 childList（taPaint 改的是 characterData，不会自己触发自己）。
      换人／改称呼时屏上那批旧节点不重画，另由 app.js 再补一发整壳重画。 */
@@ -1437,24 +2228,47 @@
     if (typeof MutationObserver !== 'function') return;
     var app = document.getElementById('app');
     if (!app) return;
+    var opts = { childList: true, subtree: true };
     var obs = new MutationObserver(function (list) {
       for (var i = 0; i < list.length; i++) {
         var added = list[i].addedNodes;
         for (var j = 0; j < added.length; j++) {
           var nd = added[j];
-          if (!nd || nd.nodeType !== 1) continue;
+          if (!nd || nd.nodeType !== 1 || nd.id === 'chatList') continue;
+          /* [data-no-conv] 是语言层的逃生口，那底下的字归 lang.js 管也不归这枚管；
+             早退，别为它白走一次 textContent + TreeWalker。 */
+          if (nd.closest && (nd.closest('[data-no-conv]') || nd.closest(TA_SKIP))) continue;
           var tx = nd.textContent || '';
           if (tx.indexOf('他') >= 0 || tx.indexOf('TA') >= 0) XZ.taPaint(nd);
         }
       }
     });
-    obs.observe(app, { childList: true, subtree: true });
+    obs.observe(app, opts);
+    if (XZ.registerDomObserver) XZ.registerDomObserver(function () { obs.disconnect(); }, function () { obs.observe(app, opts); });
   })();
 
   XZ.esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  };
+
+  /* 抬头「摊成整页」钮（2026-12-01，用户：「全屏的按钮没有任何设计，一个莫名其妙的方框」）。
+     · 商场那枚 .gf-full 此前**一条样式都没有**＝浏览器默认按钮：灰底 rgb(240,240,240)
+       ＋2px 黑边＋直角＋13.5px 黑字，比标题还重，就是用户圈的那个方框。
+     · 外卖那枚 .wm-full-btn 挂在 .stk-x 上，跟旁边的「收起」长得一模一样（11px 灰字），
+       四个字「搜索/订单/我的菜/全屏」平铺一行，读不出哪个是「摊开」。
+     现在两处共用这一枚：四角括号向外（与抽屉「全屏模式」同一形状，同语义同一个图标）
+     ＋26px 轻玻璃圆钮（材质照 .stk-books：--card-2 底＋--edge-hair 内描边）。
+     它与旁边文字「收起」分成两层：圆钮＝把这一屏摊成整页，文字＝退出。
+     ⚠ 这是次要操作：别加实底强调色、别写回「全屏查看」四个字（半屏抬头放不下第二串字）。 */
+  XZ.hdExpandHTML = function (act, label) {
+    var t = XZ.esc(label || '摊成整页');
+    return '<button class="hd-exp" type="button" data-act="' + XZ.esc(act) + '" aria-label="' + t + '" title="' + t + '">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M9.4 4H5.9C4.85 4 4 4.85 4 5.9V9.4"/><path d="M14.6 4h3.5c1.05 0 1.9.85 1.9 1.9V9.4"/>' +
+      '<path d="M20 14.6v3.5c0 1.05-.85 1.9-1.9 1.9H14.6"/><path d="M4 14.6v3.5c0 1.05.85 1.9 1.9 1.9H9.4"/>' +
+      '</svg></button>';
   };
 
   /* 图片读进来先压到 240px 再进 data（头像、信件配图共用）。
@@ -1607,17 +2421,38 @@
      现在挂给 .chat-scroll：只有聊天页的记录区吃这张图，别的页各用各的。
      2026-11-21 聊天美化 v2：壁纸改成按人的图库（look.bg.gallery/active），
      图库里有选中的一张就优先用它；没有才回落到旧的整站「聊天的图」。 */
+  /* 图是异步换地址的：换人、清图后早先那把钥匙的 Promise 还可能晚到。
+     两条路各记一个代次，只有最新的一拍准落 paintVar，旧图不许再挂回根变量。 */
+  var chatPicGen = 0, callPicGen = 0;
   XZ.applyChatPic = function () {
+    var gen = ++chatPicGen;
     var L = (XZ.lookOf && XZ.lookOf(XZ.contactId ? XZ.contactId() : '')) || {};
     var bg = (L.bg && typeof L.bg === 'object') ? L.bg : {};
     var key = (Array.isArray(bg.gallery) && bg.gallery[bg.active]) || '';
     if (key && XZ.media && XZ.media.url) {
       Promise.resolve(XZ.media.url(key)).then(function (u) {
-        if (u) paintVar('--cx-img', u, 'data-cx');
+        if (u && gen === chatPicGen) paintVar('--cx-img', u, 'data-cx');
       }).catch(function () {});
       return;
     }
     paintVar('--cx-img', XZ.pics().chuanxun, 'data-cx');
+  };
+
+  /* 通话背景（2026-11-29）：美化「背景」那一块自己传的一张，铺在通话层 .call-bg 上。
+     字节跟壁纸同一条路进 IndexedDB，data 里只留钥匙；没传就把变量摘掉，
+     通话层 CSS 会回落到旧的「聊天的图」——老账号不用动也能照旧显示。 */
+  XZ.applyCallPic = function () {
+    var gen = ++callPicGen;
+    var L = (XZ.lookOf && XZ.lookOf(XZ.contactId ? XZ.contactId() : '')) || {};
+    var CB = (L.callbg && typeof L.callbg === 'object') ? L.callbg : {};
+    var key = CB.key || '';
+    if (key && XZ.media && XZ.media.url) {
+      Promise.resolve(XZ.media.url(key, CB.inline || undefined)).then(function (u) {
+        if (u && gen === callPicGen) paintVar('--callbg-img', u, 'data-callbg');
+      }).catch(function () {});
+      return;
+    }
+    paintVar('--callbg-img', '', 'data-callbg');
   };
 
   /* ---------- 聊天美化 v2（2026-11-21）：每联系人可覆盖 ----------
@@ -1625,7 +2460,7 @@
      「方案库」存 settings.look.schemes（全局，跟着整包导出走）。
      ⚠ 只合并这一张清单里的组——lookTab / lookScope / schemes / custom（自己调）
      这些是流程与全局账，按人覆盖没有意义，别塞进来。 */
-  var LOOK_GROUPS = ['cust', 'ext', 'bg', 'me', 'ta', 'radius', 'qstyle', 'veil'];
+  var LOOK_GROUPS = ['cust', 'ext', 'bg', 'callbg', 'me', 'ta', 'radius', 'qstyle', 'veil'];
   function lookRoot() {
     var d = XZ.data;
     d.settings = d.settings || {};
@@ -1741,7 +2576,11 @@
       }
       any = true;
     });
-    return any ? out : null;
+    /* 通话背景的字节在本机 IndexedDB，钥匙换台机器就对不上了——跟壁纸相册的
+       数组一样不进导入；本机存的方案照旧能被 beautyApply 原样还原。 */
+    if (out.callbg && typeof out.callbg === 'object') delete out.callbg;
+    /* 只剩这一组时 out 已被清空，不能再拿循环里留下的 any=true 骗过导入口。 */
+    return Object.keys(out).length ? out : null;
   };
 
 
@@ -1975,6 +2814,7 @@
     var c = XZ.contact(cid);
     if (!c) return null;
     patch = patch || {};
+    var shortcutDirty = false;
     /* 手改头像/昵称＝脱离装扮池（2026-11-19）：值**真的变了**才断开——
        编辑面板每次存档都带全量 patch，什么都没动时不能把池子链接也剪了。
        decoOf 在 core 里定义在这后面，运行时才调，顺序没问题。 */
@@ -1991,13 +2831,16 @@
     }
     if (patch.name !== undefined) {
       var n = String(patch.name).trim();
-      if (n) c.name = n;
+      if (n && n !== c.name) { c.name = n; shortcutDirty = true; }
     }
     if (patch.sign !== undefined) c.sign = String(patch.sign || '').trim();
-    if (patch.avatar !== undefined) c.avatar = String(patch.avatar || '');
+    if (patch.avatar !== undefined && String(patch.avatar || '') !== c.avatar) {
+      c.avatar = String(patch.avatar || ''); shortcutDirty = true;
+    }
     /* 称呼：只认 'he' / 'she'，别的（含空串）都是「没设置」。
        传 undefined＝这次不动它（编辑面板没开这一格时别把它抹掉）。 */
     if (patch.gender !== undefined) c.gender = (patch.gender === 'he' || patch.gender === 'she') ? patch.gender : '';
+    if (patch.notifyRingtone !== undefined) c.notifyRingtone = String(patch.notifyRingtone || '').slice(0, 500);
     if (patch.me && typeof patch.me === 'object') {
       c.me = {
         name: String(patch.me.name == null ? '' : patch.me.name).trim(),
@@ -2008,6 +2851,7 @@
        「拉进/移出」的系统行由编辑器按前后差集现拼（谁变了谁知道）。 */
     if (patch.members !== undefined) c.members = normMembers(patch.members);
     XZ.touch();
+    if (shortcutDirty && XZ.apkShortcutsSync) { try { XZ.apkShortcutsSync(true); } catch (e) {} }
     return c;
   };
 
@@ -2045,13 +2889,46 @@
     var i = -1;
     for (var k = 0; k < list.length; k++) if (list[k].id === id) { i = k; break; }
     if (i < 0) return false;
+    var deletedXinxun = XZ.data.xinxunByCid && XZ.data.xinxunByCid[id];
     list.splice(i, 1);
     if (XZ.data.chats) delete XZ.data.chats[id];
     if (XZ.data.cardSrc) delete XZ.data.cardSrc[id];
     XZ.groups().forEach(function (g) {
       if (g.scope === 'own' && g.contactId === id) { g.scope = 'public'; g.contactId = ''; }
     });
+    /* 这一位的私人账随人一起收；用户自己建的字卡与「我的」册不在这里。 */
+    ['dailyByCid', 'dailyLogByCid', 'gifts', 'glyphs', 'deco', 'cdDraw', 'boxes',
+      'cabinet', 'spirit', 'anniv', 'callSettingsBy', 'callBoostBy', 'takeout', 'xinxunByCid',
+      'dailylife', 'giftAutoDay'].forEach(function (k) {
+      if (XZ.data[k] && typeof XZ.data[k] === 'object') delete XZ.data[k][id];
+    });
+    if (deletedXinxun && XZ.data.xinxun === deletedXinxun) XZ.data.xinxun = null;
+    if (Array.isArray(XZ.data.letters)) XZ.data.letters = XZ.data.letters.filter(function (x) { return !x || XZ.letterCid(x) !== id; });
+    if (Array.isArray(XZ.data.calls)) XZ.data.calls = XZ.data.calls.filter(function (x) { return !x || x.cid !== id; });
+    if (XZ.data.dlLib && XZ.data.dlLib.own) delete XZ.data.dlLib.own[id];
+    if (XZ.data.misc) {
+      if (Array.isArray(XZ.data.misc.status)) XZ.data.misc.status.forEach(function (g) {
+        if (g && g.scope === 'own' && g.contactId === id) { g.scope = 'public'; g.contactId = ''; }
+      });
+      if (Array.isArray(XZ.data.misc.statusLog)) XZ.data.misc.statusLog = XZ.data.misc.statusLog.filter(function (x) { return !x || x.cid !== id; });
+    }
+    if (XZ.data.mailAt) delete XZ.data.mailAt[id];
+    if (XZ.data.asAt) delete XZ.data.asAt[id];
+    if (XZ.data.takeoutAuto) {
+      if (XZ.data.takeoutAuto.at) delete XZ.data.takeoutAuto.at[id];
+      if (XZ.data.takeoutAuto.day) delete XZ.data.takeoutAuto.day[id];
+    }
+    if (XZ.data.seen) delete XZ.data.seen['chat:' + id];
+    if (XZ.data.minimax && XZ.data.minimax.voiceByCid) delete XZ.data.minimax.voiceByCid[id];
+    if (XZ.data.settings) {
+      if (XZ.data.settings.byCid) delete XZ.data.settings.byCid[id];
+      if (XZ.data.settings.lookByCid) delete XZ.data.settings.lookByCid[id];
+      if (XZ.data.settings.rpWalletByCid) delete XZ.data.settings.rpWalletByCid[id];
+    }
+    if (XZ.cxReplyDel) XZ.cxReplyDel(id);
+    if (XZ.mailReplyDel) XZ.mailReplyDel(id);
     if (XZ.data.activeChat === id) XZ.data.activeChat = list[0].id;
+    if (XZ.permApply) { try { XZ.permApply(); } catch (e) {} }
     XZ.touch();
     return true;
   };
@@ -2065,6 +2942,12 @@
     XZ.chat(hit.id);
     /* 走进这一位＝TA 的消息已经看得见，属于 TA 的横幅当场收起（言字卡 deskPopDismissChat 同口径） */
     if (XZ.notify && XZ.notify.dismissChat) XZ.notify.dismissChat(hit.id);
+    /* 桌面小组件徽标收掉 + 长按图标「回给 <名字>」按最近会话换人（APK；其余平台空转）。
+       切人喊一声最省事：这两口自己节流/判据，浏览器里摸不到桥就是 no-op。 */
+    if (XZ.markChatSeen) { try { XZ.markChatSeen(hit.id); } catch (e) {} }
+    if (XZ.apkWidgetSeen) { try { XZ.apkWidgetSeen(hit.id); } catch (e) {} }
+    if (XZ.apkShortcutsSync) { try { XZ.apkShortcutsSync(); } catch (e) {} }
+    if (XZ.permApply) { try { XZ.permApply(); } catch (e) {} }
     XZ.touch();
     return true;
   };
@@ -2091,14 +2974,26 @@
       return false;
     });
   };
-  /* 群里那一条消息署谁的名：活人念现名（改名跟着改），人没了念快照（言字卡口径）。 */
+  /* 这一位在群里的按成员设置（2026-11-26）：没设过返回 null。 */
+  XZ.memberCfg = function (gid, senderId) {
+    if (!gid || !senderId) return null;
+    var ms = XZ.membersOf(gid);
+    for (var i = 0; i < ms.length; i++) if (ms[i].id === senderId) return ms[i];
+    return null;
+  };
+  /* 群里那一条消息署谁的名：群内单独称呼 > 活人现名（改名跟着改） > 快照（言字卡口径）。 */
   XZ.memberName = function (gid, senderId) {
     if (!senderId) return '';
+    var cfg = XZ.memberCfg(gid, senderId);
+    if (cfg && cfg.nick) return cfg.nick;
     var list = XZ.contacts();
     for (var i = 0; i < list.length; i++) if (list[i].id === senderId) return list[i].name || '联系人';
-    var ms = XZ.membersOf(gid);
-    for (var j = 0; j < ms.length; j++) if (ms[j].id === senderId) return ms[j].name || '已退出的成员';
-    return '已退出的成员';
+    return (cfg && cfg.name) || '已退出的成员';
+  };
+  /* 群里的朗读音色：按成员设了的优先，没设就由调用方回落到他自己那一份。 */
+  XZ.memberVoice = function (gid, senderId) {
+    var cfg = XZ.memberCfg(gid, senderId);
+    return (cfg && cfg.voice) || '';
   };
   /* 发言人的头像：活人走他自己的脸；人没了＝默认人形，别把第一位的脸错安给他。 */
   XZ.memberFaceHTML = function (senderId) {
@@ -2136,12 +3031,20 @@
 
   /* 这组字卡，某一位现在用不用得上。
      cid 显式传进来＝按**那一位**的取卡总闸判（信箱给谁写信就用谁那一本，
-     不能拿「此刻开着的会话」冒充收信人——言字卡 groupUsableFor 同一条课）。 */
-  XZ.groupUsableFor = function (g, cid) {
+     不能拿「此刻开着的会话」冒充收信人——言字卡 groupUsableFor 同一条课）。
+     第三参 chat（2026-11-28，绑群配套）：这句话**落在哪本会话**——绑给群的专属
+     只在那一本群里用得上；不给＝照旧按此刻开着的会话（回话链就是活会话，等价）。 */
+  XZ.groupUsableFor = function (g, cid, chat) {
     if (!g || g.off) return false;
     var who = cid || XZ.contactId();
+    var to = chat || XZ.contactId();
     var src = XZ.srcOf(who);
-    if (g.scope === 'own') return g.contactId === who && src.own !== false;
+    if (g.scope === 'own') {
+      /* 绑给群：这本专属属于那个群——群里谁开口都抽得到（言字卡 utils.js
+         chatCardOwners 的群那一半；绑给成员的照旧只给那一位，#577 收窄不动）。 */
+      if (XZ.isGroup && XZ.isGroup(g.contactId)) return g.contactId === to && XZ.srcOf(to).own !== false;
+      return g.contactId === who && src.own !== false;
+    }
     return src.pub !== false;
   };
   XZ.groupUsable = function (g) { return XZ.groupUsableFor(g, XZ.contactId()); };
@@ -2172,12 +3075,13 @@
      'ask'          → 「问问 TA」那几组（组上 ask 标记）
      { group: id }  → 某一组（心讯按组抽牌）
      第二参 cid（2026-11-21 群聊配套）：不给＝照旧按此刻开着的会话；
-     群里说话按**发言人自己**那一本收窄（言字卡 BUGS #577 同口径），显式传成员 cid。 */
-  XZ.pool = function (arg, cid) {
+     群里说话按**发言人自己**那一本收窄（言字卡 BUGS #577 同口径），显式传成员 cid。
+     第三参 chat（2026-11-28 绑群配套）：这句话落在哪本会话——绑给群的专属按它判。 */
+  XZ.pool = function (arg, cid, chat) {
     var out = [];
     var byGroup = arg && typeof arg === 'object' ? arg.group : '';
     XZ.groups().forEach(function (g) {
-      if (!XZ.groupUsableFor(g, cid)) return;
+      if (!XZ.groupUsableFor(g, cid, chat)) return;
       if (g.category !== '主字卡') return;
       /* private 的册子（秘密）只按组抽，绝不进通用池 —— TA 不该抽到它来回我。 */
       if (g.private && byGroup !== g.id) return;
@@ -2189,8 +3093,8 @@
   };
 
   var recent = [];
-  XZ.pick = function (arg, cid) {
-    var pool = XZ.pool(arg, cid);
+  XZ.pick = function (arg, cid, chat) {
+    var pool = XZ.pool(arg, cid, chat);
     if (!pool.length) return '';
     var cand = pool.filter(function (c) { return recent.indexOf(c) < 0; });
     if (!cand.length) cand = pool;
@@ -2210,8 +3114,8 @@
 
   /* 规整后的多字卡配置。老档没有这一项时走兜底档：
      开 · 38% · 2~5 张 · 固定空格（与 defaults() 里那份必须一致）。 */
-  XZ.multiCfg = function () {
-    var s = (XZ.data && XZ.data.settings) || {};
+  XZ.multiCfg = function (cid) {
+    var s = XZ.settingsOf(cid);
     var m = (s.multiCard && typeof s.multiCard === 'object') ? s.multiCard : {};
     var on = m.on === undefined ? true : !!m.on;
     var pct = Math.max(0, Math.min(100, Math.round(m.pct == null ? 38 : m.pct)));
@@ -2228,8 +3132,8 @@
 
   /* 这一条回话用几张卡：先掷概率（没掷中就一张），
      掷中了再按 min~max 定张数。 */
-  XZ.cardsPerBubble = function () {
-    var c = XZ.multiCfg();
+  XZ.cardsPerBubble = function (cid) {
+    var c = XZ.multiCfg(cid);
     if (!c.on) return 1;
     if (Math.random() * 100 >= c.pct) return 1;
     return c.min + Math.floor(Math.random() * Math.max(1, c.max - c.min + 1));
@@ -2241,10 +3145,10 @@
      但那道缝仍然要隔开：改成空格。卡与卡必须分得清，这是硬规矩。
      第二参 forceSpace（2026-11-18）：信箱自己那枚总闸关着时由调用方传 true＝
      只按空格拼，不借聊天页「拼接随机标点」那一份（两处设置互不影响）。 */
-  XZ.joinCards = function (parts, forceSpace) {
+  XZ.joinCards = function (parts, forceSpace, cid) {
     var list = (parts || []).filter(function (x) { return x !== '' && x != null; });
     if (list.length <= 1) return list.join('');
-    var c = XZ.multiCfg();
+    var c = XZ.multiCfg(cid);
     var out = String(list[0]);
     for (var i = 1; i < list.length; i++) {
       var prev = out.slice(-1);
@@ -2259,16 +3163,16 @@
   /* 这一轮回话怎么排：几条、每条几张卡、卡与卡怎么拼。
      cap（2026-11-18「让对方继续说」补）：给正数＝条数封顶——「继续说」的快速档
      （csNormal 关）只回一条，就用 planReply(1)；不给＝照旧按 bubbles 掷。 */
-  XZ.planReply = function (cap, cid) {
-    var s = XZ.data.settings;
+  XZ.planReply = function (cap, cid, chat) {
+    var s = XZ.settingsOf(cid);
     var n = 1 + Math.floor(Math.random() * Math.max(1, s.bubbles || 1));
     if (cap != null && cap > 0) n = Math.min(n, Math.max(1, Math.round(cap)));
     var out = [];
     for (var i = 0; i < n; i++) {
-      var k = XZ.cardsPerBubble();
+      var k = XZ.cardsPerBubble(cid);
       var parts = [];
-      for (var j = 0; j < k; j++) { var c = XZ.pick('main', cid); if (c) parts.push(c); }
-      if (parts.length) out.push(XZ.joinCards(parts));
+      for (var j = 0; j < k; j++) { var c = XZ.pick('main', cid, chat); if (c) parts.push(c); }
+      if (parts.length) out.push(XZ.joinCards(parts, false, cid));
     }
     return out;
   };
@@ -2278,13 +3182,13 @@
      池空返回 ''——掷中了没货就照常发字，**回话不会因此变空**。
      pickCatAt（2026-11-18）多带两枚：这张是从哪一本书（公用/专属）、哪个组抽出来的。
      表情收纳要凭这两枚把 TA 用过的卡归回原架子——只给一个字符串就不知道它属于谁。 */
-  XZ.pickCatAt = function (cat, cid) {
+  XZ.pickCatAt = function (cat, cid, chat) {
     var who = cid || XZ.contactId();
     var pool = [];
     XZ.groups().forEach(function (g) {
       if (!g || g.category !== cat) return;
       if (g.private) return;
-      if (!XZ.groupUsableFor(g, who)) return;
+      if (!XZ.groupUsableFor(g, who, chat)) return;
       (g.cards || []).forEach(function (x) {
         if (x) pool.push({ card: x, book: g.scope === 'own' ? 'own' : 'public', gid: g.id });
       });
@@ -2310,22 +3214,22 @@
      全部落空返回 null＝这条照常发字。判定只在这一处，面板（app.js）只调参。
      另带 cat / card / book（2026-11-18）：表情收纳要知道 TA 用的到底是哪一张、
      属于哪一类哪一本——光有推送出去的那一份（剥了前缀的钥匙、拼好的整句）认不回来。 */
-  XZ.bubbleMedia = function (cid, text) {
-    var s = (XZ.data && XZ.data.settings) || {};
+  XZ.bubbleMedia = function (cid, text, chat) {
+    var s = XZ.settingsOf(cid);
     function hit(k, def, gate) {
       /* 权限中心的总闸在掷签之前：关掉时一颗骰子都不掷，概率原样留着。 */
-      if (gate && !XZ.permOn(gate)) return false;
+      if (gate && !XZ.permOn(gate, cid)) return false;
       var v = s[k];
       var p = v == null ? def : Math.max(0, Math.min(100, Math.round(+v || 0)));
       return p > 0 && Math.random() * 100 < p;
     }
     function mediaOf(cat) {
-      var p = XZ.pickCatAt(cat, cid);
+      var p = XZ.pickCatAt(cat, cid, chat);
       if (!p || typeof p.card !== 'string' || p.card.indexOf(XZ.IDB_PREFIX) !== 0) return null;
       return { key: p.card.slice(XZ.IDB_PREFIX.length), card: p.card, book: p.book };
     }
     function textOf(cat) {
-      var p = XZ.pickCatAt(cat, cid);
+      var p = XZ.pickCatAt(cat, cid, chat);
       if (!p || typeof p.card !== 'string' || XZ.isIdbKey(p.card)) return null;
       return { card: p.card, book: p.book };
     }
@@ -2336,13 +3240,17 @@
     if (hit('imageProb', 5, 'mediaWhole') && (k = mediaOf('图片')))
       return { text: '', extra: { kind: 'image', imgKind: 'image', media: k.key }, label: '[图片]',
         cat: '图片', card: k.card, book: k.book };
-    if (hit('voiceProb', 5, 'mediaWhole') && (k = mediaOf('语音')))
-      return { text: '', extra: { kind: 'voice', media: k.key, dur: 1 + Math.floor(Math.random() * 9) }, label: '[语音]',
+    if (hit('voiceProb', 5, 'mediaWhole') && (k = mediaOf('语音'))) {
+      /* 真时长优先（2026-11-30）：库里录的时候记了秒数就用它，
+         老档/导入没记的才现掷一个展示值——不再让真语音配假秒数。 */
+      var vd = XZ.voiceDurOf(k.card) || (1 + Math.floor(Math.random() * 9));
+      return { text: '', extra: { kind: 'voice', media: k.key, dur: vd }, label: '[语音]',
         cat: '语音', card: k.card, book: k.book };
+    }
     if (hit('emojiProb', 8, 'mediaWhole') && (t = textOf('emoji')))
       return { text: t.card, extra: null, label: t.card, cat: 'emoji', card: t.card, book: t.book };
     if (hit('kaomojiProb', 5, 'kaomoji') && (t = textOf('颜文字')) && text)
-      return { text: XZ.joinCards([text, t.card]), extra: null, label: XZ.joinCards([text, t.card]),
+      return { text: XZ.joinCards([text, t.card], false, cid), extra: null, label: XZ.joinCards([text, t.card], false, cid),
         cat: '颜文字', card: t.card, book: t.book };
     return null;
   };
@@ -2354,16 +3262,16 @@
      正文已经没货，再掷概率等于默认 90% 的轮次白白哑掉。
      mediaWhole 总闸照旧尊重：闸关着＝整条换媒体这条路整条关，返回 null。
      只在「正文池确认为空」的轮次调用（调用方见 asTick / 聊天回话），别处别接。 */
-  XZ.mediaReply = function (cid) {
-    if (XZ.permOn && !XZ.permOn('mediaWhole')) return null;
+  XZ.mediaReply = function (cid, chat) {
+    if (XZ.permOn && !XZ.permOn('mediaWhole', cid)) return null;
     var who = cid || XZ.contactId();
     function mediaOf(cat) {
-      var p = XZ.pickCatAt(cat, who);
+      var p = XZ.pickCatAt(cat, who, chat);
       if (!p || typeof p.card !== 'string' || p.card.indexOf(XZ.IDB_PREFIX) !== 0) return null;
       return { key: p.card.slice(XZ.IDB_PREFIX.length), card: p.card, book: p.book };
     }
     function textOf(cat) {
-      var p = XZ.pickCatAt(cat, who);
+      var p = XZ.pickCatAt(cat, who, chat);
       if (!p || typeof p.card !== 'string' || XZ.isIdbKey(p.card)) return null;
       return { card: p.card, book: p.book };
     }
@@ -2383,20 +3291,25 @@
   };
 
   /* 媒体单发的落账口（空字池兜底用，asTick 走这条）：med＝XZ.mediaReply 的产物，
-     落账、收纳、通知与 asSpeak 同一套，只是不再二次掷签。 */
-  XZ.asSpeakMedia = function (cid, med) {
+     落账、收纳、通知与 asSpeak 同一套，只是不再二次掷签。
+     第三参 to（2026-11-28 #216 配套）：落点会话，与 asSpeak 同一套署名/横幅口径。 */
+  XZ.asSpeakMedia = function (cid, med, to) {
     if (!med) return 0;
-    XZ.push('ta', med.text, med.extra, cid);
+    to = to || cid;
+    var grp = to !== cid;
+    var extra = med.extra;
+    if (grp) extra = Object.assign({}, extra || null, { sender: cid });
+    XZ.push('ta', med.text, extra, to);
     if (XZ.stkFavCollect) XZ.stkFavCollect(cid, med);
     XZ.touch();
     var o = {
-      title: XZ.contactName(cid),
-      body: med.label || med.text,
+      title: XZ.contactName(to),
+      body: (grp ? XZ.memberName(to, cid) + '：' : '') + (med.label || med.text),
       src: 'chat',
-      uid: 'chat:' + cid,
-      cid: cid,
+      uid: 'chat:' + to,
+      cid: to,
       med: med,
-      action: function () { XZ.notify.openChat(cid); }
+      action: function () { XZ.notify.openChat(to); }
     };
     if (XZ.view === 'chuanxun') XZ.notifyFor('chuanxun', o);
     else XZ.notify.send(o);
@@ -2413,7 +3326,7 @@
      池子只认 `idb:` 钥匙（跟 mediaOf 同一条课：内联 data: 的大图不进消息）。
      返回 null＝这条不带图；返回 { extra, label, cat, picks } 供回话链拼装与表情收纳。 */
   XZ.tsAttach = function (cid, text) {
-    var s = (XZ.data && XZ.data.settings) || {};
+    var s = XZ.settingsOf(cid);
     /* tsOn 与权限中心的「附带图片」是同一枚键，只看这一枚。
        别再叠 mediaWhole（「整条换成图或语音」）：那是并列的另一枚开关，
        关掉整条换图不该连带掐掉「字照说、图跟着」这条独立链路。 */
@@ -2611,7 +3524,7 @@
      改成面板里点一下、TA 随机抽一屉（XZ.stkWantDraw），老设置键 stkWantPct 由此作废，
      档里留着也不认。判定只此一处，返回是否收进去了，调用方只当通知。 */
   XZ.stkFavCollect = function (cid, med) {
-    if (!XZ.permOn('stkFav')) return '';
+    if (!XZ.permOn('stkFav', cid)) return '';
     if (!med || typeof med !== 'object') return '';
     if (XZ.STK_FAV_CATS.indexOf(med.cat) < 0) return '';
     if (typeof med.card !== 'string' || !med.card) return '';
@@ -2619,7 +3532,7 @@
     if (/^data:/i.test(med.card)) return '';
     /* 已经在架子上的不再掷：同一张不许重复归入（含「换个架子再记一次」）。 */
     if (XZ.stkFavAt(cid, med.card, med.cat)) return '';
-    var s = (XZ.data && XZ.data.settings) || {};
+    var s = XZ.settingsOf(cid);
     var v = s.stkLikePct;
     var p = v == null ? 6 : Math.max(0, Math.min(100, Math.round(+v || 0)));
     if (!(p > 0 && Math.random() * 100 < p)) return '';
@@ -2888,7 +3801,7 @@
      提及（mentionChatPct，出厂 30%）：从聊天里挑一句你说过的短话揉进正文；
      两枚都掷不中、或没材料，就落回纯字卡回信——**回信不会是空的**。 */
   XZ.planLetter = function (cid) {
-    var s = XZ.data.settings;
+    var s = XZ.settingsOf(cid);
     var who = cid || XZ.contactId();
     var quotePct = s.quoteLetterPct == null ? 25 : s.quoteLetterPct;
     var mentionPct = s.mentionChatPct == null ? 30 : s.mentionChatPct;
@@ -2959,8 +3872,8 @@
 
   /* 规整过的信箱参数。老档没有 settings.mail → 全走出厂值，
      升级后行为只多一件事（TA 会自己写信来），不会把别的节奏带跑。 */
-  XZ.mailCfg = function () {
-    var s = (XZ.data && XZ.data.settings) || {};
+  XZ.mailCfg = function (cid) {
+    var s = XZ.settingsOf(cid);
     var m = (s.mail && typeof s.mail === 'object') ? s.mail : {};
     var minMin = mailNum(m.minMin, 1, 1440, 1);
     /* 一封信几张卡：1~999（2026-11-20 照言字卡抬的，原先钉在 1~10＝信只有一两句话），
@@ -2968,7 +3881,7 @@
     var minCards = mailNum(m.minCards, 1, 999, 10);
     var minImages = mailNum(m.minImages, 0, 9, 0);
     var replyMin = mailNum(m.replyMin, 1, 3600, 14);
-    return {
+    var c = {
       on: m.on !== false,
       daily: mailNum(m.daily, 0, 20, 2),
       pct: mailNum(m.pct, 0, 100, 60),
@@ -2991,6 +3904,8 @@
       replyMin: replyMin,
       replyMax: Math.max(replyMin, mailNum(m.replyMax, 1, 3600, 34))
     };
+    XZ.settingPatch(cid, 'mail', c);
+    return XZ.settingsOf(cid).mail;
   };
 
   /* 写信能用的文本卡池（按**收信那一位**取）：
@@ -2998,7 +3913,7 @@
      图片卡是 idb: 钥匙，拼进正文只会印出乱码——挡在池外（言字卡 cardText 那把尺同口径）。
      private 的册子（秘密）不进通用池：TA 不该把秘密写进信里。 */
   XZ.letterPool = function (cid) {
-    var c = XZ.mailCfg();
+    var c = XZ.mailCfg(cid);
     var who = cid || XZ.contactId();
     var cats = ['主字卡'];
     if (c.useKaomoji) cats.push('颜文字');
@@ -3019,7 +3934,7 @@
   /* 一封新信的正文：区间内掷张数，逐张取卡，再走唯一的拼接口径。
      池空时返回 ''——调用方静默跳过，不写一封空信。 */
   XZ.letterBody = function (cid) {
-    var c = XZ.mailCfg();
+    var c = XZ.mailCfg(cid);
     var pool = XZ.letterPool(cid);
     if (!pool.length) return '';
     var maxN = Math.min(c.maxCards, pool.length);
@@ -3028,7 +3943,7 @@
     var parts = [];
     for (var i = 0; i < n; i++) parts.push(pool[Math.floor(Math.random() * pool.length)]);
     /* 信内部那枚总闸关着＝只按空格拼（不借聊天页「拼接随机标点」） */
-    return XZ.joinCards(parts, !c.punct);
+    return XZ.joinCards(parts, !c.punct, cid);
   };
 
   /* 信里夹的图（言字卡 _mbAttachImgs 同口径）：
@@ -3036,7 +3951,7 @@
      张数在下限~上限里现掷，顶到库里那么多张为止；同一封不夹同一张两次。
      返回的是卡里那把 `idb:key` 钥匙，展示时由页面换回地址。 */
   XZ.mailImgs = function (cid) {
-    var c = XZ.mailCfg();
+    var c = XZ.mailCfg(cid);
     if (c.maxImages <= 0) return [];
     var who = cid || XZ.contactId();
     var seen = {};
@@ -3089,6 +4004,55 @@
     var who = cid || XZ.contactId();
     return XZ.letters().filter(function (l) { return l && XZ.letterCid(l) === who; })
       .slice().sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+  };
+
+  /* 列表与往来条共用的一行提要：跳过引用行，空信也不留空白。 */
+  XZ.letterHead = function (m) {
+    var lines = String((m && m.text) || '').split('\n');
+    return lines.filter(function (x) { return x && x.indexOf('> ') !== 0; })[0] || lines[0] || '（空白的信）';
+  };
+
+  /* 一封回信所在的整条往来：沿 replyTo 找到最早那封，再把后续回信按时间接回来。
+     只读真账，不新建关系字段；老信没有 replyTo 时就是单独一封。 */
+  XZ.letterThread = function (m) {
+    if (!m) return [];
+    var book = XZ.letterBook(XZ.letterCid(m)), byId = {}, children = {};
+    book.forEach(function (l) {
+      if (!l || !l.id) return;
+      byId[l.id] = l;
+      if (l.replyTo) (children[l.replyTo] = children[l.replyTo] || []).push(l);
+    });
+    Object.keys(children).forEach(function (id) {
+      children[id].sort(function (a, b) { return (a.t || 0) - (b.t || 0); });
+    });
+    var root = m, guard = 0;
+    while (root && root.replyTo && byId[root.replyTo] && guard++ < 800) root = byId[root.replyTo];
+    var out = [], seen = {};
+    function walk(l) {
+      if (!l || !l.id || seen[l.id]) return;
+      seen[l.id] = 1;
+      out.push(l);
+      (children[l.id] || []).forEach(walk);
+    }
+    walk(root || m);
+    return out.some(function (l) { return l.id === m.id; }) ? out : [m];
+  };
+
+  /* 读信纸上的往来条：最多七封，当前那封永远在中间；点一枚直接跳到同一册的另一封。 */
+  XZ.letterThreadHTML = function (m) {
+    var all = XZ.letterThread(m);
+    if (all.length < 2) return '';
+    var at = all.findIndex(function (l) { return l.id === m.id; });
+    var start = Math.max(0, Math.min(all.length - 7, at - 3));
+    var rows = all.slice(start, start + 7);
+    return '<div class="lf-thread"><span class="lf-thread-t">往来</span><div class="lf-thread-list">' +
+      rows.map(function (l) {
+        var cur = l.id === m.id;
+        return '<button type="button" class="lf-thread-item' + (cur ? ' is-current' : '') + '"' +
+          (cur ? ' aria-current="true"' : '') + ' data-thread-jump="' + XZ.esc(l.id) + '">' +
+          '<span>' + (l.from === 'me' ? '我' : XZ.contactName(XZ.letterCid(l))) + '</span>' +
+          '<b>' + XZ.esc(XZ.letterHead(l)) + '</b><time>' + XZ.dayLabel(l.t) + '</time></button>';
+      }).join('') + '</div></div>';
   };
 
   /* 第几封＝它在那个人那一类信里按时间排第几（最早＝第 1 封）。
@@ -3178,6 +4142,7 @@
         return '<img alt="信里的图" data-ref="' + XZ.esc(u) + '">';
       }).join('') + '</div>' : '') +
       '</div>' +
+      XZ.letterThreadHTML(m) +
       '<div class="lf-sign">— ' + XZ.esc(mine ? XZ.meName(who) : XZ.contactName(who)) + '</div>' +
       '<span class="wax">' + (mine ? '寄' : '收') + '</span>' +
       '</div>';
@@ -3193,6 +4158,17 @@
     l.fav = !l.fav;
     XZ.touch();
     return !!l.fav;
+  };
+
+  /* 标为未读（2026-11-30）：误点开一封之后能退回去。只认来信——
+     自己寄出的信 read 恒 true，标未读没有语义；「拆封才已读」的唯一入口仍是
+     openLetterSheet，这一枚是它明确的反向操作，不是第二条清未读的路。 */
+  XZ.letterMarkUnread = function (id) {
+    var l = XZ.letterById(id);
+    if (!l || l.from !== 'ta' || !l.read) return false;
+    l.read = false;
+    XZ.touch();
+    return true;
   };
 
   /* 收发分栏判定：来信（from=ta）里，若我回过它（存在一封 from=me 的 replyTo
@@ -3243,6 +4219,73 @@
     return { added: added, skipped: skipped, bad: false };
   };
 
+  /* 带图的信箱包（2026-11-30）：老 mailExportText 只带 idb: 钥匙，换台机器
+     夹图全成指不着的空壳，读信那头还静默吞掉。这一对把信里**真正用到**的字节
+     读出来内联进 __mailMedia，导入时写回同一把钥匙的 IDB。
+     ⚠ 只扫信件自身的 img / imgs，不碰字卡库、聊天、装扮的图，也不遍历整只 IDB。
+     老包没有 __mailMedia 照样导入（media=0），老接口 mailExportText/mailImportText
+     一字未动，旧量具与别处调用都不受影响。 */
+  function mailRefsOf(l) {
+    var out = [], seen = {};
+    function add(v) {
+      if (typeof v === 'string' && v.indexOf(XZ.IDB_PREFIX) === 0 && !seen[v]) { seen[v] = 1; out.push(v); }
+    }
+    if (l) { add(l.img); (Array.isArray(l.imgs) ? l.imgs : []).forEach(add); }
+    return out;
+  }
+  XZ.mailExportBundle = function () {
+    var letters = XZ.letters();
+    var refs = {}, media = {}, chain = Promise.resolve();
+    letters.forEach(function (l) { mailRefsOf(l).forEach(function (r) { refs[r] = 1; }); });
+    Object.keys(refs).forEach(function (ref) {
+      chain = chain.then(function () {
+        /* idbGet 默认把 Blob 读回 dataURL——正是要内联进 JSON 的形状（core.js Blob 化口径）。 */
+        return Promise.resolve(XZ.idbGet(ref.slice(XZ.IDB_PREFIX.length))).then(function (v) {
+          if (typeof v === 'string' && v) media[ref] = v;
+        }, function () {});
+      });
+    });
+    return chain.then(function () {
+      var got = Object.keys(media).length;
+      var payload = {
+        app: 'xuzika-mail', version: 2, exportedAt: Date.now(),
+        count: letters.length, letters: letters
+      };
+      if (got) { payload.__mailMedia = media; payload.mediaCount = got; }
+      return { text: JSON.stringify(payload, null, 2), media: got, missing: Object.keys(refs).length - got };
+    });
+  };
+  /* 导入＝按老口径合并信件 + 串行写回图片字节（写不成不挡信件）。
+     返回老字段 {added,skipped,bad} 原样，另加 {media,missing,settle} 给页面出提示。
+     settle 是那条写回链，页面等它落定再说「带回来 N 张图」。 */
+  XZ.mailImportBundle = function (text) {
+    var raw;
+    try { raw = JSON.parse(text); } catch (e) {
+      return { added: 0, skipped: 0, bad: true, media: 0, missing: 0, settle: Promise.resolve() };
+    }
+    var base = XZ.mailImportText(text);
+    if (base.bad) {
+      return { added: 0, skipped: 0, bad: true, media: 0, missing: 0, settle: Promise.resolve() };
+    }
+    var media = (raw && typeof raw === 'object' && raw.__mailMedia && typeof raw.__mailMedia === 'object')
+      ? raw.__mailMedia : {};
+    var want = {}, have = Object.keys(media);
+    have.forEach(function (r) { want[r] = 1; });
+    (Array.isArray(raw.letters) ? raw.letters : []).forEach(function (l) {
+      mailRefsOf(l).forEach(function (r) { if (!want[r]) want[r] = 1; });
+    });
+    var chain = Promise.resolve();
+    have.forEach(function (ref) {
+      chain = chain.then(function () {
+        return Promise.resolve(XZ.idbSet(ref.slice(XZ.IDB_PREFIX.length), media[ref])).then(function () {}, function () {});
+      });
+    });
+    base.media = have.length;
+    base.missing = Object.keys(want).length - have.length;
+    base.settle = chain;
+    return base;
+  };
+
   /* 把一封信摊开（信箱列表、聊天里那行指针、TA 当面摊开三处共用）。
      opts.onReply   给了才画「回一封信」（自己寄出的信没有回的对象）
      opts.onDelete  给了才画「删除」（两段确认，不弹系统 confirm）
@@ -3262,6 +4305,9 @@
     /* 收藏（2026-11-18）：信箱页传 onFav 才画——聊天里那层只是顺手摊开，不摆动作。 */
     if (opts.onFav) acts += '<button class="pbtn ghost' + (m.fav ? ' on' : '') + '" id="lfFav" type="button">' +
       (m.fav ? '已收藏' : '收藏') + '</button>';
+    /* 标未读（2026-11-30）：误点开一封后能退回去。只在信箱页那一层给（传了 onUnread），
+       聊天里顺手摊开的那一层不摆——那是「刚好看到」，不该顺手改信箱状态。 */
+    if (!mine && opts.onUnread) acts += '<button class="pbtn ghost" id="lfUnread" type="button">标未读</button>';
     if (opts.onDelete) acts += '<button class="pbtn ghost" id="lfDel" type="button">删除</button>';
     XZ.sheet(mine ? '寄出的信' : '来信',
       '<div class="lt-read-wrap">' + XZ.letterViewHTML(m) + '</div>',
@@ -3281,6 +4327,13 @@
             else XZ.toast('它可能已经被删掉了。');
           });
         }
+        bd.querySelectorAll('[data-thread-jump]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var t = XZ.letterById(b.getAttribute('data-thread-jump'));
+            if (t) XZ.openLetterSheet(t, opts);
+            else XZ.toast('它可能已经被删掉了。');
+          });
+        });
         var go = inFoot('#lfGo');
         if (go) {
           go.addEventListener('click', function () {
@@ -3297,6 +4350,11 @@
           fav.textContent = on ? '已收藏' : '收藏';
           fav.classList.toggle('on', on);
           if (opts.onFav) opts.onFav(m, on);
+        });
+        var unread = inFoot('#lfUnread');
+        if (unread) unread.addEventListener('click', function () {
+          XZ.closeSheet();
+          if (opts.onUnread) opts.onUnread(m);
         });
         var del = inFoot('#lfDel');
         if (del) {
@@ -3327,42 +4385,56 @@
     }
   };
 
-  /* TA 当面把信摊开（言字卡 mbMaybePushOpen）：两处掷——
-     ①落到这一位的聊天页时；②信正好在开着这一面时到手。
-     掷中＝把这一位最新那封未读信当场摊开（走同一条 openLetterSheet，顺手记已读）。
-     掷完再判一次（延迟期间切走了／正在读别的信／已经自己拆开＝都不硬闯）。 */
+  /* 每封未读信只掷一次；命中后延迟重查页面，避免进页与来信各掷一次。 */
   XZ.maybePushLetter = function (cid, delay) {
     var c = XZ.mailCfg();
     if (!c.pushOn || c.pushPct <= 0) return false;
     var who = cid || XZ.contactId();
-    var un = XZ.letters().filter(function (l) {
-      return l && l.from === 'ta' && !l.read && XZ.letterCid(l) === who;
-    });
-    if (!un.length) return false;
-    if (Math.random() * 100 >= c.pushPct) return false;
-    var m = un[un.length - 1];
+    var m = XZ.letterBook(who).filter(function (l) {
+      return l && l.from === 'ta' && !l.read;
+    })[0];
+    if (!m || m.pushOpening) return false;
+    var hit;
+    if (m.pushTried) {
+      hit = m.pushHit === true;
+    } else {
+      hit = Math.random() * 100 < c.pushPct;
+      m.pushTried = true;
+      m.pushHit = hit;
+      XZ.save();
+    }
+    if (!hit) return false;
     var wait = typeof delay === 'number' ? delay : 700;
+    m.pushOpening = true;
     setTimeout(function () {
-      if (m.read) return;
-      if (!document.body) return;
-      /* 本仓聊天页在 body[data-view] 上叫 chuanxun（app.js 那处统一命名），不是 chat */
+      m.pushOpening = false;
+      var now = XZ.mailCfg();
+      if (!now.pushOn || now.pushPct <= 0 || m.read || !document.body) return;
       if (document.body.dataset.view !== 'chuanxun' && document.body.dataset.view !== 'chat') return;
-      if (XZ.contactId() !== who) return;
-      if (document.querySelector('.ov')) return;   // 已经有一层弹着（读信页/设置）
-      /* 摊开当刻先补一句（言字卡 _mbPushAnnounce）：到站那行多半已被后来消息顶走，
-         此刻屏上没有任何与「现在」同帧的线索会觉得突兀。同一封不重复写。 */
+      if (XZ.contactId() !== who || document.querySelector('.ov')) return;
+      var say = XZ.contactName(who) + (m.kind === 'reply'
+        ? ' 回你一封信，摊开给你看'
+        : ' 写了一封信，摊开给你看');
       var msgs = (XZ.chat(who).msgs || []);
-      var tail = msgs.length ? msgs[msgs.length - 1] : null;
-      if (!(tail && tail.from === 'system' && tail.mbPush && tail.letter === m.id)) {
-        XZ.push('system', XZ.contactName(who) + ' 把一封信摊开给你看', { letter: m.id, mbPush: 1 }, who);
-        XZ.touch();
+      var line = null;
+      for (var i = msgs.length - 1; i >= 0; i--) {
+        if (msgs[i] && msgs[i].from === 'system' && msgs[i].letter === m.id) {
+          line = msgs[i];
+          break;
+        }
       }
+      if (line) {
+        line.text = say;
+        line.mbPush = 1;
+      } else {
+        XZ.push('system', say, { letter: m.id, mbPush: 1 }, who);
+      }
+      XZ.touch();
       XZ.openLetterSheet(m, {
         goMailbox: true,
-        /* 当面摊开也能直接回：把稿纸指给写信那位，跳到写信页落笔。
-           不给这一枚＝聊天里摊开只能「去信箱」，多一步。 */
         onReply: function (mm) {
           XZ.pendingCompose = XZ.letterCid(mm);
+          XZ.pendingReplyTo = mm.id;
           if (XZ.go) XZ.go('letter');
         }
       });
@@ -3387,8 +4459,8 @@
     }).length;
   };
 
-  function mailGap() {
-    var c = XZ.mailCfg();
+  function mailGap(cid) {
+    var c = XZ.mailCfg(cid);
     return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
   }
 
@@ -3433,14 +4505,15 @@
        但不吃今天的额度（XZ.mailTodayCount 把这一批排在外）。 */
     if (opts.test) l.test = true;
     XZ.letters().push(l);
-    /* 信也封顶（2026-11-18）：消息 600、状态史 400 都有顶，信以前没有——
-       一天几封地攒，档只会越用越沉。超 800 删最旧 200（与 msgs 同款「删一批」的口径）。 */
-    if (XZ.letters().length > 800) XZ.letters().splice(0, 200);
+    /* 信件全量保留（2026-11-30 用户口径「我要保存全部信件的」）：原先超 800 就删最旧 200，
+       旧信就这么静默没了。现在一封不删——图片字节另住 IDB，主档里一封信不过几百字节，
+       真正撑爆存储的是媒体不是文本。真写不进去时 persist 派 xz:store-full，界面提示导出备份，
+       绝不再静默丢信。 */
     /* 聊天里那一行：带 letter 键，聊天页据此把它做成可点的指针（点了直达这一封）。
        from:'system' → 不走气泡那套，也不响消息音。落回**收信那一位**的会话，不落此刻开着的。
        提醒形式（2026-11-19）：settings.letterMode 四档，默认 page——来信不再往聊天里落行，
        只在信箱页顶部亮一条；chat/both 才保留这一行。回信与主动来信同一档。 */
-    var lmode = (XZ.data.settings && XZ.data.settings.letterMode) || 'page';
+    var lmode = XZ.settingsOf(who).letterMode || 'page';
     var hasLine = lmode === 'chat' || lmode === 'both';
     if (hasLine) {
       XZ.push('system',
@@ -3495,7 +4568,6 @@
   XZ.mailTick = function (opts) {
     if (!XZ.data || !XZ.data.settings) return { wrote: '', reason: '' };
     var replyOnly = !!(opts && opts.replyOnly);   // 后台那一拍：只兑现回信，不排主动信
-    var c = XZ.mailCfg();
     var now = Date.now();
     var res = { wrote: '', reason: '' };
     /* 只在真改了账（排钟/拨钟/投了信）才落盘（2026-11-18）：
@@ -3510,10 +4582,11 @@
       var who = list[i].id;
       /* 群不写信（2026-11-21）：来信按人各一本，群里没有「他」给谁落笔。 */
       if (list[i].kind === 'group') continue;
+      var c = XZ.mailCfg(who);
       var at = XZ.data.mailAt[who];
       if (typeof at !== 'number' || !isFinite(at) || at <= 0) {
         /* 升级迁移：旧全局那枚槽摊给每一位当起点（不摊＝升级那一刻全体同时到点，涌出一批信） */
-        var seed = (typeof XZ.data.mailNextAt === 'number' && XZ.data.mailNextAt > now) ? XZ.data.mailNextAt : now + mailGap();
+        var seed = (typeof XZ.data.mailNextAt === 'number' && XZ.data.mailNextAt > now) ? XZ.data.mailNextAt : now + mailGap(who);
         XZ.data.mailAt[who] = seed;
         dirty = true;
         res.reason = res.reason || 'scheduled';
@@ -3522,7 +4595,7 @@
       if (now < at) continue;
       if (now - at > MAIL_GRACE) {
         /* 过期不补发：重新排期（后台冻结回来一口气收到三封才像 bug） */
-        XZ.data.mailAt[who] = now + mailGap();
+        XZ.data.mailAt[who] = now + mailGap(who);
         dirty = true;
         res.reason = res.reason || 'stale';
         continue;
@@ -3531,13 +4604,13 @@
          钟往后排不补发；下面 ② 的回信不归它管（你寄出的信照常到）。 */
       if (XZ.nightOn && XZ.nightOn()) {
         res.reason = res.reason || 'night';
-        XZ.data.mailAt[who] = now + mailGap();
+        XZ.data.mailAt[who] = now + mailGap(who);
         dirty = true;
         continue;
       }
       if (!c.on) {
         res.reason = res.reason || 'off';
-        XZ.data.mailAt[who] = now + mailGap();
+        XZ.data.mailAt[who] = now + mailGap(who);
         dirty = true;
       } else if (c.daily <= 0 || XZ.mailTodayCount(who) >= c.daily) {
         res.reason = res.reason || 'daily';
@@ -3546,19 +4619,19 @@
       } else if (Math.random() * 100 >= c.pct) {
         /* 到点没掷中＝这一轮不写，钟照常走向下一次（不攒着、不补发） */
         res.reason = res.reason || 'miss';
-        XZ.data.mailAt[who] = now + mailGap();
+        XZ.data.mailAt[who] = now + mailGap(who);
         dirty = true;
       } else {
         var body = XZ.letterBody(who);
         if (!body) {
           res.reason = res.reason || 'empty';
-          XZ.data.mailAt[who] = now + mailGap();
+          XZ.data.mailAt[who] = now + mailGap(who);
           dirty = true;
         } else {
           XZ.mailDeliver(body, 'proactive', { cid: who, imgs: XZ.mailImgs(who) });
           res.wrote = 'proactive';
           res.reason = '';
-          XZ.data.mailAt[who] = now + mailGap();
+          XZ.data.mailAt[who] = now + mailGap(who);
           dirty = true;
         }
       }
@@ -3568,24 +4641,26 @@
     if (dirty) XZ.save();
 
     /* ---- ② 回信（我寄出那封的应答；不受每日上限管） ---- */
-    if (XZ.data.mailReplyAt && now >= XZ.data.mailReplyAt) {
-      var target = XZ.data.mailReplyCid || XZ.contactId();
-      XZ.data.mailReplyAt = 0;
-      XZ.data.mailReplyCid = '';
+    var dueReplies = XZ.mailReplyDue(now);
+    dueReplies.forEach(function (r) {
+      var target = r.cid;
+      XZ.mailReplyDel(target);
       dirty = true;
       var rb = XZ.planLetter(target);
       if (rb) {
-        /* 回的是这一位最近寄出的那封：读信页凭 replyTo 说一句「回你 X 的那封信」 */
+        /* 回的是排期那一封，不是回信到达时又新寄出的另一封；老档没有 target 时回落最近一封。 */
         var mine = XZ.letterBook(target).filter(function (x) { return x.from === 'me'; });
+        var pinned = r.replyTo ? XZ.letterById(r.replyTo) : null;
+        var replyTo = pinned && pinned.from === 'me' && XZ.letterCid(pinned) === target ? pinned.id : (mine.length ? mine[0].id : '');
         XZ.mailDeliver(rb, 'reply', {
           cid: target,
           imgs: XZ.mailImgs(target),
-          replyTo: mine.length ? mine[0].id : ''
+          replyTo: replyTo
         });
         res.wrote = res.wrote || 'reply';
       }
-      XZ.save();
-    }
+    });
+    if (dirty) XZ.save();
 
     return res;
   };
@@ -3610,7 +4685,7 @@
      与静音模式不是一件事：静音管「响不响」（声音全收），这一档管「来不来扰」；
      两道同时在场各拦各的。
      状态在 data.night（load 白名单）；读写只走下面这几枚，页面别直接翻桶：
-       nightCfg（懒清洗） / nightSetMode（三档） / nightSetNow（「现在开启」）
+       nightCfg（懒清洗） / nightSetMode（三档） / nightSetNow（「现在开启」＝只开今晚，exp 记夜键）
        nightWindow / nightOn（判据，各闸只认这一枚） / nightNightKey（夜键）
        nightAskWindow（问到凌晨 1 点） / nightTurnOn（夜问到点开） / nightStatusText（状态句）。
      到点的自动开／自动解／弹问在 app.js 的 XZ.nightTick（30 秒一拍）——UI 归那边。 */
@@ -3627,6 +4702,10 @@
     if (NIGHT_MODES.indexOf(d.night.mode) < 0) d.night.mode = 'ask';
     if (typeof d.night.on !== 'boolean') d.night.on = false;
     if (d.night.by !== 'auto' && d.night.by !== 'manual') d.night.by = d.night.on ? 'auto' : '';
+    /* exp＝手动开记的「那一晚」夜键（nightNightKey 口径）。老档没有这枚＝
+       「开了不知道哪晚」——照过期算，nightTick 第一拍就收掉（2026-11-28 用户报
+       「昨晚开的免打扰今天还在拦」：手动开永不过期，按钮整天亮着、每晚都拦）。 */
+    if (typeof d.night.exp !== 'string') d.night.exp = '';
     if (typeof d.night.askedDay !== 'string') d.night.askedDay = '';
     if (d.night.mode === 'off' && d.night.on) d.night.on = false;
     return d.night;
@@ -3639,12 +4718,15 @@
     XZ.save();
     return s;
   };
-  /* 「现在开启」：白天打开也保持（on 存住），但只在窗口内生效——今晚 23:00 起才算数。
-     夜里手动关掉＝今晚不再弹问（夜键记成这一晚）；mode 在「不用了」时开它＝回到「每晚问我」。 */
+  /* 「现在开启」＝**只开今晚**：on 存住 + exp 记下这一晚的夜键，夜里生效、
+     早上 7 点 nightTick 收摊（按钮跟着灭）。白天打开也存着——今晚 23:00 起才算数。
+     夜里手动关掉＝今晚不再弹问（夜键记成这一晚）；mode 在「不用了」时开它＝回到「每晚问我」。
+     想每晚都拦走「到点自动开」那一档（auto，出窗自动解，不记 exp）。 */
   XZ.nightSetNow = function (on) {
     var s = XZ.nightCfg();
     s.on = !!on;
     s.by = on ? 'manual' : '';
+    s.exp = on ? XZ.nightNightKey() : '';
     if (!on) s.askedDay = XZ.nightNightKey();
     if (on && s.mode === 'off') s.mode = 'ask';
     XZ.save();
@@ -3654,10 +4736,14 @@
     var h = (d ? new Date(d) : new Date()).getHours();
     return h >= NIGHT_FROM_HOUR || h < NIGHT_TO_HOUR;
   };
-  /* 拦不拦只认这一枚：开着**且**在窗口里才算数（白天手动开着＝压着不生效）。 */
+  /* 拦不拦只认这一枚：开着**且**在窗口里才算数（白天手动开着＝压着今晚生效）。
+     手动开还多认一层「是不是开的那一晚」（exp 对不上今天的夜键＝已经过期，
+     钟还没来得及收的间隙也不放行——boot 里 asTick 跑在 nightTick 前面，就靠这里兜住）。 */
   XZ.nightOn = function (d) {
     var s = XZ.nightCfg();
-    return !!(s && s.on === true && XZ.nightWindow(d));
+    if (!(s && s.on === true && XZ.nightWindow(d))) return false;
+    if (s.by === 'manual' && s.exp !== XZ.nightNightKey(d)) return false;
+    return true;
   };
   /* 夜键：凌晨 0~6 点算「前一晚」（00:30 的问过标记挡的是昨晚那一问）。 */
   XZ.nightNightKey = function (d) {
@@ -3669,19 +4755,24 @@
     var h = (d ? new Date(d) : new Date()).getHours();
     return h >= NIGHT_FROM_HOUR || h < (NIGHT_FROM_HOUR + NIGHT_ASK_GRACE_HOUR) % 24;
   };
-  /* 夜问「开启」那一下／到点自动开走这里：by 只认 auto｜manual。 */
+  /* 夜问「开启」那一下／到点自动开走这里：by 只认 auto｜manual。
+     auto（每晚的那一档）不记 exp——出窗 nightTick 自己解；manual 记今晚的夜键。 */
   XZ.nightTurnOn = function (by) {
     var s = XZ.nightCfg();
     if (s.on) return s;
     s.on = true;
     s.by = by === 'manual' ? 'manual' : 'auto';
+    s.exp = s.by === 'manual' ? XZ.nightNightKey() : '';
     XZ.save();
     return s;
   };
   XZ.nightStatusText = function (d) {
     var s = XZ.nightCfg();
     if (s.on) {
-      if (s.by === 'manual') return '开着 · 夜里 ' + XZ.NIGHT_WINDOW_TEXT + ' 生效';
+      if (s.by === 'manual') {
+        /* 白天开着的＝今晚那一晚还没到：明说「今晚起效」，别让钮看起来像「现在正拦着」 */
+        return XZ.nightWindow(d) ? '开着 · 早上 ' + NIGHT_TO_HOUR + ' 点自动解除' : '今晚生效 · 早上 7 点结束';
+      }
       return '开着 · 早上 ' + NIGHT_TO_HOUR + ' 点自动解除';
     }
     if (s.mode === 'off') return '不用了';
@@ -3700,8 +4791,8 @@
      页面收到 xz:data 自己增量接上。
      过点超过 3 分钟（后台冻结/关页面回来）＝只重排不补发（mailTick MAIL_GRACE 同口径）。
      首次点检只排期不投（mailTick 同口径，不然一进站先来一句）。 */
-  XZ.asCfg = function () {
-    var s = (XZ.data && XZ.data.settings) || {};
+  XZ.asCfg = function (cid) {
+    var s = XZ.settingsOf(cid);
     var m = (s.asChat && typeof s.asChat === 'object') ? s.asChat : {};
     var minMin = mailNum(m.minMin, 1, 1440, 1);
     var minN = mailNum(m.minN, 1, 5, 1);
@@ -3711,20 +4802,39 @@
       minMin: minMin,
       maxMin: Math.max(minMin, mailNum(m.maxMin, 1, 1440, 10)),
       minN: minN,
-      maxN: Math.max(minN, mailNum(m.maxN, 1, 5, 2))
+      maxN: Math.max(minN, mailNum(m.maxN, 1, 5, 2)),
+      grpPct: mailNum(m.grpPct, 0, 100, 18)
     };
-    XZ.data.settings.asChat = c;
-    return c;
+    XZ.settingPatch(cid, 'asChat', c);
+    return XZ.settingsOf(cid).asChat;
   };
-  function asGap() {
-    var c = XZ.asCfg();
+  function asGap(cid) {
+    var c = XZ.asCfg(cid);
     return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
   }
+  /* 这一位到点开口时能落进哪些群（言字卡 _asGroupSeats 同口径）：
+     他如今还在成员名单里的群才算座位——被移出/群解散了就落不进去。
+     成员按 cid 存（群聊数据模型），直接对 id；群自己不占钟（#216），
+     这里就是「落点」的全部，不留第二份实现。 */
+  XZ.asGroupSeats = function (cid) {
+    var out = [];
+    var me = XZ.contact(cid);
+    if (!me || me.kind === 'group') return out;
+    var list = XZ.contacts();
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i];
+      if (!g || g.kind !== 'group') continue;
+      var ms = XZ.liveMembers(g.id);
+      for (var j = 0; j < ms.length; j++) {
+        if (ms[j].id === cid) { out.push(g.id); break; }
+      }
+    }
+    return out;
+  };
   /* 返回这一拍做了什么（量具与面板用得上）：
      { spoke:cid|'', reason:'scheduled'|'off'|'night'|'miss'|'empty'|'stale'|'' } */
   XZ.asTick = function () {
     if (!XZ.data || !XZ.data.settings) return { spoke: '', reason: '' };
-    var c = XZ.asCfg();
     var now = Date.now();
     var res = { spoke: '', reason: '' };
     var dirty = false;
@@ -3733,13 +4843,15 @@
     var list = XZ.contacts();
     for (var i = 0; i < list.length; i++) {
       var who = list[i].id;
-      /* 群不占主动开口的钟（2026-11-21）：成员的主动消息仍只落各自单聊；
-         言字卡 #216 那条「成员到点落进共同的群」的路由是后续活，先不搬。 */
+      /* 群不占主动开口的钟（2026-11-21，#216）：群没有自己的排期桶——
+         群里每一句主动消息都由某位成员自己的钟落进来（下面的落点掷），
+         所以这里跳过群只是「不给群摊格子」，不是「群里不会有人说话」。 */
       if (list[i].kind === 'group') continue;
+      var c = XZ.asCfg(who);
       var at = XZ.data.asAt[who];
       if (typeof at !== 'number' || !isFinite(at) || at <= 0) {
         /* 首次点检只排期不投（一进站先来一句 ＝ 那不是他找你，是钟到了） */
-        XZ.data.asAt[who] = now + asGap();
+        XZ.data.asAt[who] = now + asGap(who);
         dirty = true;
         res.reason = res.reason || 'scheduled';
         continue;
@@ -3747,7 +4859,7 @@
       if (now < at) continue;
       if (now - at > MAIL_GRACE) {
         /* 过期不补发：重排（回来一口气三句才像 bug） */
-        XZ.data.asAt[who] = now + asGap();
+        XZ.data.asAt[who] = now + asGap(who);
         dirty = true;
         res.reason = res.reason || 'stale';
         continue;
@@ -3756,46 +4868,69 @@
          夜里这一轮让过去，钟往后排——不攒账，早上不补发。 */
       if (XZ.nightOn && XZ.nightOn()) {
         res.reason = res.reason || 'night';
-        XZ.data.asAt[who] = now + asGap();
+        XZ.data.asAt[who] = now + asGap(who);
+        dirty = true;
+        continue;
+      }
+      /* 通话里增频（2026-11-28 用户口径「通话时应该会增加联系人主动发消息的频率」）：
+         这一位正跟我在电话里（增频档）时，主动开口的劲头全灌进这通电话——
+         view-chuanxun 的 boostTick 每隔一阵说一句（字幕＋聊天页＋留底＋念），
+         这一路先让过去，钟往后排不攒账（挂了之后下一拍重新起算）。装饰档不经过这里。
+         core 不知道通话内部，只经 XZ.callState() 问一嘴（与 nightOn 同款跨模块守卫）。 */
+      var cst = XZ.callState && XZ.callState();
+      if (cst && cst.cid === who && cst.state === 'connected' &&
+          XZ.callCfg(who).chatMode === 'boost') {
+        res.reason = res.reason || 'call';
+        XZ.data.asAt[who] = now + asGap(who);
         dirty = true;
         continue;
       }
       if (!c.on) {
         res.reason = res.reason || 'off';
-        XZ.data.asAt[who] = now + asGap();
+        XZ.data.asAt[who] = now + asGap(who);
         dirty = true;
       } else if (Math.random() * 100 >= c.pct) {
         res.reason = res.reason || 'miss';
-        XZ.data.asAt[who] = now + asGap();
+        XZ.data.asAt[who] = now + asGap(who);
         dirty = true;
       } else {
+        /* 落点（2026-11-28，言字卡 #216 同口径）：开口那一刻才决定「说给谁」——
+           grpPct 那点概率均分给他所在的每个群（群越多每群分得越少，与开了几个群无关），
+           没掷中就落回他自己的单聊。落点定了不再回落（「本来要说给你、结果说给了群」
+           那种串味是这一族的老病，反过来也一样）；取池按开口这位算（#497），
+           通知署名也署他——asSpeak/asSpeakMedia 里显式给 sender，不让 push 随机抽。 */
+        var to = who;
+        var seats = XZ.asGroupSeats(who);
+        if (seats.length && c.grpPct > 0 && Math.random() * 100 < c.grpPct) {
+          to = seats[Math.floor(Math.random() * seats.length)];
+        }
         /* 「一次说几条」是**定值区间**（言字卡 asCountMin~Max），不是封顶——
            planReply 的 cap 是上限（bubbles 掷几条它最多几条），逐条取才能说到点上。 */
         var n = c.minN + Math.floor(Math.random() * (c.maxN - c.minN + 1));
         var plan = [];
         for (var j = 0; j < n; j++) {
-          var one = XZ.planReply(1);
+          var one = XZ.planReply(1, who, to);
           if (one.length) plan.push(one[0]);
         }
         if (!plan.length) {
           /* 空字池的兜底（2026-11-20 出厂即空库配套）：正文没货不等于这一轮哑掉，
              媒体类（表情包/图片/语音/emoji）有货就单发一张（XZ.mediaReply）；
              全空才真的 empty——照旧只重排不投。 */
-          var medOnly = (XZ.mediaReply && XZ.mediaReply(who)) || null;
+          var medOnly = (XZ.mediaReply && XZ.mediaReply(who, to)) || null;
           if (medOnly) {
-            XZ.asSpeakMedia(who, medOnly);
+            XZ.asSpeakMedia(who, medOnly, to);
             res.spoke = who;
             res.reason = '';
           } else {
             res.reason = res.reason || 'empty';
           }
-          XZ.data.asAt[who] = now + asGap();
+          XZ.data.asAt[who] = now + asGap(who);
           dirty = true;
         } else {
-          XZ.asSpeak(who, plan);
+          XZ.asSpeak(who, plan, to);
           res.spoke = who;
           res.reason = '';
-          XZ.data.asAt[who] = now + asGap();
+          XZ.data.asAt[who] = now + asGap(who);
           dirty = true;
         }
       }
@@ -3803,26 +4938,253 @@
     if (dirty) XZ.save();
     return res;
   };
+  /* ---------- 被监视状态（2026-11-30，用户口径） ----------
+     全站随机的「有人正看着这些对话」时段。它是**全局**的，不按联系人分桶：
+     监视期里被连起来的是会话与会话之间的关系，不是某一位的脾气。
+     排期照 asTick 的骨架：data.watchNextAt 存绝对时刻，首拍只排期、
+     到点掷 pct，中了开一段 durMin~durMax 的监视；过点超 3 分钟只重排不补开。
+     它自己不落任何消息——跨会话的引用/转发在 view-chuanxun 的回话链里做，
+     这边只回答「现在算不算被看着」。 */
+  function watchNorm(w) {
+    w = (w && typeof w === 'object' && !Array.isArray(w)) ? w : {};
+    var minMin = mailNum(w.minMin, 1, 1440, 30);
+    var durMin = mailNum(w.durMin, 1, 180, 5);
+    return {
+      on: w.on !== false,
+      pct: mailNum(w.pct, 0, 100, 25),
+      minMin: minMin,
+      maxMin: Math.max(minMin, mailNum(w.maxMin, 1, 1440, 120)),
+      durMin: durMin,
+      durMax: Math.max(durMin, mailNum(w.durMax, 1, 180, 15)),
+      quotePct: mailNum(w.quotePct, 0, 100, 40),
+      leakPct: mailNum(w.leakPct, 0, 100, 25)
+    };
+  }
+  XZ.watchCfg = function () {
+    var w = XZ.data && XZ.data.settings ? XZ.data.settings.watch : null;
+    return watchNorm(w);
+  };
+  function watchGap(c) { return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000; }
+  function watchDur(c) { return (c.durMin + Math.random() * (c.durMax - c.durMin)) * 60000; }
+  /* 只认表里这几枚：改一个字段不能把其余设成 undefined。 */
+  XZ.watchSet = function (patch) {
+    if (!XZ.data || !XZ.data.settings) return XZ.watchCfg();
+    var raw = Object.assign({}, XZ.data.settings.watch || {}, patch || {});
+    var c = watchNorm(raw);
+    XZ.data.settings.watch = c;
+    XZ.data.watch = (XZ.data.watch && typeof XZ.data.watch === 'object') ? XZ.data.watch : { until: 0, lastLeakAt: 0 };
+    if (!c.on) {
+      XZ.data.watch.until = 0;
+      XZ.data.watchNextAt = 0;
+      XZ.data.watch.by = '';
+      XZ.data.watch.seen = null;
+      XZ.data.watch.peekN = 0;
+      XZ.data.watch.peekNextAt = 0;
+    } else if (!(XZ.data.watch.until > 0) && !(XZ.data.watchNextAt > 0)) {
+      XZ.data.watchNextAt = Date.now() + watchGap(c);
+    }
+    XZ.touch();
+    XZ.watchChromePaint();
+    return c;
+  };
+  XZ.watchOn = function () {
+    var w = XZ.data && XZ.data.watch;
+    return !!(w && typeof w.until === 'number' && w.until > Date.now());
+  };
+  /* 页面级的极淡状态点：子页顶栏标题后、抽屉齿轮上各一粒（见 v230）。
+     聊天页有那枚 #cxWatch，不靠这个。 */
+  XZ.watchChromePaint = function () {
+    try {
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('xz-watch-on', XZ.watchOn());
+      }
+    } catch (e) {}
+  };
+  XZ.watchLeftMin = function () {
+    var w = XZ.data && XZ.data.watch;
+    if (!(w && w.until > Date.now())) return 0;
+    return Math.max(1, Math.ceil((w.until - Date.now()) / 60000));
+  };
+  /* 这一轮是谁在看（2026-11-30）：监视者从「匿名」变成某一位。
+     只有一位联系人时就是这位——这就是「一个联系人也能被看着」的那条路：
+     偷看对象不再是「别的会话」，而是你自己留下的东西（见 view-chuanxun 的 peekOwnChat）。 */
+  XZ.watchBy = function () {
+    var w = XZ.data && XZ.data.watch;
+    return (w && typeof w.by === 'string') ? w.by : '';
+  };
+  XZ.watchByName = function () {
+    var id = XZ.watchBy();
+    if (!id || !XZ.contact) return '';
+    var c = XZ.contact(id);
+    return (c && c.name) || '';
+  };
+  function watchPickBy() {
+    var list = (XZ.contacts ? XZ.contacts() : []).filter(function (o) {
+      return o && o.id && o.kind !== 'group';
+    });
+    if (!list.length) return '';
+    if (list.length === 1) return list[0].id;
+    /* 多联系人：六成挑「最近说过话」的那位，其余随机——被看得有点来由，
+       但不是每次都同一个人，免得写成「只有 A 会偷看」。 */
+    var latest = null, lt = 0;
+    list.forEach(function (o) {
+      var ms = XZ.chat(o.id).msgs || [];
+      var t = ms.length ? (ms[ms.length - 1].t || 0) : 0;
+      if (t > lt) { lt = t; latest = o; }
+    });
+    if (latest && Math.random() < 0.6) return latest.id;
+    return list[Math.floor(Math.random() * list.length)].id;
+  }
+  /* 这一轮偷看到了什么（只记最近一次）：说明层与小窗那行字都读它。
+     kind＝recall（撤回的那句）／old（同一会话早前的话）／xchat（别处会话）。 */
+  XZ.watchMarkSeen = function (seen) {
+    if (!XZ.data) return;
+    XZ.data.watch = (XZ.data.watch && typeof XZ.data.watch === 'object') ? XZ.data.watch : { until: 0, lastLeakAt: 0 };
+    XZ.data.watch.seen = {
+      kind: (seen && seen.kind) || '',
+      cid: (seen && seen.cid) || '',
+      name: (seen && seen.name) || '',
+      text: (seen && seen.text) || '',
+      at: Date.now()
+    };
+    XZ.save();
+  };
+  XZ.watchSeen = function () {
+    var w = XZ.data && XZ.data.watch;
+    return (w && w.seen && typeof w.seen === 'object') ? w.seen : null;
+  };
+  XZ.watchSeenText = function () {
+    var s = XZ.watchSeen();
+    if (!s) return '';
+    if (s.kind === 'recall') return '刚翻到你撤回的那句';
+    if (s.kind === 'old') return '翻了你早前说过的话';
+    if (s.kind === 'xchat') return '看了你和' + (s.name ? '「' + s.name + '」' : '别人') + '的对话';
+    return '';
+  };
+  XZ.watchStatusText = function () {
+    var c = XZ.watchCfg();
+    if (!c.on) return '关着 · 不会进入被监视';
+    if (XZ.watchOn()) {
+      var nm = XZ.watchByName();
+      return (nm ? nm + ' 在看' : '被监视') + ' · 还剩 ' + XZ.watchLeftMin() + ' 分钟';
+    }
+    var at = XZ.data && XZ.data.watchNextAt;
+    if (!(at > Date.now())) return '没被监视 · 等下一拍';
+    return '没被监视 · 约 ' + Math.max(1, Math.ceil((at - Date.now()) / 60000)) + ' 分钟后可能开始';
+  };
+  /* 跨会话转发另有一道冷却：同一次监视里别把「转来」一张接一张地甩。 */
+  XZ.watchLeakReady = function () {
+    var w = XZ.data && XZ.data.watch;
+    var at = (w && typeof w.lastLeakAt === 'number') ? w.lastLeakAt : 0;
+    return !(at > 0 && Date.now() - at < 3 * 60000);
+  };
+  XZ.watchMarkLeak = function () {
+    if (!XZ.data) return;
+    XZ.data.watch = (XZ.data.watch && typeof XZ.data.watch === 'object') ? XZ.data.watch : { until: 0, lastLeakAt: 0 };
+    XZ.data.watch.lastLeakAt = Date.now();
+    XZ.save();
+  };
+  /* 返回这一拍做了什么（量具用得上）：
+     { on:bool, reason:'scheduled'|'off'|'start'|'end'|'miss'|'stale'|'' } */
+  XZ.watchTick = function () {
+    if (!XZ.data || !XZ.data.settings) return { on: false, reason: '' };
+    var now = Date.now();
+    var c = XZ.watchCfg();
+    var res = { on: false, reason: '' };
+    XZ.watchChromePaint();
+    XZ.data.watch = (XZ.data.watch && typeof XZ.data.watch === 'object') ? XZ.data.watch : { until: 0, lastLeakAt: 0 };
+    var w = XZ.data.watch;
+    if (!c.on) {
+      if (w.until > 0 || XZ.data.watchNextAt > 0) {
+        w.until = 0;
+        XZ.data.watchNextAt = 0;
+        w.by = '';
+        w.seen = null;
+        w.peekN = 0;
+        w.peekNextAt = 0;
+        XZ.touch();
+        XZ.watchChromePaint();
+      }
+      return res;
+    }
+    if (w.until > 0) {
+      if (now >= w.until) {
+        /* 这一轮结束：立刻排下一次点检，不接着开（连轴转就不像「偶然被看见」了） */
+        w.until = 0;
+        w.by = '';
+        w.seen = null;
+        w.peekN = 0;
+        w.peekNextAt = 0;
+        XZ.data.watchNextAt = now + watchGap(c);
+        XZ.touch();
+        res.reason = 'end';
+      } else {
+        res.on = true;
+      }
+      XZ.watchChromePaint();
+      return res;
+    }
+    var at = XZ.data.watchNextAt;
+    if (!(at > 0)) {
+      /* 首拍只排期不投（asTick 同口径：一进站不会先被监视） */
+      XZ.data.watchNextAt = now + watchGap(c);
+      XZ.touch();
+      res.reason = 'scheduled';
+      return res;
+    }
+    if (now < at) return res;
+    if (now - at > MAIL_GRACE) {
+      /* 后台冻结/关页面回来，过点太久＝这一窗错过，只重排 */
+      XZ.data.watchNextAt = now + watchGap(c);
+      XZ.touch();
+      res.reason = 'stale';
+      return res;
+    }
+    if (Math.random() * 100 < c.pct) {
+      w.until = now + watchDur(c);
+      /* 谁在看：只有一位联系人时就是这位；一位都没有就退回匿名。 */
+      w.by = watchPickBy();
+      w.seen = null;
+      w.peekN = 0;
+      w.peekNextAt = 0;
+      XZ.data.watchNextAt = 0;
+      res.on = true;
+      res.reason = 'start';
+    } else {
+      XZ.data.watchNextAt = now + watchGap(c);
+      res.reason = 'miss';
+    }
+    XZ.touch();
+    XZ.watchChromePaint();
+    return res;
+  };
   /* 主动开口的落账口（asTick 用；量具也直调它单测「落几条」）：
      plan 是 XZ.planReply 取好的一串正文，媒体掷签照常走 bubbleMedia，
-     通知与回话链同一套（正看着这一位不弹、看着别人弹了点一下切过来）。 */
-  XZ.asSpeak = function (cid, plan) {
+     通知与回话链同一套（正看着这一位不弹、看着别人弹了点一下切过来）。
+     第三参 to（2026-11-28 #216 配套）：落点会话，不给＝落回这位的单聊。
+     落进群＝显式署开口这位自己的名（言字卡同口径，不让 push 的自动署名随机抽），
+     横幅正文前缀成员名（回话链群聊同款）。 */
+  XZ.asSpeak = function (cid, plan, to) {
     if (!plan || !plan.length) return 0;
+    to = to || cid;
+    var grp = to !== cid;
     var out = [];
     for (var i = 0; i < plan.length; i++) {
-      var med = (XZ.bubbleMedia && XZ.bubbleMedia(cid, plan[i])) || null;
+      var med = (XZ.bubbleMedia && XZ.bubbleMedia(cid, plan[i], to)) || null;
       var text = med ? med.text : plan[i];
-      var m = XZ.push('ta', text, med ? med.extra : null, cid);
+      var extra = med ? med.extra : null;
+      if (grp) extra = Object.assign({}, extra || null, { sender: cid });
+      var m = XZ.push('ta', text, extra, to);
       if (med && XZ.stkFavCollect) XZ.stkFavCollect(cid, med);
       out.push(m);
       var o = {
-        title: XZ.contactName(cid),
-        body: med ? (med.label || text) : text,
+        title: XZ.contactName(to),
+        body: (grp ? XZ.memberName(to, cid) + '：' : '') + (med ? (med.label || text) : text),
         src: 'chat',
-        uid: 'chat:' + cid,
-        cid: cid,
+        uid: 'chat:' + to,
+        cid: to,
         med: med,
-        action: function () { XZ.notify.openChat(cid); }
+        action: function () { XZ.notify.openChat(to); }
       };
       if (XZ.view === 'chuanxun') XZ.notifyFor('chuanxun', o);
       else XZ.notify.send(o);
@@ -3835,15 +5197,17 @@
      聊天页的 reply() 是页面代码，联系人页不许调它（三页红线）——
      延迟照 settings.replyMin~replyMax（跟聊天那条同一个节奏），条数封顶 1（planReply(1)），
      落账走 asSpeak（bubbleMedia／通知同一套）。
-     ⚠ 不掷聊天页那组「回不回」的形态（已读不回／话没说出口／拍一拍／引用）——
+     ⚠ 不掷聊天页那组「回不回」的形态（已读不回／拍一拍／引用）——
      那是「你说话之后 TA 怎么回」的页面机制；从联系人页发出去的卡保底必回一句。 */
   XZ.cardReplyLater = function (cid) {
-    var s = XZ.data.settings;
+    var s = XZ.settingsOf(cid);
     var lo = Math.max(1, Math.round(+s.replyMin || 1));
     var hi = Math.max(lo, Math.round(+s.replyMax || 40));
     setTimeout(function () {
       if (!XZ.contact(cid)) return;
-      XZ.asSpeak(cid, XZ.planReply(1));
+      /* 第三参把落点钉在这一位的单聊上：延迟 1~40 秒里用户可能切到别的会话
+         （甚至切进某个群）——绑给那个群的专属不该被这一句抽走（2026-11-28）。 */
+      XZ.asSpeak(cid, XZ.planReply(1, cid, cid), cid);
     }, (lo + Math.random() * Math.max(1, hi - lo)) * 1000);
   };
 
@@ -3857,7 +5221,14 @@
      过点超 3 分钟（MAIL_GRACE）只重排不补发；到点掷 settings.deco.pct，
      中了从「开了权限、且至少有两个选择」的项里挑一样换，聊天里落一行 system。
      气泡只挑 LOOK 色板（聊天美化那份，索引顺序锁死）——别引入新色相（红线 #5）。 */
-  XZ.DECO_MAX = 12;
+  /* 装扮池不设张数上限（2026-11-28 用户口径「不要上限 12 张」）：旧的 XZ.DECO_MAX=12
+     连常量带裁剪一起撤了。真图只留 IDB 钥匙，写不进的那张自己跳过，不再按固定数丢旧图。 */
+  /* 天气主题气泡（2026-11-28）：档位表收口在这里，装扮面板按它画 chip，
+     清洗按它认账。'off'＝不用（走色板），'auto'＝跟着网站天气走；
+     其余 11 档与 js/winter.js 的 TYPES 一一对应（量具 _smoke_wx_bubble 守一致）。
+     ⚠ 顺序即面板 chip 顺序，别重排；老档缺字段＝off，不改现有气泡。 */
+  XZ.WX_BUB_TYPES = ['off', 'auto', 'none', 'rain', 'sleet', 'snow', 'flake', 'fog',
+    'glow', 'storm', 'wind', 'afterrain', 'clear'];
   /* meAva/meNick（2026-11-19）：TA 给「我」换头像昵称——mochi 同款互动，
      池子与授权开关跟 TA 那半完全对称，只是镜像落在 contacts[i].me 上。 */
   XZ.DECO_ITEMS = ['ava', 'nick', 'bub', 'bg', 'meAva', 'meNick'];
@@ -3871,8 +5242,8 @@
     };
   }
 
-  XZ.decoCfg = function () {
-    var s = XZ.data.settings;
+  XZ.decoCfg = function (cid) {
+    var s = XZ.settingsOf(cid);
     var m = (s.deco && typeof s.deco === 'object') ? s.deco : {};
     var minMin = mailNum(m.minMin, 1, 1440, 120);
     var c = {
@@ -3882,8 +5253,8 @@
       minMin: minMin,
       maxMin: Math.max(minMin, mailNum(m.maxMin, 1, 1440, 360))
     };
-    XZ.data.settings.deco = c;
-    return c;
+    XZ.settingPatch(cid, 'deco', c);
+    return XZ.settingsOf(cid).deco;
   };
   /* 每位一本（懒补厂，rpWallet 同手法）：形状在这里现场清洗，老档缺格补空。 */
   XZ.decoOf = function (cid) {
@@ -3894,11 +5265,16 @@
       if (!Array.isArray(b.pool)) b.pool = [];
       if (typeof b.at !== 'string') b.at = '';
       b.on = b.on === true;
+      /* 图片去重的指纹索引（2026-11-28）：老档缺格补空，只有这之后新增的图
+         进索引，老图之间无从比对、不追溯。 */
+      if ((k === 'ava' || k === 'bg' || k === 'meAva') && (!b.sig || typeof b.sig !== 'object')) b.sig = {};
     });
     var b = (d.bub && typeof d.bub === 'object') ? d.bub : (d.bub = {});
     b.ta = (typeof b.ta === 'number' && isFinite(b.ta) && b.ta >= 0) ? b.ta : 0;
     b.radius = (typeof b.radius === 'number' && isFinite(b.radius) && b.radius >= 0) ? b.radius : 0;
     b.on = b.on === true;
+    /* 天气主题：脏值/老档一律 off（＝不启用，色板照旧）。 */
+    b.wx = (typeof b.wx === 'string' && XZ.WX_BUB_TYPES.indexOf(b.wx) >= 0) ? b.wx : 'off';
     /* 自定义 CSS 方案池：{n, css}，at 存下标（-1＝用色板那套）。 */
     if (!Array.isArray(b.pool)) b.pool = [];
     b.pool = b.pool.filter(function (s) { return s && typeof s === 'object' && typeof s.css === 'string' && s.css.trim(); });
@@ -3910,7 +5286,15 @@
      cardIo「失败不丢卡」同口径）。文本项（昵称）不落本机，原串就是条目。 */
   function decoStore(dataUrl, tag) {
     var k = tag + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    return XZ.idbSet(k, dataUrl).then(function () { return XZ.IDB_PREFIX + k; }, function () { return ''; });
+    /* 存储失败（隐私模式/配额满）不再静默丢图：退回内联 dataURL 原串进池。
+       读侧 decoRefData／缩略图都认 data:，这条回退路径本来就该通（2026-11-28 修）。
+       ⚠ 内联串会跟着 data 进 localStorage，所以入池前已压到 240px／封顶 2560px。 */
+    return XZ.idbSet(k, dataUrl).then(function () { return XZ.IDB_PREFIX + k; }, function () { return dataUrl; });
+  }
+  /* 内容指纹（2026-11-28）：不做密码学 hash，长度＋头尾采样足够挡住
+     「同一张图再传一遍」，又不给每次上传加 CPU 开销。 */
+  function decoSig(s) {
+    return (typeof s === 'string' && s) ? (s.length + ':' + s.slice(0, 48) + ':' + s.slice(-48)) : '';
   }
   /* 池条目 → 真图：idb: 钥匙取回来；内联 dataURL 原样；别的（脏值）当没有。 */
   function decoRefData(v) {
@@ -3921,23 +5305,31 @@
     }
     return Promise.resolve((v && v.indexOf('data:') === 0) ? v : null);
   }
-  XZ.decoPoolAdd = function (cid, item, val) {
+  XZ.decoPoolAdd = function (cid, item, val, silent) {
     var b = XZ.decoOf(cid)[item];
     if (!b || typeof val !== 'string' || !val) return Promise.resolve('');
-    var add = (item === 'ava' || item === 'bg' || item === 'meAva') ? decoStore(val, 'deco' + item) : Promise.resolve(val);
+    var isPic = (item === 'ava' || item === 'bg' || item === 'meAva');
+    var sig = isPic ? decoSig(val) : '';
+    var add = isPic ? decoStore(val, 'deco' + item) : Promise.resolve(val);
     return add.then(function (entry) {
       if (!entry) return '';
-      /* 文本按原文去重：同一个名字不进两遍。真图各存各的钥匙，重复图两把钥匙并存
-         （picGal 同口径），「当前用的」与「上一张」能区分开。 */
       if (b.pool.indexOf(entry) >= 0) return entry;
-      var cut = b.pool.length >= XZ.DECO_MAX ? b.pool.splice(XZ.DECO_MAX - 1) : [];
-      cut.forEach(function (old) {
-        /* 正在用的那张先别删字节：画面上还挂着（picGalAdd 同口径）。 */
-        if (old === b.at) return;
-        if (XZ.isIdbKey(old)) { try { XZ.idbDel(old.slice(XZ.IDB_PREFIX.length)); } catch (e) {} }
-      });
+      /* 文本按原文去重；图片按内容指纹去重（2026-11-28）：同一张图不再占第二份
+         IDB 字节，去掉上限后这条尤其要守。命中时撤掉刚写的那份，别留孤儿；
+         返回 '' 让调用方按「重复跳过」计数，不报错。 */
+      if (sig) {
+        if (!b.sig || typeof b.sig !== 'object') b.sig = {};
+        var prior = b.sig[sig];
+        if (prior && b.pool.indexOf(prior) >= 0) {
+          if (XZ.isIdbKey(entry)) { try { XZ.idbDel(entry.slice(XZ.IDB_PREFIX.length)); } catch (e) {} }
+          return '';
+        }
+      }
+      /* 不裁旧条目：池子不设上限（2026-11-28），旧图留着，只有用户自己删时才销字节。 */
       b.pool.unshift(entry);
-      XZ.save();
+      if (sig) b.sig[sig] = entry;
+      /* 批量上传传 silent=true：整批结束由调用方一次 flush，避免 N 次全量序列化。 */
+      if (!silent) XZ.save();
       return entry;
     });
   };
@@ -3945,6 +5337,7 @@
     var b = XZ.decoOf(cid)[item];
     if (!b || i < 0 || i >= b.pool.length) return false;
     var v = b.pool.splice(i, 1)[0];
+    if (b.sig) { Object.keys(b.sig).forEach(function (s) { if (b.sig[s] === v) delete b.sig[s]; }); }
     /* 删的是正在用的那张：清掉 at，聊天页跟着退回上一套（得 touch 不是 save——
        光存不通知，.cx 上那张背景会一直挂到下一次碰巧重画）。 */
     var wasAt = v === b.at;
@@ -3966,8 +5359,17 @@
     var b = XZ.decoOf(cid).bub;
     css = String(css == null ? '' : css).trim();
     if (!css) return Promise.resolve(null);
-    var entry = { n: String(n == null ? '' : n).trim() || ('方案 ' + (b.pool.length + 1)), css: css };
-    if (b.pool.length >= XZ.DECO_MAX) b.pool.splice(XZ.DECO_MAX - 1);
+    var name = String(n == null ? '' : n).trim();
+    if (!name) {
+      /* 自动命名避开现存名字（池子不限量后反复增删，撞名就分不清是哪套）。 */
+      var seq = b.pool.length + 1;
+      name = '方案 ' + seq;
+      while (b.pool.some(function (s) { return s.n === name; })) name = '方案 ' + (++seq);
+    }
+    var entry = { n: name, css: css };
+    /* 不裁旧方案：池子不设上限（2026-11-28）。at 存的是下标，unshift 插到
+       头部必须同步把选中位往后挪一格，否则用户没点过就被悄悄换了方案。 */
+    if (b.at >= 0) b.at += 1;
     b.pool.unshift(entry);
     XZ.save();
     return Promise.resolve(entry);
@@ -4091,8 +5493,9 @@
     }
     if (item === 'bub') {
       var L = XZ.LOOK || {};
-      /* 自定义 CSS 方案攒够两套：优先掷方案（TA 自己给你的气泡换样式）。 */
-      if (b.pool.length >= 2) {
+      /* 自定义 CSS 方案与色板轮着来（2026-11-28）：方案再多也只占一半机会，
+         别让色板颜色和圆角永远掷不到。force（量具/确定性调用）仍强制切方案。 */
+      if (b.pool.length >= 2 && (force === 'bub' || Math.random() < 0.5)) {
         var si = [];
         for (var s = 0; s < b.pool.length; s++) if (s !== b.at) si.push(s);
         if (si.length) {
@@ -4116,33 +5519,45 @@
       XZ.touch();
       return Promise.resolve('bub');
     }
-    var vv = pick();
-    if (vv == null) return Promise.resolve('');
-    if (item === 'bg') {
-      b.at = vv;
-      XZ.push('system', before + ' 给这场聊天换了张背景', null, cid);
-      XZ.touch();
-      return Promise.resolve('bg');
+    /* 真图项（bg/ava/meAva）：可能撞上「钥匙在、字节没了」（跨设备导入、
+       清过 IDB、存储失败）。取不到就当场把死钥匙从池子里清掉再试，最多三轮——
+       用户看到的是一次成功换装，而不是「钟响了却什么都没发生」（2026-11-28 修）。 */
+    var tries = 0;
+    function tryImage() {
+      var v = pick();
+      if (v == null) return Promise.resolve('');
+      return decoRefData(v).then(function (data) {
+        if (!data) {
+          var ix = b.pool.indexOf(v);
+          if (ix >= 0) b.pool.splice(ix, 1);
+          if (b.at === v) b.at = '';
+          if (b.sig) { Object.keys(b.sig).forEach(function (s) { if (b.sig[s] === v) delete b.sig[s]; }); }
+          XZ.save();
+          if (++tries < 3) return tryImage();
+          return '';
+        }
+        b.at = v;
+        if (item === 'bg') XZ.push('system', before + ' 给这场聊天换了张背景', null, cid);
+        else if (item === 'meAva') {
+          meSet(cid, { avatar: data });
+          XZ.push('system', before + ' 给你换了一枚新头像', null, cid);
+        } else {
+          XZ.contact(cid).avatar = data;
+          XZ.push('system', before + ' 换了一枚新头像', null, cid);
+        }
+        XZ.touch();
+        return item;
+      });
     }
-    /* ava / meAva：真图从本机取回来再镜像进联系人（meAva 镜到「我」那半）。 */
-    return decoRefData(vv).then(function (data) {
-      if (!data) return '';
-      b.at = vv;
-      if (item === 'meAva') meSet(cid, { avatar: data });
-      else XZ.contact(cid).avatar = data;
-      XZ.push('system', (item === 'meAva' ? before + ' 给你换了一枚新头像' : before + ' 换了一枚新头像'), null, cid);
-      XZ.touch();
-      return item;
-    });
+    return tryImage();
   };
-  function decoGap() {
-    var c = XZ.decoCfg();
+  function decoGap(cid) {
+    var c = XZ.decoCfg(cid);
     return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
   }
   /* 返回这一拍做了什么（量具用得上）：{ changed:cid|'', reason:'' } */
   XZ.decoTick = function () {
     if (!XZ.data || !XZ.data.settings) return { changed: '', reason: '' };
-    var c = XZ.decoCfg();
     var now = Date.now();
     var res = { changed: '', reason: '' };
     var dirty = false;
@@ -4151,11 +5566,12 @@
       var who = list[i].id;
       /* 群不换装（2026-11-21）：装扮是「一位人」的事，群里没有单独的他。 */
       if (list[i].kind === 'group') continue;
+      var c = XZ.decoCfg(who);
       var d = XZ.decoOf(who);
       var at = d.nextAt;
       if (typeof at !== 'number' || !isFinite(at) || at <= 0) {
         /* 首次点检只排期不投（asTick 同口径）。 */
-        d.nextAt = now + decoGap();
+        d.nextAt = now + decoGap(who);
         dirty = true;
         res.reason = res.reason || 'scheduled';
         continue;
@@ -4163,7 +5579,7 @@
       if (now < at) continue;
       if (now - at > MAIL_GRACE) {
         /* 过期不补：回来一口气换三样才像 bug。 */
-        d.nextAt = now + decoGap();
+        d.nextAt = now + decoGap(who);
         dirty = true;
         res.reason = res.reason || 'stale';
         continue;
@@ -4171,24 +5587,24 @@
       /* 夜间免打扰（2026-11-20）：换装本身不响，但它会往聊天里落一行
          「TA 换了…」的系统行——那也是 TA 主动的动静，夜里让过去，钟往后排。 */
       if (XZ.nightOn && XZ.nightOn()) {
-        d.nextAt = now + decoGap();
+        d.nextAt = now + decoGap(who);
         dirty = true;
         res.reason = res.reason || 'night';
         continue;
       }
       if (!c.on) {
-        d.nextAt = now + decoGap();
+        d.nextAt = now + decoGap(who);
         dirty = true;
         res.reason = res.reason || 'off';
         continue;
       }
       if (Math.random() * 100 >= c.pct) {
-        d.nextAt = now + decoGap();
+        d.nextAt = now + decoGap(who);
         dirty = true;
         res.reason = res.reason || 'miss';
         continue;
       }
-      d.nextAt = now + decoGap();
+      d.nextAt = now + decoGap(who);
       dirty = true;
       res.changed = who;
       /* 换装真身是异步的（头像/背景要从本机取图），fire-and-forget；
@@ -4209,51 +5625,79 @@
      **不过宽限**（mailTick 回信那一支同口径，言字卡 #1083）。
      口径 settings.dailyMsg：on（回不回的总闸）· pct（回复概率）· minSec~maxSec（等多久）。
      出厂：开 · 70% · 14~34 秒。老档缺键＝出厂值，不用迁移。 */
-  XZ.dailyCfg = function () {
-    var m = XZ.data.settings.dailyMsg;
-    if (!m || typeof m !== 'object') {
-      m = { on: true, pct: 70, minSec: 14, maxSec: 34 };
-      XZ.data.settings.dailyMsg = m;
+  XZ.dailyCfg = function (cid) {
+    var m = XZ.settingsOf(cid).dailyMsg;
+    m = (m && typeof m === 'object') ? m : {};
+    var minSec = (typeof m.minSec === 'number' && isFinite(m.minSec) && m.minSec >= 1) ? m.minSec : 14;
+    var maxSec = (typeof m.maxSec === 'number' && isFinite(m.maxSec) && m.maxSec >= 1) ? m.maxSec : 34;
+    return {
+      on: m.on !== false,
+      pct: Math.max(0, Math.min(100, typeof m.pct === 'number' && isFinite(m.pct) ? m.pct : 70)),
+      minSec: minSec,
+      maxSec: Math.max(minSec, maxSec)
+    };
+  };
+  /* 今天的正文按联系人各一本；老档的全局 daily 只迁给最早那位 c0。 */
+  XZ.dailyOf = function (cid) {
+    cid = cid || XZ.contactId();
+    XZ.data.dailyByCid = XZ.data.dailyByCid || {};
+    if (!XZ.data.dailyByCid[cid] && cid === 'c0' && XZ.data.daily) {
+      XZ.data.dailyByCid[cid] = XZ.data.daily;
+      XZ.data.daily = null;
     }
-    m.on = m.on !== false;
-    if (typeof m.pct !== 'number' || !isFinite(m.pct) || m.pct < 0) m.pct = 70;
-    if (m.pct > 100) m.pct = 100;
-    if (typeof m.minSec !== 'number' || !isFinite(m.minSec) || m.minSec < 1) m.minSec = 14;
-    if (typeof m.maxSec !== 'number' || !isFinite(m.maxSec) || m.maxSec < 1) m.maxSec = 34;
-    if (m.maxSec < m.minSec) m.maxSec = m.minSec;
-    return m;
+    return XZ.data.dailyByCid[cid] || null;
   };
-  /* 一天一块的账。缺账当场补空数组；块里只记账，不抽正文。 */
-  XZ.dailyLog = function () {
-    if (!Array.isArray(XZ.data.dailyLog)) XZ.data.dailyLog = [];
-    return XZ.data.dailyLog;
+  XZ.dailyEnsure = function (cid) {
+    cid = cid || XZ.contactId();
+    var today = new Date().toDateString();
+    var root = XZ.dailyOf(cid);
+    if (!root || root.d !== today) {
+      root = { d: today, text: XZ.pick('main', cid, cid) || '' };
+      XZ.data.dailyByCid[cid] = root;
+    }
+    return root;
   };
-  /* 某天的账（d = new Date().toDateString()）。今天那块的正文跟着 data.daily 走；
+  /* 一天一块的账，按联系人分桶。缺账当场补空数组；块里只记账，不抽正文。 */
+  XZ.dailyLog = function (cid) {
+    cid = cid || XZ.contactId();
+    XZ.data.dailyLogByCid = XZ.data.dailyLogByCid || {};
+    if (!Array.isArray(XZ.data.dailyLogByCid[cid])) {
+      XZ.data.dailyLogByCid[cid] = (cid === 'c0' && Array.isArray(XZ.data.dailyLog)) ? XZ.data.dailyLog : [];
+      XZ.data.dailyLog = [];
+      XZ.data.dailyLogByCid[cid].forEach(function (e) { if (e && !e.cid) e.cid = cid; });
+    }
+    return XZ.data.dailyLogByCid[cid];
+  };
+  /* 某天的账（d = new Date().toDateString()）。今天那块的正文跟着这一位的 daily 走；
      过去的日子读原账，不回头改。 */
-  XZ.dailyEntry = function (d) {
-    var log = XZ.dailyLog();
+  XZ.dailyEntry = function (d, cid) {
+    cid = cid || XZ.contactId();
+    var log = XZ.dailyLog(cid);
     var e = log.filter(function (x) { return x && x.d === d; })[0];
     if (!e) {
       e = { d: d, t: Date.now(), text: '',
-        mine: '', mineAt: 0, ta: '', taAt: 0, taDone: false, miss: false, cid: '' };
+        mine: '', mineAt: 0, ta: '', taAt: 0, taDone: false, miss: false, cid: cid };
       log.push(e);
       /* 一天一块的账也封顶（2026-11-18）：400 块＝一年多的日子，超了删最旧 100 块 */
       if (log.length > 400) log.splice(0, 100);
     }
-    if (XZ.data.daily && XZ.data.daily.d === d && XZ.data.daily.text) e.text = XZ.data.daily.text;
+    var root = XZ.dailyOf(cid);
+    if (root && root.d === d && root.text) e.text = root.text;
+    if (!e.cid) e.cid = cid;
     if (typeof e.t !== 'number' || !isFinite(e.t)) e.t = Date.now();
     return e;
   };
   /* 我回今日的留言（一天一回）：落账 + 按口径掷钟。
      返回 { ok, scheduled, at }；ok=false＝今天已经回过了（面板不该再给输入框）。 */
   XZ.dailyReply = function (text, cid) {
-    var e = XZ.dailyEntry(new Date().toDateString());
+    cid = cid || XZ.contactId();
+    var e = XZ.dailyEntry(new Date().toDateString(), cid);
     if (e.mine) return { ok: false, why: 'done' };
     e.mine = String(text || '').trim();
     e.mineAt = Date.now();
-    e.cid = cid || XZ.contactId();
+    e.cid = cid;
     e.ta = ''; e.taAt = 0; e.taDone = false; e.miss = false;
-    var c = XZ.dailyCfg();
+    var c = XZ.dailyCfg(cid);
     var at = 0;
     if (c.on && c.pct > 0 && Math.random() * 100 < c.pct) {
       at = Date.now() + (c.minSec + Math.random() * (c.maxSec - c.minSec)) * 1000;
@@ -4268,44 +5712,41 @@
   /* 那口小钟：到期就递。页面 30 秒一拍（app.js boot），回完当下如果有
      准点 setTimeout 兜着（留言面板里起），这只是关掉页面再回来的兜底。 */
   XZ.dailyTick = function () {
-    var log = XZ.dailyLog();
-    /* 总闸关着：到点的也不递，顺手把待回复的账作废，
-       免得下次开闸把几天前的老留言一口气补回。 */
-    if (!XZ.dailyCfg().on) {
-      var dirty = false;
-      for (var k = 0; k < log.length; k++) {
-        var ek = log[k];
-        if (ek && !ek.taDone && ek.taAt) { ek.taDone = true; ek.taAt = 0; ek.miss = true; dirty = true; }
-      }
-      if (dirty) XZ.save();
-      return false;
-    }
+    XZ.dailyLog('c0');
+    var byCid = XZ.data.dailyLogByCid || {};
+    var cids = Object.keys(byCid);
     var now = Date.now();
-    var hit = false;
-    for (var i = 0; i < log.length; i++) {
-      var e = log[i];
-      if (!e || e.taDone || !e.taAt || now < e.taAt) continue;
-      var cid = e.cid || XZ.contactId();
-      var plan = XZ.planReply(1);
-      if (plan.length) {
-        e.ta = plan[0];
-        XZ.push('ta', e.ta, { kind: 'daily' }, cid);
-        var o = {
-          title: XZ.contactName(cid),
-          body: e.ta,
-          src: 'chat',
-          uid: 'chat:' + cid,
-          cid: cid,
-          action: function () { XZ.notify.openChat(cid); }
-        };
-        if (XZ.view === 'chuanxun' && XZ.notifyFor) XZ.notifyFor('chuanxun', o);
-        else if (XZ.notify && XZ.notify.send) XZ.notify.send(o);
-      }
-      e.taDone = true;
-      e.taAt = 0;
-      hit = true;
-    }
-    if (hit) { XZ.save(); XZ.touch(); }
+    var hit = false, dirty = false;
+    cids.forEach(function (cid) {
+      var cfg = XZ.dailyCfg(cid);
+      (byCid[cid] || []).forEach(function (e) {
+        if (!e || e.taDone || !e.taAt) return;
+        if (!cfg.on) {
+          e.taDone = true; e.taAt = 0; e.miss = true; dirty = true;
+          return;
+        }
+        if (now < e.taAt) return;
+        var plan = XZ.planReply(1, cid, cid);
+        if (plan.length) {
+          e.ta = plan[0];
+          XZ.push('ta', e.ta, { kind: 'daily' }, cid);
+          var o = {
+            title: XZ.contactName(cid),
+            body: e.ta,
+            src: 'chat',
+            uid: 'chat:' + cid,
+            cid: cid,
+            action: function () { XZ.notify.openChat(cid); }
+          };
+          if (XZ.view === 'chuanxun' && XZ.notifyFor) XZ.notifyFor('chuanxun', o);
+          else if (XZ.notify && XZ.notify.send) XZ.notify.send(o);
+        }
+        e.taDone = true;
+        e.taAt = 0;
+        hit = true;
+      });
+    });
+    if (hit || dirty) { XZ.save(); XZ.touch(); }
     return hit;
   };
 
@@ -4320,9 +5761,18 @@
       contactId: '',
       off: false,
       ask: !!o.ask,
+      /* 主题册标记与私密册（2026-11-30）：以前只能靠导入带标记的包才有，
+         页面新建／设置里现在也能写。theme 只认三本主题册或空，private 布尔。 */
+      theme: XZ.CARD_THEMES.indexOf(o.theme) >= 0 ? o.theme : '',
+      private: !!o.private,
       cards: []
     };
-    if (g.scope === 'own') g.contactId = o.contactId || XZ.contactId();
+    if (g.scope === 'own') {
+      /* 显式给 '' ＝有意建「未绑定」的专属组（页面上明说 TA 取不到）；
+         不给 ＝照旧落此刻会话那位。别拿 falsy 一刀切——'' 会被静默换成
+         当前联系人，「绑给谁」就没法表达「还没绑」了（2026-12-01）。 */
+      g.contactId = o.contactId === undefined ? XZ.contactId() : String(o.contactId || '');
+    }
     XZ.groups().push(g);
     XZ.touch();
     return g;
@@ -4343,6 +5793,17 @@
     if (patch.contactId !== undefined) g.contactId = patch.contactId;
     if (patch.off !== undefined) g.off = !!patch.off;
     if (patch.ask !== undefined) g.ask = !!patch.ask;
+    if (patch.theme !== undefined) {
+      var th = XZ.CARD_THEMES.indexOf(patch.theme) >= 0 ? patch.theme : '';
+      g.theme = th;
+      /* 秘密册必是私密：不许设成「秘密」却还留在通用池里被 TA 抽走；
+         反过来普通组显式给 private 也照写，两种入口都认。 */
+      if (th === 'secret') g.private = true;
+    }
+    if (patch.private !== undefined) {
+      g.private = !!patch.private;
+      if (!g.private && g.theme === 'secret') g.theme = '';
+    }
     XZ.touch();
     return g;
   };
@@ -4386,6 +5847,57 @@
     XZ.touch();
     return true;
   };
+  /* 多组字卡一次写完：移动、排序、撤销都走这里，避免半张卡已经换组、
+     另一半还没落下的中间态。调用方给完整数组，空串与坏类型在这里挡掉。 */
+  XZ.setCardBatch = function (changes) {
+    if (!Array.isArray(changes) || !changes.length) return false;
+    var seen = {}, next = [], changed = false;
+    for (var i = 0; i < changes.length; i++) {
+      var c = changes[i] || {};
+      if (!c.id || seen[c.id] || !Array.isArray(c.cards)) return false;
+      var g = XZ.groupById(c.id);
+      if (!g) return false;
+      var cards = [];
+      for (var j = 0; j < c.cards.length; j++) {
+        var s = String(c.cards[j] == null ? '' : c.cards[j]).trim();
+        if (s) cards.push(s);
+      }
+      if (cards.length !== g.cards.length || cards.some(function (s, k) { return s !== g.cards[k]; })) changed = true;
+      seen[c.id] = true;
+      next.push({ g: g, cards: cards });
+    }
+    if (!changed) return false;
+    next.forEach(function (c) { c.g.cards = c.cards; });
+    XZ.touch();
+    return true;
+  };
+  /* ---------- 语音字卡时长（2026-11-30） ----------
+     录音完成时 media 会报真实秒数，记进 data.voiceDur[<key>]；
+     卡里仍只留 idb: 钥匙，聊天推语音时凭这把钥匙读回真秒数。
+     导入的老语音没有这一格：播放到 loadedmetadata 时回填一次（见 view-cards）。
+     账按 key 认、不按组认——移动／复制卡不会丢时长；删了字节的孤儿条目无害。 */
+  function voiceKey(ref) {
+    var s = String(ref == null ? '' : ref);
+    return s.indexOf(XZ.IDB_PREFIX) === 0 ? s.slice(XZ.IDB_PREFIX.length) : s;
+  }
+  XZ.voiceDurOf = function (ref) {
+    var k = voiceKey(ref);
+    if (!k) return 0;
+    var d = XZ.data.voiceDur || (XZ.data.voiceDur = {});
+    var v = +d[k];
+    return v > 0 && isFinite(v) ? v : 0;
+  };
+  XZ.setVoiceDur = function (ref, sec) {
+    var k = voiceKey(ref);
+    var v = Math.round((+sec || 0) * 10) / 10;
+    if (!k || v <= 0) return false;
+    var d = XZ.data.voiceDur || (XZ.data.voiceDur = {});
+    if (d[k] === v) return false;
+    d[k] = v;
+    XZ.touch();
+    return true;
+  };
+
   /* TA 眼下能抽到的张数（首页页脚那一条） */
   XZ.cardCount = function () { return XZ.pool('main').length; };
 
@@ -5074,13 +6586,12 @@
   };
   /* 到点自动更新：nextAt 过了就换一条（自动更新才掷聊天推送）。 */
   XZ.dlTick = function () {
-    /* 权限关着时连时间戳都不动：重新打开会按原来的 nextAt 到点兑现，不补一串。 */
-    if (!XZ.permOn('dlAuto')) return;
     /* 夜间免打扰（2026-11-20）：夜里日常账照更新（TA 的日子照过），只摘往聊天里
        推的那一句——那是 TA 主动发消息；联系人的日程面板照常翻。 */
     var say = !(XZ.nightOn && XZ.nightOn());
     var d = XZ.data.dailylife || {};
     Object.keys(d).forEach(function (cid) {
+      if (!XZ.permOn('dlAuto', cid)) return;
       var cur = d[cid] && d[cid].cur;
       if (!cur || !cur.nextAt || Date.now() < cur.nextAt) return;
       XZ.dlRefresh(cid, say);
@@ -5110,8 +6621,7 @@
       t: Date.now(), replies: []
     };
     XZ.giftsOf(cid).unshift(e);
-    /* 礼物册子封顶（2026-11-18）：新的在前，超 400 件把最旧的 100 件让出去 */
-    if (XZ.giftsOf(cid).length > 400) XZ.giftsOf(cid).splice(400);
+    /* 2026-12-01 用户口径：册子要留全部历史，不再 400 件封顶删旧礼物。 */
     XZ.touch();
     return e;
   };
@@ -5158,39 +6668,41 @@
     }
     return XZ.pick('main') || XZ.GIFT_THX[Math.floor(Math.random() * XZ.GIFT_THX.length)];
   };
-  /* 卡上补一句：写进 m.gift.reps ＋ 同步落册子（lid 在才落）。 */
+  /* 礼物与礼盒共用一套状态/回话：payload 取 m.gift 或 m.giftbox（2026-11-29）。
+     礼盒的回话同步落进盒内每一行的册子（每行各有 lid），单件仍只落自己那一本。 */
+  XZ.giftPayload = function (m) {
+    return m && (m.kind === 'giftbox' ? m.giftbox : m.gift);
+  };
+  /* 卡上补一句：写进 payload.reps ＋ 同步落册子（lid 在才落）。 */
   XZ.giftSayOn = function (cid, m) {
+    var p = XZ.giftPayload(m);
+    if (!p) return '';
     var say = XZ.giftSay(cid);
-    m.gift.reps = m.gift.reps || [];
-    m.gift.reps.push({ who: 'ta', text: say, t: Date.now() });
-    if (m.gift.lid) XZ.giftReply(cid, m.gift.lid, 'ta', say);
+    p.reps = p.reps || [];
+    p.reps.push({ who: 'ta', text: say, t: Date.now() });
+    if (p.lid) XZ.giftReply(cid, p.lid, 'ta', say);
+    if (p.items) p.items.forEach(function (it) {
+      if (it && it.lid) XZ.giftReply(cid, it.lid, 'ta', say);
+    });
     XZ.touch();
     return say;
   };
   /* 我送出的礼物 TA 必领（3~8 秒由发送方 setTimeout 调，回话时人可能已切走，
-     所以 cid 是参数不是现场取）。领完掷两枚独立概率：
-     60% 在卡上回一句（giftSayOn）＋ 60% 回一件（出一张待我领的卡）。 */
+     所以 cid 是参数不是现场取）。这里只负责收下与按概率回一句；
+     TA 主动送礼物是另一条独立行为，见 XZ.giftAutoTry，绝不在这里回赠。 */
   XZ.giftRespond = function (cid, mid) {
     var c = XZ.chat(cid);
     var m = (c.msgs || []).filter(function (x) { return x && x.id === mid; })[0];
-    if (!m || m.kind !== 'gift' || m.from !== 'me' || !m.gift) return null;
-    if (m.gift.status && m.gift.status !== 'pending') return null;
-    m.gift.status = 'received';
-    m.gift.claimedAt = Date.now();
+    if (!m || (m.kind !== 'gift' && m.kind !== 'giftbox') || m.from !== 'me') return null;
+    var p = XZ.giftPayload(m);
+    if (!p) return null;
+    if (p.status && p.status !== 'pending') return null;
+    p.status = 'received';
+    p.claimedAt = Date.now();
     var res = { claimed: true, replied: false, back: null };
-    if (m.gift.lid && Math.random() < 0.6) {
+    if (Math.random() < 0.6) {
       XZ.giftSayOn(cid, m);
       res.replied = true;
-    }
-    if (Math.random() < 0.6) {
-      var back = XZ.GIFT_BACK[Math.floor(Math.random() * XZ.GIFT_BACK.length)];
-      var e = XZ.giftAdd(cid, 'in', back.name, back.emoji, back.wish, 0);
-      XZ.push('ta', XZ.ta('回你一件——' + back.name + '。', cid), {
-        kind: 'gift',
-        gift: { lid: e.id, name: back.name, emoji: back.emoji, fen: 0, wish: back.wish,
-                ts: Date.now(), status: 'pending', reps: [] }
-      }, cid);
-      res.back = back.name;
     }
     XZ.touch();
     return res;
@@ -5199,21 +6711,74 @@
   XZ.giftClaim = function (cid, mid) {
     var c = XZ.chat(cid);
     var m = (c.msgs || []).filter(function (x) { return x && x.id === mid; })[0];
-    if (!m || m.kind !== 'gift' || m.from !== 'ta' || !m.gift) return false;
-    if (m.gift.status && m.gift.status !== 'pending') return false;
-    m.gift.status = 'received';
-    m.gift.claimedAt = Date.now();
+    if (!m || (m.kind !== 'gift' && m.kind !== 'giftbox') || m.from !== 'ta') return false;
+    var p = XZ.giftPayload(m);
+    if (!p) return false;
+    if (p.status && p.status !== 'pending') return false;
+    p.status = 'received';
+    p.claimedAt = Date.now();
     XZ.touch();
     if (Math.random() < 0.5) {
       setTimeout(function () {
-        if (m.gift.status !== 'received') return;
+        var now = XZ.giftPayload(m);
+        if (!now || now.status !== 'received') return;
         XZ.giftSayOn(cid, m);
       }, 1200 + Math.floor(Math.random() * 800));
     }
     return true;
   };
-  /* TA 回礼池：心意柜「送一件」（view-profile）与聊天页礼物屋共用一套，
-     回礼由 XZ.giftRespond 统一掷：进册子（giftAdd 'in'）＋出一张待我领的礼物卡。 */
+  /* TA 自动送礼（2026-11-28，照 mochi 心意集市）：
+     用户发消息后独立掷一次，默认 5%、每天最多 3 件；不是对我送礼的回赠。
+     夜里与群聊不触发，钱从 TA 自己的余额扣，不够也照送。 */
+  XZ.giftAutoCfg = function (cid) {
+    var a = XZ.settingsOf(cid).giftAutoCfg;
+    a = (a && typeof a === 'object' && !Array.isArray(a)) ? a : {};
+    var pct = Math.round(Number(a.pct));
+    var daily = Math.round(Number(a.daily));
+    var c = {
+      pct: isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 5,
+      daily: isFinite(daily) ? Math.max(0, Math.min(99, daily)) : 3
+    };
+    XZ.settingPatch(cid, 'giftAutoCfg', c);
+    return XZ.settingsOf(cid).giftAutoCfg;
+  };
+  XZ.giftAutoTry = function (cid) {
+    cid = cid || XZ.contactId();
+    if (!cid || XZ.isGroup(cid) || !XZ.permOn('giftAuto', cid)) return null;
+    if (XZ.nightOn && XZ.nightOn()) return null;
+    var cfg = XZ.giftAutoCfg(cid);
+    if (cfg.pct <= 0) return null;
+    var root = XZ.data.giftAutoDay || (XZ.data.giftAutoDay = {});
+    var day = new Date().toDateString();
+    var rec = root[cid];
+    if (!rec || rec.d !== day) rec = { d: day, n: 0 };
+    if (cfg.daily > 0 && rec.n >= cfg.daily) return null;
+    if (Math.random() * 100 >= cfg.pct) return null;
+    var gifts = XZ.allGifts();
+    if (!gifts.length) return null;
+    var balance = XZ.rpWallet(cid).ta;
+    var affordable = gifts.filter(function (g) { return (g.fen || 0) <= balance; });
+    var pool = affordable.length ? affordable : gifts;
+    var gift = pool[Math.floor(Math.random() * pool.length)];
+    rec.n++;
+    root[cid] = rec;
+    XZ.rpWalletAdd('ta', -(gift.fen || 0), cid);
+    var entry = XZ.giftAdd(cid, 'in', gift.name, gift.emoji, gift.wish, gift.fen || 0);
+    var delay = 1500 + Math.floor(Math.random() * 2500);
+    setTimeout(function () {
+      if (!XZ.contact(cid)) return;
+      XZ.push('ta', XZ.ta('回你一件——' + gift.name + '。', cid), {
+        kind: 'gift',
+        gift: { id: gift.id, cat: gift.cat || '', imgRef: gift.imgRef || '', lid: entry.id, name: gift.name,
+                emoji: gift.emoji, fen: gift.fen || 0, wish: gift.wish || '心意',
+                ts: Date.now(), status: 'pending', reps: [] }
+      }, cid);
+      XZ.touch();
+    }, delay);
+    XZ.save();
+    return { name: gift.name, delay: delay, dayN: rec.n };
+  };
+  /* 旧回礼池只留给老档与外部兼容；自动回赠已移除，不再由 giftRespond 使用。 */
   XZ.GIFT_BACK = [
     { name: '手写的小卡', emoji: '💌', wish: '谢谢你呀。' },
     { name: '一杯热可可', emoji: '☕', wish: '天冷，捧着暖暖手。' },
@@ -5226,10 +6791,77 @@
     { name: '热乎的茶叶蛋', emoji: '🥚', wish: '还是热的，你趁早吃。' }
   ];
 
-  /* ---------- 落盘一个文件（导出字卡、备份都走这里） ---------- */
-  XZ.download = function (name, text, mime) {
+  /* ---------- 落盘一个文件（导出字卡、存档、图片都走这里） ----------
+
+     2026-11-28（用户报「APK 无法导出数据，没有任何反应」）：APK 里原来那条
+     `<a download>` + blob: 是彻底静默的——WebView 没有 DownloadListener、blob:
+     也不归 DownloadManager 管，点了什么都不发生。现在先问一句原生桥：
+     XZAndroid.saveFile(name, mime, base64) 由 MainActivity 写进系统「下载」
+     （Q+ 走 MediaStore，不弹权限）。桥不在（浏览器/PWA/老包）才落到原来那条。
+
+     两条入口：
+       XZ.download(name, text, mime)      文本（JSON / TXT / CSV）
+       XZ.downloadBlob(name, blob)        二进制（图片这类，先读成 base64）
+     返回 true 只表示「已经交出去了」，不是「已经看完落盘」。 */
+  function nativeSaveOn() {
+    return !!(window.XZAndroid && typeof window.XZAndroid.saveFile === 'function');
+  }
+  /* 文本 → base64（UTF-8）：TextEncoder 拿字节，再分批拼成二进制串过 btoa，
+     一次 apply 太大（几 MB 的导出）会爆参数上限，所以按 32KB 切片。 */
+  function b64OfText(text) {
+    var s = String(text == null ? '' : text);
+    var bytes;
+    if (window.TextEncoder) bytes = new TextEncoder().encode(s);
+    else {
+      var bin0 = unescape(encodeURIComponent(s));
+      bytes = new Uint8Array(bin0.length);
+      for (var j = 0; j < bin0.length; j++) bytes[j] = bin0.charCodeAt(j);
+    }
+    var bin = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+  function nativeSave(name, mime, b64) {
+    if (!nativeSaveOn()) return false;
     try {
-      var blob = new Blob([text], { type: (mime || 'application/json') + ';charset=utf-8' });
+      /* 桥那头自己会返回写没写成：false 就落回浏览器那条（正常 APK 不会走到） */
+      return window.XZAndroid.saveFile(name, mime || 'application/octet-stream', b64) !== false;
+    } catch (e) { return false; }
+  }
+  XZ.download = function (name, text, mime) {
+    mime = mime || 'application/json';
+    try {
+      if (nativeSave(name, mime, b64OfText(text))) return true;
+    } catch (e) {}
+    try {
+      var blob = new Blob([text], { type: mime + ';charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 400);
+      return true;
+    } catch (e) { return false; }
+  };
+  /* 二进制落盘（图片 / 压缩包）：APK 走同一条桥，浏览器仍用 objectURL。 */
+  XZ.downloadBlob = function (name, blob) {
+    if (!blob) return false;
+    var mime = blob.type || 'application/octet-stream';
+    if (nativeSaveOn()) {
+      try {
+        var r = new FileReader();
+        r.onload = function () {
+          var u = String(r.result || ''), i = u.indexOf(',');
+          nativeSave(name, mime, i >= 0 ? u.slice(i + 1) : '');
+        };
+        r.readAsDataURL(blob);
+        return true;
+      } catch (e) {}
+    }
+    try {
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = name;
@@ -5271,9 +6903,17 @@
     else if (k === 'rp') body = '[红包] ' + (m.text || '');
     else if (k === 'gift') body = '[礼物] ' + (m.text || '');
     else if (k === 'takeout') body = '[外卖] ' + (m.text || '');
-    else if (k === 'ask') body = '[问答] ' + (m.text || '');
+    else if (k === 'ask') body = '[提问] ' + (m.text || '');
     else if (k === 'divine') body = '[占卜] ' + (m.text || '');
     else if (k === 'box') body = '[周边] ' + (m.text || '');
+    else if (k === 'fwd') {
+      /* 转发 / 转来（2026-11-30）：导出只给一句提要，逐条正文在卡片里 */
+      var fw = m.fwd || {};
+      var fn = fw.fname || '';
+      body = (fw.leak ? '[转来] ' : '[转发] ') +
+        ((Array.isArray(fw.items) && fw.items.length) || 0) + ' 条消息' +
+        (fn ? ' · 来自与「' + fn + '」的对话' : '');
+    }
     else if (m.letter) body = '[一封信 · 去信箱读]';
     else {
       body = m.text || '';
@@ -5283,7 +6923,9 @@
         body = XZ.liveTextOf(m) || '（字卡已撤回）';
       }
     }
-    var prefix = m.quote ? '（引用 ' + (m.quote.text || '') + '）\n    ' : '';
+    var prefix = m.quote ? '（引用 ' +
+      (m.quote.xcid ? '「' + (m.quote.xname || XZ.contactName(m.quote.xcid) || '别处') + '」那边的话：' : '') +
+      (m.quote.text || '') + '）\n    ' : '';
     var stamp = '[' + XZ.dayLabel(m.t) + ' ' + XZ.hms(m.t) + '] ' + who + '：';
     return stamp + prefix + body;
   };
@@ -5331,11 +6973,221 @@
       if (spk) m.sender = spk;
     }
     c.msgs.push(m);
-    if (c.msgs.length > 600) c.msgs.splice(0, 200);
+    /* 2026-12-01 用户口径：聊天记录要留全部历史，不再超 600 条砍最旧 200 条。
+       配额真满时 persist() 会明示（saveBad），不至于静默坏档。 */
     /* 消息音效只认这一处落库口：ta 来消息 / me 发消息各响各的，system 不响。
        sound.js 未加载时静默跳过（脚本顺序保证它在 app 之前，这里纯防御）。 */
     if (XZ.sound && XZ.sound.onPush) XZ.sound.onPush(from);
+    /* 悬浮小窗实时刷新（2026-11-30）：用户要在游戏里看到微信小框那种实时对话。
+       消息无论走前台横幅（notifyFor）还是后台通知（notify.send），都会经过这一处；
+       在这里推一次，reply 的两条分支都漏不掉。app 在后台才推，前台有整页聊天。
+       cue＝「TA 说的这条要不要让小窗轻震一下」：真正判定在 app.js 的 apkFloatSync——
+       只有这一条不会弹系统通知、且不是静音档时才震（避免双提示）。 */
+    if (from !== 'system' && typeof document !== 'undefined' && document.hidden && XZ.apkFloatSync) {
+      try { XZ.apkFloatSync({ cid: c.id, body: text, cue: from === 'ta' }); } catch (e) {}
+    }
     return m;
+  };
+
+  /* ---------- 按联系人的在途钟 ---------- */
+  XZ.cxReplySet = function (cid, rec) {
+    if (!cid || !rec) return;
+    XZ.data.cxReplyAtByCid = XZ.data.cxReplyAtByCid || {};
+    XZ.data.cxReplyAtByCid[cid] = Object.assign({}, rec, { cid: cid });
+    XZ.data.cxReplyAt = XZ.data.cxReplyAtByCid[cid];
+  };
+  XZ.cxReplyDel = function (cid) {
+    XZ.data.cxReplyAtByCid = XZ.data.cxReplyAtByCid || {};
+    delete XZ.data.cxReplyAtByCid[cid];
+    if (XZ.data.cxReplyAt && XZ.data.cxReplyAt.cid === cid) XZ.data.cxReplyAt = null;
+  };
+  XZ.mailReplySet = function (cid, at, replyTo) {
+    if (!cid || !at) return;
+    XZ.data.mailReplyAtByCid = XZ.data.mailReplyAtByCid || {};
+    XZ.data.mailReplyToByCid = XZ.data.mailReplyToByCid || {};
+    XZ.data.mailReplyAtByCid[cid] = at;
+    if (replyTo) XZ.data.mailReplyToByCid[cid] = replyTo;
+    else delete XZ.data.mailReplyToByCid[cid];
+    XZ.data.mailReplyAt = at;
+    XZ.data.mailReplyCid = cid;
+  };
+  XZ.mailReplyDel = function (cid) {
+    XZ.data.mailReplyAtByCid = XZ.data.mailReplyAtByCid || {};
+    XZ.data.mailReplyToByCid = XZ.data.mailReplyToByCid || {};
+    delete XZ.data.mailReplyAtByCid[cid];
+    delete XZ.data.mailReplyToByCid[cid];
+    if (XZ.data.mailReplyCid === cid) {
+      XZ.data.mailReplyAt = 0;
+      XZ.data.mailReplyCid = '';
+    }
+  };
+  XZ.mailReplyDue = function (now) {
+    var map = XZ.data.mailReplyAtByCid || {};
+    var targets = XZ.data.mailReplyToByCid || {};
+    return Object.keys(map).map(function (cid) {
+      return { cid: cid, at: map[cid], replyTo: targets[cid] || '' };
+    }).filter(function (r) {
+      return r.at > 0 && r.at <= now;
+    }).sort(function (a, b) { return a.at - b.at; });
+  };
+
+  /* ---------- 小框回话（2026-11-28） ----------
+     APK 通知栏「回一句 / 拍一拍」、悬浮小窗、长按图标「回一句」共用这一口。
+     以前只有聊天页里的输入框能发消息，send/reply 锁在视图闭包里；通知栏摸不到。
+     这里只做路由与降级：
+       · 聊天页挂着（XZ.cxQuickSay）→ 交给它，内部复用 send 的收尾（音效/存档/回复）；
+       · 没挂（人在别的页 / 进程刚起）→ 先把这句落库，再借 cxReplyAt 这只钟记一笔
+         「到点补回话」——进聊天页时现有的补钟逻辑（view-chuanxun 的 rearm）会接住，
+         刷新/重开也不丢（cxReplyAt 在 load 白名单里，2026-11-19 就有了）。
+     ⚠ 不新增存档字段：一条消息 + cxReplyAt 就够，不为这个功能多养一只账。 */
+  function quickHas(cid, opId) {
+    if (!opId) return false;
+    var ms = XZ.chat(cid).msgs || [];
+    for (var i = 0; i < ms.length; i++) if (ms[i] && ms[i].id === opId) return true;
+    return false;
+  }
+  function quickPush(cid, opId, text, extra) {
+    if (opId && quickHas(cid, opId)) return false;
+    var ex = Object.assign({}, extra || {});
+    if (opId) ex.id = opId;
+    XZ.push('me', text, ex, cid);
+    return true;
+  }
+  XZ.quickPush = quickPush;
+  function quickAck(opId, ok) {
+    if (!opId) return;
+    try {
+      if (window.XZAndroid && typeof window.XZAndroid.quickAck === 'function') {
+        window.XZAndroid.quickAck(String(opId), !!ok);
+      }
+    } catch (e) {}
+  }
+  function quickCommit(opId) {
+    var ok = false;
+    try { ok = !!XZ.flush(); } catch (e) {}
+    quickAck(opId, ok);
+    return ok;
+  }
+
+  function quickSayDo(cid, text, quote, opId) {
+    var s = String(text == null ? '' : text).trim();
+    if (!s) { quickAck(opId, false); return false; }
+    var id = cid || (XZ.data && XZ.data.activeChat) || (XZ.contactId ? XZ.contactId() : '');
+    if (id && XZ.contact && XZ.contact(id) && XZ.switchContact) XZ.switchContact(id);
+    /* 在通知/小窗回过话＝这一位看过了：桌面徽标当场收掉（以前只有 switchContact
+       那条清零路径，回话走广播不经过它，widget 就一直亮着未读）。 */
+    if (XZ.apkWidgetSeen) { try { XZ.apkWidgetSeen(id); } catch (e) {} }
+    if (XZ.cxQuickSay) { XZ.cxQuickSay(s, opId, quote || null); quickCommit(opId); return true; }
+    quickPush(id, opId, s, quote ? { quote: quote } : null);
+    if (XZ.haptic) XZ.haptic(8);
+    XZ.touch();
+    XZ.cxReplySet(id, { at: Date.now() + 1200, dice: true, silent: '' });
+    quickCommit(opId);
+    return true;
+  }
+  XZ.quickSay = function (cid, text, opId) {
+    return quickSayDo(cid, text, null, opId);
+  };
+  /* 悬浮窗长按引用：原生只交消息 id，网页按这一位的真实消息现取载荷。
+     引用的原话绝不经过繁体显示层，落进 m.quote 的永远是简体存档原文。 */
+  XZ.quickQuoteOf = function (cid, mid) {
+    if (!cid || !mid || !XZ.chat) return null;
+    var ms = XZ.chat(cid).msgs || [], m = null;
+    for (var i = 0; i < ms.length; i++) if (ms[i] && ms[i].id === mid) { m = ms[i]; break; }
+    if (!m) return null;
+    var k = m.kind || '', text = '';
+    if (k === 'image') return { from: m.from, sender: m.sender || '', text: '[图片]', img: m.media || '', inline: m.inline || '' };
+    if (!k || k === 'daily') text = XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || m.text || '') : (m.text || '');
+    else if (k === 'voice') text = '[语音]';
+    else if (k === 'poke') text = XZ.pokeSay ? XZ.pokeSay(m.from, m.text, cid,
+      (m.pokeWho && XZ.isGroup(cid)) ? XZ.memberName(cid, m.pokeWho) : '') : '[拍一拍]';
+    else if (k === 'rp') text = '[红包]';
+    else if (k === 'gift') text = '[礼物] ' + ((m.gift && m.gift.name) || '礼物');
+    else if (k === 'takeout') text = '[外卖] ' + ((m.takeout && m.takeout.shop) || '外卖');
+    else if (k === 'ask') text = '[提问] ' + (m.text || '');
+    else if (k === 'box') text = '[周边] ' + (m.text || '');
+    else text = m.text || '';
+    return { from: m.from, sender: m.sender || '', text: String(text || '') };
+  };
+  XZ.quickSayQuote = function (cid, payload, opId) {
+    var o = {};
+    try { o = typeof payload === 'string' ? JSON.parse(payload) : (payload || {}); } catch (e) {}
+    var quote = XZ.quickQuoteOf(cid, o.mid || o.quote || '');
+    return quickSayDo(cid, o.text || '', quote, opId);
+  };
+
+  /* 「拍一拍」同一口：视图挂着就走 doPoke（动作原文、群成员署名都在那边），
+     没挂就先落一条 kind:'poke'，回复同样靠 cxReplyAt 补。 */
+  XZ.quickPoke = function (cid, opId) {
+    var id = cid || (XZ.data && XZ.data.activeChat) || (XZ.contactId ? XZ.contactId() : '');
+    if (id && XZ.contact && XZ.contact(id) && XZ.switchContact) XZ.switchContact(id);
+    if (XZ.apkWidgetSeen) { try { XZ.apkWidgetSeen(id); } catch (e) {} }
+    if (XZ.cxQuickPoke) { XZ.cxQuickPoke(opId); quickCommit(opId); return true; }
+    quickPush(id, opId, (XZ.pokePick && XZ.pokePick()) || '', { kind: 'poke' });
+    XZ.touch();
+    XZ.cxReplySet(id, { at: Date.now() + 1200, dice: true, silent: '' });
+    quickCommit(opId);
+    return true;
+  };
+
+  /* 小框里的附件（2026-11-28）：通知回话卡上的「发张图 / 发段语音」。
+     落库格式跟聊天页那两口一模一样（view-chuanxun 的 sendPic / 录音回调）：
+       image = { kind:'image', imgKind:'image', media:key, inline? }
+       voice = { kind:'voice', media:key, dur:秒 }
+     视图挂着交给 XZ.cxQuick*（内部同样走 reply）；没挂就落库＋借 cxReplyAt 补回。 */
+  XZ.quickImage = function (cid, dataUrl, opId) {
+    if (!dataUrl) { quickAck(opId, false); return false; }
+    var id = cid || (XZ.data && XZ.data.activeChat) || (XZ.contactId ? XZ.contactId() : '');
+    if (id && XZ.contact && XZ.contact(id) && XZ.switchContact) XZ.switchContact(id);
+    if (XZ.apkWidgetSeen) { try { XZ.apkWidgetSeen(id); } catch (e) {} }
+    if (XZ.cxQuickImage) {
+      Promise.resolve(XZ.cxQuickImage(dataUrl, opId)).then(function () { quickCommit(opId); }, function () { quickAck(opId, false); });
+      return true;
+    }
+    XZ.media.putData(dataUrl).then(function (r) {
+      quickPush(id, opId, '', { kind: 'image', imgKind: 'image', media: (r && r.key) || '', inline: (r && r.inline) || '' });
+      XZ.touch();
+      XZ.cxReplySet(id, { at: Date.now() + 1200, dice: true, silent: '' });
+      quickCommit(opId);
+    }, function () { quickAck(opId, false); });
+    return true;
+  };
+  /* payload 是原生拼的 { data:dataURL, dur:秒 } 字符串。 */
+  XZ.quickVoice = function (cid, payload, opId) {
+    var o = {};
+    try { o = typeof payload === 'string' ? JSON.parse(payload) : (payload || {}); } catch (e) {}
+    if (!o.data) { quickAck(opId, false); return false; }
+    var id = cid || (XZ.data && XZ.data.activeChat) || (XZ.contactId ? XZ.contactId() : '');
+    if (id && XZ.contact && XZ.contact(id) && XZ.switchContact) XZ.switchContact(id);
+    if (XZ.apkWidgetSeen) { try { XZ.apkWidgetSeen(id); } catch (e) {} }
+    if (XZ.cxQuickVoice) {
+      Promise.resolve(XZ.cxQuickVoice(o, opId)).then(function () { quickCommit(opId); }, function () { quickAck(opId, false); });
+      return true;
+    }
+    fetch(o.data).then(function (r) { return r.blob(); }).then(function (blob) {
+      return XZ.media.put(XZ.media.keyOf('voice'), blob).then(function (key) {
+        quickPush(id, opId, '', { kind: 'voice', media: key, dur: o.dur || 1 });
+        XZ.touch();
+        XZ.cxReplySet(id, { at: Date.now() + 1200, dice: true, silent: '' });
+        quickCommit(opId);
+      });
+    }).catch(function () { quickAck(opId, false); });
+    return true;
+  };
+  /* 小窗表情条（2026-11-30）：原生只交一个 media 钥匙——表情包的字节本来就在本机，
+     不再走一遍 dataURL。落库形状跟聊天页发表情一致（kind:'image' + imgKind:'sticker'），
+     所以气泡、引用、转发、记录统计全都认得它。 */
+  XZ.quickSticker = function (cid, key, opId) {
+    key = String(key == null ? '' : key);
+    if (!key) { quickAck(opId, false); return false; }
+    var id = cid || (XZ.data && XZ.data.activeChat) || (XZ.contactId ? XZ.contactId() : '');
+    if (id && XZ.contact && XZ.contact(id) && XZ.switchContact) XZ.switchContact(id);
+    if (XZ.apkWidgetSeen) { try { XZ.apkWidgetSeen(id); } catch (e) {} }
+    quickPush(id, opId, '', { kind: 'image', imgKind: 'sticker', media: key });
+    XZ.touch();
+    XZ.cxReplySet(id, { at: Date.now() + 1200, dice: true, silent: '' });
+    quickCommit(opId);
+    return true;
   };
 
   /* 撤回一条消息：原地改写那一条（from/t/id 留着），载荷全清——
@@ -5361,7 +7213,7 @@
     m.kind = 'revoke';
     m.text = '';
     m.media = ''; m.inline = '';
-    ['ask', 'divine', 'rp', 'gift', 'takeout', 'plinv', 'quote', 'sticker', 'imgKind', 'dur', 'letter', 'imgs', 'cardRetracted'].forEach(function (k) {
+    ['ask', 'divine', 'rp', 'gift', 'takeout', 'plinv', 'quote', 'sticker', 'imgKind', 'dur', 'letter', 'imgs', 'cardRetracted', 'fwd'].forEach(function (k) {
       delete m[k];
     });
     return m;
@@ -5487,22 +7339,26 @@
     return XZ.rpNum(fen) + ' 元';
   };
   /* TA 自动发红包的两个旋钮。老档没键＝出厂 4% / 每天 5 次。 */
-  XZ.rpAutoCfg = function () {
-    var a = XZ.data.settings.rpAuto;
-    if (!a || typeof a !== 'object') { a = { pct: 4, daily: 5 }; XZ.data.settings.rpAuto = a; }
-    if (typeof a.pct !== 'number' || !isFinite(a.pct) || a.pct < 0) a.pct = 4;
-    if (a.pct > 100) a.pct = 100;
-    if (typeof a.daily !== 'number' || !isFinite(a.daily) || a.daily < 0) a.daily = 5;
-    return a;
+  XZ.rpAutoCfg = function (cid) {
+    var a = XZ.settingsOf(cid).rpAuto;
+    a = (a && typeof a === 'object') ? a : {};
+    var c = {
+      pct: typeof a.pct === 'number' && isFinite(a.pct) ? Math.max(0, Math.min(100, a.pct)) : 4,
+      daily: typeof a.daily === 'number' && isFinite(a.daily) ? Math.max(0, a.daily) : 5
+    };
+    XZ.settingPatch(cid, 'rpAuto', c);
+    return XZ.settingsOf(cid).rpAuto;
   };
   /* 自动红包当日计数：本地日期键，跨天翻篇（UTC 口径会把凌晨记到前一天，mochi #1256 同一条课）。 */
-  XZ.rpDaily = function () {
-    var d = XZ.data.settings.rpDay;
-    if (!d || typeof d !== 'object') { d = { day: '', n: 0 }; XZ.data.settings.rpDay = d; }
+  XZ.rpDaily = function (cid) {
+    cid = cid || XZ.contactId();
+    var d = XZ.settingsOf(cid).rpDay;
+    if (!d || typeof d !== 'object') d = { day: '', n: 0 };
     var now = new Date();
     var day = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
     if (d.day !== day) { d.day = day; d.n = 0; }
     if (typeof d.n !== 'number' || !isFinite(d.n) || d.n < 0) d.n = 0;
+    XZ.settingSet(cid, 'rpDay', d);
     return d;
   };
   /* ---------- 红包封面册（2026-11-21）：我发/TA 发各一本，可批量存，发时随机取 ----------
@@ -5557,7 +7413,7 @@
      出厂商品库一份，**代码即库**——不做自定义商品/导入导出那套重活。
      目录走**生活感**：都是过日子的小件（早饭、烤红薯、剥好的橘子、留一盏灯），
      不照搬 mochi 的玫瑰/戒指/星空那套礼品行货——礼物屋送的是日常，不是仪式。
-     分类 12 种（2026-11-22 扩，见下面那段新注释），各带一枚小图标（GIFT_CAT_ICON）；
+     分类 17 种（2026-11-24 商场扩柜台，见下面那段新注释），各带一枚小图标（GIFT_CAT_ICON）；
      **没有「全部」**——打开默认第一类，礼物屋不是仓库，进了就是来挑的。
      留言 wish 是「说给对方听的原话」：像平时发消息那样说整句人话——
      有主语、有来由、有称呼，别写成顺口溜式的短标语（2026-11-18 用户定的口径）；
@@ -5572,7 +7428,7 @@
      新鲜的吃食、有质感的器物（羊绒围巾、香薰蜡烛）、有分寸的陪伴（读一段书、挑歌单）。
      ⚠ 不收零食铺土味（辣条/薯片/炸鸡这类），也不照搬 mochi 的玫瑰/戒指/星空
      ——礼物屋送的是日常里那点讲究，不是仪式也不是段子（2026-11-18 用户定的口径）。
-     分类 12 种（原七类 + 睡眠/照顾/书房/花草/运动，2026-11-22 扩），各带一枚小图标（GIFT_CAT_ICON）。⚠ **生活日常打头，吃食挪后**
+     分类 17 种（原七类 + 睡眠/照顾/书房/花草/运动 + 穿戴/香气/洗护/数码/手作），各带一枚小图标（GIFT_CAT_ICON）。⚠ **生活日常打头，吃食挪后**
      （日常/出门/陪伴 → 吃饭/喝的/茶点/水果）：2026-11-19 用户「礼物怎么只有吃的，
      我要生活上日常的」——原先四类吃食排在前面、默认还落在「吃饭」，一开满眼全是食物。
      现在打开默认第一类「日常」，先见生活日用。
@@ -5583,13 +7439,18 @@
      价格存**分**（fen），几块钱到百来块的量级；0 元＝不要钱的心意，卡上写「心意」。
      余额与红包共用同一本账（settings.rpWallet），全站统一叫「余额」。
      想加商品改这份表，不造后台。 */
-  /* 12 类（2026-11-22 扩）：原七类相对顺序不动、日常仍打头；
-     新收的五类都是过日子里的分段——睡眠/照顾/书房/花草是屋里的事，运动是出门那一路的。
+  /* 17 类（2026-11-24 商场扩柜台）：原七类相对顺序不动、日常仍打头；
+     2026-11-22 五类都是过日子里的分段（睡眠/照顾/书房/花草是屋里的事，运动是出门那一路的）；
+     2026-11-24 再收五类——穿戴/香气/洗护是身上的讲究，数码/手作是手里的事。
+     ⚠ 用户明令：「不要宠物，不要任何母婴」——这两类不收，商品里也不许夹带。
+     边界：书房不收数码（数码另立）、照顾不卖洗护（洗护另立）；香气只管气味，
+     睡眠里的助眠小件不挪过来。
      ⚠ 别把「全部」加回来，也别把吃食挪到生活类前面。 */
-  XZ.GIFT_CATS = ['日常', '睡眠', '照顾', '书房', '花草', '出门', '运动', '陪伴', '吃饭', '喝的', '茶点', '水果'];
+  XZ.GIFT_CATS = ['日常', '穿戴', '香气', '洗护', '睡眠', '照顾', '书房', '数码', '花草', '出门', '运动', '手作', '陪伴', '吃饭', '喝的', '茶点', '水果'];
   XZ.GIFT_CAT_ICON = {
-    日常: '🧦', 睡眠: '🛌', 照顾: '🩺', 书房: '📖', 花草: '🌿', 出门: '🎬',
-    运动: '🏃', 陪伴: '🌙', 吃饭: '🍚', 喝的: '🥛', 茶点: '🍪', 水果: '🍓'
+    日常: '🧦', 穿戴: '🧣', 香气: '🕯️', 洗护: '🧴', 睡眠: '🛌', 照顾: '🩺',
+    书房: '📖', 数码: '🎧', 花草: '🌿', 出门: '🎬', 运动: '🏃', 手作: '🧶',
+    陪伴: '🌙', 吃饭: '🍚', 喝的: '🥛', 茶点: '🍪', 水果: '🍓'
   };
   XZ.GIFTS = [
     /* --- 吃饭 --- */
@@ -5704,8 +7565,6 @@
     { id: 'g_umb',       name: '一把伞',   emoji: '☂️', fen: 2990,  cat: '日常', wish: '明天有雨，伞我放你包里了' },
     { id: 'g_scarf',     name: '羊绒围巾', emoji: '🧣', fen: 9900,  cat: '日常', wish: '降温了，这个围巾你围上' },
     { id: 'g_glove',     name: '手套',     emoji: '🧤', fen: 2800,  cat: '日常', wish: '买了加绒的手套，骑车别冻手' },
-    { id: 'g_lotion',    name: '护手霜',   emoji: '🧴', fen: 2600,  cat: '日常', wish: '冬天手容易干，记得擦护手霜' },
-    { id: 'g_candle',    name: '香薰蜡烛', emoji: '🕯️', fen: 5800,  cat: '日常', wish: '睡前点上这个，屋里会香一些' },
     { id: 'g_humid',     name: '加湿器',   emoji: '💨', fen: 3200,  cat: '日常', wish: '屋里太干了，开着加湿器睡' },
     { id: 'g_hotbag',    name: '热水袋',   emoji: '♨️', fen: 1200,  cat: '日常', wish: '灌好热水袋了，被窝不会凉了' },
     { id: 'g_bandaid',   name: '创可贴',   emoji: '🩹', fen: 350,   cat: '日常', wish: '创可贴放你桌上了，磕到能用' },
@@ -5713,9 +7572,7 @@
     { id: 'g_teddy',     name: '小熊',     emoji: '🧸', fen: 6600,  cat: '日常', wish: '看到一只小熊很像你，就抱回来了' },
     { id: 'g_vit',       name: '维C',      emoji: '💊', fen: 880,   cat: '日常', wish: '换季容易感冒，维C放你桌上了' },
     { id: 'g_sunq',      name: '晒过的被子', emoji: '🛏️', fen: 0,   cat: '日常', wish: '今天太阳好，被子晒过了，今晚睡得香' },
-    { id: 'g_nightlight',name: '小夜灯',   emoji: '💡', fen: 2600,  cat: '日常', wish: '起夜别开大灯，床头给你留了盏小夜灯' },
     { id: 'g_bouquet',   name: '一小束花', emoji: '💐', fen: 3900,  cat: '日常', wish: '路过花店顺手买的一小束，插你桌上那个瓶里' },
-    { id: 'g_toothbrush',name: '软毛牙刷', emoji: '🪥', fen: 480,   cat: '日常', wish: '牙刷该换了，软毛的给你买了两支' },
     { id: 'g_slippers',  name: '居家拖鞋', emoji: '🩴', fen: 3600,  cat: '日常', wish: '居家拖鞋给你换了双新的，软底的' },
     { id: 'g_earmuff',   name: '毛绒耳罩', emoji: '🎧', fen: 1680,  cat: '日常', wish: '天冷耳朵冻得慌，给你买了副毛绒耳罩' },
     { id: 'g_thermal',   name: '保暖内衣', emoji: '🧥', fen: 6800,  cat: '日常', wish: '要降温了，给你买了套保暖的，贴身穿' },
@@ -5725,7 +7582,6 @@
     { id: 'g_pen',       name: '一支顺滑的笔',emoji:'🖊️',fen:1200, cat: '日常', wish: '这支笔写起来很顺，给你也买了一支' },
     { id: 'g_mug',       name: '一只厚马克杯',emoji:'☕',fen:2200, cat: '日常', wish: '这杯子厚实，早上捧着暖手，给你挑了一只' },
     { id: 'g_earplug',   name: '一副软耳塞',emoji:'🎧', fen: 380,   cat: '日常', wish: '你睡眠浅，买了副软耳塞，今晚试试' },
-    { id: 'g_lipbalm',   name: '润唇膏',   emoji: '💄', fen: 680,   cat: '日常', wish: '风大嘴唇容易裂，润唇膏放你包里了' },
     { id: 'g_handwarm',  name: '暖手宝',   emoji: '🔥', fen: 1580,  cat: '日常', wish: '这个暖手宝能握一晚上，给你充好电了' },
     /* --- 日常·器物（2026-11-19 用户「要生活上日常的」补：过日子用得上的东西，不是吃食） --- */
     { id: 'g_pillow',    name: '乳胶枕',   emoji: '🛌', fen: 12800, cat: '日常', wish: '枕头塌了，给你换个乳胶的，脖子会舒服些' },
@@ -5761,7 +7617,6 @@
     { id: 'g_blanket',   name: '一条薄毯', emoji: '🧣', fen: 4200,  cat: '日常', wish: '办公室空调太冷，给你放了条薄毯在椅背上' },
     { id: 'g_necklace',  name: '一条素链', emoji: '📿', fen: 5800,  cat: '日常', wish: '看到条素净的链子，想着你戴着好看，就买了' },
     /* --- 睡眠（2026-11-22 新增：睡前的讲究，过日子里的最后一小时） --- */
-    { id: 'g_pjama',       name: '真丝睡衣',   emoji: '👘', fen: 6800, cat: '睡眠', wish: '买了一套睡衣，料子很滑，你换上试试' },
     { id: 'g_pillowcase',  name: '凉感枕套',   emoji: '🛏️', fen: 2800, cat: '睡眠', wish: '给你换了个枕套，夏天枕着不闷' },
     { id: 'g_lavenderbag', name: '薰衣草香包', emoji: '🪻', fen: 980,  cat: '睡眠', wish: '缝了个薰衣草香包，塞你枕头底下好睡' },
     { id: 'g_whitenoise',  name: '白噪音',     emoji: '🌧️', fen: 0,    cat: '睡眠', wish: '今晚给你放白噪音，雨声那种，听着容易睡' },
@@ -5804,7 +7659,6 @@
     { id: 'g_paperweight',  name: '镇纸',       emoji: '⚖️', fen: 2200, cat: '书房', wish: '这块镇纸有点分量，写字的时候纸就不会乱跑了' },
     { id: 'g_deskmat',      name: '书桌垫',     emoji: '🖱️', fen: 1800, cat: '书房', wish: '给你铺了块桌垫，手腕搁上去不硌' },
     { id: 'g_bookstand',    name: '一副书立',   emoji: '📚', fen: 980,  cat: '书房', wish: '你的书老往两边倒，买副书立夹住就好' },
-    { id: 'g_journalbook',  name: '手账本',     emoji: '📔', fen: 1600, cat: '书房', wish: '买了本手账，想记什么就往上写，不用成篇' },
     { id: 'g_letterpaper',  name: '一沓信纸',   emoji: '✉️', fen: 880,  cat: '书房', wish: '给你买了沓信纸，哪天想写信给我就用这个' },
     { id: 'g_dictionary',   name: '一本字典',   emoji: '📖', fen: 1980, cat: '书房', wish: '这本厚，查词快，给你放桌角了' },
     { id: 'g_metalbookmark',name: '金属书签',   emoji: '🔖', fen: 680,  cat: '书房', wish: '这个书签有分量，夹在书页里不会滑下来' },
@@ -5917,17 +7771,322 @@
     { id: 'g_video',     name: '视频到睡着', emoji: '📹', fen: 0,   cat: '陪伴', wish: '今晚开着视频，各干各的，像在一块儿' },
     { id: 'g_morningcall',name:'每天叫醒你', emoji: '🔔', fen: 0,   cat: '陪伴', wish: '往后每天早上我来叫你，懒床也给你拽起来' },
     { id: 'g_keepsake',  name: '收着你旧物', emoji: '🎁', fen: 0,   cat: '陪伴', wish: '你那些旧票根我收着呢，攒够了给你看' },
-    { id: 'g_promises',  name: '答应你件事', emoji: '🤞', fen: 0,   cat: '陪伴', wish: '你上次说的那件事，我记着呢，答应你办到' }
+    { id: 'g_promises',  name: '答应你件事', emoji: '🤞', fen: 0,   cat: '陪伴', wish: '你上次说的那件事，我记着呢，答应你办到' },
+    /* --- 穿戴（2026-11-24 商场扩柜台）：身上穿的、出门戴的，不收包和鞋类大件 --- */
+    { id: 'g_wear_scarf',    name: '羊毛围巾',   emoji: '🧣', fen: 2800,  cat: '穿戴', wish: '天冷了，这条围巾给你围上，别让风灌进脖子' },
+    { id: 'g_wear_shawl',    name: '羊绒披肩',   emoji: '🧣', fen: 9800,  cat: '穿戴', wish: '空调房里冷，这条披肩放你椅子上了' },
+    { id: 'g_wear_beanie',   name: '针织帽',     emoji: '🧶', fen: 1800,  cat: '穿戴', wish: '买了顶软一点的毛线帽，起风的时候戴上' },
+    { id: 'g_wear_socks',    name: '羊毛袜',     emoji: '🧦', fen: 1280,  cat: '穿戴', wish: '天凉了，给你买了双厚袜子，脚别冻着' },
+    { id: 'g_wear_slippers', name: '棉拖鞋',     emoji: '🩴', fen: 1200,  cat: '穿戴', wish: '家里那双拖鞋底磨平了，换双新的给你' },
+    { id: 'g_wear_lounge',   name: '家居服',     emoji: '👕', fen: 3800,  cat: '穿戴', wish: '给你买了套家居服，回家就换上，别穿着外衣瘫着' },
+    { id: 'g_wear_silk',     name: '真丝睡衣',   emoji: '👘', fen: 12800, cat: '穿戴', wish: '你上次说睡衣勒，挑了件真丝的，不勒' },
+    { id: 'g_wear_linen',    name: '亚麻衬衫',   emoji: '👔', fen: 6800,  cat: '穿戴', wish: '天热穿亚麻的透气，给你买了一件，试试看' },
+    { id: 'g_wear_tee',      name: '纯棉T恤',    emoji: '👕', fen: 2800,  cat: '穿戴', wish: '基本款纯棉的，买了一件给你打底穿' },
+    { id: 'g_wear_coat',     name: '薄外套',     emoji: '🧥', fen: 8800,  cat: '穿戴', wish: '早晚温差大，这件外套塞包里不占地方' },
+    { id: 'g_wear_gloves',   name: '针织手套',   emoji: '🧤', fen: 980,   cat: '穿戴', wish: '手套放你包里了，骑车的时候戴上' },
+    { id: 'g_wear_sleeves',  name: '袖套',       emoji: '🎽', fen: 680,   cat: '穿戴', wish: '洗碗别湿袖子，给你买了副袖套' },
+    { id: 'g_wear_hairband', name: '发带',       emoji: '🎀', fen: 580,   cat: '穿戴', wish: '你碎发总挡眼睛，这个发带压一下就好' },
+    { id: 'g_wear_clip',     name: '发夹',       emoji: '📎', fen: 380,   cat: '穿戴', wish: '看到这个小夹子，想起你总别不住头发' },
+    { id: 'g_wear_silkscarf',name: '丝巾',       emoji: '🧣', fen: 1980,  cat: '穿戴', wish: '丝巾给你系包上了，风一吹就好看' },
+    { id: 'g_wear_apron',    name: '围裙',       emoji: '🧑‍🍳', fen: 1280, cat: '穿戴', wish: '你做饭总弄脏衣服，围裙挂厨房了' },
+    { id: 'g_wear_yogasock', name: '瑜伽袜',     emoji: '🧦', fen: 880,   cat: '穿戴', wish: '练瑜伽别光脚踩垫子，给你买了双防滑的' },
+    { id: 'g_wear_earmuff',  name: '保暖耳罩',   emoji: '☃️', fen: 780,   cat: '穿戴', wish: '冬天耳朵冻红了，给你买了个软耳罩' },
+    /* --- 香气（2026-11-24）：只管气味这件事；睡眠类的助眠小件不挪过来 --- */
+    { id: 'g_scent_candle',  name: '香薰蜡烛',   emoji: '🕯️', fen: 2800,  cat: '香气', wish: '点了一整晚雪松味，屋里有味道了才像住进来' },
+    { id: 'g_scent_incense', name: '线香',       emoji: '🪵', fen: 980,   cat: '香气', wish: '买了盒檀香，你睡前点一支，别烧一半就吹了' },
+    { id: 'g_scent_stone',   name: '扩香石',     emoji: '🪨', fen: 1280,  cat: '香气', wish: '扩香石放你桌上了，滴两滴就行，别倒太多' },
+    { id: 'g_scent_sachet',  name: '衣橱香袋',   emoji: '🌸', fen: 580,   cat: '香气', wish: '衣柜里挂了个香袋，找衣服的时候会闻到' },
+    { id: 'g_scent_perfume', name: '香水小样',   emoji: '💐', fen: 1980,  cat: '香气', wish: '柜台上闻了一圈，挑了支不冲的给你试试' },
+    { id: 'g_scent_spray',   name: '香氛喷雾',   emoji: '💨', fen: 880,   cat: '香气', wish: '枕头边喷了一点，闻着像晒过太阳的被子' },
+    { id: 'g_scent_sage',    name: '鼠尾草',     emoji: '🌿', fen: 680,   cat: '香气', wish: '买了束鼠尾草，你说屋里该有点清清爽爽的味道' },
+    { id: 'g_scent_orange',  name: '柑橘香膏',   emoji: '🍊', fen: 480,   cat: '香气', wish: '剥橘子的时候想起这个，给你买了一小盒' },
+    { id: 'g_scent_chip',    name: '雪松香片',   emoji: '🪵', fen: 680,   cat: '香气', wish: '衣柜里夹了两片雪松，木头味很淡' },
+    { id: 'g_scent_car',     name: '车载香薰',   emoji: '🚗', fen: 1280,  cat: '香气', wish: '你车上那股味该换了，挂个清淡的' },
+    { id: 'g_scent_lamp',    name: '香薰灯',     emoji: '💡', fen: 1680,  cat: '香气', wish: '那种小小的香薰灯，睡前开着不刺眼' },
+    { id: 'g_scent_oil',     name: '精油',       emoji: '🌱', fen: 1580,  cat: '香气', wish: '买了瓶甜橙精油，滴在扩香石上整屋都是甜的' },
+    { id: 'g_scent_osman',   name: '桂花香囊',   emoji: '🌼', fen: 380,   cat: '香气', wish: '路过桂花树下买的，装了一小袋给你' },
+    { id: 'g_scent_whitetea',name: '白茶香薰',   emoji: '🍵', fen: 1980,  cat: '香气', wish: '白茶味很轻，不像香水那么闹，适合你' },
+    { id: 'g_scent_wood',    name: '木质调香水', emoji: '🪵', fen: 6800,  cat: '香气', wish: '你说喜欢木头味，这支留香不久，正好' },
+    { id: 'g_scent_warmer',  name: '暖手香袋',   emoji: '🔥', fen: 580,   cat: '香气', wish: '冬天手冷就攥着这个，还有点淡淡的香气' },
+    { id: 'g_scent_bodymist',name: '浴后香雾',   emoji: '🛁', fen: 980,   cat: '香气', wish: '洗完澡喷一点，像刚晒过的衣服那样干净' },
+    { id: 'g_scent_bookmark',name: '书签香片',   emoji: '🔖', fen: 380,   cat: '香气', wish: '书里夹一片，翻到那页就有味道' },
+    /* --- 洗护（2026-11-24）：日常打理；照顾类只管身体不舒服时的照料 --- */
+    { id: 'g_care_hand',     name: '护手霜',     emoji: '🧴', fen: 480,   cat: '洗护', wish: '你手总是干，护手霜塞你包里了' },
+    { id: 'g_care_lip',      name: '润唇膏',     emoji: '💄', fen: 380,   cat: '洗护', wish: '风大嘴唇裂了，这支涂着不黏' },
+    { id: 'g_care_body',     name: '身体乳',     emoji: '🧴', fen: 1280,  cat: '洗护', wish: '洗完澡趁湿涂，皮肤不会发紧' },
+    { id: 'g_care_shower',   name: '沐浴露',     emoji: '🛁', fen: 1280,  cat: '洗护', wish: '换了瓶味道淡的，你皮肤敏感别用太冲的' },
+    { id: 'g_care_shampoo',  name: '洗发水',     emoji: '🧴', fen: 1580,  cat: '洗护', wish: '你说头皮容易油，买了瓶控油的试试' },
+    { id: 'g_care_rinse',    name: '护发素',     emoji: '💇', fen: 980,   cat: '洗护', wish: '洗完头别省这一步，不然梳不开' },
+    { id: 'g_care_mask',     name: '发膜',       emoji: '🧖', fen: 1980,  cat: '洗护', wish: '周末有空做个发膜，头发会软很多' },
+    { id: 'g_care_face',     name: '洗面奶',     emoji: '🧼', fen: 880,   cat: '洗护', wish: '氨基酸那支温和，你早上用这个' },
+    { id: 'g_care_sheet',    name: '补水面膜',   emoji: '🧖‍♀️', fen: 1280, cat: '洗护', wish: '熬夜那晚给你贴一片，别不把脸当回事' },
+    { id: 'g_care_wash',     name: '洗手液',     emoji: '🧼', fen: 380,   cat: '洗护', wish: '洗手液换了个味道好闻的，放洗手台上了' },
+    { id: 'g_care_tooth',    name: '软毛牙刷',   emoji: '🪥', fen: 280,   cat: '洗护', wish: '牙刷该换了，买了软毛的，别再刷出血' },
+    { id: 'g_care_mouth',    name: '漱口水',     emoji: '🥤', fen: 680,   cat: '洗护', wish: '吃完火锅用这个漱一下，嘴里清爽' },
+    { id: 'g_care_toner',    name: '护肤水',     emoji: '💧', fen: 1980,  cat: '洗护', wish: '你那瓶快见底了，补了一瓶同款的' },
+    { id: 'g_care_cream',    name: '面霜',       emoji: '🫙', fen: 2800,  cat: '洗护', wish: '天干，面霜放你梳妆台上了' },
+    { id: 'g_care_sun',      name: '防晒霜',     emoji: '☀️', fen: 1280,  cat: '洗护', wish: '出门记得涂，别又晒脱皮' },
+    { id: 'g_care_clean',    name: '卸妆膏',     emoji: '🧽', fen: 1580,  cat: '洗护', wish: '化完妆别拿纸巾硬擦，用这个卸' },
+    { id: 'g_care_comb',     name: '木梳',       emoji: '🪵', fen: 580,   cat: '洗护', wish: '牛角梳不好找，先给你一把木的，顺头发不拉扯' },
+    { id: 'g_care_nail',     name: '指甲刀',     emoji: '💅', fen: 280,   cat: '洗护', wish: '指甲长了，给你买了套小的，放包里' },
+    /* --- 数码（2026-11-24）：书房只管读写、不收数码，这边是手里那点小电器 --- */
+    { id: 'g_digi_earbuds',  name: '蓝牙耳机',   emoji: '🎧', fen: 16800, cat: '数码', wish: '你通勤路上总没东西听，这副耳机续航长' },
+    { id: 'g_digi_battery',  name: '充电宝',     emoji: '🔋', fen: 9800,  cat: '数码', wish: '手机老没电，充电宝放你包里，线也配好了' },
+    { id: 'g_digi_case',     name: '手机壳',     emoji: '📱', fen: 2800,  cat: '数码', wish: '挑了个素色的壳，不花哨，摔了也不心疼' },
+    { id: 'g_digi_glass',    name: '钢化膜',     emoji: '🛡️', fen: 980,   cat: '数码', wish: '你屏幕那道划痕该遮一下了，贴膜买好了' },
+    { id: 'g_digi_speaker',  name: '蓝牙音箱',   emoji: '🔊', fen: 12800, cat: '数码', wish: '周末在家放歌用这个，比手机外放好多了' },
+    { id: 'g_digi_night',    name: '小夜灯',     emoji: '💡', fen: 1280,  cat: '数码', wish: '起夜别开大灯，这个小夜灯插上就行' },
+    { id: 'g_digi_stand',    name: '桌面支架',   emoji: '📐', fen: 1280,  cat: '数码', wish: '手机架起来看，别再低头驼着背' },
+    { id: 'g_digi_wireless', name: '无线充电器', emoji: '⚡', fen: 6800,  cat: '数码', wish: '桌上放一个，手机往上一搁就充电' },
+    { id: 'g_digi_usb',      name: 'U盘',        emoji: '💾', fen: 2800,  cat: '数码', wish: '你要的那个文件我拷进 U 盘了，别总传微信' },
+    { id: 'g_digi_keyboard', name: '机械键盘',   emoji: '⌨️', fen: 18800, cat: '数码', wish: '你说打字手感重要，挑了个声音轻的' },
+    { id: 'g_digi_mouse',    name: '鼠标',       emoji: '🖱️', fen: 8800,  cat: '数码', wish: '你那个滚轮不顺了，换一个' },
+    { id: 'g_digi_lamp',     name: '台灯',       emoji: '🪔', fen: 15800, cat: '数码', wish: '你总在暗处看屏幕，台灯放桌上了，光线柔一点' },
+    { id: 'g_digi_frame',    name: '电子相框',   emoji: '🖼️', fen: 12800, cat: '数码', wish: '把你那几张照片放进去，会自动轮着放' },
+    { id: 'g_digi_recorder', name: '录音笔',     emoji: '🎙️', fen: 9800,  cat: '数码', wish: '你说想记点东西，录下来比手写快' },
+    { id: 'g_digi_alarm',    name: '闹钟音箱',   emoji: '⏰', fen: 6800,  cat: '数码', wish: '早上闹钟太刺耳，这个能放音乐叫你' },
+    { id: 'g_digi_cable',    name: '数据线',     emoji: '🔌', fen: 680,   cat: '数码', wish: '充电线又坏了，买了两根，一根放包里' },
+    { id: 'g_digi_pen',      name: '平板手写笔', emoji: '🖊️', fen: 18800, cat: '数码', wish: '你画东西总说不准，这支笔尖细' },
+    { id: 'g_digi_fan',      name: '便携风扇',   emoji: '🌀', fen: 2800,  cat: '数码', wish: '天热的时候拿着，别总拿扇子扇' },
+    /* --- 手作（2026-11-24）：两个人一起动手，做完的东西才算数 --- */
+    { id: 'g_craft_puzzle',  name: '拼图',       emoji: '🧩', fen: 2800,  cat: '手作', wish: '买了盒一千片的，周末一起拼，别急着看结局' },
+    { id: 'g_craft_clay',    name: '陶艺体验',   emoji: '🏺', fen: 9800,  cat: '手作', wish: '周末去拉坯吧，做歪了也算我们的' },
+    { id: 'g_craft_book',    name: '手账本',     emoji: '📔', fen: 3800,  cat: '手作', wish: '给你买了本手账，想记什么就往上贴' },
+    { id: 'g_craft_tape',    name: '和纸胶带',   emoji: '🎨', fen: 1280,  cat: '手作', wish: '买齐了几种颜色，配你那本手账正好' },
+    { id: 'g_craft_embroid', name: '刺绣材料包', emoji: '🪡', fen: 1980,  cat: '手作', wish: '绣个歪歪扭扭的也行，做完我给你裱起来' },
+    { id: 'g_craft_yarn',    name: '毛线团',     emoji: '🧶', fen: 1280,  cat: '手作', wish: '你上次说想织围巾，先给你起个头' },
+    { id: 'g_craft_hook',    name: '钩针',       emoji: '🪝', fen: 680,   cat: '手作', wish: '针买了，线也买了，别再说手痒没工具' },
+    { id: 'g_craft_water',   name: '水彩套装',   emoji: '🎨', fen: 6800,  cat: '手作', wish: '挑了十二色，够你画一整本' },
+    { id: 'g_craft_dryflower',name:'干花相框',   emoji: '🖼️', fen: 1980,  cat: '手作', wish: '路边那几朵花晒干了，夹进相框就留住了' },
+    { id: 'g_craft_candle',  name: '蜡烛套件',   emoji: '🕯️', fen: 2800,  cat: '手作', wish: '自己做的蜡烛味道怪一点也没关系' },
+    { id: 'g_craft_leather', name: '皮革钥匙扣', emoji: '🔑', fen: 1280,  cat: '手作', wish: '给你刻了个字母，别弄丢' },
+    { id: 'g_craft_postcard',name: '手绘明信片', emoji: '💌', fen: 580,   cat: '手作', wish: '画了张丑丑的明信片，寄给你' },
+    { id: 'g_craft_coaster', name: '编织杯垫',   emoji: '🧺', fen: 880,   cat: '手作', wish: '杯垫自己编的，放在你杯子上歪了一点' },
+    { id: 'g_craft_dye',     name: '天然染布',   emoji: '🧵', fen: 1980,  cat: '手作', wish: '用茶叶染了块布，颜色很淡，适合你' },
+    { id: 'g_craft_spoon',   name: '木工小件',   emoji: '🪚', fen: 2800,  cat: '手作', wish: '做了个小木勺，丑是丑了点，能用' },
+    { id: 'g_craft_starmap', name: '星图海报',   emoji: '🌌', fen: 3800,  cat: '手作', wish: '你生日那天的星空，我找人印出来了' },
+    { id: 'g_craft_copy',    name: '字帖',       emoji: '✒️', fen: 1280,  cat: '手作', wish: '你说字丑，买本字帖慢慢写，不急' },
+    { id: 'g_craft_seal',    name: '印章',       emoji: '📜', fen: 980,   cat: '手作', wish: '刻了枚小印章，写好的纸都盖一下' },
+
+    /* --- 2026-11-24 商场再补一轮：17 类各 6 件，仍是过日子的小东西与整句人话。
+           ⚠ 不收宠物、不收母婴（用户明令）；新件只排各类末尾，目录顺序不动。 --- */
+    /* 日常 */
+    { id: 'g_daily_clip',     name: '晾衣夹',     emoji: '🧺', fen: 280,   cat: '日常', wish: '晾衣夹坏了，顺手换了一把，晒被子正用得上' },
+    { id: 'g_daily_bag',      name: '收纳袋',     emoji: '🎒', fen: 380,   cat: '日常', wish: '找了个小袋子，你那些零碎终于有地方放' },
+    { id: 'g_daily_umbrella', name: '伞套',       emoji: '☂️', fen: 180,   cat: '日常', wish: '伞湿了别往包里塞，套上这个' },
+    { id: 'g_daily_cup',      name: '搪瓷杯',     emoji: '🥛', fen: 680,   cat: '日常', wish: '买了只旧样子的杯子，早上喝水都慢一点' },
+    { id: 'g_daily_photo',    name: '旧照片袋',   emoji: '🖼️', fen: 280,   cat: '日常', wish: '你那些照片别压箱底了，找个袋子装好' },
+    { id: 'g_daily_hook',     name: '门后挂钩',   emoji: '🪝', fen: 380,   cat: '日常', wish: '门后钉了个钩子，你的外套不用再堆椅子上' },
+    /* 睡眠 */
+    { id: 'g_sleep_pillowcase', name: '亚麻枕巾', emoji: '🛏️', fen: 580,  cat: '睡眠', wish: '换了条亚麻枕巾，夏天睡着不闷' },
+    { id: 'g_sleep_cloud',    name: '云朵抱枕',   emoji: '☁️', fen: 1280,  cat: '睡眠', wish: '抱枕软得像云，你加班回来抱着歇会儿' },
+    { id: 'g_sleep_lavender', name: '薰衣草枕',   emoji: '💜', fen: 980,   cat: '睡眠', wish: '薰衣草的枕头，闻着人就慢下来了' },
+    { id: 'g_sleep_cap',      name: '针织睡帽',   emoji: '🧶', fen: 380,   cat: '睡眠', wish: '天冷了戴这个睡，头发不会乱' },
+    { id: 'g_sleep_nightlight', name: '定时小夜灯', emoji: '💡', fen: 680, cat: '睡眠', wish: '夜灯定了一小时，够你起夜看路' },
+    { id: 'g_sleep_goodnight', name: '一夜好梦',  emoji: '🌙', fen: 0,     cat: '睡眠', wish: '不花钱的，今晚早点睡' },
+    /* 照顾 */
+    { id: 'g_care_facemask',  name: '一次性口罩', emoji: '😷', fen: 180,   cat: '照顾', wish: '出门带着，人多的地方戴上' },
+    { id: 'g_care_swab',      name: '碘伏棉签',   emoji: '🩹', fen: 280,   cat: '照顾', wish: '小伤口别不管，棉签一折就能用' },
+    { id: 'g_care_lozenge',   name: '润喉含片',   emoji: '🍬', fen: 380,   cat: '照顾', wish: '你说话多了嗓子哑，含一片' },
+    { id: 'g_care_eyepatch',  name: '热敷眼罩',   emoji: '👁️', fen: 680,   cat: '照顾', wish: '盯屏幕一天了，敷十分钟再说' },
+    { id: 'g_care_alcohol',   name: '消毒棉片',   emoji: '🧴', fen: 180,   cat: '照顾', wish: '钥匙手机擦一擦，回家安心点' },
+    { id: 'g_care_doctor',    name: '陪你看医生', emoji: '🩺', fen: 0,     cat: '照顾', wish: '挂号我约好了，你只管跟着去' },
+    /* 书房 */
+    { id: 'g_study_binder',   name: '活页本',     emoji: '📒', fen: 680,   cat: '书房', wish: '活页的，写错了能换，不用从头来' },
+    { id: 'g_study_envelope', name: '牛皮纸袋',   emoji: '✉️', fen: 280,   cat: '书房', wish: '散纸都收进去，桌面上清爽点' },
+    { id: 'g_study_ink',      name: '墨水瓶',     emoji: '🖋️', fen: 480,   cat: '书房', wish: '买了瓶墨水，你那支笔又有得写了' },
+    { id: 'g_study_readlight', name: '阅读灯',    emoji: '💡', fen: 1280,  cat: '书房', wish: '灯夹在书页上，躺床上看也不刺眼' },
+    { id: 'g_study_shelf',    name: '书架隔板',   emoji: '📚', fen: 980,   cat: '书房', wish: '加了层隔板，你的书不用再摞地上' },
+    { id: 'g_study_note',     name: '一页摘抄',   emoji: '📝', fen: 0,     cat: '书房', wish: '今天读到一句，抄下来给你看' },
+    /* 花草 */
+    { id: 'g_plant_rose',     name: '小玫瑰',     emoji: '🌹', fen: 1980,  cat: '花草', wish: '阳台上放了盆玫瑰，开花了叫你' },
+    { id: 'g_plant_hyacinth', name: '风信子',     emoji: '🌸', fen: 1280,  cat: '花草', wish: '水培的风信子，香味能飘一屋子' },
+    { id: 'g_plant_succulent', name: '多肉拼盘',  emoji: '🪴', fen: 1680,  cat: '花草', wish: '拼了一盘多肉，少浇水反而长得好' },
+    { id: 'g_plant_watering', name: '铜制喷壶',   emoji: '🚿', fen: 880,   cat: '花草', wish: '喷壶换了铜的，浇花也像回事' },
+    { id: 'g_plant_gloves',   name: '园艺手套',   emoji: '🧤', fen: 380,   cat: '花草', wish: '换盆的时候戴上，别扎着手' },
+    { id: 'g_plant_aloe',     name: '一盆芦荟',   emoji: '🌵', fen: 680,   cat: '花草', wish: '芦荟好养，忘了浇水也不死' },
+    /* 出门 */
+    { id: 'g_out_snow',       name: '看一场雪',   emoji: '❄️', fen: 0,     cat: '出门', wish: '下雪了叫你，我们出去走一圈' },
+    { id: 'g_out_nightbus',   name: '坐夜班公交', emoji: '🚌', fen: 280,   cat: '出门', wish: '末班车还没走，带你绕一圈回去' },
+    { id: 'g_out_park',       name: '逛公园',     emoji: '🌳', fen: 0,     cat: '出门', wish: '公园的树都绿了，去坐一会儿' },
+    { id: 'g_out_firework',   name: '看一场烟火', emoji: '🎆', fen: 380,   cat: '出门', wish: '广场今晚放烟花，我占了位置' },
+    { id: 'g_out_seaside',    name: '去海边',     emoji: '🌊', fen: 2800,  cat: '出门', wish: '海风大，记得多穿一件' },
+    { id: 'g_out_market',     name: '早市逛逛',   emoji: '🥬', fen: 680,   cat: '出门', wish: '早市热闹，带你去吃刚出锅的' },
+    /* 运动 */
+    { id: 'g_sport_insoles',  name: '散步鞋垫',   emoji: '👟', fen: 380,   cat: '运动', wish: '垫了这双，走一天脚也不酸' },
+    { id: 'g_sport_ball',     name: '瑜伽球',     emoji: '🏐', fen: 1280,  cat: '运动', wish: '球放在角落，看电视的时候能靠着' },
+    { id: 'g_sport_wrist',    name: '护腕',       emoji: '🧤', fen: 480,   cat: '运动', wish: '手腕疼就戴上，别硬撑' },
+    { id: 'g_sport_hairband', name: '运动发带',   emoji: '🎽', fen: 280,   cat: '运动', wish: '跑步时头发不挡眼睛了' },
+    { id: 'g_sport_balance',  name: '平衡垫',     emoji: '🟡', fen: 880,   cat: '运动', wish: '站在上面刷手机，练着玩' },
+    { id: 'g_sport_jog',      name: '一场慢跑',   emoji: '🏃', fen: 0,     cat: '运动', wish: '陪你跑一圈，不快，能说话那种' },
+    /* 陪伴 */
+    { id: 'g_together_rain',  name: '陪你等雨停', emoji: '🌧️', fen: 0,    cat: '陪伴', wish: '伞下站着，雨停了再走' },
+    { id: 'g_together_door',  name: '给你留门',   emoji: '🚪', fen: 0,     cat: '陪伴', wish: '再晚也给你留着，不用敲门' },
+    { id: 'g_together_stars', name: '一起数星星', emoji: '✨', fen: 0,     cat: '陪伴', wish: '今晚星星多，抬头看一会儿' },
+    { id: 'g_together_oldfilm', name: '陪你看老电影', emoji: '🎬', fen: 680, cat: '陪伴', wish: '翻出那部旧的，再看一遍' },
+    { id: 'g_together_tuck',  name: '给你盖好被子', emoji: '🛌', fen: 0,   cat: '陪伴', wish: '睡着了别踢被子，我给你掖好' },
+    { id: 'g_together_side',  name: '站在你这边', emoji: '🤝', fen: 0,     cat: '陪伴', wish: '不管怎样，我站你这边' },
+    /* 穿戴 */
+    { id: 'g_wear_corduroy',  name: '灯芯绒帽',   emoji: '🧢', fen: 880,   cat: '穿戴', wish: '灯芯绒的帽子，戴上像旧电影里的人' },
+    { id: 'g_wear_linenshirt', name: '棉麻衬衫',  emoji: '👕', fen: 1980,  cat: '穿戴', wish: '棉麻的，夏天穿不贴背' },
+    { id: 'g_wear_vest',      name: '针织背心',   emoji: '🧥', fen: 1280,  cat: '穿戴', wish: '天转凉了，套件背心刚好' },
+    { id: 'g_wear_scrunchie', name: '绒布发圈',   emoji: '🎀', fen: 280,   cat: '穿戴', wish: '绒布的，不勒头发' },
+    { id: 'g_wear_leatherglove', name: '羊皮手套', emoji: '🧤', fen: 1680, cat: '穿戴', wish: '皮的挡风，手不僵' },
+    { id: 'g_wear_handkerchief', name: '亚麻手帕', emoji: '🧻', fen: 180, cat: '穿戴', wish: '手帕收在口袋里，比纸巾好用' },
+    /* 香气 */
+    { id: 'g_scent_sandal',   name: '檀香',       emoji: '🪵', fen: 680,   cat: '香气', wish: '点了根檀香，屋里一下就静了' },
+    { id: 'g_scent_neroli',   name: '橙花精油',   emoji: '🍊', fen: 980,   cat: '香气', wish: '橙花的味道，像刚剥开橘子' },
+    { id: 'g_scent_pine',     name: '松木香片',   emoji: '🌲', fen: 380,   cat: '香气', wish: '挂车里，像开过一片林子' },
+    { id: 'g_scent_camphor',  name: '香樟木条',   emoji: '🪵', fen: 280,   cat: '香气', wish: '衣柜里放两根，衣服是干净的味' },
+    { id: 'g_scent_rosewater', name: '玫瑰纯露',  emoji: '🌹', fen: 680,   cat: '香气', wish: '喷一点在枕头上，睡得踏实' },
+    { id: 'g_scent_rain',     name: '雨后气息',   emoji: '🌧️', fen: 880,   cat: '香气', wish: '雨后那股土腥味，我做成了香' },
+    /* 洗护 */
+    { id: 'g_wash_hairoil',   name: '润发精油',   emoji: '💇', fen: 980,   cat: '洗护', wish: '头发毛躁，抹一点就顺了' },
+    { id: 'g_wash_scrub',     name: '磨砂膏',     emoji: '🧴', fen: 680,   cat: '洗护', wish: '洗澡时用，皮肤滑一点' },
+    { id: 'g_wash_foot',      name: '洗脚盐',     emoji: '🦶', fen: 380,   cat: '洗护', wish: '泡脚放一勺，走一天的路都松了' },
+    { id: 'g_wash_floss',     name: '牙线',       emoji: '🪥', fen: 180,   cat: '洗护', wish: '牙线放在显眼处，记得用' },
+    { id: 'g_wash_cotton',    name: '棉柔巾',     emoji: '🧻', fen: 280,   cat: '洗护', wish: '棉柔巾比毛巾干净，洗脸用这个' },
+    { id: 'g_wash_nail',      name: '护甲油',     emoji: '💅', fen: 480,   cat: '洗护', wish: '涂了一层，指甲看着精神' },
+    /* 数码 */
+    { id: 'g_digital_case',   name: '耳机收纳盒', emoji: '🎧', fen: 380,   cat: '数码', wish: '耳机别在包里乱缠，装进这个' },
+    { id: 'g_digital_strap',  name: '手机腕带',   emoji: '📱', fen: 280,   cat: '数码', wish: '拿着手机不容易滑，手也解放了' },
+    { id: 'g_digital_cable',  name: '桌面理线器', emoji: '🔌', fen: 180,   cat: '数码', wish: '桌上线太乱，夹一下就齐了' },
+    { id: 'g_digital_adapter', name: '转接头',    emoji: '🔌', fen: 280,   cat: '数码', wish: '出门带着，什么口都能接' },
+    { id: 'g_digital_magnetic', name: '磁吸充电线', emoji: '🔋', fen: 680, cat: '数码', wish: '靠近就吸上，不用摸黑找口' },
+    { id: 'g_digital_selfie', name: '蓝牙自拍杆', emoji: '🤳', fen: 880,   cat: '数码', wish: '两个人合影，不用麻烦别人' },
+    /* 手作 */
+    { id: 'g_craft_felt',     name: '羊毛毡',     emoji: '🐑', fen: 680,   cat: '手作', wish: '戳了个小东西，丑是丑，是我戳的' },
+    { id: 'g_craft_resin',    name: '滴胶饰品',   emoji: '💎', fen: 880,   cat: '手作', wish: '滴胶里封了朵花，做成小挂件' },
+    { id: 'g_craft_bracelet', name: '手编手链',   emoji: '🧶', fen: 380,   cat: '手作', wish: '编了条手链，你手腕细，正好' },
+    { id: 'g_craft_pressflower', name: '压花书签', emoji: '🍂', fen: 280, cat: '手作', wish: '夹在书里压干的花，做成书签' },
+    { id: 'g_craft_claycup',  name: '陶土杯',     emoji: '🏺', fen: 1280,  cat: '手作', wish: '自己拉的杯，歪是歪了点，能用' },
+    { id: 'g_craft_doll',     name: '布艺玩偶',   emoji: '🧸', fen: 980,   cat: '手作', wish: '缝了个小玩偶，放桌上陪你' },
+    /* 吃食四类也补 6 件（17 类齐）：仍按原来的次序收在最后，不把吃食挪到生活类前面。 */
+    { id: 'g_meal_wonton',    name: '一碗馄饨',   emoji: '🥟', fen: 680,   cat: '吃饭', wish: '馄饨摊还开着，给你带了一碗，趁热吃' },
+    { id: 'g_meal_scallion',  name: '葱油拌面',   emoji: '🍜', fen: 580,   cat: '吃饭', wish: '简单一碗拌面，葱油是现熬的' },
+    { id: 'g_meal_xiaolong',  name: '小笼包',     emoji: '🥠', fen: 980,   cat: '吃饭', wish: '一屉小笼包，汤汁多，慢点咬' },
+    { id: 'g_meal_braised',   name: '卤味拼盘',   emoji: '🍖', fen: 1680,  cat: '吃饭', wish: '切了一盘卤味，你下酒我陪着' },
+    { id: 'g_meal_tomatoegg', name: '番茄鸡蛋面', emoji: '🍲', fen: 580,   cat: '吃饭', wish: '你没好好吃饭，煮碗面送过去' },
+    { id: 'g_meal_baozi',     name: '烤包子',     emoji: '🥐', fen: 680,   cat: '吃饭', wish: '街口那家烤包子出炉了，排队买的' },
+    { id: 'g_drink_oolong',   name: '桂花乌龙',   emoji: '🍵', fen: 980,   cat: '喝的', wish: '桂花开过那季的乌龙，留了一罐给你' },
+    { id: 'g_drink_soy',      name: '热豆浆',     emoji: '🥛', fen: 380,   cat: '喝的', wish: '早市刚磨的豆浆，烫，小口喝' },
+    { id: 'g_drink_winter',   name: '冬瓜茶',     emoji: '🧊', fen: 480,   cat: '喝的', wish: '天热，冰了一壶冬瓜茶等你' },
+    { id: 'g_drink_oat',      name: '燕麦拿铁',   emoji: '☕', fen: 1280,  cat: '喝的', wish: '你爱喝的那款燕麦拿铁，今天我请' },
+    { id: 'g_drink_mint',     name: '薄荷冰水',   emoji: '🥤', fen: 280,   cat: '喝的', wish: '杯子里放了薄荷叶，喝着凉快' },
+    { id: 'g_drink_lemon',    name: '酸柠檬水',   emoji: '🍋', fen: 380,   cat: '喝的', wish: '你说太甜，这杯我少放了糖' },
+    { id: 'g_snack_yolk',     name: '蛋黄酥',     emoji: '🥮', fen: 980,   cat: '茶点', wish: '蛋黄酥买回来了，一人一半' },
+    { id: 'g_snack_snow',     name: '雪花酥',     emoji: '🍬', fen: 880,   cat: '茶点', wish: '雪花酥甜而不腻，下午配茶刚好' },
+    { id: 'g_snack_mung',     name: '绿豆糕',     emoji: '🍮', fen: 680,   cat: '茶点', wish: '天热吃这个不腻，给你买了盒' },
+    { id: 'g_snack_walnut',   name: '桃仁酥',     emoji: '🥧', fen: 980,   cat: '茶点', wish: '桃仁酥脆，掉渣，记得拿纸接着' },
+    { id: 'g_snack_rice',     name: '米花糖',     emoji: '🍘', fen: 380,   cat: '茶点', wish: '小时候那种米花糖，买了一包给你尝' },
+    { id: 'g_snack_hawthorn', name: '山楂片',     emoji: '🍒', fen: 280,   cat: '茶点', wish: '吃多了消消食，山楂片放桌上了' },
+    { id: 'g_fruit_mango',    name: '小台芒',     emoji: '🥭', fen: 1680,  cat: '水果', wish: '小台芒最甜那批，挑了几个给你' },
+    { id: 'g_fruit_grape',    name: '青提',       emoji: '🍇', fen: 1980,  cat: '水果', wish: '青提脆，洗干净装盒了' },
+    { id: 'g_fruit_jujube',   name: '冬枣',       emoji: '🫒', fen: 1280,  cat: '水果', wish: '冬枣正甜，一把一把吃别停不下' },
+    { id: 'g_fruit_pomelo',   name: '蜜柚',       emoji: '🍊', fen: 980,   cat: '水果', wish: '柚子我剥好了，你只管吃' },
+    { id: 'g_fruit_loquot',   name: '枇杷',       emoji: '🍑', fen: 1680,  cat: '水果', wish: '枇杷季短，看见了就买了' },
+    { id: 'g_fruit_mulberry', name: '桑葚',       emoji: '🫐', fen: 880,   cat: '水果', wish: '桑葚会染手，吃的时候小心衣服' },
+
+    /* --- 2026-11-29 商场续补：17 类各 4 件，566 件；不新增分类，不改旧件顺序与价格。 --- */
+    /* 日常 */
+    { id: 'g_daily_cart',       name: '折叠购物车', emoji: '🛒', fen: 980,  cat: '日常', wish: '买菜回来不用拎得手疼，这个折起来塞门后就行' },
+    { id: 'g_daily_bin',        name: '桌面小垃圾桶', emoji: '🗑️', fen: 1280, cat: '日常', wish: '你桌上纸团没处扔，买了个小的，满了顺手倒掉' },
+    { id: 'g_daily_choprest',   name: '陶瓷筷架',   emoji: '🥢', fen: 380,  cat: '日常', wish: '吃饭时筷子不用搁碗沿了，这两个正好摆一副' },
+    { id: 'g_daily_underbag',   name: '内衣收纳袋', emoji: '👜', fen: 580,  cat: '日常', wish: '柜子里分了几格，找衣服不用翻得乱七八糟' },
+    /* 穿戴 */
+    { id: 'g_wear_cap',         name: '棒球帽',     emoji: '🧢', fen: 980,  cat: '穿戴', wish: '出门晒的时候戴这顶，帽檐往下压一点' },
+    { id: 'g_wear_belt',        name: '皮革腰带',   emoji: '🪢', fen: 1980, cat: '穿戴', wish: '你那条腰带磨得掉皮了，换了条素一点的' },
+    { id: 'g_wear_touchglove',  name: '触屏手套',   emoji: '🧤', fen: 680,  cat: '穿戴', wish: '冬天回消息不用摘手套了，指尖能感应屏幕' },
+    { id: 'g_wear_homepants',   name: '棉麻家居裤', emoji: '👖', fen: 1980, cat: '穿戴', wish: '在家穿这条松快，腰头不勒，洗了也不容易皱' },
+    /* 香气 */
+    { id: 'g_scent_diffuser',   name: '无火香薰瓶', emoji: '🫙', fen: 1680, cat: '香气', wish: '不用点火，插几根藤条就行，味道会慢慢散出来' },
+    { id: 'g_scent_card',       name: '香氛挂卡',   emoji: '🏷️', fen: 280,  cat: '香气', wish: '衣柜和包里各挂一张，是淡淡的皂香' },
+    { id: 'g_scent_incense2',   name: '桂花线香',   emoji: '🌸', fen: 680,  cat: '香气', wish: '点了支桂花香，不像香水那么冲，留一点就够了' },
+    { id: 'g_scent_refill',     name: '香薰补充液', emoji: '🧴', fen: 880,  cat: '香气', wish: '你那个瓶子快空了，按原来的味道补了一瓶' },
+    /* 洗护 */
+    { id: 'g_wash_hairspray',   name: '护发喷雾',   emoji: '💧', fen: 980,  cat: '洗护', wish: '头发毛躁的时候喷两下，梳开会省点劲' },
+    { id: 'g_wash_cottonpad',   name: '卸妆棉',     emoji: '☁️', fen: 280,  cat: '洗护', wish: '买了包软的，卸妆的时候别来回使劲擦' },
+    { id: 'g_wash_shave',       name: '剃须泡沫',   emoji: '🫧', fen: 580,  cat: '洗护', wish: '刮胡子前先抹开，刀片走过去会顺很多' },
+    { id: 'g_wash_footcream',   name: '足部护理膏', emoji: '🦶', fen: 680,  cat: '洗护', wish: '脚跟干了就涂一点，穿袜子前抹匀，别蹭到床单上' },
+    /* 睡眠 */
+    { id: 'g_sleep_neckpillow', name: '记忆棉颈枕', emoji: '🛏️', fen: 3800, cat: '睡眠', wish: '午睡靠着这个，脖子不用歪到一边去' },
+    { id: 'g_sleep_fitted',     name: '珊瑚绒床笠', emoji: '🧶', fen: 3800, cat: '睡眠', wish: '床单换成珊瑚绒的了，半夜踢被子也不冰' },
+    { id: 'g_sleep_bedrest',    name: '床头靠垫',   emoji: '🛋️', fen: 2800, cat: '睡眠', wish: '你睡前总靠着床头刷手机，这个垫着腰会松快点' },
+    { id: 'g_sleep_fastener',   name: '床品固定器', emoji: '📌', fen: 380,  cat: '睡眠', wish: '被套老在里面拧成一团，固定住就不跑了' },
+    /* 照顾 */
+    { id: 'g_care_coldbag',     name: '冷敷袋',     emoji: '🧊', fen: 1280, cat: '照顾', wish: '磕到肿起来先冷敷，别揉，敷一会儿再说' },
+    { id: 'g_care_bandage',     name: '弹性绷带',   emoji: '🩹', fen: 480,  cat: '照顾', wish: '绷带给你放抽屉里了，别缠得太紧，手麻就松开' },
+    { id: 'g_care_monitor',     name: '电子血压计', emoji: '💓', fen: 9800, cat: '照顾', wish: '买了个在家量的，不舒服的时候别自己瞎猜' },
+    { id: 'g_care_tape',        name: '医用胶带',   emoji: '🩹', fen: 380,  cat: '照顾', wish: '固定敷贴用这个，撕下来的时候慢一点，别扯着皮肤' },
+    /* 书房 */
+    { id: 'g_study_readingstand', name: '阅读架',  emoji: '📖', fen: 1980, cat: '书房', wish: '书给你架起来，不用一直低着头，手也能歇歇' },
+    { id: 'g_study_nib',        name: '钢笔尖',     emoji: '🖋️', fen: 480,  cat: '书房', wish: '你那支钢笔的尖磨钝了，换一个写着就又顺了' },
+    { id: 'g_study_index',      name: '索引贴',     emoji: '🗂️', fen: 380,  cat: '书房', wish: '常翻的那几页贴上小角标，找起来不用一页页翻' },
+    { id: 'g_study_notebox',    name: '便签收纳盒', emoji: '🗃️', fen: 680,  cat: '书房', wish: '桌上零碎便签都收进这个盒子，终于不会一吹就散了' },
+    /* 数码 */
+    { id: 'g_digi_screenlamp',  name: '屏幕挂灯',   emoji: '💡', fen: 12800, cat: '数码', wish: '灯挂在屏幕上不占桌面，晚上照着键盘不晃眼' },
+    { id: 'g_digi_tabletstand', name: '平板支架',   emoji: '📱', fen: 1980,  cat: '数码', wish: '平板架上放，吃饭的时候追剧不用一直手拿着' },
+    { id: 'g_digi_keyboardtray', name: '键盘托',    emoji: '⌨️', fen: 2800,  cat: '数码', wish: '键盘搁在这个托上，手腕不用悬着打字了' },
+    { id: 'g_digi_lenspen',     name: '镜头清洁笔', emoji: '🖊️', fen: 480,   cat: '数码', wish: '镜头上都是指纹，用这个擦比拿衣服擦强' },
+    /* 花草 */
+    { id: 'g_plant_selfwater',  name: '自动吸水花盆', emoji: '🪴', fen: 1280, cat: '花草', wish: '底下能存水，你忙起来忘了浇水也不至于干透' },
+    { id: 'g_plant_babybreath', name: '满天星干花', emoji: '🌼', fen: 880,  cat: '花草', wish: '这束满天星不用换水，插在空瓶里也好看' },
+    { id: 'g_plant_support',    name: '植物支撑杆', emoji: '🎋', fen: 580,  cat: '花草', wish: '那盆长得太高歪了，给它绑根杆慢慢扶正' },
+    { id: 'g_plant_leafbrush',  name: '叶片护理刷', emoji: '🍃', fen: 280,  cat: '花草', wish: '大叶子上灰擦不掉，用这个软毛慢慢刷就行' },
+    /* 出门 */
+    { id: 'g_out_talkshow',     name: '看一场脱口秀', emoji: '🎤', fen: 3800, cat: '出门', wish: '最近那个专场很火，给你留了张票，周末笑一场' },
+    { id: 'g_out_botanical',    name: '逛植物园',   emoji: '🌿', fen: 800,  cat: '出门', wish: '植物园新开了一片温室，一起去认认那些花' },
+    { id: 'g_out_cycling',      name: '城市骑行',   emoji: '🚲', fen: 0,    cat: '出门', wish: '挑条不挤的路骑一圈，风大就骑慢点' },
+    { id: 'g_out_craftmarket',  name: '逛手作市集', emoji: '🧺', fen: 680,  cat: '出门', wish: '周末广场有手作市集，去看看有没有你喜欢的小玩意' },
+    /* 运动 */
+    { id: 'g_sport_ankle',      name: '运动护踝',   emoji: '🦶', fen: 980,  cat: '运动', wish: '跑步觉得脚踝空就戴上，别等扭了才想起来' },
+    { id: 'g_sport_ring',       name: '弹力圈',     emoji: '⭕', fen: 380,  cat: '运动', wish: '看电视的时候套腿上练两下，不用专门换衣服' },
+    { id: 'g_sport_timer',      name: '运动计时器', emoji: '⏱️', fen: 680,  cat: '运动', wish: '练间歇不用一直看手机，定好时间练一组' },
+    { id: 'g_sport_fasciaball', name: '筋膜球',     emoji: '🔵', fen: 580,  cat: '运动', wish: '走累了踩在脚下滚滚，别太用力，酸就停' },
+    /* 手作 */
+    { id: 'g_craft_beads',      name: '串珠材料包', emoji: '📿', fen: 880,  cat: '手作', wish: '颜色都配好了，你串你的，我串我的，看谁先做完' },
+    { id: 'g_craft_paperlamp',  name: '纸艺灯材料包', emoji: '🏮', fen: 1280, cat: '手作', wish: '折好了装上小灯，晚上亮起来特别柔和' },
+    { id: 'g_craft_waxseal',    name: '蜡封套装',   emoji: '✉️', fen: 680,  cat: '手作', wish: '以后写给你的信都盖一个小印，烧蜡的时候慢点' },
+    { id: 'g_craft_hangingbag', name: '布艺收纳挂袋', emoji: '🧵', fen: 980, cat: '手作', wish: '零碎布头终于有地方装了，这个挂袋我们一起缝' },
+    /* 陪伴 */
+    { id: 'g_together_daze',    name: '陪你发呆',   emoji: '☁️', fen: 0,    cat: '陪伴', wish: '今天不想说话也没关系，我陪你坐一会儿' },
+    { id: 'g_together_bag',     name: '替你背包',   emoji: '🎒', fen: 0,    cat: '陪伴', wish: '包给我，你空着手走，想买什么再往里头放' },
+    { id: 'g_together_warmhand', name: '给你捂手', emoji: '🤲', fen: 0,    cat: '陪伴', wish: '手怎么这么凉，先放我手里暖一会儿' },
+    { id: 'g_together_show',    name: '一起看综艺', emoji: '📺', fen: 0,    cat: '陪伴', wish: '零食拿好，新一期开始了，看完再洗碗' },
+    /* 吃饭 */
+    { id: 'g_meal_hotnoodle',   name: '酸辣粉',     emoji: '🍲', fen: 880,  cat: '吃饭', wish: '下雨天就想吃这口，给你点了一份，辣油少放' },
+    { id: 'g_meal_chickenrice', name: '香菇鸡丁饭', emoji: '🍚', fen: 1680, cat: '吃饭', wish: '鸡丁炖得烂，拌饭很香，给你单独装了一份' },
+    { id: 'g_meal_drypot',      name: '干锅',       emoji: '🍛', fen: 4800, cat: '吃饭', wish: '那家干锅出新口味了，周末一起去尝尝' },
+    { id: 'g_meal_grillednoodle', name: '烤冷面',  emoji: '🍜', fen: 680,  cat: '吃饭', wish: '路边那份烤冷面加蛋加肠，还是你爱吃的口味' },
+    /* 喝的 */
+    { id: 'g_drink_chenpi',     name: '陈皮普洱',   emoji: '🍵', fen: 1280, cat: '喝的', wish: '饭后泡一壶陈皮普洱，解腻，慢慢喝' },
+    { id: 'g_drink_jujubetea',  name: '红枣桂圆茶', emoji: '🍵', fen: 580, cat: '喝的', wish: '红枣桂圆煮好了，趁热喝，甜度刚刚好' },
+    { id: 'g_drink_americano',  name: '冰美式',     emoji: '☕', fen: 880,  cat: '喝的', wish: '下午这杯我请，苦的话跟我说，下次给你加奶' },
+    { id: 'g_drink_coconutwater', name: '椰子水',  emoji: '🥥', fen: 680,  cat: '喝的', wish: '买了两瓶椰子水，这瓶放你手边，冰过了' },
+    /* 茶点 */
+    { id: 'g_snack_mochi',      name: '麻薯',       emoji: '🍡', fen: 880,  cat: '茶点', wish: '买了一盒麻薯，软软的，吃的时候慢点别噎着' },
+    { id: 'g_snack_peacake',    name: '豌豆黄',     emoji: '🍰', fen: 680,  cat: '茶点', wish: '老店刚出锅的豌豆黄，给你留了一小块' },
+    { id: 'g_snack_eggroll',    name: '蛋卷',       emoji: '🥖', fen: 580,  cat: '茶点', wish: '蛋卷罐子给你放桌上了，喝茶的时候开一罐' },
+    { id: 'g_snack_coconutcake', name: '椰蓉酥',  emoji: '🥥', fen: 980,  cat: '茶点', wish: '椰蓉酥不腻，配杯热茶正好，给你带了两块' },
+    /* 水果 */
+    { id: 'g_fruit_waxberry',   name: '杨梅',       emoji: '🫐', fen: 1980, cat: '水果', wish: '杨梅用盐水泡好了，酸酸甜甜的，给你装了一盒' },
+    { id: 'g_fruit_apricot',    name: '杏子',       emoji: '🍑', fen: 1280, cat: '水果', wish: '杏子挑了几个软的，酸的话先放两天再吃' },
+    { id: 'g_fruit_passion',    name: '百香果',     emoji: '🌺', fen: 880,  cat: '水果', wish: '百香果挖好放杯子里了，喝的时候冲点水' },
+    { id: 'g_fruit_rambutan',   name: '红毛丹',     emoji: '🔴', fen: 1680, cat: '水果', wish: '红毛丹到季了，剥好了一碗给你，核别咽了' }
   ];
 
-  /* 礼物屋常用分类（2026-11-22）：
-     面板折叠态只露这几枚，其余 12-N 类收进「更多」。点过哪类就把它提到队首，
-     下次打开礼物屋直接落在它上面。全局一本（不按 cid），出厂前四类。
+  /* 商场常用分类（2026-11-22 定，2026-11-24 扩柜台后沿用）：
+     面板折叠态只露这几枚，其余 17-N 类收进「更多」。点过哪类就把它提到队首，
+     下次打开商场直接落在它上面。全局一本（不按 cid），出厂前九枚。
+     ⚠ 2026-11-24 从四枚扩到九枚：新柜台不塞常用位＝加了用户也看不见（横滚要手动找，
+       「更多」菜单里没人会翻）。chips 横滚＋「更多」sticky 钉右端，多露几枚不挤掉折叠入口。
+       老档「恰好旧出厂四枚」在 XZ.load 一次性升九枚；动过的档不碰。
      ⚠ 读的时候现场洗：脏档、重复项、已下线的类都别让它占着前面的位置；
        只改内存不写盘，等真点了一类再由 giftCatUse 落一次账。
      已经是第一位就不写盘——别让每回打开面板都触发一次全档 stringify。 */
-  /* 只露四枚：430 宽屏上四枚常用＋「更多」能同排全露；五枚就把「更多」挤出屏外了。 */
-  XZ.GIFT_RECENT_MAX = 4;
+  /* 九枚：原四枚常用 + 五个新柜台（穿戴/香气/洗护/数码/手作）。「更多」sticky 钉右端，
+     横滚区多露几枚不影响折叠入口；再多的类点过之后按最近使用顶替末尾。 */
+  XZ.GIFT_RECENT_MAX = 9;
   XZ.giftRecentCats = function () {
     var s = XZ.data;
     if (!Array.isArray(s.giftRecentCats)) s.giftRecentCats = [];
@@ -5953,92 +8112,707 @@
     return rec.concat(XZ.GIFT_CATS.filter(function (c) { return rec.indexOf(c) < 0; }));
   };
 
+  /* ---------- 我加的商品（2026-11-24，商场自定义柜台） ----------
+     照 mochi 心意集市「上传我的商品」那一课：用户自己往商场里添东西。
+     ⚠ 这本来数只装**我加的**，跟 XZ.GIFTS（代码即库的出厂货）硬隔离：
+       出厂库不改、不覆盖、不删除；这里删掉一件也不影响礼物卡与历史账
+       （卡里存的是当时的名字/emoji/价格快照，不是引用）。
+     全局一本，不按联系人——我添的围巾跟这会儿聊的是谁无关（与 giftRecentCats 同口径）。
+     形状：{ id:'g_custom_<时间戳>_<随机>', name, emoji, fen(分), cat, wish, imgRef }
+     ⚠ 图片字节不进主档：imgRef 是 `idb:shopimg-…` 钥匙，真图在 IndexedDB
+       （与 stkFav / 背景照同一条仓规；data:image 会被 idbSet 转 Blob 存）。
+     ⚠ 读时现场洗（同 giftRecentCats）：脏档/重复 id/下线类一律丢，只改内存不写盘；
+       真添删由 myShopGoodsSave 落一次账。 */
+  XZ.SHOP_GOOD_MAX = 200;
+  XZ.shopGoodClean = function (g) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
+    var id = String(g.id == null ? '' : g.id);
+    if (!/^g_custom_[A-Za-z0-9_]+$/.test(id)) return null;
+    var name = String(g.name == null ? '' : g.name).replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (!name) return null;
+    var fen = Math.round(Number(g.fen));
+    if (!isFinite(fen) || fen < 0 || fen > 99999999) return null;
+    var cat = XZ.GIFT_CATS.indexOf(g.cat) >= 0 ? g.cat : XZ.GIFT_CATS[0];
+    var emoji = String(g.emoji == null ? '' : g.emoji).trim().slice(0, 8) || '🎁';
+    var wish = String(g.wish == null ? '' : g.wish).trim().slice(0, 60) || '送给你';
+    var imgRef = (typeof g.imgRef === 'string' && g.imgRef.indexOf(XZ.IDB_PREFIX) === 0) ? g.imgRef : '';
+    return { id: id, name: name, emoji: emoji, fen: fen, cat: cat, wish: wish, imgRef: imgRef };
+  };
+  XZ.myShopGoods = function () {
+    var d = XZ.data;
+    if (!Array.isArray(d.myShopGoods)) d.myShopGoods = [];
+    var out = [], seen = {};
+    d.myShopGoods.forEach(function (g) {
+      var one = XZ.shopGoodClean(g);
+      if (!one || seen[one.id]) return;
+      seen[one.id] = 1;
+      out.push(one);
+    });
+    return out;
+  };
+  /* 商场实际在卖的＝出厂货 + 我加的（我加的排前面，方便一打开就看到）。
+     ⚠ 所有「挑一件」的路径都走这里，别再直接读 XZ.GIFTS——那样自定义商品
+       在格子里看不见，详情与送出也找不到。出厂静态量具仍只查 XZ.GIFTS。 */
+  XZ.allGifts = function () {
+    return XZ.myShopGoods().concat(XZ.GIFTS);
+  };
+  /* ---------- 礼物柜（2026-11-29 批量购入） ----------
+     `{gid:qty}` 全局一本：买进来还没送的礼物。已送出的历史仍在 data.gifts，
+     这里只管库存；送出就扣掉。⚠ 读时现场洗（跟 giftRecentCats/myShopGoods 同课）：
+     已经下架的自定义商品、脏数量都别带进界面，只改内存不写盘。 */
+  XZ.GIFT_STOCK_MAX = 200;
+  XZ.giftStock = function () {
+    var d = XZ.data;
+    if (!d.giftStock || typeof d.giftStock !== 'object' || Array.isArray(d.giftStock)) d.giftStock = {};
+    var live = {}, out = {}, n = 0;
+    XZ.allGifts().forEach(function (g) { if (g && g.id) live[g.id] = 1; });
+    Object.keys(d.giftStock).forEach(function (id) {
+      var q = Math.floor(Number(d.giftStock[id]));
+      if (!live[id] || !isFinite(q) || q < 1 || n >= XZ.GIFT_STOCK_MAX) return;
+      out[id] = Math.min(99, q);
+      n++;
+    });
+    d.giftStock = out;
+    return out;
+  };
+  XZ.giftStockCount = function () {
+    var s = XZ.giftStock(), n = 0;
+    Object.keys(s).forEach(function (id) { n += s[id]; });
+    return n;
+  };
+  XZ.giftStockLines = function () {
+    var s = XZ.giftStock(), by = {}, out = [];
+    XZ.allGifts().forEach(function (g) { by[g.id] = g; });
+    Object.keys(s).forEach(function (id) { if (by[id]) out.push({ g: by[id], qty: s[id] }); });
+    return out;
+  };
+  /* 写口一次只 touch 一次：批量买入/送出调用方自己攒好 lines 再进来。 */
+  XZ.giftStockAdd = function (lines) {
+    var s = XZ.giftStock();
+    (lines || []).forEach(function (ln) {
+      if (!ln || !ln.g || !ln.g.id) return;
+      var id = ln.g.id, q = Math.floor(Number(ln.qty));
+      if (!isFinite(q) || q < 1) return;
+      if (!s[id] && Object.keys(s).length >= XZ.GIFT_STOCK_MAX) return;
+      s[id] = Math.min(99, (s[id] || 0) + q);
+    });
+    XZ.touch();
+  };
+  /* 按 lines 扣柜，不够就只扣有的（返回真实拿到的数量，别报假成功）。 */
+  XZ.giftStockTake = function (lines) {
+    var s = XZ.giftStock(), taken = [];
+    (lines || []).forEach(function (ln) {
+      if (!ln || !ln.g || !ln.g.id) return;
+      var id = ln.g.id, have = s[id] || 0, q = Math.min(have, Math.floor(Number(ln.qty)));
+      if (!isFinite(q) || q < 1) return;
+      s[id] = have - q;
+      if (s[id] < 1) delete s[id];
+      taken.push({ g: ln.g, qty: q });
+    });
+    XZ.touch();
+    return taken;
+  };
+  XZ.giftStockSet = function (gid, qty) {
+    var s = XZ.giftStock(), q = Math.floor(Number(qty));
+    if (!gid || !isFinite(q) || q < 1) delete s[gid];
+    else {
+      if (!s[gid] && Object.keys(s).length >= XZ.GIFT_STOCK_MAX) return;
+      s[gid] = Math.min(99, q);
+    }
+    XZ.touch();
+  };
+  XZ.myShopGoodsSave = function (list) {
+    XZ.data.myShopGoods = Array.isArray(list) ? list.slice(0, XZ.SHOP_GOOD_MAX) : [];
+    XZ.save();
+  };
+  XZ.myShopGoodsUpsert = function (raw) {
+    var one = XZ.shopGoodClean(raw);
+    if (!one) return null;
+    var list = XZ.myShopGoods();
+    var at = -1;
+    list.forEach(function (g, i) { if (g.id === one.id) at = i; });
+    if (at >= 0) list[at] = one; else list.unshift(one);
+    XZ.myShopGoodsSave(list);
+    return one;
+  };
+  XZ.myShopGoodsRemove = function (id) {
+    var list = XZ.myShopGoods();
+    var next = list.filter(function (g) { return g.id !== id; });
+    if (next.length === list.length) return false;
+    var hit = null;
+    list.forEach(function (g) { if (g.id === id) hit = g; });
+    /* 已经送出去的礼物卡带着 imgRef 快照：商品撤架时不能把历史卡的图也删掉。
+       没有聊天引用时才清字节；有引用就留给 idbRefs 管，避免出现「卡还在、图没了」。 */
+    var used = false;
+    if (hit && hit.imgRef) {
+      Object.keys(XZ.data.chats || {}).forEach(function (chatId) {
+        var msgs = XZ.data.chats[chatId] && XZ.data.chats[chatId].msgs;
+        if (!Array.isArray(msgs)) return;
+        msgs.forEach(function (m) {
+          if (m && m.gift && m.gift.imgRef === hit.imgRef) used = true;
+        });
+      });
+    }
+    if (hit && hit.imgRef && !used) XZ.shopImgDel(hit.imgRef);
+    XZ.myShopGoodsSave(next);
+    return true;
+  };
+  XZ.shopImgKey = function (id) { return 'shopimg-' + id; };
+  XZ.shopImgPut = function (id, dataUrl) {
+    if (!/^data:image\//i.test(String(dataUrl || ''))) return Promise.resolve('');
+    return XZ.idbSet(XZ.shopImgKey(id), dataUrl).then(function () {
+      return XZ.IDB_PREFIX + XZ.shopImgKey(id);
+    }, function () { return ''; });
+  };
+  XZ.shopImgGet = function (ref) {
+    if (!XZ.isIdbKey(ref)) return Promise.resolve('');
+    return XZ.idbGet(ref.slice(XZ.IDB_PREFIX.length)).then(function (v) {
+      return typeof v === 'string' ? v : '';
+    }, function () { return ''; });
+  };
+  XZ.shopImgDel = function (ref) {
+    if (!XZ.isIdbKey(ref)) return;
+    try { XZ.idbDel(ref.slice(XZ.IDB_PREFIX.length)); } catch (e) {}
+  };
+
   /* ---------- 外卖（2026-11-22） ----------
      底栏第六枚「外卖」：点一顿饭，自己吃，或者给这一位点。
      跟礼物不是一回事——礼物是「挑一件送出去」，送出的那一刻就成立；
      外卖有**等它到**这一整段：下单 → 接单 → 路上 → 送到，状态按时刻往前走。
-     菜单是代码即库（跟 XZ.GIFTS 同一条课），六家店各五样：
+     菜单是代码即库（跟 XZ.GIFTS 同一条课），十家店各五样（2026-11-24 二改）：
      都是过日子的店，不出现真实品牌、不写满减券与配送费。
      价格存**分**；钱走 settings.rpWalletByCid 那本「余额」（跟红包/礼物同一本）。
      账在 data.takeout，按人一本；卡片消息里的 m.takeout 是这一单的快照，
      状态由 XZ.takeoutSettle 同时写回订单与消息（msgKey 含 m.takeout，改了就重画）。
      ⚠ 这只桶在 load 白名单里（漏登记＝刷新即丢）。 */
+  /* 2026-11-24 二改：六家店扩到十家；2026-11-29 再扩到二十店二百菜，
+     分类补面食、夜宵与饮品。⚠ 只加不改：老店 id/菜 id/价格一个没动，
+      老档里的订单快照照旧认得出；cat 与 tag 缺了也不影响渲染。 */
+  XZ.TAKEOUT_CATS = ['全部', '正餐', '面食', '汤粥', '小吃', '轻食', '甜点', '夜宵', '饮品'];
+  /* 店铺品牌色只做内容层的小面积识别：店头、缩略图底盘与小票卡头。
+     低饱和、不带荧光，卡片正文仍是白灰；老档没有 tone 也不影响，按店 id 现取。 */
+  XZ.TAKEOUT_TONES = {
+    wheat:  { ink: '#8a6a35', soft: '#f3ead8', line: '#d8c49e' },
+    grain:  { ink: '#8b8172', soft: '#f1ede6', line: '#d8d0c3' },
+    tomato: { ink: '#a15f4e', soft: '#f4e2dc', line: '#ddb9ad' },
+    roast:  { ink: '#5f6f7a', soft: '#e3e9ec', line: '#bac8cf' },
+    matcha: { ink: '#65785a', soft: '#e6ecdf', line: '#c2d0b6' },
+    milk:   { ink: '#8a6f5a', soft: '#eee6de', line: '#d5c3b3' },
+    berry:  { ink: '#986577', soft: '#f2e3e8', line: '#dbb9c5' },
+    ocean:  { ink: '#527788', soft: '#e0ebef', line: '#b7d0da' },
+    citrus: { ink: '#9a7a3f', soft: '#f5ecd7', line: '#dfcda2' },
+    neutral:{ ink: '#6a6a6a', soft: '#f0f0f0', line: '#d8d8d8' }
+  };
+  XZ.TAKEOUT_SHOP_TONE = {
+    wms_noodle: 'wheat', wms_porridge: 'grain', wms_stirfry: 'tomato', wms_late: 'roast',
+    wms_light: 'matcha', wms_sweet: 'milk', wms_steam: 'grain', wms_hot: 'tomato',
+    wms_rice: 'ocean', wms_bake: 'berry', wms_lamian: 'wheat', wms_pot: 'tomato',
+    wms_sushi: 'ocean', wms_breakfast: 'grain', wms_mushroom: 'matcha', wms_bowl: 'matcha',
+    wms_midnight: 'roast', wms_tea: 'matcha', wms_sugar: 'berry', wms_home: 'citrus'
+  };
+  XZ.takeoutTone = function (shop) {
+    var id = typeof shop === 'string' ? shop : (shop && shop.id);
+    return XZ.TAKEOUT_TONES[XZ.TAKEOUT_SHOP_TONE[id]] || XZ.TAKEOUT_TONES.neutral;
+  };
+  /* 店型纹样：横幅右侧的大线稿与卡头暗纹共用一枚，按店 id 现取。
+     颜色仍走店铺 tone，这里只给形状，不引入新色相。 */
+  XZ.TAKEOUT_MOTIFS = {
+    noodle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16c-.5 6-3.5 9-8 9s-7.5-3-8-9Z"/><path d="M7 8c-2-2 2-3 0-5M12 7c-2-2 2-3 0-5M17 8c-2-2 2-3 0-5M8 5l9 9M11 3l9 9"/></svg>',
+    congee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16c-.5 6-3.5 9-8 9s-7.5-3-8-9Z"/><path d="M8 8c-2-2 2-3 0-5M12 7c-2-2 2-3 0-5M16 8c-2-2 2-3 0-5"/><circle cx="9" cy="12" r=".7" fill="currentColor"/><circle cx="14" cy="13" r=".7" fill="currentColor"/></svg>',
+    wok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h13c0 5-3 8-7 8s-6-3-6-8ZM17 12l4-3M6 7c-1-2 2-2 1-4M11 6c-1-2 2-2 1-4"/><path d="M8 11c1-2 3-2 4 0"/></svg>',
+    snack: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21 9-18M10 22l9-18M5 17l4-2M9 12l4-2M13 7l4-2"/><path d="M5 5c2-2 4-2 6 0M11 3c2-2 4-2 6 0"/></svg>',
+    leaf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 4C9 3 4 8 5 15c6 3 13-1 14-11Z"/><path d="M4 21c2-6 6-10 12-13M9 15l-1-5M13 11l5 1"/></svg>',
+    sweet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10h12l-2 10H8Z"/><path d="M5 10h14M9 7c-2-2 2-3 0-5M14 7c-2-2 2-3 0-5"/><circle cx="11" cy="15" r="1" fill="currentColor"/><circle cx="14" cy="17" r="1" fill="currentColor"/></svg>',
+    night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15A8 8 0 0 1 9 4a8 8 0 1 0 9 11Z"/><path d="M17 4v4M15 6h4M20 9v2M19 10h2"/></svg>',
+    drink: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10l-2 14H9Z"/><path d="M6 7h12M14 7l3-5"/><circle cx="11" cy="16" r="1" fill="currentColor"/><circle cx="14" cy="18" r="1" fill="currentColor"/></svg>',
+    sushi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13c3-5 9-7 16-4-2 6-8 9-14 7Z"/><path d="m4 13-2-4M9 16l-1 4M15 15l2 4"/><circle cx="15" cy="11" r=".8" fill="currentColor"/></svg>',
+    bakery: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18c-4-5-1-12 5-13 3-1 5 1 7 1s4-2 7-1c-1 3-1 5 0 8-4 7-13 9-19 5Z"/><path d="M9 6c-2 4-1 8 2 11M15 6c-2 4-1 8 2 11"/></svg>',
+    hotpot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16v5c0 4-16 4-16 0Z"/><path d="M3 10h18M8 7c-2-2 2-3 0-5M13 6c-2-2 2-3 0-5M18 7c-2-2 2-3 0-5"/></svg>',
+    breakfast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="15" rx="9" ry="4"/><path d="M3 15v3c0 2 18 2 18 0v-3M7 12c0-4 10-4 10 0M9 8c-1-2 2-2 1-4M14 8c-1-2 2-2 1-4"/></svg>',
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M2 7v10M22 7v10"/></svg>'
+  };
+  XZ.TAKEOUT_SHOP_MOTIF = {
+    wms_noodle: 'noodle', wms_porridge: 'congee', wms_stirfry: 'wok', wms_late: 'night',
+    wms_light: 'leaf', wms_sweet: 'sweet', wms_steam: 'breakfast', wms_hot: 'hotpot',
+    wms_rice: 'home', wms_bake: 'bakery', wms_lamian: 'noodle', wms_pot: 'hotpot',
+    wms_sushi: 'sushi', wms_breakfast: 'breakfast', wms_mushroom: 'leaf', wms_bowl: 'leaf',
+    wms_midnight: 'night', wms_tea: 'drink', wms_sugar: 'sweet', wms_home: 'home'
+  };
+  XZ.takeoutMotif = function (shop) {
+    var id = typeof shop === 'string' ? shop : (shop && shop.id);
+    return XZ.TAKEOUT_SHOP_MOTIF[id] || 'home';
+  };
+  XZ.takeoutMotifIcon = function (shop) {
+    return XZ.TAKEOUT_MOTIFS[XZ.takeoutMotif(shop)] || XZ.TAKEOUT_MOTIFS.home;
+  };
+  /* 菜品插画：同一套 64 格、细线、柔和实色，避免每道菜各找一张图。
+     只按菜品关键字/emoji 映射，未知菜品回落通用餐盘；颜色属于内容层。 */
+  XZ.TAKEOUT_ART = {
+    noodle: '<svg viewBox="0 0 64 64" fill="none" stroke="#8a6a45" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="54" rx="23" ry="4" fill="#000" opacity=".08"/><path d="M9 29h46c-2 16-9 24-23 24S11 45 9 29Z" fill="#f7f0e4"/><path d="M14 36c8 5 28 5 36 0" stroke="#fff" opacity=".55"/><ellipse cx="32" cy="29" rx="23" ry="7" fill="#efd08a"/><path d="M17 28c3-6 8-9 15-9s12 3 15 9" stroke="#f7e7b7" stroke-width="3"/><path d="M20 23c5-5 10-7 16-6M26 27c5-3 10-4 15-2" stroke="#d59b3f" stroke-width="2"/><ellipse cx="39" cy="27" rx="8" ry="5.5" fill="#fffdf7" stroke="#d8cdbb"/><circle cx="39" cy="27" r="3.7" fill="#f3c85c" stroke="#d8a93e"/><path d="M19 30c2-5 7-7 11-4-2 4-6 6-11 4Z" fill="#8fae72"/><path d="m42 7 14 17M47 5l10 16" stroke="#8b6a4a" stroke-width="2"/></svg>',
+    dumpling: '<svg viewBox="0 0 64 64" fill="none" stroke="#b89f7d" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="49" rx="25" ry="7" fill="#efe7d9"/><ellipse cx="32" cy="47" rx="21" ry="5" fill="#faf5ea"/><path d="M12 35c2-10 8-15 14-15s12 5 14 15c-7 6-21 6-28 0Z" fill="#fffaf0"/><path d="M17 29l5 4 5-4 5 4 5-4M25 21v12M36 21v12" stroke="#d2bf9f"/><path d="M34 42c2-8 7-12 12-12s9 4 10 12c-6 5-16 5-22 0Z" fill="#fffaf0"/><path d="m40 34 4 3 4-3" stroke="#d2bf9f"/><path d="M17 39c4 2 8 2 12 0" stroke="#fff" stroke-width="2" opacity=".8"/></svg>',
+    rice: '<svg viewBox="0 0 64 64" fill="none" stroke="#6b5848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="52" rx="22" ry="4" fill="#000" opacity=".07"/><path d="M11 31h42c-1 14-8 21-21 21S12 45 11 31Z" fill="#f7f0e4"/><path d="M15 30c1-10 8-16 17-16s16 6 17 16" fill="#fffdf7"/><path d="M21 23h.1M28 19h.1M35 22h.1M42 20h.1M25 28h.1M33 26h.1" stroke="#d8cdbb" stroke-width="2.4"/><ellipse cx="37" cy="29" rx="9" ry="7" fill="#fff" stroke="#d8cdbb"/><circle cx="37" cy="29" r="4" fill="#f3c85c" stroke="#d8a93e"/></svg>',
+    salad: '<svg viewBox="0 0 64 64" fill="none" stroke="#5f6f52" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="51" rx="22" ry="4" fill="#000" opacity=".07"/><path d="M10 30h44c-2 15-9 22-22 22S12 45 10 30Z" fill="#f4f6ee"/><path d="M18 28c-4-7 2-13 8-10 2-8 12-8 14-1 7-2 12 5 8 11" fill="#9fbf7a"/><path d="M22 27c0-5 4-8 8-6 3-5 9-3 9 2" fill="#c8dba6"/><circle cx="24" cy="30" r="4" fill="#d9755f" stroke="#a95443"/><circle cx="40" cy="31" r="3.5" fill="#d9755f" stroke="#a95443"/><path d="m31 20 3 4 5-2" stroke="#6f8e55"/></svg>',
+    sandwich: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a6148" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m10 44 22-30 22 30Z" fill="#f1d39a"/><path d="M14 39h36M17 33h30M20 27h24" stroke="#fff7e6" stroke-width="3"/><path d="M12 44h40v6H12Z" fill="#e7b86f"/><path d="M17 47h30" stroke="#7fae67" stroke-width="3"/><path d="M18 50h28" stroke="#c96b55" stroke-width="2"/></svg>',
+    soup: '<svg viewBox="0 0 64 64" fill="none" stroke="#6b5848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="52" rx="22" ry="4" fill="#000" opacity=".07"/><path d="M11 31h42c-1 14-8 21-21 21S12 45 11 31Z" fill="#f7f0e4"/><ellipse cx="32" cy="31" rx="21" ry="5" fill="#d9b878"/><path d="M22 20c-4-5 4-7 0-12M32 19c-4-5 4-7 0-12M42 20c-4-5 4-7 0-12" stroke="#b9b2a8"/><circle cx="25" cy="30" r="2.5" fill="#8fae72"/><circle cx="38" cy="31" r="2.5" fill="#8fae72"/></svg>',
+    skewer: '<svg viewBox="0 0 64 64" fill="none" stroke="#6b5848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m17 53 25-42M28 55 53 13M10 45 35 3" stroke="#b08a5f" stroke-width="2"/><path d="M13 35c4-3 9-3 13 0s9 3 13 0" stroke="#c46f4e" stroke-width="7"/><path d="M20 25c4-3 9-3 13 0s9 3 13 0" stroke="#8fae72" stroke-width="7"/><path d="M27 15c4-3 9-3 13 0s9 3 13 0" stroke="#d8a85b" stroke-width="7"/></svg>',
+    chicken: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a5238" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="49" rx="24" ry="7" fill="#f4efe6"/><path d="M13 37c2-8 8-12 14-9 3-7 12-7 15 0 7-2 12 4 10 11-5 7-31 8-39-2Z" fill="#d99a4e"/><path d="M20 31c3-3 7-3 10 0M34 28c3-3 7-3 10 0" stroke="#f3c77f" stroke-width="3"/><circle cx="24" cy="40" r="1.5" fill="#7a5238"/><circle cx="39" cy="39" r="1.5" fill="#7a5238"/></svg>',
+    tea: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a6148" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".07"/><path d="M17 19h30l-4 33H21Z" fill="#e7cfaa"/><path d="M20 25h24l-2 24H22Z" fill="#c99b68"/><path d="M16 19h32v6H16Z" fill="#fff7e9"/><path d="m38 19 7-14" stroke="#8b6a4a" stroke-width="3"/><circle cx="27" cy="44" r="3.2" fill="#4f3b2e"/><circle cx="36" cy="47" r="3.2" fill="#4f3b2e"/><circle cx="28" cy="49" r="2.7" fill="#4f3b2e"/><path d="M22 28h16" stroke="#fff" stroke-width="2" opacity=".35"/><path d="M21 34c8 3 16 3 24 0" stroke="#fff" opacity=".18"/></svg>',
+    dessert: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a6148" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="51" rx="23" ry="5" fill="#f4efe6"/><path d="M17 28h30l-5 20H22Z" fill="#f3d58f"/><path d="M17 28c0-5 7-8 15-8s15 3 15 8" fill="#fff7e6"/><path d="M24 23c3-3 6-4 9-3" stroke="#d6a748" stroke-width="2"/><circle cx="32" cy="17" r="4" fill="#c96b55"/></svg>',
+    sushi: '<svg viewBox="0 0 64 64" fill="none" stroke="#6b5848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="49" rx="24" ry="6" fill="#f4efe6"/><path d="M12 37c0-5 9-8 20-8s20 3 20 8-9 8-20 8-20-3-20-8Z" fill="#fffdf7"/><path d="M14 32c4-6 12-8 22-6 7 1 11 5 10 9-5 5-24 4-32-3Z" fill="#e8896f"/><path d="m22 27 5 6M31 25l5 7M40 25l4 6" stroke="#f6c1a8"/><path d="M19 45c0-4 6-6 13-6s13 2 13 6-6 6-13 6-13-2-13-6Z" fill="#fffdf7"/><path d="M20 42c4-4 10-5 18-3" stroke="#8fae72" stroke-width="3"/></svg>',
+    bakery: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a6148" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 43c-6-8-2-20 7-24 4-2 7 0 11 0s7-2 11 0c9 4 13 16 7 24-5 6-13 3-18 3s-13 3-18-3Z" fill="#e7b86f"/><path d="M21 22c-3 7-2 15 3 21M32 19c-3 8-2 17 3 24M43 22c-3 7-2 15 3 21" stroke="#b97f3e"/><path d="M18 38c4 3 9 2 13 0M36 38c4 2 8 2 12-1" stroke="#f7d79d" stroke-width="3"/></svg>',
+    pot: '<svg viewBox="0 0 64 64" fill="none" stroke="#6b5848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="51" rx="23" ry="4" fill="#000" opacity=".07"/><path d="M11 29h42v14c0 8-42 8-42 0Z" fill="#e6e1d8"/><ellipse cx="32" cy="29" rx="21" ry="6" fill="#c96b55"/><path d="M19 22c-3-4 3-6 0-10M32 20c-3-4 3-6 0-10M45 22c-3-4 3-6 0-10" stroke="#b9b2a8"/><circle cx="24" cy="29" r="3" fill="#8fae72"/><circle cx="39" cy="30" r="3" fill="#f0d18a"/><path d="M14 35h36" stroke="#9b948a"/></svg>',
+    fish: '<svg viewBox="0 0 64 64" fill="none" stroke="#5f6f72" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="49" rx="24" ry="6" fill="#f4efe6"/><path d="M14 34c8-13 26-15 38-4-8 13-27 15-38 4Z" fill="#f2d7a2"/><path d="m20 29 5 7 6-8 6 8 6-7" stroke="#d19b52"/><circle cx="45" cy="31" r="1.8" fill="#5f6f72"/><path d="m17 39 7 3 7-3" stroke="#8fae72" stroke-width="3"/></svg>',
+    shrimp: '<svg viewBox="0 0 64 64" fill="none" stroke="#a95f49" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M43 17c-12-8-27 1-26 14 1 10 12 16 22 11-5-4-7-9-5-14 2-4 6-6 11-5" fill="#ed9a78"/><path d="m39 16 6-6 3 9M22 43l-6 6-2-8" fill="#ed9a78"/><path d="M24 23c5-4 12-4 17 0M20 30c5-4 12-4 17 0M20 37c5-4 12-4 17 0" stroke="#f6c2a8"/><circle cx="45" cy="18" r="1.6" fill="#5b4638"/></svg>',
+    beef: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a4f43" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="49" rx="24" ry="6" fill="#f4efe6"/><path d="M13 33c8-10 18-13 29-8 5 2 8 6 8 11-9 8-26 8-37-3Z" fill="#b96b5b"/><path d="M19 30c6-5 14-6 22-2M18 36c7-4 15-4 23-1" stroke="#e7a18c"/><path d="m28 24 4 5 5-5" stroke="#8fae72" stroke-width="3"/></svg>',
+    drink: '<svg viewBox="0 0 64 64" fill="none" stroke="#5f6f72" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 18h26l-4 34H23Z" fill="#e7f0f2"/><path d="M18 18h28v6H18Z" fill="#fff"/><path d="m37 18 6-13" stroke="#8b6a4a" stroke-width="3"/><path d="M24 31h16v13H24Z" fill="#f3d18a" opacity=".8"/><circle cx="29" cy="45" r="2" fill="#c96b55"/></svg>',
+    coffee: '<svg viewBox="0 0 64 64" fill="none" stroke="#6b5848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 25h29v18c0 7-29 7-29 0Z" fill="#f4efe6"/><path d="M45 28h4c6 0 6 10 0 10h-4" stroke="#6b5848"/><path d="M23 18c-4-4 4-6 0-10M32 18c-4-4 4-6 0-10M41 18c-4-4 4-6 0-10" stroke="#b9b2a8"/><ellipse cx="30" cy="25" rx="14" ry="4" fill="#8b6a4a"/></svg>',
+    bun: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a6148" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="47" rx="25" ry="8" fill="#e7d3ac"/><ellipse cx="32" cy="43" rx="25" ry="8" fill="#f5e8c9"/><path d="M15 37c1-9 8-14 17-14s16 5 17 14c-8 6-26 6-34 0Z" fill="#fffaf0"/><path d="m23 27 4 4 4-4 4 4 4-4" stroke="#c9b89e"/><path d="M34 41c1-7 6-10 11-10s9 3 10 10c-6 4-15 4-21 0Z" fill="#fffaf0"/><path d="m40 35 3 3 3-3" stroke="#c9b89e"/></svg>',
+    wrap: '<svg viewBox="0 0 64 64" fill="none" stroke="#7a6148" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14h24c4 0 7 3 7 7v27c0 5-4 8-8 8H21c-5 0-8-3-8-8V21c0-4 3-7 7-7Z" fill="#f1d39a"/><path d="M20 14c4 5 20 5 24 0M18 47h28" stroke="#fff7e6" stroke-width="3"/><path d="M22 35h20M22 40h20" stroke="#8fae72" stroke-width="3"/><path d="M25 26c3-4 6-4 9 0" stroke="#c96b55" stroke-width="3"/></svg>',
+    food: '<svg viewBox="0 0 64 64" fill="none" stroke="#6b5848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="32" cy="34" rx="23" ry="15" fill="#f7f0e4"/><ellipse cx="32" cy="32" rx="17" ry="10" fill="#fffdf7"/><path d="M23 30c3-4 7-5 11-2M31 35c3-3 7-3 10-1" stroke="#c9b89e"/><circle cx="25" cy="35" r="3" fill="#9fbf7a"/><circle cx="39" cy="30" r="3" fill="#d9755f"/></svg>'
+  };
+  XZ.takeoutArt = function (item) {
+    var it = item || {}, name = String(it.name || ''), note = String(it.note || ''), emoji = String(it.emoji || '');
+    var key = it.art || '';
+    if (!key) {
+      if (/饭|粽/.test(name)) key = 'rice';
+      else if (/面|粉/.test(name)) key = 'noodle';
+      else if (/粥|汤|锅|火锅|煲/.test(name)) key = /火锅|锅/.test(name) ? 'pot' : 'soup';
+      else if (/饺|包|馄饨|烧卖|糯米鸡/.test(name)) key = 'dumpling';
+      else if (/沙拉|蔬菜|时蔬|木耳/.test(name)) key = 'salad';
+      else if (/三明治|吐司|卷|饭团/.test(name)) key = 'sandwich';
+      else if (/串|关东煮|签/.test(name)) key = 'skewer';
+      else if (/鸡|炸鸡|鸡腿/.test(name)) key = 'chicken';
+      else if (/奶茶|茶|拿铁|咖啡|饮|汽水|果汁|乌龙|奶绿|柠檬茶/.test(name)) key = /咖啡|拿铁/.test(name) ? 'coffee' : (/奶茶|茶|饮|汽水|果汁|乌龙|奶绿|柠檬茶/.test(name) ? 'tea' : 'drink');
+      else if (/布丁|蛋糕|曲奇|蛋挞|可颂|烘焙|吐司|甜|糖水|西米|芒果|红豆|酒酿|姜撞奶|巴斯克/.test(name)) key = 'dessert';
+      else if (/寿司|鱼排|鱼/.test(name)) key = 'sushi';
+      else if (/虾|虾滑/.test(name)) key = 'shrimp';
+      else if (/牛|肉|肥牛|羊肉|猪/.test(name)) key = 'beef';
+      else if (/蛋/.test(name)) key = 'food';
+    }
+    if (!key) {
+      if (/🍜|🍚|🥣/.test(emoji)) key = 'noodle';
+      else if (/🥟|🥟/.test(emoji)) key = 'dumpling';
+      else if (/🥗|🥬/.test(emoji)) key = 'salad';
+      else if (/🥪|🥙|🍞/.test(emoji)) key = 'sandwich';
+      else if (/🍢|🍥/.test(emoji)) key = 'skewer';
+      else if (/🍗|🍖/.test(emoji)) key = 'chicken';
+      else if (/🧋|🥤|🧃|☕/.test(emoji)) key = 'tea';
+      else if (/🍮|🍰|🍧|🍪|🥐/.test(emoji)) key = 'dessert';
+      else if (/🍣|🐟/.test(emoji)) key = 'sushi';
+      else if (/🍤/.test(emoji)) key = 'shrimp';
+      else if (/🥩/.test(emoji)) key = 'beef';
+      else if (/🍲|🥘/.test(emoji)) key = 'pot';
+    }
+    return XZ.TAKEOUT_ART[key] || XZ.TAKEOUT_ART.food;
+  };
   XZ.TAKEOUT_SHOPS = [
     {
-      id: 'wms_noodle', name: '巷口面馆', icon: '🍜',
+      id: 'wms_noodle', name: '巷口面馆', icon: '🍜', cat: '面食',
       note: '汤是清早熬的，面现拉。',
       items: [
-        { id: 'wmi_n1', name: '牛肉面',   emoji: '🍜', fen: 2800, note: '牛腱切得厚，汤偏清' },
+        { id: 'wmi_n1', name: '牛肉面',   emoji: '🍜', fen: 2800, note: '牛腱切得厚，汤偏清', tag: '招牌' },
         { id: 'wmi_n2', name: '阳春面',   emoji: '🍜', fen: 1800, note: '就一碗清汤面，撒葱花' },
         { id: 'wmi_n3', name: '鲜肉馄饨', emoji: '🥟', fen: 2200, note: '皮薄，一碗十二只' },
         { id: 'wmi_n4', name: '卤蛋',     emoji: '🥚', fen: 300,  note: '卤了一夜，切两半' },
-        { id: 'wmi_n5', name: '凉拌小菜', emoji: '🥬', fen: 600,  note: '拍黄瓜，蒜放得足' }
+        { id: 'wmi_n5', name: '凉拌小菜', emoji: '🥬', fen: 600,  note: '拍黄瓜，蒜放得足' },
+        { id: 'wmi_n6', name: '红烧牛肉拌面', emoji: '🍜', fen: 3200, note: '牛肉给得实在，拌匀再吃' },
+        { id: 'wmi_n7', name: '雪菜肉丝面', emoji: '🍜', fen: 2400, note: '雪菜咸香，汤头清爽' },
+        { id: 'wmi_n8', name: '番茄鸡蛋面', emoji: '🍅', fen: 2000, note: '番茄熬出汁，酸甜开胃' },
+        { id: 'wmi_n9', name: '酸辣粉', emoji: '🍜', fen: 1800, note: '粉滑汤酸，辣度刚好' },
+        { id: 'wmi_n10', name: '卤香干', emoji: '🫘', fen: 500, note: '浸透了卤汁，越嚼越香' }
       ]
     },
     {
-      id: 'wms_porridge', name: '阿婆粥铺', icon: '🥣',
+      id: 'wms_porridge', name: '阿婆粥铺', icon: '🥣', cat: '汤粥',
       note: '粥熬到米开花，配两样小点。',
       items: [
-        { id: 'wmi_p1', name: '皮蛋瘦肉粥', emoji: '🥣', fen: 1800, note: '熬得稠，姜丝切得细' },
+        { id: 'wmi_p1', name: '皮蛋瘦肉粥', emoji: '🥣', fen: 1800, note: '熬得稠，姜丝切得细', tag: '招牌' },
         { id: 'wmi_p2', name: '小米粥',     emoji: '🥣', fen: 800,  note: '只放了一点糖' },
         { id: 'wmi_p3', name: '现炸油条',   emoji: '🥖', fen: 500,  note: '刚出锅，脆的' },
         { id: 'wmi_p4', name: '小笼包',     emoji: '🥟', fen: 1600, note: '一笼六只，汤汁别烫着' },
-        { id: 'wmi_p5', name: '咸鸭蛋',     emoji: '🥚', fen: 400,  note: '流油的，配粥正好' }
+        { id: 'wmi_p5', name: '咸鸭蛋',     emoji: '🥚', fen: 400,  note: '流油的，配粥正好' },
+        { id: 'wmi_p6', name: '香菇鸡丝粥', emoji: '🥣', fen: 2200, note: '香菇香，鸡丝撕得细' },
+        { id: 'wmi_p7', name: '南瓜小米粥', emoji: '🥣', fen: 1200, note: '南瓜煮化，粥自然发甜' },
+        { id: 'wmi_p8', name: '红豆薏米粥', emoji: '🥣', fen: 1600, note: '豆子煮得软，颗粒分明' },
+        { id: 'wmi_p9', name: '虾仁蒸饺', emoji: '🥟', fen: 2000, note: '一笼八只，馅里能吃到虾仁' },
+        { id: 'wmi_p10', name: '桂花糖糕', emoji: '🍰', fen: 900, note: '软糯不黏牙，桂花香很轻' }
       ]
     },
     {
-      id: 'wms_stirfry', name: '老周小炒', icon: '🍳',
+      id: 'wms_stirfry', name: '老周小炒', icon: '🍳', cat: '正餐',
       note: '灶火大，菜上得快。',
       items: [
         { id: 'wmi_s1', name: '番茄炒蛋', emoji: '🍅', fen: 2600, note: '番茄熬出沙，汁多' },
         { id: 'wmi_s2', name: '青椒肉丝', emoji: '🫑', fen: 3200, note: '肉丝上过浆，嫩' },
-        { id: 'wmi_s3', name: '红烧肉',   emoji: '🍖', fen: 4800, note: '小火收的汁，肥而不腻' },
+        { id: 'wmi_s3', name: '红烧肉',   emoji: '🍖', fen: 4800, note: '小火收的汁，肥而不腻', tag: '招牌' },
         { id: 'wmi_s4', name: '米饭',     emoji: '🍚', fen: 200,  note: '一碗，管够' },
-        { id: 'wmi_s5', name: '紫菜蛋汤', emoji: '🥣', fen: 800,  note: '清口，喝完舒服' }
+        { id: 'wmi_s5', name: '紫菜蛋汤', emoji: '🥣', fen: 800,  note: '清口，喝完舒服' },
+        { id: 'wmi_s6', name: '地三鲜',   emoji: '🍆', fen: 2400, note: '茄子软，土豆吸足汤汁' },
+        { id: 'wmi_s7', name: '宫保鸡丁', emoji: '🍗', fen: 3200, note: '荔枝口，花生最后才撒' },
+        { id: 'wmi_s8', name: '鱼香肉丝', emoji: '🥩', fen: 3000, note: '酸甜微辣，鱼香味足' },
+        { id: 'wmi_s9', name: '蒜蓉西兰花', emoji: '🥦', fen: 1800, note: '焯得脆，蒜香不冲' },
+        { id: 'wmi_s10', name: '米饭', emoji: '🍚', fen: 200, note: '一碗，现焖的' }
       ]
     },
     {
-      id: 'wms_late', name: '夜班小馆', icon: '🍢',
+      id: 'wms_late', name: '夜班小馆', icon: '🍢', cat: '夜宵',
       note: '开到后半夜，给晚归的人。',
       items: [
-        { id: 'wmi_l1', name: '烤串拼盘', emoji: '🍢', fen: 3800, note: '十串，辣度可调' },
+        { id: 'wmi_l1', name: '烤串拼盘', emoji: '🍢', fen: 3800, note: '十串，辣度可调', tag: '招牌' },
         { id: 'wmi_l2', name: '炒面',     emoji: '🍜', fen: 2200, note: '锅气足，配一碟醋' },
         { id: 'wmi_l3', name: '关东煮',   emoji: '🍥', fen: 1200, note: '萝卜和海带结多给' },
         { id: 'wmi_l4', name: '炸鸡',     emoji: '🍗', fen: 3200, note: '刚复炸过，皮是脆的' },
-        { id: 'wmi_l5', name: '冰镇汽水', emoji: '🥤', fen: 500,  note: '冰的，开盖先喝一口' }
+        { id: 'wmi_l5', name: '冰镇汽水', emoji: '🥤', fen: 500,  note: '冰的，开盖先喝一口' },
+        { id: 'wmi_l6', name: '宵夜炒饭', emoji: '🍚', fen: 2000, note: '锅气足，配一根烤肠' },
+        { id: 'wmi_l7', name: '烤茄子', emoji: '🍆', fen: 1200, note: '蒜蓉给得多，趁热吃' },
+        { id: 'wmi_l8', name: '香辣鸭脖', emoji: '🍖', fen: 1600, note: '卤透再辣炒，越啃越香' },
+        { id: 'wmi_l9', name: '芝士薯条', emoji: '🍟', fen: 1500, note: '外脆内软，芝士另放' },
+        { id: 'wmi_l10', name: '冰豆浆', emoji: '🥛', fen: 500, note: '微甜，冰得正好' }
       ]
     },
     {
-      id: 'wms_light', name: '青禾轻食', icon: '🥗',
+      id: 'wms_light', name: '青禾轻食', icon: '🥗', cat: '轻食',
       note: '菜是当天洗的，酱另装。',
       items: [
-        { id: 'wmi_g1', name: '鸡胸沙拉',     emoji: '🥗', fen: 3200, note: '煎过再切，不柴' },
+        { id: 'wmi_g1', name: '鸡胸沙拉',     emoji: '🥗', fen: 3200, note: '煎过再切，不柴', tag: '招牌' },
         { id: 'wmi_g2', name: '牛油果三明治', emoji: '🥪', fen: 2600, note: '压过一下，边是脆的' },
         { id: 'wmi_g3', name: '南瓜浓汤',     emoji: '🥣', fen: 1400, note: '没放奶油，清甜' },
         { id: 'wmi_g4', name: '无糖酸奶',     emoji: '🥛', fen: 1200, note: '配一小包燕麦' },
-        { id: 'wmi_g5', name: '鲜榨橙汁',     emoji: '🧃', fen: 1500, note: '现榨，没加水' }
+        { id: 'wmi_g5', name: '鲜榨橙汁',     emoji: '🧃', fen: 1500, note: '现榨，没加水' },
+        { id: 'wmi_g6', name: '藜麦鸡肉碗',   emoji: '🥗', fen: 3600, note: '藜麦、鸡胸和烤蔬菜铺满一碗' },
+        { id: 'wmi_g7', name: '照烧豆腐饭', emoji: '🍱', fen: 2800, note: '豆腐煎香，配两种蔬菜' },
+        { id: 'wmi_g8', name: '金枪鱼玉米沙拉', emoji: '🥗', fen: 3000, note: '玉米清甜，酱汁另装' },
+        { id: 'wmi_g9', name: '全麦鸡肉卷', emoji: '🌯', fen: 2400, note: '饼皮柔韧，鸡肉烤过' },
+        { id: 'wmi_g10', name: '热柠檬茶', emoji: '🍋', fen: 1200, note: '不另外加糖，柠檬味清爽' }
       ]
     },
     {
-      id: 'wms_sweet', name: '甜水铺', icon: '🧋',
+      id: 'wms_sweet', name: '甜水铺', icon: '🧋', cat: '甜点',
       note: '糖水现煮，冰热都有。',
       items: [
-        { id: 'wmi_t1', name: '珍珠奶茶', emoji: '🧋', fen: 1600, note: '三分糖，去冰' },
+        { id: 'wmi_t1', name: '珍珠奶茶', emoji: '🧋', fen: 1600, note: '三分糖，去冰', tag: '招牌' },
         { id: 'wmi_t2', name: '芋圆糖水', emoji: '🍧', fen: 1800, note: '芋圆是手搓的' },
         { id: 'wmi_t3', name: '双皮奶',   emoji: '🍮', fen: 1400, note: '奶皮厚，勺子能立住' },
         { id: 'wmi_t4', name: '红豆沙',   emoji: '🥣', fen: 1200, note: '煮到起沙，不太甜' },
-        { id: 'wmi_t5', name: '烤布丁',   emoji: '🍮', fen: 1000, note: '面上那层焦糖是脆的' }
+        { id: 'wmi_t5', name: '烤布丁',   emoji: '🍮', fen: 1000, note: '面上那层焦糖是脆的' },
+        { id: 'wmi_t6', name: '桂花酒酿', emoji: '🥣', fen: 1600, note: '桂花香，酒味很轻' },
+        { id: 'wmi_t7', name: '芒果班戟', emoji: '🥭', fen: 1800, note: '奶皮薄，芒果给得足' },
+        { id: 'wmi_t8', name: '黑糖冰粉', emoji: '🍧', fen: 1300, note: '黑糖微苦，正好解腻' },
+        { id: 'wmi_t9', name: '酒酿小圆子', emoji: '🥣', fen: 1600, note: '小圆子软糯，热着更好吃' },
+        { id: 'wmi_t10', name: '椰汁西米露', emoji: '🥥', fen: 1700, note: '椰香清，西米煮得透亮' }
+      ]
+    },
+    {
+      id: 'wms_steam', name: '巷尾蒸笼', icon: '🥟', cat: '小吃',
+      note: '一屉一屉地蒸，趁热吃。',
+      items: [
+        { id: 'wmi_st1', name: '小笼包', emoji: '🥟', fen: 1600, note: '一笼六只，汤汁小心', tag: '招牌' },
+        { id: 'wmi_st2', name: '叉烧包', emoji: '🥟', fen: 1400, note: '甜口，面皮松' },
+        { id: 'wmi_st3', name: '鲜肉蒸饺', emoji: '🥟', fen: 1500, note: '皮薄，馅带点汁' },
+        { id: 'wmi_st4', name: '糯米烧卖', emoji: '🥟', fen: 1300, note: '糯米撑得圆' },
+        { id: 'wmi_st5', name: '现磨豆浆', emoji: '🥛', fen: 400,  note: '无糖，配点心正好' },
+        { id: 'wmi_st6', name: '糯米鸡',   emoji: '🍗', fen: 1800, note: '荷叶香，糯米里藏着鸡腿肉' },
+        { id: 'wmi_st7', name: '香菇菜包', emoji: '🥟', fen: 1000, note: '一笼四只，菜馅清甜' },
+        { id: 'wmi_st8', name: '玉米猪肉饺', emoji: '🥟', fen: 1700, note: '玉米脆甜，肉馅鲜' },
+        { id: 'wmi_st9', name: '红糖发糕', emoji: '🍞', fen: 800, note: '松软有气孔，红糖香' },
+        { id: 'wmi_st10', name: '红豆豆浆', emoji: '🥛', fen: 600, note: '豆香里带一点红豆甜' }
+      ]
+    },
+    {
+      id: 'wms_hot', name: '老陈麻辣烫', icon: '🍲', cat: '小吃',
+      note: '自己挑菜，辣度你说了算。',
+      items: [
+        { id: 'wmi_h1', name: '麻辣烫',   emoji: '🍲', fen: 3200, note: '微辣打底，多加青菜', tag: '招牌' },
+        { id: 'wmi_h2', name: '清汤冒菜', emoji: '🍲', fen: 3000, note: '不辣，汤能喝' },
+        { id: 'wmi_h3', name: '宽粉',     emoji: '🍜', fen: 800,  note: '滑，吸味' },
+        { id: 'wmi_h4', name: '豆皮',     emoji: '🫘', fen: 600,  note: '吸满汤最好吃' },
+        { id: 'wmi_h5', name: '冰粉',     emoji: '🍧', fen: 900,  note: '压一压辣' },
+        { id: 'wmi_h6', name: '红薯粉',   emoji: '🍜', fen: 900,  note: '软糯弹牙，吸饱汤汁' },
+        { id: 'wmi_h7', name: '酸辣粉', emoji: '🍜', fen: 1600, note: '酸醋香，辣油单独装' },
+        { id: 'wmi_h8', name: '土豆片', emoji: '🥔', fen: 600, note: '切得薄，煮到刚软' },
+        { id: 'wmi_h9', name: '娃娃菜', emoji: '🥬', fen: 600, note: '清甜，煮久一点也好吃' },
+        { id: 'wmi_h10', name: '红糖糍粑', emoji: '🍡', fen: 1200, note: '外壳酥，里面软糯' }
+      ]
+    },
+    {
+      id: 'wms_rice', name: '海边饭堂', icon: '🍚', cat: '正餐',
+      note: '家常口味，米饭管够。',
+      items: [
+        { id: 'wmi_r1', name: '海鲜炒饭', emoji: '🍚', fen: 3400, note: '虾仁给得大方', tag: '招牌' },
+        { id: 'wmi_r2', name: '番茄牛腩', emoji: '🍖', fen: 4200, note: '炖到软，汤汁拌饭' },
+        { id: 'wmi_r3', name: '蒜蓉青菜', emoji: '🥬', fen: 1600, note: '清爽，解腻' },
+        { id: 'wmi_r4', name: '紫菜蛋花汤', emoji: '🥣', fen: 700, note: '一碗，热的' },
+        { id: 'wmi_r5', name: '米饭',     emoji: '🍚', fen: 200,  note: '一碗，管够' },
+        { id: 'wmi_r6', name: '香煎鱼排', emoji: '🐟', fen: 5800, note: '鱼皮煎得脆，配一小碟柠檬' },
+        { id: 'wmi_r7', name: '虾仁滑蛋', emoji: '🍤', fen: 3800, note: '蛋嫩，虾仁弹牙' },
+        { id: 'wmi_r8', name: '冬瓜排骨汤', emoji: '🥣', fen: 3200, note: '冬瓜炖透，汤清不油' },
+        { id: 'wmi_r9', name: '清蒸鲈鱼', emoji: '🐟', fen: 6800, note: '现蒸，葱丝用热油激香' },
+        { id: 'wmi_r10', name: '蒜香面包', emoji: '🍞', fen: 800, note: '烤得脆，蒜香刚好' }
+      ]
+    },
+    {
+      id: 'wms_bake', name: '午后烘焙', icon: '🥐', cat: '甜点',
+      note: '烤箱下午三点开。',
+      items: [
+        { id: 'wmi_b1', name: '黄油可颂', emoji: '🥐', fen: 1200, note: '层层起酥', tag: '招牌' },
+        { id: 'wmi_b2', name: '全麦吐司', emoji: '🍞', fen: 1000, note: '烤过再抹酱' },
+        { id: 'wmi_b3', name: '现烤蛋挞', emoji: '🍮', fen: 900,  note: '蛋香，皮是脆的' },
+        { id: 'wmi_b4', name: '美式咖啡', emoji: '☕', fen: 1200, note: '冰热都行' },
+        { id: 'wmi_b5', name: '柠檬曲奇', emoji: '🍪', fen: 800,  note: '酸甜，配咖啡' },
+        { id: 'wmi_b6', name: '巴斯克蛋糕', emoji: '🍰', fen: 2200, note: '外层微焦，里面还是软的' },
+        { id: 'wmi_b7', name: '肉桂卷', emoji: '🥐', fen: 1400, note: '肉桂香暖，卷得松软' },
+        { id: 'wmi_b8', name: '海盐芝士贝果', emoji: '🥯', fen: 1600, note: '贝果有嚼劲，芝士微咸' },
+        { id: 'wmi_b9', name: '燕麦拿铁', emoji: '☕', fen: 1800, note: '燕麦奶香，咖啡不苦' },
+        { id: 'wmi_b10', name: '蔓越莓司康', emoji: '🍪', fen: 1000, note: '外酥内软，果干酸甜' }
+      ]
+    },
+    {
+      id: 'wms_lamian', name: '老街拉面', icon: '🍜', cat: '面食',
+      note: '面现拉，汤清亮，撒一把香菜。',
+      items: [
+        { id: 'wmi_lm1', name: '牛肉拉面',   emoji: '🍜', fen: 2800, note: '牛肉薄切，汤鲜不腻', tag: '招牌' },
+        { id: 'wmi_lm2', name: '鸡肉拌面',   emoji: '🍜', fen: 2400, note: '鸡丝麻香，拌开更好吃' },
+        { id: 'wmi_lm3', name: '番茄鸡蛋面', emoji: '🍅', fen: 1800, note: '番茄熬成沙，酸甜开胃' },
+        { id: 'wmi_lm4', name: '凉拌牛肉',   emoji: '🥩', fen: 2200, note: '牛肉卤过再拌，香菜给得足' },
+        { id: 'wmi_lm5', name: '茶叶蛋',     emoji: '🥚', fen: 300,  note: '茶香慢慢渗进蛋黄' },
+        { id: 'wmi_lm6', name: '酸梅汤',     emoji: '🥤', fen: 600,  note: '冰的，解腻正好' },
+        { id: 'wmi_lm7', name: '红烧牛杂面', emoji: '🍜', fen: 3400, note: '牛杂炖得软，汤头浓郁' },
+        { id: 'wmi_lm8', name: '担担面', emoji: '🍜', fen: 2200, note: '芝麻酱香，微辣开胃' },
+        { id: 'wmi_lm9', name: '凉拌黄瓜', emoji: '🥒', fen: 800, note: '拍过再拌，脆爽解腻' },
+        { id: 'wmi_lm10', name: '卤豆干', emoji: '🫘', fen: 500, note: '薄切，卤汁浸得透' }
+      ]
+    },
+    {
+      id: 'wms_pot', name: '咕嘟小火锅', icon: '🍲', cat: '正餐',
+      note: '一人一锅，热气腾腾地吃。',
+      items: [
+        { id: 'wmi_po1', name: '番茄火锅',   emoji: '🍲', fen: 5800, note: '番茄汤底，先喝一碗汤', tag: '招牌' },
+        { id: 'wmi_po2', name: '菌菇火锅',   emoji: '🍄', fen: 5200, note: '好几种菌菇，鲜得很' },
+        { id: 'wmi_po3', name: '肥牛套餐',   emoji: '🥩', fen: 5500, note: '肥牛、蔬菜和一份主食' },
+        { id: 'wmi_po4', name: '手打虾滑',   emoji: '🍤', fen: 1800, note: '能吃到整颗虾肉' },
+        { id: 'wmi_po5', name: '蔬菜拼盘',   emoji: '🥬', fen: 1600, note: '洗得干净，种类也多' },
+        { id: 'wmi_po6', name: '手擀面',     emoji: '🍜', fen: 600,  note: '最后下锅，吸满汤底' },
+        { id: 'wmi_po7', name: '麻辣锅底', emoji: '🌶️', fen: 4800, note: '牛油香，麻味慢慢上来' },
+        { id: 'wmi_po8', name: '羊肉卷', emoji: '🥩', fen: 3200, note: '切得薄，涮几秒就熟' },
+        { id: 'wmi_po9', name: '鲜豆腐', emoji: '🧊', fen: 800, note: '嫩豆腐，煮久了也不散' },
+        { id: 'wmi_po10', name: '酸梅汤', emoji: '🥤', fen: 600, note: '冰的，火锅搭子' }
+      ]
+    },
+    {
+      id: 'wms_sushi', name: '海风寿司', icon: '🍣', cat: '正餐',
+      note: '现捏寿司，配一小碟酱油。',
+      items: [
+        { id: 'wmi_su1', name: '综合寿司拼盘', emoji: '🍣', fen: 4600, note: '八贯，鱼生给得新鲜', tag: '招牌' },
+        { id: 'wmi_su2', name: '三文鱼寿司',   emoji: '🍣', fen: 3600, note: '六贯，油脂刚刚好' },
+        { id: 'wmi_su3', name: '鳗鱼饭',       emoji: '🍚', fen: 5200, note: '鳗鱼刷酱现烤，米饭温热' },
+        { id: 'wmi_su4', name: '天妇罗拼盘',   emoji: '🍤', fen: 2800, note: '外皮轻脆，不油口' },
+        { id: 'wmi_su5', name: '海藻沙拉',     emoji: '🥗', fen: 1200, note: '清爽解腻，芝麻香' },
+        { id: 'wmi_su6', name: '味噌汤',       emoji: '🥣', fen: 800,  note: '一碗热的，收尾刚好' },
+        { id: 'wmi_su7', name: '炙烤三文鱼寿司', emoji: '🍣', fen: 4200, note: '表面微焦，油脂香' },
+        { id: 'wmi_su8', name: '加州卷', emoji: '🍣', fen: 2800, note: '六枚，蟹肉和黄瓜' },
+        { id: 'wmi_su9', name: '日式炸猪排', emoji: '🍖', fen: 4800, note: '外皮酥脆，配卷心菜' },
+        { id: 'wmi_su10', name: '大麦茶', emoji: '🍵', fen: 500, note: '热饮，焙火香' }
+      ]
+    },
+    {
+      id: 'wms_breakfast', name: '早安包子铺', icon: '🥟', cat: '面食',
+      note: '一笼热气，配一碗稀的。',
+      items: [
+        { id: 'wmi_bf1', name: '鲜肉包子',   emoji: '🥟', fen: 1200, note: '一笼四只，肉馅带汁', tag: '招牌' },
+        { id: 'wmi_bf2', name: '香菇菜包',   emoji: '🥟', fen: 1000, note: '香菇香，青菜脆' },
+        { id: 'wmi_bf3', name: '红糖馒头',   emoji: '🍞', fen: 600,  note: '松软，红糖流心' },
+        { id: 'wmi_bf4', name: '茶叶蛋',     emoji: '🥚', fen: 300,  note: '卤得入味' },
+        { id: 'wmi_bf5', name: '现磨豆浆',   emoji: '🥛', fen: 400,  note: '无糖，豆香浓' },
+        { id: 'wmi_bf6', name: '小米粥',     emoji: '🥣', fen: 600,  note: '熬得绵，暖胃' },
+        { id: 'wmi_bf7', name: '玉米猪肉包', emoji: '🥟', fen: 1300, note: '一笼四只，馅料清甜' },
+        { id: 'wmi_bf8', name: '酱香饼', emoji: '🫓', fen: 800, note: '刷酱烤过，切好一小盒' },
+        { id: 'wmi_bf9', name: '水煮蛋', emoji: '🥚', fen: 300, note: '两颗，蛋黄刚凝固' },
+        { id: 'wmi_bf10', name: '黑米粥', emoji: '🥣', fen: 800, note: '米香浓，煮得软糯' }
+      ]
+    },
+    {
+      id: 'wms_mushroom', name: '菌菇汤馆', icon: '🍄', cat: '汤粥',
+      note: '汤小火慢炖，鲜味都留在碗里。',
+      items: [
+        { id: 'wmi_mu1', name: '菌菇鸡汤',   emoji: '🍲', fen: 3800, note: '汤清味鲜，鸡肉炖得软', tag: '招牌' },
+        { id: 'wmi_mu2', name: '玉米排骨汤', emoji: '🌽', fen: 4200, note: '玉米甜，排骨香' },
+        { id: 'wmi_mu3', name: '冬瓜丸子汤', emoji: '🥣', fen: 2800, note: '清淡，丸子给得实在' },
+        { id: 'wmi_mu4', name: '菌菇豆腐煲', emoji: '🍲', fen: 2600, note: '豆腐嫩，菌菇鲜' },
+        { id: 'wmi_mu5', name: '米饭',       emoji: '🍚', fen: 200,  note: '一碗，配汤正好' },
+        { id: 'wmi_mu6', name: '凉拌木耳',   emoji: '🥬', fen: 1200, note: '脆爽，酸香开胃' },
+        { id: 'wmi_mu7', name: '莲藕排骨汤', emoji: '🥣', fen: 3600, note: '莲藕粉糯，汤头清甜' },
+        { id: 'wmi_mu8', name: '菌菇鸡肉煲', emoji: '🍲', fen: 4200, note: '砂锅焖的，端回还热着' },
+        { id: 'wmi_mu9', name: '丝瓜蛋汤', emoji: '🥣', fen: 1800, note: '丝瓜清甜，蛋花嫩' },
+        { id: 'wmi_mu10', name: '蒜蓉油麦菜', emoji: '🥬', fen: 1800, note: '菜梗脆，蒜蓉香' }
+      ]
+    },
+    {
+      id: 'wms_bowl', name: '轻沙拉研究所', icon: '🥗', cat: '轻食',
+      note: '蔬菜、蛋白质和主食一碗装好。',
+      items: [
+        { id: 'wmi_bo1', name: '牛油果鸡胸沙拉', emoji: '🥗', fen: 3600, note: '鸡胸不柴，牛油果绵密', tag: '招牌' },
+        { id: 'wmi_bo2', name: '三文鱼藜麦碗',   emoji: '🍣', fen: 4200, note: '三文鱼、藜麦和时蔬' },
+        { id: 'wmi_bo3', name: '鹰嘴豆蔬菜碗',   emoji: '🥙', fen: 2800, note: '植物蛋白，饱腹感足' },
+        { id: 'wmi_bo4', name: '全麦三明治',     emoji: '🥪', fen: 2200, note: '全麦面包，夹着鸡胸和生菜' },
+        { id: 'wmi_bo5', name: '南瓜浓汤',       emoji: '🥣', fen: 1400, note: '不奶油，南瓜本身很甜' },
+        { id: 'wmi_bo6', name: '冷萃咖啡',       emoji: '☕', fen: 1800, note: '冰的，酸味柔和' },
+        { id: 'wmi_bo7', name: '烤鸡腿糙米饭', emoji: '🍱', fen: 3400, note: '鸡腿去皮烤，糙米有嚼劲' },
+        { id: 'wmi_bo8', name: '田园蔬菜沙拉', emoji: '🥗', fen: 2400, note: '六七种蔬菜，酱另装' },
+        { id: 'wmi_bo9', name: '鸡蛋牛油果吐司', emoji: '🥪', fen: 2600, note: '吐司烤脆，牛油果绵密' },
+        { id: 'wmi_bo10', name: '玉米浓汤', emoji: '🌽', fen: 1400, note: '玉米味浓，不腻口' }
+      ]
+    },
+    {
+      id: 'wms_midnight', name: '深夜食堂', icon: '🍢', cat: '夜宵',
+      note: '夜里也亮着灯，给饿的人留一口热的。',
+      items: [
+        { id: 'wmi_mi1', name: '照烧鸡腿饭', emoji: '🍱', fen: 2600, note: '鸡腿现煎，酱汁拌饭很香', tag: '招牌' },
+        { id: 'wmi_mi2', name: '日式炒面',   emoji: '🍜', fen: 2200, note: '卷心菜脆，面条有锅气' },
+        { id: 'wmi_mi3', name: '炸鸡块',     emoji: '🍗', fen: 1800, note: '外皮酥，里面还多汁' },
+        { id: 'wmi_mi4', name: '关东煮',     emoji: '🍢', fen: 1600, note: '萝卜、海带和鱼丸都有' },
+        { id: 'wmi_mi5', name: '溏心蛋',     emoji: '🥚', fen: 400,  note: '切开刚好流心' },
+        { id: 'wmi_mi6', name: '冰乌龙',     emoji: '🧋', fen: 800,  note: '无糖，茶香清' },
+        { id: 'wmi_mi7', name: '烤饭团', emoji: '🍙', fen: 900, note: '表面刷酱，烤得微焦' },
+        { id: 'wmi_mi8', name: '盐酥鸡', emoji: '🍗', fen: 1800, note: '九层塔香，现炸' },
+        { id: 'wmi_mi9', name: '辣味毛豆', emoji: '🫛', fen: 1000, note: '微辣，边聊边吃' },
+        { id: 'wmi_mi10', name: '热牛奶', emoji: '🥛', fen: 700, note: '温的，不烫口' }
+      ]
+    },
+    {
+      id: 'wms_tea', name: '茶里茶气', icon: '🧋', cat: '饮品',
+      note: '茶底现萃，甜度可以备注。',
+      items: [
+        { id: 'wmi_te1', name: '茉莉奶绿',       emoji: '🧋', fen: 1600, note: '茉莉香，奶味柔', tag: '招牌' },
+        { id: 'wmi_te2', name: '鸭屎香柠檬茶',   emoji: '🍋', fen: 1800, note: '茶香高，柠檬清爽' },
+        { id: 'wmi_te3', name: '桂花乌龙',       emoji: '🌸', fen: 1500, note: '桂花甜香，乌龙回甘' },
+        { id: 'wmi_te4', name: '生椰拿铁',       emoji: '☕', fen: 2000, note: '椰香浓，咖啡不苦' },
+        { id: 'wmi_te5', name: '手作芋泥',       emoji: '🍠', fen: 2200, note: '芋泥绵密，不另加糖' },
+        { id: 'wmi_te6', name: '燕麦曲奇',       emoji: '🍪', fen: 1200, note: '配茶刚好，酥而不油' },
+        { id: 'wmi_te7', name: '白桃乌龙', emoji: '🍑', fen: 1900, note: '桃香清，茶味不苦' },
+        { id: 'wmi_te8', name: '柠檬红茶', emoji: '🍋', fen: 1500, note: '柠檬现切，酸甜刚好' },
+        { id: 'wmi_te9', name: '红豆奶茶', emoji: '🧋', fen: 1800, note: '红豆绵密，奶茶顺滑' },
+        { id: 'wmi_te10', name: '冷萃美式', emoji: '☕', fen: 1400, note: '冰的，回甘不酸' }
+      ]
+    },
+    {
+      id: 'wms_sugar', name: '糖水日记', icon: '🍮', cat: '甜点',
+      note: '一碗甜的，给今天收个尾。',
+      items: [
+        { id: 'wmi_sg1', name: '杨枝甘露',   emoji: '🥭', fen: 2200, note: '芒果、西柚和西米露', tag: '招牌' },
+        { id: 'wmi_sg2', name: '姜撞奶',     emoji: '🍮', fen: 1800, note: '姜香暖，奶皮嫩' },
+        { id: 'wmi_sg3', name: '红豆薏米汤', emoji: '🫘', fen: 1600, note: '煮到起沙，清甜' },
+        { id: 'wmi_sg4', name: '芒果西米露', emoji: '🥭', fen: 2000, note: '芒果给得大方' },
+        { id: 'wmi_sg5', name: '陈皮红豆沙', emoji: '🥣', fen: 1700, note: '陈皮香，红豆绵' },
+        { id: 'wmi_sg6', name: '白桃乌龙',   emoji: '🍑', fen: 1900, note: '冰的，桃香清' },
+        { id: 'wmi_sg7', name: '银耳莲子汤', emoji: '🥣', fen: 1600, note: '银耳炖出胶，莲子软' },
+        { id: 'wmi_sg8', name: '椰汁芒果西米露', emoji: '🥭', fen: 2300, note: '椰香浓，芒果清甜' },
+        { id: 'wmi_sg9', name: '抹茶红豆千层', emoji: '🍰', fen: 2400, note: '抹茶微苦，奶油轻盈' },
+        { id: 'wmi_sg10', name: '陈皮绿豆沙', emoji: '🫘', fen: 1500, note: '绿豆起沙，陈皮香' }
+      ]
+    },
+    {
+      id: 'wms_home', name: '家常小馆', icon: '🍚', cat: '正餐',
+      note: '都是下饭菜，米饭可以多添一口。',
+      items: [
+        { id: 'wmi_ho1', name: '宫保鸡丁',   emoji: '🍗', fen: 3200, note: '鸡丁嫩，花生脆', tag: '招牌' },
+        { id: 'wmi_ho2', name: '鱼香肉丝',   emoji: '🥩', fen: 3000, note: '酸甜微辣，特别下饭' },
+        { id: 'wmi_ho3', name: '麻婆豆腐',   emoji: '🍲', fen: 2200, note: '麻辣鲜香，豆腐嫩' },
+        { id: 'wmi_ho4', name: '清炒时蔬',   emoji: '🥬', fen: 1800, note: '当天的新鲜蔬菜' },
+        { id: 'wmi_ho5', name: '番茄蛋花汤', emoji: '🥣', fen: 1200, note: '清淡，番茄味浓' },
+        { id: 'wmi_ho6', name: '米饭',       emoji: '🍚', fen: 200,  note: '一碗，管够' },
+        { id: 'wmi_ho7', name: '糖醋里脊', emoji: '🍖', fen: 3800, note: '外酥里嫩，糖醋汁挂得匀' },
+        { id: 'wmi_ho8', name: '干锅花菜', emoji: '🥦', fen: 2400, note: '花菜脆，腊肉香' },
+        { id: 'wmi_ho9', name: '蒜蓉粉丝虾', emoji: '🍤', fen: 5800, note: '粉丝吸足汁，虾肉弹' },
+        { id: 'wmi_ho10', name: '凉拌海带丝', emoji: '🥬', fen: 1000, note: '酸香爽脆，微辣' }
       ]
     }
   ];
+  /* 我的外卖：自添菜品合成一张虚拟店，沿用同一套购物车、搜索、订单与复购。
+     菜品 id 由商品 id 派生，老店与老订单的 id 一字不动。 */
+  XZ.TAKEOUT_CUSTOM_SHOP = 'wms_custom';
+  XZ.TAKEOUT_GOOD_MAX = 200;
+  XZ.takeoutGoodClean = function (g) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
+    var id = String(g.id == null ? '' : g.id);
+    if (!/^wm_custom_[A-Za-z0-9_]+$/.test(id)) return null;
+    var name = String(g.name == null ? '' : g.name).replace(/\s+/g, ' ').trim().slice(0, 30);
+    if (!name) return null;
+    var fen = Math.round(Number(g.fen));
+    if (!isFinite(fen) || fen < 0 || fen > 99999999) return null;
+    var cat = XZ.TAKEOUT_CATS.indexOf(g.cat) > 0 ? g.cat : '正餐';
+    return {
+      id: id, name: name, fen: fen, cat: cat,
+      emoji: String(g.emoji == null ? '' : g.emoji).trim().slice(0, 8) || '🍽️',
+      note: String(g.note == null ? '' : g.note).trim().slice(0, 60),
+      imgRef: typeof g.imgRef === 'string' && g.imgRef.indexOf(XZ.IDB_PREFIX) === 0 ? g.imgRef : ''
+    };
+  };
+  XZ.myTakeoutGoods = function () {
+    if (!XZ.data) return [];
+    if (!Array.isArray(XZ.data.myTakeoutGoods)) XZ.data.myTakeoutGoods = [];
+    var out = [], seen = {};
+    XZ.data.myTakeoutGoods.forEach(function (g) {
+      var one = XZ.takeoutGoodClean(g);
+      if (!one || seen[one.id]) return;
+      seen[one.id] = 1;
+      out.push(one);
+    });
+    return out;
+  };
+  XZ.myTakeoutGoodsSave = function (list) {
+    XZ.data.myTakeoutGoods = Array.isArray(list) ? list.slice(0, XZ.TAKEOUT_GOOD_MAX) : [];
+    XZ.save();
+  };
+  XZ.myTakeoutGoodsUpsert = function (raw) {
+    var one = XZ.takeoutGoodClean(raw);
+    if (!one) return null;
+    var list = XZ.myTakeoutGoods(), at = -1;
+    list.forEach(function (g, i) { if (g.id === one.id) at = i; });
+    if (at >= 0) list[at] = one; else list.unshift(one);
+    XZ.myTakeoutGoodsSave(list);
+    return one;
+  };
+  XZ.myTakeoutGoodsDropImage = function (ref) {
+    if (!ref || !XZ.isIdbKey(ref)) return;
+    var used = false;
+    Object.keys(XZ.data.takeout || {}).forEach(function (cid) {
+      (XZ.data.takeout[cid] || []).forEach(function (o) {
+        (o.items || []).forEach(function (it) { if (it.imgRef === ref) used = true; });
+      });
+    });
+    Object.keys(XZ.data.chats || {}).forEach(function (cid) {
+      ((XZ.data.chats[cid] || {}).msgs || []).forEach(function (m) {
+        ((m.takeout || {}).items || []).forEach(function (it) { if (it.imgRef === ref) used = true; });
+      });
+    });
+    if (!used) XZ.shopImgDel(ref);
+  };
+  XZ.myTakeoutGoodsRemove = function (id) {
+    var list = XZ.myTakeoutGoods(), hit = null;
+    var next = list.filter(function (g) { if (g.id === id) hit = g; return g.id !== id; });
+    if (next.length === list.length) return false;
+    if (hit && hit.imgRef) XZ.myTakeoutGoodsDropImage(hit.imgRef);
+    XZ.myTakeoutGoodsSave(next);
+    return true;
+  };
+  XZ.takeoutShops = function () {
+    var mine = XZ.myTakeoutGoods();
+    if (!mine.length) return XZ.TAKEOUT_SHOPS.slice();
+    return XZ.TAKEOUT_SHOPS.concat([{
+      id: XZ.TAKEOUT_CUSTOM_SHOP, name: '我的外卖', icon: '🍱', cat: '全部', custom: true,
+      note: '自己上传的菜，图片和口味都听你的。',
+      items: mine.map(function (g) {
+        return { id: 'wmi_' + g.id, name: g.name, emoji: g.emoji, fen: g.fen, cat: g.cat, note: g.note, imgRef: g.imgRef, goodId: g.id };
+      })
+    }]);
+  };
   XZ.takeoutShop = function (id) {
-    var hit = null;
-    XZ.TAKEOUT_SHOPS.forEach(function (s) { if (s.id === id) hit = s; });
+    var hit = null, shops = XZ.takeoutShops();
+    shops.forEach(function (s) { if (s.id === id) hit = s; });
     return hit;
   };
   XZ.takeoutItem = function (shopId, itemId) {
-    var shop = XZ.takeoutShop(shopId);
-    var hit = null;
+    var shop = XZ.takeoutShop(shopId), hit = null;
     if (shop) shop.items.forEach(function (it) { if (it.id === itemId) hit = it; });
     return hit;
   };
@@ -6063,18 +8837,40 @@
   XZ.takeoutAdd = function (cid, o) {
     var arr = XZ.takeoutOf(cid);
     arr.unshift(o);
-    if (arr.length > 200) arr.splice(200);
+    /* 2026-12-01 用户口径：账本要留全部历史，不再 200 条封顶删旧单。 */
     XZ.touch();
     return o;
   };
+  /* 常点店：按这一位的历史单数排，同数按最近一单排在前面；只收还在菜单里的店。
+     面板用它摆「常点」那一排（拿 data.takeout 现算，不另开存档桶）。 */
+  XZ.takeoutFav = function (cid, n) {
+    var arr = XZ.takeoutOf(cid), tally = {};
+    arr.forEach(function (o) {
+      if (!o || !o.shopId || !XZ.takeoutShop(o.shopId)) return;
+      if (!tally[o.shopId]) tally[o.shopId] = { shopId: o.shopId, count: 0, last: 0 };
+      tally[o.shopId].count++;
+      if ((o.placedAt || 0) > tally[o.shopId].last) tally[o.shopId].last = o.placedAt || 0;
+    });
+    return Object.keys(tally).map(function (k) { return tally[k]; })
+      .sort(function (a, b) { return (b.count - a.count) || (b.last - a.last); })
+      .slice(0, n || 3);
+  };
 
-  /* 状态只看时刻：placed → accepted → onway → arrived */
+  /* 状态只看时刻：placed → accepted → onway → arrived。
+     老档/坏档缺 stepAt 时按 placedAt 加固定中值兜底（接单 7s／路上 21s／送到 36s），
+     别每次随机——takeoutPlan 是下单时掷一次的，钟到哪就是哪。
+     不兜底的话这些单永远停在 placed，takeoutAutoTick 的「路上单互斥」会把这一位挡死。 */
   XZ.takeoutStatusAt = function (o, now) {
     var s = (o && o.stepAt) || [];
     now = now || Date.now();
     if (s[2] && now >= s[2]) return 'arrived';
     if (s[1] && now >= s[1]) return 'onway';
     if (s[0] && now >= s[0]) return 'accepted';
+    if (!s.length && o && o.placedAt) {
+      if (now >= o.placedAt + 36000) return 'arrived';
+      if (now >= o.placedAt + 21000) return 'onway';
+      if (now >= o.placedAt + 7000) return 'accepted';
+    }
     return 'placed';
   };
 
@@ -6086,20 +8882,53 @@
       '这份我惦记挺久了，谢谢。',
       '刚想问你吃了没，就送来了。',
       '汤还热着，正好。',
-      '我拍了张照，卖相不错。'
+      '我拍了张照，卖相不错。',
+      '袋子放前台了，我一会儿去取。',
+      '嗯，闻着就饿了。',
+      '你记得我口味，谢啦。'
     ],
     me: [
       '你的外卖到了，趁热。',
       '门口那份，别忘了拿。',
       '又点这家呀，好吃吗？',
       '晚上别光吃这个，喝点热的。',
-      '闻着挺香，你吃你的。'
+      '闻着挺香，你吃你的。',
+      '我听见门铃了，是你的吧。',
+      '这份看着不少，慢慢吃。',
+      '到了，别放凉了。'
+    ],
+    /* TA 主动请客那一单的送达回执：他既然开口说了要请，到了就必说一句，
+       不再掷那一半的概率（我只给自己点那一档才掷）。 */
+    pro: [
+      '给你点的那份到了，趁热。',
+      '你那份送到了，别放凉了。',
+      '我顺手点的，到了记得拿。',
+      '看看合不合口，吃完说一声。',
+      '门口那份是你的，热着呢。',
+      '你那顿我包了，慢慢吃。',
+      '刚那家送到了，你尝尝。',
+      '那份给你，别省着。'
     ]
   };
+  /* 连着几单别说同一句：跟 XZ.pick 同一套 recent 不连重口径，只是池子换成事件回执。
+     存的是句子本身（三池不交叉），8 句留最近 6 句；全撞过就整池重来。 */
+  var takeoutSayRecent = [];
+  function takeoutSay(pool) {
+    if (!pool || !pool.length) return '';
+    var cand = pool.filter(function (s) { return takeoutSayRecent.indexOf(s) < 0; });
+    if (!cand.length) cand = pool;
+    var s = cand[Math.floor(Math.random() * cand.length)];
+    takeoutSayRecent.push(s);
+    var keep = Math.max(3, Math.min(20, pool.length - 2));
+    while (takeoutSayRecent.length > keep) takeoutSayRecent.shift();
+    return s;
+  }
 
   /* 按时刻把这一位的订单推到该到的状态：订单与消息快照一起改，变了才 touch。
      TA 的回执只来一次（replied 标记）；卡被删了就不回话——
-     对着一条不存在的单说「到了」很怪。 */
+     对着一条不存在的单说「到了」很怪。
+     送达另走 notifyFor 推一条：XZ.push 本身不发通知（通知都是调用点自己发的），
+     外卖原先只落小票卡，挂后台或停在别的会话就完全没动静。 */
   XZ.takeoutSettle = function (cid) {
     var c = cid || XZ.contactId();
     var all = XZ.data.takeout;
@@ -6123,9 +8952,36 @@
       }
       if (st === 'arrived' && !o.replied) {
         o.replied = true;
-        if (m && (o.to === 'ta' || Math.random() < 0.5)) {
-          var pool = XZ.TAKEOUT_SAY[o.to === 'ta' ? 'ta' : 'me'];
-          XZ.push('ta', pool[Math.floor(Math.random() * pool.length)], {}, c);
+        var pro = o.by === 'ta';
+        /* 缺 stepAt 的老单是靠 placedAt 兜底推到「送到」的：别隔了几个月补一句
+           「到了」，也别为它弹一条通知。 */
+        var legacy = !o.stepAt;
+        var said = false;
+        if (!legacy && m && (pro || o.to === 'ta' || Math.random() < 0.5)) {
+          var pool = pro ? XZ.TAKEOUT_SAY.pro : XZ.TAKEOUT_SAY[o.to === 'ta' ? 'ta' : 'me'];
+          /* takeoutSay 这枚记号只做一件事：告诉 TA 的自动撤回「这是到点回执，别撤它」
+             （view-chuanxun 的 taMaybeRecall 见到它就停手）。回执不是「说不出口的话」，
+             撤了聊天里只剩一行「TA 撤回了一条消息」，而通知已经发出去了
+             ——2026-11-28 用户报「有通知、聊天里没有相关消息」的一路。 */
+          XZ.push('ta', takeoutSay(pool), { takeoutSay: o.id }, c);
+          said = true;
+        }
+        if (!legacy) {
+          var names = (o.items || []).map(function (it) { return it && it.name; }).filter(Boolean).join('、');
+          var arriveTxt = (pro ? 'TA 请你吃的外卖到了：' : '外卖到了：') +
+            (o.shop || '外卖') + (names ? ' · ' + names : '');
+          /* 通知必发，聊天里就必须有一句能对上的：TA 没抽到那句话（自己吃那一档只掷
+             一半）、或小票卡已被删（「卡删了不回话」那条口径不动），就落一行系统小字。
+             正文与通知同一句，点开通知进来看得见——别让通知成孤儿。 */
+          if (!said) XZ.push('system', arriveTxt, { takeoutArrived: o.id }, c);
+          if (XZ.notifyFor) {
+            XZ.notifyFor('chuanxun', {
+              cid: c, src: 'chat',
+              title: XZ.contactName(c),
+              body: arriveTxt,
+              action: function () { XZ.notify.openChat(c); }
+            });
+          }
         }
       }
     });
@@ -6140,6 +8996,202 @@
       if (Array.isArray(t[cid]) && XZ.takeoutSettle(cid)) any = true;
     });
     return any;
+  };
+
+  /* ---------- TA 请你吃外卖（2026-11-24） ----------
+     上面那一路是「我点」；这一路是联系人自己按钟按概率点一顿送到我这边。
+     骨架照 asTick（按人各一条排期、首拍只排期、过点只重排不补发、夜里让位），
+     另加两条外卖自己的规矩：一天封顶（参数 daily，0＝不限）、
+     这一位还有单在路上时不叠第二顿。
+     钱从 TA 的余额扣（跟 rpAuto 同一条「不够也照花」口径），
+     消息从 TA 那边落一张小票卡（from='ta' / by='ta' / to='me'），
+     状态仍走上面 XZ.takeoutSettle 那一套，送达时 TA 再说一句。 */
+  XZ.takeoutAutoCfg = function (cid) {
+    var c = XZ.settingsOf(cid).takeoutAutoCfg;
+    c = (c && typeof c === 'object') ? c : {};
+    var out = {
+      pct: mailNum(c.pct, 0, 100, 35),
+      minMin: mailNum(c.minMin, 1, 1440, 120),
+      maxMin: Math.max(mailNum(c.minMin, 1, 1440, 120), mailNum(c.maxMin, 1, 1440, 360)),
+      daily: mailNum(c.daily, 0, 99, 1)
+    };
+    XZ.settingPatch(cid, 'takeoutAutoCfg', out);
+    return XZ.settingsOf(cid).takeoutAutoCfg;
+  };
+  XZ.takeoutAutoRoot = function () {
+    var r = XZ.data.takeoutAuto;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+      r = { at: {}, day: {} };
+      XZ.data.takeoutAuto = r;
+    }
+    if (!r.at || typeof r.at !== 'object' || Array.isArray(r.at)) r.at = {};
+    if (!r.day || typeof r.day !== 'object' || Array.isArray(r.day)) r.day = {};
+    return r;
+  };
+  function takeoutAutoDayKey() {
+    var d = new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  /* 这一位今天的额度（拿的是原对象，落一顿就 n++）。跨天翻篇，本地日期键。 */
+  XZ.takeoutAutoDay = function (cid) {
+    var r = XZ.takeoutAutoRoot(), k = takeoutAutoDayKey(), e = r.day[cid];
+    if (!e || e.d !== k || typeof e.n !== 'number' || !isFinite(e.n) || e.n < 0) {
+      e = { d: k, n: 0 };
+      r.day[cid] = e;
+    }
+    return e;
+  };
+  function takeoutAutoGap(c) {
+    return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
+  }
+  /* 这一拍做了什么：{ ordered:cid|'', reason:'scheduled'|'night'|'off'|'daily'|'busy'|'miss'|'empty'|'stale'|'' }
+     app.js 的 boot 与 30 秒一拍都叫它（含隐藏那一拍，跟 takeoutSettleAll 同族——
+     送饭是到点兑现的事，不等人盯不盯着屏幕）。 */
+  XZ.takeoutAutoTick = function () {
+    if (!XZ.data || !XZ.data.settings) return { ordered: '', reason: '' };
+    var root = XZ.takeoutAutoRoot(), now = Date.now();
+    var res = { ordered: '', reason: '' }, dirty = false;
+    var list = XZ.contacts() || [];
+    for (var i = 0; i < list.length; i++) {
+      var who = list[i].id;
+      /* 群不是能收外卖的人（与面板「群聊只点自己的那份」同一条）。 */
+      if (list[i].kind === 'group') continue;
+      var c = XZ.takeoutAutoCfg(who);
+      var at = root.at[who];
+      if (typeof at !== 'number' || !isFinite(at) || at <= 0) {
+        root.at[who] = now + takeoutAutoGap(c);
+        dirty = true;
+        res.reason = res.reason || 'scheduled';
+        continue;
+      }
+      if (now < at) continue;
+      if (now - at > MAIL_GRACE) {
+        /* 关了一整天回来不补一串：只重排下一次。 */
+        root.at[who] = now + takeoutAutoGap(c);
+        dirty = true;
+        res.reason = res.reason || 'stale';
+        continue;
+      }
+      /* 夜里不送饭：这一轮让过去，钟往后排，不攒账。 */
+      if (XZ.nightOn && XZ.nightOn()) {
+        root.at[who] = now + takeoutAutoGap(c);
+        dirty = true;
+        res.reason = res.reason || 'night';
+        continue;
+      }
+      if (!XZ.permOn('takeoutAuto', who)) {
+        root.at[who] = now + takeoutAutoGap(c);
+        dirty = true;
+        res.reason = res.reason || 'off';
+        continue;
+      }
+      var day = XZ.takeoutAutoDay(who);
+      if (c.daily > 0 && day.n >= c.daily) {
+        root.at[who] = now + takeoutAutoGap(c);
+        dirty = true;
+        res.reason = res.reason || 'daily';
+        continue;
+      }
+      /* 上一顿还在路上／刚送到不到一小时：不叠第二单。 */
+      var arr = XZ.takeoutOf(who), busy = false;
+      for (var j = 0; j < arr.length; j++) {
+        var o = arr[j];
+        if (!o || !o.id || !o.status || o.status === 'arrived') continue;
+        if (now - (o.placedAt || 0) > 3600000) continue;
+        busy = true;
+        break;
+      }
+      if (busy) {
+        root.at[who] = now + takeoutAutoGap(c);
+        dirty = true;
+        res.reason = res.reason || 'busy';
+        continue;
+      }
+      if (Math.random() * 100 >= c.pct) {
+        root.at[who] = now + takeoutAutoGap(c);
+        dirty = true;
+        res.reason = res.reason || 'miss';
+        continue;
+      }
+      var made = XZ.takeoutAutoOrder(who);
+      /* 只有真下了单才算这一天的额度。takeoutAutoOrder 在没店可挑／没菜可点时
+         返回 null（下面 reason='empty'），旧写法白扣一次，今天就不请客了。 */
+      if (made) day.n++;
+      root.at[who] = now + takeoutAutoGap(c);
+      dirty = true;
+      if (made) { res.ordered = who; res.reason = ''; }
+      else { res.reason = res.reason || 'empty'; }
+    }
+    if (dirty) XZ.save();
+    return res;
+  };
+  /* TA 留在这张小票上的话（点单时写进 note，送达时另有一句回执）。
+     不写「他」，taPaint 会按称呼渲染。 */
+  XZ.TAKEOUT_AUTO_NOTE = [
+    '别太辣，趁热吃。',
+    '看见这家还开着，就给你点了。',
+    '今天别凑合，吃口热的。',
+    '点了一份你上次说想吃的那家。'
+  ];
+  /* 落单口：opts 可钉 shopId / itemIds（量具用），正常掷签时五成从常点店里挑，
+     招牌菜先入篮，再随机添一两样。钱、账、消息都走既有那几个口子，不另起一套。 */
+  XZ.takeoutAutoOrder = function (cid, opts) {
+    cid = cid || XZ.contactId();
+    opts = opts || {};
+    var shop = opts.shopId ? XZ.takeoutShop(opts.shopId) : null;
+    if (!shop) {
+      var pool = XZ.takeoutShops();
+      var fav = XZ.takeoutFav(cid, 2);
+      if (fav.length && Math.random() < 0.5) {
+        var near = fav.map(function (f) { return XZ.takeoutShop(f.shopId); }).filter(Boolean);
+        if (near.length) pool = near;
+      }
+      shop = pool[Math.floor(Math.random() * pool.length)] || XZ.TAKEOUT_SHOPS[0];
+    }
+    if (!shop) return null;
+    var picked = {}, items = [];
+    function add(it) {
+      if (!it || picked[it.id]) return;
+      picked[it.id] = 1;
+      items.push({ id: it.id, name: it.name, emoji: it.emoji, fen: it.fen, qty: 1, art: it.art || '', imgRef: it.imgRef || '' });
+    }
+    if (opts.itemIds && opts.itemIds.length) {
+      opts.itemIds.forEach(function (id) { add(XZ.takeoutItem(shop.id, id)); });
+    } else {
+      var lead = shop.items.filter(function (it) { return it.tag === '招牌'; });
+      add(lead.length ? lead[Math.floor(Math.random() * lead.length)] : shop.items[0]);
+      var rest = shop.items.filter(function (it) { return !picked[it.id]; });
+      for (var k = rest.length - 1; k > 0; k--) {
+        var q = Math.floor(Math.random() * (k + 1)), tmp = rest[k];
+        rest[k] = rest[q]; rest[q] = tmp;
+      }
+      var more = 1 + Math.floor(Math.random() * 2);
+      for (var n = 0; n < more && n < rest.length; n++) add(rest[n]);
+    }
+    if (!items.length) return null;
+    var fen = 0;
+    items.forEach(function (it) { fen += it.fen * it.qty; });
+    var note = opts.note || XZ.TAKEOUT_AUTO_NOTE[Math.floor(Math.random() * XZ.TAKEOUT_AUTO_NOTE.length)];
+    var stepAt = XZ.takeoutPlan();
+    var o = XZ.takeoutAdd(cid, {
+      id: XZ.uid('wm'), shopId: shop.id, shop: shop.name,
+      items: items, fen: fen, note: note, to: 'me', by: 'ta',
+      placedAt: Date.now(), stepAt: stepAt, status: 'placed', replied: false
+    });
+    /* TA 自己付账，不够也照点（rpAuto 同口径）。我的余额一分不动。 */
+    XZ.rpWalletAdd('ta', -fen, cid);
+    var txt = shop.name + ' · ' + items.map(function (x) { return x.name; }).join('、');
+    XZ.push('ta', txt, {
+      kind: 'takeout',
+      takeout: {
+        id: o.id, shopId: shop.id, shop: shop.name, items: items, fen: fen,
+        note: note, to: 'me', by: 'ta', stepAt: stepAt, status: 'placed',
+        placedAt: o.placedAt, arrivedAt: 0
+      }
+    }, cid);
+    /* takeoutAdd 的 touch 发生在 push 之前——卡片进 DOM 得靠这一下，别省。 */
+    XZ.touch();
+    return o;
   };
 
   /* 过期清扫：待领取超过 24 小时的红包卡就地转「已过期 · 退回」，钱退回发的人。
@@ -6181,12 +9233,15 @@
   /* 结局的名字只收这一处：统计页与记录页都从这取，别各写一份「忙线」。
      reject（言字卡四档之一：TA 拒了主叫那通）2026-11-20 补。 */
   XZ.CALL_OUT = { answer: '接通', reject: '拒绝', busy: '忙线', miss: '未接', cancel: '已取消', drop: '异常结束' };
-  XZ.callOpen = function (cid, mode) {
+  /* 第三参 member 只给群通话用（2026-11-26）：cid 仍是群 id（账按群归拢），
+     member 记下这一通是跟群里哪一位说的。单聊不传，记录形状一字不变。 */
+  XZ.callOpen = function (cid, mode, member) {
     var rec = {
       id: XZ.uid('call'), cid: cid || XZ.contactId(),
       mode: mode === 'video' ? 'video' : 'voice',
       outcome: '', startAt: Date.now(), connAt: 0, endAt: 0, durationMs: 0, lines: []
     };
+    if (typeof member === 'string' && member.trim()) rec.member = member.trim();
     var arr = XZ.calls();
     arr.push(rec);
     if (arr.length > XZ.CALLS_MAX) arr.splice(0, arr.length - XZ.CALLS_MAX);
@@ -6269,6 +9324,17 @@
        自动念出来（MiniMax，要绑音色）。本通的开关在动作排那枚「声音」上，
        这里只管下一通接通时开不开。 */
     callSpeak: true,
+    /* 通话里的动静（2026-11-28 用户口径「通话时应该会增加联系人主动发消息的频率」）：
+       boost＝增频（出厂）：通话里 TA 隔 boostMin~boostMax 秒掷 boostProb 说一句
+       （字幕＋聊天页＋rec.lines 留底＋自动念，共用 taSayLine 一条链，view-chuanxun boostTick）；
+       通话期间平时那路「TA 主动开口」（asTick）先让过去（reason:'call'）——劲头灌进这通电话。
+       decor＝装饰：通话只是挂着当装饰，TA 不在通话里加话，平时主动开口照旧。
+       增频全画面都跑（全屏/舞台/小卡）；群通话与夜里（nightOn）不参与。
+       频率档（2026-11-30 用户口径「多种频率，联系人自行选择」）：
+       boostStyle: auto＝各联系人用自己挑的那档（默认，签在 data.callBoostBy）；
+       chatty 话痨 / steady 不紧不慢 / quiet 安静＝钉某一档；custom＝用下面三个数值（＝2026-11-28 旧行为）。 */
+    chatMode: 'boost', boostMin: 20, boostMax: 60, boostProb: 70,
+    boostStyle: 'auto',
     /* TA 来电：开关＋间隔（分钟）＋响铃时长（秒）＋来电是视频的几率（%） */
     incomingEnable: true, incomingMin: 10, incomingMax: 30,
     incomingRingMin: 8, incomingRingMax: 15, incomingVideoProb: 30
@@ -6285,6 +9351,8 @@
     Object.keys(CALL_SET_DEF).forEach(function (k) {
       var def = CALL_SET_DEF[k];
       if (typeof def === 'boolean') out[k] = c[k] === undefined ? def : c[k] === true;
+      else if (k === 'chatMode') out[k] = c[k] === 'decor' ? 'decor' : 'boost';
+      else if (k === 'boostStyle') out[k] = ['auto', 'chatty', 'steady', 'quiet', 'custom'].indexOf(c[k]) >= 0 ? c[k] : 'auto';
       else if (k.indexOf('Prob') >= 0) out[k] = callNum(c[k], def, 0, 100, true);
       else if (k === 'ringMin' || k === 'ringMax' ||
                k === 'incomingRingMin' || k === 'incomingRingMax') out[k] = callNum(c[k], def, 1, 120, true);
@@ -6296,6 +9364,7 @@
     out.callMaxLen = Math.max(out.callMinLen, out.callMaxLen);
     out.voiceGreetMax = Math.max(out.voiceGreetMin, out.voiceGreetMax);
     out.talkMax = Math.max(out.talkMin, out.talkMax);
+    out.boostMax = Math.max(out.boostMin, out.boostMax);
     out.incomingMax = Math.max(out.incomingMin, out.incomingMax);
     out.incomingRingMax = Math.max(out.incomingRingMin, out.incomingRingMax);
     return out;
@@ -6363,6 +9432,54 @@
     try { XZ.save(); } catch (e) {}
     return XZ.callCfg();
   };
+
+  /* ---------- 通话里的动静·频率档（2026-11-30 用户口径「多种频率，联系人自行选择」）----------
+     三档频率＋自定义：
+       chatty 话痨       隔 8~25 秒掷 85%
+       steady 不紧不慢   隔 20~60 秒掷 70%（＝2026-11-28 的出厂数值）
+       quiet  安静       隔 90~240 秒掷 35%
+     boostStyle='auto'（出厂）＝每位联系人用自己挑的那档：签存 data.callBoostBy[cid]，
+     首次读到时加权随机落签（不紧不慢 45 / 安静 30 / 话痨 25）并落盘，之后不再重挑；
+     boostStyle='chatty'/'steady'/'quiet'＝钉某一档（全局钉＝大家都这档，按人钉＝只这一位）；
+     boostStyle='custom'＝按 boostMin~boostMax~boostProb 数值（＝2026-11-28 旧行为，
+     量具要做「档位真生效」的反向对照就钉它）。
+     唯一解析口 XZ.callBoostOf(cid)：boostTick / 设置面板 / 试一通 / 模式中心只认这里，
+     不许各处自己拿 boostMin 拼一遍。不传 cid＝全局视角（auto 报「各挑各的」，按 steady 报数）。 */
+  XZ.CALL_BOOST_STYLES = {
+    chatty: { name: '话痨', hint: '隔 8~25 秒掷一次、85% 开口，说个不停', min: 8, max: 25, prob: 85 },
+    steady: { name: '不紧不慢', hint: '隔 20~60 秒掷一次、70% 开口，有话则长', min: 20, max: 60, prob: 70 },
+    quiet: { name: '安静', hint: '隔 90~240 秒掷一次、35% 开口，主要陪着', min: 90, max: 240, prob: 35 }
+  };
+  /* 这位自己挑的档（懒签）：没挑过＝加权随机落一签并落盘；挑过＝原样返回，不重挑。 */
+  XZ.callBoostPick = function (cid) {
+    if (!cid) return 'steady';
+    var b = XZ.data.callBoostBy = (XZ.data.callBoostBy && typeof XZ.data.callBoostBy === 'object' &&
+      !Array.isArray(XZ.data.callBoostBy)) ? XZ.data.callBoostBy : {};
+    if (b[cid] && XZ.CALL_BOOST_STYLES[b[cid]]) return b[cid];
+    var r = Math.random();
+    var pick = r < 0.45 ? 'steady' : r < 0.75 ? 'quiet' : 'chatty';
+    b[cid] = pick;
+    try { XZ.save(); } catch (e) {}
+    return pick;
+  };
+  /* 唯一解析口：返回 { style, name, hint, min, max, prob }。
+     style 是**落定后的档**：auto 已经换成这位自己挑的那档（全局视角保留 'auto'）；
+     面板 seg 的选中态要看 callCfg().boostStyle（钉了什么），别拿这里的 style 画选中。 */
+  XZ.callBoostOf = function (cid) {
+    var c = XZ.callCfg(cid || undefined);
+    var style = c.boostStyle;
+    if (style === 'auto') style = cid ? XZ.callBoostPick(cid) : 'auto';
+    if (style === 'auto') {
+      var s = XZ.CALL_BOOST_STYLES.steady;
+      return { style: 'auto', name: '各挑各的', hint: '每位联系人自己挑一档频率（通话设置里点这位能看）',
+        min: s.min, max: s.max, prob: s.prob };
+    }
+    var b = XZ.CALL_BOOST_STYLES[style];
+    if (!b) return { style: 'custom', name: '自定义',
+      hint: '隔 ' + c.boostMin + '~' + c.boostMax + ' 秒掷一次、' + c.boostProb + '% 开口',
+      min: c.boostMin, max: c.boostMax, prob: c.boostProb };
+    return { style: style, name: b.name, hint: b.hint, min: b.min, max: b.max, prob: b.prob };
+  };
   /* 接通问候的取卡池：先语音（真有声，照言字卡 voiceGreet 抽语音字卡），
      语音一张都没有才回落主字卡文本（字幕照出、没有声）。
      口径照 XZ.pickCatAt（停用的组抽不到、私有册子不进、专属只给这一位）；
@@ -6407,6 +9524,24 @@
     return XZ.data.letters;
   };
 
+  XZ.xinxunOf = function (cid) {
+    cid = cid || XZ.contactId();
+    XZ.data.xinxunByCid = XZ.data.xinxunByCid || {};
+    var root = XZ.data.xinxunByCid[cid];
+    if (!root || typeof root !== 'object' || Array.isArray(root)) {
+      var old = XZ.data.xinxun;
+      root = (cid === 'c0' && old && typeof old === 'object' && !Array.isArray(old))
+        ? old : { sessions: [], hands: { me: [], ta: [] } };
+      XZ.data.xinxunByCid[cid] = root;
+    }
+    if (!Array.isArray(root.sessions)) root.sessions = [];
+    if (!root.hands || typeof root.hands !== 'object' || Array.isArray(root.hands)) root.hands = { me: [], ta: [] };
+    if (!Array.isArray(root.hands.me)) root.hands.me = [];
+    if (!Array.isArray(root.hands.ta)) root.hands.ta = [];
+    XZ.data.xinxun = root;
+    return root;
+  };
+
   /* ---------- 已读 ---------- */
   XZ.markSeen = function (view) {
     XZ.data.seen = XZ.data.seen || {};
@@ -6425,7 +9560,7 @@
       return t2;
     }
     if (view === 'xinxun') {
-      var s = XZ.data.xinxun.sessions || [];
+      var s = XZ.xinxunOf().sessions || [];
       return s.length ? s[0].t : 0;
     }
     return 0;
@@ -6433,6 +9568,30 @@
   XZ.unread = function (view) {
     var seen = (XZ.data.seen || {})[view] || 0;
     return XZ.lastAt(view) > seen;
+  };
+  /* APK 小组件／悬浮窗要的是「这一位还有几句没看」，不是全站那枚布尔未读。
+     键仍住在已有 seen 桶里，不新增顶层存档；老档没有分人键时回落全局聊天已读时刻。 */
+  XZ.markChatSeen = function (cid) {
+    var id = cid || XZ.contactId();
+    if (!id) return false;
+    XZ.data.seen = XZ.data.seen || {};
+    var now = Date.now();
+    XZ.data.seen['chat:' + id] = now;
+    XZ.data.seen.chuanxun = now;
+    XZ.save();
+    return true;
+  };
+  XZ.chatUnread = function (cid) {
+    var id = cid || XZ.contactId();
+    if (!id) return 0;
+    var seen = (XZ.data.seen || {})['chat:' + id];
+    if (!seen) seen = (XZ.data.seen || {}).chuanxun || 0;
+    var ms = XZ.chat(id).msgs || [], n = 0;
+    for (var i = 0; i < ms.length; i++) {
+      var m = ms[i];
+      if (m && m.from !== 'me' && Number(m.t || 0) > seen) n++;
+    }
+    return n;
   };
 
   /* ---------- 本机二进制（头像、音频都走这里，不进 data） ---------- */
@@ -6458,9 +9617,9 @@
   /* ---------- dataURL ⇄ Blob：媒体字节在 IndexedDB 里省约 1/3（2026-11-19） ----------
      base64 字符串比原始字节胖约 33%。落盘前把 data:image/audio 转成 Blob 存，
      读出来再转回 dataURL——对那一大堆期待 dataURL 的老代码零改动、老档零迁移
-     （老档里存的字符串原样返回）。只认 value 形状不认 key：plfile: 存的是原生
-     File、pllyr: 是纯文本、rp-cover 空串是删除标记，都不是 data:image/audio 开头，
-     自然不会被转换。真要拿原生 Blob（播放器 plfile:）的读取方传 raw=true。 */
+     （老档里存的字符串原样返回）。只认 value 形状不认 key：plfile:（一起听已退场，
+     老字节仍兼容保留）存的是原生 File、pllyr: 是纯文本、rp-cover 空串是删除标记，
+     都不是 data:image/audio 开头，自然不会被转换。要拿原生 Blob 的读取方传 raw=true。 */
   function dataUrlToBlob(s) {
     if (typeof s !== 'string' || !/^data:(image|audio)\//i.test(s)) return null;
     var comma = s.indexOf(',');
@@ -6502,7 +9661,8 @@
   };
   /* 孤儿豁免的唯一清单：这些 key 的「活着」证据不在 data 树里。
      - sound:   自定义音效只靠 settings.sounds.*.custom 标记，data 里没有 idb: 引用
-     - plfile:/pllyr: 一起听自传的歌与词，引用记在 data.player 的 fid/lrc 标记里
+     - plfile:/pllyr: 一起听（2026-11-26 已退场）老存档自传的歌与词，
+                    引用记在 data.player 的 fid/lrc 标记里；功能撤了，字节仍不能被当孤儿清掉
      新增「不写 idb: 引用但仍在用」的字节，写入侧用 XZ.idbPin(prefix) 登记；
      「查看存储」只认这张表，别再在面板里另列前缀（曾两次把用户传的歌当孤儿）。 */
   var IDB_PINNED = ['sound:', 'plfile:', 'pllyr:', 'rpc-', 'rp-cover-'];
@@ -6553,7 +9713,7 @@
   };
   /* 老签名留给量具/旧调用；多带一个 keys 字段不影响原有断言。 */
   XZ.idbStats = function () { return XZ.idbScan(); };
-  /* raw=true 取原生 Blob（播放器 plfile: 要 createObjectURL 的那种）；
+  /* raw=true 取原生 Blob（老一起听字节要 createObjectURL 的那种，功能已退场）；
      默认把媒体 Blob 转回 dataURL——调用方全按老口径拿字符串。 */
   XZ.idbGet = function (k, raw) {
     return db().then(function (d) {
@@ -6638,6 +9798,39 @@
       });
     });
   };
+  /* 删消息时把媒体字节一起收掉（2026-11-30）。
+     ⚠ 判活靠 idbRefs 扫整棵 data 树——**先 splice 消息，再调本函数**，
+     否则那条消息自己还带着 key，会被认成活着、删不掉。
+     撤回是把媒体挪进 m.recall，删撤回条时 recall 一起没，key 也一起收。
+     引用/转发复用同一把 key 时，idbRefs 扫到活引用自然不删（判活交给它，别自己数）。 */
+  XZ.dropMsgMedia = function (m) {
+    if (!m) return Promise.resolve({ ok: [], fail: [] });
+    /* 清空聊天会一次传整本：一次扫活、一个事务删净，别逐条重扫 N 遍树。 */
+    var many = Array.isArray(m) ? m : [m];
+    var keys = {};
+    function take(v) {
+      if (typeof v !== 'string' || !v) return;
+      /* 聊天的 media/imgs 是裸 key（img-/voice-）；inline 是 data: 不进 IDB */
+      var k = v.indexOf(XZ.IDB_PREFIX) === 0 ? v.slice(XZ.IDB_PREFIX.length) : v;
+      if (/^(img|voice)-[a-z0-9]+$/i.test(k)) keys[k] = 1;
+    }
+    function scanOne(o) {
+      if (!o || typeof o !== 'object') return;
+      take(o.media);
+      if (Array.isArray(o.imgs)) o.imgs.forEach(function (it) {
+        take(it && typeof it === 'object' ? it.k : it);
+      });
+      if (o.recall) scanOne(o.recall);   /* 撤回条：媒体挪在 recall 里 */
+    }
+    many.forEach(scanOne);
+    var list = Object.keys(keys);
+    if (!list.length) return Promise.resolve({ ok: [], fail: [] });
+    var live = XZ.idbRefs();
+    var dead = list.filter(function (k) { return !live[k]; });
+    if (!dead.length) return Promise.resolve({ ok: [], fail: [] });
+    return XZ.idbDelMany(dead);
+  };
+
   /* 扫整棵 data 树，收集所有 `idb:<key>` 引用里的 key。
      媒体字节不进 data，data 里只留这把钥匙——所以「活着」的 key 全在这里。 */
   XZ.idbRefs = function () {
@@ -6659,5 +9852,48 @@
       Object.keys(node).forEach(function (k) { walk(node[k], depth + 1); });
     })(XZ.data, 0);
     return seen;
+  };
+
+  /* 存储配额提前预警（2026-11-30）。
+     以前只有「真写不进去」那一拍才派 xz:store-full（persist 里），用户是第二天
+     才发现新信没落盘。这里补一个提前量：定时问 navigator.storage.estimate()，
+     用掉 85% 就先提醒一次去备份，降回 70% 以下才解锁（下次还能再报）。
+     ⚠ 免打扰：页面在后台（document.hidden）不提示，只记账；回前台再判。
+     用量/配额读不到（隐私模式、老浏览器）就静默，别拿假数据吓人。 */
+  var storeNearWarned = false;
+  XZ.storeCheck = function () {
+    if (!(navigator.storage && navigator.storage.estimate)) return Promise.resolve(null);
+    return navigator.storage.estimate().then(function (q) {
+      var usage = +q.usage || 0, quota = +q.quota || 0;
+      var ratio = quota > 0 ? usage / quota : 0;
+      var info = { usage: usage, quota: quota, ratio: ratio };
+      if (ratio >= 0.85 && !storeNearWarned) {
+        /* 后台不吵，也**不置位**——置了就回前台也不报了。回前台那一拍再判。 */
+        if (document.hidden) return info;
+        storeNearWarned = true;
+        try { document.dispatchEvent(new CustomEvent('xz:store-near', { detail: info })); } catch (e) {}
+      } else if (ratio < 0.7) {
+        storeNearWarned = false;   /* 降回低水位：解锁，以后满了还能再报 */
+      }
+      return info;
+    }).catch(function () { return null; });
+  };
+  XZ.storeWatch = function () {
+    /* 启动后 45 秒先量一次（别跟开屏抢），之后每 5 分钟一次。
+       同一条定时器只挂一次；量具要即时判就自己调 XZ.storeCheck()。 */
+    if (XZ._storeTimer) return XZ._storeTimer;
+    setTimeout(function () { try { XZ.storeCheck(); } catch (e) {} }, 45000);
+    XZ._storeTimer = setInterval(function () {
+      if (document.hidden) return;   /* 后台不吵，回前台下一拍再判 */
+      try { XZ.storeCheck(); } catch (e) {}
+    }, 5 * 60 * 1000);
+    /* 回前台补判一次：后台期间跨过阈值的话，不必干等下一个 5 分钟。 */
+    if (!XZ._storeVisHook) {
+      XZ._storeVisHook = true;
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) { try { XZ.storeCheck(); } catch (e) {} }
+      });
+    }
+    return XZ._storeTimer;
   };
 })();

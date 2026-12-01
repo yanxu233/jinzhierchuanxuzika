@@ -1,25 +1,23 @@
 /* ===========================================================
-   _smoke_gift_claim.cjs — 礼物卡：领取 / 卡上回复 / 回礼出卡
+   _smoke_gift_claim.cjs — 礼物卡：领取 / 卡上回复 / 独立自动送礼
    跑法：node tools/_smoke_gift_claim.cjs（需 8766 端口在跑）
 
-   2026-11-19 照 mochi 手感改的口径（用户拍的板）：
-     送出 → 卡带「待TA收」；TA 必领（XZ.giftRespond，量具直接驱动不等定时器）；
-     领取后 60% 在卡上回一句（话术＝60% GIFT_THX 预设 ＋ 40% XZ.pick('main')，
-     同时经 giftReply 落礼物柜同一件上）＋ 60% 回一件（出一张待我领的卡）；
-     我点 TA 的卡领取（XZ.giftClaim）→ 50% 1.2~2s 后在卡上补一句。
+   2026-11-28 照 mochi 心意集市拆开两条机制：
+     我送礼 → TA 必领，60% 在卡上回一句，绝不立即回赠；
+     TA 自动送礼 → 用户发消息后独立掷一次，默认 5%、每天最多 3 件。
+   我点 TA 的卡领取（XZ.giftClaim）→ 50% 1.2~2s 后在卡上补一句。
 
    量这些（带反向对照）：
-   0. 商品库：113 件、id 无重、七类件数齐（出门 17 其余 16）、回礼池 9 件；
-   1. 礼物屋真路径送出 → 卡 pend＋「待TA收」＋价格档＋蜡印「赠」；末尾追加不整表重画；
-   2. giftRespond 双中（rand=0）→ status received、卡上 .gift-reps 一句（预设池）、
-      册子同件 replies 同步长、回礼出卡（TA 的 pending 卡、lid 对得上）；
-   3. 反向（rand=0.99）→ 领了但一句不回、一件不回；
+   0. 商品库与旧回礼池兼容；
+   1. 礼物屋真路径送出 → 卡 pend＋「待TA收」＋价格档＋A－1 尺寸；
+   2. giftRespond（rand=0）→ 必领＋卡上回一句，消息数与礼物册都不多出一件；
+   3. 反向（rand=0.99）→ 领了但一句不回，也不回赠；
    4. 我点 TA 的待领卡 → 领取；rand=0 → 1.2~2s 后补一句落卡也落册；
    5. 反向 → 领了不补；再点已领卡不重复动作；
-   6. 老档兼容：m.gift 无 status 按已领渲染（无 pend）；kind:'gift' 无 payload
-      （联系人页旧文字口径）仍是普通气泡；
-   7. 我的待领卡点击只提醒不改状态（反向）；礼物卡长按仍出消息菜单
-      （区别于红包卡例外）；控制台无异常。
+   6. 老档兼容：m.gift 无 status 按已收渲染；无 payload 仍走普通气泡；
+   7. 我的待领卡点击只提醒；礼物卡长按仍出消息菜单；
+   8. giftAutoTry：默认值、概率 0、权限关、命中扣 TA 余额、日额度与群聊闸；
+   9. 发消息独立调用自动送礼；自建商品有图显示图片、无图/缺图回落 emoji。
    =========================================================== */
 'use strict';
 
@@ -153,26 +151,26 @@ function getJSON(p) {
     /* toast 侦听：XZ.toast 说了什么——必须装在两次 nav 之后，
        第二次 nav 是整页重载，装早了会把包装连同 window 一起冲掉。 */
     await ev(`(function(){window.__toasts=[];var _t=XZ.toast;XZ.toast=function(s){window.__toasts.push(String(s));return _t.apply(this,arguments);};return true;})()`);
-    await ev(`XZ.data.settings.pokeProb = 0; XZ.touch()`);
+    await ev(`XZ.behaviorOf(XZ.contactId()).pokeProb = 0; XZ.touch()`);
     await sleep(200);
 
-    console.log('\n[0] 商品库静态：>=180 件、id 无重、12 类每类有货、回礼池 9 件');
+    console.log('\n[0] 商品库静态：>=180 件、id 无重、17 类每类有货、旧回礼池兼容 9 件');
     const cat = await ev(`(function(){
       var by={};XZ.GIFTS.forEach(function(g){by[g.cat]=(by[g.cat]||0)+1;});
       var ids=XZ.GIFTS.map(function(g){return g.id;});
       return {total:XZ.GIFTS.length, unique:new Set(ids).size, by:by, back:XZ.GIFT_BACK.length};
     })()`);
-    /* 件数只设下限（2026-11-22 扩到 12 类 313 件），写死具体数只会让下次扩库假红。
-       原七类每类 >=25，新五类（睡眠/照顾/书房/花草/运动）每类 >=16。 */
+    /* 件数只设下限（2026-11-24 扩到 17 类 403 件），写死具体数只会让下次扩库假红。
+       原七类每类 >=25，新十类每类 >=16。 */
     ok('XZ.GIFTS >= 180 件', cat.total >= 180, 'total=' + cat.total);
     ok('id 无重', cat.unique === cat.total, 'unique=' + cat.unique + ' total=' + cat.total);
     const OLD7 = ['日常','出门','陪伴','吃饭','喝的','茶点','水果'];
-    const NEW5 = ['睡眠','照顾','书房','花草','运动'];
-    ok('12 类每类都有货（原七类 >=25，新五类 >=16）',
-       Object.keys(cat.by).length === 12 &&
+    const NEW10 = ['睡眠','照顾','书房','花草','运动','穿戴','香气','洗护','数码','手作'];
+    ok('17 类每类都有货（原七类 >=25，新十类 >=16）',
+       Object.keys(cat.by).length === 17 &&
        OLD7.every(function(c){return (cat.by[c] || 0) >= 25;}) &&
-       NEW5.every(function(c){return (cat.by[c] || 0) >= 16;}), JSON.stringify(cat.by));
-    ok('回礼池 9 件', cat.back === 9, 'back=' + cat.back);
+       NEW10.every(function(c){return (cat.by[c] || 0) >= 16;}), JSON.stringify(cat.by));
+    ok('旧回礼池仍保留 9 件（兼容，不再自动触发）', cat.back === 9, 'back=' + cat.back);
     ok('预设话术池 GIFT_THX 在且非空', await ev(`Array.isArray(XZ.GIFT_THX) && XZ.GIFT_THX.length >= 6`) === true);
 
     console.log('\n[1] 礼物屋真路径送出 → 卡 pend＋待TA领取；末尾追加不整表重画');
@@ -194,6 +192,10 @@ function getJSON(p) {
         pend:!!(el&&el.classList.contains('pend')),
         state:el?el.querySelector('.gift-state').textContent:'',
         price:el?el.querySelector('.gift-price').textContent:'',
+        source:el?((el.querySelector('.gift-source')||{}).textContent||''):'',
+        stage:!!(el&&el.querySelector('.gift-stage')),
+        cardW:el?+el.getBoundingClientRect().width.toFixed(1):0,
+        cardH:el?+el.getBoundingClientRect().height.toFixed(1):0,
         seal:el?((el.querySelector('.gift-seal')||{}).textContent||''):'',
         sign:el?((el.querySelector('.gift-sign')||{}).textContent||''):'',
         firstSame:(function(){var n=document.querySelector('#chatList .msg');return !!(n&&n.__giftTag===window.__firstTag);})(),
@@ -205,39 +207,42 @@ function getJSON(p) {
     ok('卡带 pend 档', g1.pend === true);
     ok('状态字＝待TA收', g1.state === '待' + (await ev(`XZ.taWord()`)) + '收', g1.state);
     ok('价格档＝选中件的价格', g1.price === g1.pickFenText, g1.price + ' 应=' + g1.pickFenText);
+    ok('A－1 商品海报图区在', g1.stage === true);
+    ok('A－1 卡宽＝262px', Math.abs(g1.cardW - 262) < 1, 'cardW=' + g1.cardW);
+    ok('A－1 卡高收在 263px 档', g1.cardH >= 250 && g1.cardH <= 280, 'cardH=' + g1.cardH);
+    ok('来源写明商场与商品分类', /^商场 · /.test(g1.source), g1.source);
     ok('待领＝蜡印「赠」', g1.seal === '赠', g1.seal);
     ok('落款带日期（月.日）', /·\s*\d{1,2}\.\d{2}$/.test(g1.sign), g1.sign);
     ok('从余额扣了选中件的价格', w0 - g1.wallet === g1.pickFen, w0 + '→' + g1.wallet + ' 应扣 ' + g1.pickFen);
     ok('末尾追加不整表重画（首节点没换）', g1.firstSame === true);
 
-    console.log('\n[2] giftRespond 双中（rand=0）→ 必领＋卡上回一句＋回一件出卡');
+    console.log('\n[2] giftRespond（rand=0）→ 必领＋卡上回一句，绝不回赠');
+    const before2 = await ev(`(function(){var cid=XZ.contactId();return {msgs:XZ.chat(cid).msgs.length,inGifts:XZ.giftsOf(cid).filter(function(e){return e.side==='in';}).length};})()`);
     await stubRand(0);
     const res2 = await ev(`XZ.giftRespond(XZ.contactId(), ${JSON.stringify(g1.id)})`);
     await sleep(400);
     const s2 = await ev(`(function(){
       var cid=XZ.contactId();
       var m=null;XZ.chat().msgs.forEach(function(x){if(x.id===${JSON.stringify(g1.id)})m=x;});
-      var out=null,back=null;
+      var out=null;
       XZ.giftsOf(cid).forEach(function(e){if(e.id===m.gift.lid)out=e;});
-      var b=XZ.chat().msgs[XZ.chat().msgs.length-1];
-      if(b&&b.kind==='gift'&&b.gift&&b.from==='ta'){
-        XZ.giftsOf(cid).forEach(function(e){if(e.id===b.gift.lid)back={m:b,e:e};});
-      }
       return {
         status:m.gift.status, reps:(m.gift.reps||[]).map(function(r){return {who:r.who,text:r.text};}),
         outReplies:out?out.replies.map(function(r){return r.who+':'+r.text;}):null,
-        backCard:back?{status:back.m.gift.status,lid:!!back.m.gift.lid,wish:back.m.gift.wish,side:back.e.side}:null
+        msgs:XZ.chat(cid).msgs.length,
+        inGifts:XZ.giftsOf(cid).filter(function(e){return e.side==='in';}).length
       };
     })()`);
     ok('返回 claimed=true', res2 && res2.claimed === true);
     ok('状态转 received', s2.status === 'received');
     ok('卡上回了一句（预设池第 0 句）', s2.reps.length === 1 && s2.reps[0].who === 'ta' && s2.reps[0].text === '收下啦，我很喜欢。', JSON.stringify(s2.reps));
     ok('册子同件 replies 同步长（ta 落账）', s2.outReplies && s2.outReplies.length === 1 && s2.outReplies[0] === 'ta:收下啦，我很喜欢。', JSON.stringify(s2.outReplies));
-    ok('回一件出了卡（TA 发、pending、挂 lid）', !!s2.backCard && s2.backCard.status === 'pending' && s2.backCard.lid === true && s2.backCard.side === 'in', JSON.stringify(s2.backCard));
-    ok('回礼那件也进了册子（side=in）', s2.backCard && s2.backCard.wish === (await ev(`XZ.GIFT_BACK[0].wish`)));
+    ok('收礼不回赠：返回 back=null', res2.back === null);
+    ok('收礼不回赠：聊天消息数不增加', s2.msgs === before2.msgs, s2.msgs + ' 应=' + before2.msgs);
+    ok('收礼不回赠：收到礼物册不增加', s2.inGifts === before2.inGifts, s2.inGifts + ' 应=' + before2.inGifts);
     await restoreRand();
 
-    console.log('\n[3] 反向（rand=0.99）→ 必领但一句不回、一件不回');
+    console.log('\n[3] 反向（rand=0.99）→ 必领但一句不回，也不回赠');
     const mid3 = await ev(`(function(){
       var cid=XZ.contactId();
       var e=XZ.giftAdd(cid,'out','量具-反向件','🎁','量具wish',0);
@@ -259,8 +264,14 @@ function getJSON(p) {
     await restoreRand();
 
     console.log('\n[4] 我点 TA 的待领卡 → 领取；rand=0 → 1.2~2s 后补一句（落卡也落册）');
-    /* 用 [2] 里出的那张回礼卡 */
-    const backMid = await ev(`(function(){var ms=XZ.chat().msgs;for(var i=ms.length-1;i>=0;i--){var m=ms[i];if(m.kind==='gift'&&m.from==='ta'&&m.gift&&m.gift.status==='pending')return m.id;}return null;})()`);
+    const backMid = await ev(`(function(){
+      var cid=XZ.contactId();
+      var e=XZ.giftAdd(cid,'in','量具-TA送件','🎁','量具back',0);
+      XZ.push('ta','量具back',{kind:'gift',gift:{lid:e.id,name:'量具-TA送件',emoji:'🎁',fen:0,wish:'量具back',ts:Date.now(),status:'pending',reps:[]}},cid);
+      XZ.touch();
+      return XZ.chat().msgs[XZ.chat().msgs.length-1].id;
+    })()`);
+    await sleep(300);
     ok('手头有一张 TA 的待领卡', !!backMid);
     await stubRand(0);
     await ev(`(function(){var el=document.querySelector('.gift-card[data-gift=${JSON.stringify(backMid)}]');if(el)el.click();return !!el;})()`);
@@ -348,6 +359,92 @@ function getJSON(p) {
     ok('礼物卡长按仍出消息菜单（复制/引用/撤回）', Array.isArray(its7) && its7.join() === '复制,引用,撤回', JSON.stringify(its7));
     ok('不是红包那枚退回确认（菜单不是 confirm）', await ev(`!document.querySelector('.xz-confirm, .sheet-confirm')`) === true);
     await closeMenuByOutside();
+
+    console.log('\n[8] TA 自动送礼：独立概率、日额度、余额与闸门');
+    const autoCfg = await ev(`(function(){var c=XZ.giftAutoCfg();return {pct:c.pct,daily:c.daily};})()`);
+    ok('出厂自动送礼＝5% / 每天 3 件', autoCfg.pct === 5 && autoCfg.daily === 3, JSON.stringify(autoCfg));
+    await ev(`XZ.giftAutoCfg().pct=0;XZ.giftAutoCfg().daily=3;XZ.data.giftAutoDay={};XZ.save()`);
+    ok('概率 0 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
+    await ev(`XZ.giftAutoCfg().pct=100;XZ.permSet('giftAuto',false);XZ.save()`);
+    ok('权限关 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
+    await ev(`XZ.permSet('giftAuto',true);XZ.giftAutoCfg().daily=1;XZ.save()`);
+    const autoBefore = await ev(`(function(){var cid=XZ.contactId();return {msgs:XZ.chat(cid).msgs.length,inGifts:XZ.giftsOf(cid).filter(function(e){return e.side==='in';}).length,ta:XZ.rpWallet(cid).ta};})()`);
+    await stubRand(0);
+    const autoHit = await ev(`XZ.giftAutoTry(XZ.contactId())`);
+    const autoAfterDecision = await ev(`(function(){var cid=XZ.contactId();return {msgs:XZ.chat(cid).msgs.length,inGifts:XZ.giftsOf(cid).filter(function(e){return e.side==='in';}).length,ta:XZ.rpWallet(cid).ta,day:XZ.data.giftAutoDay[cid]};})()`);
+    ok('命中 → 返回礼物与延迟', !!autoHit && autoHit.delay >= 1500 && autoHit.delay <= 4000, JSON.stringify(autoHit));
+    ok('命中当场记日额度', autoAfterDecision.day && autoAfterDecision.day.n === 1, JSON.stringify(autoAfterDecision.day));
+    ok('命中扣 TA 余额', autoAfterDecision.ta < autoBefore.ta, autoBefore.ta + '→' + autoAfterDecision.ta);
+    ok('命中先收进收到礼物册', autoAfterDecision.inGifts === autoBefore.inGifts + 1);
+    ok('日额度满 → 不再送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
+    await sleep(1700);
+    const autoAfterDelay = await ev(`(function(){var cid=XZ.contactId(),ms=XZ.chat(cid).msgs,m=ms[ms.length-1];return {count:ms.length,last:m&&m.kind==='gift'&&m.from==='ta'&&m.gift&&m.gift.status==='pending'};})()`);
+    ok('延迟后落一张 TA 的待领卡', autoAfterDelay.count === autoBefore.msgs + 1 && autoAfterDelay.last === true, JSON.stringify(autoAfterDelay));
+    await ev(`XZ.giftAutoCfg().daily=3;XZ.data.giftAutoDay={};XZ.save()`);
+    await ev(`(function(){window.__isGroup=XZ.isGroup;XZ.isGroup=function(){return true;};return true;})()`);
+    ok('群聊闸 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
+    await ev(`(function(){XZ.isGroup=window.__isGroup;delete window.__isGroup;return true;})()`);
+    await ev(`(function(){window.__nightOn=XZ.nightOn;XZ.nightOn=function(){return true;};return true;})()`);
+    ok('夜间免打扰闸 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
+    await ev(`(function(){XZ.nightOn=window.__nightOn;delete window.__nightOn;return true;})()`);
+    await restoreRand();
+    await ev(`XZ.giftAutoCfg().pct=5;XZ.giftAutoCfg().daily=3;XZ.save()`);
+
+    console.log('\n[9] 发消息会独立调用自动送礼，不经过 giftRespond');
+    await ev(`(function(){window.__giftAutoCalls=[];window.__giftAutoOld=XZ.giftAutoTry;XZ.giftAutoTry=function(cid){window.__giftAutoCalls.push(cid);return null;};return true;})()`);
+    await ev(`(function(){var i=document.querySelector('#cxInput');i.value='量具自动送礼接线';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true;})()`);
+    await sleep(2700);
+    const autoWire = await ev(`(function(){var out={calls:window.__giftAutoCalls.slice(),cid:XZ.contactId()};XZ.giftAutoTry=window.__giftAutoOld;delete window.__giftAutoOld;delete window.__giftAutoCalls;return out;})()`);
+    ok('发送后调用 giftAutoTry(cid)', autoWire.calls.length === 1 && autoWire.calls[0] === autoWire.cid, JSON.stringify(autoWire));
+
+    console.log('\n[10] 自建商品图片：有图显示图片，缺图回落 emoji');
+    const testImgRef = await ev(`(function(){
+      var svg='<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" rx="18" fill="#d9d9d9"/><circle cx="60" cy="52" r="22" fill="#777"/><path d="M28 104c4-22 20-32 32-32s28 10 32 32" fill="#777"/></svg>';
+      return XZ.shopImgPut('g_custom_test_img','data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg));
+    })()`);
+    ok('测试商品图已落 IDB', typeof testImgRef === 'string' && testImgRef.indexOf('idb:') === 0, testImgRef);
+    await ev(`XZ.myShopGoodsUpsert({id:'g_custom_test_img',name:'量具图片商品',emoji:'🧸',fen:1234,cat:'日常',wish:'这是图片测试',imgRef:${JSON.stringify(testImgRef)}});XZ.save();document.querySelector('[data-act="gift"]').click()`);
+    await sleep(250);
+    await ev(`(function(){var q=document.querySelector('#gfQ');q.value='量具图片商品';q.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+    await sleep(350);
+    await ev(`(function(){var el=document.querySelector('.gift-item[data-gfid="g_custom_test_img"]');if(el)el.click();return !!el;})()`);
+    await sleep(150);
+    await ev(`document.querySelector('[data-act="gf-send"]').click()`);
+    await sleep(650);
+    const imgCard = await ev(`(function(){
+      var cid=XZ.contactId(),ms=XZ.chat(cid).msgs,m=ms[ms.length-1];
+      var card=m&&m.gift?document.querySelector('.gift-card[data-gift="'+m.id+'"]'):null;
+      var img=card&&card.querySelector('.gift-img'),stk=card&&card.querySelector('.gift-stk');
+      return {ref:m&&m.gift?m.gift.imgRef:'',hasImg:!!(card&&card.classList.contains('has-img')),
+        opacity:img?getComputedStyle(img).opacity:'',fit:img?getComputedStyle(img).objectFit:'',
+        src:img?img.getAttribute('src'):'',natural:img?img.naturalWidth:0,
+        emojiDisplay:stk?getComputedStyle(stk).display:''};
+    })()`);
+    ok('送礼消息带走 imgRef', imgCard.ref === testImgRef, imgCard.ref);
+    ok('卡片显示真实图片', imgCard.hasImg === true && imgCard.opacity === '1' && imgCard.natural > 0, JSON.stringify(imgCard));
+    ok('图片完整显示不裁切', imgCard.fit === 'contain', imgCard.fit);
+    ok('有图时 emoji 退场', imgCard.emojiDisplay === 'none', imgCard.emojiDisplay);
+
+    const missingMid = await ev(`(function(){
+      var cid=XZ.contactId();
+      var m=XZ.push('me','缺图回落',{kind:'gift',gift:{id:'g_custom_missing',name:'缺图商品',emoji:'🛠️',fen:0,wish:'图没了也要看见礼物',imgRef:'idb:shopimg-no-such',ts:Date.now(),status:'pending',reps:[]}},cid);
+      XZ.touch();return m.id;
+    })()`);
+    await sleep(450);
+    const missingCard = await ev(`(function(){
+      var card=document.querySelector('.gift-card[data-gift="${missingMid}"]');
+      var img=card&&card.querySelector('.gift-img'),stk=card&&card.querySelector('.gift-stk');
+      return {hasImg:!!(card&&card.classList.contains('has-img')),opacity:img?getComputedStyle(img).opacity:'',
+        missing:img?img.classList.contains('is-missing'):false,
+        emojiDisplay:stk?getComputedStyle(stk).display:'',emoji:stk?stk.textContent:''};
+    })()`);
+    ok('缺图不显示破图', missingCard.hasImg === false && missingCard.opacity === '0' && missingCard.missing === true, JSON.stringify(missingCard));
+    ok('缺图回落 emoji', missingCard.emojiDisplay !== 'none' && missingCard.emoji === '🛠️', JSON.stringify(missingCard));
+
+    await ev(`XZ.myShopGoodsRemove('g_custom_test_img');XZ.touch()`);
+    await sleep(350);
+    const keptImg = await ev(`XZ.shopImgGet(${JSON.stringify(testImgRef)})`);
+    ok('撤架不清已送礼卡片的图片', !!keptImg, keptImg ? 'bytes kept' : 'missing');
 
     ok('控制台无异常', errors.length === 0, errors.join(' | ').slice(0, 200));
   } catch (e) {

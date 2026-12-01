@@ -191,10 +191,21 @@ function ok(name, cond, extra) {
     await ev(`XZ.closeDrawer()`); await sleep(150);
     await ev(`XZ.openDevicePanel()`); await sleep(320);
     const dvTxt = await ev(`document.querySelector('.dv-list').textContent`);
-    ok('设备册文案转繁（語言 / 屏幕適配 / 安裝到桌面）',
-      String(dvTxt).indexOf('語言') >= 0 && String(dvTxt).indexOf('屏幕適配') >= 0 && String(dvTxt).indexOf('安裝到桌面') >= 0,
+    /* 「安裝到桌面」那行 2026-11-22 已按用户口径撤掉（浏览器菜单本来就能装），
+       量具跟着改：这一册只认留下的十行，反向对照那行确实不在。 */
+    ok('设备册文案转繁（語言 / 屏幕適配）',
+      String(dvTxt).indexOf('語言') >= 0 && String(dvTxt).indexOf('屏幕適配') >= 0,
       String(dvTxt).slice(0, 80));
+    ok('设备册没有已撤的安裝到桌面行（反向对照）',
+      String(dvTxt).indexOf('安裝到桌面') < 0, String(dvTxt).slice(0, 80));
     await ev(`XZ.closeSheet()`); await sleep(150);
+    /* v153：设置是**路由页**了（#/settings），不是弹层——验气泡前先回聊天页。 */
+    await ev(`XZ.go('home')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`!!document.querySelector('#chatScroll .msg-bubble')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(300);
 
     /* 5. 聊天正文转繁（场景词「谷子」不转） */
     const bubble = await ev(`document.querySelector('#chatScroll .msg-bubble').textContent`);
@@ -226,6 +237,31 @@ function ok(name, cond, extra) {
       JSON.stringify(await ev(`(document.querySelector('#csQ') || {}).placeholder`)));
     await ev(`XZ.closeSheet()`); await sleep(200);
 
+    ok('match：繁体查询命中简体原文', await ev(`XZ.lang.match('回复设置在哪？','回覆設置在哪？')`) === true);
+    const nativeNotice = await ev(`(function(){
+      var old = XZ.native;
+      XZ.native = { available:true, permCache:function(){return 'granted';}, notify:function(o){ window.__langNative = o; } };
+      XZ.notify.bg({ title:'回复设置', body:'夜间模式怎么开', cid:'c0', src:'chat' });
+      XZ.native = old;
+      return window.__langNative;
+    })()`);
+    ok('APK 原生通知标题转繁', nativeNotice && nativeNotice.title === '回覆設置', JSON.stringify(nativeNotice));
+    ok('APK 原生通知正文转繁', nativeNotice && nativeNotice.body === '夜間模式怎麼開', JSON.stringify(nativeNotice));
+
+    await ev(`(function(){
+      XZ.letters().push({ id:'lt-lang', cid:'c0', from:'ta', text:'回复设置在哪？', t:Date.now(), read:false });
+      XZ.touch(); XZ.go('letter'); return true;
+    })()`);
+    for (let i = 0; i < 40; i++) {
+      if (await ev(`!!document.querySelector('#ltQ')`)) break;
+      await sleep(100);
+    }
+    await ev(`(function(){ var q=document.querySelector('#ltQ'); q.value='回覆設置在哪？'; q.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await sleep(350);
+    const letterHit = await ev(`(function(){ var rows=[].slice.call(document.querySelectorAll('.mail-row')); return {n:rows.length,txt:rows.map(function(r){return r.textContent;}).join('|')}; })()`);
+    ok('信箱繁体搜索命中简体信件', letterHit.n > 0 && letterHit.txt.indexOf('回覆設置在哪？') >= 0, JSON.stringify(letterHit).slice(0, 160));
+    await ev(`XZ.go('home')`); await sleep(400);
+
     /* 9. 复制跟显示走 */
     ok('conv：回复设置 → 回覆設置', (await ev(`XZ.lang.conv('回复设置')`)) === '回覆設置');
 
@@ -233,6 +269,7 @@ function ok(name, cond, extra) {
     await ev(`XZ.lang.set('s')`);
     await waitReload('XZ.lang.on() === false');
     ok('【反向对照】切回简体后 html lang === zh-CN', (await ev(`document.documentElement.lang`)) === 'zh-CN');
+    ok('【反向对照】简体档 match 不再做繁简归一', await ev(`XZ.lang.match('回复设置','回覆設定')`) === false);
     await ev(`XZ.openDrawer()`); await sleep(220);
     ok('【反向对照】抽屉回到「字卡库」',
       (await ev(`document.querySelector('.drawer').textContent`)).indexOf('字卡库') >= 0);

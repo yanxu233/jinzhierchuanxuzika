@@ -85,6 +85,7 @@ function getJSON(p) {
     await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable');
     await send('Network.setCacheDisabled', { cacheDisabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 900, deviceScaleFactor: 1, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     const nav = async () => {
       const token = String(Date.now()) + Math.random().toString(36).slice(2);
       await send('Page.navigate', { url: BASE + (BASE.indexOf('?') < 0 ? '?' : '&') + '_ms=' + token + '#/home' });
@@ -117,7 +118,29 @@ function getJSON(p) {
     await ev(`document.getElementById('xz-hit-off').remove()`);
     ok('撤掉覆盖后恢复达标', await ev(`window.__hit()`));
 
-    console.log('\nB 安装到桌面（2026-11-22 入口已撤，只做反向对照）');
+    console.log('\nB 路由页小动作热区');
+    await ev(`XZ.go('cards')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`XZ.view === 'cards' && !!document.querySelector('.lib-new')`)) break;
+      await sleep(100);
+    }
+    const cardHit = await ev(`(()=>{var e=document.querySelector('.lib-new'),s=e&&getComputedStyle(e,'::after');return !!(s&&s.content==='""'&&parseFloat(s.height)>=44)})()`);
+    ok('字卡库新建分组：触屏热区 ≥44px', cardHit);
+    await ev(`XZ.go('letter')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`XZ.view === 'letter' && !!document.querySelector('.lt-mgmt button')`)) break;
+      await sleep(100);
+    }
+    /* v196：管理条收进折叠面板，先展开再量热区（hidden 元素的 ::after 不生成） */
+    await ev(`(function(){var b=document.querySelector('#ltManageBtn');if(b)b.click();return true})()`);
+    await sleep(180);
+    const mailHit = await ev(`(()=>{var a=document.querySelector('.lt-mgmt button'),b=document.querySelector('.lt-mgmt .lt-import');function h(e){if(!e)return false;var s=getComputedStyle(e,'::after');return s.content==='""'&&parseFloat(s.height)>=44}return h(a)&&h(b)})()`);
+    ok('信箱管理钮与导入：触屏热区 ≥44px', mailHit);
+    await ev(`(()=>{var s=document.createElement('style');s.id='xz-small-hit-off';s.textContent='.lib-new::after,.lt-mgmt button::after,.lt-mgmt .lt-import::after{content:none!important}';document.head.appendChild(s)})()`);
+    ok('反向对照：摘掉伪元素后热区判不达标', await ev(`(()=>{var e=document.querySelector('.lt-mgmt button'),s=e&&getComputedStyle(e,'::after');return !(s&&s.content==='""'&&parseFloat(s.height)>=44)})()`));
+    await ev(`document.getElementById('xz-small-hit-off').remove()`);
+
+    console.log('\nC 安装到桌面（2026-11-22 入口已撤，只做反向对照）');
     /* 2026-11-22：「安装到桌面」这一行按用户口径从「这台设备」删掉（浏览器菜单
        →「添加到主屏幕」本来就装得到）——量具改成反向对照：册子里没有这一行，
        且拦截 Chrome 自发横幅的那一手还在。 */

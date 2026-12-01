@@ -313,23 +313,30 @@ function ok(name, cond, extra) {
             var c=document.querySelector('[data-rp="'+id+'"]');
             c.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
             setTimeout(function(){
-              var yes=document.querySelector('.confirm [data-r="1"]');
-              if(yes) yes.click();
               c.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
-              /* rpReturn 走 XZ.confirm 的 .then（microtask），回执落地前
-                 那一帧当然还在顶上——等回执真落地再采样，别把正常时序当缺陷。 */
               var waitN=0;
-              (function waitReceipt(){
-                  var last=XZ.chat().msgs[XZ.chat().msgs.length-1];
-                  if((last && last.text && last.text.indexOf('你退回了红包')>=0) || ++waitN>40){
-                    var out=[];var t0=performance.now();
-                    function snap(){out.push({t:Math.round(performance.now()-t0),gap:Math.round(sc.scrollHeight-sc.clientHeight-sc.scrollTop)});}
-                    snap();
-                    function loop(){snap();if(performance.now()-t0<500){requestAnimationFrame(loop);}}
-                    requestAnimationFrame(loop);
-                    setTimeout(function(){res(out);},600);
-                  } else setTimeout(waitReceipt,25);
-                })();
+              (function waitConfirm(){
+                var yes=document.querySelector('.confirm [data-r="1"]');
+                if(yes){
+                  yes.click();
+                  /* rpReturn 走 XZ.confirm 的 .then（microtask），回执落地前
+                     那一帧当然还在顶上——等回执真落地再采样，别把正常时序当缺陷。 */
+                  var waitR=0;
+                  (function waitReceipt(){
+                    var last=XZ.chat().msgs[XZ.chat().msgs.length-1];
+                    if((last && last.text && last.text.indexOf('你退回了红包')>=0) || ++waitR>40){
+                      var out=[];var t0=performance.now();
+                      function snap(){out.push({t:Math.round(performance.now()-t0),gap:Math.round(sc.scrollHeight-sc.clientHeight-sc.scrollTop)});}
+                      snap();
+                      function loop(){snap();if(performance.now()-t0<500){requestAnimationFrame(loop);}}
+                      requestAnimationFrame(loop);
+                      setTimeout(function(){res(out);},600);
+                    } else setTimeout(waitReceipt,25);
+                  })();
+                } else if(++waitN>40){
+                  res([{gap:-999,t:-1}]);
+                } else setTimeout(waitConfirm,25);
+              })();
             },650);
           },200);
         },300);

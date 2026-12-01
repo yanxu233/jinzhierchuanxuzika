@@ -9,7 +9,7 @@
    4. rpWalletAdd 省略 cid 落当前聊天那本
    5. 老档没有 rpWalletByCid：按人分家，仍各 100 万起（不继承旧的全局账）
    6. 老档已有的 rpWalletByCid 原样接着用（刷新不重置）
-   7. 礼物库：七类、id 唯一、每类 >= 25 件、字段齐、价格非负
+   7. 礼物库：17 类、id 唯一、每类 >= 16 件、无宠物母婴、字段齐、价格非负
    8. 搜索数据面：名字/留言/类名随便一个词都能命中，跨类搜得到
    =========================================================== */
 'use strict';
@@ -100,11 +100,12 @@ const base = () => ({
 
   console.log('\n=== 礼物库与搜索数据面 ===');
   const cats = XZ.GIFT_CATS;
-  ok('七类目录', Array.isArray(cats) && cats.length === 7, 'got ' + (cats || []).length);
+  ok('17 类目录', Array.isArray(cats) && cats.length === 17, 'got ' + (cats || []).length);
+  ok('没有宠物/母婴类（用户明令）', cats.every((c) => !/宠物|母婴|婴儿|宝宝|尿布|奶瓶|奶嘴|孕妇|辅食/.test(c)), cats.join('/'));
   const ids = XZ.GIFTS.map((g) => g.id);
   ok('礼物 id 全唯一', new Set(ids).size === ids.length, '总数 ' + ids.length);
   ok('礼物 id 无空格', ids.every((id) => !/\s/.test(id)));
-  ok('每类 >= 25 件', cats.every((c) => XZ.GIFTS.filter((g) => g.cat === c).length >= 25),
+  ok('每类 >= 16 件', cats.every((c) => XZ.GIFTS.filter((g) => g.cat === c).length >= 16),
      cats.map((c) => c + ':' + XZ.GIFTS.filter((g) => g.cat === c).length).join(' '));
   ok('字段齐全（id/name/emoji/cat/wish/fen）',
      XZ.GIFTS.every((g) => g.id && g.name && g.emoji && g.cat && g.wish && Number.isFinite(g.fen)));

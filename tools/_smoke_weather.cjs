@@ -34,6 +34,10 @@ function getJSON(port, p) { return new Promise((res, rej) => http.get({ host: '1
     await ev(`if(XZ.splash)XZ.splash.hide();var x=document.querySelector('.hello-x');if(x)x.click();1`);
     for (let i = 0; i < 80 && !await ev(`(()=>{const b=document.querySelector('.boot');return !b||b.classList.contains('boot--out')})()`); i++) await sleep(100);
     await sleep(800);
+    /* 真时钟过 23 点：新档会按 ask 档弹夜间免打扰问询，.confirm 盖住所有点击点。
+       这一支量的是天气按钮，先按「先不用」关掉它。 */
+    await ev(`(()=>{for(var i=0;i<8;i++){var c=document.querySelector('.confirm');if(!c)break;var bs=[].slice.call(c.querySelectorAll('button'));var b=bs.filter(function(x){return /先不用|别再问我|不用了/.test(x.textContent);})[0]||bs[bs.length-1];if(!b)break;b.click();}return 1;})()`);
+    await sleep(200);
     const before = await ev(`({weather:XZ.season.weather(), saved:XZ.data.settings.weather, atmo:document.querySelector('.atmo')&&document.querySelector('.atmo').innerHTML.slice(0,100), parent:document.querySelector('.atmo')&&document.querySelector('.atmo').parentElement.className})`);
     console.log('before', before);
     await shot('_weather_snow.png');
@@ -63,6 +67,17 @@ function getJSON(port, p) { return new Promise((res, rej) => http.get({ host: '1
     await ev(`if(XZ.splash)XZ.splash.hide();1`); await sleep(300);
     ok('刷新后仍为下雨', await ev(`XZ.season.weather()==='rain'`), await ev(`XZ.season.weather()`));
     ok('刷新后仍有雨丝层', await ev(`!!document.querySelector('.atmo .rainfall i')`));
+    /* 2026-11-26 新增四档：各自有独立的那一层，且不偷冬天底色。 */
+    await ev(`XZ.weather.setWeather('storm')`); await sleep(350);
+    ok('新档雷雨能选中', await ev(`XZ.season.weather()==='storm'`));
+    ok('雷雨有雨丝与远光', await ev(`!!document.querySelector('.atmo .rainfall i') && !!document.querySelector('.atmo .atmo-rumble')`));
+    ok('雷雨不带冬天底色', await ev(`!document.documentElement.hasAttribute('data-season') && XZ.data.settings.season==='none'`));
+    await ev(`XZ.weather.setWeather('wind')`); await sleep(350);
+    ok('大风有长风线与纱', await ev(`!!document.querySelector('.atmo .atmo-windveil') && document.querySelectorAll('.atmo .rainfall i').length>=5`));
+    await ev(`XZ.weather.setWeather('afterrain')`); await sleep(350);
+    ok('雨后有水珠', await ev(`!!document.querySelector('.atmo .atmo-drops')`));
+    await ev(`XZ.weather.setWeather('clear')`); await sleep(350);
+    ok('晴天只有淡光', await ev(`!!document.querySelector('.atmo .atmo-warm') && !document.querySelector('.atmo .rainfall')`));
     ok('无 JS 异常', errors.length === 0, errors.join(' | '));
     console.log(`RESULT ${pass} pass / ${fail} fail`);
     process.exitCode = fail ? 1 : 0;

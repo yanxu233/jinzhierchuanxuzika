@@ -127,6 +127,7 @@ function getJSON(p) {
 
     await nav();
     await ev(`localStorage.clear()`);
+    await ev(`localStorage.setItem('xuzika-cx-nav-hide','0')`);
     await nav();
 
     /* 打桩：toast 收口、push 收口、pickImages 一次回 2 张、pickImage 计数。 */

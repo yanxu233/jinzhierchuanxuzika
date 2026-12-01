@@ -70,8 +70,72 @@
   /* 来源小签：只在「正文不自己交代出处」的来源上挂。
      聊天是这两处的主语（挂一枚「聊天」纯属白占字）；信箱的正文是信件首行、
      问答的正文是答案，不挂签会被读成 TA 随口说的话。 */
-  var SRC_TAG = { letter: '信箱', ask: '问答' };
+  var SRC_TAG = { letter: '信箱', ask: '提问' };
   function srcTag(src) { return SRC_TAG[src] || ''; }
+
+  /* ---------------- 通知头像／大图取数 ----------------
+     原生系统通知由系统进程画，Web Notification 的 icon 也只认真图 URL，
+     两者都读不到页面里的 HTML 片段与 blob: 地址——统一交 dataURL。
+     ⚠ 默认人形预栅格成 PNG 常量（生成脚本 _scratch/gen_notify_face.cjs，
+       照 js/core.js 的 XZ.face() 画）：运行时拿 SVG 转图片要等 Image.onload，
+       纯文字通知就被拖成异步了（量具按同步断言）。只有群聊 2×2 拼格
+       必须现场合成，那一支才走异步。 */
+  var FACE_PNG = 'data:image/png;base64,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';
+
+  function avatarDataOf(o, cid) {
+    var m = /data:image\/[a-z0-9.+-]+[;,][^"'<>\s]+/i.exec(String((o && o.avatarHTML) || ''));
+    if (m) return m[0];
+    if (!cid || !XZ.contact) return '';
+    var c = XZ.contact(cid);
+    if (c && typeof c.avatar === 'string' && /^data:image\//i.test(c.avatar)) return c.avatar;
+    /* 群聊没上传群头像时回空，交给 groupFaceOf 画 2×2；别拿默认人形冒充群头像。 */
+    if (XZ.isGroup && XZ.isGroup(cid)) return '';
+    return FACE_PNG;
+  }
+  /* 成员头像拼成一枚 128×128 的群头像（空位铺白底，缺图落默认人形）。
+     这一步只在群且没传群头像时发生；其余通知都是同步发出的。 */
+  function groupFaceOf(cid) {
+    if (!XZ.membersOf || !document.createElement || typeof Image === 'undefined') return Promise.resolve(FACE_PNG);
+    var ms = XZ.membersOf(cid).slice(0, 4);
+    if (!ms.length) return Promise.resolve(FACE_PNG);
+    var list = XZ.contacts ? XZ.contacts() : [];
+    var urls = ms.map(function (mm) {
+      var c = null;
+      for (var i = 0; i < list.length; i++) if (list[i].id === mm.id) { c = list[i]; break; }
+      return (c && typeof c.avatar === 'string' && /^data:image\//i.test(c.avatar)) ? c.avatar : FACE_PNG;
+    });
+    return new Promise(function (res) {
+      try {
+        var cv = document.createElement('canvas');
+        cv.width = cv.height = 128;
+        var cx = cv.getContext('2d');
+        cx.fillStyle = '#fff';
+        cx.fillRect(0, 0, 128, 128);
+        var cols = urls.length <= 1 ? 1 : 2, rows = Math.ceil(urls.length / cols);
+        var cw = 128 / cols, ch = 128 / rows, left = urls.length, done = false;
+        function finish() {
+          if (done) return;
+          done = true;
+          try { res(cv.toDataURL('image/png')); } catch (e) { res(FACE_PNG); }
+        }
+        urls.forEach(function (u, i) {
+          var im = new Image();
+          im.onload = function () {
+            cx.drawImage(im, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch);
+            if (--left === 0) finish();
+          };
+          im.onerror = function () { if (--left === 0) finish(); };
+          im.src = u;
+        });
+      } catch (e) { res(FACE_PNG); }
+    });
+  }
+  function imageDataOf(key) {
+    if (!key || !XZ.idbGet) return Promise.resolve('');
+    return Promise.resolve(XZ.idbGet(key)).then(function (v) {
+      return (typeof v === 'string' && /^data:image\//i.test(v)) ? v : '';
+    }, function () { return ''; });
+  }
 
   /* ---------------- 让路 ----------------
      整页 sheet / 抽屉 / 站内确认框在位时，横幅压不住那一面。
@@ -383,28 +447,64 @@
   /* ---------------- 后台系统通知 ---------------- */
   function bg(o) {
     /* 原生通道：APK 里直接交给系统通知，不要求 document.hidden——通知本来就能在
-       任意时刻弹，测试钮也不用先切后台才按得动。 cid 带着，点头条直达那一位。 */
+       任意时刻弹，测试钮也不用先切后台才按得动。 cid 带着，点头条直达那一位。
+       头像与缩略图的字节要异步取，但这里照旧同步返回 true（send() 靠它判 'bg'），
+       取到后再交给原生桥画；老包没有那枚桥方法时原生桥自己回落到纯文字通知。 */
     if (XZ.native && XZ.native.available) {
       if (XZ.native.permCache() !== 'granted') return false;
-      XZ.native.notify({
-        title: o.title || '序字卡',
-        body: o.body,
-        cid: cidOf(o),
-        src: o.src
-      });
+      var dispNative = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
+      var cid = cidOf(o);
+      var key = thumbKeyOf(o);
+      var text = dispNative(o.body);
+      /* 有缩略图就别再写「[图片]」占位（跟前台横幅同一口径），摘空了仍留原文。 */
+      if (key) {
+        var rest = text.replace(MED_PH, ' ').replace(/\s+/g, ' ').trim();
+        if (rest) text = rest;
+      }
+      function deliver(av, img) {
+        /* 这一位单独设过就用他的；否则跟随全局那档（2026-11-28）。
+           APK 侧按 cid+档建独立渠道，不同人的声音互不干扰。 */
+        var ct = cid && XZ.contact ? XZ.contact(cid) : null;
+        var pm = ct && ct.notifyMode ? ct.notifyMode
+          : ((S().notifyMode === 'vibrate' || S().notifyMode === 'silent') ? S().notifyMode : 'all');
+        XZ.native.notify({
+          title: dispNative(o.title || '序字卡'),
+          body: text,
+          cid: cid,
+          src: o.src,
+          avatar: av,
+          image: img,
+          mode: pm,
+          ringtone: ct && ct.notifyRingtone ? ct.notifyRingtone : '',
+          /* 锁屏隐私档（2026-11-28）：只在 APK 系统通知里生效；浏览器那条路
+             摸不到锁屏，设了也是空转，不让设置页为它多一层平台判断。 */
+          lock: S().notifyLock === 'name' || S().notifyLock === 'hidden' ? S().notifyLock : 'full'
+        });
+      }
+      var avatar = avatarDataOf(o, cid);
+      if (!avatar && cid && XZ.isGroup && XZ.isGroup(cid)) {
+        /* 群拼格要现场画，只有这一支异步 */
+        Promise.all([groupFaceOf(cid), imageDataOf(key)]).then(function (pair) { deliver(pair[0], pair[1]); });
+      } else if (key) {
+        Promise.resolve(imageDataOf(key)).then(function (img) { deliver(avatar, img); });
+      } else {
+        /* 单聊（自传头像／默认人形）＋无图：同步交出去 */
+        deliver(avatar, '');
+      }
       return true;
     }
     if (!document.hidden) return false;
     if (!supported() || Notification.permission !== 'granted') return false;
     var tag = o.tag || 'xuzika';
     if (perMsgOn()) tag = tag + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-    function show(image) {
+    function show(image, avatar) {
       if (!document.hidden) return false;
       try {
         /* 繁體模式（2026-11-21）：后台通知不是 DOM，观察器盖不到——拼串时显式过显示层转换
-           （XZ.lang.conv 在简体档原样返回）。前台横幅是 DOM，由 lang.js 的观察器自己接。 */
+           （XZ.lang.conv 在简体档原样返回）。前台横幅是 DOM，由 lang.js 的观察器自己接。
+           icon 走同一枚联系人头像（dataURL），不再固定画应用图标；badge 留给状态栏那枚单色图。 */
         var disp = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
-        var opts = { body: disp(clean(o.body)), icon: 'icon.svg', tag: tag, badge: 'icon.svg' };
+        var opts = { body: disp(clean(o.body)), icon: avatar || 'icon.svg', tag: tag, badge: 'icon.svg' };
         if (image) opts.image = image;
         var n = new Notification(disp(o.title || '序字卡'), opts);
         n.onclick = function () {
@@ -421,19 +521,42 @@
        blob: ——系统通知的 image 由浏览器进程去取，页面里造的 blob 地址在那边取不到，
        表现就是后台通知永远没有图。 */
     var key = thumbKeyOf(o);
-    if (key && XZ.idbGet) {
-      Promise.resolve(XZ.idbGet(key)).then(function (v) {
-        show(typeof v === 'string' ? v : '');
-      }, function () { show(''); });
+    var avatar = avatarDataOf(o, cidOf(o));
+    if (!avatar && cidOf(o) && XZ.isGroup && XZ.isGroup(cidOf(o))) {
+      Promise.all([groupFaceOf(cidOf(o)), imageDataOf(key)]).then(function (pair) { show(pair[1], pair[0]); });
       return true;
     }
-    return show('');
+    if (key && XZ.idbGet) {
+      Promise.resolve(imageDataOf(key)).then(function (img) { show(img, avatar); });
+      return true;
+    }
+    return show('', avatar);
   }
 
   XZ.toast = toast;
   XZ.notify = {
     fg: fg,
     bg: bg,
+    /* TA 来电在 APK 里走系统来电通知；浏览器或老包回落普通后台通知。 */
+    incoming: function (o) {
+      o = o || {};
+      if (XZ.native && XZ.native.callAvailable && XZ.native.permCache() === 'granted') {
+        var cid = o.cid || '';
+        var ct = cid && XZ.contact ? XZ.contact(cid) : null;
+        var mode = ct && ct.notifyMode ? ct.notifyMode
+          : ((S().notifyMode === 'vibrate' || S().notifyMode === 'silent') ? S().notifyMode : 'all');
+        var lock = S().notifyLock === 'name' || S().notifyLock === 'hidden' ? S().notifyLock : 'full';
+        var title = lock === 'hidden' ? '序字卡来电' : (o.title || 'TA 来电了');
+        var body = lock === 'full' ? (o.body || (o.video ? '视频通话' : '语音来电')) : '收到一通来电';
+        return XZ.native.callNotify({
+          title: title, body: body, cid: cid,
+          avatar: lock === 'hidden' ? '' : avatarDataOf(o, cid),
+          mode: mode, lock: lock, video: !!o.video,
+          ringtone: ct && ct.notifyRingtone ? ct.notifyRingtone : ''
+        });
+      }
+      return bg(o);
+    },
     toast: toast,
     fgOn: fgOn,
     bgOn: bgOn,
@@ -446,7 +569,14 @@
        'off' 开关关着 / 'in-view' 正看着这条（会话级判据，见文件头 ②）。 */
     send: function (o) {
       o = o || {};
+      /* 桌面小组件固定给谁就刷谁：前台来信也要更新，不能只等切后台。 */
+      if (XZ.apkWidgetSync) {
+        try { XZ.apkWidgetSync({ cid: o.cid, last: (o.body && o.body.slice(0, 80)) || '', unread: XZ.chatUnread ? XZ.chatUnread(o.cid) : 1 }); } catch (err) {}
+      }
       if (document.hidden) {
+        /* 聊天小窗（2026-11-28）：APK 里人不在 app 时，把这条挂到系统浮层上；
+           浏览器/apkFloatSync 内部都各自兜住，这条不改变 send 的任何返回值。 */
+        if (XZ.apkFloatSync) { try { XZ.apkFloatSync(o); } catch (err) {} }
         if (!bgOn()) return 'off';
         if (!srcOn('bg', o.src)) return 'off';
         if (bg(o)) return 'bg';
@@ -471,6 +601,35 @@
     openChat: function (cid) {
       if (cid && XZ.switchContact) XZ.switchContact(cid);
       if (XZ.go) XZ.go('chuanxun');
+    },
+    /* 小框回话（2026-11-28）：APK 通知栏 / 悬浮小窗经 XzBridge 送到这里。
+       真正发消息在 core 的 XZ.quickSay / XZ.quickPoke——这里只做存在兜底，
+       浏览器里没人调（原生桥整份空转），留着也不影响老路径。 */
+    quickSay: function (cid, text, opId) {
+      if (!XZ.quickSay) return false;
+      return XZ.quickSay(cid, text, opId);
+    },
+    quickSayQuote: function (cid, payload, opId) {
+      if (!XZ.quickSayQuote) return false;
+      return XZ.quickSayQuote(cid, payload, opId);
+    },
+    quickPoke: function (cid, opId) {
+      if (!XZ.quickPoke) return false;
+      return XZ.quickPoke(cid, opId);
+    },
+    /* 小框里的图 / 语音（2026-11-28）：原生把压缩后的 dataURL 送进来。 */
+    quickImage: function (cid, dataUrl, opId) {
+      if (!XZ.quickImage) return false;
+      return XZ.quickImage(cid, dataUrl, opId);
+    },
+    quickVoice: function (cid, payload, opId) {
+      if (!XZ.quickVoice) return false;
+      return XZ.quickVoice(cid, payload, opId);
+    },
+    /* 小窗表情条：原生交的是本机 media 钥匙，不是字节。 */
+    quickSticker: function (cid, key, opId) {
+      if (!XZ.quickSticker) return false;
+      return XZ.quickSticker(cid, key, opId);
     },
     perm: function () {
       if (XZ.native && XZ.native.available) return XZ.native.permCache();

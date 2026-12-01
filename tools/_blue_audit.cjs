@@ -29,7 +29,7 @@ const VW = 430, VH = 920;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 /* ⚠ 抽字卡整页 2026-11-19 退场（只留在聊天页的 #cdPanel 抽屉里），所以这册里没有 xinxun。 */
-const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph', 'box'];
+const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'glyph', 'box'];
 
 (async () => {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);

@@ -133,6 +133,37 @@ function ok(name, cond, extra) {
     ok('抽屉池空：cdDraw 返回 {ok:false, why:"empty"}',
       JSON.stringify(await ev(`XZ.cdDraw('c0','wish','me')`)) === JSON.stringify({ ok: false, why: 'empty' }));
     ok('回话排卡空池不炸：planReply 返回空数组', (await ev(`XZ.planReply(1).length`)) === 0);
+    ok('空聊天空态提供「去添字卡」入口',
+      await ev(`!!document.querySelector('#chatList [data-empty-cards]')`));
+    await ev(`document.querySelector('#chatList [data-empty-cards]').click()`);
+    for (let i = 0; i < 40; i++) {
+      if (await ev(`!!document.querySelector('.view.lib')`)) break;
+      await sleep(150);
+    }
+    ok('空态入口当场打开字卡库', await ev(`!!document.querySelector('.view.lib')`));
+
+    await nav('#/home', '.view.cx');
+    await ev(`(function(){
+      XZ.chat('c0').msgs = [];
+      var s=XZ.behaviorOf(XZ.contactId()); s.replyMin = 40; s.replyMax = 40;
+      s.rnOn = false; s.strayOn = false;
+      s.pokeProb = 0; XZ.touch();
+      return true;
+    })()`);
+    const emptyStart = Date.now();
+    await ev(`XZ.cxReply(false)`);
+    await sleep(1800);
+    const emptyElapsed = Date.now() - emptyStart;
+    const emptyReply = await ev(`(function(){ var a=XZ.chat('c0').msgs, m=a[a.length-1]; return m?{from:m.from,text:m.text,emptyCards:!!m.emptyCards}:null; })()`);
+    ok('空池回复不再干等 40 秒', emptyElapsed < 2600, emptyElapsed + 'ms');
+    ok('空池回复落可操作的系统提示',
+      emptyReply && emptyReply.from === 'system' && emptyReply.emptyCards === true, JSON.stringify(emptyReply));
+    await ev(`document.querySelector('#chatList .msg.sys[data-cards]').click()`);
+    for (let i = 0; i < 40; i++) {
+      if (await ev(`!!document.querySelector('.view.lib')`)) break;
+      await sleep(150);
+    }
+    ok('空池系统提示也能直达字卡库', await ev(`!!document.querySelector('.view.lib')`));
     ok('日程册桶在 load 白名单里（与字卡库无关，原样接档）',
       /'dailylife'/.test(await ev(`(async function(){ var t = await (await fetch('js/core.js')).text(); return t; })()`)));
     await ev(`XZ.touch()`);

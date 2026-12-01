@@ -14,7 +14,7 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const PROFILE = path.join(os.tmpdir(), 'xz-skel-' + Date.now());
 const VW = 430, VH = 920;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph', 'box'];
+const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'glyph', 'box'];
 
 (async () => {
   const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
@@ -43,9 +43,16 @@ const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph
     await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
     const nav = async (hash) => {
       const tok = String(Date.now()) + Math.random();
-      await send('Page.navigate', { url: BASE + '?_ms=' + tok + '#/' + hash });
-      for (let i = 0; i < 80; i++) { const ok = await ev(`location.search.indexOf(${JSON.stringify(tok)})>=0 && typeof XZ==='object' && !!document.querySelector('.view')`); if (ok) { await sleep(400); break; } await sleep(150); }
+      await send('Page.navigate', { url: BASE + '?_ms=' + tok + '#/home' });
+      for (let i = 0; i < 80; i++) { const ok = await ev(`location.search.indexOf(${JSON.stringify(tok)})>=0 && typeof XZ==='object' && !!document.querySelector('.view.cx')`); if (ok) { await sleep(400); break; } await sleep(150); }
       await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');return 1;})()`);
+      if (hash !== 'home') {
+        await ev(hash === 'profile' ? `XZ.openProfile('c0')` : `XZ.go(${JSON.stringify(hash)})`);
+        for (let i = 0; i < 80; i++) {
+          if (await ev(`XZ.view === ${JSON.stringify(hash)} && !!document.querySelector('.view')`)) break;
+          await sleep(100);
+        }
+      }
       await sleep(600);
     };
     await nav('home'); await ev('localStorage.clear()');
@@ -68,7 +75,7 @@ const ROUTES = ['home', 'cards', 'letter', 'divine', 'profile', 'player', 'glyph
           var r=ch.getBoundingClientRect();
           if(r.width<4||r.height<4) continue;
           var cs=getComputedStyle(ch);
-          if(cs.display==='none') continue;
+          if(cs.display==='none' || +cs.opacity < .05) continue;
           out.push({d:depth, sel:ch.tagName.toLowerCase()+(cls(ch)?('.'+cls(ch)):''), role:role(ch),
             h:Math.round(r.height), w:Math.round(r.width),
             pad:cs.padding, radius:cs.borderTopLeftRadius, bg:cs.backgroundColor==='rgba(0, 0, 0, 0)'?'透明':'有底',

@@ -340,6 +340,8 @@ function ok(name, cond, extra) {
     await sleep(150);
 
     /* -- 5. 智能去背核心：合成图（纯底＋中央圆）四角透明、中心实心 -- */
+    /* 抠图内核已改成进周边页才加载；核心算法这一段先预载。 */
+    await ev(`XZ.preloadRoute('box')`);
     const cut = await ev(`(function(){
       function synth() {
         var c = document.createElement('canvas'); c.width = 320; c.height = 320;
@@ -389,7 +391,8 @@ function ok(name, cond, extra) {
 
     /* -- 6. 编辑器叠层：开在批量上架 sheet 之上，Esc 只关编辑器 -- */
     await nav('#/box', '.bpage');
-    await click('#bxTags [data-t="me"]');
+    await click('#bxTags [data-t="books"]');
+    await click('#bxBookTabs [data-t="me"]');
     await click('#bxMyZone #bxAddBtn');
     const sheetOpen1 = await ev(`!!document.querySelector('.sheet .sheet-bd #bxPickBtn')`);
     const bulkBtn1 = await ev(`(function(){

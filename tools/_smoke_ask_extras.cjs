@@ -356,13 +356,17 @@ function getJSON(p) {
         return true;
       });
     })()`);
-    await sleep(600);
-    const hyd = await ev(`(function(){
-      var all = document.querySelectorAll('#chatList .msg-bubble.askc .askc-imgs img');
-      var img = all.length ? all[all.length - 1] : null;
-      if (!img) return { none: true };
-      return { src: String(img.getAttribute('src') || '').slice(0, 12), key: img.getAttribute('data-media') };
-    })()`);
+    let hyd = null;
+    for (let i = 0; i < 40; i++) {
+      hyd = await ev(`(function(){
+        var all = document.querySelectorAll('#chatList .msg-bubble.askc .askc-imgs img');
+        var img = all.length ? all[all.length - 1] : null;
+        if (!img) return { none: true };
+        return { src: String(img.getAttribute('src') || '').slice(0, 12), key: img.getAttribute('data-media') };
+      })()`);
+      if (hyd && hyd.src === 'data:image/s') break;
+      await sleep(100);
+    }
     ok('只有钥匙的配图也会被取回填上（hydrateMedia）',
       hydrated && hyd.key === 'img-smoke-idb' && hyd.src === 'data:image/s', JSON.stringify(hyd));
 

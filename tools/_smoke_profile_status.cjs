@@ -166,10 +166,10 @@ function ok(name, cond, extra) {
       await ev(`location.hash.indexOf('#/profile') === 0`));
     ok('联系人页打开着（.view.pfpage）',
       await ev(`!!document.querySelector('.view.pfpage')`));
-    ok('页上有大头像、名字、五枚页签＋面板（字卡 2026-11-19 晚从这排删掉；装扮权限搬去抽屉；抽字符 2026-11-20 晚搬去抽屉顶栏；音乐 2026-11-20 晚搬去侧边栏；精神体改长按头像；抽周边 2026-11-20 夜也搬去抽屉顶栏＝顶栏那排整块撤掉）',
+    ok('页上有大头像、名字、六枚页签＋面板（外卖 2026-11-30 补；字卡 2026-11-19 晚从这排删掉；装扮权限搬去抽屉；抽字符 2026-11-20 晚搬去抽屉顶栏；音乐 2026-11-20 晚搬去侧边栏；精神体改长按头像；抽周边 2026-11-20 夜也搬去抽屉顶栏＝顶栏那排整块撤掉）',
       await ev(`(function(){
         return !!document.querySelector('#pfAva') && !!document.querySelector('#pfName') &&
-               document.querySelectorAll('.pf-tab').length === 5 &&
+               document.querySelectorAll('.pf-tab').length === 6 &&
                !document.querySelector('.pf-baracts') &&
                !document.querySelector('#pfBarActs') &&
                !document.querySelector('#pfBarActs [data-k=box]') &&

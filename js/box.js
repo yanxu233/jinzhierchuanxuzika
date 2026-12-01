@@ -209,27 +209,25 @@
     norm: { n: '正常', min: 30, max: 90 },
     slow: { n: '慢', min: 120, max: 240 }
   };
-  XZ.boxGapCfg = function () {
-    var k = (XZ.data.settings && XZ.data.settings.boxGap) || 'norm';
+  XZ.boxGapCfg = function (cid) {
+    var k = XZ.settingsOf(cid).boxGap || 'norm';
     if (!XZ.BOX_GAP_PRESETS[k]) k = 'norm';
     var c = XZ.BOX_GAP_PRESETS[k];
     return { k: k, n: c.n, min: c.min, max: c.max };
   };
-  function boxGap() {
-    var c = XZ.boxGapCfg();
+  function boxGap(cid) {
+    var c = XZ.boxGapCfg(cid);
     return (c.min + Math.random() * (c.max - c.min)) * 60000;
   }
-  /* 换节奏：存设置，并把已经排得太远的那几次钟收进新范围（快档当场见效） */
-  XZ.boxSetGap = function (k) {
+  /* 换节奏：只改这一位，并把这一位已经排得太远的钟收进新范围。 */
+  XZ.boxSetGap = function (k, cid) {
     if (!XZ.BOX_GAP_PRESETS[k]) k = 'norm';
-    XZ.data.settings.boxGap = k;
-    var c = XZ.boxGapCfg();
-    var d = XZ.data.boxes || {};
-    Object.keys(d).forEach(function (cid) {
-      var g = d[cid];
-      if (g && typeof g.nextAt === 'number' && g.nextAt > Date.now() + c.max * 60000)
-        g.nextAt = Date.now() + boxGap();
-    });
+    cid = cid || XZ.contactId();
+    XZ.settingSet(cid, 'boxGap', k);
+    var c = XZ.boxGapCfg(cid);
+    var g = XZ.boxRoot(cid);
+    if (typeof g.nextAt === 'number' && g.nextAt > Date.now() + c.max * 60000)
+      g.nextAt = Date.now() + boxGap(cid);
     XZ.touch();
     return c;
   };
@@ -446,6 +444,13 @@
     if (!Array.isArray(g.log)) g.log = [];
     /* 杂物册（TA 偷偷塞的）：{ 杂物 id: {n, at} }——懒补，旧档零迁移 */
     if (!g.junk || typeof g.junk !== 'object') g.junk = {};
+    /* 逛店偏好：收藏、补货提醒与线上购物车都按联系人各一本。 */
+    if (!g.fav || typeof g.fav !== 'object') g.fav = {};
+    if (!g.alert || typeof g.alert !== 'object') g.alert = {};
+    if (!g.cart || typeof g.cart !== 'object') g.cart = {};
+    if (!g.storeStock || typeof g.storeStock !== 'object') g.storeStock = {};
+    if (!Array.isArray(g.restockQueue)) g.restockQueue = [];
+    if (!Array.isArray(g.notices)) g.notices = [];
     if (typeof g.left !== 'number' || !isFinite(g.left) || g.left < 0) g.left = XZ.BOX_DAILY;
     if (typeof g.spent !== 'number' || !isFinite(g.spent)) g.spent = 0;
     if (g.payMe !== 'ta') g.payMe = 'me';
@@ -455,8 +460,8 @@
     if (g.day !== today) { g.day = today; g.left = XZ.BOX_DAILY; }
     if (typeof g.nextAt !== 'number' || !isFinite(g.nextAt))
       g.nextAt = Date.now() + GAP_SEED_MIN + Math.random() * (GAP_SEED_MAX - GAP_SEED_MIN);
-    else if (g.nextAt > Date.now() + XZ.boxGapCfg().max * 60000)
-      g.nextAt = Date.now() + boxGap();
+    else if (g.nextAt > Date.now() + XZ.boxGapCfg(cid).max * 60000)
+      g.nextAt = Date.now() + boxGap(cid);
     return g;
   };
 
@@ -719,16 +724,16 @@
   /* 到点来周边架拆一枚（挂 app.js 的 30 秒钟，glyphTick 同一族「到点兑现」制）：
      过点只拆一枚再重排；池子空只重排不落卡。 */
   XZ.boxTick = function () {
-    if (!XZ.permOn('box')) return;
     var cs = (XZ.data.contacts && XZ.data.contacts.length)
       ? XZ.data.contacts : [{ id: 'c0' }];
     cs.forEach(function (c) {
       if (!c || !c.id) return;
+      if (!XZ.permOn('box', c.id)) return;
       var g = XZ.boxRoot(c.id);
       if (Date.now() < g.nextAt) return;
       /* 夜间免打扰（2026-11-20）：夜里 TA 不来拆盲盒——到点让过去，钟往后排，不补拆。 */
-      if (XZ.nightOn && XZ.nightOn()) { g.nextAt = Date.now() + boxGap(); return; }
-      g.nextAt = Date.now() + boxGap();
+      if (XZ.nightOn && XZ.nightOn()) { g.nextAt = Date.now() + boxGap(c.id); return; }
+      g.nextAt = Date.now() + boxGap(c.id);
       var r = XZ.boxTaDraw(c.id);
       if (!r) return;
       var it = r.it, last = r.last;
@@ -741,7 +746,7 @@
       }, c.id);
       /* 隐藏款落地 TA 另激动一句：词永远走 XZ.pick('main')（池空不说） */
       if (it.hid) {
-        var say = XZ.pick('main');
+        var say = XZ.pick('main', c.id, c.id);
         if (say) XZ.push('ta', say, null, c.id);
       }
       XZ.touch();
@@ -769,11 +774,12 @@
     return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
   }
   XZ.boxUrgeTick = function () {
-    var s = XZ.data.settings || (XZ.data.settings = {});
+    var cid = (XZ.data.contacts && XZ.data.contacts[0] && XZ.data.contacts[0].id) || 'c0';
+    var s = XZ.behaviorOf(cid);
     var mode = s.urgeMode || 'page';
     if (mode === 'off') return;
     /* 跟「TA 来抽你的周边」总开关联动：这个行为关着，就别再催人补货。 */
-    if (!XZ.permOn('box')) return;
+    if (!XZ.permOn('box', cid)) return;
     var now = Date.now();
     if (!s.urgeNextAt) {
       s.urgeNextAt = now + URGE_SEED_MIN + Math.random() * (URGE_SEED_MAX - URGE_SEED_MIN);
@@ -784,7 +790,6 @@
     /* 夜间免打扰（2026-11-20）：夜里不来催——钟往后排，不亮条也不落聊天。 */
     if (XZ.nightOn && XZ.nightOn()) { s.urgeNextAt = now + urgeGap(); XZ.save(); return; }
     s.urgeNextAt = now + urgeGap();
-    var cid = (XZ.data.contacts && XZ.data.contacts[0] && XZ.data.contacts[0].id) || 'c0';
     /* 架上有货就不催：3 枚及以上 TA 自己会挑。 */
     if (XZ.boxAvail('me', null, cid).length >= 3) { XZ.save(); return; }
     var changed = false;
@@ -1027,6 +1032,19 @@
     for (i = 0; i < c.length; i++) if (c[i].id === gid) return c[i];
     return null;
   };
+  /* goodsOf 是「认得这件谷子」（展柜/图鉴/小票用），不是「这一条路买得到」。
+     店只认店池＋补货池，网只认网店目录——UI 本来就按渠道限定，内部入口也得挡住
+     直接拿别路的 gid 下单（以前 storeBuyMe/onlineOrder 会用 goodsOf 跨渠道买）。 */
+  function storeGoodOf(gid) {
+    var i, a = XZ.SHOP_GOODS, b = XZ.STORE_MORE;
+    for (i = 0; i < a.length; i++) if (a[i].id === gid) return a[i];
+    for (i = 0; i < b.length; i++) if (b[i].id === gid) return b[i];
+    return null;
+  }
+  function onlineGoodOf(gid) {
+    for (var i = 0; i < XZ.ONLINE_GOODS.length; i++) if (XZ.ONLINE_GOODS[i].id === gid) return XZ.ONLINE_GOODS[i];
+    return null;
+  }
   /* 兼容别名（cabinet.js／量具都还按 shopGoods 找店池） */
   XZ.shopGoods = function (gid) {
     for (var i = 0; i < XZ.SHOP_GOODS.length; i++) if (XZ.SHOP_GOODS[i].id === gid) return XZ.SHOP_GOODS[i];
@@ -1060,9 +1078,26 @@
       });
     });
     out.sort(function (a, b) { return b.at - a.at; });
+    stashBoughtOverflow(g, out.slice(XZ.SHOP_KEEP), out.slice(0, XZ.SHOP_KEEP));
     g.bought = out.slice(0, XZ.SHOP_KEEP);
     return g.bought;
   };
+  /* 展柜要认「这件买过」，不能随小票账截断一起消失：溢出的那部分另留一份
+     只供展柜列来源（boughtKeep，200 条封顶），主账仍是 SHOP_KEEP 条。
+     柜里已经摆出去的那件本来就有快照，这里补的是「还能再摆一次」的来源。
+     ⚠ buyAdd 自己也截一次账，必须走同一口——只挡 buyBook 那边会漏掉每次新增。 */
+  function stashBoughtOverflow(g, overflow, kept) {
+    if (!overflow.length) return;
+    if (!Array.isArray(g.boughtKeep)) g.boughtKeep = [];
+    var known = {};
+    kept.concat(g.boughtKeep).forEach(function (e) { if (e && e.id) known[e.id] = true; });
+    overflow.forEach(function (e) {
+      if (!e || !e.id || known[e.id]) return;
+      known[e.id] = true;
+      g.boughtKeep.push(e);
+    });
+    if (g.boughtKeep.length > 200) g.boughtKeep.splice(0, g.boughtKeep.length - 200);
+  }
   /* 兼容别名（展柜/量具的老口径） */
   XZ.shopBook = function (cid) { return XZ.buyBook(cid); };
   XZ.buyAdd = function (cid, e) {
@@ -1070,7 +1105,8 @@
     var g = XZ.boxRoot(cid);
     XZ.buyBook(cid);                 /* 先清洗一遍，再往最前面塞新的 */
     g.bought.unshift(e);
-    if (g.bought.length > XZ.SHOP_KEEP) g.bought.length = XZ.SHOP_KEEP;
+    stashBoughtOverflow(g, g.bought.slice(XZ.SHOP_KEEP), g.bought.slice(0, XZ.SHOP_KEEP));
+    g.bought.length = XZ.SHOP_KEEP;
     return e;
   };
   XZ.shopOf = function (id, cid) {
@@ -1136,15 +1172,141 @@
     return pfx + Date.now().toString(36) + '_' + Math.floor(Math.random() * 900 + 100);
   }
 
+  /* 限定库存：每期 2~6 件；旧档读到正在挂的限定款时懒补一次。 */
+  function ensureStoreStock(g, it) {
+    if (!it || typeof g.storeStock[it.id] !== 'number' || !isFinite(g.storeStock[it.id]) || g.storeStock[it.id] < 0) {
+      g.storeStock[it.id] = 2 + Math.floor(Math.random() * 5);
+    }
+    return g.storeStock[it.id];
+  }
+  XZ.storeStockOf = function (cid, gid) {
+    var g = XZ.boxRoot(cid), it = gid ? XZ.goodsOf(gid) : null;
+    if (!it || !XZ.STORE_MORE.some(function (x) { return x.id === it.id; })) return 0;
+    return ensureStoreStock(g, it);
+  };
+  XZ.storeSoldOut = function (cid, gid) {
+    var now = XZ.storeNowGoods(cid);
+    return !!(now && now.id === gid && XZ.storeStockOf(cid, gid) <= 0);
+  };
+  /* 补货队列：只收限定款；下一期轮到它时通知并自动出队。 */
+  XZ.shopQueueOn = function (cid, gid) {
+    var g = XZ.boxRoot(cid);
+    return g.restockQueue.some(function (x) { return x && x.gid === gid; });
+  };
+  XZ.shopQueueToggle = function (cid, gid) {
+    if (!gid || !XZ.STORE_MORE.some(function (x) { return x.id === gid; })) return false;
+    var g = XZ.boxRoot(cid), on = !XZ.shopQueueOn(cid, gid);
+    g.restockQueue = g.restockQueue.filter(function (x) { return x && x.gid !== gid; });
+    if (on) g.restockQueue.push({ gid: gid, at: Date.now() });
+    XZ.touch();
+    return on;
+  };
+  /* 周边通知中心：到货与补货各留一条，最多 60 条；只存文字与定位钥匙。 */
+  function addShopNotice(g, type, title, body, extra) {
+    var n = Object.assign({ id: orderId('sn_'), type: type, title: title, body: body,
+      at: Date.now(), read: false }, extra || {});
+    g.notices.unshift(n);
+    if (g.notices.length > 60) g.notices.length = 60;
+    return n;
+  }
+  XZ.shopNoticeAdd = function (cid, type, title, body, extra) {
+    var n = addShopNotice(XZ.boxRoot(cid), type, title, body, extra);
+    XZ.touch();
+    return n;
+  };
+  XZ.shopNotices = function (cid) {
+    var g = XZ.boxRoot(cid);
+    g.notices = g.notices.filter(function (n) { return n && n.id && n.title; });
+    return g.notices;
+  };
+  XZ.shopNoticeUnread = function (cid) {
+    return XZ.shopNotices(cid).filter(function (n) { return !n.read; }).length;
+  };
+  XZ.shopNoticeRead = function (cid, id) {
+    var g = XZ.boxRoot(cid), hit = false;
+    g.notices.forEach(function (n) { if (n && n.id === id && !n.read) { n.read = true; hit = true; } });
+    if (hit) XZ.touch();
+    return hit;
+  };
+  XZ.shopNoticeReadAll = function (cid) {
+    var g = XZ.boxRoot(cid), hit = false;
+    g.notices.forEach(function (n) { if (n && !n.read) { n.read = true; hit = true; } });
+    if (hit) XZ.touch();
+    return hit;
+  };
+  XZ.shopNoticeClearRead = function (cid) {
+    var g = XZ.boxRoot(cid), before = g.notices.length;
+    g.notices = g.notices.filter(function (n) { return n && !n.read; });
+    if (g.notices.length !== before) XZ.touch();
+    return before - g.notices.length;
+  };
+
+  /* 收藏与补货提醒：按联系人各一本，存在 boxes[cid] 里，老档零迁移。 */
+  XZ.shopFavOn = function (cid, gid) {
+    var g = XZ.boxRoot(cid);
+    return !!(gid && g.fav[gid]);
+  };
+  XZ.shopFavToggle = function (cid, gid) {
+    if (!gid || !XZ.goodsOf(gid)) return false;
+    var g = XZ.boxRoot(cid), on = !g.fav[gid];
+    if (on) g.fav[gid] = true; else delete g.fav[gid];
+    if (!on) delete g.alert[gid];
+    XZ.touch();
+    return on;
+  };
+  XZ.shopAlertOn = function (cid, gid) {
+    var g = XZ.boxRoot(cid);
+    return !!(gid && g.fav[gid] && g.alert[gid]);
+  };
+  XZ.shopAlertToggle = function (cid, gid) {
+    if (!gid || !XZ.goodsOf(gid)) return false;
+    var g = XZ.boxRoot(cid);
+    g.fav[gid] = true;
+    var on = !g.alert[gid];
+    if (on) g.alert[gid] = true; else delete g.alert[gid];
+    XZ.touch();
+    return on;
+  };
+  /* 线上购物车：只收网店目录，gid→数量；旧档没有就空车。 */
+  XZ.shopCartList = function (cid) {
+    var g = XZ.boxRoot(cid), out = [];
+    XZ.ONLINE_GOODS.forEach(function (gd) {
+      var q = Number(g.cart[gd.id] || 0);
+      if (q > 0) out.push({ g: gd, q: Math.min(99, Math.floor(q)) });
+    });
+    return out;
+  };
+  XZ.shopCartSet = function (cid, gid, qty) {
+    var gd = null;
+    XZ.ONLINE_GOODS.forEach(function (x) { if (x.id === gid) gd = x; });
+    if (!gd) return 0;
+    var g = XZ.boxRoot(cid);
+    var q = Math.max(0, Math.min(99, Math.floor(Number(qty) || 0)));
+    if (q) g.cart[gid] = q; else delete g.cart[gid];
+    XZ.touch();
+    return q;
+  };
+  XZ.shopCartClear = function (cid) {
+    var g = XZ.boxRoot(cid);
+    g.cart = {};
+    XZ.touch();
+  };
+  XZ.shopCartTotal = function (cid) {
+    return XZ.shopCartList(cid).reduce(function (s, it) { return s + (it.g.p || 0) * it.q; }, 0);
+  };
+
   /* 我在店里买一件（逛周边店渠道，我的那侧）：确定性，看见什么拿什么。
      余额可透支为负（抽赏/红包同口径）；0 元件免费。落 system＋谷子卡＋小票。 */
   XZ.storeBuyMe = function (cid, gid) {
     var c = cid || XZ.contactId();
-    var gd = XZ.goodsOf(gid);
+    var gd = storeGoodOf(gid);
     if (!gd) return null;
-    /* 补货池里的单品只在挂着「本期限定」时买得成（现货售罄就等补货） */
-    if (XZ.STORE_MORE && XZ.STORE_MORE.some(function (x) { return x.id === gid; }) &&
-        XZ.storeNowGoods(c) && XZ.storeNowGoods(c).id !== gid) return null;
+    /* 补货池里的单品只在挂着「本期限定」且还有余量时买得成。 */
+    if (XZ.STORE_MORE && XZ.STORE_MORE.some(function (x) { return x.id === gid; })) {
+      var nowGoods = XZ.storeNowGoods(c);
+      if (!nowGoods || nowGoods.id !== gid || XZ.storeStockOf(c, gid) <= 0) return null;
+      XZ.boxRoot(c).storeStock[gid]--;
+    }
     var fen = gd.p || 0;
     payFen('me', fen, c);
     var at = Date.now();
@@ -1164,7 +1326,7 @@
      到了不自动拆——等我亲手点「拆包裹」。 */
   XZ.onlineOrder = function (cid, gid) {
     var c = cid || XZ.contactId();
-    var gd = XZ.goodsOf(gid);
+    var gd = onlineGoodOf(gid);
     if (!gd) return null;
     var fen = gd.p || 0;
     payFen('me', fen, c);
@@ -1180,6 +1342,37 @@
     XZ.touch();
     return o;
   };
+  /* 网购合并下单：一次可选多件，任一预定款就让整单走做货时长。
+     订单保留 items 快照，同时写首件 gid/n 兼容旧渲染与旧量具。 */
+  XZ.onlineOrderMany = function (cid, gids) {
+    var c = cid || XZ.contactId();
+    if (!Array.isArray(gids)) return null;
+    var items = [];
+    gids.forEach(function (gid) {
+      if (!gid) return;
+      var gd = null;
+      XZ.ONLINE_GOODS.forEach(function (x) { if (x.id === gid) gd = x; });
+      if (!gd) return;
+      items.push({ gid: gd.id, n: gd.n, em: gd.em, cat: gd.cat || '', p: gd.p || 0, pre: !!gd.pre });
+    });
+    if (!items.length) return null;
+    var fen = items.reduce(function (s, it) { return s + it.p; }, 0);
+    var pre = items.some(function (it) { return it.pre; });
+    payFen('me', fen, c);
+    var at = Date.now();
+    var o = {
+      id: orderId('ol_'), src: 'online', gid: items[0].gid, n: items[0].n, em: items[0].em,
+      cat: items[0].cat, items: items, p: fen, at: at,
+      arriveAt: at + (pre ? preMs() : shipMs()), by: 'me', status: 'go', pre: pre
+    };
+    XZ.ordersOf(c).unshift(o);
+    XZ.push('system', '在网上' + (pre ? '预定了' : '下单了') + items.length + ' 件谷子' +
+      (fen > 0 ? '，付了 ' + XZ.rpFen(fen) : '，没花钱') +
+      (pre ? '——里面有预定款，要等做货发货' : '——包裹在路上'), null, c);
+    XZ.touch();
+    return o;
+  };
+
   /* 我下定制单（定制渠道，我的那侧）：给要求，付制作费（默认价 ×2），等工期。 */
   XZ.customOrder = function (cid, cat, spec) {
     var c = cid || XZ.contactId();
@@ -1210,6 +1403,27 @@
     var o = null;
     os.forEach(function (x) { if (x.id === oid && x.by === 'me') o = x; });
     if (!o || Date.now() < o.arriveAt) return null;
+    XZ.boxRoot(c).notices.forEach(function (n) { if (n && n.oid === o.id) n.read = true; });
+    if (o.src === 'online' && Array.isArray(o.items) && o.items.length) {
+      var first = null;
+      XZ.push('system', '包裹到了——拆开是 ' + o.items.length + ' 件谷子', null, c);
+      o.items.forEach(function (it) {
+        var gd2 = XZ.goodsOf(it.gid);
+        var e2 = {
+          id: orderId('bk_'), gid: it.gid || '', n: it.n || (gd2 ? gd2.n : '周边'),
+          em: it.em || (gd2 ? gd2.em : '物'), cat: it.cat || '',
+          p: it.p || 0, at: Date.now(), by: 'me', src: 'online'
+        };
+        XZ.buyAdd(c, e2);
+        e2.line = '网上买的「' + e2.n + '」';
+        pushBuyCard(c, e2, gd2);
+        if (!first) first = e2;
+      });
+      gRemove(c, o.id);
+      XZ.touch();
+      if (first) first.count = o.items.length;
+      return first;
+    }
     var gd = o.gid ? XZ.goodsOf(o.gid) : null;
     var e = {
       id: orderId('bk_'), gid: o.gid || '', n: o.n || (gd ? gd.n : o.cat),
@@ -1244,16 +1458,22 @@
   XZ.shopBuy = function (cid, gid, quiet) {
     var c = cid || XZ.contactId();
     var g = XZ.boxRoot(c);
-    var it = gid ? XZ.goodsOf(gid) : null;
+    var it = gid ? storeGoodOf(gid) : null;
     if (!it) it = XZ.SHOP_GOODS[Math.floor(Math.random() * XZ.SHOP_GOODS.length)];
     if (!it) return null;
     var fen = it.p || 0;
     var w = XZ.rpWallet(c);
     if ((w.ta || 0) < fen) return null;
+    if (XZ.STORE_MORE && XZ.STORE_MORE.some(function (x) { return x.id === it.id; })) {
+      var nowGoods = XZ.storeNowGoods(c);
+      if (!nowGoods || nowGoods.id !== it.id || XZ.storeStockOf(c, it.id) <= 0) return null;
+      g.storeStock[it.id]--;
+    }
     payFen('ta', fen, c);
     var at = Date.now();
     var e = {
-      id: 'sh_' + at.toString(36) + '_' + it.id + Math.floor(Math.random() * 900 + 100),
+      /* 跟其余三条路用同一枚 orderId，别另造一套带 gid 的 id 形状。 */
+      id: orderId('sh_'),
       gid: it.id, n: it.n, em: it.em, cat: it.cat || '',
       p: fen, at: at, by: 'ta', src: 'store'
     };
@@ -1275,11 +1495,11 @@
      首拍只排期（30~90 分钟后才去，一进站不会先买一件）；过点只买一件再重排；
      夜里不去（夜间免打扰同口径），钱不够这一趟不去。 */
   XZ.shopTick = function () {
-    if (!XZ.permOn('shop')) return;
     var cs = (XZ.data.contacts && XZ.data.contacts.length)
       ? XZ.data.contacts : [{ id: 'c0' }];
     cs.forEach(function (c) {
       if (!c || !c.id) return;
+      if (!XZ.permOn('shop', c.id)) return;
       var g = XZ.boxRoot(c.id);
       if (typeof g.shopNextAt !== 'number' || !isFinite(g.shopNextAt)) {
         var sd = XZ.SHOP_SEED_MIN;
@@ -1297,11 +1517,10 @@
     });
   };
 
-  /* ---------- 店里补货（2026-11-21 查资料回填：现货售罄→补货是谷子店的标准节奏）----------
-     隔一阵从补货池（STORE_MORE 六件）里上一件「本期限定」，替换上一期——
-     没赶上就等下一轮（限时受注的口径：错过了等复刻）。落一行 system 门铃；
-     货架顶部挂「本期限定」一格，在挂期间照价买（storeBuyMe 认它），TA 也会赶限定。
-     不挂权限闸——补货是「店」的行为，不是我/TA 的行为；夜里照补（货是白天到的）。 */
+  /* ---------- 店里补货（现货售罄→补货）----------
+     每期从 STORE_MORE 轮换一件，带 2~6 件余量；售罄后可排队。
+     到期出队或收藏提醒都会进周边消息中心，聊天仍留一行门铃。
+     不挂权限闸——补货是「店」的行为；TA 挑货的随机规则不变。 */
   XZ.STORE_RESTOCK_GAP_H = [6, 16];
   XZ.STORE_RESTOCK_SEED_MIN = [40, 90];
   function restockGap() {
@@ -1326,7 +1545,25 @@
       if (!pool.length) { XZ.save(); return; }
       var it = pool[Math.floor(Math.random() * pool.length)];
       g.storeNow = it.id;
-      XZ.push('system', '谷子店上了新货——本期限定「' + it.n + '」，想要就得趁这一轮', null, c.id);
+      g.storeStock[it.id] = 2 + Math.floor(Math.random() * 5);
+      var queued = XZ.shopQueueOn(c.id, it.id);
+      if (queued) g.restockQueue = g.restockQueue.filter(function (x) { return x && x.gid !== it.id; });
+      var alerted = !!(g.fav[it.id] && g.alert[it.id]);
+      var bell = queued ? '你排队的「' + it.n + '」补货了——这期有余量，想要就得趁现在'
+        : (alerted ? '你留意的「' + it.n + '」这期上架了——本期限定，想要就得趁这一轮'
+        : '谷子店上了新货——本期限定「' + it.n + '」，想要就得趁这一轮');
+      XZ.push('system', bell, null, c.id);
+      addShopNotice(g, 'restock', queued ? '排队的谷子补货了' : '谷子店补货',
+        queued ? '「' + it.n + '」这期上架，已经为你出队' : '「' + it.n + '」这期上架', { gid: it.id });
+      if ((queued || alerted) && XZ.view !== 'box' && XZ.notifyFor) {
+        XZ.notifyFor('chuanxun', {
+          cid: c.id, src: 'chat', title: '谷子店补货',
+          body: queued ? '你排队的「' + it.n + '」补货了' : '你留意的「' + it.n + '」上架了',
+          /* ⚠ 通知点击的正路是 XZ.notify.openChat（XZ.openChat 根本不存在）；
+             原来那支抛错被 notify.js 的 try/catch 吞掉，后面的 XZ.go('box') 也不执行＝点了没反应。 */
+          action: function () { if (XZ.notify && XZ.notify.openChat) XZ.notify.openChat(c.id); XZ.go('box'); }
+        });
+      }
       XZ.touch();
     });
   };
@@ -1334,7 +1571,11 @@
   XZ.storeNowGoods = function (cid) {
     var g = XZ.boxRoot(cid);
     var it = g.storeNow ? XZ.goodsOf(g.storeNow) : null;
-    return (it && XZ.STORE_MORE.some(function (x) { return x.id === it.id; })) ? it : null;
+    if (it && XZ.STORE_MORE.some(function (x) { return x.id === it.id; })) {
+      ensureStoreStock(g, it);
+      return it;
+    }
+    return null;
   };
 
   /* TA 网购与定制的钟＋订单结算（buyTick，挂 app.js 的 30 秒钟，shopTick 同族）：
@@ -1343,8 +1584,9 @@
      · TA 定制：26~60 小时一单（最稀罕的一条路），制作 90~240 分钟；
        做好了 TA 自己取——同上落三样。
      · 我那侧的订单到点只改 status:'ready'（等亲手拆），不自动落。
-     夜里 TA 不下单也不拆包裹（夜间免打扰同口径：到点让过去、钟往后排；
-     已在途的包裹照常到——快递不认识宵禁）。 */
+     夜里 TA 不下单也不拆包裹（夜间免打扰同口径：到点让过去、钟往后排）。
+     注意两边不一样：我那侧的包裹到点照样标 ready（不用等我醒），
+     TA 那侧的包裹要天亮才拆（下面 night 那道 return）。 */
   function taGapMs(arr) {
     return (arr[0] + Math.random() * (arr[1] - arr[0])) * 3600000;
   }
@@ -1412,7 +1654,13 @@
       os.forEach(function (o) {
         if (now < o.arriveAt) return;
         if (o.by === 'me') {
-          if (o.status !== 'ready') { o.status = 'ready'; dirty = true; }
+          if (o.status !== 'ready') {
+            o.status = 'ready'; dirty = true;
+            var mineName = (o.items && o.items.length)
+              ? o.items[0].n + ' 等 ' + o.items.length + ' 件' : (o.n || o.cat || '周边');
+            addShopNotice(g, 'order', o.src === 'custom' ? '定制做好了' : '包裹到了',
+              '你的「' + mineName + '」已经到手，去拆开吧', { oid: o.id });
+          }
           return;
         }
         /* TA 侧：夜里只让包裹继续等，不拆——天亮再拆（快递到了，人还没起） */
@@ -1436,28 +1684,24 @@
         e.by = 'ta';
         pushBuyCard(cid, e, gd);
         gRemove(cid, o.id);
+        /* 不带 oid：这张单马上被 gRemove，通知里挂一个已删的订单钥匙没有意义
+           （页面按 type 路由，也不会拿它去查单）。我那一侧还留着 ready 单，照带。 */
+        addShopNotice(g, 'order', o.src === 'custom' ? 'TA 的定制做好了' : 'TA 的谷子到了',
+          '「' + (e.n || '周边') + '」已经拆开，卡片在聊天里');
         dirty = true;
       });
       if (dirty) XZ.touch();
     });
   };
 
-  /* ---------- 谷子的默认图（2026-11-21 三改：不要画人）----------
-     店／网店／定制的谷子每件默认配一幅彩色商品图，照真谷子形制画
-     （吧唧＝金属圈锡徽章、立牌＝亚克力角色牌＋透明底座、流沙＝液体亮片、
-     毛绒＝团子……）。⚠ 三改口径：**画面上不画人脸／签名小人**——先前那副
-     CHIBI 粉发小人贴在十几件上，缩到货架 44~64px 小格五官糊成一团＝脏点，
-     用户三度评「画人太丑，不要画人」。第四改（v84）：满屏同一颗星又太单调，
-     改为**一物一符号**——每件按自己的工艺给专属识别元素：礼盒＝缎带结、
-     吧唧＝镭射六瓣膜、立牌＝亚克力厚边＋月牙、印章＝盖出的印迹、
-     冰箱贴＝磁片＋水晶簇、胶片＝齿孔＋画格风景、娃娃＝背影蝴蝶结……
-     全站默认图**不画人、不用星**，靠形制本身区分。
-     ⚠ 这是**内容图**（商品照片层），同头像/毛色：用户内容不上全站「只冰蓝」
-     的 UI 规矩；UI 件照旧灰阶。用户可以给任何一件换上自己的图
-     （media.pickImage 压缩落库，settings.shopArt 记裸钥匙），「撤掉」回默认。
-     认不出图种的（老档条目）回字印纸牌——那条老路保留。code-as-data、离线可用。 */
-  var SVG96 = function (defs, body) {
-    return '<svg viewBox="0 0 96 96" aria-hidden="true">' +
+  /* ---------- 谷子的默认图（棚拍材质版）----------
+     31 幅统一商品渲染：金属、亚克力、PET、毛绒、纸张各自有厚度、反光与纹理。
+     默认图仍是内联 SVG，离线可用；每件带 data-symbol，守「一物一符号」。
+     不画人、不画脸、不用满屏星；颜色只属于商品内容，UI 继续灰阶。
+     用户可以给任何一件换上自己的图（media.pickImage 压缩落库，
+     settings.shopArt 记裸钥匙），「撤掉」回默认；老档无图种仍回字印纸牌。 */
+  var SVG96 = function (symbol, defs, body) {
+    return '<svg viewBox="0 0 640 520" data-symbol="' + symbol + '" aria-hidden="true">' +
       (defs ? '<defs>' + defs + '</defs>' : '') + body + '</svg>';
   };
   var LG = function (id, stops, x1, y1, x2, y2) {
@@ -1468,386 +1712,362 @@
           (t[2] != null ? ' stop-opacity="' + t[2] + '"' : '') + '/>';
       }).join('') + '</linearGradient>';
   };
-  var SPARK = function (cx, cy, r, fill, op) {
-    return '<path d="M' + cx + ' ' + (cy - r) +
-      'L' + (cx + r * 0.3).toFixed(1) + ' ' + (cy - r * 0.3).toFixed(1) +
-      'L' + (cx + r) + ' ' + cy +
-      'L' + (cx + r * 0.3).toFixed(1) + ' ' + (cy + r * 0.3).toFixed(1) +
-      'L' + cx + ' ' + (cy + r) +
-      'L' + (cx - r * 0.3).toFixed(1) + ' ' + (cy + r * 0.3).toFixed(1) +
-      'L' + (cx - r) + ' ' + cy +
-      'L' + (cx - r * 0.3).toFixed(1) + ' ' + (cy - r * 0.3).toFixed(1) + 'Z"' +
-      ' fill="' + fill + '"' + (op != null ? ' opacity="' + op + '"' : '') + '/>';
+  var RG = function (id, stops) {
+    return '<radialGradient id="' + id + '" cx=".34" cy=".24" r=".86">' +
+      stops.map(function (t) {
+        return '<stop offset="' + t[0] + '" stop-color="' + t[1] + '"' +
+          (t[2] != null ? ' stop-opacity="' + t[2] + '"' : '') + '/>';
+      }).join('') + '</radialGradient>';
   };
-  var HAIR = function () { return LG('xz-hair', [['0', '#b3d5ec'], ['1', '#8fb8d8']]); };
-  var HAIRP = function () { return LG('xz-hairp', [['0', '#f6c1cf'], ['1', '#eb9ab4']]); };
-  var GOLD = function () { return LG('xz-gold', [['0', '#f6d878'], ['1', '#d9a53f']]); };
-  var RING = function (cx, cy, r, c) {
-    return '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + (c || '#e0b44f') + '" stroke-width="3"/>';
+  var RING = function (cx, cy, r, c, w) {
+    return '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' +
+      (c || '#d5ad5e') + '" stroke-width="' + (w || 5) + '"/>';
   };
-  var GLIT = function (cx, cy, r, c) {
-    return '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + c + '"/>';
+  var GLIT = function (cx, cy, r, c, op) {
+    return '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' +
+      (c || '#fff7dd') + '"' + (op != null ? ' opacity="' + op + '"' : '') + '/>';
   };
-  XZ.SHOP_ART = {
-    _def: SVG96(GOLD() + LG('df-side', [['0', '#f3f6fa'], ['1', '#dde7f0']]),
-      '<path d="M22 36 48 24l26 12-26 12z" fill="url(#xz-gold)"/>' +
-      '<path d="M28 40v22l20 10 20-10V40z" fill="url(#df-side)"/>' +
-      '<path d="M48 48v24" stroke="#c9d6e2" stroke-width="3"/>' +
-      /* 礼盒的专属符号＝缎带蝴蝶结（不是星） */
-      '<path d="M48 25c-8-9-18-7-16 1 1 5 9 6 16-1z" fill="#e7bd63"/>' +
-      '<path d="M48 25c8-9 18-7 16 1-1 5-9 6-16-1z" fill="#e7bd63"/>' +
-      '<circle cx="48" cy="25" r="3.4" fill="#f6d878"/>' +
-      '<path d="M44 28l-5 12M52 28l5 12" stroke="#e0b44f" stroke-width="2.4" stroke-linecap="round"/>'),
-    /* 吧唧：锡徽章的专属符号＝镭射膜六瓣分色＋马口铁高光弧（不靠人像、不靠星） */
-    badge: SVG96(GOLD(),
-      '<circle cx="48" cy="47" r="33" fill="url(#xz-gold)"/>' +
-      '<circle cx="48" cy="47" r="28.5" fill="#fffdf8"/>' +
-      '<path d="M48 47 L48 20 A27 27 0 0 1 71 33 Z" fill="#f9c9d6" opacity=".75"/>' +
-      '<path d="M48 47 L71 33 A27 27 0 0 1 71 61 Z" fill="#bfe0f2" opacity=".75"/>' +
-      '<path d="M48 47 L71 61 A27 27 0 0 1 48 74 Z" fill="#f5e3a8" opacity=".8"/>' +
-      '<path d="M48 47 L48 74 A27 27 0 0 1 25 61 Z" fill="#f9c9d6" opacity=".7"/>' +
-      '<path d="M48 47 L25 61 A27 27 0 0 1 25 33 Z" fill="#bfe0f2" opacity=".7"/>' +
-      '<path d="M48 47 L25 33 A27 27 0 0 1 48 20 Z" fill="#f5e3a8" opacity=".75"/>' +
-      '<circle cx="48" cy="47" r="8" fill="#fffdf8"/>' +
-      '<circle cx="48" cy="47" r="28.5" fill="none" stroke="#e7bd63" stroke-width="1.6"/>' +
-      '<path d="M30 31a26 26 0 0 1 17-8" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".62" fill="none"/>' +
-      '<path d="M44 87h8" stroke="#c9b688" stroke-width="3" stroke-linecap="round"/>'),
-    /* 立牌：专属符号＝亚克力厚度边＋透明底座，牌面一块月牙 */
-    stand: SVG96(LG('sd-ac', [['0', '#dceefb'], ['1', '#bcdcef']]),
-      '<rect x="30" y="14" width="40" height="48" rx="5" fill="#a9cde4" opacity=".5"/>' +
-      '<rect x="27" y="12" width="40" height="48" rx="5" fill="url(#sd-ac)"/>' +
-      '<rect x="27" y="12" width="40" height="48" rx="5" fill="none" stroke="#9fc4dd" stroke-width="2"/>' +
-      '<path d="M52 24a11 11 0 1 0 7 18 11 11 0 0 1-7-18z" fill="#f5d76e"/>' +
-      '<path d="M31 17h8" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".9"/>' +
-      '<path d="M30 52 60 22" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".35"/>' +
-      '<path d="M33 60h28l8 12H25z" fill="#e6f2fb"/>' +
-      '<path d="M33 60h28l8 12H25z" fill="none" stroke="#bcdcef" stroke-width="2"/>' +
-      '<path d="M33 60h28" stroke="#fff" stroke-width="2" opacity=".8"/>'),
-    /* 摇摇乐：专属符号＝吊环＋两侧摆动弧，圆牌里是会晃的亮片 */
-    swing: SVG96(LG('sw-sky', [['0', '#f9d3e0'], ['1', '#bfe0f2']]),
-      RING(48, 13, 4.5) + '<path d="M48 17v5" stroke="#e0b44f" stroke-width="3"/>' +
-      '<path d="M30 22q-5 6-3 12M66 22q5 6 3 12" stroke="#d9b45e" stroke-width="2" fill="none" stroke-linecap="round" opacity=".8"/>' +
-      '<circle cx="48" cy="52" r="26" fill="url(#sw-sky)"/>' +
-      '<circle cx="48" cy="52" r="26" fill="none" stroke="#eec9d8" stroke-width="2.4"/>' +
-      GLIT(40, 46, 3.2, '#fff') + GLIT(57, 43, 2.4, '#f5d76e') +
-      GLIT(52, 62, 2.8, '#fff') + GLIT(36, 60, 2, '#e8a8bd') + GLIT(60, 58, 1.8, '#fff') +
-      '<path d="M35 36a20 20 0 0 1 12-6" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".65"/>'),
-    /* 纸雕灯：专属符号＝灯罩里层层纸雕剪影透暖光 */
-    lamp: SVG96(LG('lp-glow', [['0', '#3a5170'], ['1', '#e8c877']]),
-      '<path d="M48 10v7M28 16l5 5M68 16l-5 5" stroke="#f0cf7a" stroke-width="3" stroke-linecap="round"/>' +
-      '<rect x="33" y="26" width="30" height="46" rx="11" fill="#2e3f55"/>' +
-      '<rect x="37" y="30" width="22" height="38" rx="8" fill="url(#lp-glow)"/>' +
-      '<path d="M37 58l7-9 6 7 4-6 5 8z" fill="#2e3f55" opacity=".55"/>' +
-      '<path d="M37 64q6-7 11 0t11 0v4H37z" fill="#2e3f55" opacity=".7"/>' +
-      '<circle cx="50" cy="40" r="4" fill="#fff2cc" opacity=".9"/>' +
-      '<path d="M40 78h16" stroke="#e0b44f" stroke-width="3.4" stroke-linecap="round"/>'),
-    /* 挂件：专属符号＝金环挂牌里一颗菱形切面宝石 */
-    charm: SVG96(GOLD(),
-      RING(48, 14, 4.5) + '<path d="M48 18v8" stroke="#e0b44f" stroke-width="3"/>' +
-      '<rect x="30" y="30" width="36" height="40" rx="11" fill="#dceefb" opacity=".95"/>' +
-      '<rect x="30" y="30" width="36" height="40" rx="11" fill="none" stroke="#bcdcef" stroke-width="2"/>' +
-      '<path d="M48 38l11 11-11 11-11-11z" fill="url(#xz-gold)"/>' +
-      '<path d="M48 38l11 11H37z" fill="#f9e6a8"/>' +
-      '<path d="M37 49h22l-11 11z" fill="#c8973a" opacity=".8"/>' +
-      '<path d="M31 34h7" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".85"/>'),
-    /* 流沙：专属符号＝会流的沙浪＋悬浮气泡 */
-    sflow: SVG96(GOLD() + LG('sf-sea', [['0', '#f6c9d8'], ['1', '#a9d0e8']]),
-      RING(48, 14, 4.5) + '<path d="M48 18v5" stroke="#e0b44f" stroke-width="3"/>' +
-      '<rect x="29" y="24" width="38" height="56" rx="15" fill="url(#sf-sea)" opacity=".92"/>' +
-      '<rect x="29" y="24" width="38" height="56" rx="15" fill="none" stroke="#eec9d8" stroke-width="2.4"/>' +
-      GLIT(40, 38, 3, '#fff') + GLIT(55, 33, 2, '#fff') + GLIT(58, 69, 2.4, '#fff') +
-      '<path d="M33 54c5-3.6 10-3.6 15 0s10 3.6 15 0" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".9"/>' +
-      '<path d="M33 62c5-3.6 10-3.6 15 0s10 3.6 15 0" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".7"/>' +
-      GLIT(38, 70, 1.8, '#f5d76e') + GLIT(50, 72, 1.6, '#fff')),
-    /* 金属挂件：专属符号＝金字牌上的压印内框与刻线 */
-    metal: SVG96(GOLD(),
-      RING(48, 13, 4.5) + '<path d="M48 17v8" stroke="#d9a53f" stroke-width="3"/>' +
-      '<rect x="31" y="28" width="34" height="42" rx="9" fill="url(#xz-gold)"/>' +
-      '<rect x="31" y="28" width="34" height="42" rx="9" fill="none" stroke="#c8973a" stroke-width="2"/>' +
-      '<rect x="36" y="34" width="24" height="30" rx="5" fill="none" stroke="#fff8e1" stroke-width="1.6" opacity=".85"/>' +
-      '<path d="M40 43h16M40 48h16M40 53h12" stroke="#fff8e1" stroke-width="2" stroke-linecap="round" opacity=".8"/>' +
-      '<path d="M38 37l9-7" stroke="#fff8e1" stroke-width="3" stroke-linecap="round" opacity=".55"/>'),
-    /* 夹子：专属符号＝两个弹簧圆孔＋中间铆钉 */
-    clip: SVG96(null, '<path d="M30 72V40l18-13 18 13v32z" fill="#cfe6f6" opacity=".95"/>' +
-      '<path d="M30 72V40l18-13 18 13v32" fill="none" stroke="#a9cfdf" stroke-width="2.4"/>' +
-      '<path d="M30 48h36" stroke="#9fc4dd" stroke-width="3"/>' +
-      '<circle cx="41" cy="27" r="4" fill="none" stroke="#9fc4dd" stroke-width="3"/>' +
-      '<circle cx="55" cy="27" r="4" fill="none" stroke="#9fc4dd" stroke-width="3"/>' +
-      '<circle cx="48" cy="48" r="4" fill="#e0b44f"/>' +
-      '<circle cx="48" cy="48" r="1.6" fill="#fff8e1"/>' +
-      '<path d="M34 60h28" stroke="#9fc4dd" stroke-width="2" opacity=".7"/>'),
-    /* 色纸【二改】：专属符号＝一幅小风景矢量图——天空渐变＋暖阳＋两层远山＋湖面倒影。
-       原先的汉字笔迹／圆点曲线都撤了：任何「点＋弧线」构图缩到小格都有被看成五官的风险，
-       直接上风景，干净且认得出是色纸印画。 */
-    shikishi: SVG96(
-      LG('sk-sky', [['0', '#fde4ee'], ['.55', '#d9ecf8'], ['1', '#bcdcf0']]) +
-      LG('sk-far', [['0', '#b9d5ec'], ['1', '#9fc3e0']]) +
-      LG('sk-near', [['0', '#8fb8d8'], ['1', '#6f9cc4']]) +
-      LG('sk-lake', [['0', '#c9e4f4'], ['1', '#e7d7ee']]),
-      '<rect x="19" y="20" width="58" height="56" rx="7" fill="#fffaf0"/>' +
-      '<rect x="19" y="20" width="58" height="56" rx="7" fill="none" stroke="#ead9b8" stroke-width="2.4"/>' +
-      '<rect x="23" y="24" width="50" height="48" rx="4" fill="url(#sk-sky)"/>' +
-      '<circle cx="60" cy="36" r="6.5" fill="#fff3d2"/>' +
-      '<circle cx="60" cy="36" r="9.5" fill="none" stroke="#f9d9a8" stroke-width="1.2" opacity=".55"/>' +
-      '<path d="M28 34q3-3.6 6-1 3-3.6 6 0" stroke="#fff" stroke-width="2" fill="none" opacity=".85" stroke-linecap="round"/>' +
-      '<path d="M43 41q2-2.4 4-1" stroke="#fff" stroke-width="1.6" fill="none" opacity=".7" stroke-linecap="round"/>' +
-      '<path d="M23 60 34 46 44 57 55 48 73 63V66H23Z" fill="url(#sk-far)"/>' +
-      '<path d="M23 66 32 55 41 64 51 53 62 65 73 59V66H23Z" fill="url(#sk-near)"/>' +
-      '<rect x="23" y="66" width="50" height="6" fill="url(#sk-lake)"/>' +
-      '<path d="M27 68h13M46 70h18M33 71h9" stroke="#fff" stroke-width="1.2" stroke-linecap="round" opacity=".75"/>' +
-      '<rect x="23" y="24" width="50" height="48" rx="4" fill="none" stroke="#fff" stroke-width="1.2" opacity=".5"/>'),
-    /* 明信片：专属符号＝邮票＋斜盖的圆形邮戳＋书写线 */
-    post: SVG96(LG('po-sky', [['0', '#f9d3e0'], ['1', '#bfe0f2']]),
-      '<rect x="17" y="26" width="62" height="44" rx="6" fill="#fff"/>' +
-      '<path d="M17 32a6 6 0 0 1 6-6h50a6 6 0 0 1 6 6v15H17z" fill="url(#po-sky)"/>' +
-      '<rect x="57" y="34" width="15" height="15" rx="2" fill="#f9d9e2"/>' +
-      '<rect x="57" y="34" width="15" height="15" rx="2" fill="none" stroke="#efb9cd" stroke-width="1.6"/>' +
-      '<circle cx="64.5" cy="41.5" r="4.5" fill="none" stroke="#e3b8c6" stroke-width="1.4"/>' +
-      '<path d="M62 41.5h5" stroke="#e3b8c6" stroke-width="1.2"/>' +
-      '<path d="M25 54h24M25 60h28" stroke="#ddd3c2" stroke-width="2.6" stroke-linecap="round"/>' +
-      '<ellipse cx="41" cy="44" rx="9" ry="6" fill="none" stroke="#e3b8c6" stroke-width="1.8" transform="rotate(-12 41 44)" opacity=".9"/>' +
-      '<path d="M35 44h12" stroke="#e3b8c6" stroke-width="1.4" transform="rotate(-12 41 44)" opacity=".9"/>'),
-    /* 贴纸：专属符号＝模切白边＋镭射斜光条 */
-    sticker: SVG96(LG('sk-sky', [['0', '#fbe3ec'], ['1', '#d4e9f6']]),
-      '<rect x="14" y="12" width="68" height="68" rx="23" fill="#fff"/>' +
-      '<rect x="14" y="12" width="68" height="68" rx="23" fill="none" stroke="#e8e2d8" stroke-width="1.6"/>' +
-      '<rect x="22" y="20" width="52" height="52" rx="17" fill="url(#sk-sky)"/>' +
-      '<path d="M28 58 58 28M34 64 64 34M25 44 44 25" stroke="#fff" stroke-width="3" opacity=".55" stroke-linecap="round"/>' +
-      '<path d="M52 62 62 52" stroke="#f2a7bb" stroke-width="3" opacity=".5" stroke-linecap="round"/>' +
-      '<circle cx="62" cy="26" r="2.6" fill="#fff"/>'),
-    /* 胶片卡【二改】：专属符号＝真胶片齿孔＋画格里能看见的风景（不再是黑片） */
-    film: SVG96(LG('fm-scene', [['0', '#f9c9d6'], ['.5', '#bfe0f2'], ['1', '#f5e3a8']]),
-      '<rect x="24" y="15" width="48" height="66" rx="6" fill="#4a4f5c"/>' +
-      '<rect x="24" y="15" width="48" height="66" rx="6" fill="none" stroke="#6a7080" stroke-width="1.6"/>' +
-      '<rect x="32" y="28" width="32" height="40" rx="2.5" fill="#fbeef4"/>' +
-      '<path d="M32 28h32v22H32z" fill="url(#fm-scene)"/>' +
-      '<circle cx="55" cy="37" r="4.5" fill="#fff6d8"/>' +
-      '<path d="M32 50l9-10 7 8 5-6 11 12H32z" fill="#7fa8c8" opacity=".85"/>' +
-      '<path d="M32 55h32v13H32z" fill="#a9cfdf" opacity=".7"/>' +
-      '<rect x="32" y="28" width="32" height="40" rx="2.5" fill="none" stroke="#d8cbb4" stroke-width="1.4"/>' +
-      '<rect x="27" y="19" width="6" height="4" rx="1" fill="#b9bfcb"/><rect x="37" y="19" width="6" height="4" rx="1" fill="#b9bfcb"/>' +
-      '<rect x="47" y="19" width="6" height="4" rx="1" fill="#b9bfcb"/><rect x="57" y="19" width="6" height="4" rx="1" fill="#b9bfcb"/>' +
-      '<rect x="27" y="73" width="6" height="4" rx="1" fill="#b9bfcb"/><rect x="37" y="73" width="6" height="4" rx="1" fill="#b9bfcb"/>' +
-      '<rect x="47" y="73" width="6" height="4" rx="1" fill="#b9bfcb"/><rect x="57" y="73" width="6" height="4" rx="1" fill="#b9bfcb"/>'),
-    /* 印章【三改】：圆柱手柄仍像图钉——把盖出的印迹放大做圆、压在右下角，
-       印面加深色底座。识别点落在「印出来的那枚章」上，不是手柄。 */
-    stamp: SVG96(LG('st-ink', [['0', '#f9c9d6'], ['1', '#eb9ab4']]),
-      '<g transform="rotate(-12 68 69)">' +
-      '<circle cx="68" cy="69" r="14" fill="url(#st-ink)" opacity=".55"/>' +
-      '<circle cx="68" cy="69" r="11" fill="none" stroke="#eb9ab4" stroke-width="1.6" opacity=".85"/>' +
-      '<path d="M68 61v16M60 69h16" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".9"/>' +
+  var GROUND = function (rx, ry) {
+    return '<ellipse cx="320" cy="456" rx="' + (rx || 142) + '" ry="' + (ry || 17) +
+      '" fill="#252a2d" opacity=".10"/>';
+  };
+  var BDEF = function (p, extra) {
+    return '<filter id="sh-' + p + '" x="-40%" y="-40%" width="180%" height="190%">' +
+      '<feDropShadow dx="0" dy="20" stdDeviation="16" flood-color="#263038" flood-opacity=".20"/>' +
+      '<feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#263038" flood-opacity=".12"/></filter>' +
+      LG(p + '-gold', [['0', '#fff0b8'], ['.28', '#c9953e'], ['.55', '#f5d98e'], ['1', '#a8742d']]) +
+      LG(p + '-glass', [['0', '#f8fdff', .78], ['.42', '#d9ebf4', .26], ['1', '#9ab9c9', .5]]) +
+      LG(p + '-sky', [['0', '#b9d8e7'], ['.58', '#efd5de'], ['1', '#f8e8d4']]) +
+      LG(p + '-far', [['0', '#a9bfce'], ['1', '#7e9fb9']]) +
+      LG(p + '-near', [['0', '#8faec5'], ['1', '#617f9c']]) +
+      LG(p + '-lake', [['0', '#c9e0e8'], ['1', '#dccbd9']]) + (extra || '');
+  };
+  var SCDEF = function (p, x, y, w, h, r) {
+    return '<clipPath id="' + p + '-clip"><rect x="' + x + '" y="' + y + '" width="' + w +
+      '" height="' + h + '" rx="' + (r || 0) + '"/></clipPath>' +
+      LG(p + '-sky', [['0', '#b9d8e7'], ['.58', '#efd5de'], ['1', '#f8e8d4']]) +
+      LG(p + '-far', [['0', '#a9bfce'], ['1', '#7e9fb9']]) +
+      LG(p + '-near', [['0', '#8faec5'], ['1', '#617f9c']]) +
+      LG(p + '-lake', [['0', '#c9e0e8'], ['1', '#dccbd9']]);
+  };
+  var SCBODY = function (p, x, y, w, h, r, moon) {
+    var sunX = x + w * .76, sunY = y + h * .24;
+    return '<g clip-path="url(#' + p + '-clip)">' +
+      '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="url(#' + p + '-sky)"/>' +
+      '<circle cx="' + sunX + '" cy="' + sunY + '" r="' + Math.max(10, w * .075) + '" fill="#fff2d0"/>' +
+      (moon ? '<circle cx="' + (sunX + 7) + '" cy="' + (sunY - 5) + '" r="' + Math.max(9, w * .07) + '" fill="#6f89aa"/>' : '') +
+      '<path d="M' + x + ' ' + (y + h * .58) + ' Q' + (x + w * .22) + ' ' + (y + h * .34) + ' ' +
+      (x + w * .43) + ' ' + (y + h * .53) + ' T' + (x + w) + ' ' + (y + h * .47) + ' V' + (y + h) + ' H' + x + 'Z" fill="url(#' + p + '-far)"/>' +
+      '<path d="M' + x + ' ' + (y + h * .7) + ' Q' + (x + w * .25) + ' ' + (y + h * .52) + ' ' +
+      (x + w * .5) + ' ' + (y + h * .66) + ' T' + (x + w) + ' ' + (y + h * .59) + ' V' + (y + h) + ' H' + x + 'Z" fill="url(#' + p + '-near)"/>' +
+      '<rect x="' + x + '" y="' + (y + h * .82) + '" width="' + w + '" height="' + (h * .18) + '" fill="url(#' + p + '-lake)"/>' +
+      '<path d="M' + (x + w * .16) + ' ' + (y + h * .88) + 'h' + (w * .18) + 'm' + (w * .12) + ' ' +
+      (h * .035) + 'h' + (w * .22) + '" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"/>' +
+      '<path d="M' + (x + 12) + ' ' + (y + 12) + 'h' + (w * .24) + '" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".42"/>' +
       '</g>' +
-      '<ellipse cx="36" cy="20" rx="11" ry="4.5" fill="#cfe6f6"/>' +
-      '<path d="M25 20v12c0 5 22 5 22 0V20z" fill="#dbeefc"/>' +
-      '<path d="M28 32h16l3 8H25z" fill="#bcdcef"/>' +
-      '<rect x="20" y="40" width="34" height="13" rx="3" fill="#eef7fd"/>' +
-      '<rect x="20" y="40" width="34" height="13" rx="3" fill="none" stroke="#9fc4dd" stroke-width="2.4"/>' +
-      '<path d="M24 46h26" stroke="url(#st-ink)" stroke-width="3.4" stroke-linecap="round"/>' +
-      '<path d="M30 21v9" stroke="#fff" stroke-width="2" opacity=".75"/>'),
-    /* 冰箱贴【二改】：专属符号＝吸在冰箱门上的磁片＋长短不齐的水晶簇（不再是六臂雪花） */
-    crystal: SVG96(LG('cr-ice', [['0', '#d6ecfa'], ['1', '#8fc3e8']]) +
-      LG('cr-fridge', [['0', '#fafcfe'], ['1', '#eef4f9']]),
-      '<rect x="20" y="18" width="56" height="60" rx="5" fill="url(#cr-fridge)"/>' +
-      '<rect x="20" y="18" width="56" height="60" rx="5" fill="none" stroke="#e2ebf3" stroke-width="2"/>' +
-      '<path d="M20 68h56" stroke="#e2ebf3" stroke-width="2"/>' +
-      '<rect x="32" y="31" width="36" height="36" rx="8" fill="#c9d6e2" opacity=".35"/>' +
-      '<rect x="30" y="28" width="36" height="36" rx="8" fill="url(#cr-ice)"/>' +
-      '<rect x="30" y="28" width="36" height="36" rx="8" fill="none" stroke="#fff" stroke-width="2" opacity=".8"/>' +
-      '<path d="M40 56l3-14 4 14z" fill="#fff" opacity=".9"/>' +
-      '<path d="M47 58l4-20 4 20z" fill="#fff" opacity=".95"/>' +
-      '<path d="M55 56l3-11 3 11z" fill="#fff" opacity=".85"/>' +
-      '<path d="M34 62h28" stroke="#8fc3e8" stroke-width="2" stroke-linecap="round" opacity=".7"/>' +
-      '<circle cx="58" cy="34" r="2.4" fill="#f5d76e"/>'),
-    /* 香水：专属符号＝玻璃瓶＋喷头＋瓶颈标签 */
-    parfum: SVG96(GOLD() + LG('pf-rose', [['0', '#f9c9d6'], ['1', '#f2a7bb']]),
-      '<rect x="40" y="12" width="16" height="11" rx="3" fill="url(#xz-gold)"/>' +
-      '<path d="M43 23v9h10v-9z" fill="#e8f1f9"/>' +
-      '<rect x="35" y="32" width="26" height="38" rx="7" fill="#f5fafe"/>' +
-      '<rect x="35" y="32" width="26" height="38" rx="7" fill="none" stroke="#d5e6f2" stroke-width="2"/>' +
-      '<path d="M38 46h20v17a5 5 0 0 1-5 5h-10a5 5 0 0 1-5-5z" fill="url(#pf-rose)"/>' +
-      '<rect x="40" y="52" width="16" height="11" rx="2" fill="#fffaf0" opacity=".95"/>' +
-      '<path d="M43 57h10M43 60h7" stroke="#e0b44f" stroke-width="1.6" stroke-linecap="round"/>' +
-      '<path d="M39 35v9" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".85"/>'),
-    /* 帆布包：专属符号＝织带提手＋正面贴袋与缝线 */
-    bag: SVG96(GOLD(),
-      '<path d="M27 36h42l-4 40H31z" fill="#fdf6ea"/>' +
-      '<path d="M27 36h42l-4 40H31z" fill="none" stroke="#e8dcc0" stroke-width="2.4"/>' +
-      '<path d="M37 36c0-9 4.7-15 11-15s11 6 11 15" stroke="#e0cfa8" stroke-width="4" fill="none" stroke-linecap="round"/>' +
-      '<path d="M36 52h24v14H36z" fill="#f5e9d2"/>' +
-      '<path d="M36 52h24v14H36z" fill="none" stroke="#e0cfa8" stroke-width="1.8" stroke-dasharray="3 2"/>' +
-      '<path d="M42 59h12" stroke="#d9b45e" stroke-width="2.4" stroke-linecap="round"/>'),
-    /* Q版娃娃【三改】：背影靠发丝纹理＋双马尾＋蝴蝶结＋褶皱裙认出。
-       原先脸位那条高光弧线缩到小格像闭眼，撞「不画五官」红线，撤掉换成发丝分缕。 */
-    doll: SVG96(HAIRP() + LG('dl-fur', [['0', '#fdf1e6'], ['1', '#f0d8bf']]) +
-      LG('dl-skirt', [['0', '#f9c9d6'], ['1', '#e79ab4']]),
-      /* 腿＋鞋（先画，上段被裙摆盖住） */
-      '<path d="M42 70v11M54 70v11" stroke="#f0d8bf" stroke-width="5" stroke-linecap="round"/>' +
-      '<ellipse cx="41" cy="82" rx="6" ry="3.5" fill="#e0b44f"/>' +
-      '<ellipse cx="55" cy="82" rx="6" ry="3.5" fill="#e0b44f"/>' +
-      /* 手臂：小袖＋手 */
-      '<path d="M36 47l-6 17M60 47l6 17" stroke="#f6c1cf" stroke-width="6" stroke-linecap="round"/>' +
-      '<circle cx="30" cy="64" r="3.6" fill="#f0d8bf"/><circle cx="66" cy="64" r="3.6" fill="#f0d8bf"/>' +
-      /* 蓬蓬裙：褶皱片＋裙摆弧 */
-      '<path d="M36 59q12-4 24 0l8 18q-20 7-40 0z" fill="url(#dl-skirt)"/>' +
-      '<path d="M41 60l-3 16M48 59v17M55 60l3 16" stroke="#d97f9e" stroke-width="1.4" opacity=".5"/>' +
-      '<path d="M32 77q16 6 32 0" stroke="#d97f9e" stroke-width="1.8" fill="none"/>' +
-      /* 上身小背心 */
-      '<path d="M39 44h18l3 16H36z" fill="#fbe3ec"/>' +
-      '<path d="M39 47q9 5 18 0" stroke="#fff" stroke-width="1.8" fill="none" opacity=".8"/>' +
-      /* 双马尾：带扎带的蓬松卷 */
-      '<ellipse cx="27" cy="31" rx="8" ry="12" fill="url(#xz-hairp)" transform="rotate(-14 27 31)"/>' +
-      '<ellipse cx="69" cy="31" rx="8" ry="12" fill="url(#xz-hairp)" transform="rotate(14 69 31)"/>' +
-      '<path d="M31 23l-5 4M65 23l5 4" stroke="#eb9ab4" stroke-width="2.6" stroke-linecap="round"/>' +
-      /* 后脑勺：发丝分缕（背影纹理，不是脸） */
-      '<ellipse cx="48" cy="28" rx="17" ry="19" fill="url(#xz-hairp)"/>' +
-      '<path d="M40 14q-5 10-3 21M48 11q-2 13 0 23M56 14q5 10 3 21" stroke="#fff" stroke-width="1.8" fill="none" opacity=".4" stroke-linecap="round"/>' +
-      /* 头顶蝴蝶结＋垂带 */
-      '<path d="M48 8c-6-6-13-4-11 2 1 3 6 4 11-2zM48 8c6-6 13-4 11 2-1 3-6 4-11-2z" fill="#f5d76e"/>' +
-      '<circle cx="48" cy="8" r="3" fill="#e0b44f"/>' +
-      '<path d="M45 10l-3 9M51 10l3 9" stroke="#e7bd63" stroke-width="2" stroke-linecap="round"/>'),
-    /* 毛绒挂件【二改】：小熊头挂件——两只带内耳的熊耳＋渐变绒面＋毛边＋丝带。
-       不画五官，靠耳朵轮廓和胸口一朵带花心的小花认出（花压低，不跟耳朵凑成脸）。 */
-    plushk: SVG96(GOLD() + LG('pk-fur', [['0', '#fff6e9'], ['1', '#ecd9bc']]),
-      RING(48, 12, 4.5) + '<path d="M48 16v7" stroke="#e0b44f" stroke-width="3"/>' +
-      /* 熊耳：外绒＋内耳 */
-      '<circle cx="31" cy="30" r="9.5" fill="url(#pk-fur)"/><circle cx="31" cy="30" r="4.6" fill="#f2a7bb" opacity=".85"/>' +
-      '<circle cx="65" cy="30" r="9.5" fill="url(#pk-fur)"/><circle cx="65" cy="30" r="4.6" fill="#f2a7bb" opacity=".85"/>' +
-      /* 头身：一颗圆润的绒团 */
-      '<circle cx="48" cy="50" r="22" fill="url(#pk-fur)"/>' +
-      /* 毛边：沿轮廓的短绒线 */
-      '<path d="M28 38l-3-3M25 46l-4-1M26 55l-4 2M31 63l-3 3M38 69l-2 4M48 72v4M58 69l2 4M65 63l3 3M70 55l4 2M71 46l4-1M68 38l3-3" stroke="#d9c4a5" stroke-width="2" stroke-linecap="round" opacity=".55"/>' +
-      /* 斜挎丝带＋小吊牌：绝不用对称弧线（两耳＋弧＝眯眼笑脸，撞不画五官红线） */
-      '<path d="M33 39 60 45" stroke="#f2a7bb" stroke-width="3" fill="none" stroke-linecap="round"/>' +
-      '<circle cx="62" cy="46" r="3.2" fill="#f5d76e"/>' +
-      /* 胸口小花：五瓣＋花心，压到 y57 远离耳朵 */
-      '<circle cx="48" cy="56" r="2.4" fill="#f5d76e"/>' +
-      '<circle cx="48" cy="50.5" r="3" fill="#f2a7bb"/>' +
-      '<circle cx="53.2" cy="54.3" r="3" fill="#f2a7bb"/>' +
-      '<circle cx="51.2" cy="60.2" r="3" fill="#f2a7bb"/>' +
-      '<circle cx="44.8" cy="60.2" r="3" fill="#f2a7bb"/>' +
-      '<circle cx="42.8" cy="54.3" r="3" fill="#f2a7bb"/>' +
-      /* 两只小短手 */
-      '<ellipse cx="27" cy="55" rx="5" ry="7.5" fill="url(#pk-fur)" transform="rotate(22 27 55)"/>' +
-      '<ellipse cx="69" cy="55" rx="5" ry="7.5" fill="url(#pk-fur)" transform="rotate(-22 69 55)"/>'),
-    /* 毛绒玩偶【二改】：头身连成一体的坐姿小熊（不再是断开的两个球＝雪人）。
-       带内耳、手脚、肚子缝线、抱一颗心；不画五官。 */
-    plush: SVG96(LG('pl-fur', [['0', '#fff6e9'], ['1', '#ead6b8']]) +
-      LG('pl-heart', [['0', '#f9c9d6'], ['1', '#e58fae']]),
-      /* 耳朵：带内耳 */
-      '<circle cx="30" cy="21" r="9" fill="url(#pl-fur)"/><circle cx="30" cy="21" r="4.4" fill="#f2a7bb" opacity=".8"/>' +
-      '<circle cx="66" cy="21" r="9" fill="url(#pl-fur)"/><circle cx="66" cy="21" r="4.4" fill="#f2a7bb" opacity=".8"/>' +
-      /* 坐姿身形：头身相连的葫芦轮廓 */
-      '<path d="M48 17c-13 0-22 8-22 19 0 7 4 12 9 15-8 3-13 10-13 18 0 11 11 18 26 18s26-7 26-18c0-8-5-15-13-18 5-3 9-8 9-15 0-11-9-19-22-19z" fill="url(#pl-fur)"/>' +
-      /* 肚子缝线（毛绒玩偶的拼接线） */
-      '<path d="M48 59v22" stroke="#d9c4a5" stroke-width="1.6" stroke-dasharray="3 3" opacity=".65"/>' +
-      /* 抱心的两只手 */
-      '<ellipse cx="30" cy="63" rx="6" ry="9" fill="url(#pl-fur)" transform="rotate(28 30 63)"/>' +
-      '<ellipse cx="66" cy="63" rx="6" ry="9" fill="url(#pl-fur)" transform="rotate(-28 66 63)"/>' +
-      /* 两只脚＋肉垫 */
-      '<ellipse cx="34" cy="83" rx="8" ry="6" fill="url(#pl-fur)"/>' +
-      '<ellipse cx="62" cy="83" rx="8" ry="6" fill="url(#pl-fur)"/>' +
-      '<ellipse cx="34" cy="84" rx="3.6" ry="2.6" fill="#f2a7bb" opacity=".55"/>' +
-      '<ellipse cx="62" cy="84" rx="3.6" ry="2.6" fill="#f2a7bb" opacity=".55"/>' +
-      /* 怀里那颗心＋高光 */
-      '<path d="M48 63c3-4 9-3 9 2 0 4-5 7-9 10-4-3-9-6-9-10 0-5 6-6 9-2z" fill="url(#pl-heart)"/>' +
-      '<path d="M44 65q2-2 4-1" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8" stroke-linecap="round"/>'),
-    /* 拍立得：专属符号＝白边相框＋相纸里那张小风景 */
-    instax: SVG96(LG('ix-sky', [['0', '#fbe3ec'], ['1', '#d4e9f6']]),
-      '<rect x="20" y="16" width="56" height="60" rx="4" fill="#fff"/>' +
-      '<rect x="20" y="16" width="56" height="60" rx="4" fill="none" stroke="#e8e2d4" stroke-width="2"/>' +
-      '<rect x="26" y="22" width="44" height="40" rx="2.5" fill="url(#ix-sky)"/>' +
-      '<rect x="26" y="22" width="44" height="40" rx="2.5" fill="none" stroke="#f0e6d2" stroke-width="1.4"/>' +
-      '<circle cx="58" cy="32" r="5" fill="#fff6d8"/>' +
-      '<path d="M26 50l12-14 9 11 7-8 16 18H26z" fill="#a9cde4" opacity=".9"/>' +
-      '<path d="M26 54h44v8H26z" fill="#bfe0f2" opacity=".7"/>' +
-      '<path d="M34 72h28" stroke="#d9a53f" stroke-width="2.6" stroke-linecap="round" opacity=".9"/>'),
-    /* 镭射票：专属符号＝票根穿孔线＋副券上的编号与条码 */
-    laser: SVG96(LG('ls-iri', [['0', '#f6c1cf'], ['.35', '#c9e2f4'], ['.7', '#f5e3a8'], ['1', '#c9e2f4']]),
-      '<rect x="16" y="30" width="64" height="36" rx="6" fill="url(#ls-iri)"/>' +
-      '<rect x="16" y="30" width="64" height="36" rx="6" fill="none" stroke="#e7b64f" stroke-width="2"/>' +
-      '<path d="M58 30v36" stroke="#fff" stroke-width="2" stroke-dasharray="3 4" opacity=".9"/>' +
-      '<path d="M62 38h14M62 43h11M62 48h14" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".95"/>' +
-      '<path d="M63 55v7M67 55v7M71 55v7M75 55v7" stroke="#fff" stroke-width="1.6" opacity=".9"/>' +
-      '<path d="M22 60 44 34M28 64 52 34" stroke="#fff" stroke-width="3" opacity=".45" stroke-linecap="round"/>'),
-    /* 流麻：专属符号＝麻将牌形夹层＋会沉的细沙与气泡 */
-    masse: SVG96(LG('ma-sea', [['0', '#f6c9d8'], ['1', '#a9d0e8']]),
-      '<rect x="26" y="16" width="44" height="64" rx="10" fill="#f4f0e8"/>' +
-      '<rect x="26" y="16" width="44" height="64" rx="10" fill="none" stroke="#e0d8c4" stroke-width="2.4"/>' +
-      '<rect x="31" y="21" width="34" height="54" rx="7" fill="url(#ma-sea)" opacity=".92"/>' +
-      GLIT(39, 32, 2.6, '#fff') + GLIT(56, 29, 2, '#fff') +
-      '<path d="M34 52c4-3.2 8.6-3.2 13 0s9 3.2 13 0" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".9"/>' +
-      '<path d="M34 60c4-3.2 8.6-3.2 13 0s9 3.2 13 0" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/>' +
-      GLIT(40, 69, 1.8, '#f5d76e') + GLIT(50, 71, 1.6, '#fff')),
-    /* 咕卡：专属符号＝透明卡上层层叠贴的圆／方／三角贴纸 */
-    guka: SVG96(GOLD(),
-      '<path d="M48 8v8" stroke="#c9d6e2" stroke-width="2.6"/>' +
-      '<rect x="24" y="16" width="48" height="56" rx="9" fill="#fdf4f8"/>' +
-      '<rect x="24" y="16" width="48" height="56" rx="9" fill="none" stroke="#f0d3e0" stroke-width="2.4"/>' +
-      '<circle cx="37" cy="34" r="9" fill="#f9c9d6" opacity=".9"/>' +
-      '<rect x="47" y="28" width="16" height="16" rx="4" fill="#bfe0f2" opacity=".9" transform="rotate(12 55 36)"/>' +
-      '<path d="M40 60l8-12 8 12z" fill="#f5e3a8" opacity=".9"/>' +
-      '<path d="M32 44h32" stroke="#e0b44f" stroke-width="2" stroke-dasharray="2 3" opacity=".7"/>' +
-      '<path d="M36 68h24" stroke="#e0b44f" stroke-width="2" opacity=".6"/>'),
-    /* 书签：专属符号＝长条＋顶端打孔穿结＋烫金字线 */
-    bookmk: SVG96(LG('bm-grad', [['0', '#f9c9d6'], ['1', '#a9d0e8']]),
-      '<path d="M31 16h34v50l-17-11-17 11z" fill="url(#bm-grad)"/>' +
-      '<path d="M31 16h34v50l-17-11-17 11z" fill="none" stroke="#fff" stroke-width="1.6" opacity=".55"/>' +
-      '<circle cx="48" cy="22" r="3.4" fill="#fffaf0"/>' +
-      '<path d="M48 12v6" stroke="#e0b44f" stroke-width="2"/>' +
-      '<path d="M44 16l4-6 4 6z" fill="#e0b44f"/>' +
-      '<path d="M40 36h16M40 42h12M40 48h16" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/>'),
-    /* —— 补货池六件（本期限定轮换上架）—— */
-    /* 耳夹：专属符号＝一对金属夹＋水滴宝石坠 */
-    ear: SVG96(GOLD() + LG('ea-gem', [['0', '#f9c9d6'], ['1', '#f2a7bb']]),
-      '<path d="M30 40a10 10 0 0 1 20 0" fill="none" stroke="#e0b44f" stroke-width="3.6" stroke-linecap="round"/>' +
-      '<path d="M46 40a10 10 0 0 1 20 0" fill="none" stroke="#e0b44f" stroke-width="3.6" stroke-linecap="round"/>' +
-      '<path d="M40 40v6M56 40v6" stroke="#e0b44f" stroke-width="2"/>' +
-      '<path d="M40 46c4 5 5 7 5 9a5 5 0 0 1-10 0c0-2 1-4 5-9z" fill="url(#ea-gem)"/>' +
-      '<path d="M56 46c3.4 4.2 4.3 6 4.3 7.6a4.3 4.3 0 0 1-8.6 0c0-1.6.9-3.4 4.3-7.6z" fill="url(#ea-gem)" opacity=".85"/>'),
-    /* 戒指：专属符号＝金环镶粉心 */
-    ring: SVG96(GOLD() + LG('ri-gem', [['0', '#f9c9d6'], ['1', '#f2a7bb']]),
-      '<ellipse cx="48" cy="52" rx="17" ry="19" fill="none" stroke="url(#xz-gold)" stroke-width="6"/>' +
-      '<ellipse cx="48" cy="52" rx="17" ry="19" fill="none" stroke="#fff3cf" stroke-width="1.8" opacity=".8"/>' +
-      '<path d="M48 22c3.6-4.6 11-3.4 11 2.4 0 4.6-5.2 7.4-11 12-5.8-4.6-11-7.4-11-12 0-5.8 7.4-7 11-2.4z" fill="url(#ri-gem)"/>' +
-      '<path d="M44 20l4-2" stroke="#fff" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>'),
-    /* 项链：专属符号＝细链＋蓝宝石水滴坠 */
-    neck: SVG96(LG('nk-gem', [['0', '#cfe9fa'], ['1', '#8fc3e8']]),
-      '<path d="M30 18c0 22 8 32 18 32s18-10 18-32" fill="none" stroke="#e0b44f" stroke-width="2.6" stroke-linecap="round"/>' +
-      '<path d="M48 50v5"/>' +
-      '<path d="M48 55c6 8 8 11 8 14a8 8 0 0 1-16 0c0-3 2-6 8-14z" fill="url(#nk-gem)"/>' +
-      '<ellipse cx="45" cy="66" rx="2" ry="3" fill="#fff" opacity=".8"/>'),
-    /* 手链：专属符号＝串珠弧（粉/蓝/金） */
-    brace: SVG96(LG('bc-bead', [['0', '#f9c9d6'], ['1', '#bfe0f2']]),
-      '<path d="M22 58a26 15 0 0 1 52 0" fill="none" stroke="#e8dcc0" stroke-width="2"/>' +
-      '<circle cx="26" cy="57" r="5" fill="url(#bc-bead)"/><circle cx="37" cy="49" r="5" fill="#f5d76e"/>' +
-      '<circle cx="48" cy="46" r="5.5" fill="url(#bc-bead)"/><circle cx="59" cy="49" r="5" fill="#f9c9d6"/>' +
-      '<circle cx="70" cy="57" r="5" fill="url(#bc-bead)"/>' +
-      '<circle cx="37" cy="47.6" r="1.6" fill="#fff" opacity=".9"/><circle cx="48" cy="44.4" r="1.8" fill="#fff" opacity=".9"/>'),
-    /* 贝雷帽【二改】：斜戴的软帽——圆顶歪斜＋厚帽檐＋顶揪＋绒面细点＋高光。
-       不再是扁半圆（那像个盖子）。 */
-    beret: SVG96(LG('be-felt', [['0', '#f9d3e0'], ['1', '#dc7c9b']]) +
-      LG('be-brim', [['0', '#e8a8bd'], ['1', '#c96f90']]),
-      /* 落在纸面的投影 */
-      '<ellipse cx="48" cy="72" rx="30" ry="5" fill="#d8c8ce" opacity=".32"/>' +
-      /* 帽身：斜的圆顶 */
-      '<path d="M22 58c-4-14 8-28 27-29 18-1 29 11 26 25-1 6-5 9-11 10-13 2-35 3-42-6z" fill="url(#be-felt)"/>' +
-      /* 帽檐：有厚度的一圈 */
-      '<path d="M20 57q28 11 56 0l-2 7q-26 9-52 0z" fill="url(#be-brim)"/>' +
-      /* 顶揪（帽顶的小柄，贝雷帽的识别点） */
-      '<path d="M62 24c3-5 8-5 9-1 1 3-2 6-6 6z" fill="#c96f90"/>' +
-      /* 绒面细点 */
-      '<circle cx="35" cy="42" r="1" fill="#fff" opacity=".4"/><circle cx="45" cy="36" r="1" fill="#fff" opacity=".4"/>' +
-      '<circle cx="55" cy="39" r="1" fill="#fff" opacity=".4"/><circle cx="40" cy="49" r="1" fill="#fff" opacity=".4"/>' +
-      '<circle cx="60" cy="48" r="1" fill="#fff" opacity=".4"/>' +
-      /* 布面高光 */
-      '<path d="M30 45q4-9 13-12" stroke="#fff" stroke-width="2.6" fill="none" opacity=".4" stroke-linecap="round"/>'),
-    /* 晴雨伞：专属符号＝八股彩胶伞面＋弯钩伞柄 */
-    umb: SVG96(LG('um-sky', [['0', '#bfe0f2'], ['.5', '#f9d3e0'], ['1', '#bfe0f2']]),
-      '<path d="M14 50a34 34 0 0 1 68 0z" fill="url(#um-sky)"/>' +
-      '<path d="M14 50a34 34 0 0 1 68 0" fill="none" stroke="#e8a8bd" stroke-width="2.2"/>' +
-      '<path d="M31 50a17 34 0 0 1 1-33M48 16v34M65 50a17 34 0 0 0-1-33M23 22l7 9M73 22l-7 9" stroke="#fff" stroke-width="2" fill="none" opacity=".75"/>' +
-      '<path d="M48 50v26c0 5-6 5-6 1" fill="none" stroke="#c9b688" stroke-width="3" stroke-linecap="round"/>')
+      '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + (r || 0) +
+      '" fill="none" stroke="#fff" stroke-width="2" opacity=".58"/>';
   };
+  var ART = {};
+
+  ART._def = SVG96('gift-ribbon', BDEF('gift', LG('gift-side', [['0', '#f6f8fa'], ['1', '#dce5eb']])),
+    GROUND(135, 16) + '<g filter="url(#sh-gift)">' +
+    '<path d="M213 190 320 140 427 190 320 244Z" fill="#f2d58b"/>' +
+    '<path d="M225 201v150l95 48 95-48V201L320 249Z" fill="url(#gift-side)"/>' +
+    '<path d="M320 249v150" stroke="#c8d6df" stroke-width="5"/>' +
+    '<path d="M320 146c-48-55-106-38-91 8 10 31 60 37 91-8z" fill="#e6bd63"/>' +
+    '<path d="M320 146c48-55 106-38 91 8-10 31-60 37-91-8z" fill="#e6bd63"/>' +
+    '<circle cx="320" cy="146" r="18" fill="#f4d78e"/>' +
+    '<path d="M305 162l-21 66m51-66 21 66" stroke="#d0a34d" stroke-width="8" stroke-linecap="round"/>' +
+    '<path d="M240 222h52" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".55"/></g>');
+
+  ART.badge = SVG96('badge-film', BDEF('badge', SCDEF('badge-print', 192, 110, 256, 256, 128)),
+    GROUND(137, 18) + '<g transform="translate(320 238) rotate(-8) translate(-320 -238)" filter="url(#sh-badge)">' +
+    '<circle cx="320" cy="238" r="158" fill="url(#badge-gold)"/>' +
+    '<circle cx="320" cy="238" r="145" fill="#5d4d38" opacity=".28"/>' +
+    '<circle cx="320" cy="238" r="145" fill="url(#badge-gold)"/>' +
+    '<circle cx="320" cy="238" r="135" fill="#fff8e8"/>' +
+    SCBODY('badge-print', 192, 110, 256, 256, 128, false) +
+    '<circle cx="320" cy="238" r="132" fill="none" stroke="#fff8df" stroke-width="3" opacity=".7"/>' +
+    '<path d="M215 133a132 132 0 0 1 157-33" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".5"/>' +
+    '</g>');
+
+  ART.stand = SVG96('stand-acrylic', BDEF('stand', SCDEF('stand-print', 238, 76, 164, 304, 12)),
+    GROUND(156, 18) + '<g filter="url(#sh-stand)">' +
+    '<path d="M226 414q94-23 188 0l22 27q-116 24-232 0z" fill="url(#stand-glass)" stroke="#c3dbe7" stroke-width="3"/>' +
+    '<ellipse cx="320" cy="414" rx="94" ry="18" fill="#fff" opacity=".3"/>' +
+    '<g transform="translate(320 235) rotate(-4) translate(-320 -235)">' +
+    '<rect x="246" y="70" width="164" height="304" rx="13" fill="url(#stand-glass)" stroke="#b6d1df" stroke-width="4"/>' +
+    '<rect x="238" y="76" width="164" height="304" rx="12" fill="#f4fbfe" opacity=".42" stroke="#fff" stroke-width="3"/>' +
+    SCBODY('stand-print', 238, 76, 164, 304, 12, true) +
+    '<path d="M250 94 314 365" stroke="#fff" stroke-width="18" opacity=".14"/>' +
+    '<path d="M252 92h18" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".8"/>' +
+    '<path d="M402 101v267" stroke="#7897aa" stroke-width="3" opacity=".32"/></g></g>');
+
+  ART.swing = SVG96('swing-arcs', BDEF('swing', LG('swing-liquid', [['0', '#f7d5e2'], ['1', '#b9dceb']])) ,
+    GROUND(112, 15) + '<g filter="url(#sh-swing)">' +
+    RING(320, 70, 24, '#d8ae58', 7) + '<path d="M320 94v24" stroke="#d8ae58" stroke-width="7"/>' +
+    '<path d="M237 170q-44 58-20 119m186-119q44 58 20 119" fill="none" stroke="#d8ae58" stroke-width="5" stroke-linecap="round" opacity=".55"/>' +
+    '<circle cx="320" cy="286" r="145" fill="url(#swing-liquid)" stroke="#eec9d8" stroke-width="7"/>' +
+    '<circle cx="320" cy="286" r="128" fill="none" stroke="#fff" stroke-width="3" opacity=".6"/>' +
+    GLIT(272, 238, 17, '#fff', .7) + GLIT(363, 221, 12, '#fff2cf', .8) + GLIT(349, 327, 16, '#fff', .58) +
+    GLIT(253, 326, 10, '#dbaab8', .62) + GLIT(387, 289, 8, '#fff', .68) +
+    '<path d="M236 218a121 121 0 0 1 93-54" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".42"/></g>');
+
+  ART.lamp = SVG96('lamp-layers', BDEF('lamp', LG('lamp-glow', [['0', '#405978'], ['1', '#f1d38b']])) ,
+    GROUND(115, 16) + '<g filter="url(#sh-lamp)">' +
+    '<path d="M320 72v26m-78 12 18 23m138-23-18 23" stroke="#e5c477" stroke-width="7" stroke-linecap="round"/>' +
+    '<rect x="238" y="120" width="164" height="264" rx="58" fill="#33465e"/>' +
+    '<rect x="253" y="135" width="134" height="234" rx="48" fill="url(#lamp-glow)"/>' +
+    '<path d="M253 296q38-48 76-12t58-25v110H253Z" fill="#33465e" opacity=".62"/>' +
+    '<path d="M253 331q42-44 79-5t55-23v66H253Z" fill="#33465e" opacity=".76"/>' +
+    '<circle cx="325" cy="192" r="22" fill="#fff3cf" opacity=".88"/>' +
+    '<path d="M282 150h43" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".46"/>' +
+    '<path d="M278 400h84" stroke="#d7af5c" stroke-width="12" stroke-linecap="round"/></g>');
+
+  ART.charm = SVG96('charm-gem', BDEF('charm', LG('charm-resin', [['0', '#e4f3fb'], ['1', '#b8d8e8']])) ,
+    GROUND(108, 15) + '<g filter="url(#sh-charm)">' +
+    RING(320, 82, 26, '#d8ae58', 7) + '<path d="M320 108v34" stroke="#d8ae58" stroke-width="7"/>' +
+    '<rect x="236" y="144" width="168" height="236" rx="54" fill="url(#charm-resin)" stroke="#bcdcef" stroke-width="6"/>' +
+    '<path d="M320 190l64 64-64 64-64-64z" fill="url(#charm-gold)"/>' +
+    '<path d="M320 190l64 64H256z" fill="#fae8ad"/>' +
+    '<path d="M256 254h128l-64 64z" fill="#bd8834" opacity=".75"/>' +
+    '<path d="M253 170h43" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".72"/></g>');
+
+  ART.sflow = SVG96('sflow-waves', BDEF('sflow', LG('sflow-sea', [['0', '#f6c9d8'], ['1', '#a9d0e8']])) ,
+    GROUND(108, 15) + '<g filter="url(#sh-sflow)">' +
+    RING(320, 82, 26, '#d8ae58', 7) + '<path d="M320 108v30" stroke="#d8ae58" stroke-width="7"/>' +
+    '<rect x="235" y="138" width="170" height="258" rx="62" fill="url(#sflow-sea)" stroke="#eec9d8" stroke-width="6"/>' +
+    '<path d="M244 280q38-30 76 0t76 0m-152 43q38-30 76 0t76 0" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".72"/>' +
+    GLIT(278, 208, 14, '#fff', .72) + GLIT(366, 190, 10, '#fff', .7) + GLIT(360, 342, 13, '#fff2cf', .74) +
+    '<path d="M255 166h48" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".55"/></g>');
+
+  ART.metal = SVG96('metal-emboss', BDEF('metal'),
+    GROUND(105, 15) + '<g filter="url(#sh-metal)">' +
+    RING(320, 78, 24, '#c99a48', 7) + '<path d="M320 102v34" stroke="#c99a48" stroke-width="7"/>' +
+    '<rect x="244" y="140" width="152" height="240" rx="44" fill="url(#metal-gold)" stroke="#b98431" stroke-width="5"/>' +
+    '<rect x="265" y="165" width="110" height="188" rx="31" fill="none" stroke="#fff4cf" stroke-width="4" opacity=".72"/>' +
+    '<path d="M288 213h64m-64 35h64m-64 35h43" stroke="#fff4cf" stroke-width="7" stroke-linecap="round" opacity=".68"/>' +
+    '<path d="M278 178h58" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".48"/></g>');
+
+  ART.clip = SVG96('clip-spring', BDEF('clip', LG('clip-blue', [['0', '#d7edf8'], ['1', '#a9cfdf']])) ,
+    GROUND(122, 15) + '<g filter="url(#sh-clip)">' +
+    '<path d="M232 382V222l88-70 88 70v160z" fill="url(#clip-blue)" stroke="#9fc4dd" stroke-width="6"/>' +
+    '<path d="M232 282h176" stroke="#8fb6cb" stroke-width="9"/>' +
+    RING(284, 170, 22, '#8fb6cb', 7) + RING(356, 170, 22, '#8fb6cb', 7) +
+    '<circle cx="320" cy="282" r="22" fill="#d8ae58"/><circle cx="320" cy="282" r="8" fill="#fff4cf"/>' +
+    '<path d="M262 334h116" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".55"/></g>');
+
+  ART.masse = SVG96('masse-liquid', BDEF('masse', LG('masse-sea', [['0', '#d8edf6'], ['1', '#8ebbd3']])) ,
+    GROUND(122, 15) + '<g transform="translate(320 252) rotate(-5) translate(-320 -252)" filter="url(#sh-masse)">' +
+    '<rect x="218" y="116" width="204" height="270" rx="42" fill="#f7fbfd" stroke="#b7d4e2" stroke-width="6"/>' +
+    '<rect x="234" y="132" width="172" height="238" rx="32" fill="url(#masse-sea)"/>' +
+    '<path d="M234 276q43-31 86 0t86 0v94H234Z" fill="#c4e0eb" opacity=".7"/>' +
+    '<circle cx="286" cy="203" r="20" fill="#fff" opacity=".72"/><circle cx="358" cy="236" r="14" fill="#fff2cf" opacity=".78"/>' +
+    '<circle cx="323" cy="323" r="17" fill="#dbaab8" opacity=".58"/>' +
+    '<path d="M260 156h54" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".62"/></g>');
+
+  ART.shikishi = SVG96('shikishi-landscape', BDEF('shikishi', SCDEF('shikishi-print', 184, 68, 272, 372, 17)),
+    GROUND(154, 18) + '<g transform="translate(320 254) rotate(-5) translate(-320 -254)" filter="url(#sh-shikishi)">' +
+    '<rect x="177" y="76" width="272" height="372" rx="19" fill="#8b7c6a" opacity=".2"/>' +
+    '<rect x="184" y="68" width="272" height="372" rx="17" fill="#f4ead8" stroke="#d6c6ac" stroke-width="3"/>' +
+    '<rect x="195" y="79" width="250" height="350" rx="11" fill="#fffaf0"/>' +
+    SCBODY('shikishi-print', 184, 68, 272, 372, 17, false) +
+    '<path d="M210 104 345 393" stroke="#fff" stroke-width="35" opacity=".08"/>' +
+    '<rect x="184" y="68" width="272" height="372" rx="17" fill="none" stroke="#fff" stroke-width="4" opacity=".7"/></g>');
+
+  ART.post = SVG96('post-stamp', BDEF('post', SCDEF('post-print', 176, 98, 288, 196, 5)),
+    GROUND(148, 17) + '<g transform="translate(320 252) rotate(4) translate(-320 -252)" filter="url(#sh-post)">' +
+    '<rect x="164" y="82" width="312" height="250" rx="14" fill="#fffdf7" stroke="#e4dac8" stroke-width="3"/>' +
+    SCBODY('post-print', 176, 98, 288, 196, 5, false) +
+    '<rect x="402" y="119" width="48" height="48" rx="5" fill="#f7d9e2" stroke="#e4b9c8" stroke-width="3"/>' +
+    '<circle cx="426" cy="143" r="14" fill="none" stroke="#d7a6b7" stroke-width="3"/>' +
+    '<path d="M235 319h142m-142 25h174" stroke="#d8cebf" stroke-width="6" stroke-linecap="round"/>' +
+    '<ellipse cx="330" cy="279" rx="62" ry="35" fill="none" stroke="#cfa8b5" stroke-width="4" opacity=".7" transform="rotate(-12 330 279)"/>' +
+    '<path d="M285 278h87m-73 16h55" stroke="#cfa8b5" stroke-width="3" opacity=".7" transform="rotate(-12 330 279)"/></g>');
+
+  ART.instax = SVG96('instax-photo', BDEF('instax', SCDEF('instax-print', 175, 64, 290, 286, 3)),
+    GROUND(150, 18) + '<g transform="translate(320 250) rotate(7) translate(-320 -250)" filter="url(#sh-instax)">' +
+    '<rect x="164" y="53" width="312" height="384" rx="8" fill="#f8f3e9" stroke="#fff" stroke-width="3"/>' +
+    SCBODY('instax-print', 175, 64, 290, 286, 3, false) +
+    '<rect x="175" y="64" width="290" height="286" rx="3" fill="none" stroke="#b9b1a4" stroke-width="2" opacity=".5"/>' +
+    '<path d="M183 381h274" stroke="#d8d0c3" stroke-width="3" opacity=".5"/>' +
+    '<path d="M177 65h286" stroke="#fff" stroke-width="4" opacity=".7"/></g>');
+
+  ART.laser = SVG96('laser-barcode', BDEF('laser', LG('laser-holo', [['0', '#f7d4e1'], ['.35', '#c4e2ef'], ['.68', '#f5e5ac'], ['1', '#d9c7ea']])) ,
+    GROUND(145, 17) + '<g transform="translate(320 250) rotate(-6) translate(-320 -250)" filter="url(#sh-laser)">' +
+    '<path d="M188 100h264v300H188z" fill="url(#laser-holo)" stroke="#fff" stroke-width="4"/>' +
+    '<path d="M214 100v300" stroke="#fff" stroke-width="3" stroke-dasharray="5 9" opacity=".72"/>' +
+    '<circle cx="320" cy="221" r="58" fill="#fff" opacity=".22"/>' +
+    '<path d="M283 221q37-52 74 0-37 52-74 0z" fill="#fff" opacity=".3"/>' +
+    '<path d="M248 332h144m-144 22h144" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".55"/>' +
+    '<path d="M260 375v28m12-28v28m12-28v28m18-28v28m9-28v28m17-28v28m12-28v28m13-28v28m17-28v28m12-28v28" stroke="#5f6270" stroke-width="4" opacity=".55"/>' +
+    '<path d="M205 122h66" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".52"/></g>');
+
+  ART.guka = SVG96('guka-layers', BDEF('guka', LG('guka-pink', [['0', '#f8dce6'], ['1', '#d6b9dc']])) ,
+    GROUND(123, 15) + '<g filter="url(#sh-guka)">' +
+    '<rect x="214" y="126" width="212" height="254" rx="28" fill="#d3c4e3" transform="rotate(8 320 253)"/>' +
+    '<rect x="225" y="116" width="190" height="260" rx="26" fill="#f6e8ef" stroke="#fff" stroke-width="5" transform="rotate(-5 320 246)"/>' +
+    '<rect x="239" y="132" width="162" height="224" rx="20" fill="url(#guka-pink)"/>' +
+    '<circle cx="320" cy="218" r="42" fill="#fff" opacity=".35"/>' +
+    '<path d="M276 298q44-38 88 0" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".58"/>' +
+    '<path d="M258 154h48" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".55"/></g>');
+
+  ART.sticker = SVG96('sticker-diecut', BDEF('sticker', SCDEF('sticker-print', 172, 108, 296, 260, 50)),
+    GROUND(144, 17) + '<g transform="translate(320 242) rotate(-7) translate(-320 -242)" filter="url(#sh-sticker)">' +
+    '<path d="M226 110q94-42 188 0 42 94 0 188-94 42-188 0-42-94 0-188z" fill="#fffdf7" stroke="#e9e2d7" stroke-width="4"/>' +
+    SCBODY('sticker-print', 172, 108, 296, 260, 50, false) +
+    '<path d="M201 160 378 337" stroke="#fff" stroke-width="18" opacity=".18"/>' +
+    '<path d="M212 137h58" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".62"/></g>');
+
+  ART.film = SVG96('film-frames', BDEF('film', SCDEF('film-print', 248, 142, 144, 190, 4)),
+    GROUND(126, 16) + '<g transform="translate(320 250) rotate(4) translate(-320 -250)" filter="url(#sh-film)">' +
+    '<rect x="218" y="80" width="204" height="340" rx="18" fill="#414853"/>' +
+    '<rect x="232" y="96" width="176" height="308" rx="12" fill="#f6efe4"/>' +
+    SCBODY('film-print', 248, 142, 144, 190, 4, false) +
+    '<path d="M248 365h144" stroke="#c7bbaa" stroke-width="5" stroke-linecap="round"/>' +
+    '<g fill="#aeb6c0"><rect x="232" y="110" width="22" height="12" rx="3"/><rect x="270" y="110" width="22" height="12" rx="3"/><rect x="308" y="110" width="22" height="12" rx="3"/><rect x="346" y="110" width="22" height="12" rx="3"/><rect x="384" y="110" width="22" height="12" rx="3"/><rect x="232" y="378" width="22" height="12" rx="3"/><rect x="270" y="378" width="22" height="12" rx="3"/><rect x="308" y="378" width="22" height="12" rx="3"/><rect x="346" y="378" width="22" height="12" rx="3"/><rect x="384" y="378" width="22" height="12" rx="3"/></g></g>');
+
+  ART.stamp = SVG96('stamp-imprint', BDEF('stamp', LG('stamp-ink', [['0', '#f3c6d6'], ['1', '#d990aa']])) ,
+    GROUND(139, 17) + '<g filter="url(#sh-stamp)">' +
+    '<ellipse cx="259" cy="171" rx="72" ry="28" fill="#dceef7"/>' +
+    '<path d="M215 172v58c0 38 88 38 88 0v-58z" fill="#dceef7"/>' +
+    '<path d="M228 224h62l20 48H208z" fill="#bcdcef"/>' +
+    '<rect x="198" y="270" width="174" height="66" rx="12" fill="#eef7fd" stroke="#9fc4dd" stroke-width="5"/>' +
+    '<path d="M220 303h130" stroke="url(#stamp-ink)" stroke-width="14" stroke-linecap="round"/>' +
+    '<g transform="rotate(-12 433 349)"><circle cx="433" cy="349" r="67" fill="url(#stamp-ink)" opacity=".32"/>' +
+    '<circle cx="433" cy="349" r="51" fill="none" stroke="#d990aa" stroke-width="6" opacity=".75"/>' +
+    '<path d="M433 315v68m-34-34h68" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".78"/></g></g>');
+
+  ART.crystal = SVG96('crystal-magnet', BDEF('crystal', SCDEF('crystal-inner', 240, 145, 160, 220, 40)),
+    GROUND(139, 17) + '<g transform="translate(320 238) rotate(6) translate(-320 -238)" filter="url(#sh-crystal)">' +
+    '<rect x="218" y="118" width="204" height="264" rx="48" fill="#dcecf4" stroke="#fff" stroke-width="5"/>' +
+    '<rect x="240" y="145" width="160" height="220" rx="40" fill="url(#crystal-glass)"/>' +
+    '<path d="M240 282q40-28 80 0t80 0v83H240Z" fill="#c5e0ec" opacity=".7"/>' +
+    '<path d="M283 319l17-91 22 91z" fill="#fff" opacity=".86"/>' +
+    '<path d="M318 326l22-123 24 123z" fill="#fff" opacity=".92"/>' +
+    '<path d="M354 318l18-70 19 70z" fill="#fff" opacity=".78"/>' +
+    '<path d="M265 178h52" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".66"/>' +
+    GLIT(361, 182, 11, '#f5d76e', .82) + '</g>');
+
+  ART.parfum = SVG96('parfum-bottle', BDEF('parfum', LG('parfum-rose', [['0', '#f4c6d5'], ['1', '#df97ad']])) ,
+    GROUND(108, 15) + '<g filter="url(#sh-parfum)">' +
+    '<rect x="285" y="76" width="70" height="62" rx="15" fill="url(#parfum-gold)"/>' +
+    '<path d="M296 136v44h48v-44z" fill="#e8f1f9"/>' +
+    '<rect x="248" y="174" width="144" height="220" rx="42" fill="#f5fafe" stroke="#d5e6f2" stroke-width="5"/>' +
+    '<path d="M266 244h108v112a28 28 0 0 1-28 28h-52a28 28 0 0 1-28-28z" fill="url(#parfum-rose)"/>' +
+    '<rect x="286" y="274" width="68" height="66" rx="8" fill="#fffaf0" opacity=".9"/>' +
+    '<path d="M302 298h36m-36 18h25" stroke="#c99a48" stroke-width="5" stroke-linecap="round"/>' +
+    '<path d="M270 198h46" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".62"/></g>');
+
+  ART.bag = SVG96('bag-canvas', BDEF('bag', LG('bag-cloth', [['0', '#f1e6cf'], ['1', '#cdbb9b']])) ,
+    GROUND(140, 17) + '<g filter="url(#sh-bag)">' +
+    '<path d="M259 196q-4-112 61-112t61 112" fill="none" stroke="#b8a583" stroke-width="18"/>' +
+    '<path d="M259 196q-4-112 61-112t61 112" fill="none" stroke="#e6d7ba" stroke-width="11"/>' +
+    '<path d="M208 176h224l-18 232H226z" fill="url(#bag-cloth)" stroke="#bfae8f" stroke-width="4"/>' +
+    '<path d="M226 196h188" stroke="#fff" stroke-width="5" opacity=".45"/>' +
+    '<rect x="278" y="274" width="84" height="62" rx="8" fill="#f7efdf" stroke="#c9b89a" stroke-width="3"/>' +
+    '<path d="M298 296h44m-44 18h29" stroke="#b9a788" stroke-width="5" stroke-linecap="round"/>' +
+    '<path d="M244 222v152m152-152v152" stroke="#b8a583" stroke-width="3" opacity=".36"/></g>');
+
+  ART.doll = SVG96('doll-back', BDEF('doll', LG('doll-hair', [['0', '#6f5961'], ['1', '#463c45']]) + LG('doll-dress', [['0', '#f1c7d5'], ['1', '#c98fa7']])) ,
+    GROUND(112, 15) + '<g filter="url(#sh-doll)">' +
+    '<path d="M257 175q-8-79 63-79t63 79v95q-63 38-126 0z" fill="url(#doll-hair)"/>' +
+    '<path d="M268 145q52-42 104 0m-94 21q42-34 84 0m-74 23q32-25 64 0" fill="none" stroke="#9a7e87" stroke-width="5" opacity=".55"/>' +
+    '<path d="M276 241h88l54 154H222z" fill="url(#doll-dress)"/>' +
+    '<path d="M252 306q68 30 136 0m-124 47q56 25 112 0" fill="none" stroke="#fff" stroke-width="4" opacity=".32"/>' +
+    '<path d="M286 245q34 24 68 0" fill="none" stroke="#f6e2ea" stroke-width="12"/>' +
+    '<path d="M320 104c-22-24-52-11-45 12 5 17 30 22 45-12z" fill="#e7bd63"/>' +
+    '<path d="M320 104c22-24 52-11 45 12-5 17-30 22-45-12z" fill="#e7bd63"/>' +
+    '<circle cx="320" cy="104" r="13" fill="#f4d78e"/>' +
+    '<path d="M278 395v32m84-32v32" stroke="#d9b7a4" stroke-width="18" stroke-linecap="round"/></g>');
+
+  ART.plushk = SVG96('plushk-strap', BDEF('plushk', RG('plushk-cream', [['0', '#fffdf3'], ['.58', '#eee2c9'], ['1', '#cbbba0']]) + LG('plushk-strap', [['0', '#c4dce8'], ['1', '#7fa9bf']])) ,
+    GROUND(145, 18) + '<g filter="url(#sh-plushk)">' +
+    '<path d="M393 232c78-30 104-116 55-157" fill="none" stroke="#6f93a6" stroke-width="20" stroke-linecap="round" opacity=".18" transform="translate(5 7)"/>' +
+    '<path d="M393 232c78-30 104-116 55-157" fill="none" stroke="url(#plushk-strap)" stroke-width="17" stroke-linecap="round"/>' +
+    '<path d="M400 224c61-30 84-91 49-131" fill="none" stroke="#e7f2f6" stroke-width="4" stroke-linecap="round" opacity=".6"/>' +
+    RING(448, 74, 24, '#d5ad5e', 8) +
+    '<path d="M354 238c-50-28-66-79-38-115 24-30 63-36 97-20 37-44 107-30 125 12 20 43-5 86-44 102 14 37-4 74-37 91-38 19-81 0-97-30-31 12-62-2-74-22-14-19-11-42 2-57-17-9-24-31-17-50 7-20 29-31 51-27 12-36 49-56 84-47 33 8 54 35 56 66 32 1 60 21 68 49 9 34-10 64-40 75-13 39-47 65-83 60-32 39-86 50-126 23z" fill="url(#plushk-cream)"/>' +
+    '<path d="M346 246c20 24 50 30 74 14" fill="none" stroke="#b5a58c" stroke-width="4" stroke-linecap="round" stroke-dasharray="4 8" opacity=".55"/>' +
+    '<path d="M384 211c-15-20-10-42 8-53 17-10 37-3 44 12-18-8-32 1-34 15-2 12 3 22 12 28-11 8-22 8-30-2z" fill="#c48c9d"/>' +
+    '<path d="M304 182q28-26 57-18" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".32"/></g>');
+
+  ART.plush = SVG96('plush-seated', BDEF('plush', RG('plush-cream', [['0', '#fffdf3'], ['.58', '#eee2c9'], ['1', '#cbbba0']])) ,
+    GROUND(138, 17) + '<g filter="url(#sh-plush)">' +
+    '<circle cx="262" cy="170" r="44" fill="url(#plush-cream)"/><circle cx="378" cy="170" r="44" fill="url(#plush-cream)"/>' +
+    '<ellipse cx="320" cy="232" rx="118" ry="108" fill="url(#plush-cream)"/>' +
+    '<ellipse cx="320" cy="330" rx="96" ry="112" fill="url(#plush-cream)"/>' +
+    '<ellipse cx="247" cy="330" rx="42" ry="66" fill="url(#plush-cream)" transform="rotate(18 247 330)"/>' +
+    '<ellipse cx="393" cy="330" rx="42" ry="66" fill="url(#plush-cream)" transform="rotate(-18 393 330)"/>' +
+    '<ellipse cx="270" cy="414" rx="45" ry="30" fill="url(#plush-cream)"/><ellipse cx="370" cy="414" rx="45" ry="30" fill="url(#plush-cream)"/>' +
+    '<path d="M320 288v66m-30 18q30 22 60 0" fill="none" stroke="#c8b89f" stroke-width="4" stroke-linecap="round" stroke-dasharray="4 7" opacity=".6"/>' +
+    '<path d="M279 172q41-28 82 0" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".3"/></g>');
+
+  ART.bookmk = SVG96('bookmk-magnetic', BDEF('bookmk', LG('bookmk-sky', [['0', '#c8e2ef'], ['1', '#d9c7e5']])) ,
+    GROUND(100, 14) + '<g transform="translate(320 250) rotate(-4) translate(-320 -250)" filter="url(#sh-bookmk)">' +
+    '<path d="M267 88h106v324l-53-34-53 34z" fill="url(#bookmk-sky)" stroke="#fff" stroke-width="5"/>' +
+    '<path d="M282 105h76v274l-38-25-38 25z" fill="#fff" opacity=".24"/>' +
+    '<circle cx="320" cy="194" r="35" fill="#fff2cf" opacity=".78"/>' +
+    '<path d="M286 294q34-42 68 0v72h-68z" fill="#8faec5" opacity=".72"/>' +
+    '<path d="M298 337h44" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".6"/>' +
+    '<rect x="287" y="366" width="66" height="15" rx="7" fill="#d9b65f"/></g>');
+
+  ART.ear = SVG96('ear-drop', BDEF('ear'),
+    GROUND(104, 14) + '<g filter="url(#sh-ear)">' +
+    RING(246, 159, 31, '#d5ad5e', 7) + RING(394, 159, 31, '#d5ad5e', 7) +
+    '<path d="M246 190v54m148-54v54" stroke="#d5ad5e" stroke-width="7"/>' +
+    '<path d="M246 244c-38 48-31 94 0 94s38-46 0-94z" fill="#f2c6d5" stroke="#fff" stroke-width="4"/>' +
+    '<path d="M394 244c-38 48-31 94 0 94s38-46 0-94z" fill="#c4e2ef" stroke="#fff" stroke-width="4"/>' +
+    '<path d="M231 286q15 22 30 0m117 0q15 22 30 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".62"/></g>');
+
+  ART.ring = SVG96('ring-gem', BDEF('ring'),
+    GROUND(111, 15) + '<g transform="translate(320 278) rotate(-8) translate(-320 -278)" filter="url(#sh-ring)">' +
+    '<circle cx="320" cy="292" r="104" fill="none" stroke="url(#ring-gold)" stroke-width="30"/>' +
+    '<circle cx="320" cy="292" r="104" fill="none" stroke="#fff0b8" stroke-width="5" opacity=".55"/>' +
+    '<path d="M278 185h84l30 42-72 50-72-50z" fill="url(#ring-gold)"/>' +
+    '<path d="M320 197l31 31-31 31-31-31z" fill="#f2c6d5"/>' +
+    '<path d="M320 197l31 31h-62z" fill="#fff0f4" opacity=".72"/>' +
+    '<path d="M289 228h62l-31 31z" fill="#c98fa7" opacity=".58"/></g>');
+
+  ART.neck = SVG96('neck-drop', BDEF('neck'),
+    GROUND(107, 14) + '<g filter="url(#sh-neck)">' +
+    '<path d="M211 120q109 232 218 0" fill="none" stroke="url(#neck-gold)" stroke-width="8"/>' +
+    '<path d="M211 120q109 232 218 0" fill="none" stroke="#fff0b8" stroke-width="3" opacity=".5"/>' +
+    RING(320, 337, 20, '#d5ad5e', 6) +
+    '<path d="M320 356c-48 57-38 107 0 107s48-50 0-107z" fill="#c4e2ef" stroke="#fff" stroke-width="4"/>' +
+    '<path d="M300 405q20 25 40 0" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".62"/></g>');
+
+  ART.brace = SVG96('brace-beads', BDEF('brace'),
+    GROUND(120, 15) + '<g transform="translate(320 252) rotate(-12) translate(-320 -252)" filter="url(#sh-brace)">' +
+    '<ellipse cx="320" cy="252" rx="137" ry="92" fill="none" stroke="#c7b28f" stroke-width="5"/>' +
+    '<circle cx="207" cy="205" r="24" fill="#f2c6d5"/><circle cx="247" cy="169" r="24" fill="#f7e3b5"/>' +
+    '<circle cx="302" cy="157" r="24" fill="#c4e2ef"/><circle cx="360" cy="169" r="24" fill="#d9c7e5"/>' +
+    '<circle cx="407" cy="205" r="24" fill="#f2c6d5"/><circle cx="425" cy="262" r="24" fill="#f7e3b5"/>' +
+    '<circle cx="399" cy="318" r="24" fill="#c4e2ef"/><circle cx="349" cy="345" r="24" fill="#d9c7e5"/>' +
+    '<circle cx="291" cy="345" r="24" fill="#f2c6d5"/><circle cx="241" cy="318" r="24" fill="#f7e3b5"/>' +
+    '<circle cx="215" cy="262" r="24" fill="#c4e2ef"/>' +
+    '<path d="M238 184q82-57 164 0" fill="none" stroke="#fff" stroke-width="5" opacity=".35"/></g>');
+
+  ART.beret = SVG96('beret-brim', BDEF('beret', RG('beret-cloth', [['0', '#efb7c9'], ['.65', '#c98fa7'], ['1', '#9f6f85']])) ,
+    GROUND(143, 17) + '<g transform="translate(320 250) rotate(-7) translate(-320 -250)" filter="url(#sh-beret)">' +
+    '<path d="M196 292q-18-141 124-166 142 25 124 166-124 55-248 0z" fill="url(#beret-cloth)"/>' +
+    '<path d="M176 300q144 70 288 0 22 54-144 70-166-16-144-70z" fill="#a9778d"/>' +
+    '<path d="M188 306q132 54 264 0" fill="none" stroke="#fff" stroke-width="6" opacity=".28"/>' +
+    '<path d="M320 128v-34" stroke="#9f6f85" stroke-width="16" stroke-linecap="round"/>' +
+    '<circle cx="320" cy="91" r="13" fill="#c98fa7"/>' +
+    '<path d="M229 217q91-46 182 0" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".18"/>' +
+    '<g fill="#fff" opacity=".16"><circle cx="260" cy="250" r="5"/><circle cx="298" cy="272" r="4"/><circle cx="352" cy="252" r="5"/><circle cx="390" cy="225" r="4"/></g></g>');
+
+  ART.umb = SVG96('umbrella-canopy', BDEF('umb', LG('umb-canopy', [['0', '#f3c9d9'], ['.5', '#d8c9e7'], ['1', '#b8d9e8']])) ,
+    GROUND(148, 17) + '<g filter="url(#sh-umb)">' +
+    '<path d="M153 280q22-176 167-176t167 176q-56-38-111 0-56-38-112 0-55-38-111 0z" fill="url(#umb-canopy)" stroke="#fff" stroke-width="4"/>' +
+    '<path d="M320 104v282q0 62 62 62 37 0 37-34" fill="none" stroke="#b99a62" stroke-width="13" stroke-linecap="round"/>' +
+    '<path d="M320 112v270" stroke="#fff" stroke-width="4" opacity=".42"/>' +
+    '<path d="M212 196q108-70 216 0" fill="none" stroke="#fff" stroke-width="6" opacity=".3"/>' +
+    '<path d="M320 104q-28-34 0-55 28 21 0 55z" fill="#d5ad5e"/></g>');
+
+  XZ.SHOP_ART = ART;
   /* 图种反查：gid → 目录条目的 a；cat → 定制品类的 a（定制谷子没有 gid）。 */
   XZ.goodsArtKind = function (ref) {
     if (ref && ref.a) return ref.a;
@@ -1891,7 +2111,18 @@
     var kind = XZ.goodsArtKind(ref);
     var alt = ' alt="' + XZ.esc((ref && (ref.n || ref.name)) || (em || '周边')) + '"';
     if (key) return '<img class="' + (cls || 'goods-art') + ' user" loading="lazy" decoding="async"' + alt + ' data-media="' + XZ.esc(key) + '">';
-    if (kind && XZ.SHOP_ART[kind]) return '<span class="' + (cls || 'goods-art') + '" aria-hidden="true">' + XZ.SHOP_ART[kind] + '</span>';
+    if (kind && XZ.SHOP_ART[kind]) {
+      /* 每幅默认图自带一整套 <defs>（渐变／滤镜／clipPath），而同一款会在货架、
+         购物车、订单、聊天卡里同时出现很多份。ID 不改名的话，url(#...) 认的
+         永远是文档里第一份——那一份常在被 hidden 的面板里，渐变解析不到，
+         商品本体就整块不画，只剩一枚实心阴影（2026-11-26 线上购买那列全空的真因）。
+         给这一份单独命名空间，各自认各自的 defs。 */
+      var svg = XZ.SHOP_ART[kind];
+      var ns = 'ga' + (XZ._artSeq = (XZ._artSeq || 0) + 1);
+      svg = svg.replace(/\bid="([^"]+)"/g, function (_, id) { return 'id="' + ns + '-' + id + '"'; })
+               .replace(/url\(#([^)]+)\)/g, function (_, id) { return 'url(#' + ns + '-' + id + ')'; });
+      return '<span class="' + (cls || 'goods-art') + '" aria-hidden="true">' + svg + '</span>';
+    }
     return '<span class="' + (cls || 'goods-art') + ' plain" aria-hidden="true"><i class="ga-em">' + XZ.esc(em || '物') + '</i></span>';
   };
 })();

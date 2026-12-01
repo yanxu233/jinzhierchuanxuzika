@@ -5,7 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
-const ROOT = 'C:/Users/Administrator/Desktop/序字卡', OUT = __dirname;
+const ROOT = path.resolve(__dirname, '..'), OUT = __dirname;
 const PORT = 8791;
 const URL = 'http://127.0.0.1:' + PORT + '/index.html';
 const PROFILE = path.join(require('os').tmpdir(), 'xz-beauty-tabs-' + Date.now());
@@ -50,11 +50,22 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
   ok('预览块常驻', await ev(`!!document.querySelector('#lkPv .msg-bubble')`), null);
   ok('六块 pane 都在 DOM', (await ev(`document.querySelectorAll('.lk-pane').length`)) === 6, null);
   ok('范围开关两枚（改全部 / 只改这一位）', (await ev(`document.querySelectorAll('#lkScope button[data-scope]').length`)) === 2, null);
+  /* v165：选中态靠填底认，不再在丸子外面套一圈方框 */
+  ok('选中丸子不再套方框（无内环、边框透明）', await ev(`(function(){
+    var b=document.querySelector('#lkScope button.on'); if(!b) return false;
+    var s=getComputedStyle(b);
+    return s.boxShadow==='none' && s.borderTopColor==='rgba(0, 0, 0, 0)';
+  })()`), null);
+  ok('分段控件选中也不套内环（只留浮起影）', await ev(`(function(){
+    var b=document.querySelector('.seg button.on'); if(!b) return false;
+    var s=getComputedStyle(b);
+    return s.boxShadow.indexOf('inset')<0 && s.borderTopColor==='rgba(0, 0, 0, 0)';
+  })()`), null);
 
   console.log('\n=== B. 一次只露一块 ===');
   const expect = {
     bub: ['我的气泡', 'TA 的气泡', '字号', '内距', '圆角', '气泡透明度', '位置', '形状'],
-    page: ['顶栏不透明度', '输入栏不透明度', '顶栏底栏材质', '发送键底色', '主题与主色', '翻历史淡出顶栏'],
+    page: ['顶栏不透明度', '输入栏不透明度', '顶栏底栏材质', '发送键底色', '翻历史淡出顶栏'],
     bg: ['添加图片', '铺满方式', '水平位置', '垂直位置', '缩放'],
     sch: ['方案名', '导出当前', '导入方案'],
     one: ['这一位']
@@ -63,7 +74,8 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
     await ev(`(function(){var b=document.querySelector('#lkTabs button[data-t="${t}"]');b.click();return 1})()`); await sleep(120);
     const vis = await ev(`Array.from(document.querySelectorAll('.lk-pane')).filter(p=>!p.hidden).map(p=>p.dataset.p)`);
     ok('切到 ' + t + ' 只露一块', JSON.stringify(vis) === JSON.stringify([t]), vis);
-    const ktexts = await ev(`Array.from(document.querySelectorAll('.lk-pane[data-p="${t}"] .k')).map(k=>((k.childNodes[0]||{}).textContent||'').trim())`);
+    /* 2026-11-28：气泡那两块改成 .lk-bub-hd（不再是一行 .k 标题），一起收进来 */
+    const ktexts = await ev(`Array.from(document.querySelectorAll('.lk-pane[data-p="${t}"] .k, .lk-pane[data-p="${t}"] .lk-bub-hd')).map(k=>((k.childNodes[0]||{}).textContent||'').trim())`);
     const missing = (expect[t] || []).filter(x => ktexts.indexOf(x) < 0);
     ok(t + ' 块内容含 ' + expect[t].join('/'), missing.length === 0, { ktexts, missing });
     const onTabs = await ev(`Array.from(document.querySelectorAll('#lkTabs button.on')).map(b=>b.dataset.t)`);
@@ -72,13 +84,17 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
 
   console.log('\n=== C. 控件仍然可用（切到各块点一下） ===');
   await ev(`(function(){document.querySelector('#lkTabs button[data-t="page"]').click();return 1})()`); await sleep(120);
-  /* 2026-11-21：外观/雪/主色在独立页，「页」块只剩跳转——点它应当落到 #stTheme。 */
-  await ev(`(function(){document.querySelector('.lk-pane[data-p="page"] [data-a="sitetheme"]').click();return 1})()`); await sleep(350);
+  /* 2026-11-28：主题成了「外观」页签条上的同级一枚，页块里那条「主题与主色 · 去调整」撤了
+     （同一页里再摆一条指路＝两条入口）。这里改成反向对照：它不该再出现；
+     主题页本身仍要能独立开、外观切换要生效。 */
+  ok('反向对照：页块里不再有「主题与主色 · 去调整」那一条',
+    await ev(`!document.querySelector('.lk-pane[data-p="page"] [data-a="sitetheme"]')`) === true);
   const themeBefore = await ev(`XZ.data.settings.theme`);
+  await ev(`XZ.closeSheet(); XZ.openSiteTheme(); 1`); await sleep(350);
   const siteOpen = await ev(`!!document.querySelector('#stTheme') && document.querySelectorAll('.ac-b').length > 0`);
   await ev(`(function(){var bs=document.querySelectorAll('#stTheme button');var b=Array.from(bs).find(x=>x.dataset.v!==(XZ.data.settings.theme||'glass'));b.click();return 1})()`); await sleep(120);
   const themeAfter = await ev(`XZ.data.settings.theme`);
-  ok('主题与主色页可打开且外观切换生效', siteOpen === true && themeBefore !== themeAfter, { siteOpen, themeBefore, themeAfter });
+  ok('主题与主色页仍能独立打开、外观切换生效', siteOpen === true && themeBefore !== themeAfter, { siteOpen, themeBefore, themeAfter });
   await ev(`XZ.closeSheet(); XZ.openBeautySettings()`); await sleep(350);
   await ev(`(function(){document.querySelector('#lkTabs button[data-t="bub"]').click();return 1})()`); await sleep(120);
   const lookBefore = await ev(`JSON.stringify(XZ.data.settings.look)`);

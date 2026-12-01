@@ -135,9 +135,9 @@ function getJSON(p) {
     await nav();
 
     /* 收干随机性：一条回话一条、纯文字（媒体掷签全关），引用=100、撤回/补发关，
-       已读不回/主动开口/信箱/红包/一起听/拼句全关——只留引用这一件事。 */
+       已读不回/主动开口/信箱/红包/拼句全关——只留引用这一件事。 */
     await ev(`(function(){
-      var s = XZ.data.settings;
+      var s = XZ.behaviorOf(XZ.contactId());
       s.pokeProb = 0; s.bubbles = 1;
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.stkLikePct = 0; s.stkWantPct = 0;
@@ -147,7 +147,6 @@ function getJSON(p) {
       s.strayOn = true; s.strayProb = 0;
       s.asChat = { on:false, pct:0, minMin:1, maxMin:2, minN:1, maxN:1 };
       s.rpAuto = { pct: 0, daily: 0 };
-      try { var pc = XZ.plCfg(); pc.reqProb = 0; XZ.data.settings.player = pc; } catch (e) {}
       if (s.mail) s.mail.on = false;
       if (s.multiCard) s.multiCard.on = false;
       XZ.touch(); XZ.flush();
@@ -228,7 +227,7 @@ function getJSON(p) {
 
     /* ============ [5] 文字引用不回归 ============ */
     console.log('\n[5] 文字引用不回归（反向：不画缩略图）');
-    await ev(`(function(){ XZ.data.settings.quoteProb = 0; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 0; XZ.save(); })()`);
     await ev(`XZ.push('me', '纯文字一句', null, XZ.contactId());`);
     const textQ = await ev(`(function(){
       /* 直接按 quotePayloadOf 口径验：文字只给 text，无 img/inline */

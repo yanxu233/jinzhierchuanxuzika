@@ -1,5 +1,5 @@
 {
-  "assetVersion": 112230,
+  "assetVersion": 120112,
   "base": [
     "./",
     "./index.html",
@@ -17,6 +17,8 @@
   ],
   "scripts": [
     "js/version.js",
+    "js/diag.js",
+    "js/changelog.js",
     "js/seed.js",
     "js/core.js",
     "js/lang-table.js",
@@ -31,16 +33,18 @@
     "js/media.js",
     "js/minimax.js",
     "js/cutout.js",
+    "js/viewport.js",
     "js/ask.js",
-    "js/player.js",
     "js/glyph.js",
     "js/box.js",
     "js/cabinet.js",
     "js/spirit.js",
     "js/period.js",
-    "js/view-player.js",
     "js/view-cards.js",
+    "js/shop-art.js",
+    "js/gift-panel.js",
     "js/view-chuanxun.js",
+    "js/view-shop.js",
     "js/view-letter.js",
     "js/view-xinxun.js",
     "js/view-glyph.js",
@@ -52,12 +56,12 @@
     "js/winter.js",
     "js/boot.js",
     "js/custom-look.js",
-    "js/app.js"
+    "js/backnav.js",
+    "js/app.js",
+    "js/swipe-nav.js"
   ],
   "assets": [
     "./assets/winter/horizon-snow.webp",
-    "./assets/winter/chat-snow.webp",
-    "./assets/winter/chat-snow-night.webp",
     "./assets/winter/art/snowflake-ornate.svg"
   ]
 }

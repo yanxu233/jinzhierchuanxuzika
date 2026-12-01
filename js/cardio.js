@@ -337,8 +337,10 @@
     (list || []).forEach(function (g) {
       if (!g || !g.cards || !g.cards.length) return;
       var sc = scope || (g.scope === 'own' ? 'own' : 'public');
-      /* 专属组一律绑给这一位：别家带来的 contactId 是他们那边的编号，本站认不得 */
-      var owner = sc === 'own' ? cid : '';
+      /* 自家包保留原 owner；外部包的 contactId 是别站编号，一律落到当前这一位。 */
+      var owner = sc === 'own'
+        ? ((opts.preserveOwners && g.contactId && XZ.contact(g.contactId)) ? g.contactId : cid)
+        : '';
       var target = null;
       XZ.groups().forEach(function (x) {
         if (target) return;

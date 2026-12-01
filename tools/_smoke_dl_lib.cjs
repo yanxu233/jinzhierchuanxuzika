@@ -178,10 +178,10 @@ function ok(name, cond, extra) {
       await ev(`XZ.data.dlCustom === undefined && !!XZ.data.dlLib && XZ.data.dlLib.v === 1`));
     await ev(`XZ.openDrawer()`);
     await sleep(250);
-    ok('抽屉里只剩一行「日程与状态字卡库」（旧的两行已并掉）',
+    ok('抽屉里只剩一行「日程与状态」（旧的两行已并掉）',
       await ev(`(function(){
         var b = document.querySelector('.drawer-item[data-k="cardlib"]');
-        return !!b && b.textContent.indexOf('日程与状态字卡库') >= 0 &&
+        return !!b && b.textContent.indexOf('日程与状态') >= 0 &&
           !document.querySelector('.drawer-item[data-k="dllib"]') &&
           !document.querySelector('.drawer-item[data-k="statuslib"]');
       })()`));

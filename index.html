@@ -8,6 +8,7 @@
      status-bar-style 让内容能进到状态栏底下，配合各处 env(safe-area-inset-top) 的安全区，
      theme-color 运行时由 XZ.syncThemeColor 跟着主题改。 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="序字卡">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="format-detection" content="telephone=no">
@@ -19,16 +20,18 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <!-- 外观三层：变量（themes）→ 结构与零件（muse）→ 页面排法（muse-views），
      季节层（winter）最后盖上。换肤只改变量，不改结构。
-     ⚠ 2026-11-19：资源带 ?v=112230 版本号。
+     ⚠ 2026-12-01：资源带 ?v=120112 版本号。
         这个仓没有 git，改完 css/js 之后浏览器常常还端着自己那份旧的
         （Service Worker 的壳缓存 ＋ HTTP 的启发式缓存），
         表现就是「刷新了但什么都没变」。
         带上版本号＝每次改完把下面的号 +1，浏览器必定回源取新的。
         号跟 sw.js 的 VER 一起走（壳缓存按版本分桶）。 -->
-<link rel="stylesheet" href="css/themes.css?v=112230">
-<link rel="stylesheet" href="css/muse.css?v=112230">
-<link rel="stylesheet" href="css/muse-views.css?v=112230">
-<link rel="stylesheet" href="css/winter.css?v=112230">
+<link rel="stylesheet" href="css/themes.css?v=120112">
+<link rel="stylesheet" href="css/muse.css?v=120112">
+<link rel="stylesheet" href="css/muse-views.css?v=120112">
+<link rel="stylesheet" href="css/winter.css?v=120112">
+<!-- 默认雪天的首屏地平线是 LCP 元素；HTML 先发现，避免等聊天页挂载才请求。 -->
+<link rel="preload" as="image" href="assets/winter/horizon-snow.webp" fetchpriority="high">
 </head>
 <body>
 
@@ -43,12 +46,14 @@
   <main class="stage" id="stage"></main>
 
   <!-- 开屏：一扇窗。零件在 css/muse.css「开屏（窗景）」段，窗外由 js/boot.js 画：
-       室内固定（白墙／白框／白帘／窗台／一点暖灯），窗外是**用户自己传的照片**
-       （2026-11-24 十五改：内置霜枝景撤掉，settings.bootPic 存 'idb:bootbg-…'，
-       入口「这台设备 → 开屏图片」；没传＝一片天光），玻璃上四角凝雾＋两层飘雪；
-       每日寄语（HI 25 句按日期取模）逐字浮在窗下墙上。
+       室内固定（白墙／白框／白帘／窗台／一点暖灯），窗外是**用户自己批量传的照片**
+       （2026-11-26 十六改：单张 bootPic 升级成一组 bootPics；每次开屏随机抽一张；
+       没传＝空窗＋一句引导），入口「这台设备 → 开屏图片」。
+       2026-11-27 起随壁纸再随机抽一档天气动画（十档、空窗也播、不写天气设置），
+       画在玻璃 canvas 上；每日寄语（HI 25 句按日期取模）逐字浮在窗下墙上。
        首页挂好之后 app.js 调 XZ.splash.hide() 让它退场；
-       量具/调试用 XZ.splash.again() 重放、XZ.splash.pic() 读窗外那张。
+       量具/调试用 XZ.splash.again() 重放、XZ.splash.pic() 读窗外抽中那张、
+       XZ.splash.wx() 读这一发抽中的天气。
        ⚠ 站名／作者／「开发测试中」／版本号在聊天页居中的公告卡
        （js/boot.js 的 showHello()，muse-views.css v77）。 -->
   <div class="boot" id="boot" aria-hidden="true">
@@ -61,49 +66,61 @@
       <div class="boot-tint"></div>
       <canvas class="boot-glass"></canvas>
       <div class="boot-sheen"></div>
+      <button class="boot-guide" id="bootGuide" type="button" tabindex="-1">
+        <span class="boot-guide-tt">还没放开屏背景</span>
+        <span class="boot-guide-sub">点一下，一次传几张 · 每次打开随机换一张</span>
+      </button>
     </div>
     <div class="boot-frame"></div>
     <div class="boot-sill"></div>
     <p class="boot-note"></p>
   </div>
 
-<script src="js/version.js?v=112230"></script>
-<script src="js/seed.js?v=112230"></script>
-<script src="js/core.js?v=112230"></script>
-<script src="js/lang-table.js?v=112230"></script>
-<script src="js/lang.js?v=112230"></script>
-<script src="js/sound.js?v=112230"></script>
-<script src="js/native.js?v=112230"></script>
-<script src="js/notify.js?v=112230"></script>
-<script src="js/keepalive.js?v=112230"></script>
-<script src="js/cardio.js?v=112230"></script>
-<script src="js/divine.js?v=112230"></script>
-<script src="js/stickers.js?v=112230"></script>
-<script src="js/media.js?v=112230"></script>
-<script src="js/minimax.js?v=112230"></script>
-<script src="js/cutout.js?v=112230"></script>
-<script src="js/ask.js?v=112230"></script>
-<script src="js/player.js?v=112230"></script>
-<script src="js/glyph.js?v=112230"></script>
-<script src="js/box.js?v=112230"></script>
-<script src="js/cabinet.js?v=112230"></script>
-<script src="js/spirit.js?v=112230"></script>
-<script src="js/period.js?v=112230"></script>
-<script src="js/view-player.js?v=112230"></script>
-<script src="js/view-cards.js?v=112230"></script>
-<script src="js/view-chuanxun.js?v=112230"></script>
-<script src="js/view-letter.js?v=112230"></script>
-<script src="js/view-xinxun.js?v=112230"></script>
-<script src="js/view-glyph.js?v=112230"></script>
-<script src="js/view-box.js?v=112230"></script>
-<script src="js/view-cabinet.js?v=112230"></script>
-<script src="js/view-profile.js?v=112230"></script>
-<script src="js/view-spirit.js?v=112230"></script>
-<script src="js/view-period.js?v=112230"></script>
-<script src="js/winter.js?v=112230"></script>
-<script src="js/boot.js?v=112230"></script>
-<script src="js/custom-look.js?v=112230"></script>
-<script src="js/app.js?v=112230"></script>
+<script defer src="js/version.js?v=120112"></script>
+<!-- 诊断（2026-11-30）：排在这里是为了**错误沉淀挂得早**——它会接 window error /
+     unhandledrejection，core/app 起不来那一发也抓得到。展示部分点开面板才算。 -->
+<script defer src="js/diag.js?v=120112"></script>
+<script data-lazy-src="js/changelog.js?v=120112"></script>
+<script defer src="js/seed.js?v=120112"></script>
+<script defer src="js/core.js?v=120112"></script>
+<script data-lazy-src="js/lang-table.js?v=120112"></script>
+<script defer src="js/lang.js?v=120112"></script>
+<script defer src="js/sound.js?v=120112"></script>
+<script defer src="js/native.js?v=120112"></script>
+<script defer src="js/notify.js?v=120112"></script>
+<script defer src="js/keepalive.js?v=120112"></script>
+<script data-lazy-src="js/cardio.js?v=120112"></script>
+<script data-lazy-src="js/divine.js?v=120112"></script>
+<script defer src="js/stickers.js?v=120112"></script>
+<script defer src="js/media.js?v=120112"></script>
+<script defer src="js/minimax.js?v=120112"></script>
+<script data-lazy-src="js/cutout.js?v=120112"></script>
+<script defer src="js/viewport.js?v=120112"></script>
+<script defer src="js/ask.js?v=120112"></script>
+<script defer src="js/glyph.js?v=120112"></script>
+<script defer src="js/box.js?v=120112"></script>
+<script defer src="js/cabinet.js?v=120112"></script>
+<script data-lazy-src="js/spirit.js?v=120112"></script>
+<script data-lazy-src="js/period.js?v=120112"></script>
+<script data-lazy-src="js/view-cards.js?v=120112"></script>
+<script data-lazy-src="js/shop-art.js?v=120112"></script>
+<script data-lazy-src="js/gift-panel.js?v=120112"></script>
+<script data-lazy-src="js/view-chuanxun.js?v=120112"></script>
+<script data-lazy-src="js/view-shop.js?v=120112"></script>
+<script data-lazy-src="js/view-letter.js?v=120112"></script>
+<script data-lazy-src="js/view-xinxun.js?v=120112"></script>
+<script data-lazy-src="js/view-glyph.js?v=120112"></script>
+<script data-lazy-src="js/view-box.js?v=120112"></script>
+<script data-lazy-src="js/view-cabinet.js?v=120112"></script>
+<script data-lazy-src="js/view-profile.js?v=120112"></script>
+<script data-lazy-src="js/view-spirit.js?v=120112"></script>
+<script data-lazy-src="js/view-period.js?v=120112"></script>
+<script defer src="js/winter.js?v=120112"></script>
+<script defer src="js/boot.js?v=120112"></script>
+<script defer src="js/custom-look.js?v=120112"></script>
+<script defer src="js/backnav.js?v=120112"></script>
+<script defer src="js/app.js?v=120112"></script>
+<script defer src="js/swipe-nav.js?v=120112"></script>
 </body>
 </html>
 
