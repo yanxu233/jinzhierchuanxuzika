@@ -328,25 +328,27 @@ function ok(name, cond, extra) {
       g.left = 1; g.mine = {}; g.ta = {}; g.log = [];
       return true;
     })()`);
-    /* 入口（2026-11-20 晚用户口径）：抽字符搬去侧边栏——抽屉顶栏放大镜左边那枚字牌钮，
-       跟搜索聊天记录同一套范围（在谁的聊天页打开就是谁的册子）；联系人页不再有它。 */
-    /* 2026-11-30：抽字符从抽屉顶栏搬进联系人页的玩链（头像下面那行），入口仍是整页 #/glyph。 */
+    /* 入口（2026-12-01 用户口径）：联系人页头像下面那条「抽字符」也撤了——
+       抽字符不再从资料页进；名字旁挂饰的挑字面板里留「去字池抽一枚」。
+       这一页的头像下与顶栏都不该再出现它，抽屉里也不重复摆。 */
     await nav('#/profile?cid=c0', '.pfpage');
-    const playGlyph = await ev(`(async function(){
-      var b = document.querySelector('.pf-play-b[data-k="glyph"]');
-      var listRow = !!document.querySelector('.drawer-item[data-k="glyph"]');
-      if (!b) return { btn: false };
-      b.click();
-      await new Promise(function (r) { setTimeout(r, 280); });
-      return { btn: true, listRow: listRow, hash: location.hash };
+    const noEntry = await ev(`(function(){
+      return {
+        play: !!document.querySelector('.pf-play'),
+        btn: !!document.querySelector('[data-k="glyph"]'),
+        topbar: !!document.querySelector('.pf-bar [data-k="glyph"]'),
+        listRow: !!document.querySelector('.drawer-item[data-k="glyph"]')
+      };
     })()`);
-    await sleep(350);
-    playGlyph.hash = await ev(`location.hash`);
-    ok('联系人页「抽字符」玩链：点了跳 #/glyph；抽屉里不重复摆',
-      playGlyph.btn && !playGlyph.listRow && playGlyph.hash === '#/glyph', JSON.stringify(playGlyph));
-    await nav('#/profile?cid=c0', '.pfpage');
-    ok('玩链不进顶栏那一排（.pf-baracts 仍是空的）',
-      await ev(`!document.querySelector('.pf-baracts') && !document.querySelector('.pf-bar [data-k="glyph"]')`));
+    ok('联系人主页不再摆「抽字符」（头像下面与顶栏都没有；抽屉也不重复摆）',
+      !noEntry.play && !noEntry.btn && !noEntry.topbar && !noEntry.listRow, JSON.stringify(noEntry));
+    const pickerGo = await ev(`(function(){
+      XZ.openGlyphDeco(XZ.contactId());
+      var go = !!document.querySelector('[data-gd="draw"]');
+      XZ.closeSheet();
+      return go;
+    })()`);
+    ok('挑字面板里留着「去字池抽一枚」', pickerGo === true);
     /* 跟人走：标题写清这一位的名字，换一位就换一本账（glyphRoot 按 cid 存）。 */
     await nav('#/glyph', '.gpage');
     const scoped = await ev(`(function(){

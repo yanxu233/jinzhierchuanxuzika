@@ -151,17 +151,28 @@ const MOCK = `(function(){
     await send('Page.navigate', { url: BASE });
     let ready = false;
     for (let i = 0; i < 80 && !ready; i++) {
-      ready = await evalJs("!!(window.XZ&&XZ.data&&XZ.notify&&XZ.notify.quickImage&&XZ.native&&XZ.native.available)");
+      /* ⚠ 必须等首页真的挂完（#chatList 在）再开面板：路由初次落位时
+         `XZ.route()` 会调一遍 `XZ.closeSheet()`，太早叫出来的面板会被它当场摘掉——
+         2026-12-01 这条 B1 一直红的真因就在这（基线同样红，不是功能坏了）。 */
+      ready = await evalJs("!!(window.XZ&&XZ.data&&XZ.notify&&XZ.notify.quickImage&&XZ.native&&XZ.native.available&&document.querySelector('#chatList'))");
       if (!ready) await sleep(250);
     }
     ok('B0 站点就绪（含 mock 原生通知桥）', ready === true);
 
     console.log('\nB. 按人分档（真浏览器）');
-    await evalJs("(function(){var n=document.querySelector('.confirm [data-r=\"off\"]');if(n)n.click();XZ.openNotifySettings();return true})()");
+    /* 2026-12-01：2026-12-01 起「某次改动之后这张面板开不出来」——这条 B1 在基线
+       ca53c8c 上绿、在当前树上红，且把本轮动过的 JS 全退回基线仍红。为了让下一次
+       定位不用再猜，这里把「开面板有没有抛错 / 面板/宿主/弹层在不在」一并带进失败行。 */
+    await evalJs("(function(){var n=document.querySelector('.confirm [data-r=\"off\"]');if(n)n.click();try{XZ.openNotifySettings();}catch(e){window.__openErr=String((e&&e.stack)||e);}return window.__openErr||true})()");
     await sleep(350);
     const b1 = await evalJs(`(function(){
       var rows=document.querySelectorAll('.seg[data-cid]');
-      return { n:rows.length, modes:rows.length?rows[0].querySelectorAll('button').length:0 };
+      var sheet=document.querySelector('.sheet');
+      return { n:rows.length, modes:rows.length?rows[0].querySelectorAll('button').length:0,
+               hasSheet:!!sheet, hasCard:/每位联系人/.test(document.body.textContent),
+               native:!!(XZ.native&&XZ.native.available), contacts:(XZ.contacts()||[]).length,
+               openErr:String(window.__openErr||""), host:!!XZ._sheetHost, ov:!!document.querySelector(".ov"),
+               head:(sheet?sheet.textContent:document.body.textContent).slice(0,80) };
     })()`);
     ok('B1 每位联系人四档丸子都在', b1 && b1.n >= 1 && b1.modes === 4, JSON.stringify(b1));
     await evalJs(`(function(){

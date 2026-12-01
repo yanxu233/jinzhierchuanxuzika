@@ -184,7 +184,7 @@ const navJs = fs.readFileSync(path.join(ROOT, 'js/backnav.js'), 'utf8');
     await sleep(220);
     ok('C7 收完回到桌面根', (await ev(`window.__xzCanBack`)) === false);
 
-    await ev(`XZ.go('box'); true`);
+    await ev(`XZ.go('glyph'); true`);
     await sleep(300);
     ok('C8 进内页报 true', (await ev(`window.__xzCanBack`)) === true, 'hash=' + await ev(`location.hash`));
     await ev(`window.__xzBack() === true`);

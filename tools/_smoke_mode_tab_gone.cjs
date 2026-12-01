@@ -1,11 +1,11 @@
 /* 「回复设置 → 模式」页签退场（2026-12-01，用户：「圈起来的功能删掉，没什么用」）
    ① 回复设置进页直接是行为清单：#pcTabs / [data-ptab="modes"] / #mcTags / #mcBody 都不在 DOM
-   ② 行为页照常能用：行数 > 0、来信提醒四选 #taMailNotice、周边节奏 #stBoxGap、催我上架预览都在
-   ③ 六件设置的原入口健在：
+   ② 行为页照常能用：行数 > 0、来信提醒四选 #taMailNotice 还在
+   ③ 各设置的原入口健在：
       · 表情包怎么发   XZ.stkSendModeSet 读写生效
       · 提问隔多久答   XZ.askPrefMode 读写生效
       · 通话里的动静   XZ.callSet({chatMode}) 读写生效
-      · 拆周边节奏     XZ.BOX_GAP_PRESETS / boxGapCfg 仍报三档
+      （周边节奏随 2026-12-01 周边退场，已不在行为页）
    ④ 行展开（点 .ta-k）照常开合
    出图：_shots/_ta_no_modes.png（面板首屏，行为页） */
 'use strict';
@@ -90,17 +90,12 @@ function chk(name, ok, got) {
         rows: document.querySelectorAll('.ta-row').length,
         mailSeg: !!document.querySelector('#taMailNotice'),
         mailSegBtns: document.querySelectorAll('#taMailNotice button').length,
-        boxGap: !!document.querySelector('#stBoxGap'),
-        boxGapBtns: document.querySelectorAll('#stBoxGap button').length,
-        boxPv: !!document.querySelector('#taBoxNoticePv'),
         quick: !!document.querySelector('#pcQuick'),
         more: document.querySelectorAll('.pc-more-hd').length
       };
     })()`);
     chk('行为行数 > 20', beh.rows > 20, beh.rows);
     chk('来信提醒四选还在行里', beh.mailSeg && beh.mailSegBtns === 4, beh);
-    chk('拆周边节奏三档还在行里', beh.boxGap && beh.boxGapBtns === 3, beh);
-    chk('催我上架预览还在行里', beh.boxPv, beh);
     chk('跳到…工具行还在', beh.quick, beh);
     chk('「更多行为」折叠节还在', beh.more > 0, beh.more);
 
@@ -122,9 +117,6 @@ function chk(name, ok, got) {
     const c1 = await ev(`XZ.callCfg().chatMode`);
     await ev(`XZ.callSet({ chatMode: ${JSON.stringify(c0)} })`);
     chk('通话里的动静：callSet 读写生效', c0 === 'boost' && c1 === 'decor', { c0, c1 });
-
-    const gaps = await ev(`Object.keys(XZ.BOX_GAP_PRESETS).join(',')`);
-    chk('拆周边节奏：三档账健在', gaps === 'fast,norm,slow', gaps);
 
     /* ④ 行展开照常 */
     await ev(`(function(){ var k=document.querySelector('.ta-row.ta-has .ta-k'); if(k) k.click(); return 1; })()`);

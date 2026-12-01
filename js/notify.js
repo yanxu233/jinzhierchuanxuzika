@@ -26,7 +26,9 @@
                  bgNotify 缺键＝关（后台通知要权限，默认不打扰）。 */
   function fgOn() { var s = XZ.data && XZ.data.settings; return !s || s.deskPop !== false; }
   function bgOn() { var s = XZ.data && XZ.data.settings; return !!(s && s.bgNotify === true); }
-  var SRCS = ['chat', 'letter', 'ask'];
+  /* 只有这两类受「弹窗哪些来源」那排勾管；提问（src:'ask'）没有这层设计，
+     不在名单里 → srcOn 恒放行（2026-12-01 撤掉那枚勾）。 */
+  var SRCS = ['chat', 'letter'];
   function srcOn(kind, src) {
     if (!src || SRCS.indexOf(src) < 0) return true;   /* 无来源标记的老调用照常弹 */
     var m = S()[kind === 'bg' ? 'bgNotifySrc' : 'deskPopSrc'];
@@ -269,7 +271,7 @@
   /* opts: { uid, cid, title, body, src, action, views, avatarHTML, med }
      uid  = 来源标识（如 'chat:c0'）：相同 uid 原地更新所在行；
      views = 数组，当前所在页在其中时不弹；
-     src   = 'chat' | 'letter' | 'ask'，设置里那一排勾选才管得住它；
+     src   = 'chat' | 'letter'（提问走 send 但不进这排勾）；
      med   = 媒体载荷（bubbleMedia / mediaReply 的产物），带图时横幅补一枚缩略图。 */
   function fg(o) {
     o = o || {};

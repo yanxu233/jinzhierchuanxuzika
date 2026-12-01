@@ -460,6 +460,16 @@
     if (g.last && g.last.id && !BY[g.last.id] && XZ.GLYPH_ALIAS[g.last.id] && BY[XZ.GLYPH_ALIAS[g.last.id]]) {
       g.last.id = XZ.GLYPH_ALIAS[g.last.id];   /* 老档「上一枚」也跟着改名 */
     } else if (g.last && (!BY[g.last.id] || g.last.ch)) g.last = null;
+    /* 名字旁的字符装饰（2026-12-01）：deco＝挂哪一枚（英文词 id；空＝不挂），
+       decoAuto＝TA 抽到新字符就换过来。两格都住 glyphs[cid] 这只桶里
+       （load 白名单已含 glyphs），在这里自己洗干净——脏 id 不能把挂饰画成天窗，
+       非布尔的旧值也不能让那枚开关莫名其妙亮着。 */
+    if (typeof g.deco !== 'string') g.deco = '';
+    if (g.deco) {
+      var dAlias = XZ.GLYPH_ALIAS[g.deco];
+      if (!BY[g.deco]) g.deco = (dAlias && BY[dAlias]) ? dAlias : '';
+    }
+    if (typeof g.decoAuto !== 'boolean') g.decoAuto = false;
     if (typeof g.left !== 'number' || !isFinite(g.left) || g.left < 0) g.left = XZ.GLYPH_DAILY;
     var today = new Date().toDateString();
     if (g.day !== today) { g.day = today; g.left = XZ.GLYPH_DAILY; }
@@ -528,7 +538,66 @@
     g.ta[p.id] = (g.ta[p.id] || 0) + 1;
     glyphLog(g, 'ta', p.id, dup);
     g.last = { id: p.id, tier: p.tier, dup: dup, t: Date.now(), who: 'ta' };
+    /* 名字旁的字符（2026-12-01）：开着「TA 抽到就换」时，这枚新抽到的当场挂上去。
+       不落聊天、不另发通知——挂饰是静悄悄换的。 */
+    if (g.decoAuto) { g.deco = p.id; }
     return g.last;
+  };
+
+  /* ---------- 名字旁的字符装饰（2026-12-01，QQ 幸运字符那套） ----------
+     挂在抽屉联系人行、名字右边那一枚。四个口：
+       glyphDecoOf(cid)        这一位现在挂的哪一枚（空串＝没挂）
+       glyphDecoSet(cid, id)   手动挑一枚／传空＝摘掉
+       glyphDecoAuto(cid)      开着时 TA 每次抽到新字符就换过来
+       glyphCollected(cid)     这一位收过的字符（我或 TA 抽到都算，按十册顺序）
+     账全在 XZ.glyphRoot 里（glyphs[cid] 这只桶已在 load 白名单），页面不直翻 data。 */
+  XZ.glyphDecoOf = function (cid) {
+    var g = XZ.glyphRoot(cid);
+    return (g.deco && XZ.glyphOf(g.deco)) ? g.deco : '';
+  };
+
+  XZ.glyphDecoSet = function (cid, id) {
+    var g = XZ.glyphRoot(cid);
+    var o = id ? XZ.glyphOf(id) : null;
+    g.deco = o ? o.w : '';
+    XZ.touch();
+    return g.deco;
+  };
+
+  XZ.glyphDecoAuto = function (cid) {
+    return !!XZ.glyphRoot(cid).decoAuto;
+  };
+
+  XZ.glyphDecoAutoSet = function (cid, on) {
+    var g = XZ.glyphRoot(cid);
+    g.decoAuto = !!on;
+    XZ.touch();
+    return g.decoAuto;
+  };
+
+  XZ.glyphCollected = function (cid) {
+    var g = XZ.glyphRoot(cid);
+    var out = [];
+    XZ.GLYPHS.forEach(function (ch) {
+      (ch.list || []).forEach(function (o) {
+        if ((g.mine[o.w] || 0) + (g.ta[o.w] || 0) > 0) out.push(o.w);
+      });
+    });
+    return out;
+  };
+
+  /* 让 TA 换一枚：只从这一位收过的里面挑；只有一枚时就是它自己（页面自己决定怎么提示）。 */
+  XZ.glyphDecoRandom = function (cid) {
+    var c = cid || XZ.contactId();
+    var pool = XZ.glyphCollected(c);
+    if (!pool.length) return '';
+    var cur = XZ.glyphDecoOf(c);
+    var next = pool[Math.floor(Math.random() * pool.length)];
+    if (pool.length > 1 && next === cur) {
+      var i = pool.indexOf(cur);
+      next = pool[(i + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length];
+    }
+    return XZ.glyphDecoSet(c, next);
   };
 
   /* 落卡的说明：只在**重复**时给一句（QQ 的幸运字符没有「特意挑给你」
@@ -650,6 +719,107 @@
         setTimeout(function () { el.classList.remove('gp-hit'); }, 1600);
       }, 260);
     });
+  };
+
+  /* 名字旁的字符 · 选择面板（2026-12-01）：
+     从抽屉联系人行名字旁那枚点进来。只列**这一位收过的**字符（我或 TA 抽到都算），
+     不另开池子、不卖新东西；没抽到过就给一条「去抽字符」。
+     挑一枚＝当场挂上（底下的抽屉跟着重画）；「让 TA 换一枚」从收过的里随机挑。 */
+  XZ.openGlyphDeco = function (cid) {
+    if (typeof XZ.sheet !== 'function') return null;
+    var c = cid || XZ.contactId();
+    if (XZ.isGroup && XZ.isGroup(c)) return null;
+    var name = XZ.contactName(c);
+    var ov = XZ.sheet('名字旁的字符',
+      '<div class="gd-wrap">' +
+        '<p class="gd-lead">挂在「' + XZ.esc(name) + '」名字右边的那一枚。点一枚就换上。</p>' +
+        '<div class="gd-grid" id="gdGrid"></div>' +
+        '<div class="gd-acts">' +
+          '<button class="pbtn ghost" type="button" data-gd="ta">让 TA 换一枚</button>' +
+          '<button class="pbtn ghost" type="button" data-gd="off">不挂字符</button>' +
+        '</div>' +
+        '<label class="gd-auto"><input type="checkbox" id="gdAuto">' +
+          '<span>TA 抽到新字符就换过来<small>关着时只按你挑的那枚挂</small></span></label>' +
+        '<p class="gd-note" id="gdNote"></p>' +
+        /* 字池入口住在这里（2026-12-01）：联系人主页那条「抽字符」按用户口径撤了，
+           抽新字符不再从资料页进——挑挂饰顺手就能去抽一枚。 */
+        '<button type="button" class="gd-link" data-gd="draw">去字池抽一枚 ›</button>' +
+      '</div>',
+      function (bd) {
+        var gridEl = bd.querySelector('#gdGrid');
+        var noteEl = bd.querySelector('#gdNote');
+        var autoEl = bd.querySelector('#gdAuto');
+
+        function paint() {
+          var ids = XZ.glyphCollected(c);
+          if (!ids.length) {
+            gridEl.innerHTML = '';
+            noteEl.textContent = '「' + name + '」还没抽到过字符——先去字池抽一枚，再回来挂。';
+            return;
+          }
+          var cur = XZ.glyphDecoOf(c);
+          gridEl.innerHTML = ids.map(function (id) {
+            var o = XZ.glyphOf(id) || {};
+            var t = o.tier || 'norm';
+            return '<button type="button" class="gd-c' + (id === cur ? ' on' : '') +
+              (t === 'flash' ? ' g-flash' : t === 'rare' ? ' g-rare' : '') +
+              '" data-gdid="' + XZ.esc(id) + '" aria-pressed="' + (id === cur ? 'true' : 'false') + '">' +
+              '<span class="em">' + XZ.glyphEmblemHTML(o, 20) + '</span>' +
+              '<span class="w">' + XZ.esc(XZ.glyphName(o)) + '</span>' +
+              (t !== 'norm' ? '<i class="star">' + (t === 'flash' ? '✦✦' : '✦') + '</i>' : '') +
+              '</button>';
+          }).join('');
+          noteEl.textContent = '只列「' + name + '」收过的 ' + ids.length + ' 枚（你和 TA 抽到的都算）。';
+        }
+
+        paint();
+        autoEl.checked = XZ.glyphDecoAuto(c);
+
+        gridEl.addEventListener('click', function (e) {
+          var b = e.target && e.target.closest ? e.target.closest('[data-gdid]') : null;
+          if (!b) return;
+          var id = b.getAttribute('data-gdid');
+          if (XZ.glyphDecoSet(c, id) && XZ.toast) {
+            var o = XZ.glyphOf(id) || {};
+            XZ.toast('名字旁换成「' + XZ.glyphName(o) + ' · ' + o.zh + '」');
+          }
+          paint();
+        });
+
+        bd.addEventListener('click', function (e) {
+          var b = e.target && e.target.closest ? e.target.closest('[data-gd]') : null;
+          if (!b) return;
+          var k = b.getAttribute('data-gd');
+          if (k === 'ta') {
+            if (!XZ.glyphCollected(c).length) {
+              if (XZ.toast) XZ.toast('「' + name + '」还没抽到过字符，先去抽一枚。');
+              return;
+            }
+            var id = XZ.glyphDecoRandom(c);
+            var o = XZ.glyphOf(id) || {};
+            if (o.w && XZ.toast) XZ.toast('TA 换成了「' + XZ.glyphName(o) + ' · ' + o.zh + '」');
+            paint();
+            return;
+          }
+          if (k === 'off') {
+            XZ.glyphDecoSet(c, '');
+            if (XZ.toast) XZ.toast('名字旁不挂字符了');
+            paint();
+            return;
+          }
+          if (k === 'draw') {
+            if (XZ.closeSheet) XZ.closeSheet();
+            if (XZ.closeDrawer) XZ.closeDrawer();
+            if (XZ.go) XZ.go('glyph');
+          }
+        });
+
+        autoEl.addEventListener('change', function () {
+          var on = XZ.glyphDecoAutoSet(c, autoEl.checked);
+          if (XZ.toast) XZ.toast(on ? '开着：TA 抽到新字符就换过来' : '关着：只按你挑的挂');
+        });
+      });
+    return ov;
   };
 
   /* 这一本合册的统计（页头总览条用）：收了几枚、稀有几枚、闪光几枚。

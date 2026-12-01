@@ -6,7 +6,7 @@
      ② 记录与统计只剩一层页签（外层两枚撤了），范围＋页签两排；
      ③ 信箱：标题「信箱」、封寄是唯一发送口（纸里那枚「寄」是蜡印 span，不是按钮）、
         「清空」被推到最右（margin-left:auto）；
-     ⑤ 主按钮 .cta 是墨底（抽字符 / 展柜 / 封寄）；
+     ⑤ 主按钮 .cta 是墨底（抽字符 / 封寄）；
      ⑥ 回复设置：预设选中环不是近黑（--text）而是 --edge-strong；
      ⑦ 联系人主页五枚页签带字（span 可见）。
    ④（空态）在字卡库/统计两页各量一次：空字卡库不再铺整张纸、统计空态是 .pane-empty。
@@ -165,8 +165,6 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     ok('封寄是墨底纸字（不是 --tint 浅灰）', ctaDark, JSON.stringify(ctaColor));
     await ev(`location.hash = '#/glyph'`); await sleep(1200);
     ok('抽字符主按钮也是 .cta', await ev(`!!document.querySelector('#gpDraw.cta')`));
-    await ev(`location.hash = '#/cabinet'`); await sleep(1200);
-    ok('展柜空态「先去抽一件」也是 .cta', await ev(`!!document.querySelector('#cabAdd.cta')`));
 
     console.log('\n[6] 回复设置：预设选中环不是近黑');
     await ev(`location.hash = '#/home'`); await sleep(600);

@@ -14344,26 +14344,11 @@ html[data-theme="night"] .sppage .sp-window .sp-nm-me{color:var(--text)}
    用户圈图（四枚动作钮那一排）：「这些放在这里不好看啊」。
    于是抽屉顶不再有动作排：联系人目录直接从顶上起跑，
    安全区由 `.drawer-list` 自己吃；搜索收成「其他功能」里的一行。
-   展柜／周边／抽字符 放回联系人页（点头像打开的那一页）：
-   不占那排页签（那是档案），也不占顶栏（刚清空）——头像下面一条安静的文字链。
-   仍是白灰两色、零新增色相；.pf-play 只做字与轻底，点一枚跳整页。 */
+   展柜／周边／抽字符 曾放回联系人页（点头像打开的那一页）当一条安静的文字链；
+   2026-12-01 起三枚先后退场（抽字符并进抽屉联系人行名字旁的挂饰），
+   这一页不再有玩链，`.pf-play*` 规则随之删除。
+   仍是白灰两色、零新增色相。 */
 .drawer-list{padding:calc(10px + var(--xzk-safe-top,0px)) 12px 24px}
-
-.pf-play{
-  display:flex;align-items:center;justify-content:center;gap:2px;
-  margin:10px 0 0;
-}
-.pf-play-b{
-  appearance:none;border:0;background:none;cursor:pointer;
-  padding:6px 10px;border-radius:999px;
-  font-family:var(--f-sans);font-size:12px;font-weight:400;letter-spacing:.02em;
-  color:var(--text-3);
-  -webkit-tap-highlight-color:transparent;
-  transition:color .16s var(--ease-out),background .16s var(--ease-out);
-}
-.pf-play i{font-style:normal;font-size:11px;line-height:1;color:var(--text-4)}
-@media (hover:hover){.pf-play-b:hover{color:var(--text);background:var(--tint)}}
-.pf-play-b:active{background:var(--tint)}
 
 /* ===================== v200 · 外卖加料／换主食（2026-11-30） =====================
    规格弹层把口味与差价摊在同一行；购物车保存每份 extra，结算与订单按实际单价算。
@@ -15723,7 +15708,8 @@ body.xz-watch-on .topbar .tb-title::after{
    ② 添加行补一枚「批量」（组内直接贴一段，一行一句；往单行框里贴两行以上会自动摊开），
       输入与按钮统一 40px、走聊天页那枚输入胶囊的形制——它不再是「一张表单」，
       而是这一页的「写一句」；批量面板里另报「能加几句／几句已经有了」。
-   ⚠ .lib-add 的 sticky／底色／上缘发丝线照旧（内容从它下面滚过不穿字）。 */
+   ⚠ .lib-add 的 sticky／底色／上缘发丝线照旧（内容从它下面滚过不穿字）；
+   组详情另由 .lib-body--group（js 按 st.gid 开合）撑成列向 flex，短内容也能把添加行推到视口底。 */
 .lib-lgacts{gap:6px;margin-top:10px}
 .lib-lgacts button{
   appearance:none;cursor:pointer;padding:var(--chip-p);min-height:30px;
@@ -15743,3 +15729,251 @@ body.xz-watch-on .topbar .tb-title::after{
 }
 .lib-add .pbtn.ghost{background:transparent;box-shadow:none;color:var(--text-3);padding-left:10px;padding-right:10px}
 @media (hover:hover){.lib-add .pbtn.ghost:hover{background:transparent;color:var(--text)}}
+/* 组详情内容短（空组／一两张）时，sticky 的添加行会停在文档流原位、下面空一大截；
+   组里把 #libBody 切成列向 flex，添加行 margin-top:auto 钉到视口底。
+   ⚠ 只加在 .lib-body--group（js 在 paint() 里按 st.gid 开合），列表页仍是普通文档流；
+   ⚠ 子项 flex:0 0 auto 防长列表被压扁（滚动仍由 .vbody 自己吃）。 */
+.lib-body--group{display:flex;flex-direction:column}
+.lib-body--group > *{flex:0 0 auto}
+.lib-body--group .lib-add{margin-top:auto}
+/* 列向 flex 会把 .lib-crumb（按钮）拉到整宽，按钮默认居中—— crumbs 仍旧靠左 */
+.lib-body--group .lib-crumb{align-self:flex-start;text-align:left}
+
+/* ===================== v241 · 转发记录：头像＋气泡，像一段真的聊天（2026-12-01） =====================
+   用户：「查看转发的记录还是不像微信那样原生的转发ui，无法看联系人头像和消息」。
+   详情页每条换成聊天页那副骨架（.msg / .mav / .mwrap / .mt，都是现成规则）：
+   头像按说话人分边，群聊在气泡上方署发言人，气泡下方留时刻；同一天插一撮日期胶囊；
+   顶部一块「聊天记录」摘要（来源头像叠放＋段数＋条数），像微信合并转发打开页。
+   仍是灰阶、无新色相；转发件只读的口径不变——卡内按钮 pointer-events:none（v226/v227）。 */
+
+.fwd-drec{
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:14px 0 18px;
+}
+.fwd-drec-avas{display:flex;align-items:center;justify-content:center}
+.fwd-drec-ava{
+  width:40px;height:40px;border-radius:50%;overflow:hidden;flex:0 0 40px;
+  display:grid;place-items:center;background:var(--card-2);
+  box-shadow:0 0 0 3px var(--sheet-bg);
+}
+.fwd-drec-ava+.fwd-drec-ava{margin-left:-12px}
+.fwd-drec-ava svg,.fwd-drec-ava img{display:block;width:100%;height:100%;object-fit:cover}
+.fwd-drec > b{
+  font-family:var(--f-serif);font-weight:600;font-size:15px;letter-spacing:.04em;
+  color:var(--text);
+}
+.fwd-drec-sub{
+  padding:0 18px;text-align:center;
+  font-family:var(--f-sans);font-size:11px;line-height:1.6;color:var(--text-4);
+}
+
+/* 一条一条排：骨架全借聊天页，这里只补详情页的间距与对齐。
+   ⚠ .mwrap 钉成「整行减去头像」的定宽（不是 max-width）：红包/礼物/外卖/周边卡
+   都是 width:min(82%,292px) 这种百分比宽度，父盒若跟着内容收缩，卡会被压成一小条
+   （实测红包卡 262→223，卡尾日期被裁掉）。气泡在列向 flex 里仍是内容宽，不会撑满。 */
+.fwd-detail .fwd-detail-row{animation:none;align-items:flex-start;margin-bottom:14px}
+.fwd-detail .fwd-detail-row .mwrap{width:calc(100% - 47px);max-width:none}
+.fwd-detail .fwd-detail-row .mav{cursor:default}
+.fwd-detail .fwd-detail-row[data-card="1"] .fwd-detail-body{width:100%}
+.fwd-detail .fwd-detail-row .msg-bubble{max-width:100%!important;box-sizing:border-box}
+.fwd-detail .fwd-detail-row .mt{margin-top:4px}
+/* 我这边：头像在右、气泡靠右（.msg-out 的全局口径已经给了 flex-end） */
+.fwd-detail .fwd-detail-row[data-from="me"] .fwd-detail-body{display:block}
+.fwd-detail .fwd-detail-row .msg-sender{margin:0 2px 3px}
+.fwd-detail .chat-day{margin:2px 0 12px}
+
+/* ===================== v241 · 视频半屏舞台：收掉按钮下面的说明字（2026-12-01） =====================
+   用户口径：「半屏的情况下不需要显示文字说明，这样会挤压我的屏幕」。
+   半屏舞台本来就只占屏幕上半截，消息流被挤在下面——动作排那两行小字（.cb-sub）
+   与胶囊的说明行（.cm-t2）在这里只占高、不再提供新信息（全屏页已经看过一遍）。
+   现在舞台上：按钮只留「语音 / TA 语音 / 小框 / 挂断」，胶囊只留状态词
+   （通话增频 / 正常聊天），其余说明字 display:none；DOM 里节点照留，量具照旧可读。
+   ⚠ 全屏页那四行小字（v239）不动。 */
+.cx-vstage .cb-sub{display:none}
+.cx-vstage .call-mode{margin-top:8px;padding:5px 12px 6px}
+.cx-vstage .call-mode .cm-t2{display:none}
+
+/* ===================== v242 · 名字旁的字符（2026-12-01） =====================
+   用户口径：「把字符移动到侧边栏圈起来的地方」「和 QQ 一样选择已有的字符作为装饰，
+   可以更换，也可以触发联系人随机更换」。
+   ① 联系人行名字右边挂一枚字符（.c-gl）：抽到过就画 emoji；没挂过留一枚极淡的
+      「字」占位（.is-empty），点开就是挑字面板。群不挂（字符账是单聊各一本）。
+   ② 挑字面板（.gd-*）：只列这一位收过的字符（我和 TA 抽到的都算），点一枚就换上；
+      「让 TA 换一枚」从收过的里随机挑，「不挂字符」摘掉；底下那枚开关开着时，
+      TA 每次抽到新字符会把它换过来。
+   ③ 全灰阶：底/边/字都走 --tint / --card-2 / --edge-hair / --frost，
+      与抽屉里别的行同一副材质，不引新色相。 */
+.c-nmrow{display:flex;align-items:center;gap:6px;min-width:0}
+.c-nmrow .c-nm{flex:0 1 auto;min-width:0}
+.c-gl{
+  position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
+  height:20px;min-width:20px;padding:0 4px;border-radius:999px;
+  background:var(--tint);color:var(--text-2);
+  font-family:var(--f-sans);font-size:9px;letter-spacing:.04em;line-height:1;
+  cursor:pointer;user-select:none;
+  transition:background .14s var(--ease-out),box-shadow .14s var(--ease-out);
+}
+.c-gl .ge{display:inline-block;line-height:1}
+/* 热区往外放一档：20px 的小丸子在走道里不好点 */
+.c-gl::after{content:"";position:absolute;inset:-7px -4px;border-radius:12px}
+.c-gl:hover{background:var(--card-2);box-shadow:inset 0 0 0 1px var(--edge-hair)}
+.c-gl:focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
+.c-gl.is-empty{background:transparent;box-shadow:inset 0 0 0 1px var(--edge-hair);color:var(--text-4)}
+.c-row.on .c-gl{background:var(--card-2)}
+.c-gl.g-rare{box-shadow:inset 0 0 0 1px var(--frost)}
+.c-gl.g-flash{box-shadow:inset 0 0 0 1px var(--text-3)}
+
+.gd-wrap{padding:2px 2px 10px}
+.gd-lead{margin:0 0 12px;font-family:var(--f-sans);font-size:12px;line-height:1.7;color:var(--text-3)}
+.gd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:8px}
+.gd-c{
+  appearance:none;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:3px;min-height:64px;padding:6px 2px;border:1px solid var(--edge-hair);border-radius:12px;
+  background:var(--card-2);color:var(--text-2);cursor:pointer;
+  transition:background .14s var(--ease-out),border-color .14s var(--ease-out),color .14s var(--ease-out);
+}
+@media (hover:hover){.gd-c:hover{background:var(--tint);color:var(--text)}}
+.gd-c.on{background:var(--tint);color:var(--text);border-color:var(--edge-line);box-shadow:inset 0 0 0 1px var(--frost)}
+.gd-c .em{display:grid;place-items:center;height:24px}
+.gd-c .em .ge{display:inline-block;line-height:1}
+.gd-c .w{
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-family:var(--f-mono);font-size:10px;letter-spacing:.06em;
+}
+.gd-c .star{position:absolute;right:5px;top:3px;font-style:normal;font-size:10px;color:var(--accent-2)}
+.gd-c.g-flash .star{color:var(--text)}
+.gd-acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.gd-acts .pbtn{flex:1 1 auto;min-width:120px}
+.gd-auto{
+  display:flex;align-items:flex-start;gap:9px;margin-top:14px;padding-top:12px;
+  border-top:1px solid var(--edge-hair);
+  font-family:var(--f-sans);font-size:12.5px;line-height:1.5;color:var(--text);cursor:pointer;
+}
+.gd-auto input{width:16px;height:16px;margin:1px 0 0;flex:0 0 16px;accent-color:var(--text-2)}
+.gd-auto span{min-width:0}
+.gd-auto small{display:block;margin-top:2px;font-size:10.5px;color:var(--text-4)}
+.gd-note{margin:12px 0 0;font-family:var(--f-sans);font-size:11px;line-height:1.7;color:var(--text-4)}
+.gd-link{
+  display:inline-block;margin-top:14px;padding:2px 0;appearance:none;border:0;background:none;
+  font-family:var(--f-sans);font-size:11.5px;letter-spacing:.02em;color:var(--text-3);cursor:pointer;
+}
+@media (hover:hover){.gd-link:hover{color:var(--text)}}
+
+/* ===================== v243 · 商场：长按商品直接多选（2026-12-01） =====================
+   用户口径：「商场里无法直接长按多选商品进行购物」。
+   入口逻辑在 js/gift-panel.js（按住 480ms＝进批量并挑上这件；已挑的再长按＝拿掉）；
+   这里只补两件皮：
+   ① 关掉长按的系统行为（iOS 长按呼出选择/放大镜、桌面拖选文字），
+      否则按住不放会先弹一层系统菜单，读着像「长按没反应」。
+   ② 按住期间给格子一层 --tint 底，让人知道「这一下被接住了」——480ms 不给反馈
+      很容易被当成没点上。只走灰阶既有变量，不引新色相。 */
+.gift-item{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.gift-item:active{background:var(--tint)}
+
+/* ===================== v245 · 外卖分类条：九个分类一个不少（2026-12-01） =====================
+   用户：「圈起来的地方 ui 有问题」——圈的是 #/takeout 抬头下那排分类。
+   探针（_scratch/xz_wm_cats_probe_20261201.cjs）量到两处，都不是观感：
+   ① 九个分类塞在一条 362px 的横滚条里，内容宽 430px——最后一个「夜宵」被切成「夜|」，
+      「饮品」整枚在屏外；横滚条又没有任何「还能往右拖」的暗示，等于这两类永远点不到。
+      九个名字正好都是两个字，所以改成 **九列等宽网格**：一行放下，一个不少、也没有半个字
+      （430 档实测 9 格 × 37px，360 档走下面那条五列）。
+      ⚠ 别改回横滚＋右缘渐隐：这是一排要「一眼看全」的分类，藏掉一半等于少两类。
+   ② 吸顶条上方漏出一条卡片：`.rp-body` 的 padding-top:12px 让 sticky 停在内容盒下沿
+      （实测 body.top=196 / cats.top=208），滚上来的店卡就在这 12px 里露出一截，读着像切坏了。
+      列表页把上内边距交给第一行自己（`:has` 只认带分类条/搜索条的那一页，
+      结算页仍留 12px），吸顶条与搜索条就贴住滚动口，卡片只会整块滚过去。
+   面板档（聊天里那块）同一副零件，一起改；面板体自己会滚，不占菜单行数。 */
+#takeoutPanel .wm-cats{
+  display:grid;grid-template-columns:repeat(9,minmax(0,1fr));
+  gap:4px 3px;overflow:visible;
+}
+#takeoutPanel .wm-cats button{
+  min-width:0;padding:0 4px;text-align:center;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#takeoutPanel.wm-page .wm-cats{display:grid;gap:4px;margin:0 0 4px}
+/* 379 及以下：九格每格只剩 28px 上下，两个字要开始省略号了 —— 折成五列两行（5＋4），
+   宁可多占一行，也不留半个字。390/412/430 这些档仍是上面的一行九格。 */
+@media (max-width:379px){
+  #takeoutPanel .wm-cats,#takeoutPanel.wm-page .wm-cats{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+}
+#takeoutPanel.wm-page .rp-body:has(.wm-cats,.wm-searchbar){padding-top:0}
+#takeoutPanel.wm-page .wm-fs-intro{margin-top:12px}
+#takeoutPanel.wm-page .wm-searchbar{margin:0 0 4px}
+
+/* ===================== v244 · 版本更新：按天折起来（2026-12-01） =====================
+   用户口径：「版本更新里没有按时间有自动折叠的按钮」。
+   293 条记录平铺要滚十几屏，看到哪一版全靠手感。现在两级默认收起：
+   ① 天级：只有最新一天是摊开的，其余只留「日期 + N 版 + 折角」（.is-closed）。
+   ② 天内：一天先铺最近三版，余下的挂在「展开这天的 N 版」后面（.ver-x / .is-full）——
+      12-01 那天 31 版、11-30 那天 60 版，光收天级还是长得看不到头。
+   ③ 顶部「更新记录」右边一枚总开关（会展开全部 / 展开全部→收起全部）。
+   开合状态全在 .is-closed/.is-full 两个类上，条目节点一个不删：
+   量具与页内查找照旧数得到全部 .ver-entry。 */
+.ver-loghd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 6px}
+.sheet-full .ver-wrap .ver-loghd .sec-hd{margin:0}
+.ver-all{
+  appearance:none;flex:0 0 auto;padding:3px 11px;
+  border:1px solid var(--edge-hair);border-radius:999px;
+  background:transparent;color:var(--text-3);
+  font-family:var(--f-sans);font-size:11px;line-height:1.5;
+  cursor:pointer;transition:color .14s var(--ease-out),border-color .14s var(--ease-out);
+}
+@media (hover:hover){.ver-all:hover{color:var(--text);border-color:var(--edge-line)}}
+.ver-all:focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
+/* 天抬头整行是一枚按钮：点日期、点「N 版」、点空白都开合 */
+button.ver-day-hd{
+  appearance:none;width:100%;min-height:34px;margin-bottom:6px;padding:6px 2px 4px;
+  display:flex;align-items:baseline;gap:8px;
+  border:0;background:transparent;text-align:left;color:inherit;font:inherit;
+  cursor:pointer;border-radius:8px;
+}
+button.ver-day-hd:focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
+.ver-day-cv{
+  margin-left:auto;align-self:center;
+  display:inline-flex;align-items:center;justify-content:center;
+  width:16px;height:16px;color:var(--text-4);
+  transition:transform .18s var(--ease-out);
+}
+.ver-day-cv svg{display:block;width:13px;height:13px}
+/* 摊开＝折角朝下；收起＝朝右（跟站内别的可折叠行一个读法） */
+.ver-day.is-closed .ver-day-cv{transform:rotate(-90deg)}
+.ver-day.is-closed .ver-day-hd{margin-bottom:2px}
+.ver-day.is-closed .ver-day-bd{display:none}
+/* 天内只先铺最近三版 */
+.ver-day:not(.is-full) .ver-day-bd .ver-x{display:none}
+.ver-more{
+  appearance:none;display:block;width:100%;margin:0 0 10px;padding:9px 0;
+  border:0;border-top:1px solid var(--edge-hair);background:transparent;
+  font-family:var(--f-sans);font-size:11.5px;letter-spacing:.02em;color:var(--text-3);
+  text-align:center;cursor:pointer;
+}
+@media (hover:hover){.ver-more:hover{color:var(--text)}}
+.ver-more:focus-visible{outline:2px solid var(--accent-2);outline-offset:-2px;border-radius:8px}
+@media (prefers-reduced-motion:reduce){.ver-day-cv{transition:none}}
+
+/* ═══════════════════════════════════════════════════════════════
+   v245 · 消息提醒「每位联系人」：名字＋选铃声一行，四档换到下一行
+   ───────────────────────────────────────────────────────────────
+   量到的（393px 宽）：四档分段固定 220px＋「选铃声」76px＋间距，留给 .k 的
+   只剩约 40px；中文按字断行 → 名字竖着排成一列（实测 .k 宽 0、整行 213 高）。
+   现在 DOM 顺序是 名字 → 选铃声 → 四档（app.js 挂 .xz-per-notif）：
+   第一行「名字＋副标」被 .k 撑开、选铃声贴右；四档因 .k 吃满空位落到第二行右对齐。
+   ⚠ 不要给 .k 写 flex-basis:100%——那会把选铃声也推下去，又变成三行；
+     也不要给 .seg 写 margin-left:auto 之外的定位（行内还有 max-width/flex-wrap）。
+   ⚠ 名字与控件都还是原来的节点与 data-* 钩子，量具照旧按选择器找。 */
+.row.xz-per-notif{flex-wrap:wrap;row-gap:8px;align-items:flex-start}
+.row.xz-per-notif > .k{flex:1 1 auto;min-width:0;padding-top:1px}
+.row.xz-per-notif > .seg{margin-left:auto}
+.row.xz-per-notif > [data-ring-cid]{flex:0 0 auto}
+
+/* ═══════════════════════════════════════════════════════════════
+   v246 · 外观预览：滑字号/内距/圆角/透明度，样张当场跟着变（2026-12-01）
+   ───────────────────────────────────────────────────────────────
+   用户：「外观里的气泡 滑动字体尺寸这些没有预览」。
+   主块的字号/内距已在 muse.css 的 .lk-pv .msg-bubble 改成吃 --chat-* 变量；
+   这里补「滚下去收成一条」的迷你态：字号按同一变量缩到 .78，别再写死 11px
+   （写死的那一档会把滑杆改的字号又盖回去）。
+   ⚠ 只缩字号，内距仍按迷你态那档小值——迷你条是让位用的，不追求等比。
+   ═══════════════════════════════════════════════════════════════ */
+.lk-pv.is-mini .msg-bubble{padding:5px 9px;font-size:calc((var(--chat-f,15px) + var(--chat-text-adj,0px)) * .78)}

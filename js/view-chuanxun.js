@@ -366,7 +366,7 @@
      跨会话引用只在监视期开（那是「被看见」的一部分）。
      取词与落卡都在这里，core 只管监视期本身。 */
   /* 能跨会话引用的 kind：一句话或一段可读的话。
-     拍一拍/题卡/表情包/周边这些卡不算话；系统行、撤回不进；
+     拍一拍/题卡/表情包这些卡不算话；系统行、撤回不进；
      转发卡也不进（它只有一句提要，引用它没有意义）。 */
   var CROSS_KINDS = { '': 1, daily: 1, image: 1, voice: 1, rp: 1, gift: 1, divine: 1, takeout: 1 };
   function crossPayloadOf(m) {
@@ -393,7 +393,7 @@
      按白名单深拷（不 copy id/t/recall 这些无关字段），inline 太大时丢掉——
      有 media 钥匙就从本机取字节，没钥匙才用 inline。 */
   var FWD_MSG_KEYS = ['kind', 'text', 'media', 'inline', 'imgs', 'imgKind', 'dur',
-    'ask', 'divine', 'rp', 'gift', 'giftbox', 'takeout', 'box', 'shop', 'junk',
+    'ask', 'divine', 'rp', 'gift', 'giftbox', 'takeout',
     'glyph', 'plinv', 'mentions', 'sender', 'pokeWho', 'q', 'cardRetracted',
     'letter', 'quote', 'sticker', 'fwdFrom'];
   function fwdNativeOf(cid, m) {
@@ -558,7 +558,7 @@
   XZ.watchMaybeLeak = watchLeakForward;
   /* 转发/转来卡片（bodyOf 里的 kind:'fwd'）。
      真正画法装在聊天页闭包里——它要借用 bodyOf/listItems 这些**原生渲染器**，
-     才能把图片、语音、红包/礼物/外卖/周边等互动卡按原样画出来，而不是文字占位。 */
+     才能把图片、语音、红包/礼物/外卖等互动卡按原样画出来，而不是文字占位。 */
   var fwdRenderHook = null;
   function fwdHTML(f) { return fwdRenderHook ? fwdRenderHook(f) : ''; }
   /* 多选勾中的条目 → 一张转发卡寄到 target。返回是否落账。 */
@@ -1555,387 +1555,6 @@
     return '<span class="cx-sendpad" aria-hidden="true"></span>';
   }
 
-  /* ---------- 战果卡存成图片（2026-11-19） ----------
-     纯本机 canvas 画一张卡（不上传、不引库）：标题、按赏分行、隐藏与总花费，
-     右下角落「序字卡 · 抽周边」。画完 toBlob 直接下载。 */
-  function saveBoxSumCard(bm) {
-    var bs = bm || {};
-    var by = bs.by || {};
-    var W = 640, H = 420;
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var cv = document.createElement('canvas');
-    cv.width = W * dpr; cv.height = H * dpr;
-    var x = cv.getContext('2d');
-    x.scale(dpr, dpr);
-    var g = x.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#fffdf8'); g.addColorStop(1, '#f3ede2');
-    x.fillStyle = g; x.fillRect(0, 0, W, H);
-    function rr(x0, y0, w, h, r) {
-      x.beginPath();
-      x.moveTo(x0 + r, y0);
-      x.arcTo(x0 + w, y0, x0 + w, y0 + h, r);
-      x.arcTo(x0 + w, y0 + h, x0, y0 + h, r);
-      x.arcTo(x0, y0 + h, x0, y0, r);
-      x.arcTo(x0, y0, x0 + w, y0, r);
-      x.closePath();
-    }
-    x.strokeStyle = 'rgba(150,125,90,.35)'; x.lineWidth = 2;
-    rr(18, 18, W - 36, H - 36, 22); x.stroke();
-    /* 票根头：黑金色带（与聊天战果卡同一条） */
-    var band = x.createLinearGradient(18, 18, W - 18, 18);
-    band.addColorStop(0, '#241d15'); band.addColorStop(.6, '#3c3024'); band.addColorStop(1, '#241d15');
-    x.fillStyle = band;
-    rr(19, 19, W - 38, 62, 20); x.fill();
-    x.textAlign = 'left';
-    x.fillStyle = '#f6ead2';
-    x.font = '600 28px "PingFang SC","Microsoft YaHei",sans-serif';
-    x.fillText('整盒战果', 44, 60);
-    x.textAlign = 'right';
-    x.fillStyle = '#e8cf9a';
-    x.font = '400 17px "PingFang SC","Microsoft YaHei",sans-serif';
-    x.fillText((bs.n || 0) + ' 枚全收', W - 44, 60);
-    var tiers = XZ.BOX_TIERS.filter(function (t) { return by[t] > 0; });
-    var cols = Math.min(4, Math.max(1, tiers.length));
-    var cellW = (W - 88) / cols;
-    x.textAlign = 'center';
-    tiers.forEach(function (t, i) {
-      var cx = 44 + cellW * (i % cols) + cellW / 2;
-      var cy = 148 + Math.floor(i / cols) * 74;
-      x.fillStyle = '#fff';
-      rr(cx - cellW / 2 + 6, cy, cellW - 12, 58, 12); x.fill();
-      x.strokeStyle = 'rgba(150,125,90,.22)'; x.lineWidth = 1; x.stroke();
-      x.fillStyle = XZ.tierInk(t);
-      x.fillRect(cx - cellW / 2 + 8, cy + 9, 3, 40);
-      x.fillStyle = '#4a3b28';
-      x.font = '400 16px "PingFang SC","Microsoft YaHei",sans-serif';
-      x.fillText(XZ.tierName(t), cx + 2, cy + 24);
-      x.fillStyle = XZ.tierInk(t);
-      x.font = '600 20px "PingFang SC","Microsoft YaHei",sans-serif';
-      x.fillText(String(by[t]), cx + 2, cy + 48);
-    });
-    x.textAlign = 'left';
-    x.fillStyle = '#6b5943';
-    x.font = '400 17px "PingFang SC","Microsoft YaHei",sans-serif';
-    x.fillText((bs.hid ? '隐藏款 ' + bs.hid + ' 枚 · ' : '') +
-      (bs.spent > 0 ? '一共花了 ' + XZ.rpFen(bs.spent) : '一分没花'), 44, H - 66);
-    x.fillStyle = '#b6a68f';
-    x.font = '400 14px "PingFang SC","Microsoft YaHei",sans-serif';
-    x.fillText('序字卡 · 抽周边', 44, H - 38);
-    cv.toBlob(function (b) {
-      if (!b) { XZ.toast('这张图没画出来，再试一次。'); return; }
-      /* 二进制也走唯一出口：APK 里转给原生桥写「下载」，浏览器仍是 objectURL */
-      XZ.downloadBlob('整盒战果-' + (bs.n || 0) + '枚.png', b);
-      XZ.toast('战果卡存成图片了。');
-    }, 'image/png');
-  }
-
-  /* ---------- 谷子形制（2026-11-20）：存图 canvas 与屏上同一套 ----------
-     架上/聊天卡走 CSS（.bx-sh），存图 canvas 没有元素可包，就在这里按
-     XZ.merchShapeOf 画同一副形制：徽章金属圆圈、挂件圆角小图、立牌底座、
-     纸品白边、贴纸白衬、毛绒软圆。plain 照旧方框。 */
-  function drawShaped(x, img, ix, iy, side, shape) {
-    function rrect(x0, y0, w, h, r) {
-      x.beginPath();
-      x.moveTo(x0 + r, y0);
-      x.arcTo(x0 + w, y0, x0 + w, y0 + h, r);
-      x.arcTo(x0 + w, y0 + h, x0, y0 + h, r);
-      x.arcTo(x0, y0 + h, x0, y0, r);
-      x.arcTo(x0, y0, x0 + w, y0, r);
-      x.closePath();
-    }
-    /* cover 裁切进 clip（与原方框同一套算式） */
-    function cover(cx, cy, cw, ch, clipFn) {
-      x.save();
-      clipFn();
-      var s0 = Math.min(img.width / cw, img.height / ch);
-      var dw = img.width / s0, dh = img.height / s0;
-      x.drawImage(img, cx + (cw - dw) / 2, cy + (ch - dh) / 2, dw, dh);
-      x.restore();
-    }
-    function metal() {
-      var mg = x.createLinearGradient(ix, iy, ix + side, iy + side);
-      mg.addColorStop(0, '#e6dfcf'); mg.addColorStop(.45, '#f8f4ea'); mg.addColorStop(1, '#d5cdba');
-      return mg;
-    }
-    if (shape === 'badge') {
-      var cxm = ix + side / 2, cym = iy + side / 2, rad = side / 2;
-      x.lineWidth = 7; x.strokeStyle = metal();
-      x.beginPath(); x.arc(cxm, cym, rad - 3.5, 0, Math.PI * 2); x.stroke();
-      cover(ix, iy, side, side, function () {
-        x.beginPath(); x.arc(cxm, cym, rad - 7, 0, Math.PI * 2); x.clip();
-      });
-      return;
-    }
-    if (shape === 'badge-sq') {
-      var ins = 7;
-      x.lineWidth = 6; x.strokeStyle = metal();
-      rrect(ix + 3.5, iy + 3.5, side - 7, side - 7, side * 0.17); x.stroke();
-      cover(ix, iy, side, side, function () {
-        rrect(ix + ins, iy + ins, side - ins * 2, side - ins * 2, side * 0.15); x.clip();
-      });
-      return;
-    }
-    if (shape === 'charm') {
-      /* 挂件/项链（2026-11-20 用户口径）：顶上的挂孔圆圈太丑，已删；
-         只留一张圆角小图，和架上、聊天里同一副样子。 */
-      cover(ix, iy, side, side, function () {
-        rrect(ix, iy, side, side, 10); x.clip();
-      });
-      x.strokeStyle = 'rgba(150,125,90,.22)'; x.lineWidth = 1;
-      rrect(ix, iy, side, side, 10); x.stroke();
-      return;
-    }
-    if (shape === 'stand') {
-      var bh = 16;
-      cover(ix, iy, side, side - bh, function () { rrect(ix, iy, side, side - bh, 8); x.clip(); });
-      /* 亚克力高光 */
-      x.save();
-      rrect(ix, iy, side, side - bh, 8); x.clip();
-      var sg = x.createLinearGradient(ix, iy, ix + side * 0.6, iy + side - bh);
-      sg.addColorStop(0, 'rgba(255,255,255,.32)');
-      sg.addColorStop(.3, 'rgba(255,255,255,.05)');
-      sg.addColorStop(1, 'rgba(255,255,255,0)');
-      x.fillStyle = sg;
-      x.fillRect(ix, iy, side, side - bh);
-      x.restore();
-      x.strokeStyle = 'rgba(150,125,90,.22)'; x.lineWidth = 1;
-      rrect(ix, iy, side, side - bh, 8); x.stroke();
-      /* 底座 */
-      var bw = side * 1.06, bx0 = ix - (bw - side) / 2, by0 = iy + side - bh + 7;
-      x.fillStyle = 'rgba(255,255,255,.78)';
-      rrect(bx0, by0, bw, bh - 9, 3); x.fill();
-      x.strokeStyle = 'rgba(150,125,90,.3)';
-      rrect(bx0, by0, bw, bh - 9, 3); x.stroke();
-      return;
-    }
-    if (shape === 'paper' || shape === 'sticker') {
-      var pad = shape === 'paper' ? 5 : 3;
-      var rr2 = shape === 'paper' ? 10 : 14;
-      x.fillStyle = '#fff';
-      rrect(ix - pad, iy - pad, side + pad * 2, side + pad * 2, rr2); x.fill();
-      x.strokeStyle = shape === 'paper' ? 'rgba(150,125,90,.3)' : 'rgba(150,125,90,.14)';
-      x.lineWidth = 1;
-      rrect(ix - pad, iy - pad, side + pad * 2, side + pad * 2, rr2); x.stroke();
-      cover(ix, iy, side, side, function () {
-        rrect(ix, iy, side, side, shape === 'paper' ? 6 : 10); x.clip();
-      });
-      return;
-    }
-    if (shape === 'plush') {
-      x.save();
-      x.shadowColor = 'rgba(60,45,25,.18)'; x.shadowBlur = 14; x.shadowOffsetY = 6;
-      x.fillStyle = '#fff';
-      rrect(ix, iy, side, side, side * 0.24); x.fill();
-      x.restore();
-      cover(ix, iy, side, side, function () { rrect(ix, iy, side, side, side * 0.22); x.clip(); });
-      return;
-    }
-    /* plain：照旧方框 */
-    cover(ix, iy, side, side, function () { rrect(ix, iy, side, side, 12); x.clip(); });
-    x.strokeStyle = 'rgba(150,125,90,.22)'; x.lineWidth = 1;
-    rrect(ix, iy, side, side, 12); x.stroke();
-  }
-
-  /* ---------- 单枚抽选券：详情层 ＋ 存图（2026-11-19） ----------
-     详情层点聊天里的周边卡打开：大图、竖版票根、赏级/类目/票号/来路、
-     说法，底部「存成图片」。存图沿用战果卡那套纯本机 canvas（不上传）。
-     图从本机取（inline 或 IndexedDB），取不到就画虚线占位，不阻塞下载。 */
-  function boxCardImage(bo) {
-    return new Promise(function (res) {
-      if (bo.in) { res(bo.in); return; }
-      if (bo.k && XZ.media && XZ.media.url) {
-        XZ.media.url(bo.k).then(function (u) { res(u || ''); }, function () { res(''); });
-        return;
-      }
-      res('');
-    });
-  }
-  function boxNoText(n) {
-    return n ? 'No.' + ('00' + n).slice(-3) : '';
-  }
-  function saveBoxCard(bo) {
-    bo = bo || {};
-    boxCardImage(bo).then(function (src) {
-      var W = 460, H = 620;
-      var dpr = Math.min(2, window.devicePixelRatio || 1);
-      var cv = document.createElement('canvas');
-      cv.width = W * dpr; cv.height = H * dpr;
-      var x = cv.getContext('2d');
-      x.scale(dpr, dpr);
-      function rr(x0, y0, w, h, r) {
-        x.beginPath();
-        x.moveTo(x0 + r, y0);
-        x.arcTo(x0 + w, y0, x0 + w, y0 + h, r);
-        x.arcTo(x0 + w, y0 + h, x0, y0 + h, r);
-        x.arcTo(x0, y0 + h, x0, y0, r);
-        x.arcTo(x0, y0, x0 + w, y0, r);
-        x.closePath();
-      }
-      function paint(img) {
-        var ink = XZ.tierInk(bo.tier);
-        var tier = bo.tier === 'FIN' ? 'LAST' : (bo.tier || (bo.hid ? '?' : '·'));
-        var no = boxNoText(XZ.boxNoOf(bo));
-        var g = x.createLinearGradient(0, 0, 0, H);
-        g.addColorStop(0, '#fffdf8'); g.addColorStop(1, '#f3ede2');
-        x.fillStyle = g; x.fillRect(0, 0, W, H);
-        x.strokeStyle = 'rgba(150,125,90,.35)'; x.lineWidth = 2;
-        rr(18, 18, W - 36, H - 36, 22); x.stroke();
-        /* 左色带（左侧两角圆，贴着票面的一侧是直的） */
-        var sx = 20, sy = 20, sw = 68, sh = H - 40, sr = 18;
-        x.fillStyle = ink;
-        x.beginPath();
-        x.moveTo(sx + sr, sy);
-        x.lineTo(sx + sw, sy); x.lineTo(sx + sw, sy + sh);
-        x.lineTo(sx + sr, sy + sh);
-        x.quadraticCurveTo(sx, sy + sh, sx, sy + sh - sr);
-        x.lineTo(sx, sy + sr);
-        x.quadraticCurveTo(sx, sy, sx + sr, sy);
-        x.closePath(); x.fill();
-        x.textAlign = 'center';
-        x.fillStyle = 'rgba(255,255,255,.82)';
-        x.font = '400 13px "PingFang SC","Microsoft YaHei",sans-serif';
-        /* 题字「抽数」（2026-11-20 改名，原「心动赏」；两字竖排居中一点） */
-        ['抽', '数'].forEach(function (c, i) { x.fillText(c, sx + sw / 2, 64 + i * 19); });
-        x.fillStyle = '#fff';
-        x.font = '600 40px "PingFang SC","Microsoft YaHei",sans-serif';
-        x.fillText(tier, sx + sw / 2, 268);
-        if (no) {
-          x.save();
-          x.translate(sx + sw / 2, sy + sh - 24);
-          x.rotate(-Math.PI / 2);
-          x.textAlign = 'left';
-          x.fillStyle = 'rgba(255,255,255,.8)';
-          x.font = '600 13px "PingFang SC","Microsoft YaHei",sans-serif';
-          x.fillText(no, 0, 4);
-          x.restore();
-        }
-        /* 右侧票面：图 → 名字 → 赏级/类目 → 说法 */
-        var fx = sx + sw + 22, fw = W - fx - 24;
-        if (img) {
-          var side = Math.min(fw, 250), iy = 52;
-          /* 谷子形制（2026-11-20）：屏上什么形，存图就什么形（drawShaped 单口） */
-          drawShaped(x, img, fx, iy, side, XZ.merchShapeOf(bo));
-        } else {
-          x.strokeStyle = 'rgba(150,125,90,.35)';
-          x.setLineDash([5, 5]);
-          rr(fx, 52, Math.min(fw, 250), 250, 12); x.stroke();
-          x.setLineDash([]);
-          x.fillStyle = '#b6a68f';
-          x.font = '400 15px "PingFang SC","Microsoft YaHei",sans-serif';
-          x.fillText('图不见了', fx + Math.min(fw, 250) / 2, 184);
-        }
-        x.textAlign = 'left';
-        x.fillStyle = '#3f3223';
-        x.font = '600 26px "PingFang SC","Microsoft YaHei",sans-serif';
-        var nm = bo.name || '已下架';
-        x.fillText(nm.length > 11 ? nm.slice(0, 11) + '…' : nm, fx, 348);
-        x.fillStyle = ink;
-        x.font = '400 15px "PingFang SC","Microsoft YaHei",sans-serif';
-        x.fillText((bo.hid ? '隐藏赏' : XZ.tierName(bo.tier)) +
-          (bo.cat ? ' · ' + bo.cat : '') + (no ? ' · ' + no : ''), fx, 380);
-        x.fillStyle = '#6b5943';
-        x.font = '400 15px "PingFang SC","Microsoft YaHei",sans-serif';
-        var note = XZ.ta(XZ.boxNote(bo), XZ.contactId());
-        var line = '', ly = 416;
-        for (var i = 0; i < note.length; i++) {
-          var t = line + note[i];
-          if (x.measureText(t).width > fw - 8) { x.fillText(line, fx, ly); line = note[i]; ly += 24; }
-          else line = t;
-          if (ly > 500) break;
-        }
-        if (line) x.fillText(line, fx, ly);
-        x.fillStyle = '#b6a68f';
-        x.font = '400 14px "PingFang SC","Microsoft YaHei",sans-serif';
-        x.fillText('序字卡 · 抽周边', 44, H - 36);
-        cv.toBlob(function (b) {
-          if (!b) { XZ.toast('这张券没画出来，再试一次。'); return; }
-          XZ.downloadBlob('周边-' + (nm || '一枚') + '.png', b);
-          XZ.toast('这张抽选券存成图片了。');
-        }, 'image/png');
-      }
-      if (!src) { paint(null); return; }
-      var img = new Image();
-      img.onload = function () { paint(img); };
-      img.onerror = function () { paint(null); };
-      img.src = src;
-    });
-  }
-  /* 复制一句：票面信息 ＋ 说法，粘贴出去就是一句「我拆到了什么」 */
-  function copyBoxLine(bo) {
-    var no = boxNoText(XZ.boxNoOf(bo));
-    var line = '「' + (bo.name || '周边') + '」 ' +
-      (bo.hid ? '隐藏赏' : (XZ.tierName(bo.tier) || '周边')) +
-      (no ? ' · ' + no : '') + (bo.cat ? ' · ' + bo.cat : '') + ' —— ' +
-      XZ.ta(XZ.boxNote(bo), XZ.contactId()) + '／序字卡 · 抽周边';
-    /* 复制跟显示走（2026-11-21）：繁體模式下贴出去的也是繁體。 */
-    line = XZ.lang.conv(line);
-    function fallback() {
-      var ta = document.createElement('textarea');
-      ta.value = line;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      var ok = false;
-      try { ok = document.execCommand('copy'); } catch (e) {}
-      document.body.removeChild(ta);
-      XZ.toast(ok ? '复制好了。' : '复制没成，长按选一下。');
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(line).then(function () { XZ.toast('复制好了。'); }, fallback);
-    } else fallback();
-  }
-  function openBoxDetail(m) {
-    var bo = m && m.box;
-    if (!bo) return;
-    var ink = XZ.tierInk(bo.tier);
-    var tier = bo.tier === 'FIN' ? 'LAST' : (bo.tier || (bo.hid ? '?' : '·'));
-    var no = boxNoText(XZ.boxNoOf(bo));
-    /* 只有「我拆的」（own='ta'）才谈得上摆柜；柜子没空位就不给这枚钮 */
-    var canCab = !!(bo.id && bo.own === 'ta' && XZ.cabOf && XZ.cabFree &&
-      !XZ.cabOf(XZ.contactId(), bo.id) && XZ.cabFree(XZ.contactId()).length);
-    var rows = [
-      ['赏级', bo.hid ? '隐藏赏' : (XZ.tierName(bo.tier) || '周边')],
-      ['类目', bo.cat || '·'],
-      ['票号', no || '·'],
-      ['来路', bo.own === 'ta' ? '你拆到的' : XZ.ta('TA 拆到的')]
-    ];
-    boxCardImage(bo).then(function (src) {
-      XZ.sheet('这一枚周边',
-        '<div class="bx-detail" style="--tc:' + ink + '">' +
-        '<div class="bx-dt-face">' +
-        '<span class="tk-spine"><span class="tk-brand">抽数</span>' +
-        '<b' + (bo.tier === 'FIN' ? ' class="fin"' : '') + '>' + XZ.esc(tier) + '</b>' +
-        (no ? '<i>' + XZ.esc(no) + '</i>' : '') + '</span>' +
-        (src ? XZ.merchFaceHTML(bo,
-          '<img class="bx-dt-img" src="' + XZ.esc(src) + '" alt="' + XZ.esc(bo.name || '周边') + '">')
-          : '<span class="bx-dt-noimg">图不见了</span>') +
-        '</div>' +
-        '<div class="bx-dt-nm">' + XZ.esc(bo.name || '已下架') + '</div>' +
-        '<dl class="bx-dt-kv">' + rows.map(function (r) {
-          return '<div><dt>' + XZ.esc(r[0]) + '</dt><dd>' + XZ.esc(r[1]) + '</dd></div>';
-        }).join('') + '</dl>' +
-        '<p class="bx-dt-note">' + XZ.esc(XZ.ta(XZ.boxNote(bo), XZ.contactId())) + '</p>' +
-        '<div class="bx-dt-acts">' +
-        '<button class="pbtn wide bx-dt-save" type="button" data-box-save>存成图片</button>' +
-        '<div class="bx-dt-sub">' +
-        (canCab ? '<button class="pbtn ghost" type="button" data-box-cab>摆进柜子</button>' : '') +
-        '<button class="pbtn ghost" type="button" data-box-copy>复制一句</button>' +
-        '</div></div>' +
-        '</div>',
-        function (bd) {
-          bd.querySelector('[data-box-save]').addEventListener('click', function () { saveBoxCard(bo); });
-          var cabBtn = bd.querySelector('[data-box-cab]');
-          if (cabBtn) cabBtn.addEventListener('click', function () {
-            if (!XZ.cabPlace(XZ.contactId(), bo.id)) { XZ.toast('柜子满了，先收一件。'); return; }
-            cabBtn.textContent = '已摆进柜子';
-            cabBtn.disabled = true;
-            XZ.toast('摆进柜子了。');
-          });
-          bd.querySelector('[data-box-copy]').addEventListener('click', function () { copyBoxLine(bo); });
-        });
-    });
-  }
 
   /* ---------------- 视图 ---------------- */
   XZ.ViewChuanxun = {
@@ -2688,25 +2307,6 @@
              灰显的撤件清单（逐张原文），再点收起（rv-peek 同一家折叠手法）。 */
           var crBtn = e.target && e.target.closest ? e.target.closest('[data-card-recall]') : null;
           if (crBtn) { toggleCardRecall(crBtn); return; }
-          /* 战果卡「存图」：本机 canvas 画一张卡下载（不上传） */
-          var bsBtn = e.target && e.target.closest ? e.target.closest('.bs-save') : null;
-          if (bsBtn) {
-            var bm = rpMsgById(bsBtn.getAttribute('data-bmid') || '');
-            if (bm && bm.box) saveBoxSumCard(bm.box);
-            return;
-          }
-          /* 周边卡底部的「我也去拆一枚」：直达抽周边整页（用户口径：
-             聊天里只看得到 TA 拆的，想自己抽不知道点哪儿）。 */
-          var boxGo = e.target && e.target.closest ? e.target.closest('[data-box-go]') : null;
-          if (boxGo) { location.hash = '#/box'; return; }
-          /* 点周边卡＝打开这一枚的详情层（大图/赏级/票号/说法 ＋ 存图） */
-          var boxCard = e.target && e.target.closest ? e.target.closest('.box-card.tk-card') : null;
-          if (boxCard) {
-            var boxRow = boxCard.closest('.msg[data-mid]');
-            var boxMsg = boxRow && rpMsgById(boxRow.getAttribute('data-mid') || '');
-            if (boxMsg && boxMsg.box) openBoxDetail(boxMsg);
-            return;
-          }
           /* 抽字符那条（「X 抽到了字符「…」」）：点一下摊开详情（寓意/档位/谁抽的）。
              用户口径（2026-11-20）：「只是可以点击这条消息展开查看具体内容」。 */
           var glEl = e.target && e.target.closest ? e.target.closest('.msg.sys.glyph-sys') : null;
@@ -3680,9 +3280,6 @@
           m.takeout ? payloadSig(m.takeout) : '',
           m.plinv ? payloadSig(m.plinv) : '',
           m.glyph ? payloadSig(m.glyph) : '',
-          m.box ? payloadSig(m.box) : '',
-          m.shop ? payloadSig(m.shop) : '',
-          m.junk ? payloadSig(m.junk) : '',
           m.cardRetracted ? payloadSig(m.cardRetracted) : '',
           m.emptyCards ? 1 : '',
 
@@ -4053,98 +3650,6 @@
               '<span class="glyph-tier">·</span></div>' +
               '<div class="glyph-ch">' + XZ.esc(gl.ch || '字') + '</div>' +
               (glNote ? '<div class="glyph-note">' + XZ.esc(glNote) + '</div>' : '') +
-              '</div></div>' });
-            return;
-          }
-          /* 周边卡（js/box.js 的 boxDraw/boxTick 落的）：居中一张，与字符符牌同一副骨架——
-             卡头「周边」＋档位小注（隐藏款报「隐藏赏」；普通款报「B赏 · 类目」，一番赏口径）
-             → 图 → 名字 → 一句说法。
-             ⚠ m.box 自足（名字与钥匙都在消息里）：枚从架子上下架了历史卡照画。
-             图走 img[data-media] ＝ 本体那条 hydrateMedia 管线；inline 兜底直接当 src。
-             m.box 进 msgKey（红线 #10 同族）；m.text 落可读文案，单聊导出带得上。 */
-          /* 杂物卡（kind 'junk'，js/box.js 的 boxAnomaly 落的）：拆盒时从盒底摸出一件
-             TA 偷偷塞进来的东西——一张小纸片，字印＋名字＋TA 留在上面的那句话。
-             与周边卡同一副 .box-card 骨架，只是没有图、也没有价。 */
-          if (m.kind === 'junk' && m.junk) {
-            var jk = m.junk || {};
-            items.push({ k: keyOf(m),
-              h: '<div class="msg box" data-mid="' + XZ.esc(m.id) + '"><div class="box-card junk-card">' +
-              '<div class="box-hd"><span class="box-title">杂物</span>' +
-              '<span class="box-tier">' + XZ.ta('TA 塞的') + '</span></div>' +
-              '<span class="junk-em">' + XZ.esc(jk.em || '物') + '</span>' +
-              '<div class="box-name">' + XZ.esc(jk.n || '不知名物件') + '</div>' +
-              '<div class="box-note">' + XZ.esc(XZ.ta(jk.note || '', XZ.contactId())) + '</div>' +
-              '</div></div>' });
-            return;
-          }
-          /* 谷子卡（kind 'shop'，js/box.js 四渠道落的）：收藏票根——左图右文，
-             中间一道撕口，编号由消息 id 稳定生成，不新增存档字段。
-             tag／note／spec／来路与价仍走原数据，m.shop 进 msgKey。 */
-          if (m.kind === 'shop' && m.shop) {
-            var sk = m.shop || {};
-            var srcTxt = sk.src === 'custom' ? '定制的' : (sk.src === 'online' ? '网上买的' : '店里买的');
-            var stubSeed = String(m.id || sk.gid || 'shop'), stubHash = 0;
-            for (var si = 0; si < stubSeed.length; si++) stubHash = ((stubHash << 5) - stubHash + stubSeed.charCodeAt(si)) | 0;
-            var stubNo = ('00' + Math.abs(stubHash) % 1000).slice(-3);
-            items.push({ k: keyOf(m),
-              h: '<div class="msg box" data-mid="' + XZ.esc(m.id) + '"><div class="box-card junk-card shop-card shop-stub">' +
-              '<div class="shop-stub-art">' + XZ.goodsArtHTML(sk, 'goods-art lg', sk.em || '物') + '</div>' +
-              '<div class="shop-stub-copy"><div class="box-hd"><span class="box-title">COLLECTION · ' + stubNo + '</span>' +
-              '<span class="box-tier">' + XZ.esc(XZ.ta(sk.tag || '', XZ.contactId())) + '</span></div>' +
-              '<div class="box-name">' + XZ.esc(sk.n || '周边') + '</div>' +
-              ((sk.spec || sk.note) ? '<div class="box-note">' + XZ.esc(
-                (sk.spec ? XZ.ta(sk.spec, XZ.contactId()) : '') +
-                (sk.spec && sk.note ? '——' : '') +
-                (sk.note ? XZ.ta(sk.note, XZ.contactId()) : '')) + '</div>' : '') +
-              '<div class="shop-src"><span>' + XZ.esc(srcTxt) + '</span><b>' +
-              (sk.p > 0 ? XZ.rpFen(sk.p) : '免费') + '</b></div></div></div></div>' });
-            return;
-          }
-          /* 整盒战果卡（kind 'boxsum'）：一盒拆完自动落一张——
-             收了哪几赏、几枚隐藏、一共花了多少；与单枚卡同一套壳。 */
-          if (m.kind === 'boxsum' && m.box) {
-            var bs = m.box || {};
-            var bys = bs.by || {};
-            var rows = XZ.BOX_TIERS.filter(function (t) { return bys[t] > 0; }).map(function (t) {
-              return '<span class="bs-row" style="--tc:' + XZ.tierInk(t) + '"><i>' +
-                XZ.esc(XZ.tierName(t)) + '</i><b>' + bys[t] + '</b></span>';
-            }).join('');
-            items.push({ k: keyOf(m),
-              h: '<div class="msg box" data-mid="' + XZ.esc(m.id) + '"><div class="box-card box-sum">' +
-              '<div class="sum-band"><span class="box-title">整盒战果</span>' +
-              '<span class="box-tier">' + (bs.n || 0) + ' 枚全收</span>' +
-              '<button class="bs-save" type="button" data-bmid="' + XZ.esc(m.id) + '">存图</button></div>' +
-              '<div class="bx-sum-grid">' + rows + '</div>' +
-              '<div class="box-note">' + (bs.hid ? '隐藏款 ' + bs.hid + ' 枚 · ' : '') +
-              (bs.spent > 0 ? '一共花了 ' + XZ.esc(XZ.rpFen(bs.spent)) : '一分没花') + '</div>' +
-              '</div></div>' });
-            return;
-          }
-          if (m.kind === 'box' && m.box) {
-            var bo = m.box || {};
-            var bInk = XZ.tierInk(bo.tier);
-            var bLetter = bo.tier === 'FIN' ? 'LAST' : (bo.tier || (bo.hid ? '?' : '周'));
-            var bNo = XZ.boxNoOf(bo) ? boxNoText(XZ.boxNoOf(bo)) : '';
-            items.push({ k: keyOf(m),
-              h: '<div class="msg box" data-mid="' + XZ.esc(m.id) + '"><div class="box-card tk-card' +
-              (bo.hid ? ' h-flash' : '') + (bo.tier === 'FIN' ? ' fin-card' : '') +
-              '" style="--tc:' + bInk + '">' +
-              /* 竖版抽选券：左侧一条通高赏级色带（竖排「抽数」→ 赏级大字 →
-                 竖排票号），右侧缩略图＋文字三列，整张卡约 230×82。 */
-              '<span class="tk-spine"><span class="tk-brand">抽数</span>' +
-              '<b' + (bo.tier === 'FIN' ? ' class="fin"' : '') + '>' + XZ.esc(bLetter) + '</b>' +
-              (bNo ? '<i>' + bNo + '</i>' : '') + '</span>' +
-              (bo.k || bo.in
-                ? XZ.merchFaceHTML(bo,
-                  '<img class="box-img" alt="' + XZ.esc(bo.name || '周边') + '"' +
-                  (bo.in ? ' src="' + XZ.esc(bo.in) + '"' : ' data-media="' + XZ.esc(bo.k) + '"') + '>')
-                : '<span class="bx-noimg">图不见了</span>') +
-              '<div class="box-hd"><span class="box-title">周边</span>' +
-              '<span class="box-tier">' +
-              (bo.hid ? '隐藏赏' : ((bo.tier ? XZ.tierName(bo.tier) : '') || '周边')) + '</span></div>' +
-              '<div class="box-name">' + XZ.esc(bo.name || '已下架') + '</div>' +
-              '<div class="box-note">' + XZ.esc(XZ.ta(XZ.boxNote(bo), XZ.contactId())) + '</div>' +
-              '<button class="box-go" type="button" data-box-go>我也去拆一枚 ›</button>' +
               '</div></div>' });
             return;
           }
@@ -4520,10 +4025,10 @@
 
       /* ---------- 转发卡的真正画法（2026-11-30，用户「要转发原生的」） ----------
          每条快照 it.m 是原消息的完整可画载荷：普通气泡/题卡/图片/语音走 bodyOf；
-         红包、礼物、外卖、周边这类互动卡走 listItems 的原生分支（剥掉外层 .msg 壳）。
+         红包、礼物、外卖这类互动卡走 listItems 的原生分支（剥掉外层 .msg 壳）。
          于是转发卡里看到的就是原图与原型卡，不是「[图片]」「[红包]」文字占位。
          ⚠ 卡内按钮由 CSS 变成不可点，转发件不是原件，别让领取/拆盒误操作到源消息。 */
-      var FWD_CARD_KINDS = { rp: 1, gift: 1, giftbox: 1, takeout: 1, glyph: 1, box: 1 };
+      var FWD_CARD_KINDS = { rp: 1, gift: 1, giftbox: 1, takeout: 1, glyph: 1 };
       function fwdNativeBody(m) {
         if (!m) return '';
         if (!FWD_CARD_KINDS[m.kind || '']) {
@@ -4598,10 +4103,44 @@
           document.body.appendChild(d);
         });
       }
+      /* 转发详情里每一条的「脸」：TA 侧用它在这一段对话里的头像（群聊按发言人），
+         我这一侧用「我在这段对话里的头像」。来源会话被删了就落默认人形——
+         ⚠ 别直接 XZ.faceHTML(cid)：联系人没了它会回落到当前打开的那一位，安错脸。 */
+      function fwdRowFace(cid, m) {
+        var alive = !!(cid && fwdSelCidAlive(cid));
+        if (m && m.from === 'me') return alive ? XZ.meHTML(cid) : XZ.face();
+        if (m && m.sender) return XZ.memberFaceHTML(m.sender);
+        return alive ? XZ.faceHTML(cid) : XZ.face();
+      }
+      /* 一条＝聊天页那副骨架：头像＋气泡左右分边，群聊在气泡上方署发言人，时刻在下方。 */
+      function fwdRowHTML(g, it) {
+        var m = (it && it.m) || null;
+        var mine = !!(m && m.from === 'me');
+        var native = m ? fwdNativeBody(m) : '';
+        if (!native) native = '<div class="msg-bubble">' + XZ.esc((it && it.text) || '') + '</div>';
+        var who = (it && it.who) || '';
+        /* 署名只给群聊的发言人（m.sender 只在群里落）；单聊/我这一侧不署。 */
+        var nameLine = (!mine && who && m && m.sender)
+          ? '<div class="msg-sender">' + XZ.esc(who) + '</div>' : '';
+        var face = '<span class="mav' + (mine ? ' me' : '') + '"' +
+          (mine ? '' : ' aria-hidden="true"') + '>' + fwdRowFace(g.cid, m) + '</span>';
+        var tm = XZ.hms((m && m.t) || (it && it.t) || 0);
+        /* 互动卡（红包/礼物/外卖/字印）自带百分比宽度，得让它按整列算；
+           普通气泡仍是「有多少字占多宽」。 */
+        var isCard = !!(m && FWD_CARD_KINDS[m.kind || '']);
+        return '<div class="msg ' + (mine ? 'msg-out' : 'msg-in') + ' fwd-detail-row" data-from="' +
+          (mine ? 'me' : 'ta') + '"' + (isCard ? ' data-card="1"' : '') + '>' +
+          (mine ? '' : face) +
+          '<div class="mwrap">' + nameLine +
+          '<div class="fwd-detail-body" data-fwd-native>' + native + '</div>' +
+          (tm ? '<span class="mt">' + XZ.esc(tm) + '</span>' : '') +
+          '</div>' + (mine ? face : '') + '</div>';
+      }
       function openForwardDetail(f) {
         if (!f || !XZ.sheet) return;
         var items = (Array.isArray(f.items) ? f.items : []).filter(Boolean);
-        /* 按来源会话分组：一段一个抬头（头像＋名字＋条数），下面整段跟着排。
+        /* 按来源会话分组：跨会话转发时一段一个抬头（头像＋名字＋条数）；
+           只来自一段对话时不摆抬头——那一段的名字已经写在顶部摘要里。
            来源 cid 在快照 it.m.__srcCid；老档没有就用 it.src 的名字兜底。 */
         var groups = [], gidx = Object.create(null);
         items.forEach(function (it) {
@@ -4613,25 +4152,40 @@
           if (!g.name && name) g.name = name;
           g.items.push(it);
         });
-        var srcs = groups.length;
+        var multi = groups.length > 1;
+        /* 顶部「聊天记录」摘要：来源头像叠一排、段数/条数一句话——微信合并转发打开页的形。 */
+        var avas = groups.slice(0, 3).map(function (g) {
+          return '<span class="fwd-drec-ava">' +
+            (g.cid && fwdSelCidAlive(g.cid) ? XZ.faceHTML(g.cid) : XZ.face()) + '</span>';
+        }).join('');
+        var srcText = multi
+          ? (groups.length + ' 段对话')
+          : ('来自与「' + XZ.esc((groups[0] && groups[0].name) || '别处') + '」的对话');
         var body = '<div class="fwd-detail">' +
-          '<p class="fwd-detail-hd">' + (f.leak ? '转来' : '转发') + ' · ' +
-          (srcs > 1 ? srcs + ' 段对话' : '来自与「' + XZ.esc(groups[0] ? (groups[0].name || '别处') : '别处') + '」的对话') +
-          ' · 共 ' + items.length + ' 条</p>' +
+          '<div class="fwd-drec">' +
+          '<div class="fwd-drec-avas">' + avas + '</div>' +
+          '<b>聊天记录</b>' +
+          '<small class="fwd-drec-sub">' + (f.leak ? '转来' : '转发') + ' · ' +
+          srcText + ' · 共 ' + items.length + ' 条</small></div>' +
           groups.map(function (g) {
-            var ava = (g.cid && fwdSelCidAlive(g.cid))
+            var ava = (multi && g.cid && fwdSelCidAlive(g.cid))
               ? '<span class="fwd-dgroup-ava">' + XZ.faceHTML(g.cid) + '</span>' : '';
-            var rows = g.items.map(function (it) {
-              var native = it.m ? fwdNativeBody(it.m) : '';
-              if (!native) native = '<div class="msg-bubble">' + XZ.esc(it.text || '') + '</div>';
-              return '<section class="fwd-detail-row" data-from="' + XZ.esc((it.m && it.m.from) || '') + '">' +
-                '<div class="fwd-detail-who">' + XZ.esc(it.who || '') + '</div>' +
-                '<div class="fwd-detail-body" data-fwd-native>' + native + '</div></section>';
-            }).join('');
+            var prevDay = '', rows = '';
+            g.items.forEach(function (it) {
+              var ts = (it.m && it.m.t) || it.t || 0;
+              var day = ts ? new Date(ts).toDateString() : '';
+              if (day && day !== prevDay) {
+                rows += '<div class="chat-day"><span>' + XZ.esc(XZ.chatDayLabel(ts)) + '</span></div>';
+                prevDay = day;
+              }
+              rows += fwdRowHTML(g, it);
+            });
             return '<section class="fwd-dgroup">' +
-              '<div class="fwd-dgroup-hd">' + ava +
-              '<b>' + XZ.esc(g.name || '另一段对话') + '</b>' +
-              '<small>' + g.items.length + ' 条</small></div>' +
+              (multi
+                ? '<div class="fwd-dgroup-hd">' + ava +
+                  '<b>' + XZ.esc(g.name || '另一段对话') + '</b>' +
+                  '<small>' + g.items.length + ' 条</small></div>'
+                : '') +
               rows + '</section>';
           }).join('') +
           '<p class="fwd-detail-ft">这是一份原样快照，卡片里的按钮不生效；图片可以点开看，语音可以点播</p></div>';
@@ -9269,7 +8823,7 @@
       function wmSetPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
       /* 购物车／备注／分类也记本机（不进 data）：以前只有「送到」和上次店落盘，
          切一次页或聊天重挂，挑到一半的车就没了。读的时候按现在的菜单过一遍，
-         下架的菜、已不存在店的条目就地丢掉；每样最多 99 份（跟周边购物车同一上限）。 */
+         下架的菜、已不存在店的条目就地丢掉；每样最多 99 份（跟商场购物车同一上限）。 */
       function wmLoadCart() {
         var out = {};
         try {

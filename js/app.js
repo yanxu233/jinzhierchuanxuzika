@@ -529,18 +529,10 @@
     divine: 'ViewDivine',
     /* 抽字符（QQ 幸运字符口径）：图案＋英文词＋寓意，我和 TA 一起集邮 */
     glyph: 'ViewGlyph',
-    /* 抽周边（#/box 独立整页）：双向周边池，我拆 TA 的、TA 拆我的（js/box.js） */
-    box: 'ViewBox',
     /* 商场（#/shop）：独立整页挑选，列表/详情/我的商品/礼物柜共用 GiftPanel。 */
     shop: 'ViewShop',
     /* 外卖（#/takeout）：独立整页点单，逻辑与聊天底栏面板共用 XZ.TakeoutPanel。 */
     takeout: 'ViewTakeout',
-    /* 抽周边 · 记录（#/box/log）：独立一整页，只读往盒那本册 */
-    'box/log': 'ViewBoxLog',
-    /* 抽周边 · 消息（#/box/notices）：到货与补货提醒 */
-    'box/notices': 'ViewBoxNotices',
-    /* 柜子（#/cabinet，2026-11-19）：谷子柜／娃柜，只从 #/box 头卡进 */
-    cabinet: 'ViewCabinet',
     /* 一起听 2026-11-26 退场：整页与内核已挪进 _retired/js/，
        老存档里的 player 桶只作兼容保留，不再注册路由。 */
     cards: 'ViewCards',
@@ -585,8 +577,7 @@
     barbtn: 'js/view-chuanxun.js',
     profile: 'js/view-profile.js',
     letter: 'js/view-letter.js', divine: 'js/view-xinxun.js', glyph: 'js/view-glyph.js',
-    box: 'js/view-box.js', 'box/log': 'js/view-box.js', 'box/notices': 'js/view-box.js',
-    cabinet: 'js/view-cabinet.js', cards: 'js/view-cards.js',
+    cards: 'js/view-cards.js',
     spirit: 'js/view-spirit.js', period: 'js/view-period.js'
   };
   /* 视图自己的内核也在进页时再取：首屏只执行聊天真正需要的代码。 */
@@ -595,7 +586,6 @@
     shop: ['js/shop-art.js', 'js/gift-panel.js'],
     cards: ['js/cardio.js'],
     divine: ['js/divine.js'],
-    box: ['js/cutout.js'], 'box/log': ['js/cutout.js'], 'box/notices': ['js/cutout.js'],
     /* 精神体与经期只有各自那一页用，且没有任何开机钟读它们（核查过全站引用），
        2026-11-27 一并挪出首屏，进页时跟视图一起取。 */
     spirit: ['js/spirit.js'], period: ['js/period.js']
@@ -880,17 +870,6 @@
     /* 抽字符：一枚写着一个「字」的字牌（2026-11-20 重画，去掉角上那粒糊掉的小星）。
        抽屉顶栏那枚钮用 XZ.icon.glyph。 */
     glyph: XZ.icon.glyph,
-    /* 周边：一只带盖的方盒（盖沿＋盒身＋中缝），角上一粒四角星＝隐藏款记号。
-       2026-11-20 夜起抽屉顶栏第二枚（右）走它；与「拆一枚」的语义同一枚图标。 */
-    box: XZ.icon.box,
-    /* 展柜（2026-11-21 重画，用户口径「顶栏除了搜索其他三枚都要重新设计」）：
-       一口带搁板的柜子，板上摆两件——上一格一枚四角菱星，下一格一枚圆件。
-       旧版三根全宽横线＋浮着的小方小圆，22px 下读作「列表/筛选」，完全不像柜子；
-       上一轮画整口立柜被否过是「跟旁边那枚字牌钮竖长方框分不开」——现在柜里摆了
-       东西、搁板只一道，跟光牌分得开（三版候选 4x 渲过比过：
-       _scratch/xz_topbar_icons.cjs → topbar_candidates.png，那几张是判据）。
-       抽屉顶栏第一枚（左）走它，点开 #/cabinet。 */
-    cab: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.2" y="3.6" width="15.6" height="16.8" rx="2.4"/><path d="M4.2 12.6h15.6"/><path d="M12 7.4l1.6 2.2-1.6 2.2-1.6-2.2Z"/><circle cx="12" cy="17" r="1.7"/></svg>',
     export: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.4V4.6M8.2 8.4 12 4.6l3.8 3.8"/><path d="M4.6 14.6v3.8a1.6 1.6 0 0 0 1.6 1.6h11.6a1.6 1.6 0 0 0 1.6-1.6v-3.8"/></svg>',
     import: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v10.8M8.2 11.6 12 15.4l3.8-3.8"/><path d="M4.6 14.6v3.8a1.6 1.6 0 0 0 1.6 1.6h11.6a1.6 1.6 0 0 0 1.6-1.6v-3.8"/></svg>',
     notify: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.4a6 6 0 0 0-12 0c0 6-2.4 7.2-2.4 7.2h16.8S18 14.4 18 8.4Z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg>',
@@ -993,7 +972,7 @@
        「打开的按钮应该更合适放这台设备」。齿轮改开设备页；回复设置回到侧边栏
        「这一位」当一行（TA 怎么回话是人的事，不是这台机器的事）。
        2026-11-28 v161：设置页收成只剩「这台设备」那一组，功能与这一位都回侧边栏；
-       名字仍叫「设置」——这台机器的设置。齿轮与抽周边页右上角那枚共用 XZ.icon.gear。 */
+       名字仍叫「设置」——这台机器的设置。齿轮与站内其他齿轮钮共用 XZ.icon.gear。 */
     { k: 'device', ic: XZ.icon.gear, name: '设置', sub: '声音 / 屏幕 / 存档' }
   ];
   var GROUPS = [
@@ -1008,8 +987,8 @@
       /* 经期记录（2026-11-20）：「我的」身体账，全局一本、不按联系人分；
          点开 #/period 整页，记日子与推算下一次。 */
       { k: 'period', ic: DI.period, name: '经期记录', sub: '把日子记下来，推算下一次' },
-      /* 抽字符／抽盲盒不在「其他功能」列表里重复摆行：抽字符的入口是抽屉顶栏
-         那枚字牌钮（→ #/glyph），抽盲盒走周边页；账仍按人各一本。 */
+      /* 抽字符／抽盲盒不在「其他功能」列表里重复摆行：抽字符的入口是联系人页
+         头像下那条玩链（→ #/glyph）；抽盲盒 2026-12-01 已随周边退场。 */
       /* 日程／状态两册并成一册（2026-11-20 晚用户口径：机制一样，合成一个入口，
          页内切 tag）。存档仍是 data.dlLib 与 data.misc.status 两套，互不迁移；
          页内「用途」tag 走 openCardLib 换页，两册各自的 openDlLib／openMiscLib 原样保留。 */
@@ -1081,6 +1060,25 @@
       }
     } catch (e) {}
     return '';
+  }
+
+  /* 名字旁的字符（2026-12-01，QQ 幸运字符那套）：联系人行名字右边那一枚挂饰。
+     点一下开挑（js/glyph.js 的 XZ.openGlyphDeco），改完 xz:data 会把这一行重画。
+     群不挂（字符账是单聊各一本）；还没挂过的留一枚极淡的「字」占位，
+     让人看得出这里能点——不挂时也不至于空一块。 */
+  function contactDecoHTML(c) {
+    if (!c || c.kind === 'group' || !XZ.glyphDecoOf) return '';
+    var id = XZ.glyphDecoOf(c.id);
+    var o = id ? XZ.glyphOf(id) : null;
+    if (!o) {
+      return '<span class="c-gl is-empty" role="button" tabindex="0" data-glcid="' + XZ.esc(c.id) + '"' +
+        ' aria-label="给' + XZ.esc(c.name || '这位') + '选一个名字旁的字符" title="选一个名字旁的字符">字</span>';
+    }
+    var t = o.tier || 'norm';
+    return '<span class="c-gl' + (t === 'flash' ? ' g-flash' : t === 'rare' ? ' g-rare' : '') +
+      '" role="button" tabindex="0" data-glcid="' + XZ.esc(c.id) + '"' +
+      ' aria-label="名字旁的字符：' + XZ.esc(XZ.glyphName(o) + ' · ' + o.zh) + '，点一下更换"' +
+      ' title="名字旁的字符 · 点一下更换">' + XZ.glyphEmblemHTML(o, 13) + '</span>';
   }
 
   /* 一行入口的壳。开关仍带 data-k / aria-pressed / .fs-state / small
@@ -1218,7 +1216,6 @@
           ? (last.kind === 'voice' ? '语音' : last.kind === 'image' ? '图片' : last.kind === 'poke' ? '拍一拍'
             : (last.kind === 'gift' && last.gift && last.gift.name) ? ('礼物 · ' + last.gift.name)
             : (last.kind === 'takeout' && last.takeout && last.takeout.shop) ? ('外卖 · ' + last.takeout.shop)
-            : (last.kind === 'box' && last.box && last.box.name) ? ('周边 · ' + last.box.name)
             : last.kind === 'ask' ? ('提问 · ' + (last.text || ''))
             : last.text || '')
           : (isG ? (XZ.membersOf(c.id).length + ' 位成员 · 还没说过话') : '还没说过话');
@@ -1226,7 +1223,8 @@
         return '<div class="c-row' + (c.id === cur ? ' on' : '') + '">' +
           '<button class="c-main" type="button" data-cid="' + XZ.esc(c.id) + '">' +
           '<span class="c-ava">' + XZ.faceHTML(c.id) + '</span>' +
-          '<span class="c-txt"><b class="c-nm">' + XZ.esc(c.name) + '</b>' +
+          '<span class="c-txt">' +
+          '<span class="c-nmrow"><b class="c-nm">' + XZ.esc(c.name) + '</b>' + contactDecoHTML(c) + '</span>' +
           '<small class="c-sub">' + XZ.esc(sub) + '</small></span>' +
           (selN ? '<span class="c-sel" title="已勾选待转发">已选 ' + selN + '</span>' : '') +
           '<span class="c-now">' + (c.id === cur ? '当前' : '') + '</span>' +
@@ -1247,11 +1245,43 @@
           else XZ.openContactEditor(b.dataset.edit);
         });
       });
+      /* 名字旁那枚字符：点它开挑，别让它顺手把联系人切走（它住在 .c-main 里面）。
+         Enter／空格也给一条路（键盘与读屏用户点得到）。 */
+      clist.querySelectorAll('.c-gl').forEach(function (b) {
+        function open(e) {
+          if (e) { e.preventDefault(); e.stopPropagation(); }
+          XZ.openGlyphDeco(b.dataset.glcid);
+        }
+        b.addEventListener('click', open);
+        b.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') open(e);
+        });
+      });
     }
 
     ovl.addEventListener('click', function (e) { if (e.target === ovl) drawerOut(); });
+    /* 抽屉还开着时的「原地重画」（2026-12-01，用户：「添加联系人之后还要重新自动抖动显示侧边栏，
+       而不是在原地不动」）：以前加完人是 closeDrawer → openDrawer 重开一次，旧抽屉拆掉再建一份，
+       .drawer 的 drawerin 滑入动画跟着重放一遍，看着就是抽屉抖一下。
+       这里只把联系人行（含「当前」标记、新加那位）与底下那排状态钮重画一遍，
+       抽屉节点本身与滚动位置都不动——不拆 DOM，就不会再有入场动画。 */
+    ovl._dwRefresh = function () {
+      paintContacts();
+      fsPaint();
+      nightPaint();
+      mutePaint();
+      dndPaint();
+      weatherPaint();
+    };
     /* 联系人目录就在列表顶上，开抽屉即画；点一行换人并收抽屉（paintContacts 里接）。 */
     paintContacts();
+    /* 名字旁的字符在挑字面板里改完（glyph.js 会 touch 一次）：抽屉还开着就跟着重画，
+       别让底下那一行停在上一次；抽屉拆掉后这枚监听自己摘（不跟着页面活）。 */
+    var onDwData = function () {
+      if (!clist.parentNode) { document.removeEventListener('xz:data', onDwData); return; }
+      paintContacts();
+    };
+    document.addEventListener('xz:data', onDwData);
     /* ＋新的（2026-11-21 群聊配套）：先摊一枚选择行——加联系人还是拉个群。
        言字卡会话列表同一道口；两支各开各的编辑面板，旧的直接开联系人编辑器的路保留在行里。 */
     ovl.querySelector('[data-act="add"]').addEventListener('click', function () { XZ.openChatAdd(); });
@@ -1357,8 +1387,7 @@
         else if (k === 'sitetheme') XZ.openSiteTheme();
         /* deco 同理（2026-11-28 并进「外观」第四枚页签）：老 data-k 留着，别处若还按它叫照旧开得出。 */
         else if (k === 'deco') XZ.openDecoPanel();
-        /* glyph／box／cabinet 都不在列表行里：2026-11-30 起三枚在联系人页（#/profile）
-           的头像下面那条「展柜 · 周边 · 抽字符」里，抽屉不再摆第二行。 */
+        /* glyph 已搬到联系人页头像下面那条玩链；抽屉不再摆第二行。 */
         else if (k === 'cardlib') XZ.openCardLib();
         /* deco 也是老分叉（2026-11-28 并进「外观」第四枚页签，抽屉里不再摆这一行）：
            留着给别处／老快照按 data-k 叫，照旧开得出原页。 */
@@ -1378,7 +1407,7 @@
      设置页与侧边栏重复的两组（功能／这一位）整段退场，只留「这台设备」那一组：
      音效／通话／MiniMax／聊天小窗／屏幕常亮／天气／屏幕适配／
      开屏图片／语言／存储／版本／导出／导入（消息提醒／夜间免打扰 2026-12-01 再撤）。
-     ⚠ 功能与这一位仍从侧边栏进（其他功能 6 行／这一位 2 行／顶栏展柜·周边·抽字符），
+     ⚠ 功能与这一位仍从侧边栏进（其他功能 6 行／这一位 2 行／联系人页抽字符），
        同一个入口不在两处各留一条路——「设置」现在是设备设置，不再是全部功能目录。
      ⚠ v152 那三段页签早已退场，v153 升成**路由**：点进「音效 / 屏幕适配」再按返回
        落回设置页，刷新也还在这一页。
@@ -1475,9 +1504,9 @@
     bd.querySelectorAll('.dv-row').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.dataset.k;
-        /* 整页路由（字卡库／信箱／占卜／经期／展柜／周边／抽字符）：hash 一变就换页。 */
+        /* 整页路由（字卡库／信箱／占卜／经期／抽字符）：hash 一变就换页。 */
         if (k === 'cards' || k === 'letter' || k === 'divine' || k === 'period' ||
-            k === 'cabinet' || k === 'box' || k === 'glyph' || k === 'appearance' || k === 'records' ||
+            k === 'glyph' || k === 'appearance' || k === 'records' ||
             k === 'barbtn') {
           XZ.go(k); return;
         }
@@ -1949,7 +1978,7 @@
      ④ 到点的钟（XZ.nightTick，30 秒一拍）：到点自动开／早上自动解／「每晚问我」
         弹一问（借 .confirm 的壳，三枚按钮：开启／别再问我／先不用）。
      拦的六口闸在 core.js 的 asTick／mailTick(主动支)／dlTick 与 glyph.js 的
-     glyphTick、box.js 的 boxTick／boxUrgeTick——都只认 XZ.nightOn()，别在页面再抄判据。 */
+     glyphTick、boxTick／boxUrgeTick（周边 2026-12-01 退场，钟已摘）——都只认 XZ.nightOn()，别在页面再抄判据。 */
   function dndPaint() {
     var on = XZ.nightCfg().on === true;
     var st = XZ.nightStatusText();
@@ -2130,6 +2159,13 @@
     dropLayer(drawerOut);
     restoreFocus(node);
   };
+  /* 抽屉开着就地重画（不拆节点、不重放滑入动画）。返回 false＝现在没开着，调用方再走 openDrawer。
+     加联系人／改群或删人的收尾走这里（见 openContactEditor / openGroupEditor 的 after）。 */
+  XZ.drawerRefresh = function () {
+    if (!DRAWER || typeof DRAWER._dwRefresh !== 'function') return false;
+    try { DRAWER._dwRefresh(); } catch (e) {}
+    return true;
+  };
   /* 手点的关闭口（抽屉 ✕／点遮罩／联系人页点联系人的那一下）走反向动画 */
   function drawerOut() {
     var node = DRAWER;
@@ -2301,7 +2337,6 @@
     if (k === 'ask') return '提问';
     if (k === 'divine') return '占卜';
     if (k === 'glyph') return '字符';
-    if (k === 'box') return '周边';
     if (k === 'poke') return '拍一拍';
     if (k === 'revoke') return '撤回';
     return '';
@@ -2334,7 +2369,6 @@
             c.rv || (full && full.rv) || ''].join(' ');
         }).join(' ');
       }
-      else if (k === 'box') body = (m.box && m.box.name) || '';
       else if (k === 'plinv') body = (m.plinv && m.plinv.name) || '';
       else if (k === 'revoke') body = '撤回了一条消息';
     }
@@ -2475,7 +2509,7 @@
     /* 结果筛选的「类」只列这一本里真有的（没发过语音就别摆语音 chip） */
     var kindList = [];
     (function () {
-      var seen = {}, order = ['图片', '表情包', '表情', '语音', '红包', '礼物', '外卖', '提问', '占卜', '字符', '周边', '拍一拍', '信', '撤回'];
+      var seen = {}, order = ['图片', '表情包', '表情', '语音', '红包', '礼物', '外卖', '提问', '占卜', '字符', '拍一拍', '信', '撤回'];
       XZ.chat(cid).msgs.forEach(function (m) {
         var t = csKindOf(m);
         if (t && !seen[t]) { seen[t] = 1; kindList.push(t); }
@@ -3967,6 +4001,34 @@
       canDraw: isApk && !!(XZ.apkFloatCanDraw && XZ.apkFloatCanDraw())
     };
   };
+  /* APK 首启把系统通知打开（2026-12-01，用户报「TA 主动发消息有声音、通知不弹在屏幕上方」）：
+     真因是「开启系统通知」出厂默认关——后台那一句照旧落库、网页消息音照旧响，
+     可系统通知一条都不发，人只听见动静、看不到东西。
+     这里只替**从没动过那枚开关的人**补一次（bgNotifySet 为假）；点过的人不碰。
+     密码门还挂着、公告卡还开着时先让开，隔一拍再来（最多约两分半）。 */
+  var NOTIFY_BOOT_TRIES = 0;
+  XZ.apkNotifyBootstrap = function () {
+    try {
+      if (!(XZ.native && XZ.native.available)) return;
+      var S = XZ.data && XZ.data.settings;
+      if (!S || S.bgNotifySet) return;
+      if (S.bgNotify) { S.bgNotifySet = true; XZ.save(); return; }
+      if (++NOTIFY_BOOT_TRIES > 60) return;
+      if ((XZ.gate && XZ.gate.on && XZ.gate.on()) || document.querySelector('.hello')) {
+        setTimeout(function () { try { XZ.apkNotifyBootstrap(); } catch (e) {} }, 2500);
+        return;
+      }
+      XZ.notify.ask().then(function (r) {
+        if (r === 'granted') {
+          S.bgNotify = true;
+          try { XZ.toast('已打开系统通知：TA 主动发消息会弹在通知栏'); } catch (e) {}
+        }
+        /* 拒绝也记下：这是他的选择，下次启动不再问。 */
+        S.bgNotifySet = true;
+        XZ.save();
+      }, function () {});
+    } catch (e) {}
+  };
   XZ.apkFloatPermNote = function (force) {
     try {
       var h = XZ.apkFloatHealth();
@@ -4068,7 +4130,6 @@
         : k === 'gift' ? '[礼物] ' + (m.text || '')
         : k === 'takeout' ? '[外卖] ' + (m.text || '')
         : k === 'ask' ? '[提问] ' + (m.text || '')
-        : k === 'box' ? '[周边] ' + (m.text || '')
         : k === 'poke' ? '[拍一拍]'
         : m.letter ? '[一封信]' : '';
     }
@@ -5586,7 +5647,7 @@
   ];
   /* 分组（2026-11-20 用户口径「应该按聊天、信箱分类」）：
      聊天＝回话的样子＋聊天里的主动行为（开口/红包）；信箱＝写信/摊信/提醒/留言；
-     其余主动行为（装扮/日程/字符/周边）与界面项各占一组。 */
+     其余主动行为（装扮/日程/字符）与界面项各占一组。 */
   var TA_GROUPS = [
     { n: '聊天' },
     { n: '信箱' },
@@ -5596,10 +5657,9 @@
   /* 拼接符号白名单的中文名：跟 XZ.JOIN_SYMS 一一对位（下标即 data-i）。 */
   var SYM_LABEL = ['空格', '，', '。', '！', '？', '……', '——', '换行'];
 
-  /* 提醒的出现形式（2026-11-19）：抽周边页「催我上架」与写信页「来信提醒」
-     共用同一副四选；页面齿轮与本面板读写同一份 settings（urgeMode / letterMode），
-     两处入口不各存一份。2026-11-19 晚起这副四选集中在「回复设置」的「出现形式」
-     一组里，每个形式下面带一张预览（XZ.noticePreviewHTML）——选哪档当场看长什么样。 */
+  /* 提醒的出现形式（2026-11-19；2026-12-01 周边退场后只剩写信页「来信提醒」）：
+     页面齿轮与本面板读写同一份 settings（letterMode），两处入口不各存一份。
+     每个形式下面带一张预览（XZ.noticePreviewHTML）——选哪档当场看长什么样。 */
   var NOTICE_OPTS = [
     { v: 'off', n: '关', d: '不出提醒，其他照常' },
     { v: 'page', n: '页内提示', d: '只在功能页顶部出一条提示' },
@@ -5614,7 +5674,7 @@
     var v = noticeModeOf(key);
     return ({ off: '关', page: '页内', chat: '聊天', both: '两者' })[v];
   }
-  /* 预览的小零件（模块级，模式中心那几页也复用）：一行小注 + 一枚系统行 mock。
+  /* 预览的小零件（模块级）：一行小注 + 一枚系统行 mock。
      mock 照抄真渲染的句子与形，别让预览撒谎（改文案要连真渲染一起改）。 */
   function pvCap(t) { return '<div class="pv-cap">' + XZ.esc(XZ.ta(t)) + '</div>'; }
   function pvSys(t, link) {
@@ -5623,16 +5683,9 @@
   }
   /* 出现形式的预览（2026-11-19 晚）：把每一档「实际长什么样」摊一小张给用户看。
      预览照抄真渲染的那句话、那个形——聊天档抄 XZ.push('system',…) 的原句，
-     页内档直接复用 .bx-urge / .lt-urge 本体的骨头（连文案都是 paintUrge 的原句），
-     不另编一套。mock 里的按钮只是画着（CSS pointer-events:none），点了没反应。
-     key＝'urgeMode' | 'letterMode'，mode＝四选之一的值。 */
+     页内档直接复用 .lt-urge 本体的骨头（连文案都是 paintUrge 的原句），
+     不另编一套。mock 里的按钮只是画着（CSS pointer-events:none），点了没反应。 */
   XZ.noticePreviewHTML = function (key, mode) {
-    function urgeBar() {
-      return '<div class="pv-page"><div class="bx-urge pv-urge"><p>' +
-        XZ.esc(XZ.ta('TA 说架上有点空，想看你再摆几枚')) + '</p>' +
-        '<button type="button" class="go" tabindex="-1">去上架</button>' +
-        '<button type="button" tabindex="-1">知道了</button></div></div>';
-    }
     function letterBar() {
       return '<div class="pv-page"><div class="lt-urge pv-urge"><p>' +
         XZ.esc(XZ.ta('TA 寄来一封信，还躺在信箱里。')) + '</p>' +
@@ -5640,16 +5693,8 @@
         '<button type="button" tabindex="-1">知道了</button></div></div>';
     }
     if (mode === 'off') {
-      return '<div class="pv-off">' + XZ.esc(XZ.ta(key === 'urgeMode'
-        ? '关掉后不出提醒，TA 也不再催你补货；想摆的时候随时去抽周边页。'
-        : '关掉后不出提醒；信本身照常落进信箱，想读的时候去信箱翻。')) + '</div>';
-    }
-    if (key === 'urgeMode') {
-      var chat = pvSys('来看了眼你的周边架，说架上有点空，想看你再摆几枚');
-      var bar = urgeBar();
-      if (mode === 'chat') return pvCap('聊天里会多一行旁白') + chat;
-      if (mode === 'page') return pvCap('抽周边页顶部会出一条') + bar;
-      return pvCap('聊天里会多一行旁白') + chat + pvCap('抽周边页顶部会出一条') + bar;
+      return '<div class="pv-off">' + XZ.esc(XZ.ta(
+        '关掉后不出提醒；信本身照常落进信箱，想读的时候去信箱翻。')) + '</div>';
     }
     var who = (XZ.contactName && XZ.contactName()) || 'TA';
     var lchat = pvSys(who + ' 给你寄来一封信 · 点开看', true);
@@ -5666,7 +5711,7 @@
   }
   /* 模式中心（2026-11-19 晚起、2026-12-01 整段退场，用户：「没什么用」）：
      「回复设置」顶上「模式」那枚页签连同 modePages 注册表删了——
-     里面的六件设置本来就有各自的入口：催我上架/来信提醒/TA 拆周边的节奏在行为页行里，
+     里面的六件设置本来就有各自的入口：来信提醒在行为页行里，
      表情包怎么发在表情包面板顶栏钮，提问隔多久答在出题卷，通话里的动静在通话设置。 */
   function noticeSegHTML(id, key) {
     var cur = noticeModeOf(key);
@@ -6018,31 +6063,10 @@
         if (!g) return '';
         return (XZ.permOn('glyph') ? '' : '关 · ') + '今天还能抽 ' + (g.taLeft == null ? XZ.GLYPH_TA_DAILY : g.taLeft) + ' 枚 · 隔 2~5 小时';
       } },
-    { g: 2, id: 'box', name: 'TA 来抽你的周边', perm: 'box',
-      swGet: function () { return XZ.permOn('box'); },
-      swSet: function (v) { XZ.permSet('box', v); },
-      sum: function () {
-        var c = XZ.boxGapCfg();
-        return c.n + ' · 提醒' + noticeLabel('urgeMode');
-      },
-      body: function () {
-        var c = XZ.boxGapCfg();
-        return '<p class="hint">来的节奏在这里换；拆到货后那句「催你上架」以什么形式出现，照下面选（与抽周边页右上齿轮同一份设置）。</p>' +
-          '<div class="row stack"><span class="k">来的节奏<small>换档当场把排得太远的那次钟收进新范围</small></span>' +
-          '<div class="seg" id="stBoxGap">' +
-          ['fast', 'norm', 'slow'].map(function (k) {
-            var p = XZ.BOX_GAP_PRESETS[k];
-            return '<button type="button" data-v="' + k + '"' + (c.k === k ? ' class="on"' : '') + '>' +
-              p.n + '<i>' + p.min + '~' + p.max + ' 分</i></button>';
-          }).join('') + '</div></div>' +
-          '<div class="row"><span class="k">催我上架的出现形式<small>拆完之后怎么提醒你来补货</small></span></div>' +
-          noticeSegHTML('taBoxNotice', 'urgeMode') +
-          '<div class="pv-slot" id="taBoxNoticePv">' + XZ.noticePreviewHTML('urgeMode', noticeModeOf('urgeMode')) + '</div>';
-      } },
     /* ---- 界面与其他 ----
        「出现形式」不再单独立节（2026-11-19 晚用户口径，2026-12-01 收口）：
        各档位说明就地摆在行里；原先收拢它们的「模式」页签已整段退场。
-       2026-11-20 起写信行与周边行里也各摆着本行的提醒四选（同一份设置，两处入口）。 */
+       2026-11-20 起写信行里也摆着本行的提醒四选（同一份设置）。 */
     { g: 3, id: 'lean', name: '精简入口（只留聊天）', perm: 'lean', desc: '收起扩展按钮，只留聊天',
       swGet: function () { return XZ.permOn('lean'); },
       swSet: function (v) { XZ.permSet('lean', v); } },
@@ -6368,28 +6392,15 @@
           XZ.save();
           paint();
         });
-        /* TA 来抽周边的节奏三档（2026-11-19）：换档即存，boxSetGap 顺带收钟。 */
-        var gapSeg = bd.querySelector('#stBoxGap');
-        if (gapSeg) gapSeg.addEventListener('click', function (e) {
-          var b = e.target.closest ? e.target.closest('button') : null;
-          if (!b || !b.dataset.v) return;
-          var c = XZ.boxSetGap(b.dataset.v);
-          gapSeg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
-          paint();
-          XZ.toast('TA 下次来得「' + c.n + '」些：隔 ' + c.min + '~' + c.max + ' 分钟。');
-        });
-        /* 提醒形式四选：写的就是页面齿轮同一份 settings（urgeMode / letterMode），
-           这里改完，抽周边页与写信页下次重画就跟着变；行里的预览当场跟着换。 */
-        [['taBoxNotice', 'urgeMode'], ['taMailNotice', 'letterMode']].forEach(function (p) {
+        /* 提醒形式四选：写的就是页面齿轮同一份 settings（letterMode），
+           这里改完，写信页下次重画就跟着变；行里的预览当场跟着换。 */
+        [['taMailNotice', 'letterMode']].forEach(function (p) {
           var seg = bd.querySelector('#' + p[0]);
           if (!seg) return;
           seg.addEventListener('click', function (e) {
             var b = e.target.closest ? e.target.closest('button') : null;
             if (!b || !b.dataset.v) return;
             taS()[p[1]] = b.dataset.v;
-            /* 与抽周边页齿轮同一口径：关掉时把待亮的提示一起作废，
-               免得哪天再开回页内档，先弹一条上次剩下的旧提醒。 */
-            if (p[1] === 'urgeMode' && b.dataset.v === 'off') taS().urgeAt = 0;
             XZ.touch();
             seg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
             var pv = bd.querySelector('#' + p[0] + 'Pv');
@@ -6675,10 +6686,10 @@
             paint();
           });
         });
-        /* 行为页里的两副提醒四选与周边节奏 seg（2026-12-01「模式」页签退场后只剩
-           这一处入口）：seg 或外部齿轮改了值，这里把 .on 与预览跟现值对齐。 */
+        /* 行为页里的提醒四选（2026-12-01「模式」页签退场后只剩这一处入口）：
+           seg 或外部齿轮改了值，这里把 .on 与预览跟现值对齐。 */
         function paintSegs() {
-          [['taBoxNotice', 'urgeMode'], ['taMailNotice', 'letterMode']].forEach(function (p) {
+          [['taMailNotice', 'letterMode']].forEach(function (p) {
             var seg = bd.querySelector('#' + p[0]);
             if (!seg) return;
             var cur = noticeModeOf(p[1]);
@@ -6688,13 +6699,6 @@
             var pv = bd.querySelector('#' + p[0] + 'Pv');
             if (pv) pv.innerHTML = XZ.noticePreviewHTML(p[1], cur);
           });
-          var gapSeg = bd.querySelector('#stBoxGap');
-          if (gapSeg) {
-            var k = XZ.boxGapCfg().k;
-            gapSeg.querySelectorAll('button').forEach(function (x) {
-              x.classList.toggle('on', x.dataset.v === k);
-            });
-          }
         }
         /* 汇总行＋每一行的摘要与关态。面板开着时计时在走，每 5 秒重画一遍
            「下一封约几分钟后」；面板关掉（节点脱离文档）就自己停。 */
@@ -6748,14 +6752,15 @@
      照言字卡「新消息提醒」那套分层：后台保活 / 系统通知（切后台）/ 桌面前台弹窗。
      每节都带自己的测试钮——开关点了要有回音，不然用户不知道到底生没生效。
      设备级设置，不是「这一位」的偏好（2026-11-18 从回复设置搬来）。 */
+  /* 只有两条链路有这枚勾：聊天（TA 回话/拍一拍）与信箱（来信/回信）。
+     「提问」没有这一层设计（2026-12-01 用户点名撤掉），纸条从这一排删掉。 */
   var NOTIF_SRC = [
     { k: 'chat', n: '聊天' },
-    { k: 'letter', n: '信箱' },
-    { k: 'ask', n: '提问' }
+    { k: 'letter', n: '信箱' }
   ];
   function srcRowHTML(kind, map) {
     var m = map || {};
-    return '<div class="lk-row"><span class="k">弹窗哪些来源<small>只给勾上的类型弹；三类默认全勾</small></span>' +
+    return '<div class="lk-row"><span class="k">弹窗哪些来源<small>只给勾上的类型弹；两类默认都勾</small></span>' +
       '<div class="sym-pick" id="' + kind + '">' +
       NOTIF_SRC.map(function (x) {
         return '<button type="button" data-src="' + x.k + '"' + (m[x.k] !== false ? ' class="on"' : '') + '>' + x.n + '</button>';
@@ -6775,6 +6780,9 @@
     var perm = XZ.notify.perm();
     var permText = permTipText(perm);
     var keep = XZ.keep.state();
+    /* 回前台重画自检用的监听（在 onReady 里赋值、在 opts.onClose 里摘）——
+       两处闭包都要看得见，所以挂在这一层，别在 onReady 里 var。 */
+    var onNotifyVis = null;
 
     XZ.sheet('消息提醒',
       '<p class="hint">这一页管的是这台机器怎么提醒你，跟当前是哪一位无关。</p>' +
@@ -6815,19 +6823,32 @@
           '<div class="pcard"><div class="pcard-hd">每位联系人<small>不同人可以有不同声音 · 留空＝跟随全局</small></div>' +
           (XZ.contacts() || []).map(function (c) {
             var cur = c.notifyMode || '';
-            return '<div class="row"><span class="k">' + XZ.esc(c.name) +
+            /* xz-per-notif：这一行有「四枚档位＋选铃声」两件宽度很大的控件，
+               393px 屏上会把名字挤成一列一个字（2026-12-01 量到 .k 宽 0、整行 213 高）。
+               排法：名字＋副标占第一行，「选铃声」贴第一行右侧，四档换到第二行右对齐；
+               DOM 顺序因此是 名字 → 选铃声 → 四档（见 muse-views.css v245）。
+               ⚠ 四处按位置找节点的代码都只认 data-* / 父节点，换序不受影响。 */
+            return '<div class="row xz-per-notif"><span class="k">' + XZ.esc(c.name) +
               '<small>' + (c.kind === 'group' ? '群聊' : '单聊') + ' · ' + (cur ? '已单独设置' : '跟随全局') +
               (c.notifyRingtone ? ' · 已选铃声' : '') + '</small></span>' +
+              '<button type="button" class="pbtn" data-ring-cid="' + XZ.esc(c.id) + '" style="margin-left:6px">' +
+              (c.notifyRingtone ? '换铃声' : '选铃声') + '</button>' +
               '<div class="seg" data-cid="' + XZ.esc(c.id) + '" style="max-width:220px;flex-wrap:wrap;justify-content:flex-end">' +
               '<button type="button" data-mode="auto"' + (cur === '' ? ' class="on"' : '') + '>跟随全局</button>' +
               '<button type="button" data-mode="all"' + (cur === 'all' ? ' class="on"' : '') + '>响铃＋震动</button>' +
               '<button type="button" data-mode="vibrate"' + (cur === 'vibrate' ? ' class="on"' : '') + '>只震动</button>' +
               '<button type="button" data-mode="silent"' + (cur === 'silent' ? ' class="on"' : '') + '>静音</button>' +
-              '</div><button type="button" class="pbtn" data-ring-cid="' + XZ.esc(c.id) + '" style="margin-left:6px">' +
-              (c.notifyRingtone ? '换铃声' : '选铃声') + '</button></div>';
+              '</div></div>';
           }).join('') + '</div>' : '') : '') +
       '<div class="row"><span class="k">通知测试<small>先切到别的窗口/标签，再按这里，看系统通知弹不弹</small></span>' +
-      '<button class="pbtn ghost" id="stBgTest" type="button">测一下</button></div></div>' +
+      '<button class="pbtn ghost" id="stBgTest" type="button">测一下</button></div>' +
+      /* 横幅自检（2026-12-01）：把「为什么只有声音、不弹横幅」拆成一句人话，
+         再给一枚直达系统通知设置的钮（「悬浮通知/横幅」那一项就在里面）。
+         只在 APK 露：浏览器那条路没有渠道，也跳不到系统的应用通知页。 */
+      (nativeNotify ?
+        '<div class="row"><span class="k">横幅自检<small id="stNotifyHealth">正在读</small></span>' +
+        '<button class="pbtn ghost" id="stNotifySys" type="button">通知设置</button></div>' : '') +
+      '</div>' +
 
       /* ---- 桌面前台弹窗 ---- */
       '<div class="pcard"><div class="pcard-hd">桌面前台弹窗</div>' +
@@ -6858,8 +6879,55 @@
         }
         var paintPerm = function () {
           var p = XZ.notify.perm();
+          /* APK：开关开着但系统没放行（被收回／拒绝）时，「还没申请」会让人以为
+             只是没点过那枚按钮（2026-12-01 实测：撤销权限后标题仍写「已开」）。
+             这里直说未允许，并把人指向右边那枚「通知设置」。 */
+          if (nativeNotify && S.bgNotify && p !== 'granted') {
+            permTip.textContent = '已开 · 通知权限：未允许（点「通知设置」去开）';
+            return;
+          }
           permTip.textContent = (S.bgNotify ? '已开 · 通知权限：' : '关 · 通知权限：') + permTipText(p);
         };
+        paintPerm();
+        /* 横幅自检（2026-12-01）：只认原生回的真值（应用通知是否被允许、渠道
+           importance 是不是 HIGH）。三句话分别对应三种「有声音没横幅」：
+           通知被系统关了 / 类别被降成普通 / 设置本来就是只震动·静音 / 一切正常。 */
+        var healthEl = bd.querySelector('#stNotifyHealth');
+        var sysBtn = bd.querySelector('#stNotifySys');
+        var paintNotifyHealth = function () {
+          if (!healthEl) return;
+          var info = (XZ.native && XZ.native.notifyInfo) ? XZ.native.notifyInfo() : null;
+          if (!info) { healthEl.textContent = '这台设备的壳还没有自检能力'; return; }
+          /* 老壳/异常只回 "{}"：别当成「正常」——那会让人以为系统没问题。 */
+          if (typeof info.enabled !== 'boolean') { healthEl.textContent = '读不到系统通知状态（重开一次试试）'; return; }
+          if (info.enabled === false) {
+            healthEl.textContent = '系统通知被关掉了：去系统设置里允许「序字卡」发通知';
+            return;
+          }
+          var mode = (S.notifyMode === 'vibrate' || S.notifyMode === 'silent') ? S.notifyMode : 'all';
+          if (mode !== 'all') {
+            healthEl.textContent = (mode === 'vibrate' ? '只震动' : '静音') + '档：按设置不弹横幅，通知栏里照旧有';
+            return;
+          }
+          /* IMPORTANCE_HIGH＝4；低于它就是「普通/静音」，只会进通知栏、不悬浮。 */
+          if (typeof info.min === 'number' && info.min >= 0 && info.min < 4) {
+            healthEl.textContent = '通知类别是「普通/静音」：只在通知栏出现，不会弹横幅';
+            return;
+          }
+          healthEl.textContent = '正常：新消息会从屏幕上方弹出来';
+        };
+        paintNotifyHealth();
+        /* 从系统通知页回来那一刻重画一次：人刚在里面打开「悬浮通知」，
+           这一行不该还挂着出门前的旧结论。sheet 关掉时由 opts.onClose 摘掉。 */
+        onNotifyVis = function () { if (!document.hidden) paintNotifyHealth(); };
+        document.addEventListener('visibilitychange', onNotifyVis);
+        if (sysBtn) {
+          sysBtn.addEventListener('click', function () {
+            if (!(XZ.native && XZ.native.openNotifySettings && XZ.native.openNotifySettings())) {
+              XZ.toast('这个壳打不开系统通知设置');
+            }
+          });
+        }
         /* 保活状态要说人话：2026-11-18 起保活**只在后台播**——前台歇着是正常的，
            不是「没生效」；真没生效的只有「人已在后台而音频还没起来」那一种。 */
         var paintKeep = function () {
@@ -6921,6 +6989,8 @@
 
         bd.querySelector('#stBgNotify').addEventListener('change', function () {
           var cb = this;
+          /* 动过这枚开关就算选过了：APK 首启那段引导不再替他改（见 apkNotifyBootstrap）。 */
+          S.bgNotifySet = true;
           if (!cb.checked) {
             S.bgNotify = false; XZ.save(); paintPerm();
             XZ.toast('已关闭浏览器后台通知');
@@ -7042,7 +7112,7 @@
           box.querySelectorAll('button').forEach(function (b) {
             b.addEventListener('click', function () {
               var src = b.getAttribute('data-src');
-              var m = S[pair[1]] || (S[pair[1]] = { chat: true, letter: true, ask: true });
+              var m = S[pair[1]] || (S[pair[1]] = { chat: true, letter: true });
               m[src] = b.classList.contains('on') ? false : true;
               b.classList.toggle('on', m[src]);
               /* 至少留一个：全关等于静音，容易让人以为坏了。 */
@@ -7059,7 +7129,10 @@
           if (r === 'fg' || r === 'fg-dup') return;   // 横幅本身就是回音
           XZ.notify.fg({ title: '横幅没弹', body: r === 'fg-off' ? '前台弹窗开关还关着' : '刚弹过一条一样的，等几秒再试' });
         });
-      }, { full: true });
+      }, { full: true, onClose: function () {
+        /* 这一页开过就摘掉回前台重画那枚监听（别让关掉的 sheet 一直挂着读原生）。 */
+        try { if (onNotifyVis) document.removeEventListener('visibilitychange', onNotifyVis); } catch (e) {}
+      } });
   };
 
   /* ---------- 音效设置 ----------
@@ -8966,7 +9039,9 @@
       var after = function () {
         XZ.closeSheet();
         if (typeof back === 'function') { back(); return; }
-        if (XZ.view === 'chuanxun') XZ.openDrawer('contacts');
+        /* 抽屉还开着就地重画（新加那位与「当前」标记当场看到），不再拆了重建——
+           重建会让抽屉的滑入动画重放一遍，人看着就是「莫名其妙抖一下」。 */
+        if (XZ.view === 'chuanxun' && !(XZ.drawerRefresh && XZ.drawerRefresh())) XZ.openDrawer('contacts');
       };
 
       var del = bd.querySelector('#cdDel');
@@ -9166,7 +9241,9 @@
       var after = function () {
         XZ.closeSheet();
         if (typeof back === 'function') { back(); return; }
-        if (XZ.view === 'chuanxun') XZ.openDrawer('contacts');
+        /* 抽屉还开着就地重画（新加那位与「当前」标记当场看到），不再拆了重建——
+           重建会让抽屉的滑入动画重放一遍，人看着就是「莫名其妙抖一下」。 */
+        if (XZ.view === 'chuanxun' && !(XZ.drawerRefresh && XZ.drawerRefresh())) XZ.openDrawer('contacts');
       };
 
       bd.querySelector('#grSave').addEventListener('click', function () {
@@ -9445,6 +9522,12 @@
 
       /* ---- 气泡：颜色 / 尺寸 / 透明度 / 时间戳 / 头像 ---- */
       '<div class="lk-pane" data-p="bub"' + paneHidden('bub') + '>' +
+      /* 恢复默认气泡（2026-12-01，用户：「没有恢复默认气泡的功能」）：
+         原来只有每一行自己的 ↺，想「整套气泡回到出厂」得逐行点九下。
+         这一枚把气泡页写过的几组一次清掉（颜色/尺寸/引用/时间戳/头像形状）。
+         ⚠ 只管这一页；「自己调」里的 CSS、字体与壁纸各有各的还原，别顺手一起清。 */
+      '<div class="row" id="lkBubResetRow"><span class="k">恢复默认气泡<small>底色、字色、字号、内距、圆角、透明度、时间戳与头像形状一次还原</small></span>' +
+      '<button class="pbtn ghost" id="lkBubReset" type="button">恢复默认</button></div>' +
       '<div class="lk-sec">颜色<small class="lk-sec-note">色板 + 任意取色；字色太接近底色会自动压到读得清的一档</small></div>' +
       /* 六行并成两块（2026-11-28 三改）：一块＝一侧的「色板 ＋ 底/字两个小色点」。 */
       bubbleBlock('me', '我的气泡', '你说的话，底色和字色成对换', CU.meBg, CU.meInk, '#e9e9e9', '#272727') +
@@ -9786,6 +9869,52 @@
             else if (key === 'phHide') patch.phHide = v === 'hide';
             else patch[key] = v;
             write(group, patch);
+          });
+        });
+
+        /* 恢复默认气泡（2026-12-01）：把气泡页写过的几组一次清回「随主题」。
+           · 「改全部」＝往全局那几组写 null（跟每行的 ↺ 同一口径，读侧回落主题）；
+           · 「只改这一位」＝直接删掉这位的覆盖键，让它重新跟着全局走
+             （写 null 会留一个 null 覆盖，之后改全局这位不再跟——那是逐行 ↺ 的旧账，
+             这一枚不复刻；整组删空了连 lookByCid[cid] 一起摘）。
+           五组只 applyLook 一次，面板重开按新账重画（同范围切换那一支）。 */
+        var bubReset = bd.querySelector('#lkBubReset');
+        if (bubReset) bubReset.addEventListener('click', function () {
+          (XZ.confirm ? XZ.confirm({
+            title: '恢复默认气泡',
+            body: '气泡的底色、字色、字号、内距、圆角、透明度、时间戳与头像形状一次还原；「自己调」里写的 CSS 不动。',
+            okText: '还原', danger: true
+          }) : Promise.resolve(true)).then(function (yes) {
+            if (!yes) return;
+            var byAll = XZ.data.settings.lookByCid;
+            var by = (scope === 'one' && byAll) ? byAll[cid] : null;
+            function dropGroup(g, keys) {
+              if (scope !== 'one') {
+                var patch = {};
+                keys.forEach(function (k) { patch[k] = null; });
+                XZ.lookSet(cid, 'all', g, patch);
+                return;
+              }
+              if (!by || !by[g] || typeof by[g] !== 'object') return;
+              keys.forEach(function (k) { delete by[g][k]; });
+              if (!Object.keys(by[g]).length) delete by[g];
+            }
+            function dropScalar(g) {
+              if (scope !== 'one') { XZ.lookSet(cid, 'all', g, null); return; }
+              if (by) delete by[g];
+            }
+            dropScalar('me'); dropScalar('ta'); dropScalar('qstyle');
+            dropGroup('cust', ['meBg', 'meInk', 'taBg', 'taInk']);
+            dropGroup('ext', ['fs', 'pad', 'radius', 'opacity', 'textAdj',
+              'tstyle', 'tink', 'tdx', 'tdy', 'avShape']);
+            if (scope === 'one' && byAll) {
+              if (by && !Object.keys(by).length) delete byAll[cid];
+              XZ.save();
+            }
+            XZ.applyLook(cid);
+            XZ.closeSheet();
+            XZ.openBeautySettings(fixed);
+            XZ.toast('气泡回到默认');
           });
         });
 
@@ -11801,19 +11930,36 @@
     /* 天按日期倒序排：记录数组里偶尔会夹一条日期写到一半的（并行发版常见），
        不排序就会出现「11-20 → 11-21 → 11-20」这种回头路。日期写不出的沉到底。 */
     days.sort(function (a, b) { return a.key < b.key ? 1 : a.key > b.key ? -1 : 0; });
-    var log = days.map(function (day) {
-      var entries = day.list.map(function (e) {
-        return '<div class="ver-entry">' +
+    /* 折叠口径（2026-12-01 用户：「版本更新里没有按时间有自动折叠的按钮」）：
+       293 条记录全铺开要滚十几屏。默认只开最新一天、一天里只先铺最近三版，
+       其余按天／按版收起来；抬头那整行都是开合按钮，顶部另有一枚总开关。
+       ⚠ 条目节点一个不删，只靠 .is-closed/.is-full 在 CSS 里收显隐——
+         量具与页内搜索照旧数得到全部 .ver-entry。 */
+    var VER_PREVIEW = 3;
+    var VER_CV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>';
+    var log = days.map(function (day, di) {
+      var open = di === 0;                 /* 只有最新一天是摊开的 */
+      var n = day.list.length;
+      var entries = day.list.map(function (e, ei) {
+        return '<div class="ver-entry' + (ei >= VER_PREVIEW ? ' ver-x' : '') + '">' +
           '<div class="ver-v">v' + XZ.esc(e.v || '') +
           (e.name ? '<b class="ver-name">' + XZ.esc(e.name) + '</b>' : '') + '</div>' +
           '<ul class="ver-items">' +
           (e.items || []).map(function (t) { return '<li>' + XZ.esc(t) + '</li>'; }).join('') +
           '</ul></div>';
       }).join('');
-      return '<section class="ver-day pcard">' +
-        '<div class="ver-day-hd"><time>' + XZ.esc(day.d) + '</time>' +
-        (day.list.length > 1 ? '<span class="ver-day-n">' + day.list.length + ' 版</span>' : '') +
-        '</div>' + entries + '</section>';
+      return '<section class="ver-day pcard ' + (open ? 'is-open' : 'is-closed') + '" data-ver-day="' + di + '">' +
+        '<button class="ver-day-hd" type="button" data-ver-toggle="' + di + '"' +
+        ' aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="verDayBd' + di + '">' +
+        '<time>' + XZ.esc(day.d) + '</time>' +
+        (n > 1 ? '<span class="ver-day-n">' + n + ' 版</span>' : '') +
+        '<span class="ver-day-cv" aria-hidden="true">' + VER_CV + '</span>' +
+        '</button>' +
+        '<div class="ver-day-bd" id="verDayBd' + di + '">' + entries +
+        (n > VER_PREVIEW
+          ? '<button class="ver-more" type="button" data-ver-more="' + di + '">展开这天的 ' + n + ' 版</button>'
+          : '') +
+        '</div></section>';
     }).join('');
     XZ.sheet('版本更新',
       '<div class="ver-wrap">' +
@@ -11822,11 +11968,63 @@
       '<span class="ver-tag">' + XZ.esc(S) + '</span>' +
       (D ? '<p class="ver-meta">构建日期 ' + XZ.esc(D) + '</p>' : '') +
       '</div>' +
-      '<div class="sec-hd">更新记录</div>' +
+      '<div class="ver-loghd"><div class="sec-hd">更新记录</div>' +
+      '<button class="ver-all" type="button" data-ver-all="1">展开全部</button></div>' +
       (log || '<p class="hint">还没有更新记录。</p>') +
       '</div>' +
       '<p class="hint">这个站没有账号，数据只存在这台机器上。</p>',
-      null, { full: true });
+      function (bd) {
+        var secs = [].slice.call(bd.querySelectorAll('.ver-day'));
+        var allBtn = bd.querySelector('[data-ver-all]');
+        var isOpen = function (s) { return !s.classList.contains('is-closed'); };
+        var isFull = function (s) { return s.classList.contains('is-full'); };
+        var hasTail = function (s) { return !!s.querySelector('.ver-x'); };
+        var setDay = function (s, open, full) {
+          s.classList.toggle('is-closed', !open);
+          s.classList.toggle('is-open', open);
+          s.classList.toggle('is-full', full);
+        };
+        var sync = function () {
+          var allShown = secs.every(function (s) { return isOpen(s) && (!hasTail(s) || isFull(s)); });
+          if (allBtn) allBtn.textContent = allShown ? '收起全部' : '展开全部';
+          secs.forEach(function (s) {
+            var hd = s.querySelector('[data-ver-toggle]');
+            var more = s.querySelector('[data-ver-more]');
+            if (hd) hd.setAttribute('aria-expanded', isOpen(s) ? 'true' : 'false');
+            if (more) {
+              var n = s.querySelectorAll('.ver-entry').length;
+              more.textContent = isFull(s)
+                ? '收起，只看最近 ' + Math.min(n, VER_PREVIEW) + ' 版'
+                : '展开这天的 ' + n + ' 版';
+            }
+          });
+        };
+        bd.addEventListener('click', function (e) {
+          var t = e.target;
+          if (!t || !t.closest) return;
+          var all = t.closest('[data-ver-all]');
+          if (all) {
+            var allShown = secs.every(function (s) { return isOpen(s) && (!hasTail(s) || isFull(s)); });
+            secs.forEach(function (s) { setDay(s, !allShown, !allShown); });
+            sync();
+            return;
+          }
+          var more = t.closest('[data-ver-more]');
+          if (more) {
+            var ms = more.closest('.ver-day');
+            setDay(ms, true, !isFull(ms));
+            sync();
+            return;
+          }
+          var hd = t.closest('[data-ver-toggle]');
+          if (hd) {
+            var ds = hd.closest('.ver-day');
+            setDay(ds, !isOpen(ds), isOpen(ds) ? false : isFull(ds));
+            sync();
+          }
+        });
+        sync();
+      }, { full: true });
   };
 
   /* ---------- 查看存储（设备级）----------
@@ -12178,7 +12376,7 @@
     { k: 'voice', n: '语音' },
     { k: 'ask', n: '提问' },
     { k: 'rp', n: '红包' },
-    { k: 'gift', n: '礼物 · 周边' },
+    { k: 'gift', n: '礼物' },
     { k: 'takeout', n: '外卖' },
     { k: 'divine', n: '占卜 · 日程' },
     { k: 'quote', n: '引用' },
@@ -12192,7 +12390,7 @@
     if (m.kind === 'voice') return 'voice';
     if (m.kind === 'ask') return 'ask';
     if (m.kind === 'rp') return 'rp';
-    if (m.kind === 'gift' || m.kind === 'box') return 'gift';
+    if (m.kind === 'gift') return 'gift';
     if (m.kind === 'takeout') return 'takeout';
     if (m.kind === 'divine' || m.kind === 'dl') return 'divine';
     return 'text';
@@ -12841,6 +13039,9 @@
     if (XZ.apk && XZ.apk.on()) {
       setTimeout(function () { try { XZ.apkFloatPermNote(false); } catch (e) {} }, 2600);
       try { XZ.apkFloatPermWatch(); } catch (e) {}
+      /* 系统通知默认打开（2026-12-01）：没动过开关的老档在这里补一次，
+         等密码门与公告卡都过去了再申请，别把系统权限框压在开屏上。 */
+      setTimeout(function () { try { XZ.apkNotifyBootstrap(); } catch (e) {} }, 3200);
     }
     XZ.applyTheme();
     /* 「自己调」的样式补上：IDB 字体异步读回，先上 CSS 再补字体（XZ.CustomLook.boot 内部处理）。 */
@@ -12916,25 +13117,6 @@
        （离开一整天回来不补一串）。隐藏时也照跑——跟 dlTick 同一族，
      TA 的字不等人在不在看。 */
       XZ.glyphTick();
-      /* TA 来铺子拆盲盒（2026-11-19，glyphTick 同一族「到点兑现」制）：
-         boot 先排期一遍（没排过＝只排期不拆，一进站不会先来一张卡），
-         隐藏时也照跑——TA 来收周边不等人在不在看。 */
-       XZ.boxTick();
-       /* 催上架（2026-11-19）：跟 boxTick 同一族，架空时按概率提醒补货。 */
-       XZ.boxUrgeTick();
-       /* 柜子（2026-11-19；2026-11-28 起只摆周边、不压纸条）：TA 到点把拆到的周边摆进柜子。
-          boxTick 同族「到点兑现」制：首拍只排期，过点只摆一件再重排。 */
-       XZ.cabTick();
-       /* TA 自己逛店买周边（2026-11-20 夜，用户口径「正常人自己本来就会买」）：
-          首拍只排期（30~90 分钟后才去），此后过点买一件再重排；夜里不去、钱不够不去。 */
-       XZ.shopTick();
-       /* 店里补货（2026-11-21 查资料回填）：现货售罄→补货是谷子店的标准节奏——
-          隔一阵从补货池上「本期限定」，没赶上等下一轮；TA 也会赶限定。 */
-       XZ.storeRestockTick();
-       /* 网购与定制的钟＋订单结算（2026-11-21 四渠道）：TA 到点网上下单／找店家订做，
-          到货/做好 TA 自己拆——谷子卡落聊天；我那侧的单子到点只标「可拆」，
-          「拆包裹／取成品」等我亲手点。 */
-       XZ.buyTick();
       /* 装扮权限的钟（2026-11-19）：boot 先排期一遍（没排过＝只排期不换，
          一进站不会先换一样），此后 30 秒一拍；隐藏那一拍让位（跟 asTick 同一族），
          回前台后过点的按宽限口径处理（超 3 分钟只重排不换）。 */
@@ -12968,12 +13150,6 @@
             不会等人回前台才想起给自己点那顿。 */
          tick('takeoutAutoTick');
          tick('glyphTick');
-         tick('boxTick');
-         tick('boxUrgeTick');
-         tick('cabTick');
-         tick('shopTick');
-         tick('storeRestockTick');
-         tick('buyTick');
          tick('callTick');
          /* 「TA 主动开口」这一拍不再为「人不在 app 里」让位（2026-11-30，用户点头）：
             APK 里不看小窗开关——切出去 TA 也照自己的节奏发消息，靠系统通知送到；
@@ -12996,12 +13172,6 @@
        tick('asTick');
        tick('watchTick');
        tick('glyphTick');
-       tick('boxTick');
-       tick('boxUrgeTick');
-       tick('cabTick');
-       tick('shopTick');
-       tick('storeRestockTick');
-       tick('buyTick');
       /* 装扮那一拍跟 asTick 同族：隐藏让位，回前台过点的按宽限处理。 */
       tick('decoTick');
       /* TA 来电的钟（2026-11-20，言字卡 maybeTriggerIncomingCall 同口径）：

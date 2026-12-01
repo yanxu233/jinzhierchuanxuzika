@@ -78,14 +78,15 @@
     return HI[h % HI.length];
   }
 
-  /* ---------- 寄语点播（2026-12-01；同日改自动播）----------
-     MiniMax 语音开着且至少一位联系人绑了 voice_id 时，寄语下面一枚小喇叭，
-     **开屏一挂就自动发起**：先合成（不需要手势），拿到音频就试播——
-     APK 的 WebView 免手势（MainActivity 里 setMediaPlaybackRequiresUserGesture(false)），
-     开屏直接响；网页冷启动没有手势，多半被浏览器拦下——那就把喇叭留给人点，
-     音频已进缓存，点了立即响。音色从「绑了音色的联系人」里现掷一枚，几个人绑
-     就几个人的声音随机挑；合成/缓存/静音口径都在 js/minimax.js 的 splashSpeak。
-     点播/合成期间开屏不自己退场：兜底钟清掉（自动播那发顺延到 7s，给合成留时间），
+  /* ---------- 寄语自动念（2026-12-01；同日撤掉喇叭按钮）----------
+     MiniMax 语音开着且至少一位联系人绑了 voice_id 时，开屏**一挂就自动发起**：
+     先合成（不需要手势），拿到音频就试播——APK 的 WebView 免手势
+     （MainActivity 里 setMediaPlaybackRequiresUserGesture(false)），
+     开屏直接响；网页冷启动没有手势，多半被浏览器拦下，那就静默收场
+     （2026-12-01 晚用户：「开屏不需要显示圈起来的按钮」，喇叭不再摆进页面）。
+     音色从「绑了音色的联系人」里现掷一枚，几个人绑就几个人的声音随机挑；
+     合成/缓存/静音口径都在 js/minimax.js 的 splashSpeak。
+     念着期间开屏不自己退场：兜底钟清掉（自动播那发顺延到 7s，给合成留时间），
      hide() 见 sayHold 让路，念完（或念不出）那一拍再收；被拦路径补一拍 2.5s 退场钟。
      开屏拆掉时顺手停声。 */
   var SAY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"' +
@@ -96,7 +97,7 @@
 
   /* 排查落点（2026-12-01）：自动播每一拍都往 localStorage 'xz-say-log' 记一条
      （最近 10 条，查看存储面板里看得到）。真机「没有自动播」时对一眼就知道
-     死在哪一步——unavail（没资格摆）／no-btn／auto-kick／synth-ok／play-start／
+     死在哪一步——unavail（没资格念）／auto-kick／synth-ok／play-start／
      play-blocked（浏览器拦）／synth-err／auto-out。只记这一件事，别的不碰。 */
   function sayTrace(step) {
     try {
@@ -112,15 +113,19 @@
   }
   function mountSay(note) {
     sayBusy = false; sayHold = false;
-    if (!note) return;
-    if (!sayAvail()) { sayTrace('unavail'); return; }
+    if (!note) return null;
+    if (!sayAvail()) { sayTrace('unavail'); return null; }
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'boot-say';
     b.setAttribute('aria-label', '朗读今日寄语');
     b.innerHTML = SAY_ICON;
     b.addEventListener('click', function () { sayPlay(b, false); });
-    note.appendChild(b);
+    /* 2026-12-01 晚（用户：「开屏不需要显示圈起来的按钮」）：
+       **不 appendChild**——开屏只自动念，人看不见任何按钮。这只游离的按钮
+       只当状态位用（busy/playing 那几个类名照旧写在它身上，play() 也认它）。
+       想再把按钮摆回来，这里 append 回去＋mount 里取法改回 querySelector 即可。 */
+    return b;
   }
   /* auto＝开屏自动发起的那一 发：被拦不退场（喇叭兜底＋补退场钟）、合成失败不出声不 toast；
      手点的那一发被拦才 toast＋照常退场。 */
@@ -152,8 +157,8 @@
         btn.innerHTML = SAY_ICON;
         hide(true);
       }, auto ? function () {
-        /* 自动播被拦（网页冷启动没手势）：不硬闯——喇叭留给人点，
-           补一拍退场钟照常收；音频已在缓存，点了立即响。 */
+        /* 自动播被拦（网页冷启动没手势）：不硬闯——开屏不摆按钮了，只补一拍
+           退场钟照常收，静默收场。 */
         sayTrace('play-blocked');
         sayHold = false; sayBusy = false;
         btn.classList.remove('playing');
@@ -527,28 +532,23 @@
     var d = new Date(), wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
     note.setAttribute('data-date', (d.getMonth() + 1) + '月' + d.getDate() + '日 · ' + wd);
     note.innerHTML = saySpans();
-    mountSay(note);              /* MiniMax 开着且有人绑音色＝寄语下多一枚小喇叭 */
+    var sayBtn = mountSay(note);  /* 只自动念；按钮不摆进页面（2026-12-01 用户口径） */
     /* 自动播（2026-12-01 用户口径「要自动播放」）：开屏一挂就发起——先合成
        （不需要手势），APK WebView 免手势直接响；网页冷启动多半被浏览器拦，
-       走喇叭兜底＋补退场钟。合成要几秒，兜底钟从 4.5s 顺延到 7s。 */
-    if (sayAvail()) {
-      var sayBtn = note.querySelector('.boot-say');
-      if (sayBtn) {
-        sayTrace('auto-kick');
-        sayPlay(sayBtn, true);
-        if (bootTimer) clearTimeout(bootTimer);
-        /* 兜底退场（自动播那发 7s 起）：合成还在飞（sayBusy）多半是慢网，
-           别把开屏硬关——音频回来发现 fading 就丢了，等于「没有自动播」。
-           顺延一拍接着等；念完/被拦/念不出各自有收场，轮不到这里硬关。 */
-        bootTimer = setTimeout(function sayOut() {
-          if (sayBusy) { bootTimer = setTimeout(sayOut, 3000); return; }
-          bootTimer = 0;
-          sayTrace('auto-out');
-          hide(true);
-        }, 7000);
-      } else {
-        sayTrace('no-btn');
-      }
+       补一拍退场钟照常收。合成要几秒，兜底钟从 4.5s 顺延到 7s。 */
+    if (sayBtn) {
+      sayTrace('auto-kick');
+      sayPlay(sayBtn, true);
+      if (bootTimer) clearTimeout(bootTimer);
+      /* 兜底退场（自动播那发 7s 起）：合成还在飞（sayBusy）多半是慢网，
+         别把开屏硬关——音频回来发现 fading 就丢了，等于「没有自动播」。
+         顺延一拍接着等；念完/被拦/念不出各自有收场，轮不到这里硬关。 */
+      bootTimer = setTimeout(function sayOut() {
+        if (sayBusy) { bootTimer = setTimeout(sayOut, 3000); return; }
+        bootTimer = 0;
+        sayTrace('auto-out');
+        hide(true);
+      }, 7000);
     }
     glassFog = [];
     var fogSpots = [[W * .06, H * .1, 64, .22], [W * .94, H * .16, 58, .2], [W * .1, H * .88, 60, .2],

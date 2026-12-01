@@ -3,7 +3,9 @@
    ② 每个 .ver-day 的版本数加起来等于 CHANGELOG 条数（一条不漏、一条不重）
    ③ 面板文字里没有 言字卡 / mochi / deskpop / 寻踪
    ④ 面板底下那句「版本号同时写在抽屉最底下」已经删掉
-   顺手出两张图：面板顶部、往下滚一屏。 */
+   ⑤ 按时间折叠（2026-12-01）：默认只开最新一天、一天先铺最近三版；
+      「展开全部 / 收起全部」与单天抬头、天内「展开这天的 N 版」都能开合
+   顺手出几张图：面板顶部、往下滚一屏、全展开、单天铺满。 */
 'use strict';
 const fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 const { spawn } = require('child_process');
@@ -70,6 +72,15 @@ function chk(name, ok, got) {
     })()`);
     if (dismissed) { console.log('（关掉了弹层：' + dismissed + '）'); await sleep(400); }
 
+    /* 开屏公告卡（2026-12-01 起不点不关）会盖住面板中段，出图全糊在它上面。
+       ⚠ 卡是开屏退场**之后**才创建的：固定时点去点会扑空，轮询到它出现再点。 */
+    for (let i = 0; i < 14; i++) {
+      const st = await ev(`(function(){var o=document.querySelector('.hello-ok'); if(o){o.click(); return 'ok';} return document.querySelector('.hello')?'wait':'none';})()`);
+      if (st === 'ok') break;
+      await sleep(200);
+    }
+    await sleep(500);
+
     await ev(`(function(){ XZ.openVersion(); })()`);
     await sleep(900);
 
@@ -111,6 +122,98 @@ function chk(name, ok, got) {
     await ev(`(function(){ var s=document.querySelector('.ov .sheet-bd'); if(s){ s.scrollTop = 700; return s.scrollTop; } return -1; })()`);
     await sleep(600);
     await shot('ver_days_mid.png');
+
+    /* ---- 按时间折叠（2026-12-01 用户：「版本更新里没有按时间有自动折叠的按钮」）----
+       默认：只开最新一天、一天只先铺最近 3 版；抬头与顶部总开关都能开合。
+       ⚠ 条目节点不删，只靠 .is-closed/.is-full 收显隐——上面那些计数照旧是全集。 */
+    const fold0 = await ev(`(function(){
+      var days = [].slice.call(document.querySelectorAll('.ver-day'));
+      var first = days[0], tail = first ? first.querySelector('.ver-x') : null;
+      var second = days[1], b2 = second ? second.querySelector('.ver-day-bd') : null;
+      return {
+        openDays: days.filter(function(d){ return !d.classList.contains('is-closed'); }).length,
+        firstOpen: first ? !first.classList.contains('is-closed') : null,
+        firstEntries: first ? first.querySelectorAll('.ver-entry').length : 0,
+        firstTail: first ? first.querySelectorAll('.ver-x').length : 0,
+        tailShown: tail ? getComputedStyle(tail).display !== 'none' : null,
+        closedBodyShown: b2 ? getComputedStyle(b2).display !== 'none' : null,
+        firstAria: first ? first.querySelector('[data-ver-toggle]').getAttribute('aria-expanded') : null,
+        allLabel: (document.querySelector('[data-ver-all]') || {}).textContent || ''
+      };
+    })()`);
+    console.log('folds: ' + JSON.stringify(fold0));
+    chk('默认只开最新一天', fold0.openDays === 1 && fold0.firstOpen === true, fold0);
+    chk('最新一天先只铺 3 版（其余 .ver-x 收起）',
+      fold0.firstTail === Math.max(0, fold0.firstEntries - 3) && fold0.firstTail > 0 && fold0.tailShown === false, fold0);
+    chk('收起那天的正文不占位', fold0.closedBodyShown === false, fold0.closedBodyShown);
+    chk('抬头 aria-expanded 与开合一致', fold0.firstAria === 'true', fold0.firstAria);
+    chk('总开关初始写「展开全部」', fold0.allLabel === '展开全部', fold0.allLabel);
+
+    await ev(`(function(){ document.querySelector('[data-ver-all]').click(); })()`);
+    await sleep(200);
+    const fold1 = await ev(`(function(){
+      var days = [].slice.call(document.querySelectorAll('.ver-day'));
+      var tails = [].slice.call(document.querySelectorAll('.ver-x'));
+      return {
+        openDays: days.filter(function(d){ return !d.classList.contains('is-closed'); }).length,
+        totalDays: days.length,
+        hiddenTails: tails.filter(function(x){ return getComputedStyle(x).display === 'none'; }).length,
+        allLabel: (document.querySelector('[data-ver-all]') || {}).textContent || ''
+      };
+    })()`);
+    chk('「展开全部」摊开每一天、每一版', fold1.openDays === fold1.totalDays && fold1.hiddenTails === 0, fold1);
+    chk('展开后总开关变「收起全部」', fold1.allLabel === '收起全部', fold1.allLabel);
+    await ev(`(function(){ var s=document.querySelector('.ov .sheet-bd'); if(s) s.scrollTop = 0; })()`);
+    await sleep(300);
+    await shot('ver_days_expanded.png');
+
+    await ev(`(function(){ document.querySelector('[data-ver-all]').click(); })()`);
+    await sleep(200);
+    const fold2 = await ev(`(function(){
+      var days = [].slice.call(document.querySelectorAll('.ver-day'));
+      var bodies = [].slice.call(document.querySelectorAll('.ver-day-bd'));
+      return {
+        closedDays: days.filter(function(d){ return d.classList.contains('is-closed'); }).length,
+        totalDays: days.length,
+        shownBodies: bodies.filter(function(b){ return getComputedStyle(b).display !== 'none'; }).length,
+        allLabel: (document.querySelector('[data-ver-all]') || {}).textContent || ''
+      };
+    })()`);
+    chk('「收起全部」把每一天都折起', fold2.closedDays === fold2.totalDays && fold2.shownBodies === 0, fold2);
+    chk('收起后总开关回到「展开全部」', fold2.allLabel === '展开全部', fold2.allLabel);
+
+    /* 单点一天：先开、天内仍只三版；再点「展开这天的 N 版」才铺满 */
+    await ev(`(function(){ document.querySelector('[data-ver-toggle]').click(); })()`);
+    await sleep(200);
+    const fold3 = await ev(`(function(){
+      var d = document.querySelector('.ver-day');
+      var tail = d ? d.querySelector('.ver-x') : null;
+      var hd = d ? d.querySelector('[data-ver-toggle]') : null;
+      return {
+        open: d ? !d.classList.contains('is-closed') : null,
+        aria: hd ? hd.getAttribute('aria-expanded') : null,
+        tailShown: tail ? getComputedStyle(tail).display !== 'none' : null,
+        moreText: d && d.querySelector('[data-ver-more]') ? d.querySelector('[data-ver-more]').textContent : ''
+      };
+    })()`);
+    chk('点抬头只开这一天，天内仍是三版', fold3.open === true && fold3.aria === 'true' && fold3.tailShown === false, fold3);
+    chk('「展开这天的 N 版」文案带版数', /^展开这天的 \d+ 版$/.test(fold3.moreText), fold3.moreText);
+
+    await ev(`(function(){ document.querySelector('.ver-day [data-ver-more]').click(); })()`);
+    await sleep(200);
+    const fold4 = await ev(`(function(){
+      var d = document.querySelector('.ver-day');
+      var tails = [].slice.call(d.querySelectorAll('.ver-x'));
+      return {
+        hiddenTails: tails.filter(function(x){ return getComputedStyle(x).display === 'none'; }).length,
+        moreText: d.querySelector('[data-ver-more]').textContent,
+        bodyShown: getComputedStyle(d.querySelector('.ver-day-bd')).display !== 'none'
+      };
+    })()`);
+    chk('点「展开这天的 N 版」把余下几版铺出来',
+      fold4.hiddenTails === 0 && fold4.bodyShown === true, fold4);
+    chk('铺满后那枚按钮改成收起口径', /^收起，只看最近 3 版$/.test(fold4.moreText), fold4.moreText);
+    await shot('ver_days_fold.png');
   } catch (e) {
     fail++;
     console.log('异常：' + (e && e.message));

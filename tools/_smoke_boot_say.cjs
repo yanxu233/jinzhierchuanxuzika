@@ -10,14 +10,15 @@
        合成/缓存与聊天点播同一条线）＋ splashAvail ＋ voicePool；
        rawCfg 在 XZ.data 还没挂（开屏跑在 load 前）时自己读 localStorage 原档，
        不写 XZ.data。
-     · js/boot.js：mountSay 给寄语下加一枚小喇叭；点播期间清兜底钟、
-       hide() 见 sayHold 让路，念完（或念不出）自己收；dismiss 顺手停声。
-     · css/muse.css：.boot-note .boot-say（白灰一族，busy 呼吸）。
+     · js/boot.js：mountSay 只造一只游离按钮当状态位（2026-12-01 晚起不 append 进页面，
+       开屏不摆喇叭）；开屏一挂就自动念；念着时清兜底钟、hide() 见 sayHold 让路，
+       念完（或念不出）自己收；dismiss 顺手停声。
+     · css/muse.css：.boot-note .boot-say 那段已撤场。
 
    A. 静态：四处落点 + play 被拦时也回 onEnded。
    B. 动态（CDP）：
       B 段 音色池（去重/空值滤掉/raw 路径不靠 XZ.data）；
-      C 段 关着不摆喇叭、开了摆、点击后 busy→playing、念着时 splash.hide() 让路、
+      C 段 关着不发、开着自动发起、页面始终不摆按钮、念着时 splash.hide() 让路、
           念完自己退场；splashSpeak 发往接口的 voice_id 落在音色池里（fetch 拦截，不真联网）。
    =========================================================== */
 'use strict';
@@ -69,9 +70,10 @@ const museCss = read('css/muse.css');
       /function voicePoolOf\(v\) \{/.test(mmJs) &&
       /var id = String\(m\[k\] \|\| ''\)\.trim\(\);/.test(mmJs) &&
       /if \(id && !seen\[id\]\) \{ seen\[id\] = 1; out\.push\(id\); \}/.test(mmJs));
-    ok('A4 boot：mountSay 挂在寄语后面；开着就自动发起（sayPlay(sayBtn, true)＋兜底钟顺延 7s）',
-      /note\.innerHTML = saySpans\(\);\s*\n\s*mountSay\(note\);/.test(bootJs) &&
-      /if \(sayAvail\(\)\) \{[\s\S]*?sayPlay\(sayBtn, true\);[\s\S]*?7000\);/.test(bootJs) &&
+    ok('A4 boot：mountSay 只造游离按钮（不 append 进页面）；开着就自动发起（sayPlay(sayBtn, true)＋兜底钟顺延 7s）',
+      /note\.innerHTML = saySpans\(\);\s*\n\s*var sayBtn = mountSay\(note\);/.test(bootJs) &&
+      !/note\.appendChild\(b\)/.test(bootJs) &&
+      /if \(sayBtn\) \{[\s\S]*?sayPlay\(sayBtn, true\);[\s\S]*?7000\);/.test(bootJs) &&
       /if \(bootTimer\) \{ clearTimeout\(bootTimer\); bootTimer = 0; \}/.test(bootJs) &&
       /if \(hideTimer\) \{ clearTimeout\(hideTimer\); hideTimer = 0; \}/.test(bootJs));
     ok('A5 boot：念着时 hide() 让路（force 照旧）；dismiss 收声',
@@ -81,16 +83,15 @@ const museCss = read('css/muse.css');
       /if \(onError\) \{ onError\(\); return; \}/.test(mmJs) &&
       /if \(XZ\.toast\) XZ\.toast\('浏览器把这个音频拦下了。'\);/.test(mmJs) &&
       /if \(onStarted\) onStarted\(\);/.test(mmJs));
-    ok('A7 CSS：小喇叭白灰一族，busy 呼吸、减动画档停',
-      /\.boot-note \.boot-say\{/.test(museCss) &&
-      /@keyframes bs-say-busy/.test(museCss) &&
-      /\.boot-note \.boot-say\.busy\{animation:none\}/.test(museCss));
+    ok('A7 CSS：小喇叭那段已撤场（开屏不再有 .boot-say 样式）',
+      !/\.boot-note \.boot-say\{/.test(museCss) &&
+      !/@keyframes bs-say-busy/.test(museCss));
     ok('A8 排查落点与慢网兜底：sayTrace 落 localStorage；兜底钟合成还在飞（sayBusy）顺延不硬关；没资格摆记 unavail',
       /function sayTrace\(step\) \{/.test(bootJs) &&
       /localStorage\.setItem\(k, JSON\.stringify\(v\)\);/.test(bootJs) &&
       /if \(sayBusy\) \{ bootTimer = setTimeout\(sayOut, 3000\); return; \}/.test(bootJs) &&
       /sayTrace\('auto-kick'\)/.test(bootJs) &&
-      /sayTrace\('unavail'\); return;/.test(bootJs) &&
+      /sayTrace\('unavail'\); return null;/.test(bootJs) &&
       /sayTrace\('synth-ok'\)/.test(bootJs) &&
       /sayTrace\('play-start'\)/.test(bootJs) &&
       /sayTrace\('play-blocked'\)/.test(bootJs) &&
@@ -313,19 +314,18 @@ const museCss = read('css/muse.css');
         ${STUBS}
         XZ.splash.again();
         var b = document.querySelector('.boot-note .boot-say');
-        return { has: !!b, label: b ? b.getAttribute('aria-label') : '',
-                 busyNow: !!b && b.classList.contains('busy') };
+        return { has: !!b, kicked: window.__sayCalls >= 1 };
       })()`);
-      ok('C3 开屏一挂就自动发起：喇叭摆上、busy（合成中）',
-        mounted && mounted.has === true && mounted.label === '朗读今日寄语' && mounted.busyNow === true,
+      ok('C3 开屏一挂就自动发起（合成已发起），且页面不摆喇叭按钮（用户：开屏不需要那个按钮）',
+        mounted && mounted.has === false && mounted.kicked === true,
         JSON.stringify(mounted));
 
       let autoPlay = null;
       for (let i = 0; i < 20 && !autoPlay; i++) {
         await sleep(100);
-        autoPlay = await ev("(function(){var b=document.querySelector('.boot-note .boot-say');return (window.__sayCalls>=1&&window.__mmPlay&&b&&b.classList.contains('playing'))?window.__mmPlay:null;})()");
+        autoPlay = await ev("(function(){var p=window.__mmPlay;return (window.__sayCalls>=1&&p)?p:null;})()");
       }
-      ok('C4 自动播那一发：合成完接 play（dataURL＋btn＋onEnded＋onError/onStarted），喇叭进 playing',
+      ok('C4 自动播那一发：合成完接 play（dataURL＋状态位按钮＋onEnded＋onError/onStarted）',
         autoPlay && autoPlay.isAudio === true && autoPlay.hadBtn === true && autoPlay.hadCb === true && autoPlay.isAuto === true,
         JSON.stringify(autoPlay));
 
@@ -344,7 +344,7 @@ const museCss = read('css/muse.css');
       ok('C6 念完（onEnded）那一拍自己退场', faded === true, JSON.stringify(faded));
 
       /* 被拦路径（网页冷启动没手势的写照）：stub play 只调 onError——
-         喇叭恢复可点、不退场，补一拍退场钟（2.5s）照常收。 */
+         页面不摆按钮，静默补一拍退场钟（2.5s）照常收。 */
       await ev(`(function(){
         XZ.MiniMax.play = function(u, b, cb, err) {
           window.__playCalls.push({ isAudio: true, isAuto: typeof err === 'function' });
@@ -354,9 +354,9 @@ const museCss = read('css/muse.css');
         return true;
       })()`);
       await sleep(250);   /* 自动播那一发的合成微任务要一拍才跑完，别同步读 */
-      const afterBlock = await ev("(function(){var b=document.querySelector('.boot-note .boot-say');return {has:!!b,busy:!!b&&b.classList.contains('busy'),iconBack:!!b&&b.innerHTML.indexOf('M4 9.5')>=0};})()");
-      ok('C7 被拦那一下：喇叭恢复（busy 摘掉、图标回小喇叭）',
-        afterBlock && afterBlock.has === true && afterBlock.busy === false && afterBlock.iconBack === true,
+      const afterBlock = await ev("(function(){return {has:!!document.querySelector('.boot-note .boot-say'),out:document.getElementById('boot').classList.contains('boot--out')};})()");
+      ok('C7 被拦那一下：页面仍不摆按钮，开屏先留着（补的 2.5s 钟到点再收）',
+        afterBlock && afterBlock.has === false && afterBlock.out === false,
         JSON.stringify(afterBlock));
 
       let bFaded = false;
@@ -366,18 +366,16 @@ const museCss = read('css/muse.css');
       }
       ok('C8 被拦后开屏照常退场（补的 2.5s 退场钟）', bFaded === true, JSON.stringify(bFaded));
 
-      /* 手点、念不出（stub 成 reject）也要收场：busy 摘掉、开屏退、不挂着。
-         ⚠ again() 会先触发自动播那一发（被拦 stub 兜着）——等它落定再手点，
-           不然点击会被 sayBusy 吞掉（那是正确行为，量具别拿它当判据）。 */
+      /* 念不出（stub 成 reject）也要收场：页面不摆按钮、开屏退、不挂着。 */
       await ev(`(function(){
         XZ.MiniMax.splashSpeak = function() { return Promise.reject(new Error('连不上 MiniMax')); };
         XZ.splash.again();
         return true;
       })()`);
       await sleep(250);
-      const errFail = await ev("(function(){var b=document.querySelector('.boot-note .boot-say');if(!b)return{has:false};b.click();return {has:true,busyNow:b.classList.contains('busy')};})()");
-      ok('C9 手点出错那一下：busy 进去了（随后该摘掉并退场）',
-        errFail && errFail.has === true && errFail.busyNow === true, JSON.stringify(errFail));
+      const errFail = await ev("(function(){return {has:!!document.querySelector('.boot-note .boot-say')};})()");
+      ok('C9 念不出的时候也不摆按钮（静默收场，不给人留一枚点不响的钮）',
+        errFail && errFail.has === false, JSON.stringify(errFail));
 
       let errDone = null;
       for (let i = 0; i < 20 && errDone === null; i++) {

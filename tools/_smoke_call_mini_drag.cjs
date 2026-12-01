@@ -136,6 +136,14 @@ function getJSON(p) {
     await nav();
     await ev(`localStorage.clear()`);
     await nav();
+    /* 公告卡（2026-12-01 起「不点不关」）盖着页面中段时，CDP 的鼠标点击会落在
+       它身上、小卡收不到 pointerdown——本量具后面全是坐标拖动，必须先点掉它。
+       卡是开屏退场之后才创建的，固定时点会扑空：轮询等它出现再点，再等退场动画。 */
+    for (let i = 0; i < 40; i++) {
+      const clicked = await ev(`(function(){var h=document.querySelector('.hello'); if(!h) return false; var b=h.querySelector('.hello-ok'); if(b) b.click(); return true;})()`);
+      if (clicked) { await sleep(520); break; }
+      await sleep(200);
+    }
 
     const miniRect = `(function(){var b=document.querySelector('.call-mini').getBoundingClientRect();return {l:Math.round(b.left),t:Math.round(b.top),w:Math.round(b.width),h:Math.round(b.height),r:Math.round(b.right),b:Math.round(b.bottom)}})()`;
     const fabState = `(function(){

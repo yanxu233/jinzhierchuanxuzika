@@ -251,10 +251,9 @@ const variablesGradle = fs.readFileSync(path.join(ROOT,
       ['divine', '.dv-page .topbar'],
       ['profile?cid=c0', '.pf-bar'],
       ['glyph', '.gpage .topbar'],
-      ['box', '.bpage .topbar'],
-      ['box/log', '.bpage .topbar'],
-      ['box/notices', '.bpage .topbar'],
-      ['cabinet', '.cabpage .topbar'],
+      /* 2026-12-01：周边/盒子/柜子整块撤场（js/box.js、cabinet.js 移进 _retired/），
+         `#/box`、`#/box/log`、`#/box/notices`、`#/cabinet` 四条路由不存在了——
+         留着它们只会让本量具停在「路由未挂载：box」。 */
       ['spirit?cid=c0', '.sppage .topbar'],
       ['period', '.pd-bar'],
       ['settings', '.stpage .topbar'],

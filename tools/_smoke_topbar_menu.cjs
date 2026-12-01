@@ -1,6 +1,6 @@
 /* 顶栏抽屉入口量具（2026-11-20）
    守一条口径：只有聊天页左上那枚 .cx-fab[data-act="menu"] 能开侧边栏；
-   其余整页（字卡库/写信/抽字符/经期/精神体/占卜/联系人/周边/柜子）
+   其余整页（字卡库/写信/抽字符/经期/精神体/占卜/联系人）
    顶栏都不许再摆这枚钮，也不留它的监听。
    用法：node tools/_smoke_topbar_menu.cjs */
 const { spawn } = require('child_process');
@@ -105,7 +105,7 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     await sleep(250);
 
     console.log('\n[2] 其余整页：一律不摆');
-    const routes = ['cards', 'glyph', 'letter', 'period', 'spirit?cid=c0', 'divine', 'profile?cid=c0', 'box', 'cabinet', 'box/log'];
+    const routes = ['cards', 'glyph', 'letter', 'period', 'spirit?cid=c0', 'divine', 'profile?cid=c0'];
     for (const r of routes) {
       await ev(`location.hash = '#/${r}'; 1`);
       await sleep(450);

@@ -806,6 +806,29 @@ public class MainActivity extends BridgeActivity {
             ui("notify", () -> XzNotifier.show(MainActivity.this, payload));
         }
 
+        /** 通知自检（2026-12-01）：应用通知是否被允许、渠道 importance 的实值。
+         *  同步返回 JSON 字符串——设置页要一眼画出「会不会弹横幅」。 */
+        @JavascriptInterface
+        public String notifyInfo() {
+            try { return XzNotifier.info(MainActivity.this); } catch (Throwable e) { return "{}"; }
+        }
+
+        /** 直达「序字卡」的系统通知设置：悬浮通知/横幅、通知类别都在这页里。 */
+        @JavascriptInterface
+        public void openNotifySettings() {
+            ui("notifySettings", () -> {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
         @JavascriptInterface
         public void callNotify(final String payload) {
             ui("callNotify", () -> XzNotifier.showCall(MainActivity.this, payload));

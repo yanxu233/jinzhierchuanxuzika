@@ -68,7 +68,10 @@ function makeCtx(opts) {
     querySelector() { return null; },
     createElement() { return fakeEl(); }
   };
-  ctx.__fire = (t) => (docListeners[t] || []).slice().forEach((fn) => fn());
+  /* ev 可选：core 的 pointerdown/pointerup 监听要读 e.target（2026-12-01 起），
+     以前这里不带事件派发，[7] 段一跑到「前台手势解锁」就 TypeError 整支崩掉。
+     真实浏览器里指针事件永远有 target，所以只补量具这一边。 */
+  ctx.__fire = (t, ev) => (docListeners[t] || []).slice().forEach((fn) => fn(ev));
   /* 一个可见节点：appendChild 后 parentNode 指向宿主，fg 的 ensure() 才有 parentNode */
   const app = { appendChild() {}, parentNode: null };
   ctx.document.getElementById = function (id) { return id === 'app' ? app : null; };
@@ -289,6 +292,11 @@ console.log('\n[6] UI 接线：三开关归在「这台设备 → 消息提醒�
   ok('有保活测试钮', /id="stKeepTest"/.test(notifyBody));
   ok('后台来源筛选 stBgSrc', /srcRowHTML\('stBgSrc'/.test(notifyBody));
   ok('前台来源筛选 stDeskSrc', /srcRowHTML\('stDeskSrc'/.test(notifyBody));
+  /* 2026-12-01：来源那排只有聊天／信箱两枚，「提问」没有这层设计（用户点名撤掉）。
+     反向对照：NOTIF_SRC 里不许再出现 ask，文案也不再写「三类」。 */
+  const srcArr = app.slice(app.indexOf('var NOTIF_SRC'), app.indexOf('function srcRowHTML'));
+  ok('来源排只有聊天与信箱两枚', /chat/.test(srcArr) && /letter/.test(srcArr) && srcArr.indexOf("'ask'") < 0, srcArr.replace(/\s+/g, ' ').slice(0, 90));
+  ok('来源排文案已改「两类」', /两类默认都勾/.test(app) && !/三类默认全勾/.test(app));
   ok('有每条单独通知开关', /id="stBgNoDedup"/.test(notifyBody));
   ok('有横幅行数分段', /id="stDeskRows"/.test(notifyBody));
   ok('有 × 关闭钮开关', /id="stDeskClose"/.test(notifyBody));
@@ -313,7 +321,7 @@ console.log('\n[7] 后台保活：默认开 / 只在后台播（前台建元素�
   ok('state().armed 已武装', XZ.keep.state().armed === true);
   /* 前台手势只为解锁：起了头立刻按住（看源 start/stop 计数，净播放为 0） */
   const s0 = ctx.__srcStarted(), p0 = ctx.__srcStopped();
-  ctx.__fire('pointerdown');
+  ctx.__fire('pointerdown', { target: null });
   ok('前台手势解锁：起了头又按住', ctx.__srcStarted() === s0 + 1 && ctx.__srcStopped() === p0 + 1 &&
     XZ.keep.state().audio === false);
   /* 切后台：真正在播 */

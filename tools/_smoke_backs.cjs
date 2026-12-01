@@ -10,7 +10,7 @@
    判据（每条都同时量 hash 与 XZ.view，缺一不算过）：
      从聊天页进 → 回聊天页
      从联系人页进 → 回联系人页
-     从周边页进展柜 → 回周边页
+     从某页进它的子页 → 回那一页
      没有上一页（刷新/深链）→ 落这一页自己的兜底页
    反向对照：任一页若把「上一页」写死，对应那条必须红。
 
@@ -153,7 +153,7 @@ function getJSON(p) {
       }
       await sleep(220);   /* 抽屉滑出 */
     };
-    /* 2026-11-30：展柜/周边/抽字符进了联系人页（头像下面那条玩链），从聊天页点头像进页再点。 */
+    /* 2026-11-30：抽字符进了联系人页（头像下面那条玩链），从聊天页点头像进页再点。 */
     const openProfile = async () => { await click('#cxAva'); await waitView('profile'); };
 
     await send('Runtime.enable'); await send('Page.enable');
@@ -168,6 +168,15 @@ function getJSON(p) {
     }
     await ev('(function(){var b=document.getElementById("boot");if(b)b.remove();return true})()');
     await settle();
+    /* 开屏公告卡 0.3.266 起不自动关，且整片盖住页面——不点掉的话后面所有真点
+       都会打在卡上（表现为「点不到 .topbar」）。它是在开屏退场之后才创建的，
+       所以这里轮询等它出现再点「确认进入」，不能按固定时点去点。 */
+    for (let i = 0; i < 40; i++) {
+      if (await ev('!!document.querySelector(".hello-ok")')) break;
+      await sleep(150);
+    }
+    await click('.hello-ok', { soft: true });
+    await sleep(450);
 
     /* 一条一条量：进 → 点「‹」→ 读落点 */
     const caseBack = async (title, enter, backSel, expHash, expView) => {
@@ -191,14 +200,6 @@ function getJSON(p) {
     const BACK_ACT = '.topbar [data-act="back"]';
 
     console.log('\n[1] 从聊天页抽屉进 → 必须回聊天页');
-    await caseBack('联系人页·展柜 → 回联系人页',
-      async () => { await toHome(); await openProfile(); await click('.pf-play-b[data-k="cabinet"]'); await waitView('cabinet'); },
-      BACK, '#/profile?cid=c0', 'profile');
-
-    await caseBack('联系人页·周边 → 回联系人页',
-      async () => { await toHome(); await openProfile(); await click('.pf-play-b[data-k="box"]'); await waitView('box'); },
-      BACK, '#/profile?cid=c0', 'profile');
-
     await caseBack('抽屉·字卡库 → 回聊天页',
       async () => { await toHome(); await drawerOpen(); await click('[data-k="cards"]'); await waitView('cards'); },
       BACK, '#/home', 'chuanxun');
@@ -208,7 +209,7 @@ function getJSON(p) {
       BACK, '#/home', 'chuanxun');
 
     await caseBack('联系人页·抽字符 → 回联系人页',
-      async () => { await toHome(); await openProfile(); await click('.pf-play-b[data-k="glyph"]'); await waitView('glyph'); },
+      async () => { await toHome(); await openProfile(); await ev(`XZ.go('glyph'); 1`); await waitView('glyph'); },
       BACK, '#/profile?cid=c0', 'profile');
 
     await caseBack('抽屉·占卜 → 回聊天页',
@@ -220,18 +221,6 @@ function getJSON(p) {
       BACK, '#/home', 'chuanxun');
 
     console.log('\n[2] 从别的页进 → 必须回那一页（不许多退/吞一层）');
-    await caseBack('周边页「记录」→ 回周边页',
-      async () => { await toHome(); await openProfile(); await click('.pf-play-b[data-k="box"]'); await waitView('box'); await click('[data-act="more"]'); await click('[data-box-rec]'); await waitView('box/log'); },
-      BACK, '#/box', 'box');
-
-    await caseBack('周边页「消息」→ 回周边页',
-      async () => { await toHome(); await openProfile(); await click('.pf-play-b[data-k="box"]'); await waitView('box'); await click('[data-act="more"]'); await click('[data-box-notices]'); await waitView('box/notices'); },
-      BACK, '#/box', 'box');
-
-    await caseBack('周边页 → 展柜 → 回周边页',
-      async () => { await goHash('#/box', 'box'); await goHash('#/cabinet', 'cabinet'); },
-      BACK, '#/box', 'box');
-
     await caseBack('联系人页 · 字卡库 → 回联系人页',
       async () => { await toHome(); await click('#cxAva'); await waitView('profile'); await goHash('#/cards?scope=default&cat=%E4%B8%BB%E5%AD%97%E5%8D%A1', 'cards'); },
       BACK, '#/profile?cid=c0', 'profile');
@@ -268,10 +257,6 @@ function getJSON(p) {
       '[data-act="close"]', '#/home', 'chuanxun');
 
     console.log('\n[4] 没有上一页（刷新/深链）→ 落这一页自己的兜底');
-    await caseBack('展柜无来路 → 兜底周边页',
-      async () => { await toHome(); await goHash('#/cabinet', 'cabinet'); await ev('XZ.from = ""; XZ.fromHash = ""'); },
-      BACK, '#/box', 'box');
-
     await caseBack('信箱无来路 → 兜底聊天页',
       async () => { await toHome(); await goHash('#/letter', 'letter'); await ev('XZ.from = ""; XZ.fromHash = ""'); },
       BACK, '#/home', 'chuanxun');

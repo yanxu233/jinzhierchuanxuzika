@@ -50,7 +50,6 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
   console.log('\nA. 静态：四处在、两处不在');
   const coreJs = read('js/core.js');
   const cxJs = read('js/view-chuanxun.js');
-  const boxJs = read('js/box.js');
   const xinxunJs = read('js/view-xinxun.js');
 
   ok('A1 口子在自己手里：XZ.notifyTa 只有一个定义，且判 ta/非空',
@@ -74,9 +73,13 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
     /if \(gm\) XZ\.notifyTa\(cid, gm\.text \? gm : \{ from: 'ta', text: shown \}\);/.test(cxJs));
 
   /* 反向对照：用户当场看着结果的两处不许接——拆盒出杂物、占卜翻牌面。
-     页面上已经画出来了，再弹一条横幅只是噪音。 */
+     页面上已经画出来了，再弹一条横幅只是噪音。
+     ⚠ 2026-12-01 拆盒／柜子这一族已撤场（`js/box.js`、`view-box.js` 移进 `_retired/`）：
+     文件不在就跳过那一半，占卜页仍在，照旧要判。 */
+  const boxFiles = ['js/box.js', 'js/view-box.js'].filter((f) => fs.existsSync(path.join(ROOT, f)));
   ok('A6 反向对照：拆盒/占卜不接（当场就看着结果）',
-    !/notifyTa/.test(boxJs) && !/notifyTa/.test(xinxunJs));
+    boxFiles.every((f) => !/notifyTa/.test(read(f))) && !/notifyTa/.test(xinxunJs),
+    boxFiles.join(',') || 'box 已撤场，只判占卜');
 
   /* ---------------- 起服务 + 浏览器 ---------------- */
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],

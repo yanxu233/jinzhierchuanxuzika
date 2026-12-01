@@ -1,7 +1,7 @@
 /* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v120117';
+const VER = 'xz-v120129';
 const SHELL = [
   './',
   './index.html',
@@ -36,12 +36,9 @@ const SHELL = [
   './js/stickers.js',
   './js/media.js',
   './js/minimax.js',
-  './js/cutout.js',
   './js/viewport.js',
   './js/ask.js',
   './js/glyph.js',
-  './js/box.js',
-  './js/cabinet.js',
   './js/spirit.js',
   './js/period.js',
   './js/view-cards.js',
@@ -52,8 +49,6 @@ const SHELL = [
   './js/view-letter.js',
   './js/view-xinxun.js',
   './js/view-glyph.js',
-  './js/view-box.js',
-  './js/view-cabinet.js',
   './js/view-profile.js',
   './js/view-spirit.js',
   './js/view-period.js',

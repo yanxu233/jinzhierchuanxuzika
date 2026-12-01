@@ -276,7 +276,106 @@ function serve() {
       return {n:ms.length, received:ms.filter(function(m){return m.giftbox.status==='received';}).length};})()`);
     ok('刷新后礼盒状态还在', s6b.n >= 2 && s6b.received >= 1, JSON.stringify(s6b));
 
-    console.log('\n[7] 运行时');
+    console.log('\n[7] 长按商品直接进批量多选（2026-12-01）');
+    /* 这一节走真输入：CDP 的触摸/鼠标事件，跟手指按住一样（指针合成事件测不到
+       「松手后浏览器补发 click」与「按住后滑动」这两条真行为）。 */
+    const boxOf = async (expr) => ev(`(function(){var el=${expr};if(!el)return null;
+      var r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+    const touchHold = async (expr, ms, dx) => {
+      const b = await boxOf(expr);
+      if (!b) return null;
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y }] });
+      if (dx) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x + dx, y: b.y }] });
+      await sleep(ms);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      return b;
+    };
+    const mouseTap = async (expr) => {
+      const b = await boxOf(expr);
+      if (!b) return null;
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+      return b;
+    };
+    const gfItemOf = async (id) => `document.querySelector('#giftPanel .gift-item[data-gfid="' + ${JSON.stringify(id)} + '"]')`;
+    const gfState = async (id) => ev(`(function(){
+      var p=document.querySelector('#giftPanel');
+      var it=p.querySelector('.gift-item[data-gfid="' + ${JSON.stringify(id)} + '"]');
+      return {batch:!!p.querySelector('[data-act="gf-batch"].on'), bar:!!p.querySelector('.gf-batchbar'),
+        picked:p.querySelectorAll('.gift-item.picked').length,
+        qty:it&&it.querySelector('.gf-qty b')?it.querySelector('.gf-qty b').textContent:'',
+        detail:!!p.querySelector('.gd-view'),
+        sum:(p.querySelector('.gf-barsum')||{}).textContent||''};})()`);
+
+    await openGift();
+    await ev(`(function(){var p=document.querySelector('#giftPanel');
+      var b=p.querySelector('[data-act="gf-batch"]');
+      if(b&&b.classList.contains('on'))b.dispatchEvent(new MouseEvent('click',{bubbles:true}));return 1;})()`);
+    await sleep(150);
+    const lp0 = await ev(`(function(){var p=document.querySelector('#giftPanel');return {
+      bar:!!p.querySelector('.gf-batchbar'), n:p.querySelectorAll('.gift-item').length};})()`);
+    ok('起手：清单态没有托盘、格子在场', lp0.bar === false && lp0.n > 0, JSON.stringify(lp0));
+
+    const lpId = await ev(`document.querySelector('#giftPanel .gift-item').dataset.gfid`);
+    await touchHold(await gfItemOf(lpId), 640, 0);
+    await sleep(120);   /* 等松手补发的那一下 click 走完 */
+    const lp1 = await gfState(lpId);
+    ok('按住 640ms：直接进批量、这件挑上 1 份', lp1.batch === true && lp1.bar === true &&
+      lp1.picked === 1 && lp1.qty === '1', JSON.stringify(lp1));
+    ok('长按不弹单件详情、托盘合计算 1 件', lp1.detail === false && lp1.sum.indexOf('1 件') >= 0, lp1.sum);
+
+    await touchHold(await gfItemOf(lpId), 640, 0);
+    await sleep(120);
+    const lp2 = await gfState(lpId);
+    ok('批量里长按已挑的那件＝从这批拿掉（松手 click 也不再多算）',
+      lp2.batch === true && lp2.qty === '0' && lp2.picked === 0, JSON.stringify(lp2));
+
+    await mouseTap(`document.querySelector('#giftPanel [data-act="gf-batch"]')`);
+    await sleep(180);
+    const lp3 = await gfState(lpId);
+    ok('点「退出批量」回到清单态（长按入口不改变这枚钮）',
+      lp3.batch === false && lp3.bar === false, JSON.stringify(lp3));
+
+    await touchHold(await gfItemOf(lpId), 640, 60);
+    await sleep(120);
+    const lp4 = await gfState(lpId);
+    ok('按住后滑动 >12px：不接管成长按（反向）',
+      lp4.batch === false && lp4.bar === false, JSON.stringify(lp4));
+
+    for (let i = 0; i < 25; i++) {
+      const had = await ev(`(function(){var x=document.querySelector('.hello-x');if(x){x.click();return 1;}return 0;})()`);
+      if (had) break;
+      await sleep(200);
+    }
+    await sleep(450);
+    await ev(`(function(){var el=document.querySelector('#giftPanel .gift-item');if(el)el.scrollIntoView({block:'center'});return 1;})()`);
+    await sleep(260);
+    const lp5a = await ev(`(function(){var p=document.querySelector('#giftPanel');
+      var el=p.querySelector('.gift-item'); var r=el.getBoundingClientRect();
+      var hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return {top:r.top,bottom:r.bottom,vh:innerHeight,hit:hit?hit.className:''};})()`);
+    await mouseTap(`document.querySelector('#giftPanel .gift-item')`);
+    await sleep(220);
+    const lp5 = await ev(`(function(){var p=document.querySelector('#giftPanel');return {
+      detail:!!p.querySelector('.gd-view'), batch:!!p.querySelector('[data-act="gf-batch"].on')};})()`);
+    ok('普通点一下仍进详情（短按没被长按吞掉）', lp5.detail === true && lp5.batch === false,
+      JSON.stringify(lp5) + ' pre=' + JSON.stringify(lp5a));
+    await mouseTap(`document.querySelector('#giftPanel [data-act="gf-back"]')`);
+    await sleep(180);
+
+    /* 长按多半发生在往下翻过的位置：重画不能把人甩回第一格 */
+    await ev(`(function(){var p=document.querySelector('#giftPanel');
+      var el=p.querySelectorAll('.gift-item')[6]; if(el)el.scrollIntoView({block:'center'});return 1;})()`);
+    await sleep(220);
+    const sc0 = await ev(`document.querySelector('#giftPanel .rp-body').scrollTop`);
+    await touchHold(`document.querySelectorAll('#giftPanel .gift-item')[6]`, 640, 0);
+    await sleep(150);
+    const sc1 = await ev(`document.querySelector('#giftPanel .rp-body').scrollTop`);
+    ok('长按后列表停在原处（不打回顶上）', sc0 > 40 && Math.abs(sc1 - sc0) < 4, 'top=' + sc0 + '→' + sc1);
+    await mouseTap(`document.querySelector('#giftPanel [data-act="gf-batch"]')`);
+    await sleep(160);
+
+    console.log('\n[8] 运行时');
     ok('全程无 JS 异常', errors.length === 0, errors.slice(0, 2).join(' | '));
 
     console.log('\n=== 结果 ===');

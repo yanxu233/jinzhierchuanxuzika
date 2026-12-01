@@ -13,7 +13,7 @@
      D 夜问弹窗：ask 档 23:00 点到弹三钮一问（开启／别再问我／先不用），
        一晚只问一次、02:30 不问、开启＝by auto、出窗自动解；
      E 六道闸（patch XZ.nightOn 真假两向）：asTick／mailTick(主动支)／dlTick(只摘推送)／
-       glyphTick／boxTick／boxUrgeTick／decoTick／callTick——夜里让过去、钟往后排、
+       glyphTick／decoTick／callTick——夜里让过去、钟往后排、
        不补发；白天照旧；
      F 回话照旧（最关键的反向对照）：夜里你发消息 TA 照回；
      G 刷新持久：手动开＋auto 档重开页面还在。
@@ -173,9 +173,9 @@ function getJSON(p) {
     const dndRow = `document.querySelector('.dw-foot .dw-tool[data-k="dnd"]')`;
     ok('底栏七枚钮、免打扰排在静音后面',
       await ev(`[].map.call(document.querySelectorAll('.dw-foot .dw-tool'),e=>e.dataset.k).join(',')`) === 'night,fullscreen,mute,dnd,weather,notify,device');
-    ok('列表里不再有这一行（同一个入口不在两处；其他功能首行回归字卡库）',
+    ok('列表里不再有这一行（同一个入口不在两处；其他功能首行是占卜）',
       await ev(`!document.querySelector('.dw-grp .drawer-item[data-k="dnd"]')`) &&
-      await ev(`document.querySelector('.dw-grp .drawer-item').dataset.k`) === 'cards');
+      await ev(`document.querySelector('.dw-grp .drawer-item').dataset.k`) === 'divine');
     /* 2026-11-21 二改后图标只剩一笔月牙（星被用户否掉：「线条很突兀」），所以这里守 1 笔。 */
     ok('图标是一笔月牙（圆头圆角、无星无斜杠）',
       await ev(`${dndRow}.querySelectorAll('svg path').length`) === 1 &&
@@ -445,51 +445,6 @@ function getJSON(p) {
         XZ.glyphTick();
         return { left: XZ.glyphRoot('c0').taLeft, n: XZ.chat().msgs.length - n0 };
       })()`).then(v => v.left === 4 && v.n >= 1));
-
-    /* —— boxTick：拆盲盒 —— */
-    await ev(`(function(){
-      if (!XZ.boxAvail('me').length) XZ.boxAdd({ name: '夜问测试周边', own: 'me' });
-      return XZ.boxAvail('me').length;
-    })()`);
-    ok('夜里：TA 不来拆盲盒（钟往后排、不落卡）',
-      ev(`(function(){
-        XZ.nightOn = function(){ return true; };
-        var g = XZ.boxRoot('c0'); g.nextAt = Date.now() - 1000;
-        var n0 = XZ.chat().msgs.length;
-        XZ.boxTick();
-        return { at: XZ.boxRoot('c0').nextAt > Date.now(), n: XZ.chat().msgs.length - n0 };
-      })()`).then(v => v.at === true && v.n === 0));
-    ok('白天：TA 照旧来拆（落门铃＋卡，反向对照）',
-      ev(`(function(){
-        XZ.nightOn = function(){ return false; };
-        var g = XZ.boxRoot('c0'); g.nextAt = Date.now() - 1000;
-        var n0 = XZ.chat().msgs.length;
-        XZ.boxTick();
-        return { n: XZ.chat().msgs.length - n0 };
-      })()`).then(v => v.n >= 1));
-
-    /* —— boxUrgeTick：催上架 —— */
-    await ev(`(function(){
-      XZ.behaviorOf('c0').urgeMode = 'chat';
-      return true;
-    })()`);
-    ok('夜里：不来催上架（钟往后排、不落行）',
-      ev(`(function(){
-        XZ.nightOn = function(){ return true; };
-        XZ.behaviorOf('c0').urgeNextAt = Date.now() - 1000;
-        var n0 = XZ.chat().msgs.length;
-        XZ.boxUrgeTick();
-        return { at: XZ.behaviorOf('c0').urgeNextAt > Date.now(), n: XZ.chat().msgs.length - n0 };
-      })()`).then(v => v.at === true && v.n === 0));
-    ok('白天：架上空着照旧催（落一行系统叙述，反向对照）',
-      ev(`(function(){
-        XZ.nightOn = function(){ return false; };
-        XZ.behaviorOf('c0').urgeNextAt = Date.now() - 1000;
-        XZ.behaviorOf('c0').urgeSeen = '';
-        var n0 = XZ.chat().msgs.length;
-        XZ.boxUrgeTick();
-        return { n: XZ.chat().msgs.length - n0 };
-      })()`).then(v => v.n >= 1));
 
     /* —— decoTick：换装扮 —— */
     await ev(`(function(){

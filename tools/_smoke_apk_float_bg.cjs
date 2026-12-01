@@ -271,8 +271,8 @@ const MOCK = `(function(){
       Object.defineProperty(document,'hidden',{configurable:true,get:function(){return true;}});
       XZ.nightOn = function(){ return false; };
       XZ.callState = function(){ return null; };
-      ['nightTick','mailTick','dailyTick','dlTick','takeoutSettleAll','takeoutAutoTick','glyphTick','boxTick',
-       'boxUrgeTick','cabTick','shopTick','storeRestockTick','buyTick','callTick','watchTick','decoTick']
+      ['nightTick','mailTick','dailyTick','dlTick','takeoutSettleAll','takeoutAutoTick','glyphTick',
+       'callTick','watchTick','decoTick']
         .forEach(function(k){ XZ[k] = function(){}; });
       XZ.data.asAt[cid] = Date.now() - 1000;
       window.__f0 = (window.__floats||[]).length;

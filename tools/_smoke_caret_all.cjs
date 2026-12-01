@@ -187,8 +187,7 @@ function skipped(name, why) { skip++; console.log('  SKIP  ' + name + (why ? '  
       setTimeout(function(){ var b=document.querySelector('[data-act="dex"]'); if(b) b.click(); }, 350);
       return 1; })()`, 'abcd', ['X', 'Y']);
 
-    /* --- 周边商店搜索 --- */
-    await probe('周边商店搜索', '[data-shop-search]', `(function(){ XZ.go('box'); return 1; })()`, 'abcd', ['X', 'Y']);
+    /* --- 周边商店搜索（2026-12-01 周边退场，这一段随之撤掉） --- */
 
     /* --- 自己调 CSS --- */
     await probe('自己调 CSS', '#ucCode', `(function(){ XZ.openBeautySettings('user'); return 1; })()`, 'abcd', ['X', 'Y']);

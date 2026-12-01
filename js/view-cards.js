@@ -38,6 +38,27 @@
     lg.order = null;
   }
   function textKey(c) { return String(c == null ? '' : c).trim(); }
+  /* 复制一句到剪贴板（2026-12-01）：卡片面板「复制这一句」用。
+     与信讯/聊天那条链同口径：先走异步剪贴板，不行退回 execCommand。 */
+  function copyPlain(text, ok, no) {
+    function legacy() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        var r = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return r;
+      } catch (e) { return false; }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok, function () {
+        if (legacy()) ok(); else if (no) no();
+      });
+    } else if (legacy()) ok(); else if (no) no();
+  }
   function hashText(s) {
     var h = 2166136261, v = String(s == null ? '' : s);
     for (var i = 0; i < v.length; i++) { h ^= v.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -908,7 +929,7 @@
       function addZoneHtml(g) {
         var cat = g.category;
         if (isPic(cat)) {
-          return '<div class="lib-add"><button class="pbtn ghost wide" type="button" id="lgPick">＋ 选图片</button></div>';
+          return '<div class="lib-add"><button class="pbtn ghost wide" type="button" id="lgPick">＋ 选图片（可多选）</button></div>';
         }
         if (cat === '语音') {
           return '<div class="lib-add"><button class="pbtn ghost wide" type="button" id="lgRec">● 录一段</button></div>';
@@ -1005,8 +1026,17 @@
             var t = addEl.value.trim();
             if (!t) return;
             var n = XZ.addCards(g.id, [t]);
-            addEl.value = '';
-            if (!n) XZ.toast('这一组里已经有这一句了');
+            /* 每加一句 paint() 会把 bodyEl 整个重画（#lgAdd 是的新节点）——
+               焦点跟着搬过去，才能一句接一句写；重画后输入框不会自己回到手上。
+               重复句不清空：留住原句（并全选）让人就地改，别把打好的字吃掉了。 */
+            var next = bodyEl.querySelector('#lgAdd') || addEl;
+            if (!n) {
+              XZ.toast('这一组里已经有这一句了');
+              try { next.focus({ preventScroll: true }); next.select(); } catch (e) {}
+              return;
+            }
+            next.value = '';
+            try { next.focus({ preventScroll: true }); } catch (e) {}
           }
           bodyEl.querySelector('#lgAddBtn').addEventListener('click', addOne);
           addEl.addEventListener('keydown', function (e) {
@@ -1028,12 +1058,22 @@
       }
 
       /* ---------- 图与音：选进来、放出来、删掉 ---------- */
+      /* 图片/表情包可一次挑多张（2026-12-01）：与周边上架同一把 pickImages，
+         逐张读进来后一次落库；一张都不新（都在这组里）就说一句，别静默。 */
       function pickPictures(g) {
-        XZ.media.pickImage(function (r) {
-          var job = r.inline ? XZ.io.putMedia(r.inline) : Promise.resolve(XZ.IDB_PREFIX + r.key);
-          job.then(function (ref) {
-            var n = XZ.addCards(g.id, [ref]);
-            if (!n) XZ.toast('这张已经在这一组里了');
+        var many = XZ.media.pickImages || XZ.media.pickImage;
+        var isMany = !!XZ.media.pickImages;
+        many.call(XZ.media, function (r) {
+          var list = Array.isArray(r) ? r : [r];
+          var jobs = list.map(function (x) {
+            return x && x.inline ? XZ.io.putMedia(x.inline) : Promise.resolve(XZ.IDB_PREFIX + (x && x.key));
+          });
+          Promise.all(jobs).then(function (refs) {
+            var n = XZ.addCards(g.id, refs);
+            if (!n) XZ.toast(isMany && list.length > 1 ? '这几张都在这组里了' : '这张已经在这一组里了');
+            else if (isMany && list.length > 1) XZ.toast('加了 ' + n + ' 张');
+          }).catch(function () {
+            XZ.toast('这几张没存下来，换一张试试');
           });
         }, function () {
           XZ.toast('这张图读不出来，换一张试试');
@@ -1249,20 +1289,43 @@
           });
       }
 
-      /* ---------- 点一句：改它，或者删它 ---------- */
+      /* ---------- 点一句：改它、复制它、搬去别组，或者删它 ---------- */
       function openCard(g, idx) {
         var old = (g.cards || [])[idx] || '';
         XZ.sheet('这一句',
           '<label class="field"><span>改这一句</span>' +
           '<textarea class="input lib-paste one" id="edText" maxlength="200">' + XZ.esc(old) + '</textarea></label>' +
           '<button class="pbtn wide" type="button" id="edOk">存下</button>' +
+          '<div class="row"><span class="k">复制这一句<small>抄到剪贴板，别处可以直接贴</small></span>' +
+          '<button class="pbtn ghost" type="button" id="edCopy">复制</button></div>' +
+          '<div class="row"><span class="k">移到别组<small>这一句搬过去，这边就没了</small></span>' +
+          '<button class="pbtn ghost" type="button" id="edMove">移出</button></div>' +
           '<div class="row"><span class="k">删掉这一句<small>收不回来</small></span>' +
           '<button class="pbtn ghost" type="button" id="edDel">删除</button></div>',
           function (bd) {
             var t = bd.querySelector('#edText');
-            bd.querySelector('#edOk').addEventListener('click', function () {
+            function save() {
               XZ.setCard(g.id, idx, t.value);
               XZ.closeSheet();
+            }
+            bd.querySelector('#edOk').addEventListener('click', save);
+            /* 键盘：Ctrl/⌘ + Enter 存下（Enter 留给多行句子自己换行） */
+            t.addEventListener('keydown', function (e) {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+            });
+            bd.querySelector('#edCopy').addEventListener('click', function () {
+              copyPlain(old, function () {
+                XZ.closeSheet();
+                XZ.toast('已复制');
+              }, function () {
+                XZ.toast('这一台复制不了');
+              });
+            });
+            /* 单句「移出」复用多选那条路（openMove 会列出别的组、并做组内去重）；
+               搬成功才把源组这张删掉——目标组已有同一句时不丢原句。 */
+            bd.querySelector('#edMove').addEventListener('click', function () {
+              XZ.closeSheet();
+              openMove([old], function () { XZ.delCard(g.id, idx); });
             });
             bd.querySelector('#edDel').addEventListener('click', function () {
               XZ.confirm({
@@ -1292,6 +1355,9 @@
         }
         if (st.gid) paintGroup();
         else paintList();
+        /* 组详情：让「写一句」无论内容多短都落在视口底（见 v240 的 flex 口径）。
+           列表页不加这个类，照旧是普通文档流。 */
+        bodyEl.classList.toggle('lib-body--group', !!st.gid);
       }
 
       /* ---------- 新建分组 ---------- */
@@ -1408,11 +1474,16 @@
             }
             ta.addEventListener('input', paint);
             paint();
-            bd.querySelector('#bkOk').addEventListener('click', function () {
+            /* 键盘：Ctrl/⌘ + Enter 直接收（一整段贴完不用去够按钮） */
+            function go() {
               var n = XZ.addCards(g.id, ta.value);
               XZ.closeSheet();
               XZ.toast(n ? '加了 ' + n + ' 句' : '没有新的句子');
+            }
+            ta.addEventListener('keydown', function (e) {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); }
             });
+            bd.querySelector('#bkOk').addEventListener('click', go);
             try { ta.focus(); } catch (e) {}
           });
       }

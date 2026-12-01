@@ -103,8 +103,83 @@
       if (!isFinite(q) || q < 1) delete gf.pick[id];
       else gf.pick[id] = Math.min(99, q);
     }
+    /* ---------- 长按直接多选（2026-12-01） ----------
+       用户口径：「商场里无法直接长按多选商品进行购物」。原先进批量只能先点「批量」，
+       长按毫无反应；现在按住任意商品 480ms 就当「开始多选并挑上这一件」：
+       已经挑过的再长按＝从这一批里拿掉（比连点 − 快）。指针移动 >12px 视为滚动，取消；
+       长按后浏览器还会补一发 click，必须吞掉，否则会弹详情／又多算一份。
+       批量模式本来就存在（步进器／托盘／买入），这里只补一条入口，不另立一套。 */
+    var gfHold = null, gfLongAt = 0, gfClickEat = 0;
+    function gfHoldStop() {
+      var h = gfHold;
+      if (!h) return;
+      gfHold = null;
+      clearTimeout(h.timer);
+      document.removeEventListener('pointermove', h.move, true);
+      document.removeEventListener('pointerup', h.up, true);
+      document.removeEventListener('pointercancel', h.up, true);
+    }
+    function gfBatchStartWith(el) {
+      var id = el && el.getAttribute ? el.getAttribute('data-gfid') : '';
+      var hit = id && giftById.get(id);
+      if (!hit) return;
+      /* contextmenu（桌面右键／触屏长按的系统菜单）与计时器可能先后各来一次 */
+      if (Date.now() - gfLongAt < 320) return;
+      gfLongAt = Date.now();
+      gfHoldStop();
+      var first = !gf.batch;
+      gf.batch = true;
+      gf.id = null;
+      if (gf.pick[hit.id]) delete gf.pick[hit.id];
+      else gf.pick[hit.id] = 1;
+      gfClickEat = Date.now();
+      /* 整块重画会把 .rp-body 的滚动位置打回顶上：长按多半发生在往下翻过的位置，
+         挑上这一件却把人甩回第一格很难受。记一下再放回去（内容高度不变）。 */
+      var body = panel.querySelector('.rp-body'), sy = body ? body.scrollTop : 0;
+      paintGift();
+      body = panel.querySelector('.rp-body');
+      if (body) body.scrollTop = sy;
+      if (XZ.haptic) XZ.haptic(8);
+      XZ.toast(first ? '已进入批量挑选，再点其他商品一起买'
+        : (gf.pick[hit.id] ? '又挑上一件，接着点别的' : '从这一批里拿掉了'));
+    }
+    function gfHoldStart(e) {
+      if (!gfGrid || !e) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (gf.page !== 'list') return;
+      /* 新手势开始＝上一次长按「吃掉下一发 click」的命令作废：
+         某些机器长按后并不补 click，留着的标记会把紧接着的真点吞掉。 */
+      gfClickEat = 0;
+      var el = e.target && e.target.closest ? e.target.closest('.gift-item') : null;
+      if (!el || !gfGrid.contains(el)) return;
+      if (e.target.closest('[data-step]')) return;
+      gfHoldStop();
+      var h = {
+        x: e.clientX, y: e.clientY, el: el, timer: 0,
+        move: function (ev) {
+          if (Math.abs(ev.clientX - h.x) > 12 || Math.abs(ev.clientY - h.y) > 12) gfHoldStop();
+        },
+        up: function () { gfHoldStop(); }
+      };
+      h.timer = setTimeout(function () {
+        var still = h.el;
+        gfHoldStop();
+        if (!still || !still.isConnected) return;
+        gfBatchStartWith(still);
+      }, 480);
+      gfHold = h;
+      document.addEventListener('pointermove', h.move, true);
+      document.addEventListener('pointerup', h.up, true);
+      document.addEventListener('pointercancel', h.up, true);
+    }
     /* 事件挂在容器上：格子每敲一个字都整批换掉，逐个绑点击等于反复丢弃监听器。 */
     function giftGridClick(e) {
+      /* 长按触发后浏览器补的那一下 click：吃掉，别再弹详情／多算一份 */
+      if (gfClickEat) {
+        var ate = Date.now() - gfClickEat < 900;
+        gfClickEat = 0;
+        if (ate) return;
+      }
       var reset = e.target && e.target.closest ? e.target.closest('[data-act="gf-reset"]') : null;
       if (reset) {
         gf.q = '';
@@ -272,7 +347,8 @@
         XZ.esc(gf.q ? '搜索结果' : gf.cat) + '</b><span>' + count + ' 件</span></div>' +
         '<span class="gf-gridacts">' +
         '<button class="gf-stockbtn" type="button" data-act="gf-stock">礼物柜 <em>' + XZ.giftStockCount() + '</em></button>' +
-        '<button class="gf-batchbtn' + (gf.batch ? ' on' : '') + '" type="button" data-act="gf-batch">' +
+        '<button class="gf-batchbtn' + (gf.batch ? ' on' : '') + '" type="button" data-act="gf-batch"' +
+        ' title="也可以长按任意商品直接开始多选">' +
         (gf.batch ? '完成' : '批量') + '</button>' +
         '<button class="gf-mine-add" type="button" data-act="gf-mine">我的商品' +
         (XZ.myShopGoods().length ? '<em>' + XZ.myShopGoods().length + '</em>' : '') + '</button>' +
@@ -412,6 +488,8 @@
     function paintGift() {
       var p = panel;
       if (!p) return;
+      /* 面板重画后旧格子的按住状态一律作废（否则计时器会对着已摘掉的节点说话） */
+      gfHoldStop();
       /* 面板重画＝目录可能变了（刚加/改/删过自己的件）；这里重建一次索引，
          之后敲字筛选与点件都不再碰 XZ.allGifts()。 */
       if (gfQTimer) { clearTimeout(gfQTimer); gfQTimer = null; }
@@ -431,7 +509,8 @@
         '<button class="gf-stockbtn" type="button" data-act="gf-stock">礼物柜 <em>' +
         XZ.giftStockCount() + '</em></button>' +
         '<span class="gf-gridacts">' +
-        '<button class="gf-batchbtn' + (gf.batch ? ' on' : '') + '" type="button" data-act="gf-batch">' +
+        '<button class="gf-batchbtn' + (gf.batch ? ' on' : '') + '" type="button" data-act="gf-batch"' +
+        ' title="也可以长按任意商品直接开始多选">' +
         (gf.batch ? '退出批量' : '批量') + '</button>' +
         '<button class="gf-mine-add" type="button" data-act="gf-mine">＋ 加一件我的商品' +
         (XZ.myShopGoods().length ? '<em>已加 ' + XZ.myShopGoods().length + ' 件</em>' : '') +
@@ -446,7 +525,17 @@
 
       gfGrid = p.querySelector('.gift-grid');
       /* 一格一监听器会随每次筛选重建而堆积；挂在容器上一次就好。 */
-      if (gfGrid) gfGrid.addEventListener('click', giftGridClick);
+      if (gfGrid) {
+        gfGrid.addEventListener('click', giftGridClick);
+        gfGrid.addEventListener('pointerdown', gfHoldStart);
+        /* 桌面右键／触屏长按弹出的系统菜单：在格子上就地换成「进批量并挑上这件」 */
+        gfGrid.addEventListener('contextmenu', function (e) {
+          var el = e.target && e.target.closest ? e.target.closest('.gift-item') : null;
+          if (!el) return;
+          e.preventDefault();
+          gfBatchStartWith(el);
+        });
+      }
       paintGiftGrid();
       giftCatsIntoView(p);
 

@@ -125,6 +125,35 @@
       } catch (e) { return Promise.resolve(false); }
     },
 
+    /* ---------- 系统通知自检与直达（2026-12-01）----------
+       用户报「TA 主动发消息有声音、通知不弹在屏幕上方」：先要把「应用通知被关」
+       与「通知类别被降成普通（不悬浮）」分开，再把人送到能改的那一页。
+       notifyInfo 是同步读（桥方法直接 return 字符串），只报三样：
+         enabled＝系统有没有允许这个应用发通知；
+         global ＝全局那条渠道的 importance（-1＝还没建）；
+         min    ＝我们自己「响铃」档渠道里最低的 importance（按人建的 xzk_*_a_*）。
+       ⚠ 只统计 `_a_` 那档：`_s_`/`_v_` 按设计就低，算进去会永远报「不会横幅」。 */
+    notifyInfo: function () {
+      if (!isNative) return null;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.notifyInfo === 'function') {
+          var raw = window.XZAndroid.notifyInfo();
+          return raw ? JSON.parse(raw) : null;
+        }
+      } catch (e) {}
+      return null;
+    },
+    openNotifySettings: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.openNotifySettings === 'function') {
+          window.XZAndroid.openNotifySettings();
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+
     /* 后台 TA 来电：系统来电通知 + 全屏意图 + 接听/拒绝。
        老包没有这两支时 incoming() 自动退回普通通知。 */
     get callAvailable() {

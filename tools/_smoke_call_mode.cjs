@@ -304,6 +304,20 @@ function getJSON(p) {
       var m=document.querySelector('#cxVstage .cvs-mode');
       return !!m && m.classList.contains('is-on') && m.querySelector('.cm-t1').textContent==='通话增频';
     })()`));
+    ok('半屏舞台不显示说明字：小字与胶囊说明行都收起（不挤压屏幕）', await ev(`(function(){
+      var s=document.querySelector('#cxVstage');
+      var subs=s.querySelectorAll('.cb-sub');
+      if (!subs.length) return false;
+      for (var i=0;i<subs.length;i++){ if (getComputedStyle(subs[i]).display!=='none') return false; }
+      var t2=s.querySelector('.call-mode .cm-t2');
+      return !!t2 && getComputedStyle(t2).display==='none';
+    })()`));
+    ok('全屏页那四行小字照旧显示（只收半屏）', await ev(`(function(){
+      var subs=document.querySelectorAll('.call-ov .cb-sub');
+      if (subs.length!==4) return false;
+      for (var i=0;i<subs.length;i++){ if (getComputedStyle(subs[i]).display==='none') return false; }
+      return true;
+    })()`));
     await ev(`document.querySelector('#cxVstage .cvs-mode').click()`);
     ok('在舞台上点它：这一位变 decor，全屏页那枚一起翻', await ev(`(function(){
       var a=document.querySelector('.call-ov .call-mode');

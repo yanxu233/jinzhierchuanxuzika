@@ -43,8 +43,6 @@
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v5h-5"/></svg>',
     /* 日历：右上角那枚「翻到哪一天」 */
     cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="5" width="16.8" height="15" rx="2.2"/><path d="M8 2.8v4M16 2.8v4M3.6 10h16.8"/></svg>',
-    /* 抽盲盒：一只带盖的方盒，角上一粒四角星＝隐藏款记号（共用 XZ.icon.box） */
-    box: XZ.icon.box,
     /* 左右箭头：日程记录翻日期 */
     left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg>',
     right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg>',
@@ -1024,8 +1022,9 @@
          「玩」的功能跟这五枚「档案」不是一个气质，三字标签也把「二字」节奏挤垮了，
          2026-11-20 曾挪到顶栏圆钮（#pfBarActs），同日夜里整枚搬去抽屉顶栏并改名「周边」
          （app.js 的 data-act="box"），联系人页顶栏那一排连壳一起摘掉——别再往回加。
-         抽字符 2026-11-20 晚按用户口径整枚搬去侧边栏（抽屉顶栏放大镜左边那枚字牌钮），
-         联系人页不再有它——别加回来。
+         抽字符 2026-11-20 晚按用户口径整枚搬去侧边栏；2026-12-01 起连联系人页
+         头像下面那条「抽字符」也撤了——名字旁挂饰（抽屉联系人行的 .c-gl）负责挑字，
+         字池入口收进那枚的挑字面板（「去字池抽一枚」）。这一页不再有它，别加回来。
          字卡抽屉不在这排——2026-11-19 晚用户拍板「抽字卡就是在聊天里显示和使用的功能」，
          抽屉只住在聊天底栏（#cdPanel，paneCards 经 XZ.cdPaneMount 挂载），
          中午曾错放进这一排的那枚「字卡」页签同日删除，别加回来。
@@ -1079,16 +1078,9 @@
         /* 关系摘要（2026-11-21 加，2026-11-28 改口径）：只统计今天的条数与最近一次，
            用聊天账本现算，不落新字段。 */
         '<p class="pf-rel" id="pfRel"></p>' +
-        /* 这一位的玩页（2026-11-30）：展柜／周边／抽字符从抽屉顶栏搬到这一页。
-           不占下面那排页签（那是档案），也不占顶栏（那排刚清空）——
-           头像下面一条安静的文字链，点一枚跳整页。 */
-        '<div class="pf-play" role="group" aria-label="这一位的玩法">' +
-        '<button type="button" class="pf-play-b" data-k="cabinet">展柜</button>' +
-        '<i aria-hidden="true">·</i>' +
-        '<button type="button" class="pf-play-b" data-k="box">周边</button>' +
-        '<i aria-hidden="true">·</i>' +
-        '<button type="button" class="pf-play-b" data-k="glyph">抽字符</button>' +
-        '</div>' +
+        /* 抽字符 2026-12-01 按用户口径也撤了：名字旁已经能挂字符（抽屉联系人行的
+           .c-gl），这一页不再摆「抽字符」这条；字池入口收进那枚挂饰的挑字面板
+           （面板页脚「去字池抽一枚」）。别再在这里加回来。 */
         '</section>' +
 
         /* ---------- 六枚快捷入口：不换页，就地换 #pfPane ---------- */
@@ -1110,13 +1102,6 @@
       var stEl = root.querySelector('#pfState');
       var relEl = root.querySelector('#pfRel');
       var paneEl = root.querySelector('#pfPane');
-      /* 玩链：整页跳，先确保当前这一位就是这一页的 cid（深链 ?cid= 进来的也一样）。 */
-      root.querySelectorAll('.pf-play-b').forEach(function (b) {
-        b.addEventListener('click', function () {
-          if (XZ.contactId() !== cid && XZ.switchContact) XZ.switchContact(cid);
-          XZ.go(b.dataset.k);
-        });
-      });
       var active = 'sched';
       /* 右上角日历按钮管的「正在看哪一段」：day 是锚点、span 是档位（日／周／月），
          日程记录与状态时间线都听它（默认今天 · 日档） */
@@ -1124,7 +1109,7 @@
 
       /* 各面板各画各的；xz:data 来了就重画当前这块。
          五块都是普通面板，自己 innerHTML 覆盖，不挂 document 级监听。
-         周边（原抽周边）也不在这五块里——它是整页 #/box，入口在抽屉顶栏那一枚。 */
+         周边/展柜 2026-12-01 退场，这一页不再有它们的面板或入口。 */
       var painters = {
         sched: function () { paneSched(paneEl, cid, view); },
         status: function () { paneStatus(paneEl, cid, view); },
@@ -1544,9 +1529,9 @@
         showPane(b.dataset.k);
       });
 
-      /* 顶栏那排玩一玩的钮（抽字符 → 精神体 → 抽周边）2026-11-20 夜全数搬走，
-         这一页不再有「跳独立整页」的圆钮：#/box 与 #/glyph 都从抽屉顶栏进。
-         别在这里加回来——同一个功能两处入口＝多设计一个（用户口径）。 */
+      /* 顶栏那排玩一玩的钮（抽字符 → 精神体 → 抽周边）2026-11-20 夜全数搬走；
+         头像下面那条「抽字符」2026-12-01 也撤了（入口并到抽屉联系人行名字旁的挂饰）。
+         这一页不再有「跳独立整页」的入口，别在这里加回来——同一个功能两处入口＝多设计一个。 */
 
       function onData() { paint(); }
       document.addEventListener('xz:data', onData);

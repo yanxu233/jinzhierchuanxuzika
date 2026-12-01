@@ -126,14 +126,14 @@ process.on('exit', () => {
     const initial = await ev(`({
       eager:[...document.scripts].filter(s=>s.src).length,
       lazyViews:[...document.scripts].filter(s=>s.dataset.lazySrc && /\\/view-[^/]+\\.js/.test(s.dataset.lazySrc)).length,
-      lazyCore:[...document.scripts].filter(s=>s.dataset.lazySrc && /\\/(cardio|divine|cutout)\\.js/.test(s.dataset.lazySrc)).length,
+      lazyCore:[...document.scripts].filter(s=>s.dataset.lazySrc && /\\/(cardio|divine)\\.js/.test(s.dataset.lazySrc)).length,
       resources:performance.getEntriesByType('resource').filter(r=>r.initiatorType==='script').length
     })`);
     ok('非主页视图已从首屏脚本中拆出', initial.lazyViews >= 8 && initial.eager <= 26, JSON.stringify(initial));
-    ok('导入导出、牌库与抠图内核未在首屏下载',
-      initial.lazyCore === 3 && !requests.some(u => /\/(cardio|divine|cutout)\.js/.test(u)), JSON.stringify(initial));
+    ok('导入导出、牌库内核未在首屏下载',
+      initial.lazyCore === 2 && !requests.some(u => /\/(cardio|divine)\.js/.test(u)), JSON.stringify(initial));
     ok('简体首屏不下载繁体转换表', !requests.some(u => /\/js\/lang-table\.js/.test(u)));
-    ok('简体首屏不下载信箱与周边视图', !requests.some(u => /\/js\/(view-letter|view-box)\.js/.test(u)));
+    ok('简体首屏不下载信箱视图', !requests.some(u => /\/js\/view-letter\.js/.test(u)));
 
     await ev(`location.hash='#/letter';true`);
     if (!await until(`XZ.view==='letter' && XZ.ViewLetter && document.querySelector('.lt-paper')`)) throw new Error('信箱懒加载失败');
@@ -144,12 +144,11 @@ process.on('exit', () => {
     ok('选择繁体时才下载转换表', requests.some(u => /\/js\/lang-table\.js/.test(u)));
     ok('繁体模式仍保持存档简体原文', await ev(`XZ.lang.norm('回覆') === '回复'`));
 
-    await ev(`Promise.all([XZ.preloadRoute('cards'),XZ.preloadRoute('divine'),XZ.preloadRoute('box')])`);
-    ok('进入对应页面时才加载的三个内核可用',
-      await ev(`!!(XZ.io && XZ.divineCardOf && XZ.cutAuto)`) &&
+    await ev(`Promise.all([XZ.preloadRoute('cards'),XZ.preloadRoute('divine')])`);
+    ok('进入对应页面时才加载的两个内核可用',
+      await ev(`!!(XZ.io && XZ.divineCardOf)`) &&
       requests.some(u => /\/js\/cardio\.js/.test(u)) &&
-      requests.some(u => /\/js\/divine\.js/.test(u)) &&
-      requests.some(u => /\/js\/cutout\.js/.test(u)));
+      requests.some(u => /\/js\/divine\.js/.test(u)));
 
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
     ok('版本资源走缓存优先', /url\.searchParams\.has\('v'\)/.test(sw) && /caches\.match\(cacheKey\(req\)\)/.test(sw));

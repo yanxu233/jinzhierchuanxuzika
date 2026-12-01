@@ -927,9 +927,13 @@ const clamp = await ev(`(function(){
       for (var i=0;i<ns.length;i++){ var l=ns[i].querySelector('.cb-lb'); if (!l || !l.textContent) return false; }
       return true;
     })()`));
-    ok('每枚都有一行小字（.cb-sub 全有字）', await ev(`(function(){
+    ok('半屏不要说明字：小字节点还在但收起（不挤屏幕）', await ev(`(function(){
       var ns=document.querySelectorAll('#cxVstage .cvs-acts .call-btn');
-      for (var i=0;i<ns.length;i++){ var s=ns[i].querySelector('.cb-sub'); if (!s || !s.textContent) return false; }
+      for (var i=0;i<ns.length;i++){
+        var s=ns[i].querySelector('.cb-sub');
+        if (!s || !s.textContent) return false;
+        if (getComputedStyle(s).display!=='none') return false;
+      }
       return true;
     })()`));
     ok('增频胶囊常显（.cvs-mode）', await ev(`(function(){

@@ -104,9 +104,9 @@ function getJSON(p) {
     await nav();
 
     console.log('\nA 数据层');
-    /* 按表动态计数（AGENTS 口径）：清单加项（如 cabinet）不必回这里改死数。
-       这里只守下限（防误删整行）；「面板行数＝表行数」在 D 段开着面板时对。 */
-    ok('权限清单不少于出厂那批（≥22 项）', await ev(`XZ.PERMS.length`) >= 22, await ev(`XZ.PERMS.length`));
+    /* 按表动态计数（AGENTS 口径）：清单加项不必回这里改死数。
+       2026-12-01 周边/展柜退场，清单从 23 项收到 20 项，下限跟着落到 20。 */
+    ok('权限清单不少于出厂那批（≥20 项）', await ev(`XZ.PERMS.length`) >= 20, await ev(`XZ.PERMS.length`));
     ok('出厂：装扮与精简入口关着', await ev(`!XZ.permOn('deco') && !XZ.permOn('lean')`));
     ok('出厂：其余行为开着', await ev(`XZ.PERMS.filter(m=>m.def!==false).every(m=>XZ.permOn(m.id))`));
     ok('TA 自动送礼物出厂开着', await ev(`XZ.permOn('giftAuto')`) === true);

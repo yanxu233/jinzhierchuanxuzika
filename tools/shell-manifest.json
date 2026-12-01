@@ -1,5 +1,5 @@
 {
-  "assetVersion": 120117,
+  "assetVersion": 120129,
   "base": [
     "./",
     "./index.html",
@@ -32,12 +32,9 @@
     "js/stickers.js",
     "js/media.js",
     "js/minimax.js",
-    "js/cutout.js",
     "js/viewport.js",
     "js/ask.js",
     "js/glyph.js",
-    "js/box.js",
-    "js/cabinet.js",
     "js/spirit.js",
     "js/period.js",
     "js/view-cards.js",
@@ -48,8 +45,6 @@
     "js/view-letter.js",
     "js/view-xinxun.js",
     "js/view-glyph.js",
-    "js/view-box.js",
-    "js/view-cabinet.js",
     "js/view-profile.js",
     "js/view-spirit.js",
     "js/view-period.js",

@@ -669,7 +669,10 @@ html[data-theme="night"] .pbtn:not(.ghost){
 
 /* ---------- 聊天美化的零件 ----------
    预览块用的是真的 .msg / .msg-bubble，跟聊天页同一套变量：改哪格，上面立刻变。
-   背景把 --bg-img 与 --veil 一起铺上——不然「背景压暗」那三档在预览里看不出差别。 */
+   背景把 --bg-img 与 --veil 一起铺上——不然「背景压暗」那三档在预览里看不出差别。
+   ⚠ 气泡本体**不许在这里写死字号/内距/行高**（2026-12-01 用户：「滑动字体尺寸
+     这些没有预览」）：预览若自带 padding/font-size，特异性压过 .msg-bubble 那条
+     var(--chat-bubble-pad) 规则，滑杆只改真聊天、预览一动不动。这里只允许缩头像。 */
 .lk-pv{
   position:relative;
   display:flex;flex-direction:column;gap:9px;
@@ -685,7 +688,11 @@ html[data-theme="night"] .pbtn:not(.ghost){
 }
 .lk-pv .msg{gap:7px}
 .lk-pv .mav{width:30px;height:30px;font-size:10px}
-.lk-pv .msg-bubble{padding:8px 12px;font-size:13.5px;line-height:1.55}
+.lk-pv .msg-bubble{
+  padding:var(--chat-bubble-pad,11px 14px);
+  font-size:calc(var(--chat-f,15px) + var(--chat-text-adj,0px));
+  line-height:var(--chat-lh,1.6);
+}
 
 /* 这几行改成上下：左边标题、右边色板的写法在 430 屏上把色板压到 200px，
    七个点只能排成 6+1，最后一格孤零零掉在第二行。整行给色板，一行就排完。 */
@@ -952,23 +959,9 @@ html[data-theme="night"] .boot-lamp{
 }
 @keyframes bs-ch{to{opacity:1;transform:none;filter:none}}
 
-/* 寄语点播的小喇叭（2026-12-01）：MiniMax 开着且至少一位绑了音色时，
-   寄语字下多一枚 30px 圆钮——点一下把今天这句念出来，音色从绑了 voice_id
-   的联系人里现掷一枚（js/boot.js 的 mountSay/sayPlay，合成在 js/minimax.js）。
-   与 .boot-guide 同族：无底色无边框、白灰一族不加色相；念着时按钮换停的实心块。
-   busy＝合成中，轻轻呼吸；逐字浮现照常走，小喇叭一上来就在（与日期小标同拍）。 */
-.boot-note .boot-say{
-  display:inline-flex;align-items:center;justify-content:center;
-  width:30px;height:30px;margin-top:4px;padding:0;
-  border:0;border-radius:999px;background:none;
-  color:var(--note);opacity:.72;cursor:pointer;
-}
-.boot-note .boot-say svg{width:19px;height:19px;display:block}
-.boot-note .boot-say:hover,.boot-note .boot-say:focus-visible{opacity:1}
-.boot-note .boot-say.busy{animation:bs-say-busy 1.1s ease-in-out infinite}
-.boot-note .boot-say.playing{opacity:1}
-@keyframes bs-say-busy{0%,100%{opacity:.4}50%{opacity:.85}}
-html[data-theme="night"] .boot-note .boot-say{color:#cfd5dc}
+/* 2026-12-01 晚：寄语点播的小喇叭按钮撤场（用户「开屏不需要显示圈起来的按钮」）。
+   音色仍会自动念（js/boot.js 的 sayPlay auto 那一发，合成在 js/minimax.js），
+   但页面不再摆按钮，原来 .boot-note .boot-say 那一段样式一并摘掉了。 */
 
 /* 空窗引导（2026-11-26 十六改）：没传照片时窗外只有一张中性纸和这一句，
    点一下关掉开屏直接进「开屏图片」面板批量传图。传了照片 js 会把 hidden 打开。
@@ -993,7 +986,6 @@ html[data-theme="night"] .boot-guide .boot-guide-sub{color:#9aa4b0}
 @media (prefers-reduced-motion:reduce){
   /* 不演：静景一帧（js 侧），雨丝/窗帘/逐字全停 */
   .boot-curt.cL,.boot-curt.cR{animation:none}
-  .boot-note .boot-say.busy{animation:none}
   .bh-ch{animation:none;opacity:1;transform:none;filter:none}
 }
 /* ===================== 版本更新面板 =====================

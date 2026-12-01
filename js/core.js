@@ -266,16 +266,22 @@
            老档那枚没用的 notif 保留兼容，只在 load 迁移时读一次。 */
         deskPop: true,
         bgNotify: false,
+        /* bgNotifySet＝用户自己动过那枚开关（开或关都算）。
+           APK 首启替「从没选过的人」把系统通知打开（2026-12-01：后台有声音、
+           通知一条不发的真因就是这枚开关出厂关着）；点过的人一律按自己的选，
+           不替他做主。浏览器里不跑那段引导，这一枚只用来判「选过没有」。 */
+        bgNotifySet: false,
         /* 后台保活：切后台播近无声静音让回复链（setTimeout）继续走，
            后台通知才弹得出来。默认开（言字卡 bgKeepAlive 同口径），
            关掉＝省电但切后台可能收不到回话。独立于两枚通知开关。 */
         keepAlive: true,
         /* 通知来源筛选（言字卡 deskPopSrc / bgNotifySrc 同口径）：
            两套各管各的——前台横幅与后台系统通知可以只挑其中几类弹。
-           三类对应三条链路：chat＝TA 回话/拍一拍，letter＝信箱来信回信，ask＝问答到点。
+           两类对应两条链路：chat＝TA 回话/拍一拍，letter＝信箱来信回信。
+           提问没有这一层设计（2026-12-01 撤掉那枚勾），不进这排。
            缺键全开（加筛子之前就是不分来源，别把老档静音）。 */
-        deskPopSrc: { chat: true, letter: true, ask: true },
-        bgNotifySrc: { chat: true, letter: true, ask: true },
+        deskPopSrc: { chat: true, letter: true },
+        bgNotifySrc: { chat: true, letter: true },
         /* 后台通知是否每条单独弹（言字卡 bgNotifyNoDedup 同口径）：
            默认关＝同一来源连发只留最后一条，不然一次回话三条能糊一屏。 */
         bgNotifyNoDedup: false,
@@ -1173,8 +1179,8 @@
   var BEHAVIOR_SCALAR_KEYS = ['replyMin', 'replyMax', 'bubbles', 'csTriggerName', 'csNormal',
     'rnOn', 'rnProb', 'rnTipOn', 'rnTipProb', 'pokeProb', 'stickerProb', 'imageProb',
     'voiceProb', 'emojiProb', 'kaomojiProb', 'quoteProb', 'rcProb', 'rcRefix',
-    'stkLikePct', 'quoteLetterPct', 'mentionChatPct', 'msgDelete', 'urgeMode', 'urgeAt',
-    'letterMode', 'tsOn', 'tsMin', 'tsMax', 'heroFade', 'urgeNextAt', 'urgeAt', 'urgeSeen', 'boxGap'];
+    'stkLikePct', 'quoteLetterPct', 'mentionChatPct', 'msgDelete',
+    'letterMode', 'tsOn', 'tsMin', 'tsMax', 'heroFade'];
   XZ.settingsOf = function (cid) {
     cid = cid || XZ.contactId();
     var base = XZ.data.settings || {};
@@ -1310,13 +1316,6 @@
     { id: 'takeoutAuto', group: 'initiative', name: 'TA 请你吃外卖',   desc: '隔一阵按概率给你点一顿',         go: { p: 'rp', tab: 'chat', a: 'TA 请你吃外卖' }, key: '' },
     { id: 'dlAuto',    group: 'initiative', name: '日程自动更新',       desc: '日程那三句隔几小时自己换',       key: '' },
     { id: 'glyph',     group: 'initiative', name: 'TA 抽到字符',       desc: '隔 2~5 小时抽一枚字符给你（每天最多 2 枚）', key: '' },
-    { id: 'box',       group: 'initiative', name: 'TA 来抽你的周边',   desc: '隔一阵来你的周边架拆你上架的周边', key: '' },
-    { id: 'cabinet',   group: 'initiative', name: 'TA 来摆柜子',       desc: '把拆到的周边摆进柜子', key: '' },
-    /* TA 自己买周边（2026-11-20 夜起家，2026-11-21 扩成四渠道）：不从 TA 上架的池子里出，
-       是自己花自己的钱买的日常——逛店（确定性）、网购（等快递）、定制（等工期）三条路
-       都归这一枚开关；抽赏那条路归 box（来抽我的周边）。
-       与 box 是两条手：一条是「来我这儿拆」，一条是「自己上街入手」。 */
-    { id: 'shop',      group: 'initiative', name: 'TA 自己去买周边',   desc: '隔一阵自己逛店、网上下单、定制谷子——花自己的余额', key: '' },
 
     { id: 'multiCard', group: 'manner',     name: '多字卡拼成一句',     desc: '一条回话可能由几张卡拼成',       go: { p: 'rp', tab: 'chat', a: '多字卡拼句' }, key: 'multiCard.on' },
     { id: 'rnOn',      group: 'manner',     name: '已读不回',           desc: '偶尔看见了先不回你',             go: { p: 'rp', tab: 'chat', a: '回不回那一轮' }, key: 'rnOn' },
@@ -1418,10 +1417,10 @@
     dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6.2" cy="12" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="17.8" cy="12" r="1.25"/></svg>',
     /* 切功能页：三道横线。抽屉就是从这儿出来的。 */
     menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
-    /* 记录（2026-11-19）：抽周边页右上角那枚，与齿轮并排。
+    /* 记录（2026-11-19）：记录/统计面板右上角那枚，与齿轮并排。
        钟面＋指针，读作「记录/历史」，不是通知铃。 */
     history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.6V12l3 1.8"/></svg>',
-    /* 设置（2026-11-19）：抽周边页右上角那枚。用标准齿轮轮廓
+    /* 设置（2026-11-19）：整页面板右上角那枚。用标准齿轮轮廓
        （feather 的 cog），别用放射线画法——那看着像「亮度/主题」。 */
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     /* 信封（2026-11-18 重画）：以前信箱列表那枚是 CSS 画的方框＋一条超框斜线，
@@ -1436,10 +1435,6 @@
        与占卜那枚「牌＋四角星」同一副牌形但牌面不同（星 vs 字母），剪影分得开。
        抽屉顶栏那枚钮用这一枚。 */
     glyph: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.2" y="3.4" width="13.6" height="17.2" rx="2.6"/><path d="M9.4 16.6 12 7l2.6 9.6M10.3 13.8h3.4"/></svg>',
-    /* 抽周边（2026-11-21 重画，同上用户口径）：一只方盒，盒面一个大问号。
-       盲盒＝拆开前不知道是什么，问号就是语义；旧版等距盖在 22px 下像顶帽子，
-       角上那粒隐藏款小星缩成脏点。与问答那枚问号不撞：那枚是圆底、这枚是方盒。 */
-    box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.8" y="6.6" width="14.4" height="13.8" rx="2.6"/><path d="M10.1 11.2a1.9 1.9 0 0 1 3.7.6c0 1.3-1.9 1.9-1.9 1.9"/><path d="M11.9 16.4h.01"/></svg>',
     /* 虚拟精神体：一张猫脸（尖耳＋圆脸），24 格 / 1.5 细线 / 圆头圆角，与站内图标同套。
        联系人页顶栏那枚入口钮与 #/spirit 页共用，改要两处一起。 */
     spirit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9.2 4.4 4.6 8.6 7.4a8 8 0 0 1 6.8 0l4.2-2.8-.6 4.6"/><path d="M5 9.2a7.4 7.4 0 0 0-1 3.8c0 4.3 3.4 6.8 8 6.8s8-2.5 8-6.8a7.4 7.4 0 0 0-1-3.8"/><path d="M9 13h.01M15 13h.01M10.6 16.2h2.8"/></svg>'
@@ -4678,8 +4673,8 @@
   /* ---------- 夜间免打扰（2026-11-20，言字卡 night 同口径） ----------
      夜里 23:00–07:00（固定窗，不可调）：只拦【TA 主动】的事——
      主动开口（asTick）、主动来信（mailTick 的 proactive 支）、日程往聊天里推的那句
-     （dlTick 只摘推送，日常账照更新）、抽字符（glyphTick）、拆盲盒（boxTick）、
-     催上架（boxUrgeTick）。不拦的：你发一句话后的回话、你寄出去的信的回信、
+     （dlTick 只摘推送，日常账照更新）、抽字符（glyphTick）。周边/展柜的钟
+     2026-12-01 已随功能退场。不拦的：你发一句话后的回话、你寄出去的信的回信、
      今日留言的回复、红包礼物回应——「回你的话」不算打扰。到点被让过去的那几句
      也不在早上补回来（各钟只往后排，不攒账）。
      与静音模式不是一件事：静音管「响不响」（声音全收），这一档管「来不来扰」；
@@ -6909,7 +6904,6 @@
     else if (k === 'takeout') body = '[外卖] ' + (m.text || '');
     else if (k === 'ask') body = '[提问] ' + (m.text || '');
     else if (k === 'divine') body = '[占卜] ' + (m.text || '');
-    else if (k === 'box') body = '[周边] ' + (m.text || '');
     else if (k === 'fwd') {
       /* 转发 / 转来（2026-11-30）：导出只给一句提要，逐条正文在卡片里 */
       var fw = m.fwd || {};
@@ -7133,7 +7127,6 @@
     else if (k === 'gift') text = '[礼物] ' + ((m.gift && m.gift.name) || '礼物');
     else if (k === 'takeout') text = '[外卖] ' + ((m.takeout && m.takeout.shop) || '外卖');
     else if (k === 'ask') text = '[提问] ' + (m.text || '');
-    else if (k === 'box') text = '[周边] ' + (m.text || '');
     else text = m.text || '';
     return { from: m.from, sender: m.sender || '', text: String(text || '') };
   };

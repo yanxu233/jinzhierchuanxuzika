@@ -23,6 +23,8 @@ import androidx.core.graphics.drawable.IconCompat;
 
 import org.json.JSONObject;
 
+import java.util.List;
+
 /**
  * 带联系人头像／消息大图的系统通知。
  *
@@ -148,6 +150,38 @@ public final class XzNotifier {
         if ("silent".equals(mode)) return CHANNEL_SILENT;
         if ("vibrate".equals(mode)) return CHANNEL_VIB;
         return CHANNEL_ID;
+    }
+
+    /** 设置页「横幅自检」用（2026-12-01）：只报系统侧的真值，不改任何东西。
+     *  enabled＝应用通知是否被允许；global＝全局响铃渠道的 importance；
+     *  min＝我们自己「响铃」档渠道里最低的 importance（-1＝还没建）。
+     *  ⚠ 只统计 `_a_`（响铃）那档：`_s_`/`_v_` 按设计就低，算进去会永远报「不会横幅」。
+     *  IMPORTANCE_HIGH＝4；低于 4 就是「普通/静音」，通知只进栏、不悬浮。 */
+    static String info(Context ctx) {
+        try {
+            JSONObject o = new JSONObject();
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return "{}";
+            o.put("enabled", nm.areNotificationsEnabled());
+            int global = -1, min = -1;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel g = nm.getNotificationChannel(CHANNEL_ID);
+                if (g != null) { global = g.getImportance(); min = global; }
+                List<NotificationChannel> chs = nm.getNotificationChannels();
+                for (int i = 0; chs != null && i < chs.size(); i++) {
+                    NotificationChannel ch = chs.get(i);
+                    String id = ch == null ? "" : ch.getId();
+                    if (id == null || !id.startsWith("xzk_") || id.indexOf("_a_") < 0) continue;
+                    int im = ch.getImportance();
+                    if (min < 0 || im < min) min = im;
+                }
+            }
+            o.put("global", global);
+            o.put("min", min);
+            return o.toString();
+        } catch (Throwable e) {
+            return "{}";
+        }
     }
 
     /** 摘要通知用固定的负数 id（跟正数的消息 id 不会撞），同一位永远只更新那一条。 */
