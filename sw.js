@@ -1,7 +1,7 @@
-/* 序字卡 · Service Worker
+﻿/* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v120135';
+const VER = 'xz-v120163';
 const SHELL = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ const SHELL = [
   './js/changelog.js',
   './js/seed.js',
   './js/core.js',
+  './js/item-art.js',
   './js/lang-table.js',
   './js/lang.js',
   './js/sound.js',
@@ -58,6 +59,7 @@ const SHELL = [
   './js/backnav.js',
   './js/app.js',
   './js/swipe-nav.js',
+  './js/update-check.js',
   /* 冬季那几件：地平线雪原、雪花遮罩。
      氛围层缺一张会露出硬边，所以这几张必须进壳缓存。
      ⚠ 雪花是 CSS 遮罩引的，缺了就只剩雪点。
@@ -106,6 +108,13 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  /* 线上版本探测文件（js/update-check.js 拉它）永远回源，不进壳缓存：
+     它要看的正是「线上最新一份」，缓存起来就等于一直报旧版本；而且请求带
+     时间戳，缓存还会无限涨。断网时回落到壳里那份（从没进过壳就是 504）。 */
+  if (/\/version\.json$/.test(url.pathname)) {
+    e.respondWith(fetch(req, { cache: 'no-store' }).catch(() => offline(req)));
+    return;
+  }
   async function fetchAndCache(request) {
     const res = await fetch(request, { cache: 'no-cache' });
     const copy = res.clone();
@@ -127,7 +136,19 @@ self.addEventListener('fetch', (e) => {
      还能把 GitHub Pages 回源与 Cache Storage 写入从第二次加载的关键路径上拿掉。
      HTML／manifest／未版本化资源仍走网络优先，开发期刷新照旧立即生效。 */
   if (url.searchParams.has('v')) {
-    e.respondWith(caches.match(cacheKey(req)).then((hit) => hit || fetchAndCache(req)).catch(() => offline(req)));
+    /* 页面比我这枚壳新（?v= 大于本文件 VER）：**别拿旧壳顶**（2026-12-01 晚）。
+       缓存键按路径归一化（cacheKey 摘掉 v），所以旧 worker 手里那份 js/core.js
+       对任何 ?v= 都命中；更新发出去的头一两次打开，页面拿到的就是旧 JS——
+       「旧代码读新存档」会把认不出的桶读掉、再整份写回，这正是丢数据的老路，
+       也是「修了还反复」的一种来源。这里直接走网络（不写进旧壳，别污染它）；
+       断网时仍回落到缓存里那份旧文件，离线照旧能开。 */
+    const reqV = Number(url.searchParams.get('v')) || 0;
+    const myV = Number((VER.match(/(\d+)/) || [])[1]) || 0;
+    if (reqV > myV) {
+      e.respondWith(fetch(req, { cache: 'no-cache' }).catch(() => offline(req)));
+    } else {
+      e.respondWith(caches.match(cacheKey(req)).then((hit) => hit || fetchAndCache(req)).catch(() => offline(req)));
+    }
   } else {
     e.respondWith(fetchAndCache(req).catch(() => offline(req)));
   }
