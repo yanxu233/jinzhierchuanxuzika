@@ -146,6 +146,16 @@ function getJSON(p) {
     }
 
     console.log('\n[0] 铺底：主字卡组（出厂空库）＋ 两位联系人 ＋ 骰子调快');
+    /* 公告卡（2026-12-01 起不点不关）会盖住页面中段，真点落在 .hello-note 上就
+       悄悄丢了——[6] 拍一拍、[8] 删群此前一直红在这里。
+       ⚠ 这张卡是开屏退场**之后**才创建的：固定时点去点会扑空（扑空后卡才出现，
+         后面整段真点全打在卡上）。轮询到它出现再点，并等 450ms 退场动画走完。 */
+    for (let i = 0; i < 14; i++) {
+      const st = await ev(`(function(){var o=document.querySelector('.hello-ok'); if(o){o.click(); return 'ok';} return document.querySelector('.hello')?'wait':'none';})()`);
+      if (st === 'ok') break;
+      await sleep(200);
+    }
+    await sleep(500);
     /* 出厂即空库：不建主字卡组＝planReply 空回＝一条都不落（AGENTS 口径） */
     await ev(`(function(){
       var g = XZ.newGroup({ name: '群测卡', category: '主字卡', scope: 'public' });
@@ -200,6 +210,16 @@ function getJSON(p) {
       : no('建群落地：当前这本就是群', 'isG=' + isG + ' n=' + memN + ' name=' + gName);
     const heroName = await ev('document.querySelector("#cxName").textContent');
     heroName === '测试群' ? ok('聊天页顶栏写群名') : no('聊天页顶栏写群名', heroName);
+    /* 2026-12-01：群的回话走 base 的 1~40 秒等待，而下面 [3] 只等 20 秒——
+       抽到 >20 秒就假红（此前一直这么红着）。把这一本的等待钉成 0.5~1.2 秒
+       （与上面 c0 同口径），判的仍是「群里回话有没有署名」，不是运气抽得多快。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 0.5; s.replyMax = 1.2; s.bubbles = 1;
+      s.rnProb = 0; s.strayProb = 0; s.pokeProb = 0; s.rcProb = 0;
+      s.quoteProb = 0; s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0;
+      XZ.save(); return true;
+    })()`);
     const emptyHint = await ev('(document.querySelector(".chat-empty .se-hint")||{}).textContent || ""');
     /群里会有人/.test(emptyHint) ? ok('空态文案是群版') : no('空态文案是群版', emptyHint);
     await ev('XZ.closeDrawer()');
@@ -488,6 +508,14 @@ function getJSON(p) {
       await sleep(250);
     }
     const pIsG = await ev(`XZ.isGroup(${JSON.stringify(gid)})`);
+    /* 刷新会把公告卡再放一遍（2026-12-01 起不点不关）：[12] 删群那两下真点
+       此前就丢在这张卡上。同样轮询等它出现再点。 */
+    for (let i = 0; i < 14; i++) {
+      const st = await ev(`(function(){var o=document.querySelector('.hello-ok'); if(o){o.click(); return 'ok';} return document.querySelector('.hello')?'wait':'none';})()`);
+      if (st === 'ok') break;
+      await sleep(200);
+    }
+    await sleep(500);
     const pMem = await ev(`XZ.membersOf(${JSON.stringify(gid)}).length`);
     const pSnd = await ev(`(function(){
       var ms = XZ.chat(${JSON.stringify(gid)}).msgs;

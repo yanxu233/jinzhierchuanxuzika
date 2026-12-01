@@ -7546,9 +7546,10 @@
        钮的点击全部转给全屏那排按钮（同一套 toggle/switchKind/hangup，不抄判定），
        点完把态同步回舞台；「展开」＝回全屏预览页。 */
     var stage = null, stageTimerEl = null;
-    function stageBtn(k, ic, lb, end) {
+    function stageBtn(k, ic, lb, end, sub) {
       return '<button type="button" class="call-btn' + (end ? ' call-end' : '') + '" data-act="' + k + '">' +
-        '<span class="cb-ic">' + ic + '</span><span class="cb-lb">' + lb + '</span></button>';
+        '<span class="cb-ic">' + ic + '</span><span class="cb-lb">' + lb + '</span>' +
+        (sub ? '<span class="cb-sub">' + sub + '</span>' : '') + '</button>';
     }
     function stageInit() {
       var host = document.getElementById('cxVstage');
@@ -7569,33 +7570,20 @@
         '<div class="cvs-id"><span class="cvs-name">' + XZ.esc(name) + '</span>' +
         '<span class="cvs-expr"><span class="ce-e"></span><span class="ce-t"></span></span></div>' +
         '<div class="cvs-timer">' + (timerEl.textContent || '0:00') + '</div>' +
-        '<div class="cvs-more" hidden>' +
-        stageBtn('mute', I.mic, '静音') +
-        stageBtn('taudio', I.vol, '声音') +
-        stageBtn('spk', I.spk, '免提') +
-        '</div>' +
+        modeHTML().replace('class="call-mode"', 'class="call-mode cvs-mode"') +
         '<div class="cvs-acts">' +
-        stageBtn('vsw', I.phone, '语音') +
-        '<button type="button" class="call-btn cvs-morebtn" aria-expanded="false" aria-label="更多控制">' +
-        '<span class="cb-ic"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.4" cy="12" r="1.7"/></svg></span>' +
-        '<span class="cb-lb">更多</span></button>' +
+        stageBtn('vsw', I.phone, '语音', false, '换回语音') +
+        stageBtn('taudio', I.vol, 'TA 语音', false, '自动念 TA 的话') +
         '<button type="button" class="call-btn cvs-minibtn" aria-label="收成小框">' +
-        '<span class="cb-ic">' + I.min + '</span><span class="cb-lb">小框</span></button>' +
-        stageBtn('end', I.hang, '挂断', true) +
+        '<span class="cb-ic">' + I.min + '</span><span class="cb-lb">小框</span>' +
+        '<span class="cb-sub">收成小窗</span></button>' +
+        stageBtn('end', I.hang, '挂断', true, '结束这通') +
         '</div>';
       /* 计时那格建一次缓存引用：半秒一拍的钟不必每次 querySelector 整座舞台。 */
       stageTimerEl = host.querySelector('.cvs-timer');
       /* 小框＝收成右下那枚浮标小卡（半屏舞台是「收起/展开」那一层，小框再小一级）。 */
       var miniBtn = host.querySelector('.cvs-minibtn');
       miniBtn.addEventListener('click', function () { minimize(true); });
-      var moreBtn = host.querySelector('.cvs-morebtn');
-      moreBtn.addEventListener('click', function () {
-        var box = host.querySelector('.cvs-more');
-        var open = box.hidden;
-        box.hidden = !open;
-        moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        moreBtn.classList.toggle('on', open);
-      });
       host.querySelector('.cvs-expand').addEventListener('click', function () {
         if (ov.hidden) restore();
       });
@@ -7603,7 +7591,7 @@
         b.addEventListener('click', function () {
           var src = ov.querySelector('[data-act="' + b.dataset.act + '"]');
           if (src) src.click();
-          ['mute', 'taudio', 'spk'].forEach(stageSyncBtn);
+          stageSyncBtn('taudio');
           if (b.dataset.act === 'vsw') stagePaint();
         });
       });
@@ -7620,6 +7608,9 @@
       if (lb && dlb) dlb.textContent = lb.textContent;
       var ic = src.querySelector('.cb-ic'), dic = dst.querySelector('.cb-ic');
       if (ic && dic) dic.innerHTML = ic.innerHTML;
+      /* 小字跟着主标签走：关掉播报时「自动念 TA 的话」要换成「不念 TA 的话」。 */
+      var sub = src.querySelector('.cb-sub'), dsub = dst.querySelector('.cb-sub');
+      if (sub && dsub) dsub.textContent = sub.textContent;
     }
     function stagePaint() {
       if (!stage) return;
@@ -7627,9 +7618,12 @@
       if (kk) kk.textContent = video ? '视频通话' : '语音通话';
       var vswLb = stage.querySelector('[data-act="vsw"] .cb-lb');
       if (vswLb) vswLb.textContent = video ? '语音' : '视频';
+      var vswSub = stage.querySelector('[data-act="vsw"] .cb-sub');
+      if (vswSub) vswSub.textContent = video ? '换回语音' : '换成视频';
       var vswIc = stage.querySelector('[data-act="vsw"] .cb-ic');
       if (vswIc) vswIc.innerHTML = video ? I.phone : I.video;
-      ['mute', 'taudio', 'spk'].forEach(stageSyncBtn);
+      stageSyncBtn('taudio');
+      paintMode();
       stageExpr();
       var tt = timerEl.textContent || '0:00';
       if (stageTimerEl && stageTimerEl.textContent !== tt) stageTimerEl.textContent = tt;
@@ -7668,80 +7662,126 @@
     var acts = ov.querySelector('.call-acts');
     /* 动作排按当前档现排（语音／视频互切会整排 rebuild）：
        vsw＝互切键，语音档画「视频」、视频档画「语音」——只在接通态亮（CSS 管显隐），
-       呼叫中来电面都不给。 */
+       呼叫中来电面都不给。
+       ⚠ 2026-12-01（用户：「图上功能有什么作用不明显，比如静音我是关闭自动播放联系人
+         语音的功能」）：撤掉「静音（我的麦克风）／免提（扬声器）」这两枚——这个站内
+         模拟通话里它们点了不产生任何实际效果，只是亮一下，正是「一眼望去不知道干什么」
+         的来源；也撤掉「更多」那一层收纳。台面只留四枚真按钮，每枚图标下面补一行
+         9px 小字（.cb-sub），把「TA 语音＝自动念 TA 说的话」这种意思写在脸上。
+       键名 taudio / vsw / min / end 一个没改（量具与舞台转发照旧按 data-act 找）。 */
     function planFor() {
-      /* 两档各六枚：48 圆盘放得下（CSS v76 收尺寸）。
-         taudio＝TA 自动播报的开关（默认开，设置里那格是默认值）；
-         vsw＝语音↔视频就地互切（视频档写「语音」、语音档写「视频」）；
-         摄像头那枚装饰钮退场——视频档常显「我」的小窗，不再假装有镜头可关。 */
-      /* 2026-11-21 三改（用户：「为什么图上页面，按钮那么多，没有折叠起来」）：
-         全屏页与聊天页舞台同一套收纳——台面留 视频/语音、更多、收起、挂断，
-         静音·声音·免提三枚打 grp:'more' 收进上面那一行，点「更多」才摊。 */
       return [
-        { k: 'mute', ic: I.mic, off: I.micOff, lb: '静音', on: '已静音', grp: 'more' },
-        { k: 'taudio', ic: I.volOff, off: I.vol, lb: '已静音', on: '声音', startOn: true, grp: 'more' },
-        { k: 'spk', ic: I.spk, lb: '免提', on: '免提中', grp: 'more' },
-        { k: 'vsw', ic: video ? I.phone : I.video, lb: video ? '语音' : '视频' },
-        { k: 'min', ic: I.min, lb: video ? '半屏' : '小框' },   /* 语音只到小框；视频先到半屏，再由舞台进小框 */
-        { k: 'end', ic: I.hang, lb: '挂断', end: true }
+        { k: 'taudio', ic: I.volOff, off: I.vol, lb: '已静音', on: 'TA 语音',
+          sub: '不念 TA 的话', subOn: '自动念 TA 的话', startOn: true },
+        { k: 'vsw', ic: video ? I.phone : I.video, lb: video ? '语音' : '视频',
+          sub: video ? '换回语音' : '换成视频' },
+        { k: 'min', ic: I.min, lb: video ? '半屏' : '小框',
+          sub: video ? '回半屏' : '收成小窗' },   /* 语音只到小框；视频先到半屏，再由舞台进小框 */
+        { k: 'end', ic: I.hang, lb: '挂断', sub: '结束这通', end: true }
       ];
     }
     var PLAN = planFor();
-    /* 来电面只有拒绝／接听两枚；接起那一刻 rebuild 成通话中的那排。
-       文字标签常显——只画图标在手机上一眼认不出哪个是免提。 */
+    /* 一枚按钮：图标＋主标签＋一行小字。来电面（拒绝／接听）也走它，只是没有小字。 */
+    function mkBtn(b) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'call-btn' + (b.end ? ' call-end' : '') + (b.k === 'answer' ? ' call-answer' : '');
+      btn.dataset.act = b.k;
+      /* startOn＝开局就是激活态（播报默认开着）——图标/文案/aria 都按激活画 */
+      if (!b.end) {
+        var on0 = !!b.startOn;
+        btn.classList.toggle('on', on0);
+        btn.setAttribute('aria-pressed', on0 ? 'true' : 'false');
+      }
+      var lb = b.startOn && b.on ? b.on : b.lb;
+      var sub = b.startOn ? (b.subOn || b.sub) : b.sub;
+      btn.setAttribute('aria-label', lb + (sub ? ' · ' + sub : ''));
+      btn.innerHTML = '<span class="cb-ic">' + (b.startOn && b.off ? b.off : b.ic) + '</span>' +
+        '<span class="cb-lb">' + lb + '</span>' +
+        (sub ? '<span class="cb-sub">' + sub + '</span>' : '');
+      return btn;
+    }
+    /* 来电面只有拒绝／接听两枚；接起那一刻 rebuild 成通话中的那排。 */
     function buildActs(kind) {
       acts.innerHTML = '';
-      var list = kind === 'incoming'
-        ? [{ k: 'reject', ic: I.hang, lb: '拒绝', end: true },
-           { k: 'answer', ic: I.phone, lb: '接听' }]
-        : planFor();
-      /* 收起来的那一行（静音·声音·免提）先建好，默认 hidden */
-      var ext = null, main = null;
-      if (kind !== 'incoming') {
-        acts.innerHTML = '<div class="call-ext" hidden></div><div class="call-acts-main"></div>';
-        ext = acts.querySelector('.call-ext');
-        main = acts.querySelector('.call-acts-main');
-      }
-      function mkBtn(b) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'call-btn' + (b.end ? ' call-end' : '') + (b.k === 'answer' ? ' call-answer' : '');
-        btn.dataset.act = b.k;
-        /* startOn＝开局就是激活态（播报默认开着）——图标/文案/aria 都按激活画 */
-        if (!b.end) {
-          var on0 = !!b.startOn;
-          btn.classList.toggle('on', on0);
-          btn.setAttribute('aria-pressed', on0 ? 'true' : 'false');
-        }
-        btn.setAttribute('aria-label', b.startOn && b.on ? b.on : b.lb);
-        btn.innerHTML = '<span class="cb-ic">' + (b.startOn && b.off ? b.off : b.ic) + '</span><span class="cb-lb">' + (b.startOn && b.on ? b.on : b.lb) + '</span>';
-        return btn;
-      }
-      function moreBtn() {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'call-btn call-morebtn';
-        btn.setAttribute('aria-expanded', 'false');
-        btn.setAttribute('aria-label', '更多控制');
-        btn.innerHTML = '<span class="cb-ic"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.4" cy="12" r="1.7"/></svg></span><span class="cb-lb">更多</span>';
-        btn.addEventListener('click', function () {
-          var open = ext.hidden;
-          ext.hidden = !open;
-          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-          btn.classList.toggle('on', open);
+      if (kind === 'incoming') {
+        [{ k: 'reject', ic: I.hang, lb: '拒绝', end: true },
+         { k: 'answer', ic: I.phone, lb: '接听' }].forEach(function (b) {
+          acts.appendChild(mkBtn(b));
         });
-        return btn;
+        return;
       }
-      list.forEach(function (b) {
-        if (!b) return;
-        var btn = mkBtn(b);
-        if (!main) { acts.appendChild(btn); return; }
-        if (b.grp === 'more') { ext.appendChild(btn); return; }
-        if (b.k === 'min') main.appendChild(moreBtn());   /* 「更多」排在收起/挂断之前 */
-        main.appendChild(btn);
-      });
+      acts.innerHTML = modeHTML() + '<div class="call-acts-main"></div>';
+      var main = acts.querySelector('.call-acts-main');
+      PLAN = planFor();
+      PLAN.forEach(function (b) { if (b) main.appendChild(mkBtn(b)); });
+      paintMode();
     }
     buildActs(incoming ? 'incoming' : 'call');
+
+    /* ---------- 通话增频 / 正常聊（2026-12-01）----------
+       用户口径：「而且无法在这个页面切换。是通话时增加联系人主动发消息的频率，
+       还是切换为挂机模式，就是正常聊天不会增加联系人主动发消息的频率。」
+       这一枚胶囊就是那个开关，摆在动作排正上方、计时下面，常显——
+       亮着＝通话增频（TA 会在电话里多说几句），按一下＝正常聊天（不加电话增频）。
+       与「通话设置 → 通话里的动静」是同一本账（chatMode），写在**这一位联系人**
+       名下（没开单独设置就顺手开一本，跟按人钉频率档同口径），下次打给 TA 沿用。
+       群通话不摆（taSayLine 落群没有成员署名，增频本就空转）。 */
+    function modeCallCid() { return member || cid; }
+    function isGroupCall() {
+      if (member) return true;
+      var ct = XZ.contact && XZ.contact(cid);
+      return !!(ct && ct.kind === 'group');
+    }
+    function chatModeNow() {
+      var cc = XZ.callCfg(modeCallCid());
+      return cc.chatMode === 'decor' ? 'decor' : 'boost';
+    }
+    function modeHTML() {
+      if (isGroupCall()) return '';
+      return '<button type="button" class="call-mode" data-act="mode" aria-pressed="true">' +
+        '<span class="cm-led" aria-hidden="true"></span>' +
+        '<span class="cm-tx"><span class="cm-t1">通话增频</span>' +
+        '<span class="cm-t2">TA 会主动多说几句 · 点一下改成正常聊</span></span>' +
+        '</button>';
+    }
+    /* 两个台面（全屏页／聊天页半屏舞台）的胶囊一起刷新；舞台这时可能还没建（null）。 */
+    function paintMode() {
+      var on = chatModeNow() === 'boost';
+      var list = [ov.querySelector('.call-mode')];
+      if (stage) list.push(stage.querySelector('.call-mode'));
+      list.forEach(function (b) {
+        if (!b) return;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('aria-label', on ? '通话增频，点一下改成正常聊' : '正常聊天，点一下恢复通话增频');
+        var t1 = b.querySelector('.cm-t1'), t2 = b.querySelector('.cm-t2');
+        if (t1) t1.textContent = on ? '通话增频' : '正常聊天';
+        if (t2) {
+          t2.textContent = on ? 'TA 会主动多说几句 · 点一下改成正常聊'
+                              : '不加电话增频 · 点一下恢复通话增频';
+        }
+      });
+    }
+    /* 切档后把增频钟按新档重排：切到增频时先给一拍短间隔（5~12 秒），
+       别让人等一个 20~60 秒的周期才看到反应；切到正常聊则按普通间隔空转。 */
+    function rearmBoost(soon) {
+      if (boostT) { clearTimeout(boostT); boostT = null; }
+      if (st !== 'connected') return;
+      var sp = boostSpan();
+      var wait = soon ? between(5, 12) : between(sp[0], sp[1]);
+      boostT = setTimeout(boostTick, wait * 1000);
+    }
+    function toggleMode() {
+      if (isGroupCall()) return;
+      var next = chatModeNow() === 'boost' ? 'decor' : 'boost';
+      try {
+        if (!XZ.callOwn(modeCallCid())) XZ.callOwnSet(modeCallCid(), true);
+        XZ.callSet({ chatMode: next }, modeCallCid());
+      } catch (e) {}
+      paintMode();
+      rearmBoost(next === 'boost');
+    }
 
     /* ---------- 播报队（言字卡 #2087 自动念同源，两档通话都念）----------
        TA 每落一句就进队：真语音卡播 bytes、文本走 MiniMax（XZ.MiniMax.speak，
@@ -8042,7 +8082,10 @@
       showSub(text);
       /* TA 的话直接进聊天页（气泡/朗读走老链路，像普通消息一样）；
          记录页照旧留底；字幕照出。上限 200 条封顶，防一通超长电话把存档撑胖。 */
-      XZ.push('ta', text, null, cid);
+      var said = XZ.push('ta', text, null, cid);
+      /* 人不在聊天页（切到别的应用／其他功能页）时也得知道 TA 说了话（2026-12-01）；
+         正看着这一位的通话页时 watching 会把这条吞掉，不会在挂断键上方压横幅。 */
+      XZ.notifyTa(cid, said);
       XZ.touch();
       if (rec && rec.lines && rec.lines.length < 200) rec.lines.push({ text: text, t: Date.now() });
       if (spkOn) spkPush({ text: text, hold: 600 });   /* 自动念（开关在动作排，默认值在通话设置） */
@@ -8120,11 +8163,15 @@
         var g = seq[i++];
         var shown = g.voice ? '[语音]' : g.text;
         var at = Date.now();
+        var gm = null;
         if (g.voice && g.media) {
-          XZ.push('ta', '', { kind: 'voice', media: g.media, dur: g.dur || 3, t: at }, cid);
+          gm = XZ.push('ta', '', { kind: 'voice', media: g.media, dur: g.dur || 3, t: at }, cid);
         } else if (g.text) {
-          XZ.push('ta', g.text, { t: at }, cid);
+          gm = XZ.push('ta', g.text, { t: at }, cid);
         }
+        /* 接通问候逐条念，可能念到人已经切走（2026-12-01）：补一条提示；
+           看着通话页时 watching 会吞掉。语音条目没有正文，用「[语音]」兜底。 */
+        if (gm) XZ.notifyTa(cid, gm.text ? gm : { from: 'ta', text: shown });
         XZ.touch();
         if (rec && rec.lines && rec.lines.length < 200) {
           rec.lines.push({ text: shown, t: at, voice: !!g.voice, media: g.media || '', dur: g.dur || 0 });
@@ -8564,8 +8611,16 @@
       var on = !btn.classList.contains('on');
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.querySelector('.cb-lb').textContent = on ? (b.on || b.lb) : b.lb;
+      var lb = on ? (b.on || b.lb) : b.lb;
+      var sub = on ? (b.subOn || b.sub) : b.sub;
+      btn.querySelector('.cb-lb').textContent = lb;
       btn.querySelector('.cb-ic').innerHTML = on && b.off ? b.off : b.ic;
+      var sb = btn.querySelector('.cb-sub');
+      if (sb) {
+        if (sub) sb.textContent = sub;
+        else sb.parentNode.removeChild(sb);
+      }
+      btn.setAttribute('aria-label', lb + (sub ? ' · ' + sub : ''));
       if (k === 'taudio') {
         spkOn = on;
         if (!spkOn) spkStopAll();   /* 关＝停当前句＋清空队；开＝下一句起念 */
@@ -8577,6 +8632,8 @@
     }
 
     acts.addEventListener('click', function (e) {
+      /* 增频／正常聊那枚胶囊不是 .call-btn（它是一整条状态说明），单独接。 */
+      if (e.target.closest && e.target.closest('.call-mode')) { toggleMode(); return; }
       var btn = e.target.closest('.call-btn');
       if (!btn) return;
       var act = btn.dataset.act;

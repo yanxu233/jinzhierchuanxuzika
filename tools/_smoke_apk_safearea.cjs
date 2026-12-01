@@ -69,7 +69,14 @@ const variablesGradle = fs.readFileSync(path.join(ROOT,
      桥边界必须换一次，否则 2.75x 机上 24dp 状态栏会写成 66 CSS px。 */
   ok('N10 getSafeTop 把物理像素换成 dp', /public int getSafeTop\(\)[\s\S]{0,420}?pxToDp\(/.test(nativeJava));
   ok('N11 pxToDp 用 displayMetrics.density', /private int pxToDp\(int px\)[\s\S]{0,240}?getDisplayMetrics\(\)\.density/.test(nativeJava));
-  ok('N12 状态栏切换等 inset 落 padding 后再通知网页', /v\.setPadding\([\s\S]{0,260}?postWebPaint\(\);/.test(nativeJava));
+  /* 2026-12-01：原来拿「两处相距 ≤260 字」当代理，注释一长就假红（N12 在 HEAD 上一直红）。
+     真正要守的是「同一个 inset 回调里，先落 padding 再通知网页」，与字数无关——
+     改成取整段回调按调用先后判，注释再怎么加都不会误伤。 */
+  const insetsBlock = (nativeJava.match(/setOnApplyWindowInsetsListener\(content,[\s\S]*?return insets;/) || [''])[0];
+  const iPad = insetsBlock.indexOf('v.setPadding(');
+  const iPaint = insetsBlock.indexOf('postWebPaint();');
+  ok('N12 状态栏切换等 inset 落 padding 后再通知网页',
+    iPad > -1 && iPaint > iPad, 'padding@' + iPad + ' paint@' + iPaint);
   ok('N13 状态栏显隐偏好跨进程保存', /APK_PREFS/.test(nativeJava) && /KEY_STATUS_BAR_SHOWN/.test(nativeJava) &&
     /getBoolean\(KEY_STATUS_BAR_SHOWN/.test(nativeJava) && /putBoolean\(KEY_STATUS_BAR_SHOWN/.test(nativeJava));
 

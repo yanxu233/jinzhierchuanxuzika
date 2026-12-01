@@ -150,6 +150,15 @@ function getJSON(p) {
        这一支量的是群主动开口，先按「先不用」关掉它。 */
     await ev(`(function(){for(var i=0;i<8;i++){var c=document.querySelector('.confirm');if(!c)break;var bs=[].slice.call(c.querySelectorAll('button'));var b=bs.filter(function(x){return /先不用|别再问我|不用了/.test(x.textContent);})[0]||bs[bs.length-1];if(!b)break;b.click();}return 1;})()`);
     await sleep(200);
+    /* 公告卡（2026-12-01 起不点不关）盖住页面中段：真点会打在 .hello-note 上
+       （[8d]/[9a] 的「点被挡」就是它）。⚠ 卡是开屏退场之后才创建的，
+       固定时点去点会扑空——轮询到它出现再点，并等退场动画走完。 */
+    for (let i = 0; i < 14; i++) {
+      const st = await ev(`(function(){var o=document.querySelector('.hello-ok'); if(o){o.click(); return 'ok';} return document.querySelector('.hello')?'wait':'none';})()`);
+      if (st === 'ok') break;
+      await sleep(200);
+    }
+    await sleep(500);
 
     console.log('\n[0] 铺底：主联系人 ＋ 两位成员 ＋ 一位外人 ＋ 一个群（程序口，normContact 落形）');
     const cA = await ev(`XZ.addContact({ name: '小甲', gender: 'she' }).id`);
@@ -348,6 +357,11 @@ function getJSON(p) {
     })()`);
     (t9b ? ok : no)('[9b] 文案说「只给这个群用」');
     await mouseClick(`#gsScope`);
+    /* 2026-12-01 起「改专属」改成先挑人再落账（不再悄悄绑给此刻开着的会话）：
+       这张表原来只列单聊，群里根本挑不到群自己——补了「这个群」一行，
+       这里按新口径点它。 */
+    await until(`!!document.querySelector('[data-bind="${gid}"]')`, 4000);
+    await mouseClick(`[data-bind="${gid}"]`);
     await sleep(300);
     const t9d = await ev(`(function(){
       var g = XZ.groupById('${gOwnG}');

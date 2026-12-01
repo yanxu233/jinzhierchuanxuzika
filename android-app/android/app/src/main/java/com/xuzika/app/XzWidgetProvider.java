@@ -138,7 +138,8 @@ public class XzWidgetProvider extends AppWidgetProvider {
     }
 
     static String contactIndex(Context ctx) { return prefs(ctx).getString(KEY_CONTACTS, "[]"); }
-    static String payloadFor(Context ctx, String cid) { return prefs(ctx).getString(PAYLOAD_PREFIX + cid, ""); }
+    /* 2026-12-01：删掉没人调的 payloadFor(ctx, cid)。小组件的正文由 push() 自己读
+       PAYLOAD_PREFIX，外面没有第二个读口；留着容易被当成「小组件可以按 cid 取正文」的 API。 */
     static void bind(Context ctx, int widgetId, String cid) {
         prefs(ctx).edit().putString(BIND_PREFIX + widgetId, cid == null ? "" : cid).apply();
         push(ctx);

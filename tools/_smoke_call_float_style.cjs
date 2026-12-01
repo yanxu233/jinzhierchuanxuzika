@@ -143,8 +143,22 @@ function getJSON(p) {
       }
     };
     await nav();
+    /* 开屏公告卡（v237 起不点不关）会盖住屏幕下半——小卡真点全打在它身上。
+       轮询等它出现再点「确认进入」，并等退场动画走完。 */
+    for (let i = 0; i < 14; i++) {
+      const st = await ev(`(function(){var o=document.querySelector('.hello-ok'); if(o){o.click(); return 'ok';} return document.querySelector('.hello')?'wait':'none';})()`);
+      if (st === 'ok') break;
+      await sleep(200);
+    }
+    await sleep(500);
     await ev(`localStorage.clear()`);
     await nav();
+    for (let i = 0; i < 14; i++) {
+      const st = await ev(`(function(){var o=document.querySelector('.hello-ok'); if(o){o.click(); return 'ok';} return document.querySelector('.hello')?'wait':'none';})()`);
+      if (st === 'ok') break;
+      await sleep(200);
+    }
+    await sleep(500);
 
     console.log('  -- B. 真值三档 --');
     ok('B1 出厂＝deco', await ev(`XZ.callFloatStyle()==='deco'`));

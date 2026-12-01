@@ -85,6 +85,16 @@ const museCss = read('css/muse.css');
       /\.boot-note \.boot-say\{/.test(museCss) &&
       /@keyframes bs-say-busy/.test(museCss) &&
       /\.boot-note \.boot-say\.busy\{animation:none\}/.test(museCss));
+    ok('A8 排查落点与慢网兜底：sayTrace 落 localStorage；兜底钟合成还在飞（sayBusy）顺延不硬关；没资格摆记 unavail',
+      /function sayTrace\(step\) \{/.test(bootJs) &&
+      /localStorage\.setItem\(k, JSON\.stringify\(v\)\);/.test(bootJs) &&
+      /if \(sayBusy\) \{ bootTimer = setTimeout\(sayOut, 3000\); return; \}/.test(bootJs) &&
+      /sayTrace\('auto-kick'\)/.test(bootJs) &&
+      /sayTrace\('unavail'\); return;/.test(bootJs) &&
+      /sayTrace\('synth-ok'\)/.test(bootJs) &&
+      /sayTrace\('play-start'\)/.test(bootJs) &&
+      /sayTrace\('play-blocked'\)/.test(bootJs) &&
+      /sayTrace\('synth-err:'/.test(bootJs));
 
     const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
       { cwd: ROOT, stdio: 'ignore' });

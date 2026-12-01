@@ -116,6 +116,9 @@ public final class XzChatFloat {
     private String speaker = "";
     private String avatarData = "";
     private List<FloatBubble> currentBubbles = new ArrayList<>();
+    /* 收藏架上的表情（2026-12-01）：网页给 stickFav=[{key,thumb}]，和这段对话里
+       出现过的那些排在同一条表情条上——收藏的在小窗里终于点得到。 */
+    private List<FloatBubble> favStickers = new ArrayList<>();
     private FloatBubble pendingQuote = null;
     private boolean typing = false;
     /* 新消息轻震（2026-11-30）：网页只在「这条不会弹系统通知」时才给 cue，
@@ -281,6 +284,7 @@ public final class XzChatFloat {
         double a = o.optDouble("alpha", 1.0);
         alpha = (!Double.isNaN(a) && a >= 0.55 && a <= 1.0) ? (float) a : 1f;
         currentBubbles = parseBubbles(o);
+        favStickers = parseFavStickers(o);
         /* 「换一位」那一列（2026-11-30）：只 id／名字／未读，不带头像。 */
         JSONArray rc = o.optJSONArray("recents");
         recents = rc == null ? new JSONArray() : rc;
@@ -358,6 +362,25 @@ public final class XzChatFloat {
             String text = s.startsWith("我：") || s.startsWith("TA：") ? s.substring(2) : s.startsWith("· ") ? s.substring(2) : s;
             out.add(new FloatBubble("", from, text, "", "", 0, 0));
         }
+        return out;
+    }
+
+    /* 收藏架上的表情（2026-12-01）：网页给的是一串 {key,thumb}，与气泡同一套画法，
+       只是它们不占聊天气泡的位置——直接进表情条。 */
+    private List<FloatBubble> parseFavStickers(JSONObject o) {
+        List<FloatBubble> out = new ArrayList<>();
+        JSONArray arr = o == null ? null : o.optJSONArray("stickFav");
+        try {
+            if (arr != null) {
+                for (int i = 0; i < arr.length() && out.size() < 8; i++) {
+                    JSONObject f = arr.optJSONObject(i);
+                    if (f == null) continue;
+                    String key = f.optString("key", "");
+                    if (key.isEmpty()) continue;
+                    out.add(new FloatBubble("", "me", "[表情]", "sticker", f.optString("thumb", ""), 0, 0, key));
+                }
+            }
+        } catch (Exception ignored) {}
         return out;
     }
 
@@ -1005,7 +1028,10 @@ public final class XzChatFloat {
 
     /* ---------------- 表情条（2026-11-30） ----------------
        网页在气泡上给了 media 钥匙（b.sticker）和缩略图（b.thumb）——
-       这里只排最近出现过的 8 枚，点一下走 OP_STICKER 原样发回去。
+       这里先排最近出现过的 8 枚，再补收藏架上那几枚（2026-12-01），
+       点一下都走 OP_STICKER 原样发回去。
+       顺序是有意的：这段对话里刚用过的更顺手，收藏的排在后面；
+       同一个钥匙只出现一次。
        ⚠ 不发 dataURL：表情包字节本来就在本机，重传一遍既慢又可能丢图质。 */
     private void paintStickers() {
         if (stickerRow == null) return;
@@ -1018,18 +1044,30 @@ public final class XzChatFloat {
             Bitmap bmp = decodeThumb(b.thumb);
             if (bmp == null) continue;
             seen.add(b.sticker);
-            final String key = b.sticker;
-            ImageView iv = new ImageView(ctx);
-            iv.setImageBitmap(bmp);
-            iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            iv.setPadding(dp(3), dp(3), dp(3), dp(3));
-            iv.setBackground(paper(night ? 0xFF333333 : 0xFFF3F3F3, dp(10)));
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(42), dp(42));
-            ilp.rightMargin = dp(6);
-            iv.setOnClickListener(v -> sendSticker(key, b.thumb));
-            stickerRow.addView(iv, ilp);
+            addStickerCell(bmp, b.sticker, b.thumb);
             shown++;
         }
+        for (int i = 0; i < favStickers.size() && shown < 16; i++) {
+            FloatBubble b = favStickers.get(i);
+            if (b == null || b.sticker.isEmpty() || seen.contains(b.sticker)) continue;
+            Bitmap bmp = decodeThumb(b.thumb);
+            if (bmp == null) continue;
+            seen.add(b.sticker);
+            addStickerCell(bmp, b.sticker, b.thumb);
+            shown++;
+        }
+    }
+
+    private void addStickerCell(Bitmap bmp, final String key, final String thumb) {
+        ImageView iv = new ImageView(ctx);
+        iv.setImageBitmap(bmp);
+        iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iv.setPadding(dp(3), dp(3), dp(3), dp(3));
+        iv.setBackground(paper(night ? 0xFF333333 : 0xFFF3F3F3, dp(10)));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        ilp.rightMargin = dp(6);
+        iv.setOnClickListener(v -> sendSticker(key, thumb));
+        stickerRow.addView(iv, ilp);
     }
 
     private void toggleStickers() {
@@ -1107,6 +1145,18 @@ public final class XzChatFloat {
             row.setPadding(dp(8), dp(9), dp(8), dp(9));
             row.setBackground(paper(target.equals(cid) ? (night ? 0xFF3A3A3A : 0xFFF2F2F2)
                 : (night ? 0xFF2A2A2A : 0xFFFFFFFF), dp(10)));
+            /* 头像（2026-12-01）：网页给了 48px 缩略图就画出来，没给过（没上传/这一拍还没做好）
+               就留空——不留占位灰块，行名照旧靠左。 */
+            Bitmap ava = decodeThumb(r.optString("avatar", ""));
+            if (ava != null) {
+                ImageView ai = new ImageView(ctx);
+                ai.setImageBitmap(ava);
+                ai.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                ai.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(24), dp(24));
+                alp.rightMargin = dp(8);
+                row.addView(ai, alp);
+            }
             TextView t = new TextView(ctx);
             t.setText(nm);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);

@@ -530,96 +530,6 @@
     return out;
   }
 
-  /* ---------- 它的窝（2026-11-29）----------
-     「窝里的东西」不另存一份：全部从真实账本按 cid 现读现排（信／礼物／通话／纪念日），
-     所以不会重复、不会过期、也不会凭空多出一件。翻窝＝翻这段关系里真发生过的事。
-     每条只写事实（哪天、是什么），不写心理、不替谁说话。 */
-  var NEST_MAX = 8;
-  function agoWord(t) {
-    var n = Math.floor((dayStart(Date.now()) - dayStart(t)) / 86400000);
-    if (n < 0) return Math.abs(n) + ' 天后';
-    if (n === 0) return '今天';
-    if (n === 1) return '昨天';
-    if (n < 30) return n + ' 天前';
-    return Math.floor(n / 30) + ' 个月前';
-  }
-  function nestOf(cid) {
-    var id = cid || XZ.contactId();
-    var out = [];
-    function push(k, t, name, ago) {
-      if (!t || t < 0) return;
-      out.push({ k: k, t: t, name: name, ago: ago || '' });
-    }
-    try {
-      (XZ.data.letters || []).forEach(function (l) {
-        if (!l || !l.t || XZ.letterCid(l) !== id) return;
-        push('letter', l.t, l.from === 'me' ? '你寄的信' : '它寄来的信');
-      });
-    } catch (e) {}
-    try {
-      ((XZ.data.gifts || {})[id] || []).forEach(function (g) {
-        if (!g || !g.t) return;
-        push('gift', g.t, g.name || '一份心意');
-      });
-    } catch (e) {}
-    try {
-      (XZ.data.calls || []).forEach(function (c) {
-        if (!c || c.cid !== id || !c.startAt || c.outcome !== 'answer') return;
-        push('call', c.startAt, c.mode === 'video' ? '那次视频' : '那通电话');
-      });
-    } catch (e) {}
-    try {
-      XZ.annivOf(id).forEach(function (a) {
-        var ts = new Date(String(a.date).replace(/-/g, '/') + ' 00:00:00').getTime();
-        if (!ts) return;
-        /* 纪念日按「第几天／还有几天」报，不按「几个月前」——那是它记着的日子，不是旧物。 */
-        var g = XZ.annivDays(a.date);
-        var ago = g.kind === 'future' ? ('还有 ' + g.n + ' 天') : g.kind === 'today' ? '今天' : ('第 ' + g.n + ' 天');
-        push('anniv', Math.min(ts, Date.now()), a.name || '那一天', ago);
-      });
-    } catch (e) {}
-    out.sort(function (a, b) { return b.t - a.t; });
-    return out.slice(0, NEST_MAX).map(function (o) {
-      o.ago = o.ago || agoWord(o.t);
-      o.day = XZ.dayLabel(o.t);
-      return o;
-    });
-  }
-
-  /* 只记「偶遇」的四类语境（显现/靠近/双向每场都在，计进来就把进度撑满了）
-     ＋三种形态。存在 data.spirit[cid].seen；只加不减。清空历史不动它（那是另一本账）。 */
-  function seenOf(cid) {
-    var id = cid || XZ.contactId();
-    var d = root()[id];
-    var raw = d && d.seen && typeof d.seen === 'object' ? d.seen : {};
-    var out = { cat: {}, sp: {}, n: 0, spN: 0, firstAt: Number(raw.firstAt) || 0, lastAt: Number(raw.lastAt) || 0 };
-    CTX_KEYS.forEach(function (k) { out.cat[k] = Math.max(0, Number(raw.cat && raw.cat[k]) || 0); });
-    SPECIES.forEach(function (s) { out.sp[s.k] = Math.max(0, Number(raw.sp && raw.sp[s.k]) || 0); });
-    CTX_KEYS.forEach(function (k) { if (out.cat[k]) out.n++; });
-    SPECIES.forEach(function (s) { if (out.sp[s.k]) out.spN++; });
-    return out;
-  }
-  function seenMark(cid, kinds, species) {
-    var id = cid || XZ.contactId();
-    var r = root();
-    if (!r[id] || typeof r[id] !== 'object' || Array.isArray(r[id])) r[id] = XZ.Spirit.defaults();
-    var d = r[id];
-    if (!d.seen || typeof d.seen !== 'object') d.seen = { cat: {}, sp: {} };
-    if (!d.seen.cat || typeof d.seen.cat !== 'object') d.seen.cat = {};
-    if (!d.seen.sp || typeof d.seen.sp !== 'object') d.seen.sp = {};
-    var now = Date.now();
-    (Array.isArray(kinds) ? kinds : []).forEach(function (k) {
-      if (!BY_K[k]) return;
-      d.seen.cat[k] = Math.max(0, Number(d.seen.cat[k]) || 0) + 1;
-    });
-    var sp = spValid(species) ? species : 'cat';
-    d.seen.sp[sp] = Math.max(0, Number(d.seen.sp[sp]) || 0) + 1;
-    d.seen.firstAt = d.seen.firstAt || now;
-    d.seen.lastAt = now;
-    XZ.touch();
-    return seenOf(id);
-  }
-
   /* 历史里的「变化」：只报事实（实体化比上一次显现更实／更淡、最常出现哪一类），不解释。
      ⚠ 「上一次」＝**上一个不同日子的那条**：日定场之后同一天刷好几次，实体化本来就一样，
        跟同日的上一条比永远「一样」，读不出病程。类别也按「每天只算最新一场」计。 */
@@ -763,9 +673,9 @@
       if (r[id] && r[id].me && typeof r[id].me === 'object') cur.me = r[id].me;
       /* 历史账同理：setCfg 是从 defaults 重建的，不显式挂回来就会被冲掉 */
       if (r[id] && Array.isArray(r[id].hist)) cur.hist = r[id].hist;
-      /* 日定场的「当天的底」与观察册也是同一位名下的账，别在改颜色/形态时冲掉 */
+      /* 日定场的「当天的底」也是同一位名下的账，别在改颜色/形态时冲掉
+         （旧档里可能还留着观察册的 seen，已无读取方，不再挂回）。 */
       if (r[id] && r[id].day && typeof r[id].day === 'object') cur.day = r[id].day;
-      if (r[id] && r[id].seen && typeof r[id].seen === 'object') cur.seen = r[id].seen;
       r[id] = cur;
       XZ.touch();
       return cur;
@@ -938,14 +848,11 @@
     },
     solidWord: solidWord,
 
-    /* ---------- 日定场 / 有因随机 / 窝 / 观察册（2026-11-29） ---------- */
+    /* ---------- 日定场 / 有因随机（2026-11-29） ---------- */
     dayKey: function (ts) { return dayKeyOf(ts); },
     dayState: function (cid, ts) { return dayStateOf(cid, ts); },
     state: function (cid) { return stateOf(cid); },
     bias: function (cid) { return biasOf(stateOf(cid)); },
-    nestOf: function (cid) { return nestOf(cid); },
-    seenOf: function (cid) { return seenOf(cid); },
-    seenMark: function (cid, kinds, species) { return seenMark(cid, kinds, species); },
     histTrend: function (cid) { return histTrend(cid); },
 
     /* ---------- 历史账读写（按联系人，只走这三个口） ---------- */

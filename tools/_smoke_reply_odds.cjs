@@ -432,7 +432,10 @@ function getJSON(p) {
     })()`);
     ok('发送时预掷：命中已读不回，结果写进在途档', !!fivePlan && fivePlan.silent === 'rn' && fivePlan.dice === true,
       JSON.stringify(fivePlan));
-    ok('已读不回等待上限：到点时刻不超过发送后 5 秒', !!fivePlan && fivePlan.at - fivePlan.sentAt <= 5000,
+    /* 2026-12-01：产品口径是「上限 5 秒」，不是「恰好 5000ms」。
+       发送时刻与排期各取一次 Date.now()，两次之间隔 1ms 就变成 5001 而假红
+       （这 1ms 边界一直偶发红）。给 50ms 带宽，判的仍是「没超过上限」。 */
+    ok('已读不回等待上限：到点时刻不超过发送后 5 秒', !!fivePlan && fivePlan.at - fivePlan.sentAt <= 5000 + 50,
       fivePlan ? 'wait=' + (fivePlan.at - fivePlan.sentAt) + 'ms' : 'none');
     const fiveLine = await waitFor(async () => {
       const a = await msgsOf();

@@ -355,10 +355,10 @@ const clamp = await ev(`(function(){
     await ev(`XZ.data.callAt = Date.now() - 1000; XZ.callTick();`);
     await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'incoming'`, 3000);
     await ev(`document.querySelector('.call-ov [data-act="answer"]').click()`);
-    ok('接通态＋动作钮换回通话中那排', await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected' && !!document.querySelector('.call-ov [data-act="mute"]') && !document.querySelector('.call-ov [data-act="answer"]')`, 3000));
-    ok('接通后动作排仍按两层纵向收纳', await ev(`(function(){
+    ok('接通态＋动作钮换回通话中那排', await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected' && !!document.querySelector('.call-ov [data-act="taudio"]') && !document.querySelector('.call-ov [data-act="answer"]')`, 3000));
+    ok('接通后动作排＝增频胶囊＋一排四枚', await ev(`(function(){
       var a=document.querySelector('.call-ov .call-acts');
-      return getComputedStyle(a).flexDirection==='column' && !!a.querySelector('.call-acts-main') && !!a.querySelector('.call-ext');
+      return getComputedStyle(a).flexDirection==='column' && !!a.querySelector('.call-acts-main') && !!a.querySelector('.call-mode') && !a.querySelector('.call-ext');
     })()`));
     ok('结算行「你接听了 联系人 的来电」', (await sysLines()).some(t => t === '你接听了 联系人 的来电'));
     /* 通话中 callTick 不叠第二通 */
@@ -509,6 +509,21 @@ const clamp = await ev(`(function(){
     ok('全局页有「刷新不断话」开关', await until(`!!document.querySelector('#ck_resumeOnReload')`, 2000));
     await ev(`(function(){var b=document.querySelector('#ckScope button[data-scope="c0"]'); if(b) b.click(); return 1;})()`);
     ok('这一位页有「单独设置」开关（未开）', await until(`!!document.querySelector('#ckOwnSwitch') && !document.querySelector('#ckOwnSwitch').checked`, 2000));
+    /* 2026-12-01：没单选「单独设置」就直接改一个数＝顺手开一本，全局不动。
+       以前这一笔写进全局，于是「在 A 名下改通话动静，B 跟着变」。 */
+    const autoOwn = await ev(`(function(){
+      var g0 = XZ.callCfg().voiceGreetProb;
+      var i = document.querySelector('#ck_voiceGreetProb');
+      i.value = '77';
+      i.dispatchEvent(new Event('change'));
+      return { own: XZ.callOwn('c0'), per: XZ.callCfg('c0').voiceGreetProb,
+               glob: XZ.callCfg().voiceGreetProb, g0: g0 };
+    })()`);
+    ok('没单独设直接改＝顺手开一本，全局不动',
+      autoOwn && autoOwn.own === true && autoOwn.per === 77 && autoOwn.glob === autoOwn.g0,
+      JSON.stringify(autoOwn));
+    /* 归位：把刚才那个数改回 0，别把后面的用例带跑（改的是这一位的账） */
+    await ev(`(function(){var i=document.querySelector('#ck_voiceGreetProb'); i.value='0'; i.dispatchEvent(new Event('change')); return 1;})()`);
     await ev(`(function(){var sw=document.querySelector('#ckOwnSwitch'); sw.checked=true; sw.dispatchEvent(new Event('change')); return 1;})()`);
     ok('打开＝生出自己的账', await ev(`XZ.callOwn('c0')`));
     await ev(`(function(){var i=document.querySelector('#ck_answerProb'); i.value='100'; i.dispatchEvent(new Event('change')); return 1;})()`);
@@ -905,32 +920,23 @@ const clamp = await ev(`(function(){
       return document.body.dataset.view === 'chuanxun' && !!document.querySelector('#cxVstage.on') &&
         XZ.callState().view === 'stage';
     })()`, 3000));
-    console.log('  -- L1b. 五枚钮收着：台面三枚，其余进「更多」 --');
-    ok('台面四枚（语音／更多／小框／挂断），都带文字', await ev(`(function(){
+    console.log('  -- L1b. 台面四枚真按钮＋增频胶囊（没有「更多」收纳层） --');
+    ok('台面四枚（语音／TA 语音／小框／挂断），都带文字', await ev(`(function(){
       var ns=document.querySelectorAll('#cxVstage .cvs-acts .call-btn');
       if (ns.length!==4) return false;
       for (var i=0;i<ns.length;i++){ var l=ns[i].querySelector('.cb-lb'); if (!l || !l.textContent) return false; }
       return true;
     })()`));
-    ok('「更多」那一行默认收起（0 枚露在外面）', await ev(`(function(){
-      var m=document.querySelector('#cxVstage .cvs-more');
-      return !!m && m.hidden && getComputedStyle(m).display==='none';
-    })()`));
-    await ev(`document.querySelector('#cxVstage .cvs-morebtn').click()`);
-    ok('点「更多」摊出三枚（静音／声音／免提），带文字', await ev(`(function(){
-      var m=document.querySelector('#cxVstage .cvs-more');
-      if (!m || m.hidden) return false;
-      var ns=m.querySelectorAll('.call-btn');
-      if (ns.length!==3) return false;
-      for (var i=0;i<ns.length;i++){ var l=ns[i].querySelector('.cb-lb'); if (!l || !l.textContent) return false; }
+    ok('每枚都有一行小字（.cb-sub 全有字）', await ev(`(function(){
+      var ns=document.querySelectorAll('#cxVstage .cvs-acts .call-btn');
+      for (var i=0;i<ns.length;i++){ var s=ns[i].querySelector('.cb-sub'); if (!s || !s.textContent) return false; }
       return true;
     })()`));
-    ok('「更多」自己亮着（aria-expanded=true）', await ev(`(function(){
-      var b=document.querySelector('#cxVstage .cvs-morebtn');
-      return b.getAttribute('aria-expanded')==='true' && b.classList.contains('on');
+    ok('增频胶囊常显（.cvs-mode）', await ev(`(function(){
+      var m=document.querySelector('#cxVstage .cvs-mode');
+      return !!m && getComputedStyle(m).display!=='none' && !!m.querySelector('.cm-t1').textContent;
     })()`));
-    await ev(`document.querySelector('#cxVstage .cvs-morebtn').click()`);
-    ok('再点收回（三枚不占台面）', await ev(`document.querySelector('#cxVstage .cvs-more').hidden`));
+    ok('「更多」收纳层已撤（没有 .cvs-more / .cvs-morebtn）', await ev(`!document.querySelector('#cxVstage .cvs-more') && !document.querySelector('#cxVstage .cvs-morebtn')`));
     console.log('  -- L2. 舞台照聊天页排：消息区从舞台下沿开始（不重叠）--');
     ok('消息区从舞台下沿开始', await ev(`(function(){
       var st=document.querySelector('#cxVstage').getBoundingClientRect();
@@ -952,10 +958,19 @@ const clamp = await ev(`(function(){
       return !!b && !!b.querySelector('.ce-e').textContent;
     })()`));
     console.log('  -- L3. 钮是设计过的：亮起态跟着开 --');
-    await ev(`document.querySelector('#cxVstage [data-act="mute"]').click()`);
-    ok('静音钮亮起（全屏那排同款 on）', await ev(`(function(){
-      var b=document.querySelector('#cxVstage [data-act="mute"]');
-      return b.classList.contains('on') && b.getAttribute('aria-pressed')==='true';
+    await ev(`document.querySelector('#cxVstage [data-act="taudio"]').click()`);
+    ok('TA 语音关掉：熄灭＋文案换「已静音」＋小字换「不念」', await ev(`(function(){
+      var b=document.querySelector('#cxVstage [data-act="taudio"]');
+      return !b.classList.contains('on') && b.getAttribute('aria-pressed')==='false' &&
+        b.querySelector('.cb-lb').textContent==='已静音' &&
+        b.querySelector('.cb-sub').textContent==='不念 TA 的话';
+    })()`));
+    await ev(`document.querySelector('#cxVstage [data-act="taudio"]').click()`);
+    ok('再点开回来（全屏那排同步亮起）', await ev(`(function(){
+      var b=document.querySelector('#cxVstage [data-act="taudio"]');
+      var s=document.querySelector('.call-ov [data-act="taudio"]');
+      return b.classList.contains('on') && s.classList.contains('on') &&
+        b.querySelector('.cb-lb').textContent==='TA 语音';
     })()`));
     console.log('  -- L4. 舞台上切语音：舞台退场、回语音全屏页 --');
     await ev(`document.querySelector('#cxVstage [data-act="vsw"]').click()`);
@@ -986,29 +1001,28 @@ const clamp = await ev(`(function(){
     await ev(`document.querySelector('.call-mini .cm-hang').click()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
     ok('小卡挂断后小卡摘掉（不只是通话收口）', await ev(`!document.querySelector('.call-mini')`));
-    console.log('  -- L7. 全屏页那排钮也收着（静音/声音/免提进「更多」） --');
+    console.log('  -- L7. 全屏页四枚真按钮＋增频胶囊（静音/免提/更多已撤） --');
     await ev(`XZ.openCall('video')`);
     await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000);
-    ok('台面四枚（视频/语音、更多、收起、挂断）', await ev(`(function(){
+    ok('台面四枚（视频/语音、TA 语音、小框、挂断）', await ev(`(function(){
       var ns=document.querySelectorAll('.call-ov .call-acts-main .call-btn');
       if (ns.length!==4) return false;
       for (var i=0;i<ns.length;i++){ var l=ns[i].querySelector('.cb-lb'); if (!l || !l.textContent) return false; }
       return true;
     })()`));
-    ok('次要三枚收着（.call-ext 藏起）', await ev(`(function(){
-      var e=document.querySelector('.call-ov .call-ext');
-      if (!e || !e.hidden) return false;
-      if (e.querySelectorAll('.call-btn').length!==3) return false;
-      return getComputedStyle(e).display==='none';
+    ok('每枚都有一行小字', await ev(`(function(){
+      var ns=document.querySelectorAll('.call-ov .call-acts-main .call-btn');
+      for (var i=0;i<ns.length;i++){ var s=ns[i].querySelector('.cb-sub'); if (!s || !s.textContent) return false; }
+      return true;
     })()`));
-    await ev(`document.querySelector('.call-ov .call-morebtn').click()`);
-    ok('点「更多」摊出三枚', await ev(`(function(){
-      var e=document.querySelector('.call-ov .call-ext');
-      var b=document.querySelector('.call-ov .call-morebtn');
-      return !!e && !e.hidden && getComputedStyle(e).display!=='none' && b.getAttribute('aria-expanded')==='true';
+    ok('没有「更多」与「静音/免提」（假按钮退场）', await ev(`!document.querySelector('.call-ov .call-ext') && !document.querySelector('.call-ov .call-morebtn') && !document.querySelector('.call-ov [data-act="mute"]') && !document.querySelector('.call-ov [data-act="spk"]')`));
+    ok('增频胶囊在动作排里（状态由 chatMode 决定）', await ev(`(function(){
+      var m=document.querySelector('.call-ov .call-mode');
+      if (!m || !m.closest('.call-acts')) return false;
+      var wantOn = XZ.callCfg().chatMode === 'boost';
+      return m.classList.contains('is-on') === wantOn &&
+        m.getAttribute('aria-pressed') === (wantOn ? 'true' : 'false');
     })()`));
-    await ev(`document.querySelector('.call-ov .call-morebtn').click()`);
-    ok('再点收回', await ev(`document.querySelector('.call-ov .call-ext').hidden`));
     await ev(`document.querySelector('.call-ov [data-act="end"]').click()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
     console.log('  -- L8. 舞台「小框」钮：收成右下浮标小卡（视频也有小框这一级） --');

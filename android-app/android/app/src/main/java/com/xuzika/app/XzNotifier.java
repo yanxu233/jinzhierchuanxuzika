@@ -449,12 +449,10 @@ public final class XzNotifier {
         prefs(ctx).edit().remove("g_" + cid).apply();
     }
 
-    /** 回完/拍完撤掉那一条；摘要留着（这一位可能还有别的消息）。 */
-    static void cancelOne(Context ctx, int nid) {
-        if (nid == 0) return;
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.cancel(nid);
-    }
+    /* 2026-12-01：删掉一枚一直没人调的 cancelOne(ctx, nid)。
+       「回完撤掉那一条」现在走 cancelGroup（整位撤干净，口径是「回复即已读」），
+       留着这枚只会让人以为还有第二条撤单路径。真要按 id 撤，NotificationManager.cancel
+       一行就够，不必再包一层。 */
 
     /** 「晚点回」：30 分钟后再把这一条原样弹一次（只带文字与 cid，不带头像/大图）。 */
     static void snooze(Context ctx, String cid) {

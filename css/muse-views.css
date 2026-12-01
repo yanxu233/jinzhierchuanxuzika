@@ -13340,65 +13340,13 @@ html[data-perm-lean="1"] .cx .composer-row [data-act="takeout"]{display:none}
 .cab-plate{font-variant-numeric:tabular-nums}
 
 
-/* ===================== v169 · 虚拟精神体：窝 / 观察册 / 历史变化（2026-11-29） =====================
+/* ===================== v169 · 虚拟精神体：历史变化（2026-11-29） =====================
    四件事一起做（用户拍板「2 3 4 1」）：
    ① 日定场：当天的底不变，页面不新增任何可见控件，这条不加样式；
-   ② 窝：把真实账本里的信／礼物／通话／纪念日摆成一小排，点一件只写事实到脚注；
-   ③ 观察册：偶遇的四类语境 + 三形态的「见过几次」，没见过的留灰位；
+   ② ~~窝~~：2026-12-01 撤场（用户：「这个窝本来就是多余的，里面显示的内容明明是其他功能里的」）；
+   ③ ~~观察册~~：2026-12-01 撤场（用户：「观察册的 ui 很莫名其妙，我只想看观察记录的全部记录」）；
    ④ 历史变化：历史页顶上一行只报事实（更实/更淡、最常哪一类）。
-   仍是白灰两色、零新增色相；v169 当时窝与观察册不铺第二张白卡——
-   v170 起改为三者同住一张白纸卡（页底改灰），见文末。 */
-.sp-nest{
-  display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;
-  margin-top:14px;padding:12px 2px 0;border-top:1px solid var(--edge-hair);
-}
-.sp-nest-k{
-  margin:3px 0 0;font-family:var(--f-sans);font-size:10px;font-weight:500;
-  letter-spacing:.12em;color:var(--text-3);
-}
-.sp-nest-row{display:flex;gap:7px;overflow-x:auto;padding:1px 0 3px;scrollbar-width:none}
-.sp-nest-row::-webkit-scrollbar{display:none}
-.sp-ni{
-  flex:0 0 auto;min-width:74px;max-width:132px;display:flex;flex-direction:column;gap:3px;
-  padding:7px 10px 8px;border:1px solid var(--edge-hair);border-radius:11px;
-  background:var(--card-2);box-shadow:none;text-align:left;cursor:pointer;
-  -webkit-tap-highlight-color:transparent;
-}
-.sp-ni i{
-  font-style:normal;font-family:var(--f-sans);font-size:12px;font-weight:500;
-  line-height:1.2;letter-spacing:.06em;color:var(--text-2);
-}
-.sp-ni b{
-  min-width:0;font-family:var(--f-sans);font-size:11.5px;font-weight:500;line-height:1.35;
-  color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-.sp-ni small{font-family:var(--f-mono);font-size:9.5px;letter-spacing:.02em;color:var(--text-4)}
-@media (hover:hover){.sp-ni:hover{background:var(--tint)}}
-.sp-ni:active{background:var(--tint)}
-.sp-nest-cap{
-  grid-column:2;margin:5px 0 0;font-family:var(--f-sans);font-size:9.5px;line-height:1.6;
-  letter-spacing:.02em;color:var(--text-4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-.sp-nest-empty{
-  align-self:center;font-family:var(--f-sans);font-size:10.5px;letter-spacing:.04em;color:var(--text-4);
-}
-
-.sp-dex{margin-top:18px;padding:0 2px}
-.sp-dx-hd{
-  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
-  padding:0 2px 9px;border-bottom:1px solid var(--edge-strong);
-}
-.sp-dx-hd span:first-child{font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:.14em;color:var(--text)}
-.sp-dx-hd span:last-child{font-family:var(--f-mono);font-size:9.5px;letter-spacing:.04em;color:var(--text-3)}
-.sp-dx-rows{display:flex;flex-wrap:wrap;gap:6px;padding:11px 2px 2px}
-.sp-dx{
-  display:inline-flex;align-items:baseline;gap:4px;padding:3px 9px;border-radius:999px;
-  border:1px dashed var(--edge-hair);background:transparent;
-  font-family:var(--f-sans);font-size:10.5px;letter-spacing:.06em;color:var(--text-4);
-}
-.sp-dx.on{border-style:solid;border-color:var(--edge-line);background:var(--card-2);color:var(--text-2)}
-.sp-dx b{font-family:var(--f-mono);font-size:9px;font-weight:400;letter-spacing:.02em;color:var(--text-3)}
-
+   仍是白灰两色、零新增色相；v170 起观察记录住一张白纸卡（页底改灰），见文末。 */
 .sp-hist-diff{
   padding:2px 2px 12px;font-family:var(--f-sans);font-size:11px;line-height:1.6;
   letter-spacing:.02em;color:var(--text-3);
@@ -13686,10 +13634,10 @@ html[data-theme="night"] .wf--caption{background:rgba(18,18,18,.95)}
    于是整页成一张白纸，观察区连纸边都读不出来。
    ⚠ 仍守白灰两色、零新色相、不加回雪花与光点（那是 v99 判过「显脏」的东西）：
      只把**这一页的底**退回已有的 --bg-2（昼 #eceeed／夜 #1b1b1b），让 --paper 白纸真正浮起来；
-     下半页的观察记录/窝/观察册并进**一张**白纸卡，跟站内别的整页「底 → 纸卡 → 字」同一套材质。
+     下半页的观察记录并进**一张**白纸卡，跟站内别的整页「底 → 纸卡 → 字」同一套材质。
    ⚠ 不动全局 --bg：那一档被用户连否两轮（「太灰了」「太暗沉」），病在结构不在色值。
    ⚠ 用户传了壁纸（html[data-bg="user"]）时不覆盖他的图。
-   ⚠ v169 那句「窝与观察册都不铺第二张白卡」在这里作废——现在它们住进同一张纸卡。 */
+   ⚠ 2026-12-01：窝与观察册先后撤场，纸卡里只剩观察记录（v169/v170 里提到它们的段落作废）。 */
 html:not([data-bg="user"]) body[data-view="spirit"] .app,
 html:not([data-bg="user"]) body[data-view="spirit"] .app::before{background:var(--bg-2)}
 
@@ -13706,11 +13654,6 @@ html:not([data-bg="user"]) body[data-view="spirit"] .app::before{background:var(
 .sp-papers .sp-read{margin-top:0;padding:0}
 .sp-papers .sp-read-hd{padding:13px 0 10px;border-bottom-color:var(--edge-hair)}
 .sp-papers .sp-rd{padding:11px 0}
-.sp-papers .sp-nest{margin-top:12px;padding:12px 0 0;border-top-color:var(--edge-hair)}
-.sp-papers .sp-nest-cap{padding-right:0}
-.sp-papers .sp-dex{margin-top:14px;padding:0}
-.sp-papers .sp-dx-hd{padding:0 0 9px;border-bottom-color:var(--edge-hair)}
-.sp-papers .sp-dx-rows{padding:11px 0 2px}
 .sp-after{margin-top:16px}
 
 /* ===================== v196 · 商场独立页（2026-11-30） =====================
@@ -14129,8 +14072,6 @@ html:not([data-bg="user"]) body[data-view="spirit"] .app::before{background:var(
   font-family:var(--f-sans);font-size:9.5px;font-weight:500;letter-spacing:.16em;color:var(--text-3);
 }
 .sppage .sp-rd-sep i{flex:1;height:1px;background:var(--edge-hair)}
-.sppage .sp-nest{margin-top:12px;padding:11px 0 0}
-.sppage .sp-dex{margin-top:13px}
 /* 触屏热区（v155 同一条）：字小、钮小，别让手指去点 11px 的字。
    扩的是 ::after 的命中区，不改排版与视觉。 */
 .dw-cbook-hd .dw-add{position:relative}
@@ -14458,7 +14399,7 @@ html[data-theme="night"] .sppage .sp-window .sp-nm-me{color:var(--text)}
    **字体、编号、结构线**做设计，不能靠色块。这一刀都不动材质与明暗：
      ① 抬头「第 N 次显现」＝真实历史条数，是这页唯一越看越多的数，当刊号用；
      ② 五则观察各带一枚 mono 序号 01–05，读成手账的五条，不是五格设置表；
-     ③ 窝从一格格白卡改成一条搁架（一根底发丝＋格间竖发丝），少一层块面。
+     ③ ~~窝从一格格白卡改成一条搁架~~——2026-12-01 窝整段撤场，相关样式一并删。
    ⚠ 只动字体/编号/发丝；文案、随机、量具钩子一个没动，冰蓝仍只标状态。
  */
 .sppage .sp-issue{
@@ -14469,18 +14410,6 @@ html[data-theme="night"] .sppage .sp-window .sp-nm-me{color:var(--text)}
   
   
 }
-.sppage .sp-nest-row{gap:0;padding:2px 0 9px;}
-.sppage .sp-ni{
-  min-width:78px;max-width:132px;padding:6px 13px;border:0;border-radius:0;
-  background:transparent;box-shadow:none;
-}
-.sppage .sp-ni + .sp-ni{border-left:1px solid var(--edge-hair)}
-.sppage .sp-ni i{font-size:11px;color:var(--text-3)}
-.sppage .sp-ni b{font-size:11.5px;color:var(--text)}
-@media (hover:hover){.sppage .sp-ni:hover{background:transparent}}
-.sppage .sp-ni:active{background:var(--tint)}
-.sppage .sp-nest-cap{margin-top:7px}
-
 /* ===== v201 · 抽字符第二轮：图鉴可读性（2026-11-30，用户拍板 1 3 4 5 6） =====
    不加色相、不加层：仍是白灰两色＋既有发丝/中性态。 */
 /* 1 详情卡里那行合册的账：字格上的 ×N 与霜边，在详情里用一句说清。 */
@@ -14729,7 +14658,6 @@ html[data-theme="night"] .sppage .sp-window .sp-nm-me{color:var(--text)}
 }
 .sppage .sp-rd-sep{border-top:1px dashed var(--edge-line)}
 .sppage .sp-rd-sep i{display:none}
-.sppage .sp-nest-row{border-bottom:1px dashed var(--edge-line)}
 
 /* ===================== v176 · 虚拟精神体：有颜色的手账（2026-11-30） =====================
    用户：「太白了不好看，哪是有颜色和设计感的手账」——明确翻掉本页早前的白灰口径。
@@ -14776,7 +14704,6 @@ html:not([data-bg="user"]) body[data-view="spirit"] .app::before{background:var(
 .sppage .sp-rd-sep{border-top-color:var(--sp-line-2)}
 .sppage .sp-person-k{color:var(--sp-brick)}
 .sppage .sp-person-me .sp-person-k{color:var(--sp-sage)}
-.sppage .sp-dx.on{background:var(--sp-tape);border-color:var(--sp-line-2)}
 
 /* ===================== v220 · 网页浮窗收成小球（2026-11-30） =====================
    头行「−」收成一枚 54dp 头像球；新消息在球右上角亮未读，点球展开。
@@ -14967,7 +14894,6 @@ body[data-view="spirit"]{
 .sppage .sp-rd-sep span{color:var(--text-3)}
 .sppage .sp-window .sp-person-k,
 .sppage .sp-window .sp-person-me .sp-person-k{color:var(--text-4)}
-.sppage .sp-dx.on{background:var(--card-2);border-color:var(--edge-line)}
 
 /* ===================== v221 · 提问记录（2026-11-30） =====================
    底栏那枚「提问」面板抬头加了一枚「历史」：把这一本聊天里的题卡摊成一页目录。
@@ -15739,3 +15665,81 @@ body.xz-watch-on .topbar .tb-title::after{
 .lib-mg-acts{display:flex;gap:6px;flex:none}
 .lib-mg-acts .pbtn{--btn-p:6px 10px;--btn-f:12px}
 .lib-mg-name{min-width:0}
+
+/* ===================== v239 · 通话页：按钮说人话＋增频/正常聊就地切（2026-12-01） =====================
+   用户口径：「图上功能有什么作用不明显，比如静音我是关闭自动播放联系人语音的功能。
+   现在用户一眼望去都不知道这些按钮有什么用。」＋「而且无法在这个页面切换。是通话时
+   增加联系人主动发消息的频率，还是切换为挂机模式，就是正常聊天不会增加联系人主动发消息的频率。」
+   ① 撤掉「静音（麦克风）/免提（扬声器）」两枚空转按钮与「更多」收纳层：这个站内模拟通话
+      没有真实音频路由，那两枚点了只亮一下，正是看不懂的来源。台面固定四枚真按钮：
+      TA 语音（自动念）/ 视频 / 小框 / 挂断。data-act 键名一个没改。
+   ② 每枚图标下面补一行 9px 小字（.cb-sub），把「自动念 TA 的话」「收成小窗」写在脸上；
+      开着的那枚小字抬一档灰（跟主标签同一个 on 语言）。
+   ③ 动作排正上方一枚 .call-mode 胶囊：亮着＝通话增频（TA 会主动多说几句），
+      按一下＝正常聊天（不加电话增频）；两句说明随状态换，与「通话设置 → 通话里的动静」
+      是同一本账（写在当前这位联系人名下，下次打给 TA 沿用）。
+   ⚠ 只动这两处（动作排与胶囊），来电那两枚（拒绝/接听）与视频半屏舞台的排布不动。 */
+.call-btn{gap:5px}
+.cb-sub{
+  font-size:9px;line-height:1.15;letter-spacing:.01em;
+  color:var(--text-4);margin-top:-2px;white-space:nowrap;
+}
+.call-btn.on .cb-sub{color:var(--text-2)}
+.call-btn.call-end .cb-sub{color:var(--text-3)}
+.cx-vstage .cb-sub{font-size:8.5px}
+
+.call-mode{
+  appearance:none;border:0;cursor:pointer;
+  display:flex;align-items:center;gap:9px;
+  padding:7px 14px 8px;border-radius:999px;
+  background:var(--card);
+  box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-hair);
+  font-family:var(--f-sans);text-align:left;
+  transition:background .16s var(--ease-out),box-shadow .16s var(--ease-out),transform .12s var(--ease-out);
+}
+.call-mode:active{transform:scale(.985)}
+.call-mode .cm-led{
+  width:7px;height:7px;border-radius:50%;flex:none;
+  background:var(--text-4);
+  box-shadow:0 0 0 3px transparent;
+  transition:background .16s var(--ease-out),box-shadow .16s var(--ease-out);
+}
+.call-mode.is-on{background:var(--tint)}
+.call-mode.is-on .cm-led{background:var(--text);box-shadow:0 0 0 3px var(--card)}
+.call-mode .cm-tx{display:flex;flex-direction:column;gap:1px;min-width:0}
+.call-mode .cm-t1{font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--text);white-space:nowrap}
+.call-mode .cm-t2{font-size:9.5px;letter-spacing:.01em;color:var(--text-3);white-space:nowrap}
+.cx-vstage .call-mode{margin-top:11px;padding:6px 12px 7px}
+.cx-vstage .call-mode .cm-t1{font-size:11px}
+.cx-vstage .call-mode .cm-t2{font-size:8.5px}
+
+/* ===================== v240 · 字卡库组内工具条与添加行（2026-12-01） =====================
+   用户：「字卡库圈起来的UI很突兀，与其他功能UI不符，而且无法批量导入字卡，一行一个字卡」。
+   ① 三枚工具钮（多选／查重／排序）原来只写了 background/box-shadow，**漏了 border:0**——
+      浏览器默认的 2px outset 黑边就压在发丝环上（探针实测 borderTopWidth:2px / outset /
+      rgb(0,0,0)）。同一屏里只有这三枚带黑框，读着像系统控件。现在改吃站内 chip 范式
+      （.cd-chips / .lib-catpick / .pk-chips 同族）：胶囊＋发丝边＋--card-2 底，
+      选中＝--tint 底＋墨字，不引入新色相；data-lg-act 委托与三态互斥一个字没动。
+   ② 添加行补一枚「批量」（组内直接贴一段，一行一句；往单行框里贴两行以上会自动摊开），
+      输入与按钮统一 40px、走聊天页那枚输入胶囊的形制——它不再是「一张表单」，
+      而是这一页的「写一句」；批量面板里另报「能加几句／几句已经有了」。
+   ⚠ .lib-add 的 sticky／底色／上缘发丝线照旧（内容从它下面滚过不穿字）。 */
+.lib-lgacts{gap:6px;margin-top:10px}
+.lib-lgacts button{
+  appearance:none;cursor:pointer;padding:var(--chip-p);min-height:30px;
+  border:1px solid var(--edge-hair);border-radius:999px;background:var(--card-2);box-shadow:none;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;color:var(--text-2);
+  transition:color .16s var(--ease-out),background .16s var(--ease-out),border-color .16s var(--ease-out);
+}
+.lib-lgacts button.on{color:var(--text);background:var(--tint);border-color:transparent;font-weight:600}
+.lib-lgacts button.danger{color:var(--text)}
+.lib-lgacts button:disabled{opacity:.45;cursor:default}
+@media (hover:hover){.lib-lgacts button:not(:disabled):hover{color:var(--text);background:var(--tint);border-color:transparent}}
+.lib-add{align-items:center;gap:8px}
+.lib-add .input{height:40px;border-radius:999px;padding:0 16px;background:var(--card);font-size:13.5px}
+.lib-add .pbtn{
+  flex:0 0 auto;white-space:nowrap;height:40px;padding-top:0;padding-bottom:0;
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.lib-add .pbtn.ghost{background:transparent;box-shadow:none;color:var(--text-3);padding-left:10px;padding-right:10px}
+@media (hover:hover){.lib-add .pbtn.ghost:hover{background:transparent;color:var(--text)}}

@@ -1574,7 +1574,7 @@
      auto＝各挑各的；三档频率报档名＋数字；custom＝按数值（=2026-11-28 旧行为）。
      模块顶层：模式中心（_MODE_PAGES）不在通话设置闭包里，也要用它。 */
   function boostText(c) {
-    if (c.chatMode !== 'boost') return '只是挂着 · TA 不加话';
+    if (c.chatMode !== 'boost') return '正常聊天 · 不加电话增频';
     var st = c.boostStyle;
     if (st === 'auto') return '各挑各的 · 每位联系人自己挑频率档';
     var b = st && XZ.CALL_BOOST_STYLES && XZ.CALL_BOOST_STYLES[st];
@@ -1710,18 +1710,18 @@
         '</div><div class="cs-sec"><div class="cs-sec-hd">通话里的动静<span>挂着电话的时候 TA 要不要多说</span></div>' +
         '<div class="seg" id="ckChatMode" style="margin:4px 0 10px">' +
         '<button type="button" data-m="boost"' + (c.chatMode === 'boost' ? ' class="on"' : '') + '>增频 · TA 多说话</button>' +
-        '<button type="button" data-m="decor"' + (c.chatMode === 'decor' ? ' class="on"' : '') + '>装饰 · 挂着就好</button>' +
+        '<button type="button" data-m="decor"' + (c.chatMode === 'decor' ? ' class="on"' : '') + '>正常聊 · 不加频</button>' +
         '</div>' +
         (c.chatMode === 'decor'
-          ? '<p class="hint">通话只是挂着当装饰：TA 不在通话里加话，平时的「TA 主动开口」照旧。</p>'
-          : '<p class="hint">通话里隔一阵说一句（字幕＋自动念＋落进聊天页）；通话期间平时的「TA 主动开口」先让过去。</p>' +
+          ? '<p class="hint">通话只按正常聊天的节奏走：TA 不在通话里加话，平时的「TA 主动开口」照旧。通话页那枚胶囊按一下也能随时切回增频。</p>'
+          : '<p class="hint">通话里隔一阵说一句（字幕＋自动念＋落进聊天页）；通话期间平时的「TA 主动开口」先让过去。通话页那枚胶囊按一下＝切到正常聊天。</p>' +
             boostStyleHTML(c, scope) +
             (c.boostStyle === 'custom'
               ? pairRow(c, 'boostMin', 'boostMax', '说话间隔', '隔多少秒说一句（掷中才说）', '秒') +
                 numRow(c, 'boostProb', '掷中几率', '每回掷中才开口，0＝这一通不说', '%')
               : '')) +
         '</div><div class="cs-sec"><div class="cs-sec-hd">小框偶尔说一句<span>增频档不参与</span></div>' +
-        swRow('callSpeak', '接通自动播报', 'TA 在电话里说的话自动念出来（MiniMax，要绑音色）；本通开关在动作排「声音」', c.callSpeak) +
+        swRow('callSpeak', '接通自动播报', 'TA 在电话里说的话自动念出来（MiniMax，要绑音色）；本通开关在动作排「TA 语音」', c.callSpeak) +
         swRow('talkEnable', '小框掷签', '视频通话收成小框后小概率说一句（全屏不自发发消息，语音小框也不说）', c.talkEnable) +
         pairRow(c, 'talkMin', 'talkMax', '掷签间隔', '隔多少秒掷一次（中了 45% 才说）', '秒') +
         '</div>' + callTry(c) + '</div>';
@@ -1747,9 +1747,15 @@
       }
       return html;
     }
-    /* 改动写进哪一本：这一位有自己的账＝写他的；否则写全局（他跟着全局走） */
+    /* 改动写进哪一本（2026-12-01）：这一位有自己的账＝写他的；**没有就顺手开一本再写**。
+       以前没有就回 undefined＝写全局，于是在 A 名下把「通话里的动静／间隔／几率」调一遍，
+       B 的好恶跟着一起变（用户 2026-11-30 报「打电话给 A 时 B 像也被增频」的真因：
+       A 没有自己的账）。面板这一页本来就是「这一位」的，参数就该落在他身上；
+       要改所有人从上面那枚「全局」进。开账用的是全局当前值，语义与「单独设置这一位」一致。 */
     function patchTarget() {
-      return (scope && XZ.callOwn(scope)) ? scope : undefined;
+      if (!scope) return undefined;
+      if (!XZ.callOwn(scope)) XZ.callOwnSet(scope, true);
+      return scope;
     }
     XZ.sheet('通话设置', '', function (bd) {
       function paint() {
@@ -1824,7 +1830,7 @@
           var top = scr.querySelector('.cs-try-top'), line = scr.querySelector('.cs-try-line');
           var bubs = scr.querySelector('.cs-try-bubs');
           var g = cc.voiceGreetEnable ? '今晚有雾，别走河边。' : '（问候关着）';
-          var t = cc.chatMode === 'boost' ? '绕远路了，慢十分钟。' : '（只是挂着，不出声）';
+          var t = cc.chatMode === 'boost' ? '绕远路了，慢十分钟。' : '（正常聊天，不加电话增频）';
           tryBtn.disabled = true; tryBtn.textContent = '正在试…';
           [
             [0, '语音通话 · 响 ' + cc.ringMin + '~' + cc.ringMax + ' 秒', '正在呼叫…', ''],
@@ -3695,6 +3701,37 @@
     var c = cid && XZ.contact ? XZ.contact(cid) : null;
     return c && typeof c.avatar === 'string' && /^data:image\//i.test(c.avatar) ? c.avatar : '';
   };
+  /* 「换一位」那一列的头像缩略图（2026-12-01）：用户在原生「换一位」里只认名字，
+     认人比认字快。⚠ 原图（相册照片可能几十万字节）不进每次同步——这里缩到 48px
+     并缓存（内存，按 dataURL 尾段认人），下一次同步就把图带上。
+     第一拍先给空串：宁可这一拍没图，也不让同步载荷突然胖十倍。 */
+  var apkAvaThumbCache = Object.create(null);
+  function apkAvatarThumb(cid) {
+    var src = XZ.apkAvatar(cid);
+    if (!src) return '';
+    var k = src.length + ':' + src.slice(-24);
+    if (k in apkAvaThumbCache) return apkAvaThumbCache[k];
+    apkAvaThumbCache[k] = '';
+    try {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var side = 48, cv = document.createElement('canvas');
+          cv.width = side; cv.height = side;
+          var cx = cv.getContext('2d');
+          var s = Math.min(img.width, img.height) || 1;
+          cx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, side, side);
+          apkAvaThumbCache[k] = cv.toDataURL('image/jpeg', 0.7);
+          /* 缩略图做好了补一拍（与 apkFloatMakeThumb 同一口径：只在小窗真挂着时推） */
+          if (document.hidden && XZ.apkFloatSync && apkFloatPin) {
+            try { XZ.apkFloatSync({ cid: apkFloatPin, body: '' }); } catch (e) {}
+          }
+        } catch (e) { apkAvaThumbCache[k] = ''; }
+      };
+      img.src = src;
+    } catch (e) {}
+    return '';
+  }
   XZ.apkLock = function () {
     var s = XZ.data && XZ.data.settings;
     var v = s && s.notifyLock;
@@ -4086,6 +4123,32 @@
       return (b.from === 'system' ? '· ' : (b.from === 'me' ? '我：' : 'TA：')) + b.text;
     });
   };
+  /* 字卡库「喜欢」架上收着的表情包（2026-12-01）：小窗表情条此前只有「这段对话里
+     出现过的」，收藏的那些在小窗里永远翻不到。这里把收藏的**表情包**按收藏时刻
+     新→旧取最多 8 枚，连缩略图一起给原生（原生只认 media 钥匙＋thumb，不读本站存档）。
+     ⚠ 只取 表情包 这一类：另外几类（颜文字/图片/语音…）不是能直接点发的东西。
+     ⚠ 内联 data: 的条目跳过（架子本来就不收），缩略图由 apkFloatPrimeMedia 提前备。 */
+  function apkFloatFavStickers(cid) {
+    var out = [];
+    if (!XZ.stkFav) return out;
+    var one = null;
+    try { one = XZ.stkFav(cid); } catch (e) { return out; }
+    var list = (one && one.like) || [];
+    for (var i = list.length - 1; i >= 0 && out.length < 8; i--) {
+      var r = list[i];
+      if (!r || r.cat !== '表情包' || !r.t) continue;
+      /* ⚠ 收藏里存的是 `med.card`＝**带前缀**的 `idb:xxx`；发给原生/取字节要的是裸钥匙
+         （media.url→idbGet、quickSticker→media 都认裸钥匙）。这里剥一次，
+         没有 idb: 前缀的（不是本机存着的字节）跳过——发出去也是空图。 */
+      var pre = (XZ.IDB_PREFIX != null) ? XZ.IDB_PREFIX : 'idb:';
+      if (r.t.indexOf(pre) !== 0) continue;
+      var key = r.t.slice(pre.length);
+      if (!key) continue;
+      out.push({ key: key, thumb: apkFloatThumbs[key] || '' });
+    }
+    return out;
+  }
+  XZ.apkFloatFavStickers = apkFloatFavStickers;
   function apkFloatThumbSource(m) {
     if (m.inline) return Promise.resolve(m.inline);
     if (m.media && XZ.media && XZ.media.url) return Promise.resolve(XZ.media.url(m.media));
@@ -4159,6 +4222,14 @@
       if (jobs.length >= 12) break;
     }
     var chain = Promise.resolve(false);
+    /* 收藏架上的表情也要在小窗表情条里画得出来（2026-12-01）：它们不在聊天记录里，
+       缩略图没人备，原生就只拿到一个钥匙。这里按「钥匙」拼一条假消息交给同一个
+       缩略图流水线（它只认 m.media），不往载荷里塞字节。 */
+    apkFloatFavStickers(cid).forEach(function (f) {
+      if (!f.key || apkFloatThumbs[f.key]) return;
+      if (jobs.some(function (x) { return apkFloatThumbKey(x) === f.key; })) return;
+      jobs.push({ media: f.key, kind: 'sticker', imgKind: 'sticker' });
+    });
     jobs.forEach(function (m) { chain = chain.then(function (made) { return apkFloatMakeThumb(m, cid).then(function (x) { return made || x; }); }); });
     /* 最近两段语音也备成 data URL，给原生 MediaPlayer 播（不靠 WebView）。 */
     var audios = [];
@@ -4238,6 +4309,9 @@
       lines: lines,
       bubbles: bubbles,
       recents: XZ.apkFloatRecents ? XZ.apkFloatRecents(6) : [],
+      /* 收藏架上的表情（2026-12-01）：表情条除了这段对话出现过的，也能点发收藏的。
+         只给钥匙＋缩略图，字节还在本机 IndexedDB 里。 */
+      stickFav: lock === 'full' ? apkFloatFavStickers(cid) : [],
       typing: typing,
       unread: XZ.chatUnread ? XZ.chatUnread(cid) : 1,
       avatar: lock === 'hidden' ? '' : XZ.apkAvatar(cid),
@@ -4278,6 +4352,8 @@
         cid: c.id,
         name: c.name || '联系人',
         unread: XZ.chatUnread ? XZ.chatUnread(c.id) : 0,
+        /* 头像缩略图（2026-12-01）：48px 缓存，认人比认字快；没有上传过的给空串。 */
+        avatar: apkAvatarThumb(c.id),
         t: (lmsg && lmsg.t) || 0
       });
     }
@@ -5782,7 +5858,9 @@
     { g: 0, id: 'as', name: '主动开口', swId: 'stAsOn', perm: 'asChat',
       swGet: function () { return XZ.asCfg().on; },
       swSet: function (v) { taSaveAs({ on: !!v }); },
-      sum: function () { var c = XZ.asCfg(); return (c.on ? '' : '关 · ') + c.pct + '% · 隔 ' + c.minMin + '~' + c.maxMin + ' 分'; },
+      /* 摘要补「群 N%」（2026-12-01）：落进群聊的概率是这一组最容易忘的参数，
+         收起时看不见就得每次展开翻。`.pc-sum` 是单行省略，长了会自己收尾。 */
+      sum: function () { var c = XZ.asCfg(); return (c.on ? '' : '关 · ') + c.pct + '% · 隔 ' + c.minMin + '~' + c.maxMin + ' 分 · 群 ' + c.grpPct + '%'; },
       body: function () {
         var c = XZ.asCfg();
         return '<div class="row"><span class="k">概率<small>每次钟响掷一次；0＝从不</small></span>' +

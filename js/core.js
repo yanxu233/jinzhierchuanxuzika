@@ -6579,7 +6579,9 @@
     d[c].log.push({ t: cur.t, place: cur.place, action: cur.action, msg: cur.msg });
     if (d[c].log.length > 400) d[c].log.splice(0, 100);
     if (say && Math.random() * 100 < XZ.DL_PUSH_PCT) {
-      XZ.push('ta', XZ.ta('更新了一条日程——「' + cur.place + '，' + cur.action + '」。', c), { kind: 'dl' }, c);
+      var dlm = XZ.push('ta', XZ.ta('更新了一条日程——「' + cur.place + '，' + cur.action + '」。', c), { kind: 'dl' }, c);
+      /* 这条是钟自己到点发生的，人不在聊天页时要有提示（2026-12-01）。 */
+      XZ.notifyTa(c, dlm);
     }
     XZ.touch();
     return cur;
@@ -6767,12 +6769,14 @@
     var delay = 1500 + Math.floor(Math.random() * 2500);
     setTimeout(function () {
       if (!XZ.contact(cid)) return;
-      XZ.push('ta', XZ.ta('回你一件——' + gift.name + '。', cid), {
+      var gm = XZ.push('ta', XZ.ta('回你一件——' + gift.name + '。', cid), {
         kind: 'gift',
         gift: { id: gift.id, cat: gift.cat || '', imgRef: gift.imgRef || '', lid: entry.id, name: gift.name,
                 emoji: gift.emoji, fen: gift.fen || 0, wish: gift.wish || '心意',
                 ts: Date.now(), status: 'pending', reps: [] }
       }, cid);
+      /* 1.5~4 秒后才落：这期间人可能已经离开聊天页（2026-12-01 补提示）。 */
+      XZ.notifyTa(cid, gm);
       XZ.touch();
     }, delay);
     XZ.save();
@@ -6987,6 +6991,30 @@
       try { XZ.apkFloatSync({ cid: c.id, body: text, cue: from === 'ta' }); } catch (e) {}
     }
     return m;
+  };
+
+  /* TA 主动说的一句要不要提示（2026-12-01）：日程自动更新、礼物回礼、通话里增频
+     说的那些话与接通问候，过去只落聊天、不走通知——人不在聊天页就只剩一个红点，
+     还真以为「TA 没说话」。统一从这一口走，判据全在 notify.send 里：
+     正看着这位（watching）吞掉、后台走系统通知、开关/静音/按人设置都照旧生效。
+     ⚠ 用户当场看着结果的那几处（拆盒、占卜牌面）**别接**：页面上已经画出来了，
+       再弹一条横幅只是噪音。
+     med 是 bubbleMedia 那种 {label,...}，有就用标签出词（表情/图片不说「[图片]」）。 */
+  XZ.notifyTa = function (cid, m, med) {
+    if (!cid || !m || !XZ.notify || !XZ.notify.send) return;
+    if (m.from && m.from !== 'ta') return;
+    var body = (med && med.label) || m.text || '';
+    if (!body) return;
+    var o = {
+      title: XZ.contactName ? XZ.contactName(cid) : '',
+      body: body,
+      src: 'chat',
+      uid: 'chat:' + cid,
+      cid: cid,
+      med: med || null,
+      action: function () { if (XZ.notify.openChat) XZ.notify.openChat(cid); }
+    };
+    try { XZ.notify.send(o); } catch (e) {}
   };
 
   /* ---------- 按联系人的在途钟 ---------- */

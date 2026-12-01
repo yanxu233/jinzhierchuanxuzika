@@ -109,6 +109,14 @@
     owners.forEach(function (c) {
       rows.push({ id: c.id, label: c.name || '未命名' });
     });
+    /* 群也能绑专属（#216）：这张表原来只列单聊，于是「改专属」改成先挑人之后
+       （2026-12-01），在群会话里点它只能挑到某位成员，**群里那本绑不回群自己**。
+       当前正开着的是一个群时，末尾补一行「这个群」——不把别的群也列进来，
+       绑群的主语仍是「此刻这一本」。 */
+    if (XZ.isGroup && XZ.isGroup()) {
+      var gnow = XZ.contact();
+      if (gnow && gnow.id) rows.push({ id: gnow.id, label: (gnow.name || '这个群') + '（这个群）' });
+    }
     var body =
       (cur ? '' : '<p class="hint">这组卡现在「未绑定」＝哪位 TA 都取不到；点下面一位，这组就归 TA 用。</p>') +
       rows.map(function (r) {
@@ -907,7 +915,8 @@
         }
         return '<div class="lib-add">' +
           '<input class="input" id="lgAdd" placeholder="写一句…" maxlength="200">' +
-          '<button class="pbtn" type="button" id="lgAddBtn">加进去</button></div>';
+          '<button class="pbtn" type="button" id="lgAddBtn">加进去</button>' +
+          '<button class="pbtn ghost" type="button" id="lgBulk">批量</button></div>';
       }
 
       function paintGroup() {
@@ -1003,7 +1012,19 @@
           addEl.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addOne(); }
           });
+          /* 往单行框里贴一整段（两行以上）＝用户要的「一行一个字卡」：
+             别让浏览器把换行压成空格，直接摊到批量面板里去，落几个字都看得见。 */
+          addEl.addEventListener('paste', function (e) {
+            var t = e.clipboardData && e.clipboardData.getData('text');
+            if (!t) return;
+            var lines = String(t).split(/\r?\n/).filter(function (x) { return x.trim(); });
+            if (lines.length < 2) return;
+            e.preventDefault();
+            openBulk(g, t);
+          });
         }
+        var bulkBtn = bodyEl.querySelector('#lgBulk');
+        if (bulkBtn) bulkBtn.addEventListener('click', function () { openBulk(g); });
       }
 
       /* ---------- 图与音：选进来、放出来、删掉 ---------- */
@@ -1352,18 +1373,47 @@
           });
       }
 
-      /* ---------- 批量粘贴 ---------- */
-      function openBulk(g) {
-        XZ.sheet('贴一段',
+      /* ---------- 批量写进去 ----------
+         一行一句（XZ.addCards 本来就按行拆）。seed 是「从添加框直接贴进来」那一整段；
+         面板里实时报「能加几句／几句已经有了」，别再让人贴完心里没底。 */
+      function openBulk(g, seed) {
+        XZ.sheet('批量写进去',
           '<label class="field"><span>一行一句</span>' +
-          '<textarea class="input lib-paste" id="bkText" placeholder="今天也在想你。&#10;外面下雨了。"></textarea></label>' +
+          '<textarea class="input lib-paste" id="bkText" placeholder="今天也在想你。&#10;外面下雨了。">' + (seed ? XZ.esc(seed) : '') + '</textarea></label>' +
+          '<p class="hint" id="bkCount"></p>' +
           '<button class="pbtn wide" type="button" id="bkOk">加进去</button>',
           function (bd) {
+            var ta = bd.querySelector('#bkText');
+            var cnt = bd.querySelector('#bkCount');
+            function read() {
+              var cur = XZ.groupById(g.id) || g;
+              var have = (cur.cards || []);
+              var seen = {};
+              var total = 0, dup = 0;
+              String(ta.value || '').split(/\r?\n/).forEach(function (l) {
+                var s = l.trim();
+                if (!s) return;
+                total++;
+                if (have.indexOf(s) >= 0 || seen[s]) { dup++; return; }
+                seen[s] = 1;
+              });
+              return { total: total, dup: dup, fresh: total - dup };
+            }
+            function paint() {
+              var r = read();
+              if (!r.total) { cnt.textContent = '一行写一句，一次加一批。'; return; }
+              cnt.textContent = r.fresh
+                ? (r.dup ? '能加 ' + r.fresh + ' 句；' + r.dup + ' 句这一组里已经有了' : '能加 ' + r.fresh + ' 句')
+                : '这 ' + r.dup + ' 句都在这组里了';
+            }
+            ta.addEventListener('input', paint);
+            paint();
             bd.querySelector('#bkOk').addEventListener('click', function () {
-              var n = XZ.addCards(g.id, bd.querySelector('#bkText').value);
+              var n = XZ.addCards(g.id, ta.value);
               XZ.closeSheet();
               XZ.toast(n ? '加了 ' + n + ' 句' : '没有新的句子');
             });
+            try { ta.focus(); } catch (e) {}
           });
       }
 

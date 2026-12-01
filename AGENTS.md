@@ -13,13 +13,78 @@
 > · **「回复设置」没有「模式」页签**（2026-12-01 撤场，用户「没什么用」）：进页直接是行为清单；`modePages`／`paintModes`／`#pcTabs`／`#mcTags`／`#mcBody` 已删，六件设置各有原入口（催我上架/来信提醒/拆周边节奏＝行为页行里、表情包怎么发＝表情包面板、提问隔多久答＝出题卷、通话里的动静＝通话设置），别照 2026-11-19 的旧段重建。量具 `tools/_smoke_mode_tab_gone.cjs`。
 > · **抽屉**：**大半屏**（v132 起 `width:88%;max-width:384px`），不是全屏；底色走 `--solid`（v116，glass 档 `--paper` 会透字）。
 > · **商场/礼物的商品图**：`XZ.shopArtHTML`（`js/shop-art.js`）**优先画 `g.emoji`**（`<span class="gi-emoji …">`）；SVG 插画只作无 emoji 老条目的兜底。⚠ 别让出厂 `XZ.GIFTS` 再走 SVG——站内没有 `.shop-art`/`.gi-art` 的尺寸规则，看着就是「emoji 全没了」。周边店 `#/box` 是另一支 `goodsArtHTML`（字印＋`SHOP_ART`），别混改。
-> · **CSS 追加制**：`css/muse-views.css` 末尾按 `vN` 段接着写，**新段编号只增不复用**（最新写到 v236 一带；并行会话有重号，按段题找）。
+> · **CSS 追加制**：`css/muse-views.css` 末尾按 `vN` 段接着写，**新段编号只增不复用**（最新写到 v240 一带；并行会话有重号，按段题找）。
 > · **开屏内测门**：通过记录落 **localStorage**（`xz-gate-ok`）——**这台设备只输一次**（2026-12-01 改；此前只落 sessionStorage，每开一次都要重输）。清站点数据或 `XZ.gate.reset()` 才会重拦；量具靠 `navigator.webdriver` 旁路。
 > · **自检**：`npm run check`（静态一致性：壳清单／版本号／JS 语法）；量具在 `tools/_smoke_*.cjs`，多数自起 HTTP 服务再跑。
 >
 > **章节索引**：0 是什么 · 1 跑起来 · 2 目录 · 4 随机节奏 · 4a 一起听(退场) · 4b 抽字符 · 4c 抽盲盒 · 6 红线 · 7 还没做 ·
 > 8 验收 · 9 质感层 · 10 静物图 · 11 字卡库 · 12 冬 · 13 无障碍 · 14 媒体 · 15 装饰噪音 · 16 通话 · 17 底栏六面板 ·
 > 18 问答 · 19 开屏／MiniMax · 20 气泡命名 · 21 聊天美化 v2 · 周边收口
+
+> ⚠ **2026-12-01（用户：「图上功能有什么作用不明显，比如静音我是关闭自动播放联系人语音的功能。现在用户一眼望去都不知道这些按钮有什么用。」＋「而且无法在这个页面切换。是通话时增加联系人主动发消息的频率，还是切换为挂机模式，就是正常聊天不会增加联系人主动发消息的频率。」）——通话页按钮说人话 ＋ 增频／正常聊就地切**：
+> ① **撤掉两枚空转按钮**：「静音」是麦克风、「免提」是扬声器，这个站内模拟通话没有真实音频路由，点了只亮一下——正是「看不懂」的来源；连同 2026-11-21 的「更多」收纳层一起撤（`.call-ext`／`.call-morebtn`／`.cvs-more` 已不在 DOM，量具改判「不存在」）。
+> ② **台面四枚真按钮**（`planFor()`，`data-act` 键名一个没改）：`taudio`＝TA 语音（自动念 TA 说的话；开＝「TA 语音 · 自动念 TA 的话」，关＝「已静音 · 不念 TA 的话」）、`vsw`＝视频/语音、`min`＝小框、`end`＝挂断；每枚下面一行 9px `.cb-sub` 把用途写在脸上。全屏页与视频半屏舞台同一套（`stageBtn` 多第 5 参 sub，`stageSyncBtn` 连小字一起同步）。
+> ③ **增频／正常聊就地切**：动作排正上方一枚 `.call-mode` 胶囊（`data-act="mode"`，不是 `.call-btn`，click 在 `acts` 委派里单独接）。亮着＝通话增频（`chatMode:'boost'`），按一下＝正常聊天（`decor`），再按切回；文案／aria／led 跟着翻，`paintMode()` 同时刷全屏页与舞台两处。写的是**这一位联系人**的账（没单独设置就 `XZ.callOwnSet(cid,true)`，与按人钉频率档同口径），下次打给 TA 沿用；群通话（`member` 或 `kind:'group'`）不摆——增频对群本就空转。
+> ④ **切档立刻生效**：`rearmBoost(soon)` 清掉旧 `boostT` 按新档重排；切到增频先给一拍 5~12 秒的短间隔，别让人等一个 20~60 秒的周期；切到正常聊按普通间隔空转，下一拍 `boostTick` 见 decor 不说话。
+> ⑤ 设置面板口径同步：「增频 · TA 多说话／正常聊 · 不加频」，`callSpeak` 的说明改指动作排「TA 语音」；`boostText` 的 decor 文案改「正常聊天 · 不加电话增频」。
+> 量具新增 `tools/_smoke_call_mode.cjs`（25 项：四枚＋小字／假按钮不在／TA 语音开关文案／胶囊两态／只写这一位且全局不动／刷新持久／decor 8 秒 0 句与记录 0 行／点回增频 12 秒内开口／舞台同步／群通话不摆／零异常）。回归：`_smoke_call` 218（L1b/L3/L7 已按新排改写）、`_smoke_call_boost_style` 29、`_smoke_call_float` 25、`_smoke_call_float_style` 22、`npm run check` 全绿。
+> ⚠ `_smoke_call_float_style` 原本 20/2 红（D2/D5）：开屏公告卡 v237 起不点不关，`tap()` 坐标全打在 `.hello-ok` 上。已在量具开头轮询点掉公告卡（和 `_smoke_group` 同做法），不是本功能的问题。
+> CSS 在 muse-views.css **v239** 段（v240 是并行线的字卡库工具条，别混）。发版随并行会话的 **0.3.283／`?v=`＝120117**（本条自己写的是 0.3.281，同日被并行线抬号）；`dist/` 已重出（`npm run build`），`android-app/www/` 由并行线同步。
+
+> ⚠ **2026-12-01（用户：「还有什么可以优化的」→ 点「工程健康＋通知与通话分账＋小窗两块欠账」）——既有红清完 ＋ TA 主动说的话补提示 ＋ 通话按人落账 ＋ 小窗补两处**：
+> ① **先有退路**：工作树整份提交成基线 `ca53c8c`（0.3.278，281 文件）。此前 302 个跟踪文件里 150 改／127 新全是游离状态，一次误覆盖就没了。`dist/`、`android-app/www/`、`_scratch/`、`_shots/` 仍按 `.gitignore` 不进仓。
+> ② **四条「既有红」逐条量真因，都不是产品错**：
+>   · `_smoke_apk_safearea` **N12**：判据原来是「`setPadding` 与 `postWebPaint` 相距 ≤260 字」——注释一长就假红。改成取整段 inset 回调按**调用先后**判（`padding@444 paint@734`），127/0。
+>   · `_smoke_call_resume_expr` **A10/A11**：小卡三档（v197）出厂 `deco`＝收起态，**第一下点只浮出按钮**，而这支量具还是 classic 时代的写法。setup 里 `XZ.callFloatSetStyle('follow')` 钉到 classic 测「点一下展开」，另补 A11b–A11e 守 deco 的真契约（第一下浮出／再点又收起／点「展开」才回全屏），33/0。
+>   · `_smoke_reply_odds` **5 秒上限**：产品口径是「上限 5 秒」，两次 `Date.now()` 差 1ms 就 5001 假红。给 50ms 带宽，判的仍是「没超上限」。
+>   · `_smoke_group` **回话带 sender**：群聊走 base 的 1~40 秒等待，而它只等 20 秒。把这一本的 `behaviorOf` 钉成 0.5~1.2 秒（与 c0 同口径）。
+> ③ **公告卡成了新一类红（这条最值）**：0.3.266 起公告卡「不点不关」，它盖住页面中段，真点会打在 `.hello-note` 上**静默丢掉**。
+>   `_smoke_group` 的「拍一拍记录带 pokeWho」「拍一拍那句署的是成员名」「删群干净」三条、`_smoke_group_proactive` 的「点被挡（P.hello-note）」都是它。
+>   ⚠ **卡是开屏退场之后才创建的**：固定时点去点会扑空（扑空后卡才出现，后面整段真点全打在卡上）——两支量具都改成**轮询等它出现再点**＋等 450ms 退场动画。
+>   ⚠ **不要在 boot 里给 webdriver 开后门**：`_smoke_gate` 钉着「量具照旧拿到公告卡」这条契约（试过、被它抓出来，已撤回）。挡住的真点由各量具自己点掉。
+>   修完 `_smoke_group` 42/0、`_smoke_group_proactive` 35/0。
+> ④ **顺手修掉两个真缺陷（都是基线对照抓出来的既有红）**：
+>   · **群里「改专属」绑不回群自己**：0.3.278 把「改专属」改成先挑人，而挑人那张表只列**单聊**（`singlesOf()`），于是群会话里点它只能挑到某位成员。`openBindPicker` 在「正开着的是群」时末尾补一行「这个群」（`js/view-cards.js`）。`_smoke_group_proactive` 的 `[9d]` 同步改成按新口径点群那一行。
+>   · **「主动开口」摘要看不见群概率**：`dvSets` 的 `sum()` 只有 `pct · 隔 X~Y 分`，补 ` · 群 N%`（`js/app.js`），`[8d]` 转绿。
+> ⑤ **TA 主动说的话补提示（`XZ.notifyTa`，`js/core.js` 紧跟 `XZ.push`）**：日程自动更新、礼物回礼、通话增频 `taSayLine`、接通问候四处接上。
+>   判据全在 `notify.send` 里（正看着这一位 watching 吞掉、后台走系统通知、开关/静音/按人设置照旧）；`med.label` 有就用标签出词。
+>   ⚠ **用户当场看着结果的两处故意不接**（拆盒出杂物、占卜翻牌面）：页面上已经画出来了，再弹一条只是噪音。量具 `_smoke_notify_ta.cjs`（15 项）含这条反向对照。
+> ⑥ **通话设置按这一位落账（`patchTarget()`，`js/app.js`）**：选了这一位但还没开「单独设置」时，改一个数就**顺手开一本**（以全局当前值播种），不再写全局——这正是「打电话给 A 时 B 像也被增频」的真因。量具 `_smoke_call` 新增「没单独设直接改＝顺手开一本，全局不动」。
+> ⑦ **小窗两处欠账**：
+>   · **表情条接收藏架**：网页载荷多 `stickFav:[{key,thumb}]`（`apkFloatFavStickers` 只取 `cat==='表情包'` 的收藏，新→旧最多 8 枚，内联 `data:` 跳过），缩略图由 `apkFloatPrimeMedia` 按「钥匙拼假消息」走同一条流水线备好；原生 `parseFavStickers`＋`addStickerCell` 把它们排在这段对话那几枚**后面**（同钥匙只画一次）。
+>   · **换一位带头像**：`apkFloatRecents` 多 `avatar`（`apkAvatarThumb`：48px canvas 缩略图＋内存缓存，**原图不进每次同步**；第一拍先给空串，做好后补推一拍）；原生 24dp 圆头像。
+> ⑧ **清死代码**：`XzNotifier.cancelOne`、`XzWidgetProvider.payloadFor` 两枚一直没人调的删掉（回完撤单走 `cancelGroup`，小组件正文只有 `push()` 一个读口）。
+> ⑨ **Java 编译闸（本机口径）**：`JAVA_HOME=D:/android-toolchain/jdk-21.0.12.1+1`（17 会报「无效的源发行版：21」），
+>   `-g D:/android-toolchain/gradle-home --project-cache-dir D:/android-toolchain/build-home -Pandroid.overridePathCheck=true`（仓库路径带中文，不加这枚开关 gradle 直接拒建）。
+> 量具：新增 `_smoke_notify_ta.cjs`(15)；扩 `_smoke_float_polish`(41：A18/A19 静态＋D2b/D2c 载荷)、`_smoke_call`(219)、`_smoke_group`(42)、`_smoke_group_proactive`(35)、`_smoke_apk_safearea`(127)、`_smoke_call_resume_expr`(33)。
+> 发版 **0.3.283／`?v=`＝120117**（`js/version.js`／`js/changelog.js`／`index.html`／`sw.js`／`tools/shell-manifest.json`），`npm run check` 全绿，`dist/` 与 `android-app/www/` 已重出同步。
+> **已知还在红**：`_smoke_cabinet_drag`（7 条，全在「点选模式／搜索筛选」那几段）——**基线 `ca53c8c` 跑同一量具同样红**，与本轮无关，待下一轮单独量。
+
+> ⚠ **2026-12-01（用户：「字卡库圈起来的UI很突兀，与其他功能UI不符，而且无法批量导入字卡，一行一个字卡」）——组内工具钮归队 ＋ 添一句旁边补「批量」**：
+> ① **「突兀」量到了根**：`.lib-lgacts button`（v210 段）只写了 `appearance:none`＋背景＋`box-shadow` 发丝环，**漏了 `border:0`**——
+>   浏览器默认的 **2px outset 黑边**照旧画在发丝环外面（探针实测 `borderTopWidth:2px / outset / rgb(0,0,0)`）。
+>   同一屏只有这三枚带黑框，读着像系统控件。修法不是再调颜色，而是**把皮换成站内 chip 范式**
+>   （`.cd-chips` / `.lib-catpick` / `.pk-chips` 同族）：胶囊＋1px `--edge-hair`＋`--card-2` 底，选中＝`--tint` 底＋墨字＋600；
+>   `box-shadow` 显式改 none（否则 border 与旧 inset 环叠成两道）。CSS 在 muse-views.css **v240** 段。
+>   ⚠ 三态互斥、`data-lg-act` 委托、30px 热区、`请选择` 后的「全选／删除／移出／并掉 N 张」全部照旧；变体 A/B/C（胶囊／整条分段／纯文字）都 4x 渲过，取 A（与别的页的 chips 最近）。
+> ② **「无法批量导入」不是没有，是藏太深**：批量粘贴原来只在「设置 → 批量粘贴 → 贴一段」里。现在添加行常驻一枚 **`#lgBulk`「批量」**
+>   （`pbtn ghost`，走 `openBulk(g)`）；面板抬头改**「批量写进去」**，textarea 下多一行 `#bkCount` 实时报「能加 N 句／N 句这一组里已经有了」，
+>   空着时是一句用法说明。写侧仍是 `XZ.addCards`（一行一句、组内去重），一个字没改。
+> ③ **贴一整段就自动摊开**：`#lgAdd` 的 `paste` 里读 `clipboardData`，**两行以上**就 `preventDefault()` 并 `openBulk(g, 原文)`——
+>   否则浏览器会把换行压成空格，用户以为「一行一个字卡」不生效。只贴一句仍留在框里（反向也量了）。
+> ④ **添加行不再是一张表单**：`.lib-add` 里输入框与按钮统一 40px，输入走 `border-radius:999px` 的胶囊（聊天页 `composer-row` 同族），
+>   「批量」是素字钮（`--text-3`，悬停才转墨）。⚠ `.lib-add` 的 sticky／底色／上缘发丝线一个没动（`_smoke_lib_tidy` 第 3 节照旧）。
+> 量具新增 `tools/_smoke_lib_bulk.cjs`（19 项：发丝边不是 outset／胶囊 999／无第二道环／30px 热区／「批量」在／面板抬头与计数／
+>   三行落地成 3 张／重复当场报「能加 1 句；1 句已经有」／贴两行被拦下并摊开且原文在／单行粘贴不弹（反向）／多选委托没改坏／零异常）。
+> 回归 0 FAIL：`_smoke_lib_tidy`(15)／`_smoke_lib_search`(15)／`_smoke_lib_cats_fit`(12)／`_smoke_lib_opt6`(34)／`npm run check` 全绿。
+> 发版 **0.3.282／`?v=`＝120116**（`js/version.js`／`js/changelog.js`／`index.html`／`sw.js`／`tools/shell-manifest.json`）；并行会话随后抬到 **0.3.283／120117**（通话通知与专属绑群那批），`dist/` 与 `android-app/www/` 已按最新重出同步（www 只多两枚 capacitor 脚本），产物已核对含 `lgBulk`／`lib-lgacts`。
+
+> ⚠ **2026-12-01（用户先后两句：「这个窝本来就是多余的。里面显示的内容明明是其他功能里的。所以根本就没有必要显示」／「底下的观察册的 ui 很莫名其妙，我只想看观察记录的全部记录」）——虚拟精神体页收成「只剩观察记录」**：
+> ① **撤掉两段**：`#spNest`（窝：信／礼／话／日小格）＋`#spDex`（观察册：语境／形态计数丸）。`js/view-spirit.js` 删 `paintNest`／`paintDex`／窝的点击脚注；`js/spirit.js` 删 `nestOf`／`seenOf`／`seenMark` 及其导出（旧档 `data.spirit[cid].seen` 不再挂回，已无读取方）。
+> ② **只留观察记录**（`#spRead`）：三行固定＋两条偶遇、显现手记、历史记录（右上时钟）、日定场与有因随机都没动；`data.letters`/`gifts`/`calls` 账本也不动（只是这页不再读它们）。
+> ③ **CSS**：`.sp-nest*`／`.sp-ni*`／`.sp-dex*`／`.sp-dx*` 规则全删（v169/v170/v174 段头注释改成撤场口径）；纸卡里只剩 `#spRead`，页底留白由 `.sp-papers` 自己的 padding 撑着。
+> ④ 量具 `_smoke_spirit`(119)／`_smoke_spirit_back`(6) 与 `_scratch/xz_spirit_probe.cjs`（[3][4] 反向对照：`nestOf`/`seenOf` 已无、DOM 无窝无册、历史照落）全绿；`npm run check` 全绿。
+> ⑤ 本支只改源文件；**并行会话 0.3.283／`?v=`＝120117 的构建已包含两处撤场**（`dist/`、`android-app/www/` 里 `sp-nest`/`spDex`/`seenOf` 均为 0），不单独抬号。
 
 > ⚠ **2026-12-01（用户：「为什么每次打开开屏都说要输入密码？这个我只设计了，只需要输入一次密码啊」）——内测门改成「这台设备只输一次」**：
 > ① 原口径是**只落 `sessionStorage`**（同一次会话刷新不重输），浏览器整个关掉／APK 进程被杀再进就重拦——用户每次开都看到门，正是这个设计自己造成的。
@@ -34,8 +99,9 @@
 > ④ **点播期间开屏不自己退场**：`sayPlay` 清掉 4.5s 兜底钟与 minMs 到点钟，`hide()` 开头 `sayHold && !force` 让路（首页挂好那下的 `XZ.splash.hide()` 也不会掐掉播放）；念完（onEnded）或念不出（catch）那一拍自己 `hide(true)` 收。`dismiss()` 顺手 `XZ.MiniMax.stop()`——开屏没了，声音不飘进聊天页。
 > ⑤ **`play()` 被浏览器拦下要走 onError**（minimax.js 第 4/5 参）：自动播被拦≠「念完了」，不能退场——boot.js 的 onError 把喇叭恢复可点＋补一拍 2.5s 退场钟；没传 onError 的（聊天点播/通话）照旧 toast＋onEnded。onStarted＝真响起来了，boot 用它掐兜底钟（不然 7s 钟会把念到一半的语音掐断）。toast 判了 `XZ.toast` 在不在（开屏冷启动 toast 可能还没挂）。⚠ 别给无头 Chrome 加 `--autoplay-policy=no-user-action-required`：本机这版官方构建直接 FATAL 崩（check.cc NOTREACHED）。
 > ⑥ **自动播（同日用户「我是要自动播放语音」）**：`mount()` 里 `sayAvail()` 就发起 `sayPlay(sayBtn, true)`——先合成（不需要手势）再试播；**APK 里 MainActivity 明说 `setMediaPlaybackRequiresUserGesture(false)`**（不设这个，WebView 默认要手势、冷启动永远响不了），网页冷启动没手势多半被拦→喇叭兜底＋2.5s 退场钟。兜底钟自动播那发从 4.5s 顺延到 7s（给合成留时间）。⚠ **量具任何 `splash.again()` 之前必须先 stub 掉 splashSpeak/play**（自动播是真发请求）；被拦/点播分支的时序读数要隔一拍（合成是微任务，同步读必假红）。声音出场时调 `XZ.sound.splashStop()` 收天气背景音，别两道声叠着。
-> 量具 `tools/_smoke_boot_say.cjs`（24 项：三口与 raw 路径／音色池去重滤空／关着·没人绑不摆／`voice_id` 落在池里（fetch 拦截不真联网）／**自动发起→playing→onEnded 退场**／念着时 hide 让路／**被拦→喇叭恢复→2.5s 退场**／出错照旧退场／零异常）。回归：`_smoke_minimax`(27)／`_smoke_boot_pic`(31)／`_smoke_boot_weather`(27)／`_smoke_splash_sound`(15)／`_smoke_boot_home`(8)／`npm run check` 全绿。
-> 发版 **0.3.271／`?v=`＝120103**（点播版）→ 同日 **0.3.275／`?v=`＝120106**（自动播版）；dist/ 与 android-app/www/ 已重出同步（www 只多两枚 capacitor 脚本）。
+> ⑦ **慢网兜底钟不许硬关（同日用户再报「还是没有自动播」后的收口）**：兜底钟（7s 起）到点见 `sayBusy`（合成还在飞）要 `setTimeout(sayOut, 3000)` 顺延——之前 `hide(true)` 硬关，合成超 7 秒时音频回来发现 `fading` 直接丢，真机上就是「没有自动播」。⚠ **浏览器冷启动自动播必然被拦**：手势最早发生在密码门/公告卡那一下，开屏早就退场了——这不是 bug，喇叭兜底就是为这准备的；真自动响只有 APK 一条路。**排查落点 `sayTrace()`**：`xz-say-log`（localStorage，最近 10 条）记 unavail／no-btn／auto-kick／synth-ok／play-start／play-blocked／synth-err／auto-out，「查看存储」面板里看得到，真机不响先对这一眼。`muted()` 在 XZ.data 未挂时恒 false，guardAudio 不会静音掉自动播。
+> 量具 `tools/_smoke_boot_say.cjs`（25 项：三口与 raw 路径／音色池去重滤空／关着·没人绑不摆／`voice_id` 落在池里（fetch 拦截不真联网）／**自动发起→playing→onEnded 退场**／念着时 hide 让路／**被拦→喇叭恢复→2.5s 退场**／出错照旧退场／sayTrace 落点＋sayOut 顺延／零异常）。回归：`_smoke_minimax`(27)／`_smoke_boot_pic`(31)／`_smoke_boot_weather`(27)／`_smoke_splash_sound`(15)／`_smoke_boot_home`(8)／`npm run check` 全绿。
+> 发版 **0.3.271／`?v=`＝120103**（点播版）→ 同日 **0.3.275／`?v=`＝120106**（自动播版）→ **0.3.279／`?v=`＝120113**（慢网不掐＋sayTrace 落点）；dist/ 与 android-app/www/ 已重出同步（www 只多两枚 capacitor 脚本）。
 
 > ⚠ **2026-12-01（用户：「我一次发送多条消息时，看起来我发消息会打断联系人发送消息」→ 追问确认为「联系人停住/少发了几条」「本来漏出了一点消息的字…变成了3个点的动画」）——TA 一批话说到一半，续发而不是从头再来**：
 > ① **真因是「在途档」只记了『还没开嗓』那一拍**：`reply()` 排期时把 `{at,dice,silent,triggerAt}` 写进 `cxReplyAtByCid`，可**第一笔气泡落笔时就把这笔档删了**——这一批 2~5 条、每笔隔 300~950ms，中间只要页面重载（手机浏览器回收标签页／WebView 被系统收走／渲染进程崩溃重启），剩下的几笔就凭空消失。量具实测：4 条的一批在第 1 条之后重载，**只剩 1 条，其余永久丢失**；用户看到的就是「TA 说到一半停住」，再发一句才又冒出三点（新一轮的正在输入）。连带 APK 的 `apkNextEvent`/`keep.sync` 也把这半批当「没有在途事件」——切后台时保活与闹钟都不为它留着。
@@ -537,7 +603,9 @@
 > **规矩：灰负责结构，冰蓝只负责「状态」**——分组标题前一枚 12×2 的 `--ice` 小标（全页唯一装饰色）；
 > 开关类亮起来用 `--ice-soft` 底 ＋ `--ice` 圆点（原来走 `--accent-soft` 灰，开了跟没开差一档）；按下 4.5% 墨。
 > ⚠ 冰蓝**只出现在状态位**，不给卡片/按钮/图标铺底（那是 2026-11-18 用户否掉的「一片蓝」）；全站色相仍只冰蓝一支。
-> 待做：设计稿里「当前所在那一行（淡蓝底＋蓝环）」还没接 JS（需在 openDrawer 里按 `XZ.view` 给行挂 `aria-current`）。
+> ~~待做：设计稿里「当前所在那一行（淡蓝底＋蓝环）」还没接 JS~~ → **2026-12-01 已做**：`drawerCurrentKey()`（app.js:1064）
+> 按 `XZ.view` 给抽屉行与顶栏页签挂 `aria-current="page"`，样式在 muse-views.css 9883 一带（`--ice-soft` 底）。
+> 这一条挂了很久的「待做」是过时记录，别再重做一遍。
 > ⚠ **2026-11-20 晚十三改（用户：「但是没有任何颜色和线条区分 UI 界限，精致不高级」）——v64 段**：
 > 上一版把线也撚了，结果一片白、章节分不出来。两版对照渲过（`_scratch/xz_drawer_lines.cjs` → `_scratch/l_A_rows.png`／`l_B_zones.png`）：
 > 行间内缩线（A）界限最清楚但像**表格**；取 **B：只在章节之间画线**——

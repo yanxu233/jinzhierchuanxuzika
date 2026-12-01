@@ -128,10 +128,23 @@ const MOCK = `(function(){
     /watchText: watchText,/.test(appJs) && /lock === 'full' && XZ\.watchOn/.test(appJs) &&
     /private TextView watchLine/.test(floatJava) && /watchText = o\.optString\("watchText", ""\)/.test(floatJava) &&
     /watchLine\.setVisibility\(watchText == null/.test(floatJava));
-  ok('A17 「图片」一步到相册（卡一开就摊开相册）',
-    /QuickReplyActivity\.openImage\(ctx, cid, currentName, currentLast, night\)/.test(floatJava) &&
-    /EXTRA_IMAGE/.test(read('android-app/android/app/src/main/java/com/xuzika/app/QuickReplyActivity.java')) &&
-    /private void pickImage\(\)/.test(read('android-app/android/app/src/main/java/com/xuzika/app/QuickReplyActivity.java')));
+    ok('A17 「图片」一步到相册（卡一开就摊开相册）',
+      /QuickReplyActivity\.openImage\(ctx, cid, currentName, currentLast, night\)/.test(floatJava) &&
+      /EXTRA_IMAGE/.test(read('android-app/android/app/src/main/java/com/xuzika/app/QuickReplyActivity.java')) &&
+      /private void pickImage\(\)/.test(read('android-app/android/app/src/main/java/com/xuzika/app/QuickReplyActivity.java')));
+    ok('A18 表情条接收藏架：载荷 stickFav＋原生第二排（同钥匙只画一次）',
+      /stickFav: lock === 'full' \? apkFloatFavStickers\(cid\) : \[\]/.test(appJs) &&
+      /function apkFloatFavStickers/.test(appJs) &&
+      /apkFloatFavStickers\(cid\)\.forEach/.test(appJs) &&
+      /private List<FloatBubble> favStickers/.test(floatJava) &&
+      /private List<FloatBubble> parseFavStickers/.test(floatJava) &&
+      /private void addStickerCell/.test(floatJava) &&
+      /favStickers\.get\(i\)/.test(floatJava));
+    ok('A19 换一位带头像：recents 带 48px 缩略图，原生画 24dp 圆头像',
+      /avatar: apkAvatarThumb\(c\.id\)/.test(appJs) &&
+      /function apkAvatarThumb/.test(appJs) &&
+      /decodeThumb\(r\.optString\("avatar", ""\)\)/.test(floatJava) &&
+      /dp\(24\), dp\(24\)/.test(floatJava));
 
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
@@ -330,6 +343,32 @@ const MOCK = `(function(){
     ok('D2 最近会话列按时刻排（说话晚的在前）、含刚说话的那位、上限 6',
       recents && recents.hasB === true && recents.count <= 6 && recents.first === recents.b,
       JSON.stringify(recents));
+
+    /* D2b/D2c（2026-12-01）：表情条接收藏架、换一位带头像——都只看载荷形状。 */
+    const favPay = await ev(`(function(){
+      var cid = window.__cid;
+      /* 收藏架上放两枚表情包（真人用起来就是这样进来的：架子存的是 med.card＝idb:xxx）。
+         载荷该带**裸钥匙**——quickSticker 与 media.url 都认裸的。 */
+      XZ.stkFavAdd(cid, 'like', { t: 'idb:fav-a', cat: '表情包', book: 'public' });
+      XZ.stkFavAdd(cid, 'like', { t: 'idb:fav-b', cat: '表情包', book: 'public' });
+      /* 反向对照：不是本机字节的条目（没 idb: 前缀）不进载荷 */
+      XZ.stkFavAdd(cid, 'like', { t: 'plain-not-a-key', cat: '表情包', book: 'public' });
+      XZ.apkFloatSync({ cid: cid });
+      var pay = JSON.parse(window.__float);
+      var fav = pay.stickFav || [];
+      var rc = pay.recents || [];
+      return { keys: fav.map(function (x) { return x.key; }),
+               hasThumbField: fav.every(function (x) { return 'thumb' in x; }),
+               rcHasAvatar: rc.length > 0 && rc.every(function (x) { return 'avatar' in x; }),
+               rcAvatarEmptyish: rc.every(function (x) { return typeof x.avatar === 'string'; }) };
+    })()`);
+    ok('D2b 收藏架上的表情进了载荷（裸钥匙＋thumb 位；非 idb: 条目挡掉）',
+      favPay && favPay.keys.indexOf('fav-a') >= 0 && favPay.keys.indexOf('fav-b') >= 0 &&
+      favPay.keys.indexOf('plain-not-a-key') < 0 &&
+      favPay.keys.every(function (k) { return k.indexOf('idb:') !== 0; }) &&
+      favPay.hasThumbField === true, JSON.stringify(favPay));
+    ok('D2c 换一位那一列带 avatar 字段（没上传过就是空串，不塞 undefined）',
+      favPay && favPay.rcHasAvatar === true && favPay.rcAvatarEmptyish === true, JSON.stringify(favPay));
 
     const picked = await ev(`(function(){
       var b = window.__cidB, a = window.__cid;

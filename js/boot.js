@@ -94,12 +94,26 @@
     '<path d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>';
   var sayBusy = false, sayHold = false;
 
+  /* 排查落点（2026-12-01）：自动播每一拍都往 localStorage 'xz-say-log' 记一条
+     （最近 10 条，查看存储面板里看得到）。真机「没有自动播」时对一眼就知道
+     死在哪一步——unavail（没资格摆）／no-btn／auto-kick／synth-ok／play-start／
+     play-blocked（浏览器拦）／synth-err／auto-out。只记这一件事，别的不碰。 */
+  function sayTrace(step) {
+    try {
+      var k = 'xz-say-log', v = JSON.parse(localStorage.getItem(k) || '[]');
+      if (!Array.isArray(v)) v = [];
+      v.push({ t: Date.now(), s: String(step).slice(0, 80) });
+      if (v.length > 10) v = v.slice(-10);
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch (e) {}
+  }
   function sayAvail() {
     return !!(window.XZ && XZ.MiniMax && XZ.MiniMax.splashAvail && XZ.MiniMax.splashAvail());
   }
   function mountSay(note) {
     sayBusy = false; sayHold = false;
-    if (!note || !sayAvail()) return;
+    if (!note) return;
+    if (!sayAvail()) { sayTrace('unavail'); return; }
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'boot-say';
@@ -129,6 +143,7 @@
     sayHold = true;
     XZ.MiniMax.splashSpeak(pickHi()).then(function (u) {
       if (!el || fading) return;          /* 开屏这会儿已经收了，别再出声 */
+      sayTrace('synth-ok');
       btn.classList.remove('busy');
       /* 声音要出场了，把天气背景音收了，别两道声叠着 */
       try { if (XZ.sound && XZ.sound.splashStop) XZ.sound.splashStop(); } catch (e) {}
@@ -139,6 +154,7 @@
       }, auto ? function () {
         /* 自动播被拦（网页冷启动没手势）：不硬闯——喇叭留给人点，
            补一拍退场钟照常收；音频已在缓存，点了立即响。 */
+        sayTrace('play-blocked');
         sayHold = false; sayBusy = false;
         btn.classList.remove('playing');
         btn.innerHTML = SAY_ICON;
@@ -146,9 +162,11 @@
         bootTimer = setTimeout(function () { bootTimer = 0; hide(true); }, 2500);
       } : null, auto ? function () {
         /* 真响起来了：兜底钟掐掉——开屏陪到底，念完那一下自己收 */
+        sayTrace('play-start');
         if (bootTimer) { clearTimeout(bootTimer); bootTimer = 0; }
       } : null);
     }).catch(function (e) {
+      sayTrace('synth-err:' + ((e && e.message) || e));
       btn.classList.remove('busy');
       sayHold = false; sayBusy = false;
       if (!auto && XZ.toast) XZ.toast((e && e.message) ? e.message : '这句念不出来。');
@@ -668,7 +686,9 @@
     try { sessionStorage.setItem(GATE_KEY, '1'); } catch (e) {}
   }
 
-  /* 退场之后的总入口：没过门就拦，过了照旧出公告卡。 */
+  /* 退场之后的总入口：没过门就拦，过了照旧出公告卡。
+     ⚠ 量具契约：webdriver 也照旧拿到公告卡（_smoke_gate 钉着这一条），
+       挡住的真点由各量具自己点掉「确认进入」——别在 boot 里给测试开后门。 */
   function enter() {
     if (gateEl) return;
     if (gatePassed()) { showHello(); return; }

@@ -164,6 +164,11 @@ function getJSON(p) {
     await nav();
     await ev(`XZ.callSet({ incomingEnable:false, answerProb:100, rejectProb:0, missProb:0, busyProb:0,
       ringMin:1, ringMax:1, voiceGreetProb:0, talkEnable:false, noAutoHangup:true })`);
+    /* 2026-12-01：小卡三档（v197）出厂是 deco——收起态，第一次点只「浮出按钮」，
+       第二下（或点「展开」）才回全屏。A10 是老口径（当时只有 classic），一直红在这。
+       这里把档位钉在 follow（chatMode=boost → classic），测的仍是「点一下小卡展开」；
+       deco 档的行为由 A11b 那条反向对照单独守。 */
+    await ev(`XZ.callFloatSetStyle ? XZ.callFloatSetStyle('follow') : 'classic'`);
 
     /* ================= A. 刷新接回：落聊天页＋浮标小卡 ================= */
     console.log('  -- A. 刷新接回落聊天页 --');
@@ -180,6 +185,7 @@ function getJSON(p) {
     await shot('_resume_expr_A_refresh.png');
     ok('A4 刷新后没有全屏通话层', await ev(`!document.querySelector('.call-ov:not([hidden])')`));
     ok('A5 刷新后有浮标小卡', await until(`!!document.querySelector('.call-mini')`, 3000));
+    ok('A5b 钉的档位真生效（classic，按钮常显）', await ev(`(function(){var m=document.querySelector('.call-mini');return !!m && m.classList.contains('call-mini--classic');})()`));
     ok('A6 页面在聊天页', await ev(`!!document.querySelector('.view.cx') && !!document.querySelector('#chatList')`));
     ok('A7 账还是那一通、没被收口', await ev(`(function(){var a=XZ.data.calls||[];var r=a[a.length-1];return !!r && String(r.id)==='${idBefore}' && !r.outcome;})()`), idBefore);
     ok('A8 小卡写「语音 · M:SS」', await ev(`(function(){var t=document.querySelector('.call-mini .cm-time');return !!t && /^语音 · \\d+:\\d\\d$/.test(t.textContent);})()`), await ev(`(document.querySelector('.call-mini .cm-time')||{}).textContent`));
@@ -192,6 +198,32 @@ function getJSON(p) {
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
     ok('A10 点小卡展开回全屏', await until(`!!document.querySelector('.call-ov:not([hidden])') && document.querySelector('.call-ov').dataset.state === 'connected'`, 3000));
     ok('A11 展开后小卡撤掉', await ev(`!document.querySelector('.call-mini')`));
+    /* 反向对照（2026-12-01）：deco 档是「收起小卡」，第一下只浮出按钮、不回全屏。
+       这一档就是 A10 一直红的真因——旧口径根本没这档。 */
+    await ev(`XZ.callFloatSetStyle('deco')`);
+    await ev(`(function(){var b=document.querySelector('.call-ov [data-act="min"]'); if(b) b.click(); return !!b;})()`);
+    const decoFolded = await until(`(function(){var m=document.querySelector('.call-mini');return !!m && m.classList.contains('call-mini--deco') && m.classList.contains('is-folded');})()`, 3000);
+    ok('A11b deco 档收成小卡时是收起态', decoFolded);
+    const tapMini = async (dx) => {
+      const p = JSON.parse(await ev(`(function(){var r=document.querySelector('.call-mini').getBoundingClientRect();return JSON.stringify({x:r.left+${dx},y:r.top+r.height/2});})()`));
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      await sleep(150);
+    };
+    if (decoFolded) await tapMini(14);
+    ok('A11c deco 档第一下只浮出按钮、不回全屏',
+      await ev(`(function(){var m=document.querySelector('.call-mini');return !!m && !m.classList.contains('is-folded') && !document.querySelector('.call-ov:not([hidden])');})()`));
+    if (decoFolded) await tapMini(14);
+    ok('A11d deco 档再点一下又收起（翻面，不是展开）',
+      await ev(`(function(){var m=document.querySelector('.call-mini');return !!m && m.classList.contains('is-folded') && !document.querySelector('.call-ov:not([hidden])');})()`));
+    /* 展开只能走「展开」那枚钮：deco 档的身体点击是翻面，不是展开。 */
+    if (decoFolded) {
+      await ev(`document.querySelector('.call-mini').classList.remove('is-folded')`);
+      const p2 = JSON.parse(await ev(`(function(){var b=document.querySelector('.call-mini .cm-expand');var r=b.getBoundingClientRect();return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2});})()`));
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p2.x, y: p2.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p2.x, y: p2.y, button: 'left', clickCount: 1 });
+    }
+    ok('A11e deco 档点「展开」钮才回全屏', await until(`!!document.querySelector('.call-ov:not([hidden])') && document.querySelector('.call-ov').dataset.state === 'connected'`, 3000));
     await hangAll();
 
     /* 反向对照：关掉「刷新不断话」＝刷新即收口、无小卡无全屏 */

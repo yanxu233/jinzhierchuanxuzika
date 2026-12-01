@@ -65,17 +65,13 @@
         /* 显现手记：动物、双方名牌与当下的身体状态收在同一页。 */
         '<section class="sp-stage" id="spStage"></section>' +
 
-        /* 观察记录 / 窝 / 观察册 同住一张纸卡（v170）：页底是灰，纸卡是白，
+        /* 观察记录住在一张纸卡里（v170）：页底是灰，纸卡是白，
            三层材质跟站内别的整页一致；DOM 与量具钩子一个没动。 */
         '<div class="sp-papers">' +
-        /* 观察记录放在窝之前——首屏先看到它这一场做了什么（360×800 量具守着前两则）。 */
+        /* 观察记录是这一页唯一的内容——首屏先看到它这一场做了什么（360×800 量具守着前两则）。
+           ⚠ 「窝」与「观察册」都已撤（2026-12-01 用户：「这个窝本来就是多余的，里面显示的内容
+           明明是其他功能里的」／「观察册的 ui 很莫名其妙，我只想看观察记录的全部记录」）。 */
         '<section class="sp-read" id="spRead"></section>' +
-
-        /* 它的窝：从真实账本（信／礼物／通话／纪念日）现读现排，点一件只报事实。 */
-        '<section class="sp-nest" id="spNest"></section>' +
-
-        /* 观察册：偶遇的四类语境与三种形态各见过几次，只加不减。 */
-        '<section class="sp-dex" id="spDex"></section>' +
         '</div>' +
 
         '<div class="sp-after">' +
@@ -88,7 +84,7 @@
       var stageEl = root.querySelector('#spStage');
       var readEl = root.querySelector('#spRead');
       var rollEl = root.querySelector('#spRoll');
-      var scene = null, sceneAt = Date.now(), washTimer = null, busy = false, nestList = [];
+      var scene = null, sceneAt = Date.now(), washTimer = null, busy = false;
       /* 太久没来那一场先带一条「离合」；首次与「再显现一次」同一口径。 */
       var forceSep = false;
 
@@ -181,48 +177,6 @@
         }));
       }
 
-      /* 它的窝：一件一件从真实账本里拿，点一件只把那天的日期与名字写到脚注里，
-         不弹面板、不说心理。空窝只写「还空着」，不伪造东西。 */
-      function nestGlyph(k) {
-        return { letter: '信', gift: '礼', call: '话', anniv: '日' }[k] || '·';
-      }
-      function paintNest() {
-        var el = root.querySelector('#spNest');
-        if (!el) return;
-        nestList = XZ.Spirit.nestOf(cid);
-        if (!nestList.length) {
-          el.innerHTML = '<span class="sp-nest-k">窝</span><span class="sp-nest-empty">还空着</span>';
-          return;
-        }
-        el.innerHTML = '<span class="sp-nest-k">窝</span>' +
-          '<div class="sp-nest-row">' + nestList.map(function (o, i) {
-            return '<button class="sp-ni" type="button" data-i="' + i + '">' +
-              '<i>' + XZ.esc(nestGlyph(o.k)) + '</i>' +
-              '<b>' + XZ.esc(o.name) + '</b>' +
-              '<small>' + XZ.esc(o.ago) + '</small></button>';
-          }).join('') + '</div>' +
-          '<p class="sp-nest-cap" id="spNestCap">' +
-          XZ.esc(nestList[0].day + ' · ' + nestList[0].name) + '</p>';
-      }
-
-      /* 观察册：七类语境 + 三种形态，各记见过几次；没见过的留灰位，不写「未解锁」。 */
-      function paintDex() {
-        var el = root.querySelector('#spDex');
-        if (!el) return;
-        var s = XZ.Spirit.seenOf(cid);
-        var ctxCat = XZ.Spirit.CATS.filter(function (c) { return XZ.Spirit.CTX_KEYS.indexOf(c.k) >= 0; });
-        function cell(nm, n) {
-          return '<span class="sp-dx' + (n ? ' on' : '') + '">' + XZ.esc(nm) +
-            (n ? '<b>' + n + '</b>' : '') + '</span>';
-        }
-        el.innerHTML = '<div class="sp-dx-hd"><span>观察册</span><span>语境 ' + s.n + ' / ' +
-          ctxCat.length + ' · 形态 ' + s.spN + ' / ' + XZ.Spirit.SPECIES.length + '</span></div>' +
-          '<div class="sp-dx-rows">' +
-          ctxCat.map(function (c) { return cell(c.n, s.cat[c.k]); }).join('') +
-          XZ.Spirit.SPECIES.map(function (p) { return cell(p.n, s.sp[p.k]); }).join('') +
-          '</div>';
-      }
-
       function paintRead() {
         var rows = sceneRows();
         /* 三行「这一场固定看到的」与两行「偶遇」分成两段：不是加线把内容切格，
@@ -265,12 +219,9 @@
           dk: scene.dayKey || '',
           lines: rows
         });
-        /* 见过什么记进观察册（只记偶遇的四类语境 + 形态，显现/靠近/双向每场都在不算）。 */
-        XZ.Spirit.seenMark(cid, scene.ctx.map(function (c) { return c.k; }), cfg.species);
-        paintDex();
       }
 
-      function paintAll() { paintStage(); paintRead(); paintNest(); }
+      function paintAll() { paintStage(); paintRead(); }
 
       function reroll() {
         if (busy) return;
@@ -628,16 +579,6 @@
       root.querySelector('[data-act="hist"]').addEventListener('click', openHistory);
 
       rollEl.addEventListener('click', reroll);
-
-      /* 窝里点一件：只把「哪一天 · 是什么 · 多久前」写回脚注，不弹面板。 */
-      root.querySelector('#spNest').addEventListener('click', function (e) {
-        var b = e.target.closest ? e.target.closest('.sp-ni') : null;
-        if (!b) return;
-        var o = nestList[+b.dataset.i];
-        if (!o) return;
-        var cap = root.querySelector('#spNestCap');
-        if (cap) cap.textContent = o.day + ' · ' + o.name + ' · ' + o.ago;
-      });
 
       /* 不挂 document 级 xz:data：设定在面板里改、改完自己重画，
          神态与互动是内存里的随机场景，刷新才重掷——别让别处的 touch 把它洗掉。
