@@ -1,7 +1,7 @@
 ﻿/* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v120163';
+const VER = 'xz-v120193';
 const SHELL = [
   './',
   './index.html',
@@ -25,7 +25,6 @@ const SHELL = [
   './js/changelog.js',
   './js/seed.js',
   './js/core.js',
-  './js/item-art.js',
   './js/lang-table.js',
   './js/lang.js',
   './js/sound.js',
@@ -33,9 +32,11 @@ const SHELL = [
   './js/notify.js',
   './js/keepalive.js',
   './js/cardio.js',
+  './js/vendor/fflate.js',
   './js/divine.js',
   './js/stickers.js',
   './js/media.js',
+  './js/img-source.js',
   './js/minimax.js',
   './js/viewport.js',
   './js/ask.js',
