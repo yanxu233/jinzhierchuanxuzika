@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -18,20 +18,40 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <!-- iOS 添加到主屏幕只认 PNG（给 SVG 会退回一张截图），用现成的 192 那枚。 -->
 <link rel="apple-touch-icon" href="icon-192.png">
+<!-- 自动浮层的几何兜底（2026-12-03 · vivo X100s「一闪而过的圆环」同族）：
+     壳缓存可能把 css/muse-views.css 留在某个功能出现之前（新 JS ＋ 旧 CSS 的
+     混住窗口）。这几张**自己会冒出来**的整屏浮层一旦没了样式，就退回正文流、
+     排在 .app 底下；键盘一开一收把它们带进视野又带走，读作「闪一下」。
+     这一块只托住「还是浮层」这一件事（定位、铺满、居中、各自的底色与层级），
+     不画卡片内部。⚠ 必须写在下面四条 <link> **之前**：样式齐全时，
+     后面同选择器的规则逐条盖掉它；只有外部 CSS 缺了才轮到它生效。
+     ⚠ 别挪到 <link> 之后（会盖掉真样式），也别给 .hello 补底色——
+     公告卡本来就是透明底、靠 opacity 进出的。 -->
+<style id="xz-ov-geo">
+.hello,.gate,.care-rest,.wf-light{position:fixed;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;box-sizing:border-box}
+.hello[hidden],.gate[hidden],.care-rest[hidden],.wf-light[hidden]{display:none!important}
+.gate{z-index:150;padding:0 24px;background:var(--bg,#fff)}
+.care-rest{z-index:970;padding:24px;background:var(--scrim,rgba(30,30,30,.42))}
+.wf-light{z-index:90;padding:18px;background:rgba(20,20,20,.86)}
+</style>
 <!-- 外观三层：变量（themes）→ 结构与零件（muse）→ 页面排法（muse-views），
      季节层（winter）最后盖上。换肤只改变量，不改结构。
-     ⚠ 2026-12-01：资源带 ?v=120193 版本号。
+     ⚠ 2026-12-01：资源带 ?v=120256 版本号。
         这个仓没有 git，改完 css/js 之后浏览器常常还端着自己那份旧的
         （Service Worker 的壳缓存 ＋ HTTP 的启发式缓存），
         表现就是「刷新了但什么都没变」。
         带上版本号＝每次改完把下面的号 +1，浏览器必定回源取新的。
         号跟 sw.js 的 VER 一起走（壳缓存按版本分桶）。 -->
-<link rel="stylesheet" href="css/themes.css?v=120193">
-<link rel="stylesheet" href="css/muse.css?v=120193">
-<link rel="stylesheet" href="css/muse-views.css?v=120193">
-<link rel="stylesheet" href="css/winter.css?v=120193">
+<link rel="stylesheet" href="css/themes.css?v=120256">
+<link rel="stylesheet" href="css/muse.css?v=120256">
+<link rel="stylesheet" href="css/muse-views.css?v=120256">
+<link rel="stylesheet" href="css/winter.css?v=120256">
 <!-- 默认雪天的首屏地平线是 LCP 元素；HTML 先发现，避免等聊天页挂载才请求。 -->
 <link rel="preload" as="image" href="assets/winter/horizon-snow.webp" fetchpriority="high">
+<!-- 护眼首屏防白闪（2026-12-03）：care.js 还没到，先按上一次的暖屏缓存挂上。 -->
+<script>
+(function(){try{var o=JSON.parse(localStorage.getItem("xz-eye-boot")||"{}");if(o&&o.on){var r=document.documentElement;r.setAttribute("data-eye","1");r.style.setProperty("--eye-warm",(Math.max(0,Math.min(60,+o.warm||0))/60*0.35).toFixed(3));r.style.setProperty("--eye-dim",(Math.max(0,Math.min(30,+o.dim||0))/30*0.30).toFixed(3));}}catch(e){}})();
+</script>
 </head>
 <body>
 
@@ -76,51 +96,57 @@
     <p class="boot-note"></p>
   </div>
 
-<script defer src="js/version.js?v=120193"></script>
+<script defer src="js/version.js?v=120256"></script>
 <!-- 诊断（2026-11-30）：排在这里是为了**错误沉淀挂得早**——它会接 window error /
      unhandledrejection，core/app 起不来那一发也抓得到。展示部分点开面板才算。 -->
-<script defer src="js/diag.js?v=120193"></script>
-<script data-lazy-src="js/changelog.js?v=120193"></script>
-<script defer src="js/seed.js?v=120193"></script>
-<script defer src="js/core.js?v=120193"></script>
-<script data-lazy-src="js/lang-table.js?v=120193"></script>
-<script defer src="js/lang.js?v=120193"></script>
-<script defer src="js/sound.js?v=120193"></script>
-<script defer src="js/native.js?v=120193"></script>
-<script defer src="js/notify.js?v=120193"></script>
-<script defer src="js/keepalive.js?v=120193"></script>
-<script data-lazy-src="js/cardio.js?v=120193"></script>
-<script data-lazy-src="js/vendor/fflate.js?v=120193"></script>
-<script data-lazy-src="js/divine.js?v=120193"></script>
-<script defer src="js/stickers.js?v=120193"></script>
-<script defer src="js/media.js?v=120193"></script>
+<script defer src="js/diag.js?v=120256"></script>
+<script data-lazy-src="js/changelog.js?v=120256"></script>
+<script defer src="js/seed.js?v=120256"></script>
+<script defer src="js/core.js?v=120256"></script>
+<!-- 作息与护眼（2026-12-03）：休息闸 / 暖屏 / 夜间限用。 -->
+<script defer src="js/care.js?v=120256"></script>
+<script defer src="js/takeout-art.js?v=120256"></script>
+<script defer src="js/archive-idb.js?v=120256"></script>
+<script data-lazy-src="js/lang-table.js?v=120256"></script>
+<script defer src="js/lang.js?v=120256"></script>
+<script defer src="js/sound.js?v=120256"></script>
+<script defer src="js/native.js?v=120256"></script>
+<script defer src="js/notify.js?v=120256"></script>
+<script defer src="js/keepalive.js?v=120256"></script>
+<script data-lazy-src="js/cardio.js?v=120256"></script>
+<script data-lazy-src="js/vendor/fflate.js?v=120256"></script>
+<script data-lazy-src="js/divine.js?v=120256"></script>
+<script defer src="js/stickers.js?v=120256"></script>
+<script defer src="js/media.js?v=120256"></script>
 <!-- 选图来源（2026-12-02）：全站图片文件框在手机上只给相册，补一条「浏览文件」。
      捕获层必须挂在所有会点 input 的模块之前，所以紧跟 media.js。 -->
-<script defer src="js/img-source.js?v=120193"></script>
-<script defer src="js/minimax.js?v=120193"></script>
-<script defer src="js/viewport.js?v=120193"></script>
-<script defer src="js/ask.js?v=120193"></script>
-<script defer src="js/glyph.js?v=120193"></script>
-<script data-lazy-src="js/spirit.js?v=120193"></script>
-<script data-lazy-src="js/period.js?v=120193"></script>
-<script data-lazy-src="js/view-cards.js?v=120193"></script>
-<script data-lazy-src="js/shop-art.js?v=120193"></script>
-<script data-lazy-src="js/gift-panel.js?v=120193"></script>
-<script data-lazy-src="js/view-chuanxun.js?v=120193"></script>
-<script data-lazy-src="js/view-shop.js?v=120193"></script>
-<script data-lazy-src="js/view-letter.js?v=120193"></script>
-<script data-lazy-src="js/view-xinxun.js?v=120193"></script>
-<script data-lazy-src="js/view-glyph.js?v=120193"></script>
-<script data-lazy-src="js/view-profile.js?v=120193"></script>
-<script data-lazy-src="js/view-spirit.js?v=120193"></script>
-<script data-lazy-src="js/view-period.js?v=120193"></script>
-<script defer src="js/winter.js?v=120193"></script>
-<script defer src="js/boot.js?v=120193"></script>
-<script defer src="js/custom-look.js?v=120193"></script>
-<script defer src="js/backnav.js?v=120193"></script>
-<script defer src="js/app.js?v=120193"></script>
-<script defer src="js/swipe-nav.js?v=120193"></script>
-<script defer src="js/update-check.js?v=120193"></script>
+<script defer src="js/img-source.js?v=120256"></script>
+<script defer src="js/minimax.js?v=120256"></script>
+<script defer src="js/viewport.js?v=120256"></script>
+<script defer src="js/ask.js?v=120256"></script>
+<script defer src="js/glyph.js?v=120256"></script>
+<script data-lazy-src="js/spirit.js?v=120256"></script>
+<script data-lazy-src="js/period.js?v=120256"></script>
+<script data-lazy-src="js/view-cards.js?v=120256"></script>
+<script data-lazy-src="js/shop-art.js?v=120256"></script>
+<script data-lazy-src="js/gift-panel.js?v=120256"></script>
+<script data-lazy-src="js/view-chuanxun.js?v=120256"></script>
+<script data-lazy-src="js/view-shop.js?v=120256"></script>
+<script data-lazy-src="js/view-letter.js?v=120256"></script>
+<script data-lazy-src="js/view-xinxun.js?v=120256"></script>
+<script data-lazy-src="js/view-glyph.js?v=120256"></script>
+<script data-lazy-src="js/view-profile.js?v=120256"></script>
+<script data-lazy-src="js/view-spirit.js?v=120256"></script>
+<script data-lazy-src="js/view-period.js?v=120256"></script>
+<script defer src="js/winter.js?v=120256"></script>
+<script defer src="js/boot.js?v=120256"></script>
+<script defer src="js/custom-look.js?v=120256"></script>
+<script defer src="js/backnav.js?v=120256"></script>
+<!-- 监视总页（2026-12-03）：全天常驻、多人、按人开关。 -->
+<script defer src="js/watch.js?v=120256"></script>
+<script defer src="js/app.js?v=120256"></script>
+<script defer src="js/swipe-nav.js?v=120256"></script>
+<script defer src="js/update-check.js?v=120256"></script>
 </body>
 </html>
 
