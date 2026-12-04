@@ -1,7 +1,7 @@
 /* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v120292';
+const VER = 'xz-v1796392999';
 const SHELL = [
   './',
   './index.html',
@@ -44,6 +44,7 @@ const SHELL = [
   './js/minimax.js',
   './js/viewport.js',
   './js/ask.js',
+  './js/survey.js',
   './js/glyph.js',
   './js/spirit.js',
   './js/period.js',
@@ -93,10 +94,17 @@ function cacheKey(u) {
 
 self.addEventListener('install', (e) => {
   /* 逐件入壳：addAll 是一锤子买卖，清单里任何一件 404 就整批 reject，
-     skipWaiting 跟着不跑，新 worker 一直挂在 waiting。一件坏图不该拖住换代。 */
+     skipWaiting 跟着不跑，新 worker 一直挂在 waiting。一件坏图不该拖住换代。
+     ⚠ 每一件都用 cache:'reload' 抓（2026-12-04）：c.add(url) 走的是浏览器
+     HTTP 缓存，GitHub Pages 给静态文件 max-age=600 —— 十分钟内来过的设备
+     会把**上一次部署**的字节装进这一代壳，于是「新 HTML ＋ 旧 core.js」混着
+     跑（荣耀 50 / Edge「字卡库无法显示：t.drawerCfg is not a function」真因）。
+     reload 绕过 HTTP 缓存直接回源，装进来的就是这一次部署的字节。
+     与 build-dist 的资源戳是一对：一个让 URL 每次都变，一个让内容对得上。 */
   e.waitUntil(
     caches.open(VER)
-      .then((c) => Promise.all(SHELL.map((u) => c.add(cacheKey(u)).catch(() => {}))))
+      .then((c) => Promise.all(SHELL.map((u) =>
+        c.add(new Request(cacheKey(u), { cache: 'reload' })).catch(() => {}))))
       .then(() => self.skipWaiting())
       .catch(() => { self.skipWaiting(); })
   );
@@ -122,7 +130,12 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   async function fetchAndCache(request) {
-    const res = await fetch(request, { cache: 'no-cache' });
+    /* 页面自己带 cache:'reload' 来的请求（js/update-check.js 点「立即刷新」时
+       会把本页引的那批 JS/CSS 各抓一遍）必须把 reload 一路传下去：它要的是
+       **绕过浏览器 HTTP 缓存**（GitHub Pages max-age=600；没盖戳的部署 URL 又不变，
+       照 no-cache 走还可能吃到上一份）。其余照旧 revalidate。 */
+    const mode = request.cache === 'reload' ? 'reload' : 'no-cache';
+    const res = await fetch(request, { cache: mode });
     const copy = res.clone();
     caches.open(VER).then((c) => c.put(cacheKey(request), copy)).catch(() => {});
     return res;
