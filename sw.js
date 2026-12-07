@@ -1,7 +1,7 @@
-/* 序字卡 · Service Worker
+﻿/* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v1796477561';
+const VER = 'xz-v1796644795';
 const SHELL = [
   './',
   './index.html',
@@ -48,12 +48,15 @@ const SHELL = [
   './js/survey.js',
   './js/bubbles.js',
   './js/paper.js',
+  './js/sparks.js',
+  './js/ta-rua.js',
   './js/calm.js',
   './js/knock.js',
   './js/together.js',
   './js/glyph.js',
   './js/spirit.js',
   './js/period.js',
+  './js/onsen.js',
   './js/view-cards.js',
   './js/shop-art.js',
   './js/gift-panel.js',
@@ -66,6 +69,7 @@ const SHELL = [
   './js/view-spirit.js',
   './js/view-rua.js',
   './js/view-period.js',
+  './js/view-onsen.js',
   './js/winter.js',
   './js/boot.js',
   './js/custom-look.js',
@@ -111,9 +115,24 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(VER)
       .then((c) => Promise.all(SHELL.map((u) =>
-        c.add(new Request(cacheKey(u), { cache: 'reload' })).catch(() => {}))))
-      .then(() => self.skipWaiting())
-      .catch(() => { self.skipWaiting(); })
+        c.add(new Request(cacheKey(u), { cache: 'reload' }))
+          .then(() => ({ u: cacheKey(u), ok: 1 }), () => ({ u: cacheKey(u), ok: 0 })))))
+      .then((got) => {
+        /* 一件坏图不该拖住换代（原意）；但**整批都没装上**是另一回事：
+           升级时正好断网（地铁、弱网，手机上很常见），几十件全被吞掉，
+           这里照旧 skipWaiting ＋ activate 删旧壳 → 用户下一次打开就是空壳白屏，
+           卡在开屏连聊天页都进不去。
+           ⚠ 判据按**文件种类**，不按件数：SHELL 里 './' 与 './index.html' 是同一份，
+             数件数会把它算成两件、照样放行（2026-12-06 量具当场抓到）。
+             首页与 core.js 都到手才算这一代可交付；不够就删掉半成品、留在 waiting，
+             旧壳继续服务，下次联网再装。 */
+        const okUrls = got.filter((x) => x.ok).map((x) => x.u);
+        const hasIndex = okUrls.some((u) => /\/index\.html$/.test(u) || /\/$/.test(u));
+        const hasCore = okUrls.some((u) => /\/js\/core\.js$/.test(u));
+        if (hasIndex && hasCore) return self.skipWaiting();
+        return caches.delete(VER);
+      })
+      .catch(() => {})
   );
 });
 
