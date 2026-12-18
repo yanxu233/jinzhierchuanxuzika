@@ -106,6 +106,12 @@ function ok(name, cond, extra) {
     await send('Network.enable');
     await send('Network.setCacheDisabled', { cacheDisabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: true, screenWidth: VW, screenHeight: VH });
+    /* 2026-12-04：kickRepaint（挪 body 透明度逼 WebView 重合成）收成**只给安卓**——
+       iOS 没有那条灰屏病，跟着键盘重合成整页只是掉帧。这里量的是安卓 WebView
+       那条兜底，所以 UA 必须是安卓；桌面 UA 下它本来就不该发生（反向见 K）。 */
+    await send('Network.setUserAgentOverride', {
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
+    });
 
     const token = String(Date.now());
     await send('Page.navigate', { url: BASE + '?_ka=' + token });

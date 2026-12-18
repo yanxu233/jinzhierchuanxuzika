@@ -72,6 +72,10 @@ public final class XzFloatView {
     private boolean folded = false;
     private String uiKey = "";
     private Runnable ticker;
+    /* 按钮/状态字（2026-12-04 三轮）：网页按语言折好交来，原生只照抄；
+       没有载荷时回落简体，行为与以前一样。 */
+    private String lbAnswer = "接听", lbReject = "拒绝", lbExpand = "展开", lbHangup = "挂断",
+        lbIncoming = "来电", lbCalling = "呼叫中…", lbVoice = "语音", lbVideo = "视频";
 
     private float downX, downY;
     private int startX, startY;
@@ -123,6 +127,17 @@ public final class XzFloatView {
             String nextStyle = o.optString("style", "classic");
             if (!"deco".equals(nextStyle) && !"bubble".equals(nextStyle)) nextStyle = "classic";
             style = nextStyle;
+            JSONObject lbl = o.optJSONObject("labels");
+            if (lbl != null) {
+                lbAnswer = lbl.optString("answer", lbAnswer);
+                lbReject = lbl.optString("reject", lbReject);
+                lbExpand = lbl.optString("expand", lbExpand);
+                lbHangup = lbl.optString("hangup", lbHangup);
+                lbIncoming = lbl.optString("incoming", lbIncoming);
+                lbCalling = lbl.optString("calling", lbCalling);
+                lbVoice = lbl.optString("voice", lbVoice);
+                lbVideo = lbl.optString("video", lbVideo);
+            }
 
             if (root == null) build(night);
             else paintTheme(night);
@@ -137,18 +152,18 @@ public final class XzFloatView {
                 folded = !"classic".equals(style) && !"incoming".equals(state);
             }
             if ("incoming".equals(state)) {
-                primaryText.setText("接听");  primaryAction = "answer";
-                secondaryText.setText("拒绝"); secondaryAction = "reject";
-                timeText.setText("来电了");
+                primaryText.setText(lbAnswer);  primaryAction = "answer";
+                secondaryText.setText(lbReject); secondaryAction = "reject";
+                timeText.setText(lbIncoming);
                 stopTicker();
             } else if ("calling".equals(state)) {
-                primaryText.setText("展开");  primaryAction = "expand";
-                secondaryText.setText("挂断"); secondaryAction = "hangup";
-                timeText.setText("呼叫中…");
+                primaryText.setText(lbExpand);  primaryAction = "expand";
+                secondaryText.setText(lbHangup); secondaryAction = "hangup";
+                timeText.setText(lbCalling);
                 stopTicker();
             } else {
-                primaryText.setText("展开");  primaryAction = "expand";
-                secondaryText.setText("挂断"); secondaryAction = "hangup";
+                primaryText.setText(lbExpand);  primaryAction = "expand";
+                secondaryText.setText(lbHangup); secondaryAction = "hangup";
                 startTicker();
             }
             setAvatar(o.optString("avatar", ""), o.optString("name", "TA"));
@@ -375,7 +390,7 @@ public final class XzFloatView {
                 if (root == null || !"connected".equals(state)) return;
                 long ms = startAt > 0 ? System.currentTimeMillis() - startAt : 0;
                 long s = Math.max(0, ms / 1000);
-                String txt = (video ? "视频" : "语音") + " · " + (s / 60) + ":"
+                String txt = (video ? lbVideo : lbVoice) + " · " + (s / 60) + ":"
                         + String.format(java.util.Locale.ROOT, "%02d", s % 60);
                 if (!txt.equals(timeText.getText().toString())) timeText.setText(txt);
                 if (root != null) root.postDelayed(this, 1000);
@@ -456,19 +471,25 @@ public final class XzFloatView {
     }
 
     private void send(String action) {
+        sendAction(ctx, action);
+    }
+
+    /** 把一枚浮窗动作送回 App（聊天小窗的通话条也走这里，判定只留网页那一份）。
+        action：answer / reject / hangup / expand；不认识的按 expand 处理。 */
+    static void sendAction(Context c, String action) {
         int code;
         if ("answer".equals(action)) code = CODE_ANSWER;
         else if ("reject".equals(action)) code = CODE_REJECT;
         else if ("hangup".equals(action)) code = CODE_HANGUP;
         else { action = "expand"; code = CODE_EXPAND; }
         try {
-            Intent i = new Intent(ctx, MainActivity.class);
+            Intent i = new Intent(c, MainActivity.class);
             i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP
                     | Intent.FLAG_ACTIVITY_NEW_TASK);
             i.putExtra(EXTRA_ACTION, action);
             int f = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) f |= PendingIntent.FLAG_IMMUTABLE;
-            PendingIntent.getActivity(ctx, code, i, f).send();
+            PendingIntent.getActivity(c, code, i, f).send();
         } catch (Exception ignored) {}
     }
 

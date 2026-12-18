@@ -5,7 +5,8 @@
    光靠截图只能猜。这里给两条只读的出口，都在「设置 → 这台设备」里：
      · 信息诊断：应用与设备、运行环境、存档体量、关键设置、APK 原生状态、最近错误；
      · 屏幕诊断：视口 / 安全区 / 键盘、横向溢出、过小字号、浮层 z-index、当前页面。
-   两页都能「复制」和「导出 .txt」；导出的文件走 XZ.download（APK 里直接落「下载」）。
+   两页都能「复制」和「导出 .txt」；导出的文件走 XZ.download（APK 里分片交给原生写「下载」，
+   写不进去会自己弹系统「另存为」）。
 
    错误沉淀从本文件加载那一刻就挂上（它排在 core.js 之前）：window error、
    unhandledrejection、资源加载失败，各记最近 40 条到 localStorage——
@@ -145,7 +146,46 @@
       return XZ.apkFloatOn() ? '开' : '关';
     }, '?'));
     parts.push('夜间免打扰=' + (s.nightDnd ? '开' : '关'));
-    parts.push('被监视=' + (safe(function () { return XZ.watchOn && XZ.watchOn(); }, false) ? '开' : '关'));
+    parts.push('监视=' + safe(function () {
+      if (!XZ.watchAlways) return '?';
+      var cid = XZ.contactId ? XZ.contactId() : '';
+      return (XZ.watchAlways(cid) ? '开' : '关') + (XZ.watchGlobalText ? ' · ' + XZ.watchGlobalText() : '');
+    }, '?'));
+    /* 精简入口与功能开关（2026-12-04）：抽屉「其他功能」整组消失的报障（OPPO Reno14 /
+       荣耀 50）根因就是 perm.lean 开着——以前诊断里不报，光看截图只能猜。
+       这里 runtime 才跑，permOn / featsOffCount 到那时都已加载（diag.js 虽排在 core.js 前）。 */
+    parts.push('精简入口=' + safe(function () {
+      return XZ.permOn ? (XZ.permOn('lean') ? '开（抽屉其他功能收着）' : '关') : '?';
+    }, '?'));
+    parts.push('功能收着=' + safe(function () {
+      return XZ.featsOffCount ? (XZ.featsOffCount() + ' 枚') : '?';
+    }, '?'));
+    /* 提问二期（2026-12-04）：反问 / 问卷 / 换题型 / 题池与题型库。
+       以后报「TA 怎么不问」「题库里的题怎么没被抽到」，看这一行就能定位。 */
+    parts.push('提问=' + safe(function () {
+      var cid = XZ.contactId ? XZ.contactId() : '';
+      var pool = XZ.askPool ? XZ.askPool(cid).length : '?';
+      var all = XZ.askPoolAll ? XZ.askPoolAll(cid).length : '?';
+      /* 共享题库（2026-12-05）：报「全库 N 道 · 这一位可问 M 道」——
+         报「TA 怎么不问」时先看 M 是不是 0（题在库里，但没给这位权限）。 */
+      var bank = '?';
+      if (XZ.askBank) {
+        var items = XZ.askBank(cid).items;
+        var can = items.filter(function (it) {
+          return XZ.askBankCan ? XZ.askBankCan(cid, it.id) : true;
+        }).length;
+        bank = items.length + '（这一位可问 ' + can + '）';
+      }
+      var tc = XZ.askTypes ? XZ.askTypes(cid) : null;
+      var sf = XZ.askSurveyFrom ? XZ.askSurveyFrom(cid) : null;
+      return '反问 ' + (XZ.askBackPct ? XZ.askBackPct(cid) : '?') + '%'
+        + ' · 问卷 ' + (XZ.askSurveyPct ? XZ.askSurveyPct(cid) : '?') + '%'
+        + ' · 发出 ' + (XZ.askEchoPct ? XZ.askEchoPct(cid) : '?') + '%'
+        + ' · 闲聊 ' + (XZ.askChatPct ? XZ.askChatPct(cid) : '?') + '%'
+        + (sf ? '（' + (sf.history ? '历史' : '') + (sf.bank ? (sf.history ? '+题库' : '题库') : '') + '）' : '')
+        + (tc ? ' · 换题型 ' + (tc.on ? '开（文字' + tc.text + '% / 多选转单选' + tc.single + '%）' : '关') : '')
+        + ' · 题池 ' + pool + '/' + all + ' · 题库 ' + bank;
+    }, '?'));
     return parts.join(' · ');
   }
 
@@ -270,6 +310,19 @@
       L.push('--- APK 原生 ---');
       L.push('版本: ' + (na.versionName || '?') + '（' + (na.versionCode || '?') + '）');
       L.push('WebView: ' + (na.webView || '?'));
+      /* 输入管线（2026-12-04）：「字总到末尾 / 只能粘一行」的判据就在这两格。
+         壳类名应是 XzWebView；「简化键盘」必须是关——开着＝Chromium 自己的
+         IME 管线不在场，输入法拿不到插入点，打什么都落在末尾。 */
+      L.push('输入管线: ' + (na.wvClass || '?') + ' · 简化键盘: ' +
+        (na.captureInput === true ? '⚠ 开着（字会落到末尾）' : '关'));
+      /* 输入框接管（2026-12-04 第八轮）：Android/iOS 上聊天输入是 contenteditable 那只
+         可见框，原 textarea 退成 1px 幽灵。真机「键盘起来了、框里一片空白」就是焦点被
+         内核留在了幽灵上——拉回与捞回的次数记在这里（两格都是 0＝走的是正常链路）。 */
+      L.push('输入框接管: ' + safe(function () {
+        var st = XZ.ceStat || {};
+        return (XZ.ceOn === true ? '可编辑框' : '原生框') +
+          ' · 焦点拉回 ' + (st.handover || 0) + ' · 字捞回 ' + (st.rescued || 0);
+      }, '?'));
       L.push('通知权限: ' + (na.notif || '?') + ' · 悬浮窗: ' + yes(na.overlay));
       /* 两张系统小窗出不来时，先看这一行：开关是本机偏好、悬浮窗是系统权限，
          两件都满足才浮得出来（2026-12-01 用户报「小窗没了」后补的判据）。 */
@@ -420,8 +473,16 @@
     var vh = vhProbe();
     var sa = envSafe();
     var kb = safe(function () {
-      return (getComputedStyle(document.documentElement).getPropertyValue('--kb') || '').trim();
+      return (getComputedStyle(document.documentElement).getPropertyValue('--xzk-kb') || '').trim();
     }, '');
+    /* 原生量到的键盘高（APK 壳才有）：与网页那一路对一眼，就能分出
+       「ROM 没把键盘报给 WebView」还是「网页没补」。
+       raw＝原生量到的总高、pad＝内容层已经让掉、need＝还要网页补的。 */
+    var nk = safe(function () {
+      if (!window.XZAndroid || typeof XZAndroid.diagNative !== 'function') return null;
+      var o = JSON.parse(XZAndroid.diagNative());
+      return { raw: Number(o.kbRaw) || 0, pad: Number(o.kbPad) || 0, need: Number(o.kb) || 0 };
+    }, null);
     var docW = safe(function () { return document.documentElement.scrollWidth; }, 0);
     var S = window.screen || {};
 
@@ -445,7 +506,47 @@
     L.push('--xzk-safe-top: ' + safe(function () {
       return (getComputedStyle(document.documentElement).getPropertyValue('--xzk-safe-top') || '0px').trim();
     }, '?'));
-    L.push('键盘 --kb: ' + (kb || '0px') + (parseFloat(kb) > 0 ? '（键盘弹起中）' : ''));
+    L.push('键盘 --xzk-kb: ' + (kb || '0px') + (parseFloat(kb) > 0 ? '（键盘弹起中）' : ''));
+    L.push('原生键盘高: ' + (nk == null ? '无原生桥（浏览器）'
+      : ('量到 ' + nk.raw + 'px · 布局已让 ' + nk.pad + 'px · 还要网页补 ' + nk.need + 'px' +
+        (nk.raw <= 0 ? '（原生也没量到）' : ''))));
+    /* 底栏到底在不在可视区里：量到键盘时最该看这一行（2026-12-02 荣耀 X50）。
+       ROM 不缩 visualViewport 时它给出的还是整屏高，所以键盘底要从原生那份扣。 */
+    L.push((function () {
+      var comp = document.querySelector('.cx .composer');
+      if (!comp) return '底栏: 这一页没有聊天底栏';
+      var r = comp.getBoundingClientRect();
+      var vis = (visualViewport ? visualViewport.height + (visualViewport.offsetTop || 0) : window.innerHeight);
+      if (nk && nk.raw > 0) vis = Math.min(vis, Math.round((S.height || vis) - nk.raw));
+      return '底栏: top=' + Math.round(r.top) + ' · bottom=' + Math.round(r.bottom) +
+        ' · 可视区下缘=' + Math.round(vis) +
+        (r.bottom > vis + 1 ? ' ⚠ 被挡 ' + Math.round(r.bottom - vis) + 'px' : ' ✓ 在可视区内');
+    })());
+    /* 最近一次编辑时的可视区（2026-12-02）：键盘收起后 --kb 会归零，光看上面那行
+       分不出「键盘压根没量到」。这里把焦点那一刻的几个数原样留下，
+       报「输入框被输入法遮住」时，截图里就能直接看出设备到底报了哪些值。 */
+    L.push((function () {
+      var lf = null;
+      try { lf = XZ.viewport && XZ.viewport.lastFocus ? XZ.viewport.lastFocus() : null; } catch (e) {}
+      if (!lf) return '最近编辑: 这次打开后还没点过输入框';
+      var ago = Math.max(0, Math.round((Date.now() - lf.at) / 1000));
+      return '最近编辑: ' + ago + ' 秒前 · dvh=' + lf.layoutH + ' · vv=' + lf.vvH +
+        ' · vvTop=' + lf.vvTop + ' · inner=' + lf.inner +
+        ' · 算出 --xzk-kb=' + lf.pix + (lf.byInner > 90 ? '（走了 innerHeight 那一路）' : '') +
+        (lf.nativeKb ? ' · 原生报 ' + lf.nativeKb + 'px' : '') +
+        (lf.vkb ? ' · 全屏键盘报 ' + lf.vkb + 'px' : '') +
+        ' · 焦点 ' + (lf.active || '?');
+    })());
+    /* 光标被甩的账（2026-12-02）：报「字跑到末尾」时，这几个数就是凭据——
+       fling＝平台把选区甩到末尾的次数，fix／bi／layout＝我们各在哪一层搬回去。
+       全是 0 ＝这台机器这次没出现，别拿它当有病。 */
+    L.push((function () {
+      var s = null;
+      try { s = XZ.caretStats ? XZ.caretStats() : null; } catch (e) {}
+      if (!s) return '光标纠位: 这一版没有计数器';
+      return '光标纠位: 平台甩到末尾 ' + s.fling + ' 次 · 组词后搬回 ' + s.fix +
+        ' · 落字前纠位 ' + s.bi + ' · 键盘弹起后放回 ' + s.layout;
+    })());
     L.push('');
     L.push('--- 检查 ---');
     L.push((over.list.length ? '✗' : '✓') + ' 横向溢出：' + (over.list.length ? over.list.length + ' 枚（扫了 ' + over.scanned + '/' + over.total + ' 个节点）' : '没找到越界元素（扫了 ' + over.scanned + ' 个节点）'));
@@ -454,7 +555,10 @@
     L.push((small.length ? '✗' : '✓') + ' 字号地板（正文 ≥11px）：' + (small.length ? small.length + ' 枚偏小' : '符合'));
     small.forEach(function (s) { L.push('    ' + s); });
     L.push('✓ 视口单位：dvh 与 inner 高差 ' + Math.abs((vh['100dvh'] || window.innerHeight) - window.innerHeight) + 'px');
-    L.push((parseFloat(kb) > 0 ? '⚠' : '✓') + ' 键盘让位：' + (parseFloat(kb) > 0 ? '键盘弹起 ' + kb + '，正文区应已缩' : '键盘没弹起'));
+    L.push((parseFloat(kb) > 0 ? '⚠' : '✓') + ' 键盘让位：' +
+      (parseFloat(kb) > 0 ? '键盘弹起 ' + kb + '，正文区应已缩'
+        : (nk && nk.need > 0 ? '⚠ 原生量到键盘、还要补 ' + nk.need + 'px，网页没补上'
+          : (nk && nk.raw > 0 ? '布局已让过（原生量到 ' + nk.raw + 'px，不用网页再补）' : '键盘没弹起'))));
     L.push('');
     L.push('--- 浮层（fixed/sticky，z≥20，取最高 8 层） ---');
     if (!ly.length) L.push('无');

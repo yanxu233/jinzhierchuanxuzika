@@ -393,6 +393,94 @@ function getJSON(p) {
     leaveLine ? ok('踢人落系统行', leaveLine) : no('踢人落系统行');
     await ev('XZ.closeSheet()');
 
+    console.log('\n[7b] 我 · 在这个群里：群聊能设自己的群头像与昵称');
+    await ev(`XZ.openGroupEditor(${JSON.stringify(gid)})`);
+    await sleep(450);
+    const meSec = await ev(`(function(){
+      var sec = [].some.call(document.querySelectorAll('.lk-sec'), function (x) {
+        return /我 · 在这个群里/.test(x.textContent || '');
+      });
+      return { name: !!document.querySelector('#grMeName'), ava: !!document.querySelector('#grMeAva'), sec: sec };
+    })()`);
+    (meSec.name && meSec.ava && meSec.sec)
+      ? ok('群编辑器里有「我 · 在这个群里」一格（头像＋昵称）', JSON.stringify(meSec))
+      : no('群编辑器里有「我 · 在这个群里」一格（头像＋昵称）', JSON.stringify(meSec));
+    /* 真选一张图：1×1 PNG → File → input.files → change，与用户点「上传我的群头像」同一条路。 */
+    await ev(`(function(){
+      var bin = atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+      var u = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      var dt = new DataTransfer();
+      dt.items.add(new File([u], 'me.png', { type: 'image/png' }));
+      var inp = document.querySelector('#grMeFile');
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    const mePv = await until(`!!document.querySelector('#grMeAva img')`, 5000, 100);
+    mePv ? ok('选图后当场换预览') : no('选图后当场换预览');
+    await ev(`(function(){ document.querySelector('#grMeName').value = '群里的我'; return true; })()`);
+    await mouseClick('#grSave');
+    await sleep(650);
+    const meSaved = await ev(`XZ.meOf(${JSON.stringify(gid)})`);
+    (meSaved.name === '群里的我' && /^data:image\//.test(meSaved.avatar))
+      ? ok('我的群昵称与头像落进这个群', JSON.stringify({ name: meSaved.name, ava: meSaved.avatar.slice(0, 24) }))
+      : no('我的群昵称与头像落进这个群', JSON.stringify(meSaved));
+    const meNameRT = await ev(`XZ.meName(${JSON.stringify(gid)})`);
+    meNameRT === '群里的我' ? ok('meName 读这个群的昵称') : no('meName 读这个群的昵称', meNameRT);
+    const meHTMLEl = await ev(`XZ.meHTML(${JSON.stringify(gid)})`);
+    /<img src="data:image\//.test(meHTMLEl) ? ok('meHTML 用这个群的头像') : no('meHTML 用这个群的头像', meHTMLEl.slice(0, 60));
+    await ev('XZ.closeDrawer()');
+    await ev(`XZ.switchContact(${JSON.stringify(gid)})`);
+    await sleep(500);
+    const meInRow = await until(`(function(){
+      var imgs = document.querySelectorAll('.msg-out .mav.me img');
+      return imgs.length ? imgs[imgs.length - 1].getAttribute('src') : '';
+    })()`, 5000, 150);
+    /^data:image\//.test(meInRow) ? ok('群里我自己那条消息的头像换成新图') : no('群里我自己那条消息的头像换成新图', String(meInRow).slice(0, 60));
+
+    console.log('\n[7c] 群聊不出每日留言：不抽句、不投卡、不排钟、老卡按普通文字读');
+    const c0Daily = await ev(`(function(){
+      XZ.dailyCardTick();
+      var ms = XZ.chat('c0').msgs;
+      for (var i = ms.length - 1; i >= 0; i--) if (ms[i].kind === 'daily' && ms[i].daily) return ms[i].id;
+      return '';
+    })()`);
+    c0Daily ? ok('单聊照旧每天一张今日留言卡（反向对照）', c0Daily) : no('单聊照旧每天一张今日留言卡（反向对照）');
+    const gEnsure = await ev(`XZ.dailyEnsure(${JSON.stringify(gid)})`);
+    (gEnsure === null) ? ok('dailyEnsure 对群直接回空（不抽今天那句）') : no('dailyEnsure 对群直接回空（不抽今天那句）', JSON.stringify(gEnsure));
+    const gLogNew = await ev(`!((XZ.data.dailyLogByCid || {})[${JSON.stringify(gid)}])`);
+    gLogNew ? ok('群名下不新起每日留言的账') : no('群名下不新起每日留言的账', '已有账');
+    await ev(`XZ.dailyCardTick()`);
+    const gDailyN = await ev(`XZ.chat(${JSON.stringify(gid)}).msgs.filter(function (m) { return m.kind === 'daily'; }).length`);
+    gDailyN === 0 ? ok('群聊里一张今日留言卡都不投') : no('群聊里一张今日留言卡都不投', 'n=' + gDailyN);
+    const gReply = await ev(`XZ.dailyReply('回一句', ${JSON.stringify(gid)})`);
+    (gReply && gReply.ok === false && gReply.why === 'group')
+      ? ok('群里回不了每日留言（ok:false / why:group）', JSON.stringify(gReply))
+      : no('群里回不了每日留言（ok:false / why:group）', JSON.stringify(gReply));
+    /* 老档里落在群名下的在途回复：dailyTick 也不该再递。 */
+    await ev(`(function(){
+      XZ.data.dailyLogByCid = XZ.data.dailyLogByCid || {};
+      XZ.data.dailyLogByCid[${JSON.stringify(gid)}] = [{ d: new Date().toDateString(), t: Date.now(), text: '旧留言', mine: '旧回话', mineAt: Date.now() - 1000, ta: '', taAt: Date.now() - 500, taDone: false, miss: false }];
+      return true;
+    })()`);
+    const gMsgBefore = await ev(`XZ.chat(${JSON.stringify(gid)}).msgs.length`);
+    await ev(`XZ.dailyTick()`);
+    await sleep(350);
+    const gMsgAfter = await ev(`XZ.chat(${JSON.stringify(gid)}).msgs.length`);
+    (gMsgAfter === gMsgBefore) ? ok('群聊不递老档里那条在途留言（反向对照）') : no('群聊不递老档里那条在途留言（反向对照）', gMsgBefore + '→' + gMsgAfter);
+    /* 老卡（已经在群里的 m.daily）按普通文字气泡读，不再画成留言卡。 */
+    await ev(`XZ.push('ta', '旧留言那句', { kind: 'daily', daily: { d: new Date().toDateString(), text: '旧留言那句', mine: '', ta: '' } }, ${JSON.stringify(gid)})`);
+    await ev('XZ.touch()');
+    await sleep(600);
+    const noDmc = await ev(`!document.querySelector('.dmc-card')`);
+    const hasDmText = await ev(`(function(){
+      var rows = document.querySelectorAll('.msg .msg-bubble');
+      for (var i = rows.length - 1; i >= 0; i--) if (/旧留言那句/.test(rows[i].textContent || '')) return true;
+      return false;
+    })()`);
+    (noDmc && hasDmText) ? ok('群里的老留言卡按普通文字气泡读（不再画卡）') : no('群里的老留言卡按普通文字气泡读（不再画卡）', 'noDmc=' + noDmc + ' text=' + hasDmText);
+
     console.log('\n[8] 闸门：群页通话钮在（选人拨）／外观页无装扮页签／齿轮无回复设置与通话设置行／长按头像不进精神体／信箱 chips 无群');
     /* 2026-11-26 群通话上线：钮不再藏；点开菜单还是只有语音/视频两枚，
        选中哪一档才摊选人名单。反向对照：没有活成员时才藏。 */
@@ -401,12 +489,15 @@ function getJSON(p) {
     const menuTwo = await ev('document.querySelectorAll("#cxCallMenu [data-call]").length === 2');
     menuTwo ? ok('群通话菜单仍是两枚') : no('群通话菜单仍是两枚');
     /* 2026-11-28 装扮并进「外观」当第四枚页签：群里那道守卫从「抽屉不摆 deco 行」
-       变成「外观页签里没有装扮那一枚」（openAppearance 按 isGroup 收）。 */
+       变成「外观页签里没有装扮那一枚」（openAppearance 按 isGroup 收）。
+       2026-12-03 美化设置多了一枚「屏幕」页签（屏幕适配／底栏按钮／开屏图片搬进来），
+       2026-12-16 又多「字体」一枚（全站字体独立成页），总数从七／八变成 八／九；
+       判据仍只钉「有没有 deco 那一枚」＋总数。 */
     await ev('XZ.openDrawer(); XZ.closeDrawer(); XZ.openAppearance(); 1');
     await sleep(500);
     const decoTabGone = await ev('!document.querySelector(\'.sheet-tabs [data-tk="deco"]\')'
-      + ' && document.querySelectorAll(".sheet-tabs [data-tk]").length === 5');
-    decoTabGone ? ok('群聊外观页只有五页签（没有装扮权限那枚）') : no('群聊外观页只有五页签（没有装扮权限那枚）');
+      + ' && document.querySelectorAll(".sheet-tabs [data-tk]").length === 8');
+    decoTabGone ? ok('群聊美化设置页只有八页签（没有装扮权限那枚）') : no('群聊美化设置页只有八页签（没有装扮权限那枚）');
     await ev('XZ.closeSheet()');
     await ev('XZ.openDevicePanel()');
     await sleep(450);
@@ -417,8 +508,17 @@ function getJSON(p) {
         sound: !!document.querySelector('.dv-row[data-k="sound"]')
       };
     })()`);
-    (!devRows.ta && !devRows.callset && devRows.sound) ? ok('齿轮目录：回复设置/通话设置收起，设备行照常', JSON.stringify(devRows)) : no('齿轮目录：回复设置/通话设置收起，设备行照常', JSON.stringify(devRows));
+    /* 2026-12-05：通话设置／音效设置跟着 MiniMax 一起搬进侧边栏「这一位」——
+       设备目录里三行都不该再有（回复设置 ta 也从 v161 起不在设备页）。 */
+    (!devRows.ta && !devRows.callset && !devRows.sound) ? ok('齿轮目录：回复设置/通话设置/音效设置都不在设备组', JSON.stringify(devRows)) : no('齿轮目录：回复设置/通话设置/音效设置都不在设备组', JSON.stringify(devRows));
     await ev('XZ.closeSheet()');
+    /* 抽屉「这一位」在群里的过滤（2026-12-05）：群没有单独的 TA／音色／通话，
+       回复设置、MiniMax 语音、通话设置三行收起；音效设置是这台设备的声音，照常摆。 */
+    await ev('XZ.openDrawer()');
+    await sleep(320);
+    const gDrawer = await ev(`(function(){var g=[].filter.call(document.querySelectorAll('.dw-grp'),function(x){var t=x.querySelector('.dw-gt');return t&&t.textContent==='这一位';})[0];return g?[].map.call(g.querySelectorAll('.drawer-item'),function(e){return e.dataset.k;}).join(','):'';})()`);
+    (gDrawer === 'appearance,grp,sound') ? ok('群聊「这一位」：群聊设置＋美化设置＋音效设置（回复设置/AI 出题/通话设置与 MiniMax 语音收起）', gDrawer) : no('群聊「这一位」：群聊设置＋美化设置＋音效设置（回复设置/MiniMax/通话设置收起）', gDrawer);
+    await ev('XZ.closeDrawer()');
     /* v153：设置从弹层升成路由页（#/settings）——查完必须回聊天页，
        下面长按群头像用的 #cxAva 只在聊天页上。 */
     await ev(`XZ.go('home')`);
@@ -475,8 +575,8 @@ function getJSON(p) {
     await ev('XZ.openDrawer(); XZ.closeDrawer(); XZ.openAppearance(); 1');
     await sleep(500);
     const decoBack = await ev('!!document.querySelector(\'.sheet-tabs [data-tk="deco"]\')'
-      + ' && document.querySelectorAll(".sheet-tabs [data-tk]").length === 6');
-    decoBack ? ok('单聊外观页六页签、装扮权限那枚在（反向）') : no('单聊外观页六页签、装扮权限那枚在（反向）');
+      + ' && document.querySelectorAll(".sheet-tabs [data-tk]").length === 9');
+    decoBack ? ok('单聊美化设置页九页签、装扮权限那枚在（反向）') : no('单聊美化设置页九页签、装扮权限那枚在（反向）');
     await ev('XZ.closeSheet()');
 
     console.log('\n[9] 成员被删：群名单留快照，memberName 念快照名');
@@ -538,6 +638,10 @@ function getJSON(p) {
     if (!c0Alive) await ev('XZ.switchContact("c0")');
     await ev(`XZ.openGroupEditor(${JSON.stringify(gid)})`);
     await sleep(450);
+    /* 群编辑器 2026-12-05 多了「我 · 在这个群里」一节，删群那行被推到折叠线以下；
+       真鼠标点前先把它滚进可视区（用户也要滚一下才点得到）。 */
+    await ev(`(function(){ var b = document.querySelector('#grDel'); if (b) b.scrollIntoView({ block: 'center' }); return true; })()`);
+    await sleep(250);
     await mouseClick('#grDel');
     await sleep(400);
     await mouseClick('.confirm [data-r="1"]');

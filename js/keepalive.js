@@ -86,7 +86,7 @@
   }
 
   function onVisible() {
-    /* 有临近回话/来电才保活；没有就把音频与前台 Service 一起收掉。 */
+    /* 切后台就播（送达优先），回前台就歇着省电；APK 分支的起落收在 keep.sync 里。 */
     if (keep.sync) { keep.sync(); if (!document.hidden) stopAudio(); return; }
     if (!armed || !ctx) return;
     if (document.hidden) { play(); return; }
@@ -111,8 +111,9 @@
       nativeKeep(true);
       ensureCtx();
       bindUnlock();
-      /* 前台不起播：等切后台那一拍（onVisible）再真播 */
-      if (document.hidden) play();
+      /* 前台不起播：等切后台那一拍（onVisible）再真播；已经在播的（人刚回来）
+         这里顺手收掉，别把静音音频留在前台空转。 */
+      if (document.hidden) play(); else stopAudio();
       if (!keep._bound) {
         keep._bound = true;
         document.addEventListener('visibilitychange', onVisible);
@@ -138,19 +139,19 @@
           WebView 跑不了 asTick，消息生成不出来），HyperOS 还可能直接压掉闹钟
           ——用户看到的就是「后台彻底收不到 TA 的消息」。app.js 2026-11-30 承诺
           的本来就是「APK 里后台保活常驻」，这里对齐。FGS 是 IMPORTANCE_MIN 的
-          沉底通知，常驻的代价很小；音频（真耗电的那条）仍然按需。
-       ② 音频照旧按需：十分钟内有钟才播，防的是定时器被节流到 1/分钟；
-          真被节流到那一档，闹钟才是准点的那条路。 */
+          沉底通知，常驻的代价很小。
+       ② 音频 2026-12-04 起也是「送达优先」：APK 里只要开着保活、人切到后台就播，
+          不再按「十分钟内有钟」收掉——音频是压住 WebView 定时器节流的那条命，
+          收掉它等于把「全天持续收到消息」的底抽了。原生那边另有 15 分钟心跳兜底；
+          两条一起，才接近 QQ/微信的到达率。省电的开关交给人：设置里的保活总闸。 */
     sync: function () {
       if (!XZ.data || !XZ.data.settings || XZ.data.settings.keepAlive === false) return keep.off();
       if (!XZ.apk || !XZ.apk.on()) return keep.on();
       nativeKeep(true);
       armed = true;
-      var e = XZ.apkNextEvent ? XZ.apkNextEvent() : null;
-      if (!e) { stopAudio(); return keep.state(); }
       ensureCtx();
       bindUnlock();
-      if (document.hidden) play();
+      if (document.hidden) play(); else stopAudio();
       return keep.state();
     },
     /* 唯一判据：on 是设置意图，audio 是真实有没有在播

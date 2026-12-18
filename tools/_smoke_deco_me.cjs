@@ -65,7 +65,7 @@ function getJSON(p) {
       try { list = await getJSON('/json/list'); if (list && list.length) break; } catch (e) {}
       await sleep(250);
     }
-    const page = (list || []).find(t => t.type === 'page');
+    const page = (list || []).find(t => t.type === 'page' && (/^about:blank/.test(t.url || '') || !/^(chrome|devtools)/.test(t.url || '')));
     if (!page) throw new Error('找不到页面目标');
 
     ws = new WebSocket(page.webSocketDebuggerUrl, { perMessageDeflate: false });
@@ -108,12 +108,14 @@ function getJSON(p) {
     const openPanel = async () => {
       await ev(`XZ.openDecoPanel()`);
       for (let i = 0; i < 40; i++) {
-        if (await ev(`!!document.querySelector('.dk-tabs')`)) { await sleep(200); return; }
+        /* 2026-12-01：子页签撤了（三段一列），等头像池出现就算开好了 */
+        if (await ev(`!!document.querySelector('#dkAvaPool')`)) { await sleep(200); return; }
         await sleep(150);
       }
       throw new Error('装扮面板没开出来');
     };
     const closePanel = async () => { await ev(`XZ.closeSheet()`); await sleep(250); };
+    /* 三段一列之后没有子页签要切；留着这个名字只为不改下面的调用（点不到就是空转） */
     const gotoTab = async (k) => {
       await ev(`(function(){ var b = document.querySelector('.dk-tab[data-tab="${k}"]'); if (b) b.click(); })()`);
       await sleep(200);
@@ -141,23 +143,28 @@ function getJSON(p) {
     await openPanel();
     ok('默认停在「TA 的」页（有 TA 头像池）', await ev(`!!document.querySelector('#dkAvaPool')`));
     ok('TA 头像文件口 multiple', await ev(`document.querySelector('#dkAvaFile').getAttribute('multiple') !== null`));
-    ok('TA 页没有「我」的节点', await ev(`!document.querySelector('#dkMeAvaPool')`));
+    /* 2026-12-01：第三层页签撤了——三段（TA 的 / 我 / 气泡·背景）一列铺开，
+       所以「我」与「气泡」的节点一直都在，反向改成「没有 .dk-tab、池子一个不少」。 */
+    ok('「我」的节点也在同一页（不再是另一个页签）', await ev(`!!document.querySelector('#dkMeAvaPool')`));
     await gotoTab('me');
-    ok('「我 的」页有头像/昵称两池与授权开关', await ev(
+    ok('「我 的」两池与授权开关都在', await ev(
       `!!document.querySelector('#dkMeAvaPool') && !!document.querySelector('#dkMeNickPool') && !!document.querySelector('#dkMeAvaOn') && !!document.querySelector('#dkMeNickOn')`));
     ok('授权开关文案「给我换」', await ev(
       `!!Array.from(document.querySelectorAll('.dk-perm')).find(l => l.textContent.indexOf('给我换') >= 0)`));
     ok('我·头像文件口 multiple', await ev(`document.querySelector('#dkMeAvaFile').getAttribute('multiple') !== null`));
     await gotoTab('bub');
-    ok('气泡页有 CSS 方案池与录入表单', await ev(
+    ok('气泡那段的 CSS 方案池与录入表单在', await ev(
       `!!document.querySelector('#dkBubCssPool') && !!document.querySelector('#dkBubCssIn') && !!document.querySelector('#dkBubCssAdd') && !!document.querySelector('#dkBubNameIn')`));
-    ok('色板与背景还在同一页', await ev(`!!document.querySelector('#dkBubTa') && !!document.querySelector('#dkBgPool')`));
-    await gotoTab('me');
-    ok('页签状态在 root.dataset.dkTab', await ev(`document.querySelector('#dkWrap').dataset.dkTab === 'me'`));
-    /* xz:data 重画不弹回第一页 */
+    ok('色板与背景也同一列', await ev(`!!document.querySelector('#dkBubTa') && !!document.querySelector('#dkBgPool')`));
+    ok('没有第三层页签（.dk-tab / .dk-tabs 都是 0）', await ev(
+      `document.querySelectorAll('#dkWrap .dk-tab').length === 0 && !document.querySelector('#dkWrap .dk-tabs')`));
+    /* xz:data 重画不把页面打回顶部：六段重画后仍都在，滚动位置不被写回 */
+    await ev(`document.querySelector('.sheet-bd').scrollTop = 260`);
     await ev(`XZ.touch()`);
     await sleep(400);
-    ok('重画后还停在「我 的」页', await ev(`!!document.querySelector('#dkMeAvaPool') && document.querySelector('#dkWrap').dataset.dkTab === 'me'`));
+    const afterPaint = await ev(`(()=>({ava:!!document.querySelector('#dkAvaPool'),me:!!document.querySelector('#dkMeAvaPool'),
+      bub:!!document.querySelector('#dkBubTa'),bg:!!document.querySelector('#dkBgPool')}))()`);
+    ok('重画后四段仍都在（不再被页签切走）', !!afterPaint && afterPaint.ava && afterPaint.me && afterPaint.bub && afterPaint.bg, afterPaint);
     await closePanel();
 
     console.log('\nC TA 换我（池子点选 + 批量）');
@@ -220,7 +227,9 @@ function getJSON(p) {
     ok('点方案＝at 指向它', await ev(`XZ.decoOf(XZ.contactId()).bub.at === 0`));
     await ev(`XZ.bubCssApply(XZ.contactId())`);
     const st0 = await ev(`(document.getElementById('xzBubCss') || {}).textContent || ''`);
-    ok('上墙的 CSS 带 .cx 作用域', st0 === '.cx .msg-bubble{border:2px solid #999}', st0.slice(0, 60));
+    /* 2026-12-04 起上墙是两条：.cx 作用域＋ Web 浮窗 #xzWebFloat 同款（浮窗页共用气泡方案）。 */
+    ok('上墙的 CSS 带 .cx 作用域',
+      st0 === '.cx .msg-bubble:where(:not(.askc):not(.svyc):not(.divine):not(.calmc):not(.invitec)){border:2px solid #999}\n#xzWebFloat .msg-bubble:where(:not(.askc):not(.svyc):not(.divine):not(.calmc):not(.invitec)){border:2px solid #999}', JSON.stringify(st0));
     /* 掷签要在开了「允许」后才够得着 bub */
     await ev(`XZ.decoOf(XZ.contactId()).bub.on = true`);
     const rr = await ev(`(async function(){
@@ -229,7 +238,7 @@ function getJSON(p) {
     })()`);
     ok('force bub 在方案间随机切', rr.item === 'bub' && rr.at >= 0 && rr.at !== 0, JSON.stringify(rr));
     ok('上墙内容跟着换（两条规则都带 .cx）', await ev(
-      `(function(){ var t = document.getElementById('xzBubCss').textContent || ''; return t.indexOf('.cx .msg-bubble{border-radius:22px') >= 0 && t.indexOf('.cx .msg.msg-out .msg-bubble') >= 0; })()`));
+      `(function(){ var t = document.getElementById('xzBubCss').textContent || ''; return t.indexOf('.cx .msg-bubble:where(:not(.askc):not(.svyc):not(.divine):not(.calmc):not(.invitec)){border-radius:22px') >= 0 && t.indexOf('.cx .msg.msg-out .msg-bubble') >= 0; })()`));
     /* 再点「正在用的」那格＝退回色板 */
     await ev(`(function(){ var b = document.querySelector('#dkBubCssPool .dk-cell.sel .dk-use'); b.click(); })()`);
     await sleep(250);

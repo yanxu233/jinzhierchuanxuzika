@@ -213,24 +213,28 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
     await sleep(200);
     await shot('mail_v196_list');
 
-    /* ========== D 六栏页签形态 ========== */
-    console.log('\n[D] 六栏改文字页签');
+    /* ========== D 六栏页签形态（v466：玻璃胶囊，不是下划墨线） ========== */
+    console.log('[D] 六栏玻璃胶囊页签');
     const tab = await ev(`(function(){
-      var b=document.querySelector('#ltDir .fchip'), on=document.querySelector('#ltDir .fchip.on');
-      var s=getComputedStyle(b), so=getComputedStyle(on);
-      return {radius:s.borderTopLeftRadius,bw:s.borderBottomWidth,bg:s.backgroundColor,onBW:so.borderBottomWidth};
+      var bar=document.querySelector('#ltDir'), b=document.querySelector('#ltDir .fchip:not(.on)'), on=document.querySelector('#ltDir .fchip.on');
+      var s=getComputedStyle(b), so=getComputedStyle(on), cs=getComputedStyle(bar);
+      return {barRadius:cs.borderTopLeftRadius,barBg:cs.backgroundColor,barBW:parseFloat(cs.borderBottomWidth),
+        radius:s.borderTopLeftRadius,bw:parseFloat(s.borderBottomWidth),bg:s.backgroundColor,
+        onBg:so.backgroundColor,onSh:so.boxShadow,onRadius:so.borderTopLeftRadius,onBW:parseFloat(so.borderBottomWidth),
+        onWeight:so.fontWeight,after:getComputedStyle(on,'::after').content};
     })()`);
     const transparent = /rgba\(0,\s*0,\s*0,\s*0\)|transparent/.test(tab.bg);
-    ok('文字页签：直角、无底、2px 下划', parseFloat(tab.radius) === 0 && parseFloat(tab.bw) === 2 && transparent, JSON.stringify(tab));
-    ok('选中态下划墨线仍在', parseFloat(tab.onBW) === 2);
+    ok('六栏页签容器是玻璃胶囊（圆角 999px＋半透底＋发丝描边）', tab.barRadius === '999px' && tab.barBg !== 'rgba(0, 0, 0, 0)' && tab.barBW >= 0.5, JSON.stringify(tab));
+    ok('未选钮透明胶囊（圆角 999px、无 2px 下划）', tab.radius === '999px' && transparent && tab.bw === 0, JSON.stringify(tab));
+    ok('选中＝浮起白纸胶囊（底色＋影＋圆角 999px），下划墨线退场', tab.onBg !== 'rgba(0, 0, 0, 0)' && tab.onSh !== 'none' && tab.onRadius === '999px' && tab.onBW === 0 && tab.onWeight === '600', JSON.stringify(tab));
     const tabBack = await ev(`(function(){
       var s=document.createElement('style');s.id='xz-oldchip';
-      s.textContent='.lt-dir .fchip{border-radius:999px!important;border:1px solid var(--edge-hair)!important;background:var(--card)!important}';
+      s.textContent='.lt-dir .fchip{border-radius:0!important;border:0!important;border-bottom:2px solid var(--text)!important;background:transparent!important;box-shadow:none!important}';
       document.head.appendChild(s);
-      var b=document.querySelector('#ltDir .fchip'), c=getComputedStyle(b), bad=parseFloat(c.borderTopLeftRadius)>10;
+      var b=document.querySelector('#ltDir .fchip'), c=getComputedStyle(b), bad=parseFloat(c.borderBottomWidth)===2 && parseFloat(c.borderTopLeftRadius)===0;
       s.remove(); return bad;
     })()`);
-    ok('反向 · 旧胶囊形态能被抓到', tabBack);
+    ok('反向 · 旧下划形态能被抓到', tabBack);
 
     /* ========== E 读信底栏层级 ========== */
     console.log('\n[E] 读信底栏主次层级');

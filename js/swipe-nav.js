@@ -124,7 +124,14 @@
   };
 
   window.addEventListener('hashchange', record, true);
-  window.addEventListener('popstate', function () {
+  window.addEventListener('popstate', function (e) {
+    /* ⚠ 赋 location.hash（XZ.go／抽屉切页／视图里直接写 hash）Chrome 也会先派一发
+       popstate，再派 hashchange，且这时新条目的 state 是 null。旧版不分来源一律记成
+       「系统后退」，于是**每一次前进切页**都被当成后退：旧页 ghost 往右甩出
+       （translate3d 0 → +屏宽）。这不是后退——只有带 stamp() 写的 xzSwipeNav 的条目
+       才是真正的历史回退/前进；其它直接 return，方向交给 direction()/sync() 的 entries 判。 */
+    var st = e && e.state;
+    if (!st || typeof st.xzSwipeNav !== 'number') return;
     popDir = 'back';
     popAt = Date.now();
     pendingDir = 'back';

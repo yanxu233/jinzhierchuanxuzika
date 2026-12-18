@@ -142,6 +142,17 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
     const setInput = async (v) => {
       await ev(`(function(){var i=document.querySelector('#cxInput'); i.value=${JSON.stringify(v)}; i.dispatchEvent(new Event('input')); return true;})()`);
     };
+    /* 强排期之前先把上一轮等干净（2026-12-03 修量具老化）：
+       回话时长放宽后，这一段的 2400ms 里上一轮可能还在途；`cxReply(true)`
+       撞上在途会被排队而不是当场落，最后一条就成了上一轮的气泡——
+       本支曾随机 28~30 PASS / 2~0 FAIL，红的两条都栽在这上面，与功能无关。
+       投一轮前先等 pending 清空（最多 10 秒）。 */
+    const flushPending = async () => {
+      for (let i = 0; i < 100; i++) {
+        if (!(await ev(`XZ.cxPending ? XZ.cxPending() : false`))) break;
+        await sleep(100);
+      }
+    };
 
     console.log('\n=== 图文并发：面板三档 ＋ 我侧附件条 ＋ TA 侧附带 ===');
     await nav();
@@ -327,6 +338,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       XZ.behaviorOf(XZ.contactId()).stkLikePct = 100;
       return true;
     })()`);
+    await flushPending();
     await ev(`(function(){ XZ.cxReply(true); return true; })()`);
     await sleep(2400);
     const lm3 = JSON.parse(await lastMsg() || '{}');
@@ -341,6 +353,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       XZ.data.stkFav[XZ.contactId()] = { like: [], want: [] };
       return true;
     })()`);
+    await flushPending();
     await ev(`(function(){ XZ.cxReply(true); return true; })()`);
     await sleep(2400);
     const lmC = JSON.parse(await lastMsg() || '{}');
@@ -351,6 +364,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 
     /* ts 关掉：正文气泡干干净净（反向） */
     await ev(`(function(){ var s=XZ.behaviorOf(XZ.contactId()); s.stickerProb=0; s.imageProb=0; s.tsOn=false; return true; })()`);
+    await flushPending();
     await ev(`(function(){ XZ.cxReply(true); return true; })()`);
     await sleep(2400);
     const lm4 = JSON.parse(await lastMsg() || '{}');
@@ -363,6 +377,7 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
       var s=XZ.behaviorOf(XZ.contactId()); s.tsOn=true; s.stickerProb=100; s.imageProb=0;
       return true;
     })()`);
+    await flushPending();
     await ev(`(function(){ XZ.cxReply(true); return true; })()`);
     await sleep(2400);
     const lm5 = JSON.parse(await lastMsg() || '{}');

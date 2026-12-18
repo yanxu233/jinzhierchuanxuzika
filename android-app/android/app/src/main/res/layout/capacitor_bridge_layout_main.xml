@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 本仓覆盖 Capacitor 库（node_modules/@capacitor/android）里的同名布局。
+     唯一改动：WebView 换成 com.xuzika.app.XzWebView——它把父类 dispatchKeyEvent()
+     里那条「document.activeElement.value = value + '…'」的注入换成按光标插入，
+     详见 XzWebView.java 头部。
+     ⚠ id 必须仍叫 webview：Bridge 用 findViewById(R.id.webview) 找它。
+     ⚠ Capacitor 升版时把库里的 capacitor_bridge_layout_main.xml 与本文件对一遍，
+       库那边加了新属性要抄过来（少了只是那一条不起作用，不会崩）。 -->
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.xuzika.app.XzWebView
+        android:id="@+id/webview"
+        android:layout_width="fill_parent"
+        android:layout_height="fill_parent" />
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

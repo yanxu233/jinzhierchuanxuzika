@@ -151,7 +151,15 @@ function ok(name, cond, extra) {
     ok('抽屉底下「今日一句 + 条数」整块删掉（.drawer-ft 不存在）',
       await ev(`!document.querySelector('.drawer-ft')`));
     ok('抽屉里搜不到今日一句的文本',
-      await ev(`document.querySelector('.drawer').textContent.indexOf('今日的那句话') < 0`));
+      await ev(`(function(){
+        var d = document.querySelector('.drawer');
+        if (!d) return false;
+        /* 联系人行会照常显示「最后一句」聊天（可能正好是这句文案）；
+           这里只看抽屉自己的正文，把联系人列表剥掉再找。 */
+        var clone = d.cloneNode(true);
+        clone.querySelectorAll('#dwClist').forEach(function (n) { n.remove(); });
+        return clone.textContent.indexOf('今日的那句话') < 0;
+      })()`));
     await ev(`XZ.closeDrawer()`);
     await sleep(150);
 
@@ -166,10 +174,11 @@ function ok(name, cond, extra) {
       await ev(`location.hash.indexOf('#/profile') === 0`));
     ok('联系人页打开着（.view.pfpage）',
       await ev(`!!document.querySelector('.view.pfpage')`));
-    ok('页上有大头像、名字、六枚页签＋面板（外卖 2026-11-30 补；字卡 2026-11-19 晚从这排删掉；装扮权限搬去抽屉；抽字符 2026-11-20 晚搬去抽屉顶栏；音乐 2026-11-20 晚搬去侧边栏；精神体改长按头像；抽周边 2026-11-20 夜也搬去抽屉顶栏＝顶栏那排整块撤掉）',
+    ok('页上有大头像、名字、六枚页签＋面板（外卖 2026-11-30 补；小屋 2026-12-16 撤掉；字卡 2026-11-19 晚从这排删掉；装扮权限搬去抽屉；抽字符 2026-11-20 晚搬去抽屉顶栏；音乐 2026-11-20 晚搬去侧边栏；精神体改长按头像；抽周边 2026-11-20 夜也搬去抽屉顶栏＝顶栏那排整块撤掉）',
       await ev(`(function(){
         return !!document.querySelector('#pfAva') && !!document.querySelector('#pfName') &&
                document.querySelectorAll('.pf-tab').length === 6 &&
+               !document.querySelector('.pf-tab[data-k=room]') &&
                !document.querySelector('.pf-baracts') &&
                !document.querySelector('#pfBarActs') &&
                !document.querySelector('#pfBarActs [data-k=box]') &&

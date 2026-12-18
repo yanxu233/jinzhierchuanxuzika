@@ -25,13 +25,30 @@
      现在按张失败：这一张退回 inline，下一张照常再试 IDB。 */
   function idbFailSay() { return new Error('本机存不下'); }
 
+  /* 本机写不进时的内联兜底（2026-12-12）：动图原字节是 Blob 时先转回 dataURL；
+     大动图（> XZ.ANIM_INLINE_MAX）一律不兜——消息里的 inline 会落进
+     localStorage 那份存档，一张几十 MB 的 GIF 能把整份存档顶爆。
+     字符串（压缩过的静图）照旧原样透传。 */
+  function inlineFallback(v, done) {
+    if (typeof v === 'string') { done(v); return; }
+    var cap = XZ.ANIM_INLINE_MAX || 6 * 1024 * 1024;
+    if (!v || typeof v !== 'object' || !v.size || v.size > cap) { done(''); return; }
+    try {
+      var fr = new FileReader();
+      fr.onload = function () { done(String(fr.result || '')); };
+      fr.onerror = function () { done(''); };
+      fr.readAsDataURL(v);
+    } catch (e) { done(''); }
+  }
+
   /* ---------- 图片 ----------
      隐藏的 file input 复用一枚（单选／多选各一枚）：以前每点一次选图就往 body
      里塞一个 input，只有 change 才摘；在选图框里点「取消」根本没有 change，
      连点几次就攒几个孤儿节点。现在同一枚反复用——选完把 value 清空（同一张图
      再选一次也照样派 change），回调每次调用前重新挂，不攒节点也不串台。 */
   var pickers = {};
-  function pickFiles(multiple, cb, onErr) {
+  /* opts.anim（2026-12-06）：动图原样留字节（表情包/聊天图）。见 core 的 readImageScaled */
+  function pickFiles(multiple, cb, onErr, opts) {
     var k = multiple ? 'many' : 'one';
     var input = pickers[k];
     if (!input) {
@@ -59,29 +76,38 @@
               else if (h.onErr) h.onErr(new Error('一张都读不进来'));
               return;
             }
-            /* 压到 900px 再进本机：聊天里的图是给人看的，不是存档。 */
-            XZ.readImageScaled(files[i], 900, function (dataUrl) {
+            /* 压到 900px 再进本机：聊天里的图是给人看的，不是存档。
+               动图（opts.anim）不过这一道，原样收——压完就只剩第一帧。
+               ⚠ picked 可能是 Blob（大动图，2026-12-12）：idbSet 直接收，
+               写不进时 inlineFallback 才考虑转 dataURL。 */
+            XZ.readImageScaled(files[i], 900, function (picked) {
               var key = keyOf('img');
-              XZ.idbSet(key, dataUrl).then(function () {
+              XZ.idbSet(key, picked).then(function () {
                 out.push({ key: key }); step(i + 1);
               }).catch(function () {
-                out.push({ key: key, inline: dataUrl }); step(i + 1);
+                inlineFallback(picked, function (inl) {
+                  if (inl) out.push({ key: key, inline: inl });
+                  step(i + 1);
+                });
               });
-            }, function () { step(i + 1); });
+            }, function () { step(i + 1); }, opts);
           })(0);
         } else {
           var f = files[0];
           if (!f) return;
-          XZ.readImageScaled(f, 900, function (dataUrl) {
+          XZ.readImageScaled(f, 900, function (picked) {
             var key = keyOf('img');
-            XZ.idbSet(key, dataUrl).then(function () {
+            XZ.idbSet(key, picked).then(function () {
               h.cb({ key: key });
             }).catch(function () {
-              h.cb({ key: key, inline: dataUrl });
+              inlineFallback(picked, function (inl) {
+                if (inl) h.cb({ key: key, inline: inl });
+                else if (h.onErr) h.onErr(new Error('这张图存不下本机'));
+              });
             });
           }, function (err) {
             if (h.onErr) h.onErr(err);
-          });
+          }, opts);
         }
       });
       /* 现代浏览器取消选图框会派 cancel（老浏览器不派也无妨：下一次调用
@@ -93,8 +119,97 @@
     input.__xzHandlers({ cb: cb, onErr: onErr });
     input.click();
   }
-  function pickImage(cb, onErr) { pickFiles(false, cb, onErr); }
-  function pickImages(cb, onErr) { pickFiles(true, cb, onErr); }
+  function pickImage(cb, onErr, opts) { pickFiles(false, cb, onErr, opts); }
+  function pickImages(cb, onErr, opts) { pickFiles(true, cb, onErr, opts); }
+
+  /* ---------- 音频文件（2026-12-01） ----------
+     语音字卡除了现录，也能直接选文件：一段音频一张卡，名字取文件名，
+     秒数当场读出来交给调用方记进 voiceDur。字节照旧只进本机 IndexedDB，
+     卡里只留 idb: 钥匙——与录音走同一条路。
+     单段上限 5MB：再大的多半是整首歌，进库后每次读档都要搬它。 */
+  var AUDIO_MAX = 5 * 1024 * 1024;
+  var AUDIO_RE = /\.(mp3|wav|ogg|oga|m4a|aac|webm|flac|opus)$/i;
+  var audioPicker = null;
+
+  function audioOk(f) {
+    if (!f) return false;
+    if (f.type && /^audio\//i.test(f.type)) return true;
+    return AUDIO_RE.test(f.name || '');
+  }
+  function audioNameOf(name) {
+    return String(name || '').replace(/\.[^.]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  }
+  /* 读真时长：元数据一到就收；2.5 秒还不回（坏文件/格式不认）就当没有。 */
+  function audioDurOf(dataUrl) {
+    return new Promise(function (res) {
+      var a = null, t = 0, done = false;
+      function fin(v) {
+        if (done) return;
+        done = true;
+        if (t) clearTimeout(t);
+        if (a) { a.onloadedmetadata = null; a.onerror = null; }
+        res(v > 0 && isFinite(v) ? v : 0);
+      }
+      try { a = new Audio(); } catch (e) { res(0); return; }
+      t = setTimeout(function () { fin(0); }, 2500);
+      a.preload = 'metadata';
+      a.onloadedmetadata = function () { fin(a.duration); };
+      a.onerror = function () { fin(0); };
+      a.src = dataUrl;
+    });
+  }
+  /* cb(list, skipped)：list＝[{key, name, dur}]；skipped＝{big,bad,fail} 给调用方说人话 */
+  function pickAudio(cb, onErr) {
+    var input = audioPicker;
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'audio/*,.mp3,.wav,.ogg,.oga,.m4a,.aac,.webm,.flac,.opus';
+      input.multiple = true;
+      input.style.display = 'none';
+      document.body.appendChild(input);
+      var handlers = null;
+      input.addEventListener('change', function () {
+        var h = handlers;
+        handlers = null;
+        var files = Array.prototype.slice.call(input.files || []);
+        input.value = '';
+        if (!h || !files.length) return;
+        var out = [], skipped = { big: 0, bad: 0, fail: 0 };
+        (function step(i) {
+          if (i >= files.length) {
+            if (out.length) h.cb(out, skipped);
+            else if (h.onErr) h.onErr(new Error('一段都没读进来'), skipped);
+            return;
+          }
+          var f = files[i];
+          if (!audioOk(f)) { skipped.bad++; step(i + 1); return; }
+          if (f.size > AUDIO_MAX) { skipped.big++; step(i + 1); return; }
+          var r = new FileReader();
+          r.onload = function () {
+            var dataUrl = r.result;
+            /* 有的文件管理器不给 MIME（会读成 data:;base64,…）：格式已在前面按扩展名认过，
+               这里只挡彻底读空的情况，别再拿 data:audio 前缀二次筛掉好文件。 */
+            if (!dataUrl || String(dataUrl).indexOf('data:') !== 0) { skipped.bad++; step(i + 1); return; }
+            audioDurOf(dataUrl).then(function (dur) {
+              var key = keyOf('voice');
+              XZ.idbSet(key, dataUrl).then(function () {
+                out.push({ key: key, name: audioNameOf(f.name), dur: dur });
+                step(i + 1);
+              }, function () { skipped.fail++; step(i + 1); });
+            });
+          };
+          r.onerror = function () { skipped.fail++; step(i + 1); };
+          r.readAsDataURL(f);
+        })(0);
+      });
+      input.addEventListener('cancel', function () { handlers = null; });
+      input.__xzHandlers = function (h) { handlers = h; };
+      audioPicker = input;
+    }
+    input.__xzHandlers({ cb: cb, onErr: onErr });
+    input.click();
+  }
 
   /* ---------- 语音 ---------- */
   var rec = null, chunks = [], stream = null, recT0 = 0;
@@ -235,29 +350,106 @@
      上限 200 把，满了回收最旧的一把。 */
   var urlCache = (typeof Map === 'function') ? new Map() : null;
   var URL_CACHE_MAX = 200;
-  /* 把钥匙换成一个能直接塞进 <img> / <audio> 的地址 */
-  function url(key, inline) {
+  /* 把 Blob 换成带缓存的 objectURL（只给显示用；dataURL 字符串直接透传）。 */
+  function blobUrlOf(key, v) {
+    if (urlCache && urlCache.has(key)) return urlCache.get(key);
+    var u = URL.createObjectURL(v);
+    if (urlCache) {
+      if (urlCache.size >= URL_CACHE_MAX) {
+        /* 只把 Map 那一格让出来，别 revoke：这个 blob: 可能还挂在已经渲出的
+           <img>/<audio> 或 --cx-img / --callbg-img 上，revoke 后重载就空白/无声。
+           地址留到页面卸载统一收；显式换图/删图仍走下面的 forget() 当场收。 */
+        urlCache.delete(urlCache.keys().next().value);
+      }
+      urlCache.set(key, u);
+    }
+    return u;
+  }
+  /* 显示专用地址（2026-12-18）：直接读 IDB 原生值——Blob 立刻换 objectURL，
+     字符串（老档 dataURL）原样透传。**不走 FileReader.readAsDataURL**：
+     个别安卓 WebView（小米 17T Pro 等新系统）上从 IDB 取出的 Blob 转 dataURL
+     会失败/卡住，所有 `<img>` 就一直空着；objectURL 是浏览器原生直读，稳且省内存。 */
+  function src(key, inline) {
     if (inline) return Promise.resolve(inline);
     if (urlCache && urlCache.has(key)) return Promise.resolve(urlCache.get(key));
+    return XZ.idbGet(key, true).then(function (v) {
+      if (!v) return null;
+      if (typeof v === 'string') return v;
+      try { return blobUrlOf(key, v); } catch (e) { return null; }
+    }, function () { return null; });
+  }
+  /* 兼容口径（导出 / 原生桥要 dataURL 时用）：默认仍转成 dataURL 字符串；
+     转不出来（返回原生 Blob）就退回 objectURL，至少页面上看得见。 */
+  function url(key, inline) {
+    if (inline) return Promise.resolve(inline);
     return XZ.idbGet(key).then(function (v) {
       if (!v) return null;
       if (typeof v === 'string') return v;
-      var u = URL.createObjectURL(v);
-      if (urlCache) {
-        if (urlCache.size >= URL_CACHE_MAX) {
-          /* 只把 Map 那一格让出来，别 revoke：这个 blob: 可能还挂在已经渲出的
-             <img>/<audio> 或 --cx-img / --callbg-img 上，revoke 后重载就空白/无声。
-             地址留到页面卸载统一收；显式换图/删图仍走下面的 forget() 当场收。 */
-          urlCache.delete(urlCache.keys().next().value);
-        }
-        urlCache.set(key, u);
-      }
-      return u;
+      return blobUrlOf(key, v);
     });
+  }
+  /* 明确要 dataURL 的调用方（原生浮窗看图、下载等）：idbGet 正常给字符串；
+     万一只能拿回 Blob，再用 objectURL + canvas 兜一次（不依赖 FileReader）。 */
+  function dataUrl(key, inline) {
+    if (inline) return Promise.resolve(inline);
+    return Promise.resolve(XZ.idbGet(key)).then(function (v) {
+      if (!v) return '';
+      if (typeof v === 'string') return v;
+      return new Promise(function (res) {
+        try {
+          var u = URL.createObjectURL(v), im = new Image();
+          im.onload = function () {
+            try {
+              var c = document.createElement('canvas');
+              c.width = im.naturalWidth || 1; c.height = im.naturalHeight || 1;
+              c.getContext('2d').drawImage(im, 0, 0);
+              var out = c.toDataURL('image/png');
+              URL.revokeObjectURL(u);
+              res(out);
+            } catch (e) { try { URL.revokeObjectURL(u); } catch (e2) {} res(''); }
+          };
+          im.onerror = function () { try { URL.revokeObjectURL(u); } catch (e) {} res(''); };
+          im.src = u;
+        } catch (e) { res(''); }
+      });
+    }, function () { return ''; });
+  }
+  /* 懒加载兜底（2026-12-18）：有些 WebView 对 loading=lazy 的图（尤其先挂在
+     未入文档的片段里、随后才 append 的）不会自动触发加载，看着就是一直空白。
+     挂上 src 后等一拍：还连着文档却没载完，就改 eager 并重挂一次 src。 */
+  function armImg(img, u) {
+    if (!img) return;
+    if (u && !img.getAttribute('src')) img.setAttribute('src', u);
+    if (img.__xzArmT) return;
+    var tries = 0;
+    function tick() {
+      img.__xzArmT = 0;
+      if (!img.isConnected) {
+        if (++tries < 6) img.__xzArmT = setTimeout(tick, 500);
+        return;
+      }
+      if (!img.complete) {
+        var wasLazy = false;
+        try { wasLazy = img.loading === 'lazy'; } catch (e) {}
+        if (wasLazy) {
+          try { img.loading = 'eager'; } catch (e) {}
+          var s = img.getAttribute('src');
+          if (s) { try { img.setAttribute('src', s); } catch (e) {} }
+        }
+      }
+    }
+    img.__xzArmT = setTimeout(tick, 900);
   }
 
   /* 换掉／删掉一个 key 的字节后要把地址缓存也撤掉，否则聊天卡还会端出旧图。
      普通图片从不原地覆盖，只有原地替换那一类才走这条（原 dvimg: 换图已于 2026-11-26 退场）。 */
+  /* 已缓存地址的同步读数：聊天页重挂（从设置返回）时用它直接写 src，
+     不走 .then + 淡入动画——那 0.22s 的半透明淡入会露出底下的气泡色，读作「表情包上闪一层气泡色」。 */
+  function cached(key) {
+    if (!urlCache || !key || !urlCache.has(key)) return '';
+    return urlCache.get(key) || '';
+  }
+
   function forget(key) {
     if (!urlCache || !urlCache.has(key)) return;
     try { URL.revokeObjectURL(urlCache.get(key)); } catch (e) {}
@@ -276,12 +468,17 @@
     canRecord: canRecord,
     pickImage: pickImage,
     pickImages: pickImages,
+    pickAudio: pickAudio,
     putData: putData,
     startRecord: startRecord,
     stopRecord: stopRecord,
     cancelRecord: cancelRecord,
     put: put,
     url: url,
+    src: src,
+    dataUrl: dataUrl,
+    armImg: armImg,
+    cached: cached,
     forget: forget,
     keyOf: keyOf
   };

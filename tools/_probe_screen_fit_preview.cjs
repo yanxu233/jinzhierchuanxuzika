@@ -47,11 +47,12 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
     /* 开屏窗外那层会把地址带回首页，等它走完再进设置，别量到半途的页面。 */
     await sleep(4200);
     await ev(`(function(){var h=document.querySelector('.hello');if(h)h.remove();return 1;})()`);
-    await ev(`location.hash = '#/settings'`);
-    for (let i = 0; i < 60; i++) { if ((await ev(`XZ.view`)) === 'settings') break; await sleep(150); }
+    /* 2026-12-03：屏幕适配整段从「设置 → 这台设备」移进「美化设置 → 页」末尾那节。 */
+    await ev(`XZ.openBeautySettings('dev'); true`);
+    await sleep(450);
 
-    console.log('\n[1] 从设置目录进屏幕适配，预览就在面板里');
-    await ev(`document.querySelector('.dv-row[data-k="screen"]').click()`); await sleep(350);
+    console.log('\n[1] 从美化设置进屏幕适配，预览就在面板里');
+    await ev(`document.querySelector('[data-dev="screen"]').click()`); await sleep(350);
     ok('面板已开', await ev(`!!document.querySelector('#sfTop') && !!document.querySelector('#sfPan')`));
     ok('缩略预览卡在 DOM', await ev(`!!document.querySelector('.sf-preview-card #sfPreview .sfp-screen')`));
     ok('预览有顶栏／气泡／面板／输入行', await ev(`

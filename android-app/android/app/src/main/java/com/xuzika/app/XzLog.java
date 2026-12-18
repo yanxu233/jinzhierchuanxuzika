@@ -33,6 +33,13 @@ import java.util.Locale;
  *      让 App 至少能起来；起来了用户就能把日志发出来。
  *
  * 崩溃（Java 异常）仍走 crash()：写「下载/序字卡-崩溃-时间.txt」＋私有目录副本。
+ *
+ * ⚠ 不要每次启动都往「下载」里写一份轨迹（2026-12-03 撤）：
+ *   0.3.257 曾把每一行同时镜像成「下载/序字卡-启动-时间.txt」，本意是给
+ *   「根本进不去」的机器留物证；结果正常使用每开一次 App，文件管理里就多一个 txt。
+ *   现在只写私有目录（files/boot/trace.txt）；真出问题（上次没启动完 / 崩溃 /
+ *   渲染进程退出）才由 dumpToDownloads() 导进「下载」。设置 → 这台设备 → 信息诊断
+ *   里也能看到轨迹尾巴并导出，不必靠每启动一个文件。
  */
 final class XzLog {
 
@@ -97,8 +104,7 @@ final class XzLog {
             if (!prevOk && hadActivity) dumpToDownloads(ctx, f, "上次启动");
             if (f.exists()) f.delete();
             traceFile = f;
-            /* 公开轨迹：先建「下载」里那一份，再写第一行（App 一闪就关也留得下）。 */
-            try { pubBegin(ctx); } catch (Throwable ignored) {}
+            /* 只写私有目录；不再每次启动往「下载」里建文件（见文件头注释）。 */
             appendFile("===== 启动 " + TS.format(new Date()) + " · bad=" + bad + " =====\n");
             trace("Application.onCreate");
         } catch (Throwable e) {
@@ -147,71 +153,28 @@ final class XzLog {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /* ---------------- 公开启动轨迹（2026-11-30） ----------------
-       K80 上「根本进不去」，私有目录里的 trace 用户拿不到。这里把每一行同步镜像到
-       「下载/序字卡-启动-时间.txt」：App 一闪就关也没关系，文件已经落盘，用户直接发。
-       Q+ 走 MediaStore（免权限）；Q 以下退回应用外部目录（同样不需要权限）。
-       ⚠ 每一行都要真的落盘（open/close），不能只在内存里攒——进程被杀时内存跟着没。 */
-    private static final String PUB_PREFIX = "启动";
-    private static Context appCtx;
-    private static Uri pubUri;
-    private static File pubFile;
-
-    private static void pubBegin(Context ctx) {
-        appCtx = ctx.getApplicationContext();
-        pubUri = null;
-        pubFile = null;
-        String name = fileName(PUB_PREFIX);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                ContentValues cv = new ContentValues();
-                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-                cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-                cv.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                pubUri = appCtx.getContentResolver().insert(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-            } catch (Throwable ignored) { pubUri = null; }
-        }
-        if (pubUri == null) {
-            try {
-                File dir = appCtx.getExternalFilesDir(null);
-                if (dir != null) {
-                    if (!dir.exists()) dir.mkdirs();
-                    pubFile = new File(dir, name);
-                }
-            } catch (Throwable ignored) {}
-        }
-    }
-
-    private static void pubAppend(String line) {
-        if (appCtx == null) return;
-        byte[] bytes = line.getBytes(UTF8);
-        if (pubUri != null) {
-            try (OutputStream os = appCtx.getContentResolver().openOutputStream(pubUri, "wa")) {
-                if (os != null) { os.write(bytes); os.flush(); }
-                return;
-            } catch (Throwable ignored) {}
-        }
-        if (pubFile != null) {
-            try (FileOutputStream o = new FileOutputStream(pubFile, true)) {
-                o.write(bytes);
-                o.flush();
-            } catch (Throwable ignored) {}
-        }
-    }
+    /* 不再有「公开启动轨迹」（2026-12-03 撤）：每一行只落私有目录，
+       产出「下载」里的文件只有三种——上次启动、崩溃、渲染进程退出。 */
 
     private static void appendFile(String line) {
         File f = traceFile;
         if (f != null) {
             synchronized (W_LOCK) {
+                /* 心跳每 15 分钟落一行（2026-12-04 起长期常驻）：轨迹文件按 512KB
+                   轮转一份，旧的留成 trace.1，不无限长。 */
+                try {
+                    if (f.length() > 512 * 1024 && f.getParentFile() != null) {
+                        File old = new File(f.getParentFile(), "trace.1");
+                        if (old.exists()) old.delete();
+                        f.renameTo(old);
+                    }
+                } catch (Throwable ignored) {}
                 try (FileOutputStream o = new FileOutputStream(f, true)) {
                     o.write(line.getBytes(UTF8));
                     o.flush();
                 } catch (Throwable ignored) {}
             }
         }
-        try { pubAppend(line); } catch (Throwable ignored) {}
     }
 
     private static String breadcrumbs() {

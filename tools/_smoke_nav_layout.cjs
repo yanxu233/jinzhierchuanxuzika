@@ -72,6 +72,10 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
       if (!a || !b) throw new Error('拖动目标找不到：' + fromSel + ' / ' + toSel);
       const ty = where === 'above' ? b.top + 3 : b.bottom - 3;
       const tx = b.x;
+      if (process.env.XZ_DRAG_DEBUG) {
+        const hit = await ev(`(function(){var s=document.elementFromPoint(${a.x},${a.y}),d=document.elementFromPoint(${tx},${ty});return JSON.stringify({start:s&&(s.className||s.tagName),drop:d&&(d.className||d.tagName)});})()`);
+        console.log('  [drag]', fromSel, '->', toSel, JSON.stringify({ ax: a.x, ay: a.y, tx, ty }), hit);
+      }
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 });
       const steps = 12;
       for (let i = 1; i <= steps; i++) {
@@ -85,7 +89,10 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     const layoutJSON = async () => JSON.parse(await ev(`JSON.stringify(XZ.cxNavOrder())`));
 
     await send('Runtime.enable'); await send('Page.enable');
-    await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 920, deviceScaleFactor: 2, mobile: true });
+    /* 视口给到 1280：底栏编辑页的「第一行输入框分界线」与「第二行最后一枚（问答）」
+       同屏放得下，[4] 跨行那一拖才有两端可落。920 时两端总有一端在视口外，
+       CDP 的鼠标坐标落到屏外会被丢——这条一直是量具自己的取景问题，不是搬运坏了。 */
+    await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 1280, deviceScaleFactor: 2, mobile: true });
     const boot = async (hash) => {
       await send('Page.navigate', { url: BASE + '?_t=' + Date.now() + hash });
       for (let i = 0; i < 90; i++) { if (await ev(`typeof XZ === 'object' && !!document.querySelector('.view')`)) break; await sleep(150); }
@@ -94,6 +101,15 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
          开屏动画自己会退场，量具不等它——直接摘掉，跟 _probe_drawer_swipe 同一口径。 */
       await ev(`(function(){var b=document.querySelector('#boot');if(b)b.remove();var h=document.querySelector('.hello');if(h)h.remove();try{XZ.season&&XZ.season.setWeather&&XZ.season.setWeather('none');}catch(e){}return 1;})()`);
       await sleep(250);
+      /* 公告卡是**开屏退场之后**才创建的（showHello 挂在 dismiss 的定时器里），
+         上面那次删除一定扑空；不轮询点掉它，后面的坐标拖动会整段打在卡上——
+         2026-12-01 实测 [4] 的落点就是 hello-note（[3] 恰好落点没被盖）。
+         与 _smoke_group / _smoke_call_mini_drag 同一做法：等它出现→点→等 450ms 退场。 */
+      for (let i = 0; i < 40; i++) {
+        const clicked = await ev(`(function(){var h=document.querySelector('.hello'); if(!h) return false; var b=h.querySelector('.hello-ok'); if(b) b.click(); return true;})()`);
+        if (clicked) { await sleep(520); break; }
+        await sleep(200);
+      }
     };
 
     /* ---------- [1] 出厂排列 ---------- */
@@ -140,6 +156,11 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
 
     /* ---------- [4] 跨行搬 ---------- */
     console.log('\n[4] 跨行：问答搬进输入行左边');
+    /* [3] 把编辑区滚到 210 才够到第二行；不滚回来的话第一行（输入行）已经在
+       视口上方，CDP 的鼠标坐标落到负 y 会被丢掉——跨行那一拖就静默失败。
+       2026-12-01 这条 [4] 一直红的真因在这里，不是跨行搬运坏了。 */
+    await ev(`(document.querySelector('.pane-body') || {}).scrollTop = 0`);
+    await sleep(220);
     await drag('#nvoRow2 .nvo-item[data-k="ask"] .nvo-h', '#nvoRow1 [data-fixed="input"]', 'above');
     lo = await layoutJSON();
     ok('布局 left＝image,ask / right＝sticker,mic', (lo.left || []).join(',') === 'image,ask' && (lo.right || []).join(',') === 'sticker,mic', JSON.stringify(lo));
@@ -206,10 +227,24 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
       var w0=i.getBoundingClientRect().width, v0=getComputedStyle(s).visibility;
       r.classList.add('has-text');
       var w1=i.getBoundingClientRect().width, v1=getComputedStyle(s).visibility;
+      /* 2026-12-03：有字才露的那两枚 .cx-tool（半屏写）本身就占宽，量「发送槽有没有被撑住」
+         得把它摘出等式——临时整枚 display:none 再量一次，剩下的差值才是发送键抢的。
+         顺便把它占的那段宽度也记下来，好单独守一句「差值就只等于它」。 */
+      var tool=r.querySelector('.cx-tool[data-act="expand"]');
+      var w2=w1;
+      if(tool){ var keep=tool.style.display; tool.style.display='none';
+        w2=i.getBoundingClientRect().width; tool.style.display=keep; }
       r.classList.remove('has-text');
-      return { w0:w0, w1:w1, v0:v0, v1:v1, pad:!!document.querySelector('.cx-sendpad') };
+      return { w0:w0, w1:w1, w2:w2, v0:v0, v1:v1, pad:!!document.querySelector('.cx-sendpad'),
+               tool:!!tool };
     })())`));
-    ok('有字/无字输入框宽度不变（占位撑住发送槽）', Math.abs(stab.w0 - stab.w1) < 0.6, JSON.stringify(stab));
+    /* 判据换成两条（旧的一条钉死 w0==w1，被 2026-12-03「有字才露半屏写钮」撞红：
+       差值正好是那枚钮的 24px ＋ 6px 间距＝30）。真正要守的是：
+         · 占位在（.cx-sendpad）；
+         · 把工具钮摘掉之后，有字/无字的输入框宽度必须一致 —— 发送键不抢字位；
+         · 有字时短掉的那 30px 只能来自那枚工具钮，再多一枚就是漏了占位。 */
+    ok('有字/无字输入框宽度不变（占位撑住发送槽）', stab.pad === true && Math.abs(stab.w0 - stab.w2) < 0.6, JSON.stringify(stab));
+    ok('有字时只短了半屏写那枚（24px＋6px 间距，不叠发送键）', stab.tool && Math.abs((stab.w0 - stab.w1) - 30) < 1.5, JSON.stringify(stab));
     ok('有字时发送键亮起、无字时藏', stab.v0 === 'hidden' && stab.v1 === 'visible', JSON.stringify(stab));
     await shot('_nav_chat_mic_nav');
 
@@ -317,15 +352,34 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
 
     /* ---------- [7] 两处入口 ---------- */
     console.log('\n[7] 入口');
-    await ev(`XZ.go('settings')`); await sleep(900);
-    ok('设置目录有「底栏按钮」一行', await ev(`!!document.querySelector('.dv-row[data-k="barbtn"]')`));
-    await ev(`(function(){var r=document.querySelector('.dv-row[data-k="barbtn"]');if(r)r.scrollIntoView({block:'center'});return 1;})()`);
+    /* 2026-12-03：底栏按钮从「设置 → 这台设备」移进「美化设置 → 页」末尾那节
+       （屏幕与开屏）；设置目录里的 .dv-row[data-k="barbtn"] 已撤。 */
+    await ev(`XZ.openBeautySettings('dev'); true`); await sleep(700);
+    ok('美化设置「页」里有「底栏按钮」那一行', await ev(`!!document.querySelector('[data-dev="barbtn"]')`));
+    await ev(`(function(){var r=document.querySelector('[data-dev="barbtn"]');if(r)r.scrollIntoView({block:'center'});return 1;})()`);
     await sleep(300);
     await shot('_nav_settings_row');
-    ok('行副标写清用途', /顺序和位置|顺序与位置/.test(await ev(`(document.querySelector('.dv-row[data-k="barbtn"] .dl small')||{}).textContent||''`)),
-      await ev(`(document.querySelector('.dv-row[data-k="barbtn"] .dl small')||{}).textContent`));
-    await ev(`document.querySelector('.dv-row[data-k="barbtn"]').click()`); await sleep(900);
-    ok('点行落进 #/barbtn', (await ev(`XZ.view`)) === 'barbtn', await ev(`XZ.view + ' ' + location.hash`));
+    /* 2026-12-07：这一行的副标改成「点了进整页编辑器，排完点返回」（说清交互），
+       「顺序和位置」挪到紧挨上面的 .lk-sec 分节注里——两条一起判，
+       别只盯副标（旧判据只看 .k small，文案一改就假红）。 */
+    const navRowTx = await ev(`(function(){var b=document.querySelector('[data-dev="barbtn"]');var r=b&&b.closest?b.closest('.row'):null;var s=r?r.querySelector('.k small'):null;return s?String(s.textContent||''):'';})()`);
+    /* ⚠ 2026-12-08：这一行现在住在**卡片身子**里（.lk-card-in），节头（.lk-sec）挪到卡片头上了——
+       「上一兄弟」那条老路走不通（row.previousElementSibling 是空，判据读不到 .lk-sec-note）。
+       现在顺着最近的 .lk-card 祖先找节头里的那句；找不到再退回整面板找同一句。 */
+    const navSecNote = await ev(`(function(){
+      var b=document.querySelector('[data-dev="barbtn"]');
+      var card=b&&b.closest?b.closest('.lk-card'):null;
+      var scope=card||document.querySelector('.sheet-bd')||document.body;
+      var notes=scope.querySelectorAll('.lk-sec-note,.lk-sec');
+      for(var i=0;i<notes.length;i++){
+        var t=String(notes[i].textContent||'');
+        if(/顺序和位置|顺序与位置/.test(t)) return t.slice(0,120);
+      }
+      return '';
+    })()`);
+    ok('行副标写清用途', !!navRowTx && (/顺序和位置|顺序与位置/.test(navRowTx) || /顺序和位置|顺序与位置/.test(navSecNote)), navRowTx + ' | ' + navSecNote);
+    await ev(`document.querySelector('[data-dev="barbtn"]').click()`); await sleep(900);
+    ok('点那行落进 #/barbtn', (await ev(`XZ.view`)) === 'barbtn', await ev(`XZ.view + ' ' + location.hash`));
     await ev(`XZ.go('home')`); await sleep(900);
     /* 长按底栏左侧内距（不是输入框、不是按钮）→ 菜单 → 调整按钮 */
     const comp = await rectOf('.composer-row');
@@ -344,11 +398,11 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     /* ---------- [8] 干净历史里的设置往返（重载只为清掉本探针自己攒的路由栈） ---------- */
     console.log('\n[8] 干净历史：设置 → 编辑页 → 返回');
     await boot('#/home');
-    await ev(`XZ.go('settings')`); await sleep(800);
-    await ev(`document.querySelector('.dv-row[data-k="barbtn"]').click()`); await sleep(800);
+    await ev(`XZ.openBeautySettings('dev'); true`); await sleep(800);
+    await ev(`document.querySelector('[data-dev="barbtn"]').click()`); await sleep(800);
     ok('设置 → 底栏按钮', (await ev(`XZ.view`)) === 'barbtn', await ev(`XZ.view + ' ' + location.hash`));
     await ev(`document.querySelector('.topbar .tb[data-go]').click()`); await sleep(800);
-    ok('返回落回设置', (await ev(`XZ.view`)) === 'settings', await ev(`XZ.view + ' ' + location.hash`));
+    ok('返回落回聊天页（美化层已随路由收掉）', (await ev(`XZ.view`)) === 'chuanxun', await ev(`XZ.view + ' ' + location.hash`));
 
     console.log('\n===== ' + pass + ' pass / ' + fail + ' fail =====');
   } catch (e) {

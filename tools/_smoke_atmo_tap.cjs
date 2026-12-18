@@ -8,18 +8,27 @@
    拍板做 雪 / 雨（雷雨·雨夹雪·雨后）/ 雪光 / 晴天。全部走 winter.js 的 onAtmoDown：
    这层是背景（.atmo 自身 pointer-events:none、还压在 .vbody 下面），粒子收不到 click，
    所以按几何判命中（落点离粒子中心 26px 内；月亮是那圈渐变的椭圆；晴天是整幅）；
-   音走 XZ.sound.weatherTap()（固定天气音色，静音/音量/天气总闸照吃）。
+   音走 XZ.sound.weatherTap()（固定天气音色；2026-12-11 起归「音效设置 · 天气互动音」
+   自己的开关与音量，不再看按钮音／天气底噪）。
+
+   2026-12-11 用户：「天气互动不完整，而且在聊天页面点击雪花会延迟」：
+     · 每一档的空白处都能落：雪族＝一脚＋鞋印；雨/雷雨＝一摊水花；雨后＝碰掉一粒水珠；
+     · 按下后**下一帧**就响（不再等抬手），移开 9px＝滚动，撤销这一脚。
 
    量这些（带反向对照）：
-   0. 雪：.flake 有、flakeAt 找得到、点一下响一声＋.flake-pop、600ms 自收、空地不响、停雪不响。
-   1. 雨：.rainfall i 有、hitAt='rain'、点雨丝响一声＋.atmo-rain 水纹、离所有雨丝远处不响。
+   0. 雪：.flake 有、flakeAt 找得到、点一下响一声＋.flake-pop、600ms 自收；
+      空地下一帧就有一脚＋.atmo-print；滑动（滚动）不算；停雪不响。
+   1. 雨：.rainfall i 有、hitAt='rain'、点雨丝响一声＋.atmo-rain 水纹；离所有雨丝远处也有水花。
    2. 雷雨：正常只响一声；Math.random 压到 .01 时打闪（.atmo-flash）＋rumble；压到 .99 不打闪。
-   3. 雨后：两列水珠（24% / 68%）点得到 .atmo-drop；点中间（50%）不算。
+   3. 雨后：两列水珠（24% / 68%）点得到 .atmo-drop；点中间（50%）hitAt 不算「水珠」，
+      但按下去仍有「碰掉一粒」的水花。
    4. 雪光：夜里月亮那块 hitAt='moon' → .atmo-halo ＋ .atmo-star；白天同一点不算，
       雪地那块 hitAt='field' → .atmo-field。
    5. 晴天：整幅都算（hitAt='sun'）→ .atmo-sun；但按在按钮上不算（skip 名单）。
    6. 停：没有 .atmo，hitAt='' ，按下去没声。
-   7. 音闸：静音时 weatherTap() 早退；wxOn 关着仍响（回落「弹一下」，不哑）。
+   7. 音闸：静音时 weatherTap() 早退；按钮音／wxOn 关着不影响它；wxTouch 关着才哑。
+   ⚠ 开屏后要等公告卡挂上来再点掉（2026-12-05）：它晚约 700ms 才挂、不点掉就满屏盖着，
+      8b 点的 (215,500) 正落在卡里那枚「看全部版本记录」button 上。
    =========================================================== */
 'use strict';
 
@@ -110,6 +119,19 @@ function getJSON(p) {
     /* 开屏撤掉：它盖满整屏，elementFromPoint 会摸到它 */
     await ev(`(function(){ var b=document.querySelector('#boot'); if(b) b.remove(); })()`);
 
+    /* 公告卡在开屏退场约 700ms 后才挂上来，不点掉就一直盖在聊天页上（.hello-note 满屏）。
+       2026-12-04 公告卡补了版本块，里面「看全部版本记录 ›」那枚 button 正压在 (215,500)——
+       8b「回聊天页」那一步就被 __safe 当成禁区、根本没派发（假红）。
+       所以这里等它出现、点掉、等它退场；后面谁再扫到残留也一并收掉。 */
+    for (let i = 0; i < 30; i++) {
+      if (await ev(`!!document.querySelector('.hello-ok, .hello-x')`)) break;
+      await sleep(150);
+    }
+    await ev(`(function(){ var x=document.querySelector('.hello-ok')||document.querySelector('.hello-x'); if(x) x.click(); return !!x; })()`);
+    await sleep(600);
+    const sweepHello = async () => ev(`(function(){ var hs=document.querySelectorAll('.hello'); for(var i=0;i<hs.length;i++) hs[i].remove(); return hs.length; })()`);
+    await sweepHello();
+
     /* 出声通道换成记账：只记 key，不真放音（headless 没声卡，也免得吵）。
        weatherTap 记 'wx'，增强记 'rumble'；XZ.sound.play 也记（反向对照要看它没被当成按钮音调用）。 */
     await ev(`(function(){
@@ -184,14 +206,79 @@ function getJSON(p) {
         }
         if (!far) continue;
         if (!window.__safe(x, y)) continue;
-        if (window.__tap(x, y)) return { x: x, y: y, snd: window.__snd.slice(), pops: window.__pops('.flake-pop') };
+        if (!window.__tap(x, y)) continue;
+        /* 2026-12-11：空地不再等抬手——下一帧就该落这一脚。 */
+        return new Promise(function (res) {
+          requestAnimationFrame(function () { requestAnimationFrame(function () {
+            res({ x: x, y: y, snd: window.__snd.slice(),
+              pops: window.__pops('.flake-pop'), prints: window.__pops('.atmo-print') });
+          }); });
+        });
       }
       return { skip: true };
     })()`);
-    if (snowFar.skip) ok('雪·反向：找不到离雪 60px 的空地（跳过）', true, 'SKIP');
+    if (snowFar.skip) ok('雪·空地：找不到离雪 60px 的空地（跳过）', true, 'SKIP');
     else {
-      ok('雪·反向：空地按一下不出声', snowFar.snd.length === 0, JSON.stringify(snowFar.snd));
-      ok('雪·反向：也没有涟漪', snowFar.pops === 0, 'pops=' + snowFar.pops);
+      ok('雪·空地按一下：下一帧就有一脚（不等抬手）', snowFar.snd.indexOf('wx') >= 0, JSON.stringify(snowFar.snd));
+      ok('雪·空地：留一枚鞋印（.atmo-print）', snowFar.prints >= 1, 'prints=' + snowFar.prints);
+      ok('雪·空地：不是雪花那圈涟漪', snowFar.pops === 0, 'pops=' + snowFar.pops);
+    }
+    /* 反向对照：按下后手指一滑（滚动/翻页）——下一帧前移开，这一脚要撤销。 */
+    const snowScroll = await ev(`(function(){
+      var fl = document.querySelectorAll('.atmo .flakes .flake'), rects = [];
+      for (var i = 0; i < fl.length; i++) rects.push(fl[i].getBoundingClientRect());
+      for (var y = 240; y < 740; y += 24) for (var x = 30; x < 400; x += 24) {
+        var far = true;
+        for (var j = 0; j < rects.length; j++) {
+          var r = rects[j], dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+          if (dx * dx + dy * dy < 60 * 60) { far = false; break; }
+        }
+        if (!far) continue;
+        var e = window.__safe(x, y);
+        if (!e) continue;
+        window.__snd.length = 0;
+        var printsBefore = window.__pops('.atmo-print');
+        e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerType: 'touch', pointerId: 9 }));
+        /* 同一拍里移开 40px：rAF 还没跑，这一脚必须被撤销 */
+        document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, clientX: x + 40, clientY: y, pointerType: 'touch', pointerId: 9 }));
+        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: x + 40, clientY: y, pointerType: 'touch', pointerId: 9 }));
+        return new Promise(function (res) {
+          requestAnimationFrame(function () { requestAnimationFrame(function () {
+            res({ snd: window.__snd.slice(), printsBefore: printsBefore, prints: window.__pops('.atmo-print') });
+          }); });
+        });
+      }
+      return { skip: true };
+    })()`);
+    if (snowScroll.skip) ok('雪·反向：找不到可滑的空白（跳过）', true, 'SKIP');
+    else {
+      ok('雪·反向：按下后滑开（滚动）不算一脚', snowScroll.snd.length === 0, JSON.stringify(snowScroll.snd));
+      ok('雪·反向：滑开也不留鞋印', snowScroll.prints === snowScroll.printsBefore, { before: snowScroll.printsBefore, after: snowScroll.prints });
+    }
+
+    /* 名牌自己有按钮音：同一枪不能又叠一记天气音。
+       把一片雪临时钉到名牌中心（.atmo 在下面，粒子 rect 不受影响），
+       pointerdown 同时走 winter 与 sound 两条委托——预期只有 sound 那条。 */
+    const namecard = await ev(`(function(){
+      var card = document.querySelector('.cx-namecard');
+      if (!card || !card.classList.contains('cs-on')) return { skip: '名牌未亮' };
+      var fl = document.querySelector('.atmo .flake');
+      if (!fl) return { skip: '无雪片' };
+      var cr = card.getBoundingClientRect(), x = cr.left + cr.width / 2, y = cr.top + cr.height / 2;
+      fl.style.cssText = 'position:fixed;left:' + (x - 7) + 'px;top:' + (y - 7) + 'px;width:14px;height:14px;z-index:1;';
+      var fr = fl.getBoundingClientRect();
+      x = fr.left + fr.width / 2; y = fr.top + fr.height / 2;
+      var top = document.elementFromPoint(x, y);
+      if (!top || !top.closest('.cx-namecard')) return { skip: '名牌被别的层盖住', top: top && top.className };
+      window.__snd.length = 0;
+      window.__tap(x, y);
+      return { snd: window.__snd.slice(), pops: window.__pops('.flake-pop'), hit: XZ.weather.hitAt(x, y) };
+    })()`);
+    if (namecard.skip) ok('雪·名牌：找不到可点的名牌（跳过）', true, namecard.skip);
+    else {
+      ok('雪·名牌：确实点中雪片（几何上该响）', namecard.hit === 'snow', JSON.stringify(namecard));
+      ok('雪·名牌：不叠第二记天气音', namecard.snd.indexOf('wx') < 0, JSON.stringify(namecard.snd));
+      ok('雪·名牌：也不画雪的涟漪', namecard.pops === 0, namecard.pops);
     }
 
     /* ================= 1. 雨 ================= */
@@ -232,14 +319,20 @@ function getJSON(p) {
         }
         if (!far) continue;
         if (!window.__safe(x, y)) continue;
-        if (window.__tap(x, y)) return { snd: window.__snd.slice(), pops: window.__pops('.atmo-rain') };
+        if (!window.__tap(x, y)) continue;
+        /* 2026-12-11：雨里点空白＝踩出一摊水花（不再「点了没反应」）。 */
+        return new Promise(function (res) {
+          requestAnimationFrame(function () { requestAnimationFrame(function () {
+            res({ snd: window.__snd.slice(), pops: window.__pops('.atmo-rain') });
+          }); });
+        });
       }
       return { skip: true };
     })()`);
-    if (rainFar.skip) ok('雨·反向：找不到离雨丝 56px 的空地（跳过）', true, 'SKIP');
+    if (rainFar.skip) ok('雨·空地：找不到离雨丝 56px 的空地（跳过）', true, 'SKIP');
     else {
-      ok('雨·反向：空地处不响', rainFar.snd.length === 0, JSON.stringify(rainFar.snd));
-      ok('雨·反向：也不出水流纹', rainFar.pops === 0, 'pops=' + rainFar.pops);
+      ok('雨·空地按一下：下一帧也有一声', rainFar.snd.indexOf('wx') >= 0, JSON.stringify(rainFar.snd));
+      ok('雨·空地：同样出一摊水花', rainFar.pops >= 1, 'pops=' + rainFar.pops);
     }
 
     /* ================= 2. 雷雨：偶尔打闪 ================= */
@@ -317,7 +410,28 @@ function getJSON(p) {
       ok('点水珠：一声天气音', beadHit.snd.indexOf('wx') >= 0, JSON.stringify(beadHit.snd));
       ok('落点冒出 .atmo-drop 圆环', beadHit.pops === 1, 'pops=' + beadHit.pops);
     } else ok('雨后：水珠列那一竖都点不到（跳过）', true, 'SKIP');
-    ok('反向：两列之间（50%）不算点中水珠', beadBase.mid === '', JSON.stringify(beadBase.mid));
+    ok('两列之间（50%）hitAt 不算点中水珠（它不在那两列上）', beadBase.mid === '', JSON.stringify(beadBase.mid));
+    /* 2026-12-11：中间也不算「没反应」——点空白＝碰掉一粒水珠（kind=drop 的落点）。 */
+    const beadMid = await ev(`(function(){
+      var layer = document.querySelector('.atmo .atmo-drops');
+      if (!layer) return { skip: true };
+      var r = layer.getBoundingClientRect();
+      var x = r.left + r.width * .5;
+      var y = 0;
+      for (var yy = 240; yy < 720; yy += 16) { if (window.__safe(x, yy)) { y = yy; break; } }
+      if (!y) return { skip: true };
+      if (!window.__tap(x, y)) return { skip: true };
+      return new Promise(function (res) {
+        requestAnimationFrame(function () { requestAnimationFrame(function () {
+          res({ snd: window.__snd.slice(), pops: window.__pops('.atmo-drop') });
+        }); });
+      });
+    })()`);
+    if (beadMid.skip) ok('雨后·空地：找不到可点的空白（跳过）', true, 'SKIP');
+    else {
+      ok('雨后·空地按一下：也有一声（碰掉一粒）', beadMid.snd.indexOf('wx') >= 0, JSON.stringify(beadMid.snd));
+      ok('雨后·空地：冒出水珠圆环', beadMid.pops >= 1, 'pops=' + beadMid.pops);
+    }
 
     /* ================= 4. 雪光：夜里点月亮 / 白天点雪地 ================= */
     console.log('\n[4] 雪光：夜里点月亮，白天点雪地');
@@ -327,7 +441,7 @@ function getJSON(p) {
       return { moon: XZ.weather.hitAt(w * .74, h * .06), field: XZ.weather.hitAt(w * .5, h * .78),
         moonShown: (function(){ var m = document.querySelector('.atmo .atmo-moon'); return !!m && getComputedStyle(m).display !== 'none'; })() };
     })()`);
-    ok('白天：月亮那块不算（月晕只在夜里）', glowDay.moon === '' && glowDay.moonShown === false, JSON.stringify(glowDay));
+    ok('白天：月亮那块不报 moon（月晕只在夜里；落点按整幅雪地算）', glowDay.moon !== 'moon' && glowDay.moonShown === false, JSON.stringify(glowDay));
     ok('白天：雪地那块报 field', glowDay.field === 'field', JSON.stringify(glowDay));
     const fieldHit = await ev(`(function(){
       var w = innerWidth, h = innerHeight;
@@ -488,8 +602,57 @@ function getJSON(p) {
     ok('停档：按下去不出天气音', noneState.snd.length === 0, JSON.stringify(noneState.snd));
     ok('停档：也没有任何反馈件', noneState.pops === 0, 'pops=' + noneState.pops);
 
+    /* ================= 8b. 只在聊天页 ================= */
+    console.log('\n[8b] 天气触屏音只留聊天页');
+    await setWx('clear');
+    await ev(`XZ.go('cards');true`);
+    for (let i = 0; i < 50; i++) {
+      if (await ev(`XZ.view === 'cards' && !!document.querySelector('#stage .view.lib')`)) break;
+      await sleep(120);
+    }
+    const offChat = await ev(`(function(){
+      var e = window.__safe(215, 500);
+      if (!e) return { skip: '找不到空白' };
+      window.__tap(215, 500);
+      return { view: XZ.view, atmo: !!document.querySelector('.atmo'),
+        hit: XZ.weather.hitAt(215, 500), snd: window.__snd.slice(),
+        pops: window.__pops('.atmo-pop') };
+    })()`);
+    if (offChat.skip) ok('别页·反向：找不到空白（跳过）', true, offChat.skip);
+    else {
+      ok('别页：天气层仍在（不拆背景）', offChat.view === 'cards' && offChat.atmo === true, offChat);
+      ok('别页：几何上仍点中天气，但不出声', offChat.hit === 'sun' && offChat.snd.length === 0, JSON.stringify(offChat));
+      ok('别页：也不画天气涟漪', offChat.pops === 0, offChat.pops);
+    }
+    await ev(`XZ.go('home');true`);
+    for (let i = 0; i < 50; i++) {
+      if (await ev(`XZ.view === 'chuanxun' && !!document.querySelector('#stage .view.cx')`)) break;
+      await sleep(120);
+    }
+    await sweepHello();       /* 路由来回若把公告卡又挂上来，先收掉再点 */
+    const backChat = await ev(`(function(){
+      /* 回聊天页后 (215,500) 可能正落在一张消息气泡上（winter 的 skip 名单连 .msg 一起让开），
+         按那儿本来就不该响。这里按同一份 skip 名单另找一块空白再点。 */
+      var skip = 'button,a,input,textarea,select,label,summary,[role="button"],.msg,.msg-row,' +
+        '.msg-bubble,.c-row,.drawer-item,.member-pick,.pcard,.sheet-bd,.lib-item';
+      var pt = null;
+      for (var y = 220; y < 760 && !pt; y += 24) for (var x = 24; x < 406; x += 24) {
+        var e0 = document.elementFromPoint(x, y);
+        if (!e0 || e0.closest(skip)) continue;
+        pt = { x: x, y: y };
+        break;
+      }
+      if (!pt) return { skip: true };
+      window.__snd.length = 0;
+      var e = document.elementFromPoint(pt.x, pt.y);
+      e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, pointerType: 'touch' }));
+      return { view: XZ.view, pt: pt, snd: window.__snd.slice(), pops: window.__pops('.atmo-pop') };
+    })()`);
+    if (backChat.skip) ok('回聊天页：找不到空白（跳过）', true, 'SKIP');
+    else ok('回聊天页：天气触屏音恢复', backChat.view === 'chuanxun' && backChat.snd.indexOf('wx') >= 0, JSON.stringify(backChat));
+
     /* ================= 9. 音闸 ================= */
-    console.log('\n[9] 音闸：静音 / 天气音关掉');
+    console.log('\n[9] 音闸：静音 / 各本账（2026-12-11）');
     const gate = await ev(`(function(){
       XZ.sound.weatherTap = XZ.__oWx;
       XZ.sound.rumble = XZ.__oRumble;
@@ -500,16 +663,20 @@ function getJSON(p) {
       r.mutedRumble = XZ.sound.rumble();
       XZ.sound.setMuted(false);
       r.liveTap = XZ.sound.weatherTap();
-      XZ.sound.setCfg('tap', { wxOn: false });
-      r.wxOffTap = XZ.sound.weatherTap();      /* 回落「弹一下」：仍得有反馈 */
-      XZ.sound.setCfg('tap', { wxOn: true });
+      XZ.sound.setCfg('tap', { on: false, wxOn: false, vol: 0 });
+      r.tapOffTap = XZ.sound.weatherTap();      /* 按钮音关着/音量为 0/wxOn 关：都不该带走天气互动音 */
+      XZ.sound.setCfg('tap', { on: true, wxOn: true, vol: 70 });
+      XZ.sound.setCfg('wxTouch', { on: false });
+      r.wxTouchOff = XZ.sound.weatherTap();
+      XZ.sound.setCfg('wxTouch', { on: true });
       r.key = XZ.sound.tapWeatherKey();
       return r;
     })()`);
     ok('静音：weatherTap() 早退', !gate.mutedTap, JSON.stringify(gate.mutedTap));
     ok('静音：rumble() 也早退', !gate.mutedRumble, JSON.stringify(gate.mutedRumble));
     ok('不静音：weatherTap() 能响', !!gate.liveTap);
-    ok('天气音关掉仍有一记回落（不哑）', !!gate.wxOffTap);
+    ok('按钮音关着/wxOn 关/音量 0：天气互动音照响（不再连坐）', !!gate.tapOffTap, JSON.stringify(gate.tapOffTap));
+    ok('天气互动音自己关着才哑', !gate.wxTouchOff, JSON.stringify(gate.wxTouchOff));
     ok('雪天「随天气」指向 snow', gate.key === 'snow', JSON.stringify(gate.key));
 
     ok('没有控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));

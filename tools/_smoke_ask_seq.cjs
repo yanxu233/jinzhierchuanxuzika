@@ -175,8 +175,9 @@ function ok(name, cond, extra) {
     /* ---- 1. 面板四枚题型钮 ---- */
     await click('[data-act="ask"]');
     const kinds = await ev(`Array.from(document.querySelectorAll('#askType button')).map(b => b.textContent.trim())`);
-    ok('题型钮四枚：单选 / 多选 / 排序 / 文字题',
-      JSON.stringify(kinds) === JSON.stringify(['单选', '多选', '排序', '文字题']), JSON.stringify(kinds));
+    /* 2026-12-05：评分（sat）是第五枚题型钮，排在文字题之后。 */
+    ok('题型钮五枚：单选 / 多选 / 排序 / 文字题 / 评分',
+      JSON.stringify(kinds) === JSON.stringify(['单选', '多选', '排序', '文字题', '评分']), JSON.stringify(kinds));
 
     await ev(`document.querySelector('#askType [data-type="seq"]').click()`);
     const seqPanel = await ev(`(function(){
@@ -307,7 +308,10 @@ function ok(name, cond, extra) {
     await sleep(300);
     const regs = await ev(`(function(){
       var byType = {};
-      XZ.chat().msgs.forEach(function(m){ if(m.kind==='ask' && /^回归-/.test(m.text||'')) byType[m.ask.type] = m; });
+      /* 只认我自己发的那三道：反问（2026-12-04）掷中时会把同一句问回来，
+         那张 ta 卡文字一模一样、状态是 waiting——按文字取最后一条会取到它，
+         量具就成了「三成概率假红」。 */
+      XZ.chat().msgs.forEach(function(m){ if(m.kind==='ask' && m.from==='me' && /^回归-/.test(m.text||'')) byType[m.ask.type] = m; });
       var c = document.querySelector('.msg-bubble.askc[data-t="choice"]');
       return {
         choice: byType.choice && byType.choice.ask.status === 'answered'

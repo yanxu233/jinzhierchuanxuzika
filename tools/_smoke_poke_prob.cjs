@@ -62,9 +62,10 @@ function loadCore(ctx) {
 const MARKERS = [
   ['读设置并兜底 10（缺字段不是 0）', "var pp = s.pokeProb == null ? 10 : s.pokeProb;"],
   ['权限闸先行 + 0 档让开 + 掷签', "!isG && XZ.permOn('poke', cid) && pp > 0 && Math.random() * 100 < pp"],
-  ['中了只拍一下（kind:"poke"，这一轮不写字）', "XZ.push('ta', act, { kind: 'poke' }, cid);"],
-  ['动作取自动作库 pokePick', "XZ.pokePick ? XZ.pokePick() : ''"],
-  ['通知正文走 pokeSay', "XZ.pokeSay('ta', act)"]
+  ['中了只拍一下（kind:"poke"，这一轮不写字）', "XZ.push('ta', act, pextra, cid);"],
+  ['动作取自动作库 pokePick（带组 id）', "XZ.pokePickOf ? XZ.pokePickOf()"],
+  ['发送格式按抽中的组解析', "XZ.pokeFmtCfg(pk.gid)"],
+  ['通知正文走 pokeSay（带格式）', "XZ.pokeSay('ta', act, cid, '', pcfg.fmt, pcfg.tpl)"]
 ];
 function probe(src) {
   return MARKERS.filter(m => src.indexOf(m[1]) < 0).map(m => m[0]);
@@ -86,7 +87,7 @@ const vcSrc = fs.readFileSync(path.join(ROOT, 'js', 'view-chuanxun.js'), 'utf8')
   for (const m of MARKERS) ok(m[0], missing.indexOf(m[0]) < 0);
   /* 顺序：掷签在 streakClear 之后、poke push 之前——闸先过，形态后掷。 */
   const iGate = vcSrc.indexOf("!isG && XZ.permOn('poke', cid)");
-  const iPush = vcSrc.indexOf("XZ.push('ta', act, { kind: 'poke' }, cid);");
+  const iPush = vcSrc.indexOf("XZ.push('ta', act, pextra, cid);");
   ok('闸在 push 之前（先掷形态再落卡）', iGate > 0 && iPush > iGate,
     'gate@' + iGate + ' push@' + iPush);
 }
@@ -110,7 +111,7 @@ console.log('\n[4] 反向对照：接线摘掉必须翻红');
   ok('摘掉 permOn 闸 -> probe 抓得到', probe(noGate).indexOf('权限闸先行 + 0 档让开 + 掷签') >= 0);
   const noRead = vcSrc.replace("var pp = s.pokeProb == null ? 10 : s.pokeProb;", '');
   ok('摘掉读设置行 -> probe 抓得到', probe(noRead).indexOf('读设置并兜底 10（缺字段不是 0）') >= 0);
-  const noPush = vcSrc.replace("XZ.push('ta', act, { kind: 'poke' }, cid);", '');
+  const noPush = vcSrc.replace("XZ.push('ta', act, pextra, cid);", '');
   ok('摘掉拍一拍 push -> probe 抓得到', probe(noPush).indexOf('中了只拍一下（kind:"poke"，这一轮不写字）') >= 0);
 }
 

@@ -42,8 +42,8 @@
   var TRY_MODELS = ['speech-02-turbo', 'speech-2.8-turbo'];
 
   var TEXTS = {
-    off: 'MiniMax 语音还没开启，在「这台设备 → MiniMax 语音」里打开。',
-    noKey: '还没填 MiniMax 的 API Key，在「这台设备 → MiniMax 语音」里填，两处是同一份。',
+    off: 'MiniMax 语音还没开启，在侧边栏「这一位 → MiniMax 语音」里打开。',
+    noKey: '还没填 MiniMax 的 API Key，在侧边栏「这一位 → MiniMax 语音」里填，两处是同一份。',
     noTimbre: '这一位还没绑定音色：在「回复设置 → 朗读音色」里填一个 voice_id；没绑的 TA 不会冒用别人的声音。',
     noWords: '这条消息里没有能念的文字。',
     noNet: '连不上 MiniMax：要么这台设备没网，要么网页不让请求这个地址。',
@@ -53,15 +53,18 @@
 
   /* ---------- 配置：data.minimax 一处账 ---------- */
   function cfg() {
-    if (!XZ.data) return { on: false, key: '', group: '', host: '', model: '', speed: 1, emotionOn: true, voiceByCid: {} };
+    if (!XZ.data) return { on: false, key: '', group: '', host: '', model: '', chatModel: '', speed: 1, emotionOn: true, voiceByCid: {}, hostWorldview: '', hostPersonaByCid: {} };
     if (!XZ.data.minimax || typeof XZ.data.minimax !== 'object') {
-      XZ.data.minimax = { on: false, key: '', group: '', host: '', model: '', speed: 1, emotionOn: true, voiceByCid: {} };
+      XZ.data.minimax = { on: false, key: '', group: '', host: '', model: '', chatModel: '', speed: 1, emotionOn: true, voiceByCid: {}, hostWorldview: '', hostPersonaByCid: {} };
     }
     var v = XZ.data.minimax;
     v.key = typeof v.key === 'string' ? v.key : '';
     v.group = typeof v.group === 'string' ? v.group : '';
     v.host = typeof v.host === 'string' ? v.host : '';
     v.model = typeof v.model === 'string' ? v.model : '';
+    v.chatModel = typeof v.chatModel === 'string' ? v.chatModel : '';
+    v.hostWorldview = typeof v.hostWorldview === 'string' ? v.hostWorldview : '';
+    if (!v.hostPersonaByCid || typeof v.hostPersonaByCid !== 'object' || Array.isArray(v.hostPersonaByCid)) v.hostPersonaByCid = {};
     var sp = Number(v.speed); v.speed = isFinite(sp) ? Math.min(2, Math.max(0.5, sp)) : 1;
     if (typeof v.emotionOn !== 'boolean') v.emotionOn = true;
     if (!v.voiceByCid || typeof v.voiceByCid !== 'object' || Array.isArray(v.voiceByCid)) v.voiceByCid = {};
@@ -248,9 +251,10 @@
   function synth(words, timbre, emo) { return synthesize(cfg(), words, timbre, emo); }
 
   /* ---------- 播放：一次只响一条，尊重静音 ---------- */
-  var cur = null, gen = 0;
+  var cur = null, gen = 0, speakReq = 0;
   function stop() {
     gen++;
+    speakReq++;
     if (!cur) return;
     try { cur.audio.pause(); } catch (e) {}
     if (cur.un) { try { cur.un(); } catch (e) {} }
@@ -421,21 +425,30 @@
      开屏那句每日寄语下面的小喇叭：点一下把那句话念出来。
      音色从「绑了 voice_id 的联系人」里现掷一枚——有几个人绑就几个人的声音
      随机挑一个，每次点各掷各的，不落盘。
-     开屏跑在 XZ.load() 之前，XZ.data 这会儿多半还没挂：这里自己读一眼原档
-     （localStorage 'xuzika-v1'，键名与 js/boot.js 的 STORE_KEY 同源），
+     开屏跑在 XZ.load() 之前，XZ.data 这会儿多半还没挂：这里自己读一眼那两枚键
+     （localStorage 'xz-boot' 是每次落盘顺手写的小件；大档的整份存档已经搬进
+     IndexedDB（2026-12-02），旧键 'xuzika-v1' 只剩小档副本，做回落），
      拿到一份临时配置直接走 synthesize()，**不写 XZ.data**——正式 load 会
      自己把整档挂回来，中途塞半份档反而会骗过别的读取方。 */
   function rawCfg() {
     if (XZ.data && XZ.data.minimax && typeof XZ.data.minimax === 'object') return cfg();
     try {
-      var raw = JSON.parse(localStorage.getItem('xuzika-v1') || 'null');
+      var raw = null;
+      try { raw = JSON.parse(localStorage.getItem('xz-boot') || 'null'); } catch (e) { raw = null; }
       var mm = raw && raw.minimax;
+      if (!mm || typeof mm !== 'object') {
+        try { raw = JSON.parse(localStorage.getItem('xuzika-v1') || 'null'); } catch (e) { raw = null; }
+        mm = raw && raw.minimax;
+      }
       if (mm && typeof mm === 'object' && !Array.isArray(mm)) {
         mm.on = mm.on === true;
         mm.key = typeof mm.key === 'string' ? mm.key : '';
         mm.group = typeof mm.group === 'string' ? mm.group : '';
         mm.host = typeof mm.host === 'string' ? mm.host : '';
         mm.model = typeof mm.model === 'string' ? mm.model : '';
+        mm.chatModel = typeof mm.chatModel === 'string' ? mm.chatModel : '';
+        mm.hostWorldview = typeof mm.hostWorldview === 'string' ? mm.hostWorldview : '';
+        if (!mm.hostPersonaByCid || typeof mm.hostPersonaByCid !== 'object' || Array.isArray(mm.hostPersonaByCid)) mm.hostPersonaByCid = {};
         var sp = Number(mm.speed); mm.speed = isFinite(sp) ? Math.min(2, Math.max(0.5, sp)) : 1;
         mm.emotionOn = mm.emotionOn !== false;
         if (!mm.voiceByCid || typeof mm.voiceByCid !== 'object' || Array.isArray(mm.voiceByCid)) mm.voiceByCid = {};
@@ -478,8 +491,15 @@
     });
   }
 
-  /* ---------- 设置面板（齿轮 → 这台设备 → MiniMax 语音） ---------- */
+  /* ---------- 设置面板（侧边栏「这一位 → MiniMax 语音」，2026-12-05 从齿轮的设备页移来） ---------- */
   function openPanel() {
+    /* 功能开关里收起「MiniMax 语音」时这扇门也关（2026-12-08）。 */
+    if (XZ.featGuard && !XZ.featGuard('minimax')) return;
+    /* 群聊里没有单独的一位 TA 与音色（2026-12-15）：抽屉已收起，直调也挡住。 */
+    if (XZ.isGroup && XZ.isGroup()) {
+      if (XZ.toast) XZ.toast('群聊里没有单独的 TA，语音只在单聊里绑。');
+      return;
+    }
     var v = cfg(), cid = XZ.contactId();
     var voicing = voiceFor(cid);
     var models = MODEL_PICKS.slice();
@@ -500,6 +520,8 @@
       '<div class="seg" id="mmModels">' + models.map(function (m) {
         return '<button type="button" data-m="' + XZ.esc(m) + '"' + (v.model.trim() === m ? ' class="on"' : '') + '>' + XZ.esc(m.replace('speech-', '')) + '</button>';
       }).join('') + '</div></div>' +
+      '<div class="row"><span class="k">对话模型<small>电台主播聊天用；留空＝先试 MiniMax-M2 / MiniMax-Text-01</small></span>' +
+      '<input class="input" id="mmChatModel" autocomplete="off" placeholder="MiniMax-M2 / MiniMax-Text-01" value="' + XZ.esc(v.chatModel) + '"></div>' +
       '<div class="row"><span class="k">语速<small>0.5 ~ 2</small></span>' +
       '<input class="input" id="mmSpeed" type="number" min="0.5" max="2" step="0.1" value="' + v.speed + '"></div>' +
       '<div class="row"><span class="k">语气跟着话走<small>2.8 模型按正文情绪读；其它模型自动</small></span>' +
@@ -516,16 +538,26 @@
 
     XZ.sheet('MiniMax 语音', body, function (bd) {
       function saveCommon() {
+        var spEl = bd.querySelector('#mmSpeed');
+        var sp = Math.min(2, Math.max(0.5, +spEl.value || 1));
         set({
           on: bd.querySelector('#mmOn').checked,
           key: bd.querySelector('#mmKey').value.trim(),
           group: bd.querySelector('#mmGroup').value.trim(),
           host: bd.querySelector('#mmHost').value.trim(),
-          speed: Math.min(2, Math.max(0.5, +bd.querySelector('#mmSpeed').value || 1)),
+          chatModel: bd.querySelector('#mmChatModel').value.trim(),
+          speed: sp,
           emotionOn: bd.querySelector('#mmEmo').checked
         });
+        /* 语速 0.5~2：cfg() 读的时候会夹，夹完必须写回框里，
+           否则框里留着 5、重开面板又变 2（与回话节奏同族的「回弹」）。 */
+        var real = cfg().speed;
+        if (Number(spEl.value) !== Number(real)) {
+          spEl.value = real;
+          XZ.toast('已保存 · 语速只能填 0.5~2，已改成 ' + real);
+        }
       }
-      ['mmOn', 'mmKey', 'mmGroup', 'mmHost', 'mmSpeed', 'mmEmo'].forEach(function (id) {
+      ['mmOn', 'mmKey', 'mmGroup', 'mmHost', 'mmChatModel', 'mmSpeed', 'mmEmo'].forEach(function (id) {
         bd.querySelector('#' + id).addEventListener('change', saveCommon);
       });
       bd.querySelector('#mmModels').addEventListener('click', function (e) {
@@ -576,9 +608,9 @@
   /* ---------- 回复设置里那一行（按人音色）的正文 ---------- */
   function voiceRowHTML() {
     var cid = XZ.contactId(), v = cfg();
-    return '<div class="row"><span class="k">TA 的 voice_id<small>留空＝这一位不朗读</small></span>' +
+    return '<div class="row mm-voice-row"><span class="k">TA 的 voice_id<small>留空＝这一位不朗读</small></span>' +
       '<input class="input" id="mmRowVoice" autocomplete="off" placeholder="MiniMax 音色编号" value="' + XZ.esc(v.voiceByCid[cid] || '') + '"></div>' +
-      '<p class="hint">接口地址、Key 与试听在「这台设备 → MiniMax 语音」里。</p>';
+      '<p class="hint">接口地址、Key 与试听在「这一位 → MiniMax 语音」里。</p>';
   }
   function wireVoiceRow(bd) {
     var el = bd.querySelector('#mmRowVoice');
@@ -599,14 +631,170 @@
     if (!timbre) { if (onEnded) onEnded(); return true; }
     var v = cfg(), emo = emotionOf(words);
     var st = stamp(words, timbre, emo, v.speed, v.model || TRY_MODELS[0]);
+    /* 这一单的号：合成期间要是又点/又切了下一句（或 stop() 了），
+       晚到的旧音频不许再冒出来压掉新的一句。 */
+    var my = ++speakReq;
+    function stale() {
+      if (my === speakReq) return false;
+      if (onEnded) onEnded();
+      return true;
+    }
     cacheGet(st).then(function (url) {
+      if (stale()) return;
       if (url) { play(url, null, onEnded); return; }
       synth(words, timbre, emo).then(function (u) {
+        if (stale()) return;
         cachePut(st, u);
         play(u, null, onEnded);
-      }).catch(function () { if (onEnded) onEnded(); });
-    }).catch(function () { if (onEnded) onEnded(); });
+      }).catch(function () { if (!stale() && onEnded) onEnded(); });
+    }).catch(function () { if (!stale() && onEnded) onEnded(); });
     return true;
+  }
+
+  /* ---------- 文本对话（2026-12-18）：电台主播以话题聊天 ----------
+     与语音合成共用 data.minimax 的开关 / Key / 地址 / GroupId；模型单独一格
+     chatModel（语音模型填在 model，两个别混）。地址照 MiniMax 原生文本接口：
+     /v1/text/chatcompletion_v2（老控制台带 GroupId）。官方 CORS 是否放行随账号
+     环境而变，连不上时按候选域名依次试，错误交回 why() 说人话。 */
+  var CHAT_MODELS = ['MiniMax-M2', 'MiniMax-Text-01', 'abab6.5s-chat'];
+  function chatUsable() { return usable(); }
+  function chatEndpoint(host) {
+    var h = String(host || '').trim().replace(/\/+$/, '');
+    if (!h) return '';
+    if (/\/(text\/chatcompletion_v2|chatcompletion_v2|chat\/completions)$/i.test(h)) return h;
+    if (/\/v1$/i.test(h)) return h + '/text/chatcompletion_v2';
+    var rest = h.replace(/^https?:\/\//i, '');
+    if (rest.indexOf('/') >= 0) return h + '/text/chatcompletion_v2';
+    return h + '/v1/text/chatcompletion_v2';
+  }
+  function chatModelsOf(v) {
+    var m = String((v && v.chatModel) || '').trim();
+    if (m) return [m];
+    return CHAT_MODELS.slice();
+  }
+  function chatHostsOf(v) {
+    var hosts = HOSTS.filter(function (h) { return !h.legacy || (v && v.group.trim()); });
+    var custom = String((v && v.host) || '').trim().replace(/\/$/, '');
+    if (custom) hosts = [{ host: custom, legacy: false }].concat(hosts.filter(function (h) { return h.host !== custom; }));
+    return hosts;
+  }
+  function chatTextOf(j) {
+    var ch = j && j.choices && j.choices[0];
+    var c = ch && ch.message ? ch.message.content : (ch && ch.text);
+    if (c == null && j) c = j.reply;
+    if (Array.isArray(c)) {
+      return c.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('').replace(/\s+/g, ' ').trim();
+    }
+    return String(c == null ? '' : c).replace(/\s+/g, ' ').trim();
+  }
+  function chat(messages, opts) {
+    opts = opts || {};
+    var v = cfg();
+    if (!v.on) return Promise.reject(errOf(TEXTS.off));
+    if (!v.key.trim()) return Promise.reject(errOf(TEXTS.noKey));
+    if (navigator.onLine === false) return Promise.reject(errOf(TEXTS.noNet, 'net'));
+    if (!Array.isArray(messages) || !messages.length) return Promise.reject(errOf('没有要发给主播的内容。'));
+    var f = (typeof window !== 'undefined' && window.fetch) ? window.fetch : (typeof fetch === 'function' ? fetch : null);
+    if (!f) return Promise.reject(errOf(TEXTS.noNet, 'net'));
+    var models = chatModelsOf(v), hosts = chatHostsOf(v);
+    var maxTokens = Math.max(80, Math.min(1200, Math.round(Number(opts.maxTokens) || 360)));
+    var temp = Number(opts.temperature);
+    if (!isFinite(temp)) temp = 0.9;
+    temp = Math.max(0, Math.min(1.5, temp));
+    var ext = opts.signal;
+    var budget = Number(opts.timeoutMs);
+    budget = isFinite(budget) && budget > 0 ? Math.max(200, Math.min(120000, budget)) : 30000;
+    var deadline = Date.now() + budget;
+    function cancelledErr() { var e = errOf('已取消这次对话。'); e.cancelled = true; e.noRetry = true; return e; }
+    function timeoutErr() { var e = errOf('等太久了，接口一直没回。'); e.net = true; e.timeout = true; e.noRetry = true; return e; }
+    if (ext && ext.aborted) return Promise.reject(cancelledErr());
+    function one(host, model) {
+      var url = chatEndpoint(host);
+      if (v.group.trim() && /^https?:\/\/api\.minimax(i)?\.chat(\/|$)/i.test(url) && !/(?:[?&])GroupId=/i.test(url)) {
+        url += (url.indexOf('?') >= 0 ? '&' : '?') + 'GroupId=' + encodeURIComponent(v.group.trim());
+      }
+      var body = { model: model, messages: messages, temperature: temp, max_tokens: maxTokens, stream: false };
+      var timer = null, ac = null, timedOut = false, aborted = false;
+      function clean() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (ext && onExt && ext.removeEventListener) { try { ext.removeEventListener('abort', onExt); } catch (e) {} }
+      }
+      var onExt = null;
+      try {
+        if (typeof AbortController === 'function') {
+          ac = new AbortController();
+          timer = setTimeout(function () {
+            timedOut = true;
+            try { ac.abort(); } catch (e) {}
+          }, Math.max(50, Math.min(45000, deadline - Date.now())));
+        }
+      } catch (e) {}
+      if (ext && ext.addEventListener && ac) {
+        onExt = function () { aborted = true; try { ac.abort(); } catch (e) {} };
+        try { ext.addEventListener('abort', onExt); } catch (e) {}
+      }
+      var o = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + v.key.trim() },
+        body: JSON.stringify(body)
+      };
+      if (ac) o.signal = ac.signal;
+      var req;
+      try { req = f(url, o); } catch (err) { clean(); return Promise.reject(errOf(TEXTS.noNet, 'net')); }
+      return Promise.resolve(req).then(function (res) {
+        clean();
+        if (aborted || (ext && ext.aborted)) throw cancelledErr();
+        return res.text().then(function (txt) {
+          if (aborted || (ext && ext.aborted)) throw cancelledErr();
+          var j = null;
+          try { j = JSON.parse(txt); } catch (e) { j = null; }
+          if (!res.ok) {
+            var msg = (j && ((j.error && (j.error.message || j.error)) || (j.base_resp && j.base_resp.status_msg))) || ('HTTP ' + res.status);
+            var e = errOf(String(msg));
+            e.status = res.status;
+            if (res.status === 401 || res.status === 403) { e.auth = true; e.noRetry = true; }
+            else if (res.status === 400 || res.status === 404) e.tryNext = true;
+            throw e;
+          }
+          if (!j) throw errOf('接口回来了，但没给出能用的回复。', 'noRetry');
+          if (j.base_resp && j.base_resp.status_code && j.base_resp.status_code !== 0) {
+            var st = String(j.base_resp.status_msg || ('错误码 ' + j.base_resp.status_code));
+            var e2 = errOf(st);
+            if (/auth|token|key|permission|un-author/i.test(st)) { e2.auth = true; e2.noRetry = true; }
+            else if (/invalid|model|not exist|unknown|param|unsupported/i.test(st)) e2.tryNext = true;
+            else e2.noRetry = true;
+            throw e2;
+          }
+          var text = chatTextOf(j);
+          /* 空正文也换下一个模型/地址：推理模型把额度耗在思考上时会出现这种“成功但没话”。 */
+          if (!text) { var e4 = errOf('主播这次没说出话（接口没回正文）。'); e4.tryNext = true; throw e4; }
+          return text;
+        });
+      }, function (e) {
+        clean();
+        if (aborted || (ext && ext.aborted)) throw cancelledErr();
+        if (timedOut) throw timeoutErr();
+        throw errOf(TEXTS.noNet, 'net');
+      });
+    }
+    var last = null;
+    function next(hi, mi) {
+      if (ext && ext.aborted) return Promise.reject(cancelledErr());
+      if (Date.now() >= deadline) return Promise.reject(last && last.timeout ? last : timeoutErr());
+      if (hi >= hosts.length) return Promise.reject(last || errOf(TEXTS.allMiss, 'net'));
+      var host = hosts[hi].host;
+      return one(host, models[mi]).catch(function (e) {
+        last = e;
+        if (e && e.noRetry) throw e;
+        if (e && e.tryNext) {
+          if (mi + 1 < models.length) return next(hi, mi + 1);
+          return next(hi + 1, 0);
+        }
+        /* 网络 / 429 / 5xx：同一台换模型没用，直接换下一台服务器。 */
+        return next(hi + 1, 0);
+      });
+    }
+    return next(0, 0);
   }
 
   XZ.MiniMax = {    cfg: cfg, usable: usable, set: set,
@@ -617,6 +805,8 @@
     check: check, liveTest: liveTest, speak: callSpeak,
     splashAvail: splashAvail, splashSpeak: splashSpeak, voicePool: voicePool,
     hosts: HOSTS, models: MODEL_PICKS,
+    chat: chat, chatUsable: chatUsable, chatEndpoint: chatEndpoint,
+    chatModels: CHAT_MODELS.slice(), why: why,
     _cacheGet: cacheGet, _cachePut: cachePut, _stamp: stamp
   };
 })();

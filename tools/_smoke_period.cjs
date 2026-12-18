@@ -199,6 +199,10 @@ function cleanup() {
     pass(before === after, '刷新后记录与基准都在（period 白名单接住了）');
 
     console.log('\n[6] 抽屉入口与整页');
+    /* 刷新后开屏节点在无头环境里不会自己退（真机动画结束就收）——先撤掉，
+       否则抽屉行被 .boot 画布挡住，真点落不到行上（2026-12-04 审计）。 */
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b){b.classList.add('boot--out');if(b.parentNode)b.parentNode.removeChild(b);}var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);return 1})()`);
+    await sleep(300);
     await ev(`location.hash='#/home'; 1`); await sleep(400);
     await ev(`XZ.openDrawer(); 1`); await sleep(250);
     pass(await ev(`!!document.querySelector('.drawer-item[data-k="period"]')`), '抽屉「其他功能」有经期记录行');
@@ -211,7 +215,18 @@ function cleanup() {
     pass(await ev(`location.hash==='#/period' && !!document.querySelector('.view.pdpage')`), '点击进 #/period 整页');
     pass(await ev(`typeof XZ.ViewPeriod === 'object'`), '进入经期页时才加载 XZ.ViewPeriod');
     pass(await ev(`!!document.querySelector('.pd-hero') && !!document.querySelector('.pd-cal') && !!document.querySelector('.pd-list')`), '整页有状态卡 / 月历 / 记录列表');
+    /* 记录是相对今天造的（-70/-42/-12 天），月初跑时可能整条都落在上个月：
+       先按「最后一条记录所在月」往回翻天，量完再翻回当月（后面的预测段按当月算）。
+       ⚠ 别钉死当月——2026-12-04 就跑出过「本月没有记过的日子」的假红。 */
+    var backMonths = await ev(`(function(){var P=XZ.Period,rs=P.records();if(!rs.length)return 0;
+      var last=String(rs[rs.length-1].start), ly=+last.slice(0,4), lm=+last.slice(5,7);
+      var d=new Date(), diff=(d.getFullYear()-ly)*12+(d.getMonth()+1-lm);
+      if(!(diff>0))return 0; var n=Math.min(diff,11);
+      for(var i=0;i<n;i++){var b=document.querySelector('.pd-nav[data-nav="-1"]');if(!b)break;b.click();}
+      return n;})()`);
+    await sleep(220);
     pass(await ev(`document.querySelectorAll('.pd-cell.period').length > 0`), '月历把记过的经期染出来了');
+    for (var bm = 0; bm < (backMonths || 0); bm++) { await ev(`document.querySelector('.pd-nav[data-nav="1"]').click(); 1`); await sleep(50); }
     /* 预测往往落在下个月，而月历默认停在当月——翻到预测那个月再看（翻月是本地行为，不落盘）。 */
     var predictMonth = await ev(`(function(){var n=XZ.Period.nextStart();return n?+n.split('-')[1]:0;})()`);
     var curMonth = await ev(`(function(){var d=new Date();return d.getMonth()+1;})()`);

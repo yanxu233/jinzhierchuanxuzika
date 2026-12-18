@@ -179,8 +179,14 @@ function ok(name, cond, extra) {
       if (await ev(`!!document.querySelector('.view.lib')`)) break;
       await sleep(150);
     }
-    ok('字卡库页头报「0 张 · 0 组」',
-      /0 张 · 0 组/.test(String(await ev(`(document.querySelector('#libBook')||{}).textContent||''`))));
+    /* 2026-12-08 改判据：书名从 0.3.595 起只写名字（「公用字卡」），
+       张数与组数只由三本册子各报一次——旧断言读 #libBook 会永远红。 */
+    ok('字卡库三本册子都报「0 张 · 0 组」',
+      await ev(`(function(){
+        var bs = document.querySelectorAll('#libTabs .lib-tab .bc');
+        if (bs.length !== 3) return false;
+        return Array.prototype.every.call(bs, function(b){ return /0 张 · 0 组/.test(b.textContent||''); });
+      })()`));
     ok('空类摆空态文案（「这一类还没有分组。」）',
       /这一类还没有分组/.test(String(await ev(`(document.querySelector('#libBody')||{}).textContent||''`))));
     ok('「新建分组」入口还在（空库也能当场建）',

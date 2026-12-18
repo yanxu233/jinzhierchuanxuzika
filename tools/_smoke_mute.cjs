@@ -126,7 +126,7 @@ function getJSON(p) {
     console.log('\nA 侧边栏入口');
     await openDrawer();
     const toolOrder = await ev(`[].map.call(document.querySelectorAll('.dw-foot .dw-tool'),e=>e.dataset.k).join(',')`);
-    ok('静音搬到底栏、免打扰排它后面（当前七枚）', toolOrder === 'night,fullscreen,mute,dnd,weather,notify,device', toolOrder);
+    ok('静音搬到底栏、免打扰排它后面（现六枚，天气换成消息提醒）', toolOrder === 'night,mute,fullscreen,dnd,notify,device', toolOrder);
     /* 2026-12-01：其他功能首行已是「占卜」（divine），字卡库在其后——
        这条只断「静音/免打扰都不在列表里、在底栏」，首行跟着抽屉现状走。 */
     ok('其他功能首行不在底栏（静音与免打扰都在底栏）', await ev(`document.querySelector('.dw-grp .drawer-item').dataset.k`) === 'divine',
@@ -135,7 +135,7 @@ function getJSON(p) {
     ok('副标题/状态字报当前关',
       (await ev(`${mute()}.querySelector('small').textContent`)).indexOf('当前关') > 0 &&
       (await ev(`${mute()}.querySelector('.fs-state').textContent`)) === '关');
-    ok('底栏七枚钮（人已搬去顶栏，宽度够）', await ev(`document.querySelectorAll('.dw-foot .dw-tool').length`) === 7);
+    ok('底栏六枚钮（天气换成消息提醒，仍六枚）', await ev(`document.querySelectorAll('.dw-foot .dw-tool').length`) === 6);
     ok('开关钮不吃触点音', await ev(`${mute()}.hasAttribute('data-tap-silent')`));
     await shot('_mute_off.png');
 

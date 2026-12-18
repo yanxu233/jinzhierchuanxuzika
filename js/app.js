@@ -4,6 +4,9 @@
   var XZ = window.XZ;
   var app = document.getElementById('app');
   var stage = document.getElementById('stage');
+  /* 主进程心跳已撤（2026-12-04 三轮）：浮窗页那枚「主界面没在后台跑」误报
+     2026-12-04 二轮已删，这一枚 BroadcastChannel 与 5 秒 ping 也就没有听众了。
+     ⚠ 别再为「判断主进程死活」加回来——后台 JS 被节流是系统行为，判不准。 */
 
   /* ---------- Esc 关最上层 ＋ 焦点归还（2026-11-19 高级感批）----------
      以前只有站内确认框认 Esc：抽屉、整页弹层、底栏那块面板都不认——
@@ -28,6 +31,27 @@
     }
   }
   function topLayer() { return layerStack.length ? layerStack[layerStack.length - 1] : null; }
+  /* 层栈自愈（2026-12-09，荣耀 GT90「切功能回来雪停了」）：
+     每一次开层 push、关层 drop 是成对的；但页面被冻结、某个面板在 route 切页时
+     没走 onClose、或 WebView 把 close 回调吞了，栈里就会留一条**节点已经不在 DOM**
+     的死条目。`.xz-layer-open` 只按栈长挂/摘，于是这个类永久留着，winter.css 的
+     `.xz-layer-open .atmo *{animation-play-state:paused}` 就把雪按在半帧。
+     这里剔掉死条目、把类跟真实栈对齐。别的暂停位（data-hidden / xz-turning）
+     由 resumeWeather 一并收。 */
+  function reconcileLayers() {
+    var keep = [];
+    for (var i = 0; i < layerStack.length; i++) {
+      var it = layerStack[i];
+      if (!it) continue;
+      if (it.node && it.node.isConnected === false) continue;
+      keep.push(it);
+    }
+    if (keep.length !== layerStack.length) layerStack = keep;
+    document.documentElement.classList.toggle('xz-layer-open', !!keep.length);
+    return keep.length;
+  }
+  XZ.reconcileLayers = reconcileLayers;
+  XZ.layerCount = function () { return layerStack.length; };
   /* 层栈对模块开放（2026-11-20）：抠图去背这类**自建 overlay 叠在 sheet 之上**的
      工具层（XZ.confirm 同一条路）也要归栈管——Esc 关最上层、Tab 焦点陷阱才兜得住。
      close 回调必须幂等（连按两次 Esc／手点＋Esc 并发不炸）。 */
@@ -109,8 +133,11 @@
       var name = box.querySelector('.fp-name');
       var empty = name ? name.textContent : '';
       input.addEventListener('change', function () {
-        var f = input.files && input.files[0];
-        if (name) name.textContent = f ? f.name : empty;
+        var fs = input.files || [];
+        var f = fs && fs[0];
+        /* 多选（分卷备份）时只报第一枚文件名会被读成「只认了一份」：
+           选了几份就报几份。单选（绝大多数选择器）照旧写文件名。 */
+        if (name) name.textContent = !f ? empty : (fs.length > 1 ? ('已选 ' + fs.length + ' 个文件') : f.name);
         box.classList.toggle('has', !!f);
       });
     })(list[i]);
@@ -138,7 +165,8 @@
     XZ.closeSheet();
     opts = opts || {};
     ov = document.createElement('div');
-    ov.className = 'ov' + (opts.full ? ' ov-full' : '');
+    ov.className = 'ov' + (opts.full ? ' ov-full' : '') +
+      (opts.quiet ? ' ov-quiet' : '') + (opts.cls ? ' ' + opts.cls : '');
     ov.innerHTML = '<div class="sheet' + (opts.full ? ' sheet-full' : '') +
       '"><div class="sheet-hd">' +
       '<button class="sheet-back" type="button" aria-label="返回">' + XZ.icon.back + '</button>' +
@@ -154,6 +182,10 @@
        只加一个引用，不动 closeSheet / 层栈的原有口径。 */
     XZ._sheetEl = ov;
     ov._onClose = opts.onClose || null;
+    /* 这一层是从别页「跳过来看某一样」的（目前只有信箱那一封）：手点返回＝
+       回刚才那一页，不是留在被跳进来的那一页（2026-12-05 用户报「信纸左上角
+       返回落到信箱，不是回聊天页」）。值是一段 hash（可带查询串）。 */
+    ov._backTo = opts.backTo || '';
     /* 焦点进层：开层后焦点落在层上（不是留在背后的页面）——
        键盘用户 Tab 才是在层里跑；关掉时焦点还给开它的那枚按钮。
        容器自身不画焦点环（outline:none 在下面那条）：整块面板描一圈蓝框很怪。 */
@@ -210,6 +242,35 @@
     });
   }
 
+  /* ---------- 页签分组（2026-12-07）----------
+     用户：「美化设置里的分类还是很乱」。八枚页签原来平铺一行，混了两种东西——
+     「某一处长什么样」（聊天 / 页面 / 屏幕 / 主页 / 横幅）与「整站、保存、授权」
+     （主题 / 方案 / 装扮权限）。这里只给页签表加一个 `g` 字段：
+       · 组与组之间换一行，行间一条发丝线；
+       · 每行行首一枚 10.5px 的组名灰字（aria-hidden，读屏只念得页签本身）。
+     ⚠ 不带 `g` 的页签条一个字不多（记录页、设备册、字卡库同用 tabbedSheet）；
+     ⚠ 名字、顺序、data-tk 不动的那部分照旧被量具钉着——这里只加「排布」，
+       不碰任何一枚的业务口。 */
+  function tabsG(tabs) {
+    for (var i = 0; i < tabs.length; i++) if (tabs[i].g) return true;
+    return false;
+  }
+  function tabsGroupHTML(tabs, cur) {
+    var hasG = tabsG(tabs);
+    var html = '', prev = null;
+    tabs.forEach(function (x) {
+      var g = hasG ? (x.g || '') : '';
+      if (hasG && g !== prev) {
+        if (prev !== null) html += '<i class="tab-brk" role="presentation" aria-hidden="true"></i>';
+        if (g) html += '<i class="tab-glab" role="presentation" aria-hidden="true">' + XZ.esc(g) + '</i>';
+        prev = g;
+      }
+      html += '<button type="button" data-tk="' + XZ.esc(x.k) + '"' +
+        (x.k === cur ? ' class="on"' : '') + '>' + XZ.esc(x.n) + '</button>';
+    });
+    return html;
+  }
+
   /* ---------- 页签壳（2026-11-24 收纳用）----------
      把几张本来就独立的整页 sheet 收进一个抽屉入口。原 XZ.openXxx 一行不改：
      切页＝关掉旧层、叫原来的 open 函数，再把页签条插回新层的抬头下面。
@@ -224,6 +285,12 @@
       try {
         var ovEl = XZ._sheetEl;
         if (!ovEl || !ovEl.parentNode) return;
+        /* 页签里一律按整页壳画（2026-12-01）：七页各自原本「按内容撑高」，
+           内容最短的「主页」一切过去就把满屏面板缩成半屏（实测 825 → 525），
+           读作「面板自己跳了一下」。这里只补两个类，不动各页自己的 DOM。 */
+        ovEl.classList.add('ov-full');
+        var shEl = ovEl.querySelector('.sheet');
+        if (shEl) shEl.classList.add('sheet-full');
         var hd = ovEl.querySelector('.sheet-hd');
         if (!hd) return;
         var titleEl = hd.querySelector('b');
@@ -233,15 +300,27 @@
         var seg = document.createElement('div');
         /* ⚠ 别把 seg 加回来（2026-12-01）：v135/v166 的 `.seg button.on` 白底浮起
            会盖掉 v106 的下划线选中态（症状＝选中页签浮一块白方砖、墨线消失）。 */
-        seg.className = 'sheet-tabs';
-        seg.innerHTML = tabs.map(function (x) {
-          return '<button type="button" data-tk="' + XZ.esc(x.k) + '"' +
-            (x.k === cur ? ' class="on"' : '') + '>' + XZ.esc(x.n) + '</button>';
-        }).join('');
+        seg.className = 'sheet-tabs' + (tabsG(tabs) ? ' ap-tabs-g' : '');
+        seg.innerHTML = tabsGroupHTML(tabs, cur);
         if (hd.nextSibling) hd.parentNode.insertBefore(seg, hd.nextSibling);
         else hd.parentNode.appendChild(seg);
-        wireTabs(seg);
+        /* 每页一句导语（2026-12-04，与路由版 #apDesc 同一套）：tab 表带 d 才渲染，
+           别的 tabbedSheet 页（记录/设备册）没有 d，一个字不多。切页签 show() 重跑
+           会重建整条，先摘掉旧的，别叠第二行。
+           住在滚动区里（2026-12-04 用户「滑到哪里都显示」）：弹层的页签条也钉在
+           .sheet-bd 滚动容器外，导语插到内容最前面，滑下去跟着滚走。 */
+        [].slice.call(ovEl.querySelectorAll('.ap-tab-desc')).forEach(function (od) {
+          if (od && od.parentNode) od.parentNode.removeChild(od);
+        });
         var bdEl = ovEl.querySelector('.sheet-bd');
+        if (t.d) {
+          var dEl = document.createElement('p');
+          dEl.className = 'ap-tab-desc';
+          dEl.textContent = t.d;
+          if (bdEl) bdEl.insertBefore(dEl, bdEl.firstChild);
+          else seg.parentNode.insertBefore(dEl, seg.nextSibling);
+        }
+        wireTabs(seg);
         if (bdEl) {
           bdEl.setAttribute('role', 'tabpanel');
           [].slice.call(seg.querySelectorAll('[role="tab"]')).forEach(function (b) {
@@ -267,7 +346,23 @@
      直接调它们之后马上查 DOM，契约不能变（route 切页也走这里）。
      减少动画系统开着＝当场摘，跟全站那条 reduce 规则同一个口径。 */
   function rmMotion() {
-    return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+    try { return !!(XZ.careMotionOff && XZ.careMotionOff()); } catch (e) { return false; }
+  }
+  /* APK WebView 里 View Transition 会在快照→DOM 替换→新帧之间闪一帧空白
+     （OPPO Reno 15 / ColorOS WebView 实测；红米 K80 2026-11-24 也有同族卡顿）。
+     APK 里整体关掉 VT，回落到已验证安全的硬切。
+     ⚠ 判「是不是 APK」不能只认 XZAndroid.getSafeTop：自愈梯子 bad≥3 会跳过
+       原生桥（见 MainActivity），那一档里 XZAndroid 根本不存在——只认它的话
+       VT 会在 APK 里悄悄重新打开，切页又开始闪一帧空白。Capacitor 的
+       isNativePlatform 由 native-bridge 最早注入，跟桥装没装上无关。 */
+  function vtBlocked() {
+    try {
+      if (window.XZAndroid && typeof window.XZAndroid.getSafeTop === 'function') return true;
+      if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function'
+        && window.Capacitor.isNativePlatform()) return true;
+    } catch (e) {}
+    return false;
   }
   function flyOut(el, ms) {
     if (!el || !el.parentNode) return;
@@ -275,14 +370,30 @@
     el.classList.add('closing');
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms);
   }
+  /* 抽屉打开期间给 <html> 一枚状态位，让 CSS 能把顶栏毛玻璃与全屏遮罩的
+     合成分开（OPPO A3 活力版点顶部侧栏那一下整屏闪）。判活只认真正挂着的
+     .drawer-ov：关场动画那 200ms 里还开着，动画结束才撤；期间又开新抽屉也
+     不会被上一枚定时器提前清掉。 */
+  function syncDrawerFlashGuard() {
+    try {
+      var has = !!document.querySelector('.drawer-ov');
+      if (has) document.documentElement.classList.add('xz-drawer-open');
+      else document.documentElement.classList.remove('xz-drawer-open');
+    } catch (e) {}
+  }
   function sheetOut() {
     var node = ov;
     if (node && node.parentNode) flyOut(node, 190);
     var cb = node && node._onClose;
+    var backTo = node && node._backTo;
     ov = null;
     dropLayer(sheetOut);
     restoreFocus(node);
     if (typeof cb === 'function') cb();
+    /* 跳过来看的那一层：收层之后把人送回起跳的那一页（与 XZ.back 同一口径）。
+       ⚠ 只在这一口生效；程序关（closeSheet／切页）不动路由——那些调用方自己
+       已经安排好落点（比如信纸里的「去信箱」先收层再 go('letter')）。 */
+    if (backTo) { try { location.hash = backTo; } catch (e) {} }
   }
   XZ.closeSheet = function () {
     /* 出题面板 2026-11-20 晚改成就地面板后不再走 .ov，但程序口与量具
@@ -357,7 +468,14 @@
       confirmEl = box;
       (document.getElementById('app') || document.body).appendChild(box);
       pushLayer(closer, box);
-      setTimeout(function () { try { ok.focus(); } catch (e) {} }, 30);
+      /* 焦点落在「确定」上，但**别让它把滚动容器带到底**：内容比屏高时，
+         focus() 会把 .confirm 滚到按钮那一端，标题与第一行当场看不见
+         （2026-12-02 iOS 矮屏同一条病的另一半）。preventScroll 不行再退老路。 */
+      try { box.scrollTop = 0; } catch (e) {}
+      setTimeout(function () {
+        try { ok.focus({ preventScroll: true }); }
+        catch (e) { try { ok.focus(); } catch (e2) {} }
+      }, 30);
     });
   };
 
@@ -541,8 +659,24 @@
     /* 虚拟精神体（#/spirit?cid=c0）：只从聊天页长按顶栏头像进来，退出回聊天页。
        神态/显现/小动作全走 XZ.Spirit 现场随机，跟状态卡无关。 */
     spirit: 'ViewSpirit',
+    /* 揉一揉（#/rua?cid=c0，2026-12-05）：**只揉**的独立页。
+       用户：「只是rua虚拟精神体，没有设计与虚拟精神体页面的ui区分的页面」——
+       一起解压小册那行原来直接跳 #/spirit（观察手记：显现手记／观察记录／历史／设定），
+       揉只是那一页角落里的一段手势，读起来像附赠的。这一页只有软垫＋呼噜条＋
+       换一只＋本机小账；观察仍归 #/spirit，两页顶栏互相认得对方。 */
+    rua: 'ViewRua',
     /* 经期记录（#/period）：「我的」身体账，全局一本，记日子＋推算下次。 */
     period: 'ViewPeriod',
+    /* 监视（#/watch，2026-12-03）：全天常驻、多人、按人开关；休息/护眼/夜间也在这页。 */
+    watch: 'ViewWatch',
+    /* 这一位的监视（2026-12-08）：监视页那段 497px 的名单收成入口，
+       点名字开一页只讲他（开关/能看到什么/最近看到/露一次相）。
+       返回键走 XZ.pageBackFallback 的 watch/* → watch。
+       2026-12-08 晚：这一页升级成「这一位的权限」——TA 能做什么（回复设置那批
+       开关）、能看见什么（监视范围）、能用哪些功能（按人收的几枚）三块并排。
+       老地址留着（书签/量具照旧），新增别名 perm?cid= 给抽屉与功能开关用。 */
+    'watch/contact': 'ViewWatchPerson',
+    perm: 'ViewPermPerson',
     /* 设置（#/settings，v153 升真路由；v161 收成只剩「这台设备」）。
        首版是底栏齿轮开的一张整页 sheet；升成路由后：返回键、侧滑、安卓返回键
        都天然回到设置，点进音效/屏幕适配再返回也落回这一页。
@@ -562,7 +696,13 @@
     /* 底栏按钮（#/barbtn，2026-11-29）：两行图标的位置与顺序。视图画在
        view-chuanxun.js 尾部（图标与底栏生成逻辑都在那一份里，不另抄一套）；
        路由挂着它，进页时才取那一份脚本，深链也能直接开。 */
-    barbtn: 'ViewBarBtn'
+    barbtn: 'ViewBarBtn',
+    /* 功能开关（#/feats，2026-12-03）：底栏那几枚与联系人主页那几枚页签，逐枚可收。
+       视图与面板函数都在 app.js（跟设置页同一处），不另开 view-*.js，也就不动三张清单。 */
+    feats: 'ViewFeats',
+    /* 电台（2026-12-16）：侧边栏「其他功能 → 电台」，独立整页 #/radio。
+       视图在 js/view-radio.js，按需取；频道与节目单都在那一份里。 */
+    radio: 'ViewRadio'
   };
   /* 非主页视图按需加载：首屏只执行聊天真正需要的代码，进哪一页再取哪一份。
      data-lazy-src 仍留在 index.html 与 SW SHELL 清单里，离线和 CI 完整性不受影响。 */
@@ -578,7 +718,8 @@
     profile: 'js/view-profile.js',
     letter: 'js/view-letter.js', divine: 'js/view-xinxun.js', glyph: 'js/view-glyph.js',
     cards: 'js/view-cards.js',
-    spirit: 'js/view-spirit.js', period: 'js/view-period.js'
+    spirit: 'js/view-spirit.js', rua: 'js/view-rua.js', period: 'js/view-period.js',
+    radio: 'js/view-radio.js'
   };
   /* 视图自己的内核也在进页时再取：首屏只执行聊天真正需要的代码。 */
   var VIEW_DEPS = {
@@ -588,7 +729,7 @@
     divine: ['js/divine.js'],
     /* 精神体与经期只有各自那一页用，且没有任何开机钟读它们（核查过全站引用），
        2026-11-27 一并挪出首屏，进页时跟视图一起取。 */
-    spirit: ['js/spirit.js'], period: ['js/period.js']
+    spirit: ['js/spirit.js'], rua: ['js/spirit.js'], period: ['js/period.js'],
   };
   var viewLoads = {}, scriptLoads = {};
   function loadScript(src) {
@@ -645,30 +786,82 @@
     if (pageGhost.parentNode) pageGhost.parentNode.removeChild(pageGhost);
     pageGhost = null;
   }
+  /* ---------- 动画暂停位的自愈（2026-12-09）----------
+     用户（荣耀 GT90）：「切换其他功能回来，下雪会自动停」＋「长时间挂后台切回来也停」。
+     `.atmo` 的雪／雨是 infinite CSS 动画，被三枚状态位按着：
+       html[data-hidden]（切后台）／.xz-layer-open（有弹层）／.xz-turning 或 .xz-vt（切页过渡）。
+     平时都成对加/摘，但 WebView 抛错、页面被系统冻结、或某个面板没走 onClose 时，
+     会留下一个没人摘的位——雪就永久停在半帧（以前 2026-12-04 修过 xz-turning 那一支）。
+     这里做**平台无关**的三件自愈，不写 UA/机型分支：
+       ① 层栈剔掉节点已不在 DOM 的死条目，.xz-layer-open 跟真实栈对齐（reconcileLayers）；
+       ② 没有离场页（ghost）却还挂着 .xz-turning → 摘掉；
+       ③ 交给 XZ.season.resume() 检查：不该暂停却停着就重挂天气层。
+     force=true 只用于「后台待了很久」那一拍：合成器可能把动画按死，
+     光摘类不一定重启，重挂整套最稳（相位从头，回到前台这一下看不出来）。 */
+  var lastResumeAt = 0;
+  /* APK 的 WebView 偶尔让 document.hidden 停旧值（core 的 pageHidden 同一条课）：
+     原生说「前台」就按可见算，别让 data-hidden 一直压着天气/动效。 */
+  function pageVisibleNow() {
+    try {
+      if (XZ.native && XZ.native.available && typeof XZ.native.isForeground === 'function'
+          && XZ.native.isForeground()) return true;
+    } catch (e) {}
+    return !document.hidden;
+  }
+  function resumeWeather(force) {
+    var now = Date.now();
+    if (!force && now - lastResumeAt < 600) return false;
+    lastResumeAt = now;
+    if (pageVisibleNow()) document.documentElement.removeAttribute('data-hidden');
+    reconcileLayers();
+    if (!pageGhost && !document.querySelector('.xz-page-ghost')) {
+      document.documentElement.classList.remove('xz-turning');
+    }
+    try {
+      if (XZ.season && XZ.season.resume) XZ.season.resume(!!force);
+    } catch (e) {}
+    return true;
+  }
+  XZ.resumeWeather = resumeWeather;
   function playPageSlide(oldView, newView, nav) {
     if (!oldView || !newView || !nav || typeof oldView.animate !== 'function') return;
     dropPageGhost();
     var back = nav.dir === 'back';
     var dx = Number(nav.dx) || 0;
     var w = app.clientWidth || innerWidth;
-    oldView.classList.add('xz-page-ghost');
-    oldView.setAttribute('aria-hidden', 'true');
-    try { oldView.inert = true; } catch (e) {}
-    oldView.style.transform = 'translate3d(' + dx + 'px,0,0)';
-    document.documentElement.classList.add('xz-turning');
-    app.appendChild(oldView);
-    pageGhost = oldView;
-    var ease = 'cubic-bezier(.22,.8,.3,1)';
-    oldView.animate([
-      { transform: 'translate3d(' + dx + 'px,0,0)', opacity: 1 },
-      { transform: 'translate3d(' + (back ? w : -w) + 'px,0,0)', opacity: .96 }
-    ], { duration: 260, easing: ease, fill: 'forwards' });
-    var inAnim = newView.animate([
-      { transform: 'translate3d(' + (back ? -w * .22 : w * .22) + 'px,0,0)', opacity: .72 },
-      { transform: 'translate3d(0,0,0)', opacity: 1 }
-    ], { duration: 260, easing: ease, fill: 'both' });
-    inAnim.onfinish = function () { inAnim.cancel(); };
-    pageGhostTimer = setTimeout(dropPageGhost, 280);
+    var oldAnim = null, inAnim = null;
+    try {
+      oldView.classList.add('xz-page-ghost');
+      oldView.setAttribute('aria-hidden', 'true');
+      try { oldView.inert = true; } catch (e) {}
+      oldView.style.transform = 'translate3d(' + dx + 'px,0,0)';
+      document.documentElement.classList.add('xz-turning');
+      app.appendChild(oldView);
+      pageGhost = oldView;
+      /* 清理钟必须先挂：部分 WebView 的 Element.animate 会抛错，旧版把钟放在
+         两次 animate 之后，一旦抛错就永远留着 xz-turning——它会把 .view 内所有
+         CSS 动画暂停，症状正好是「返回聊天后雪花停住、表情包淡入卡在半透明」。 */
+      pageGhostTimer = setTimeout(dropPageGhost, 280);
+      var ease = 'cubic-bezier(.22,.8,.3,1)';
+      oldAnim = oldView.animate([
+        { transform: 'translate3d(' + dx + 'px,0,0)', opacity: 1 },
+        { transform: 'translate3d(' + (back ? w : -w) + 'px,0,0)', opacity: .96 }
+      ], { duration: 260, easing: ease, fill: 'forwards' });
+      /* ⚠ 新页不再做位移动画（2026-12-08 v408；用户：「页面切换，顶部栏莫名其妙动画有黑影」）：
+         整页从 ±22% 滑进来时，顶栏（标题 / 返回键 / 圆钮）跟着一起横移，读起来像
+         「顶栏自己在动」；而过渡期间 html.xz-turning 把玻璃的模糊摘掉，底下的字透上来，
+         又给这半截滑动蒙一层脏影。现在只让**旧页**滑走（它本来就在离场），
+         新页连同顶栏一开始就落在终点——揭幕式切换，顶栏一动不动。
+         ⚠ 别把入场动画加回来；也别改成给新页套 opacity（2026-12-03 荣耀 gt90 那层膜的课）。 */
+      inAnim = null;
+    } catch (e) {
+      /* 动画 API 在荣耀 / ColorOS 等 WebView 上有过抛错与挂起；失败就
+         当场收掉旧页与暂停类，新页保持稳定，不能把整页动画状态留在半路。 */
+      try { if (oldAnim && oldAnim.cancel) oldAnim.cancel(); } catch (ignore) {}
+      try { if (inAnim && inAnim.cancel) inAnim.cancel(); } catch (ignore) {}
+      dropPageGhost();
+      try { newView.style.transform = ''; } catch (ignore) {}
+    }
   }
 
   function route() {
@@ -688,7 +881,35 @@
       return;
     }
     if (raw === 'chuanxun') raw = 'home';
-    if (!VIEWS[raw]) raw = 'home';
+    if (!VIEWS[raw]) {
+      /* 子路径（2026-12-08 第五轮）：#/watch/contact 这类带尾巴的地址，
+         落到**最长**的那个前缀路由上（'watch/contact'），尾巴留给页面自己读
+         （视图从 location.hash 里取最后一段）。
+         ⚠ 尾巴别塞进查询串——那串已经有 ?a=b 的约定，塞进去会跟真参数打架。 */
+      var segs = raw.split('/');
+      while (segs.length > 1) {
+        segs.pop();
+        var cand = segs.join('/');
+        if (VIEWS[cand]) { raw = cand; break; }
+      }
+      if (!VIEWS[raw]) raw = 'home';
+    }
+    /* 功能收起后的深链守卫（2026-12-08）：入口藏干净还不够——书签、通知、外观页
+       那句「去这一页看」都还能直接打开；这里按 core 的 FEAT_ROUTE 把人弹回聊天页。
+       ⚠ cid 从查询串取（spirit/rua 是 per 功能，要按那一位判）；取不到就落当前这位。 */
+    var featId = XZ.featRouteOf ? XZ.featRouteOf(raw) : '';
+    if (featId) {
+      var featCid = '';
+      try {
+        var mq = /(?:^|&)cid=([^&]+)/.exec(qs);
+        if (mq) featCid = decodeURIComponent(mq[1]);
+      } catch (e) {}
+      if (!XZ.featOn(featId, featCid || (XZ.contactId ? XZ.contactId() : ''))) {
+        var feats = XZ.featMap && XZ.featMap[featId];
+        if (XZ.toast) XZ.toast('「' + ((feats && feats.name) || '这个功能') + '」已卸载 · 去 设置 → 功能开关 装回');
+        if (raw !== 'home') { location.replace('#/home'); return; }
+      }
+    }
     /* 「这一跳硬切」的一次性旗子：长按头像进精神体时置上（view-chuanxun），
        长按收尾与整页快照挤在同一帧会卡 Android WebView 主线程（2026-11-24
        红米 K80 实报）。在这里先读后摘——就算这一跳被判成原地不动，旗子也
@@ -703,6 +924,10 @@
     var prevRaw = cur;
     var prevFull = curFull;
     var firstMount = cur === '';
+    /* 上一次 VT 的 finished 若在个别 WebView 上挂起，新路由先把它的回收钟与
+       暂停类清干净；不能让旧过渡的把雪景和图片动画一直按在半帧。 */
+    if (route._vtTimer) { clearTimeout(route._vtTimer); route._vtTimer = 0; }
+    document.documentElement.classList.remove('xz-vt');
     cur = raw;
     var routeSeq = (route._seq = (route._seq || 0) + 1);
     function apply() {
@@ -729,8 +954,19 @@
       /* 天气层在聊天页内时先收回 .app，别让 stage.innerHTML 把它一起拆掉。 */
       if (XZ.season && XZ.season.rehome) XZ.season.rehome(true);
       dropPageGhost();
+      /* 这一跳会不会搬天气层（聊天页 ↔ 其它页）。搬的时候不能做横滑：
+         `.atmo` 只有一份，离开聊天页时它已被搬回 #app，旧页 ghost 里就空了；
+         横滑的那 260ms 里滑出去的那半页会当场掉雪/掉雨（iQOO Neo7 APK
+         实拍帧：整层雪花从旧页消失一瞬），用户读作「切页闪一下」。
+         硬切时搬家与换页同一帧完成，中间没有一帧能看见少了一层。
+         ⚠ 只让「会搬」的这一跳走硬切：其它页之间的横滑照旧，
+           `_smoke_swipe_no_film` 仍量得到新旧两页的位移动画。 */
+      var atmoJump = false;
+      try {
+        if (document.querySelector('.atmo')) atmoJump = (XZ.view === 'chuanxun') !== (raw === 'home');
+      } catch (e) {}
       var oldView = stage.querySelector('.view');
-      var slideOld = navTurn && !skipVt && !rmMotion() && oldView && typeof oldView.animate === 'function' ? oldView : null;
+      var slideOld = navTurn && !skipVt && !rmMotion() && !atmoJump && oldView && typeof oldView.animate === 'function' ? oldView : null;
       if (slideOld && slideOld.parentNode) slideOld.parentNode.removeChild(slideOld);
       stage.innerHTML = '';
       /* 「从哪儿来」先记下：跟 XZ.view 同一刻定，页面 mount 里就能读到。
@@ -749,11 +985,20 @@
       var V = XZ[VIEWS[raw]];
       try {
         cleanup = V && V.mount ? V.mount(stage) : null;
+        try { if (XZ.careSyncChat) XZ.careSyncChat(); } catch (e) {}
         if (XZ.season && XZ.season.rehome) XZ.season.rehome();
       } catch (e) {
         stage.innerHTML = '<div class="view"><div class="vbody"><div class="empty" style="margin:24px">这一页没打开：' +
           XZ.esc(e && e.message) + '</div></div></div>';
         if (window.console) console.error(e);
+      }
+      /* 聊天页落定后留一份真 DOM 快照给美化预览（2026-12-02）：
+         只要本标签还没有快照才拍，打开过聊天之后再去 #/appearance 就能用上。 */
+      if (XZ.view === 'chuanxun' && XZ.cxSnapCapture && !(XZ.cxSnapGet && XZ.cxSnapGet())) {
+        setTimeout(function () {
+          if (XZ.view !== 'chuanxun') return;
+          try { XZ.cxSnapCapture(); } catch (e) {}
+        }, 900);
       }
       var sc = stage.querySelector('.vbody');
       /* 聊天页自己会贴底（mount 末尾的 bottom() + ResizeObserver）。
@@ -768,6 +1013,11 @@
         if (y) requestAnimationFrame(function () { if (sc.isConnected) sc.scrollTop = y; });
       }
       if (slideOld) playPageSlide(slideOld, stage.querySelector('.view'), navTurn);
+      /* 过渡收尾（280ms）之后再自愈一次：换页时若有面板没走 onClose、
+         或 WebView 把动画收尾吞掉，这里把残留的暂停位收干净（雪景重启）。
+         ⚠ 380ms 要晚于 playPageSlide 的 280ms 清理钟；别在同一拍做，
+           那会把正在滑出的旧页 ghost 的 xz-turning 提前摘掉。 */
+      setTimeout(function () { resumeWeather(false); }, 380);
     }
     /* 页面切换过渡（View Transitions API，渐进增强）：
        旧页淡出、新页带一点上升淡入（vtout/vtin，muse.css 末尾）。
@@ -776,16 +1026,33 @@
        过渡前挂 html.xz-vt 摘玻璃：快照截 backdrop-filter 采样不到背景层，
        顶栏圆钮等玻璃件在部分机型上渲成黑块；模糊也拖慢快照生成。
        计数 vtSeq 防连点：新过渡先挂类、旧过渡后结束，类不许被旧的提前摘走。 */
-    if (!firstMount && !skipVt && !navTurn && document.startViewTransition && !rmMotion()) {
+    if (!firstMount && !skipVt && !navTurn && document.startViewTransition && !rmMotion() && !vtBlocked()) {
+      var vtSeq = (route._vtSeq = (route._vtSeq || 0) + 1);
+      var vtTimer = 0;
+      document.documentElement.classList.add('xz-vt');
+      /* finished 在某些 WebView 上会挂起；暂停类必须有独立回收钟，不能只等
+         Promise。否则雪景与图片淡入都会一直停在动画暂停帧。 */
+      vtTimer = setTimeout(function () {
+        route._vtTimer = 0;
+        if (route._vtSeq === vtSeq) document.documentElement.classList.remove('xz-vt');
+      }, 900);
+      route._vtTimer = vtTimer;
       try {
-        var vtSeq = (route._vtSeq = (route._vtSeq || 0) + 1);
-        document.documentElement.classList.add('xz-vt');
         var vt = document.startViewTransition(apply);
-        vt.finished.finally(function () {
-          if (route._vtSeq === vtSeq) document.documentElement.classList.remove('xz-vt');
-        });
+        var finishVT = function () {
+          clearTimeout(vtTimer);
+          if (route._vtSeq === vtSeq) {
+            route._vtTimer = 0;
+            document.documentElement.classList.remove('xz-vt');
+          }
+        };
+        if (vt && vt.finished && typeof vt.finished.then === 'function') vt.finished.then(finishVT, finishVT);
         return;
-      } catch (e) { document.documentElement.classList.remove('xz-vt'); }
+      } catch (e) {
+        clearTimeout(vtTimer);
+        route._vtTimer = 0;
+        document.documentElement.classList.remove('xz-vt');
+      }
     }
     return apply();
   }
@@ -801,6 +1068,172 @@
     if (prev && prev.split('?')[0] !== cur) { location.hash = '#/' + prev; return; }
     location.hash = '#/' + (fallback || 'home');
   };
+
+  /* ---------- 分段页签（2026-12-08 第五轮）----------
+     用户报「手机上不方便、一直下滑」：一页太长，在手机上就是一根长条。
+     这里给一个通用件——把一页分成几段，段与段之间用一枚页签条切换；
+     每段自己滚，切走时记住这一段滚到哪儿，回来还在原处。
+     ⚠ 类名用 .pg- 前缀：全站已经有 .sheet-tabs / .seg / .ap-tabs 三套页签样式，
+       各有各的用法（记录页与设备册共用 .sheet-tabs），别再往那三套里塞。 */
+  XZ.pageSeg = function (opts) {
+    opts = opts || {};
+    var key = opts.key || 'pg';
+    var bar = typeof opts.bar === 'string' ? document.querySelector(opts.bar) : opts.bar;
+    var groups = opts.groups || [];
+    if (!bar || !groups.length) return null;
+    var SEGK = 'xz-seg-' + key;
+    var cur = '';
+    try { cur = sessionStorage.getItem(SEGK) || ''; } catch (e) {}
+    var known = false;
+    for (var gi = 0; gi < groups.length; gi++) { if (groups[gi].k === cur) known = true; }
+    if (!known) cur = groups[0].k;
+    bar.classList.add('pg-tabs');
+    bar.setAttribute('role', 'tablist');
+    bar.innerHTML = groups.map(function (g) {
+      return '<button type="button" class="pg-tab' + (g.k === cur ? ' on' : '') + '" data-pseg="' + g.k + '"' +
+        ' role="tab" aria-selected="' + (g.k === cur ? 'true' : 'false') + '"' +
+        ' tabindex="' + (g.k === cur ? '0' : '-1') + '">' + XZ.esc(g.n) + '</button>';
+    }).join('');
+    var scrolls = {};
+    function bodyOf(k) { return document.querySelector('[data-pseg-body="' + k + '"]'); }
+    function show(k, keep) {
+      for (var i = 0; i < groups.length; i++) {
+        var g = groups[i];
+        var sec = bodyOf(g.k);
+        if (!sec) continue;
+        var on = g.k === k;
+        sec.hidden = !on;
+        if (on && keep && scrolls[g.k] != null) {
+          var vb = sec.closest ? sec.closest('.vbody') : null;
+          if (vb) vb.scrollTop = scrolls[g.k];
+        }
+      }
+      var bs = bar.querySelectorAll('[data-pseg]');
+      for (var j = 0; j < bs.length; j++) {
+        var on2 = bs[j].dataset.pseg === k;
+        bs[j].classList.toggle('on', on2);
+        bs[j].setAttribute('aria-selected', on2 ? 'true' : 'false');
+        bs[j].tabIndex = on2 ? 0 : -1;
+      }
+      cur = k;
+      try { sessionStorage.setItem(SEGK, k); } catch (e) {}
+    }
+    bar.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-pseg]') : null;
+      if (!b || !bar.contains(b)) return;
+      var view = bar.closest('.view');
+      var vb = view ? view.querySelector('.vbody') : null;
+      if (vb) scrolls[cur] = vb.scrollTop;
+      show(b.dataset.pseg, false);
+      if (vb) vb.scrollTop = 0;
+    });
+    bar.addEventListener('keydown', function (e) {
+      var i = -1;
+      for (var j = 0; j < groups.length; j++) { if (groups[j].k === cur) i = j; }
+      var n = -1;
+      if (e.key === 'ArrowRight') n = (i + 1) % groups.length;
+      else if (e.key === 'ArrowLeft') n = (i - 1 + groups.length) % groups.length;
+      else if (e.key === 'Home') n = 0;
+      else if (e.key === 'End') n = groups.length - 1;
+      if (n < 0) return;
+      e.preventDefault();
+      show(groups[n].k, false);
+      var btn = bar.querySelector('[data-pseg="' + groups[n].k + '"]');
+      if (btn && btn.focus) btn.focus();
+    });
+    show(cur, false);
+    return { show: show, cur: function () { return cur; } };
+  };
+  /* 某些子页知道自己该退到哪儿（#/watch/contact → 监视，不是聊天）。
+     安卓返回键那一条路（js/backnav.js）问这个函数拿兜底页名。 */
+  XZ.pageBackFallback = function (page) {
+    if (page && (String(page).indexOf('watch') === 0 || String(page).indexOf('perm') === 0)) return 'watch';
+    return 'home';
+  };
+
+  /* ---------- 设置页里的第二级分段（2026-12-08）----------
+     跟 XZ.pageSeg 是同一套（段条／切段／记住停哪段），只是**不改渲染函数的 HTML**：
+     宿主里已经画好的一串块，按「节头标题」切进 data-pseg-body 容器。
+       host     容器（.lk-pane / #dkWrap / .wv-sec …）
+       headSel  哪种节点算节头（默认 .lk-sec / .dm-sec，都是节点自己）
+       groups   [{ k, n, heads:['字号','字体'] }]；heads 按 textContent 去掉空白后的前缀匹配
+       skip     可选：命中的节点留在段外（页头、预览、hero）
+     返回 pageSeg 的 {show,cur}；没切出段就返回 null（不插空条）。
+     ⚠ 一定要在「卡片装饰」之前调（custom-look 的 wrapCards 已改成能穿透
+       [data-pseg-body] 读孩子），否则卡片头会被当成普通节点。
+     ⚠ 同一宿主重复调用时先拆掉上一次的条与容器，节点挪回原位再切（幂等）。 */
+  XZ.sectionSeg = function (host, opts) {
+    if (!host) return null;
+    opts = opts || {};
+    var groups = (opts.groups || []).filter(function (g) { return g && g.k; });
+    if (!groups.length) return null;
+    var headSel = opts.headSel || '.lk-sec,.dm-sec';
+    var skip = typeof opts.skip === 'function' ? opts.skip : function () { return false; };
+    var key = opts.key || 'sec';
+    /* 幂等：拆掉上一次的条与段容器 */
+    var oldBar = host.querySelector(':scope > .pg-bar[data-xzseg="' + key + '"]');
+    if (oldBar) {
+      host.querySelectorAll(':scope > [data-pseg-body]').forEach(function (seg) {
+        while (seg.firstChild) host.insertBefore(seg.firstChild, oldBar);
+        if (seg.parentNode) seg.parentNode.removeChild(seg);
+      });
+      if (oldBar.parentNode) oldBar.parentNode.removeChild(oldBar);
+    }
+    var kids = [].slice.call(host.children);
+    var segOf = {}, usedCnt = {}, cur = null;
+    groups.forEach(function (g) { usedCnt[g.k] = 0; });
+    function headTitle(n) {
+      if (!n || !n.querySelector) return '';
+      var h = n.matches && n.matches(headSel) ? n : n.querySelector(':scope > ' + headSel);
+      return h ? (h.textContent || '').replace(/\s+/g, '') : '';
+    }
+    function pick(title) {
+      for (var i = 0; i < groups.length; i++) {
+        var hs = groups[i].heads || [];
+        for (var j = 0; j < hs.length; j++) if (title.indexOf(hs[j]) === 0) return groups[i];
+      }
+      return null;
+    }
+    /* 先扫一遍定归属，再决定切不切——只有一段时一个节点都不动 */
+    var plan = [], first = null;
+    kids.forEach(function (n) {
+      if (skip(n)) return;
+      var title = headTitle(n);
+      if (title) {
+        var g = pick(title);
+        if (g) cur = g;
+      }
+      if (!cur) return;
+      if (!first) first = n;
+      plan.push({ n: n, k: cur.k });
+      usedCnt[cur.k]++;
+    });
+    var vis = groups.filter(function (g) { return usedCnt[g.k] > 0; });
+    if (vis.length < 2) return null;
+    /* 段要插在「第一个被搬走的节点」原来的位置。锚点取它**前一个兄弟**
+       （那个一定没被搬）：直接拿 first 当锚会抛 NotFoundError——它已经进了
+       段容器，不再是 host 的孩子；取后一个兄弟也会被搬走。 */
+    var prev = first.previousSibling;
+    plan.forEach(function (p) {
+      if (!segOf[p.k]) {
+        segOf[p.k] = document.createElement('div');
+        segOf[p.k].className = 'pg-seg';
+        segOf[p.k].setAttribute('data-pseg-body', p.k);
+      }
+      segOf[p.k].appendChild(p.n);
+    });
+    var ref = prev ? prev.nextSibling : host.firstChild;
+    var barWrap = document.createElement('div');
+    barWrap.className = 'pg-bar pg-sub';
+    barWrap.setAttribute('data-xzseg', key);
+    barWrap.innerHTML = '<div class="pg-tabs"></div>';
+    host.insertBefore(barWrap, ref);
+    vis.forEach(function (g) { host.insertBefore(segOf[g.k], ref); });
+    return XZ.pageSeg({
+      bar: barWrap.querySelector('.pg-tabs'), key: key,
+      groups: vis.map(function (g) { return { k: g.k, n: g.n }; })
+    });
+  };
   window.addEventListener('hashchange', route);
 
   /* ===================== 抽屉（切功能页）=====================
@@ -813,8 +1246,44 @@
     contacts: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.4" r="3.6"/><path d="M5.4 19.4c.7-3.2 3.3-5 6.6-5s5.9 1.8 6.6 5"/></svg>',
     /* 权限中心：一枚盾形里两道滑杆——「谁在动、由你调」，不画锁头（锁头像系统权限，吓人）。 */
     perm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 19 6v5.4c0 4.2-2.8 7.3-7 9.4-4.2-2.1-7-5.2-7-9.4V6z"/><path d="M9.2 9.4h5.6M9.2 13h5.6"/></svg>',
+    /* 监视（2026-12-03）：一枚睁着的眼睛——全天常驻、看着你，不画摄像头（那太像监控器）。 */
+    watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.9 12S6 6.6 12 6.6 21.1 12 21.1 12 18 17.4 12 17.4 2.9 12 2.9 12Z"/><circle cx="12" cy="12" r="2.5"/></svg>',
+    /* 功能开关（2026-12-03）：一枚横着的开关钮（胶囊＋靠右那粒实心圆）。
+       跟「回复设置」那枚三行滑杆分得开：那枚是「调多少」，这枚是「开不开」。
+       站里没有第二枚是「胶囊里一粒实心圆」的形状。 */
+    feats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.1" y="7.3" width="17.8" height="9.4" rx="4.7"/><circle cx="16.1" cy="12" r="2.7" fill="currentColor" stroke="none"/></svg>',
+    /* 吹泡泡（2026-12-05）：一大一小两枚肥皂泡，大泡左上带一笔高光。
+       24 格／1.5 细线；别画成三个等大的圈（读起来像「更多」），也别加水面波纹。 */
+    bubble: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.4" cy="10.2" r="6.6"/><path d="M9.6 7.6c.5-1.1 1.5-1.8 2.8-1.9"/><circle cx="5.8" cy="18.2" r="1.9"/></svg>',
+    /* 揉纸团（2026-12-05）：一枚揉皱的纸球（圆里三道折线）。
+       跟「吹泡泡」那两枚圈分得开：这里线条是断的、往里收，读作一团纸。
+       24 格／1.5 细线；别加纸篓或投掷箭头，那是玩法不是图标。 */
+    paper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.6"/><path d="M8.2 7.4 11 12l-2.2 4.4"/><path d="m16.2 8.1-2.6 3.6 2.2 3.9"/><path d="M11 12h3.4"/></svg>',
+    /* 放爱心（2026-12-07）：一枚描边的心形。跟心情/礼物类图标分得开：
+       这里是空心的、底部微微收尖，站里没有第二枚是「一颗心」的形状。 */
+    heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.2C6.9 16.6 3.6 13.6 3.6 10.1a4.7 4.7 0 0 1 8.4-3.1 4.7 4.7 0 0 1 8.4 3.1c0 3.5-3.3 6.5-8.4 10.1z"/></svg>',
+    /* 放烟花（2026-12-07）：半空里炸开的一朵——中心一粒实心点，六道短芒不穿心，
+       下面两道坠落的尾迹。跟「一起解压」的雪花（三笔交叉出六臂）分得开：
+       芒是短的一截、不交汇，加上尾迹读作烟花而不是雪。 */
+    firework: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.4" r="1.3" fill="currentColor" stroke="none"/><path d="M12 4.9V3.3M15.4 6.3l1.2-1.1M16 8.9h1.6M8.6 6.3 7.4 5.2M8 8.9H6.4M10.5 5l.7-1.1M13.5 5l-.7-1.1"/><path d="M12 13.4c-.3 2.7-1.3 4.6-3.1 6.1M12 13.4c.4 2.4 1.6 4.1 3.5 5.3"/></svg>',
+    /* 一起解压（2026-12-05）：一枚六出雪花（三笔交叉＋四枚短枝）。
+       抽屉顶那枚按钮用；24 格／1.5 细线，跟吹泡泡的两枚圈、揉纸团那团纸都不同形。 */
+    calm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4v17.2M4.6 7.7l14.8 8.6M19.4 7.7 4.6 16.3"/><path d="M12 6.4 10.3 4.7M12 6.4l1.7-1.7M12 17.6l-1.7 1.7M12 17.6l1.7 1.7"/></svg>',
+    /* 揉一揉精神体（2026-12-05）：一枚爪印（四趾＋掌心）。放进「一起解压」小册，
+       跟雪花的「踩」、纸团、泡泡都不同形；24 格／1.5 细线。 */
+    spirit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="8" cy="8.6" rx="1.7" ry="2.1"/><ellipse cx="12" cy="7.2" rx="1.7" ry="2.1"/><ellipse cx="16" cy="8.6" rx="1.7" ry="2.1"/><ellipse cx="18.4" cy="12.4" rx="1.5" ry="1.9"/><path d="M8.1 15.4c.9-2.9 2.3-4.3 3.9-4.3s3 1.4 3.9 4.3c.6 1.9-.5 3.3-2.2 3.3-.8 0-1.2-.3-1.7-.3s-.9.3-1.7.3c-1.7 0-2.8-1.4-2.2-3.3Z"/></svg>',
+    /* 打雪仗（2026-12-05）：一枚雪球（圆里三点碎雪）。跟揉纸团那团纸分得开——
+       那枚是断线往里收，这枚是实边＋几个雪点；24 格／1.5 细线。 */
+    snowball: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.6"/><circle cx="9.7" cy="10.1" r=".95" fill="currentColor" stroke="none"/><circle cx="13.8" cy="9.1" r=".75" fill="currentColor" stroke="none"/><circle cx="12.3" cy="13.9" r=".85" fill="currentColor" stroke="none"/></svg>',
     reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h8M16 17h4"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg>',
+    /* AI 出题（2026-12-05）：一枚对话气泡里一颗四角星——「TA 自己想的题」。 */
+    ai: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 6.2h15.2v9.4H12l-4 3.2v-3.2H4.4z"/><path d="M12 8.2l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7z"/></svg>',
+    /* 电台（2026-12-16）：一枚老式收音机（方框＋圆盘＋天线＋两道声波）。 */
+    radio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="8.4" width="17.2" height="11.2" rx="2.2"/><circle cx="9" cy="14" r="2.6"/><path d="M14.4 12.2h3.6M14.4 15.4h3.6"/><path d="m8 8.4 4.6-5.2"/><path d="M17.4 5.2a3.4 3.4 0 0 1 0 3.2"/></svg>',
     sound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3.5v6h3L11 19V5Z"/><path d="M15 9.4a3.6 3.6 0 0 1 0 5.2"/><path d="M17.6 6.8a7 7 0 0 1 0 10.4"/></svg>',
+    /* 声音（2026-12-05）：一枚话筒——MiniMax 语音那行用的。原来它跟「音效设置」
+       共用 sound 那枚喇叭，两行挨着摆出来像重复了一行；这边只换图标，key 不动。 */
+    voice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3.2" width="5.6" height="10.2" rx="2.8"/><path d="M6.4 11.4a5.6 5.6 0 0 0 11.2 0"/><path d="M12 17v3.8M9.2 20.8h5.6"/></svg>',
     /* 静音模式两态：响着＝上面那枚 sound 原样；静音＝喇叭加一道叉。
        开关放在侧边栏「其他功能」首行，图标只换这两枚，别另画第三副笔画。 */
     muteOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3.5v6h3L11 19V5Z"/><path d="m15.2 9.5 5.2 5M20.4 9.5l-5.2 5"/></svg>',
@@ -872,6 +1341,8 @@
     glyph: XZ.icon.glyph,
     export: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.4V4.6M8.2 8.4 12 4.6l3.8 3.8"/><path d="M4.6 14.6v3.8a1.6 1.6 0 0 0 1.6 1.6h11.6a1.6 1.6 0 0 0 1.6-1.6v-3.8"/></svg>',
     import: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v10.8M8.2 11.6 12 15.4l3.8-3.8"/><path d="M4.6 14.6v3.8a1.6 1.6 0 0 0 1.6 1.6h11.6a1.6 1.6 0 0 0 1.6-1.6v-3.8"/></svg>',
+    /* 清除全部数据：一只垃圾桶（与聊天长按删除那枚同一画法，view-chuanxun 的 I.trash 同源）。 */
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 6.4h15.2"/><path d="M9.4 6.4V4.8a1.6 1.6 0 0 1 1.6-1.6h2a1.6 1.6 0 0 1 1.6 1.6v1.6"/><path d="m6.6 6.4.8 12a1.7 1.7 0 0 0 1.7 1.6h5.8a1.7 1.7 0 0 0 1.7-1.6l.8-12"/><path d="M10.2 10.4v6.4M13.8 10.4v6.4"/></svg>',
     notify: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.4a6 6 0 0 0-12 0c0 6-2.4 7.2-2.4 7.2h16.8S18 14.4 18 8.4Z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg>',
     /* 夜间免打扰（2026-11-21 重画，用户：「重新设计矢量图，现在这个太丑」）：月牙＋一枚四角菱星。
        旧版月牙＋整幅斜杠在 22px 下两笔打架，糊成一团（五版候选 4x 渲过比过：
@@ -929,9 +1400,13 @@
        放到 1.16 并把中心 y 14 → 12，描边 1.29。口径见上面 pin 那段总注。 */
     stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(12 12) scale(1.16) translate(-12 -14)" stroke-width="1.29"><path d="M4.4 19.6h15.2"/><path d="M7.4 19.6v-5.4M12 19.6V8.4M16.6 19.6v-8"/></g></svg>',
     phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h3.4l1.5 3.9-2 1.3a11 11 0 0 0 5.9 5.9l1.3-2L19 14.6V18a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/><path d="M14.5 4.5h6M14.5 8h4.5"/></svg>',
-    /* 聊天小窗（2026-11-28）：前后两张错开的小窗＝「离开 app 也浮着一张」。
-       与屏幕适配那排滑杆、全屏那四角括号都分得开。 */
-    float: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.6" width="11.4" height="8.6" rx="1.8"/><path d="M10.6 11.4h8a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Z"/><path d="M12.6 14.6h4"/></svg>',
+    /* 聊天小窗（2026-12-04 重画）：旧版两张错开的方框在 22px 下读成「复制」，
+       跟「聊天」没关系。改成一枚带尾巴的聊天气泡压在另一层小窗上（后面露一条圆角边）＝
+       「聊天浮在别的应用上面」；气泡内两行短横照字卡库那枚的读法。
+       ⚠ 别再加出箭头——那是相邻「通话小窗」那枚的语；别退回双矩形。
+       口径：24 格 / 描边 1.5 用户单位（g 内 1.5÷0.9）/ 几何均值约 13、中心 (12,12)。
+       候选 4x 对照：_shots/probe/float_icon_stack.png（A 底线/C 双泡/D 箭头都落选）。 */
+    float: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(12 12) scale(.9) translate(-12 -11.2)" stroke-width="1.67"><path d="M12.6 4.4h4.6a2.4 2.4 0 0 1 2.4 2.4v6.2"/><path d="M4.2 7.4a2.4 2.4 0 0 1 2.4-2.4h8.6a2.4 2.4 0 0 1 2.4 2.4v6.6a2.4 2.4 0 0 1-2.4 2.4H9.4l-3.4 2.8v-2.8H6.6a2.4 2.4 0 0 1-2.4-2.4Z"/><path d="M7.4 10h6.4M7.4 12.8h4"/></g></svg>',
     /* 通话小窗：话筒压在浮层上＝「通话跟着你到别的应用」。 */
     callfloat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h3.4l1.5 3.9-2 1.3a11 11 0 0 0 5.9 5.9l1.3-2L19 14.6V18a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/><path d="M15.5 3.5h5v5M20.5 3.5l-5 5"/></svg>',
     /* 屏幕常亮：一块屏幕里挂一口钟——「亮着等你看」。 */
@@ -954,8 +1429,8 @@
   var MUTE_SUB = '消息、铃声与按钮音都不响 · 当前关';
   var TOOLS = [
     { k: 'night', ic: DI.moon, name: '夜间模式', sub: '夜里看 · 当前关' },
-    { k: 'fullscreen', ic: DI.fullscreen, name: '全屏模式', sub: '铺满屏幕 · 当前关' },
     { k: 'mute', ic: DI.sound, name: '静音模式', sub: MUTE_SUB, toggle: true },
+    { k: 'fullscreen', ic: DI.fullscreen, name: '全屏模式', sub: '铺满屏幕 · 当前关' },
     /* 夜间免打扰（2026-11-21 用户口径：「把夜间免打扰模式的按钮也放在侧边栏的底部」）：
        从「其他功能」首行搬进底栏，排在静音后面（都是「夜里别来扰」那一族）。
        点一下＝「现在开启/关闭」就地切（XZ.toggleNightDnd，静音同款，不收抽屉）；
@@ -963,10 +1438,9 @@
        收在整页面板里，**长按这枚钮**（500ms，桌面右键同款，虚拟精神体长按头像
        同一套手势语）才进，列表里不再摆第二行。 */
     { k: 'dnd', ic: DI.dnd, name: '夜间免打扰', sub: '夜里 23:00–07:00 · TA 不来扰 · 没开', toggle: true },
-    /* 天气（2026-11-21 用户口径：「把那个按钮放在侧边栏的底部」）：
-       雨 / 雪 / 小雪就地换，点开是一整页面板（XZ.openWeather），
-       预览小窗 ＋ 四格，选哪一档当场换。节奏走稳走静，见 winter.js 文件头。 */
-    { k: 'weather', ic: DI.weather, name: '天气', sub: '雨 · 雪 · 雷雨 · 大风 · 当前下雪', toggle: true },
+    /* 消息提醒（2026-12-15 用户：「侧边栏原本放天气【模拟天气】功能地方的按钮更换成
+       顶部栏设置里的【消息提醒】功能」）：天气搬进顶部两个正方形小组件，底栏这一格换回消息提醒；
+       点击分叉照旧走 XZ.openNotifySettings()。 */
     { k: 'notify', ic: DI.notify, name: '消息提醒', sub: '保活、前台弹窗、后台通知' },
     /* 这台设备（2026-11-20 晚用户口径）：圈起来那枚齿轮原先开「回复设置」——
        「打开的按钮应该更合适放这台设备」。齿轮改开设备页；回复设置回到侧边栏
@@ -980,27 +1454,38 @@
       /* 静音模式 2026-11-20 晚、夜间免打扰 2026-11-21 先后按用户口径从这一组
          搬到底栏图标排（免打扰那枚长按开三档面板，见 TOOLS 里那条注）。
          2026-12-01 按用户口径重排：占卜、信箱、字卡库、经期记录、
-         日程与状态、记录与统计、搜索聊天记录。 */
+         日程与状态、记录与统计。 */
       { k: 'divine', ic: DI.divine, name: '占卜', sub: '抽一张看看今天的运气' },
+      /* 电台（2026-12-16）：侧边栏进 #/radio。按频道听几句（天气、深夜、炉火、
+         海边、清晨、TA 的私语），能点播一句给这一位，也能让 TA 念出来（MiniMax）。 */
+      { k: 'radio', ic: DI.radio, name: '电台', sub: '按频道听几句 · 点一句给 TA 的话' },
       { k: 'letter', ic: DI.mail, name: '信箱', sub: '给 TA 写信，也收 TA 的信' },
-      { k: 'cards', ic: DI.cards, name: '字卡库', sub: '聊天与信箱使用的字卡' },
+      /* TA 的精神体 2026-12-05 第二次改：从这一组搬到联系人目录下面，
+         紧跟「功能开关」（用户：「这个功能应该放在侧边栏的 联系人 功能开关下面」）。
+         它本来就是「这一位」的东西（按人存 data.spirit[cid]），跟监视/功能开关同一处。 */
+      /* 字卡库（2026-12-15 轻合并）：原「字卡库」与「日程与状态」两行并成一行，
+         顶部统一三页签「聊天字卡 | 日程 | 状态」：聊天字卡走 #/cards，
+         日程/状态仍是原来的全屏面板（openDlLib／openMiscLib，存档各归各）。
+         功能开关仍分 lib / cardlib 两枚：行在两者任一开着时摆，点开落第一个开着的。 */
+      { k: 'cards', ic: DI.cards, name: '字卡库', sub: '聊天 · 日程 · 状态' },
       /* 经期记录（2026-11-20）：「我的」身体账，全局一本、不按联系人分；
          点开 #/period 整页，记日子与推算下一次。 */
       { k: 'period', ic: DI.period, name: '经期记录', sub: '把日子记下来，推算下一次' },
       /* 抽字符／抽盲盒不在「其他功能」列表里重复摆行：抽字符的入口是联系人页
          头像下那条玩链（→ #/glyph）；抽盲盒 2026-12-01 已随周边退场。 */
-      /* 日程／状态两册并成一册（2026-11-20 晚用户口径：机制一样，合成一个入口，
-         页内切 tag）。存档仍是 data.dlLib 与 data.misc.status 两套，互不迁移；
-         页内「用途」tag 走 openCardLib 换页，两册各自的 openDlLib／openMiscLib 原样保留。 */
-      { k: 'cardlib', ic: DI.pin, name: '日程与状态', sub: '日程与状态使用的字卡' },
       /* 记录与统计（2026-11-24 收纳）：原「聊天统计」＋「通话记录」两行并成一个入口。
          两页读的是同一本 data.calls——统计页「通话」页签原本就写着「每一通说了什么，
          去侧边栏看」，等于一个功能劈成两个入口。合并后页内两页签切，
          XZ.openChatStats / XZ.openCallLog 原样留着，量具照旧按函数名钩。 */
-      { k: 'records', ic: DI.stats, name: '记录与统计', sub: '聊过多少，每一通都在' },
-      /* 搜索聊天记录（2026-11-30）：原抽屉顶栏那枚放大镜，顶排撤掉后收成一行。
-         范围仍是当前这一位；点这一刻定 cid，抽屉先收再铺整页搜索。 */
-      { k: 'search', ic: DI.search, name: '搜索聊天记录', sub: '把这一位的聊天搜出来' }
+      { k: 'records', ic: DI.stats, name: '记录与统计', sub: '聊过多少，每一通都在' }
+      /* 搜索聊天记录（2026-12-16）：从这一组搬回抽屉顶部右侧的图标钮
+         （用户：「把ta的精神体的按钮和搜索聊天记录的按钮，放在侧边栏顶部」）；
+         范围仍是当前这一位，点这一次定 cid，抽屉先收再铺整页搜索。 */
+      /* 吹泡泡／揉纸团 2026-12-05 从这一组撤下：两件都收进抽屉顶「一起解压」的小册
+         （XZ.openCalmSheet），同一个入口不在两处各留一条路。
+         data-k 的点击分叉留着给老快照/别处按 data-k 叫。 */
+      /* 功能开关（2026-12-03）不在这一组：见下面「联系人 + 常驻那两行」——
+         精简入口开着时整组会收，而它恰恰是「收哪几枚」的控制面，收进去就成了死路。 */
     ]},
     { name: '这一位', items: [
       /* 联系人行 2026-11-20 用户圈图撤掉：顶栏那枚「头像＋名字＋›」（.who）本来就进
@@ -1020,10 +1505,32 @@
          一个入口两层页签，抽屉「这一位」组从两行收成一行；XZ.openDecoPanel 原样留着
          （量具与别处照旧按函数名钩）。
          ⚠ 群聊没有「单独的 TA」，装扮权限那枚页签在 openAppearance 里按 XZ.isGroup() 收起。
-         ⚠ 副标只报四样：页签条 2026-11-28 v152 起有六枚（聊天/页面/主题/方案/横幅/装扮权限），
-            副标全列会顶到省略号，「方案」留白不写。 */
-      { k: 'appearance', ic: DI.beauty, name: '外观', sub: '聊天 · 页面 · 主题 · 装扮权限' },
-      { k: 'perm', ic: DI.reply, name: '回复设置', sub: 'TA 做什么你说了算 · 开关概率一起管' }
+         ⚠ 2026-12-01 用户：「外观功能改名为美化设置」「主页美化功能也放在侧边栏的【外观】里」
+            ⇒ 这一行名字改成「美化设置」，页签条多一枚「主页」（联系人主页那套选单式美化，
+               与主页右上角笔刷同一个面板）；副标只报四样，全列会顶到省略号。 */
+      { k: 'appearance', ic: DI.beauty, name: '美化设置', sub: '聊天 · 页面 · 屏幕 · 主页 · 主题 · 装扮权限' },
+      /* 群聊设置（2026-12-01）：群没有「单独的一位 TA」，单聊那册「回复设置」在群里
+         整行收起；群里按成员调「谁开口 / 等多久 / 几条」的入口在这里（言字卡群聊设置同口径）。
+         单聊里这一行反过来收起（见 openDrawer 里的 GROUPS 过滤，按 XZ.isGroup() 二选一）。 */
+      { k: 'grp', ic: DI.contacts, name: '群聊设置', sub: '群里谁开口 · 等多久 · 几条' },
+      { k: 'perm', ic: DI.reply, name: '回复设置', sub: 'TA 做什么你说了算 · 开关概率一起管' },
+      /* 音效设置（2026-12-05 按用户口径从底栏齿轮的「这台设备」移来）：
+         「这一位」摆的是「你跟这一位怎么说话、怎么打给他」——音效是这台设备的声音。
+         同一个入口不在两处各留一条路：设备页不再摆这一行，data-k 的点击分叉照留
+         （老快照/别处按 data-k 叫照旧开得出）。 */
+      { k: 'sound', ic: DI.sound, name: '音效设置与通话铃声', sub: '消息音、铃声、按钮音' },
+      /* 通话设置＋MiniMax 语音（2026-12-15 按用户口径并成一行）：两件都是「这一位」的
+         声音与通话——接不接、打多久、问候与来电，加上 TA 的朗读音色（Key/模型仍是
+         这台设备一份）。页内两枚页签，原 XZ.openCallSettings / XZ.MiniMax.openPanel
+         一行未动；群聊照旧收起（群没有单独的一位 TA、音色与电话）。
+         功能开关两枚（callset / minimax）仍各管各的：任一开着这行就摆。 */
+      { k: 'callvoice', ic: DI.phone, name: '通话设置与 MiniMax 语音', sub: '接不接、打多久 · 音色、Key 与模型' },
+      /* AI 出题（2026-12-05）：接口 Key、世界观与这一位的人设在题库深处也能改，
+         但那条路太深（提问记录 → 题型库 → AI 出题），用户报「没有设置」。
+         这里摆正门：面板与题库里那一块是同一套字段、同一份账（data.askAI）。 */
+      /* 2026-12-16 用户：「侧边栏的 AI 出题需要更名为 提问的题库与AI出题扩充题库」
+         2026-12-18 用户：「圈起来的应该放在侧边栏最末，通话设置与minimax语音后面」——挪到最后一行 */
+      { k: 'askai', ic: DI.ai, name: '提问的题库与AI出题扩充题库', sub: '接 API · 世界观与这一位的人设' }
     ]}
     /* 「设置」那一格 2026-11-20 夜撤掉（用户口径：「把侧边栏的屏幕适配也放到底部的设置里」）。
        屏幕适配本来只管这台手机屏上的位置（顶栏贴多高、底栏面板能长多高），
@@ -1045,13 +1552,67 @@
     return (!v || v === 'chuanxun' || v === 'home') ? '' : v;
   }
 
+  /* 抽屉行 → 功能 id（2026-12-08）：功能开关扩到侧边栏与「这一位」之后，抽屉这一层
+     也要跟着滤。id 与 data-k 不同名的地方都在这里对好：
+       · data-k="cards" 是字卡库（lib），底栏那枚抽字卡才是 cards；
+       · 其余同名；spirit 是 per 功能，按当前这一位判。
+     ⚠ 只滤「生成时」；CSS v421 另有一份全局兜底（抽屉已画好时拨开关也当场藏）。
+     ⚠ 不在这张表里的行（监视/功能开关/设置…）永远摆。 */
+  var DRAWER_FEAT = {
+    cards: 'lib', divine: 'divine', radio: 'radio', letter: 'letter', period: 'period',
+    cardlib: 'cardlib', records: 'records', search: 'search',
+    spirit: 'spirit',
+    minimax: 'minimax', askai: 'askai', callset: 'callset', sound: 'sound',
+    callvoice: 'callset'
+  };
+  function drawerFeatOn(k) {
+    var id = DRAWER_FEAT[k];
+    if (!id) return true;
+    /* 字卡库行（2026-12-15 轻合并）：lib（聊天字卡）与 cardlib（日程/状态）任一开着
+       就还摆——只关掉「字卡库」不该把日程/状态字卡的门也一起堵死。 */
+    if (k === 'cards') {
+      if (!XZ.featOn) return true;
+      return XZ.featOn('lib') || XZ.featOn('cardlib');
+    }
+    /* 通话设置与 MiniMax 语音（2026-12-15 合并一行）：callset / minimax 任一开着就还摆。 */
+    if (k === 'callvoice') {
+      if (!XZ.featOn) return true;
+      return XZ.featOn('callset') || XZ.featOn('minimax');
+    }
+    return XZ.featOn ? XZ.featOn(id, XZ.contactId()) : true;
+  }
+  /* 面板口的统一闸（2026-12-08）：drawer 行藏了以后，别处若还按函数名直接开
+     （老快照、快捷键、别页的按钮），也得拦住并说人话。返回 true＝还开着。 */
+  function featGuard(id) {
+    if (!XZ.featOn || XZ.featOn(id)) return true;
+    var m = XZ.featMap && XZ.featMap[id];
+    if (XZ.toast) XZ.toast('「' + ((m && m.name) || '这个功能') + '」已卸载 · 去 设置 → 功能开关 装回');
+    return false;
+  }
+  XZ.featGuard = featGuard;
+
   /* 行尾的真实小信息（QQ「2个好友正在使用／订购月月得超会」那一列）：
      只用现成读口，没数据的行返回空——侧栏就从「功能表」变成「这一位的信息册」。
      ⚠ 只读 display，不新增存档桶；量具钩的 data-k/.dl/small/.fs-state 一个没动。 */
   function drawerRowInfo(k) {
     try {
+      if (k === 'watch') {
+        /* 行尾小字别把副标挤成四行（2026-12-15 用户）：只报紧凑读数——
+           「1 在看 · 1 翻看」；完整口吻在监视页里。 */
+        var wt = XZ.watchGlobalText ? XZ.watchGlobalText() : '';
+        var cm = wt;
+        var onM = /(\d+)\s*位全天在看/.exec(wt), pkM = /(\d+)\s*位正在翻看/.exec(wt);
+        if (onM || pkM) {
+          cm = (onM ? onM[1] + ' 在看' : '') + ((onM && pkM) ? ' · ' : '') + (pkM ? pkM[1] + ' 翻看' : '');
+        }
+        return (XZ.watchIntroDone && !XZ.watchIntroDone()) ? ('新 · ' + cm) : cm;
+      }
       if (k === 'cards') { var n = XZ.cardCount(); return n ? n + ' 张' : ''; }
+      /* 功能开关（2026-12-03；2026-12-15 搬进设置页）：行尾直接报「已卸载几枚」。 */
+      if (k === 'feats') { var fo = XZ.featsOffCount ? XZ.featsOffCount() : 0; return fo ? '已卸载 ' + fo + ' 枚' : ''; }
       if (k === 'letter') { return XZ.unread('letter') ? '有新信' : ''; }
+      /* 群聊设置：报在册的人数（被删的快照成员不算——他们不再产生新话）。 */
+      if (k === 'grp') { var gn = XZ.liveMembers(XZ.contactId()).length; return gn ? gn + ' 位成员' : ''; }
       /* 两张系统小窗共用一份悬浮窗权限：没授权时在目录里就写出来，
          用户不必点进面板才知道为什么切出去看不到小窗（2026-12-01）。 */
       if (k === 'chatfloat' || k === 'callfloat') {
@@ -1081,6 +1642,72 @@
       ' title="名字旁的字符 · 点一下更换">' + XZ.glyphEmblemHTML(o, 13) + '</span>';
   }
 
+  /* 侧边栏顶部两个正方形小组件（2026-12-15 用户：「把圈起来的地方删掉，在这个位置
+     设计两个正方形的小组件并排」）：原来的心形头像/名字/状态行整块删除。
+     左＝真实天气（联网拉取，点开详情/刷新）；右＝模拟天气（原底栏那枚天气钮，
+     显示当前这一档，点开 XZ.openWeather）。 */
+  /* 当前选中的背景音场景名（''＝没选／跟着天气走）。白噪音也在这张表里。 */
+  function wxSceneLabel() {
+    if (!(XZ.sound && XZ.sound.ambient && XZ.sound.ambient.scene)) return '';
+    var k = XZ.sound.ambient.scene();
+    if (!k) return '';
+    var list = XZ.sound.ambient.scenes ? XZ.sound.ambient.scenes() : [];
+    for (var i = 0; i < list.length; i++) if (list[i].k === k) return list[i].n;
+    return '';
+  }
+  /* 模拟天气小组件的牌面：只要选了背景音场景（海边／白噪音…），它顶替天气底噪、
+     此刻在播的就是这个场景——不管天气档位是不是「停」，主字都写场景名（2026-12-16
+     用户：「我已经选择了并开始播放，为什么侧边栏小组件里没有变化」）。没选场景时才写
+     当前天气档；天气停着又没选场景写「停」。与聊天页天气小牌同一个优先级。 */
+  function wxSimFace(t) {
+    var sc = wxSceneLabel();
+    if (sc) return { main: sc, sub: '场景 · 点开换', label: '场景 · ' + sc + '，点开换', ic: DI.sound };
+    var nm = WX_NAME[t] || '停';
+    return { main: nm, sub: '模拟天气 · 点开换', label: '模拟天气 · ' + nm + '，点开换', ic: WX_ICON[t] || DI.weatherClear };
+  }
+  function drawerWxHTML() {
+    var t = (XZ.season && XZ.season.weather) ? XZ.season.weather() : 'none';
+    var rw = (typeof rwxRead === 'function') ? rwxRead() : null;
+    var rwI = rw ? rwxInfo(rw.code) : { n: '真实天气', ic: DI.weatherClear };
+    var rwMain = (rw && rw.temp != null) ? (Math.round(rw.temp) + '°') : '--°';
+    /* 侧边栏里不显示真实地名（2026-12-16 用户：「侧边栏的真实天气小组件显示在侧边栏时不需要显示真实地名」）：只留天气名。 */
+    var rwSub = rw ? rwI.n : '点一下拉取';
+    var sim = wxSimFace(t);
+    return '<div class="dw-wxrow">' +
+      '<button class="dw-wxg dw-wxg-real" type="button" data-wxg="real" aria-label="真实天气" title="真实天气">' +
+      '<span class="dw-wxg-ic">' + rwI.ic + '</span>' +
+      '<span class="dw-wxg-main">' + XZ.esc(rwMain) + '</span>' +
+      '<span class="dw-wxg-sub">' + XZ.esc(rwSub) + '</span>' +
+      '</button>' +
+      '<button class="dw-wxg dw-wxg-sim" type="button" data-wxg="sim" data-k="weather" aria-label="' + XZ.esc(sim.label) + '" title="' + XZ.esc(sim.label) + '">' +
+      '<span class="dw-wxg-ic">' + sim.ic + '</span>' +
+      '<span class="dw-wxg-main">' + XZ.esc(sim.main) + '</span>' +
+      '<span class="dw-wxg-sub">' + XZ.esc(sim.sub) + '</span>' +
+      '</button>' +
+      '</div>';
+  }
+
+  /* 侧边栏顶部右侧两枚小图标钮（2026-12-16 用户：「把ta的精神体的按钮和
+     搜索聊天记录的按钮，放在侧边栏顶部」，截图里是右上角并排两枚小方块）：
+     左＝TA 的精神体（单聊且功能开着才摆），右＝搜索聊天记录（功能开着就摆）。
+     两枚都带 data-k，与原来抽屉行的 key 一致；点开逻辑在下方 .dw-qbtn 那一处接。 */
+  function drawerQuickHTML() {
+    /* 2026-12-16 用户：「侧边栏顶部需要写上 序字卡+当前版本的版号」（截图左上角红框）。
+       品牌名与版本号常驻在这行最左，右侧两枚图标钮照旧；版本只读 XZ.VERSION，别另写一份。 */
+    var ver = XZ.VERSION || '0.1.0';
+    /* 2026-12-18 用户：「圈起来地方不符合我现代化的 UI，重新设计。特别是圈起来的最左矢量图删掉」——
+       去掉折角字卡矢量与楷体字标，只留无衬线字标「序字卡」+ 小号版本行（CSS v463 两行 lockup）。 */
+    var html = '<button class="dw-brand" type="button" data-k="brand" aria-label="序字卡 v' + XZ.esc(ver) + ' · 版本更新与拉取更新" title="版本更新与拉取更新">' +
+      '<b>序字卡</b><small>v' + XZ.esc(ver) + '</small></button>';
+    if (!XZ.isGroup() && drawerFeatOn('spirit')) {
+      html += '<button class="dw-qbtn" type="button" data-k="spirit" aria-label="TA 的精神体" title="TA 的精神体">' + DI.spirit + '</button>';
+    }
+    if (drawerFeatOn('search')) {
+      html += '<button class="dw-qbtn" type="button" data-k="search" aria-label="搜索聊天记录" title="搜索聊天记录">' + DI.search + '</button>';
+    }
+    return '<div class="dw-quickrow">' + html + '</div>';
+  }
+
   /* 一行入口的壳。开关仍带 data-k / aria-pressed / .fs-state / small
      —— 全屏那套量具靠这些下钩，收纳只改排布，不拆接口。 */
   function dwItem(m, toggle) {
@@ -1094,11 +1721,12 @@
       '<span class="dl">' + XZ.esc(m.name) + '<small>' + XZ.esc(m.sub) + '</small></span>' +
       (info ? '<span class="dw-rowinfo">' + XZ.esc(info) + '</span>' : '') +
       (toggle ? '<span class="fs-state">关</span>' : '') +
+      '<span class="dw-ar" aria-hidden="true"></span>' +
       '</button>';
   }
 
-  /* 底栏那排图标钮的壳（2026-11-20 五枚 → 2026-11-21 七枚：
-     夜间／全屏／静音／夜间免打扰／天气／消息提醒／这台设备）。
+  /* 底栏那排图标钮的壳（2026-11-20 五枚 → 2026-11-21 七枚 → 2026-12-15 六枚：
+     夜间／全屏／静音／夜间免打扰／天气／这台设备；消息提醒搬进设置）。
      toggle=true 的几枚（夜间／全屏／静音／免打扰／天气）带 aria-pressed ＋ .fs-state；
      .fs-state 与 small 在 CSS 里只对读屏可见（视觉上靠图标钮「亮起来」说状态），
      但节点必须留着：fsPaint / nightPaint / mutePaint / dndPaint / weatherPaint 与量具都按它们回显。 */
@@ -1114,8 +1742,262 @@
       '</button>';
   }
 
+  /* 精简入口开着时的「收起痕迹」行（2026-12-04，OPPO Reno14 / 荣耀 50 双机报
+     「其它功能设置全部消失，字卡库也找不到」后补）：以前整组就地蒸发，抽屉里
+     一点痕迹不留——用户不知道有东西被收起、更不知道去哪开回来（入口在
+     「回复设置 → 界面与其他 → 精简入口」，最深一组）。现在收起时原地留一行：
+     报「其他功能收着 · N 项」，点一下当场全展开；想再收起仍走回复设置。
+     ⚠ lean 是用户 11 月要的功能，不撤；缺的只是「收了要看得见」。
+     ⚠ lean 关着时这一行一个字节都不渲染——默认抽屉与量具看到的形状不变。 */
+  function leanHintHTML() {
+    if (!XZ.permOn || !XZ.permOn('lean')) return '';
+    var n = 0;
+    GROUPS.forEach(function (g) { if (g.name === '其他功能') n += g.items.length; });
+    return '<button class="drawer-item dw-lean" type="button" data-k="leanhint"' +
+      ' aria-label="精简入口开着，其他功能 ' + n + ' 项收着，点一下全部展开">' +
+      '<span class="di">' + XZ.icon.dots + '</span>' +
+      '<span class="dl">其他功能收着<small>精简入口开着 · 点一下全部展开</small></span>' +
+      '<span class="dw-rowinfo">' + n + ' 项</span>' +
+      '<span class="dw-ar" aria-hidden="true"></span>' +
+      '</button>';
+  }
+
+  /* 一起解压（2026-12-05，用户：「没有用户主动用这个功能的按钮」）：抽屉顶那枚开的小册。
+     两件事只有你亲手点才做——TA 平时自己来是另一条路（asTick 的 calmFogTick）。
+     ⚠ 用不了时不藏按钮：按钮灰着＋底下一句为什么（晴天没得踩／库空／上一张还没擦）。
+     ⚠ 手动不看概率/间隔/日上限（js/calm.js 里的 why/Manual 两对），这里只管说人话。 */
+  function calmWhyText(act, why) {
+    if (why === 'group') return '群聊里不参与这个：TA 只在单聊里来。';
+    if (why === 'perm') return '「TA 陪你解压」关着 · 回复设置 → 主动 → TA 陪你解压';
+    if (why === 'nopage') return '要回到聊天页才踩得到。';
+    if (why === 'weather') return act === 'fog'
+      ? '得是冷天（雪、雨夹雪、雨后、薄雾）玻璃上才会起雾。'
+      : act === 'step'
+        ? '现在是晴天／大风／薄雾／停：没有可踩的雪或雨。'
+        : '要下雪（或雨夹雪）才打得了／邀得起来。';
+    if (why === 'night') return '夜里不打扰你（夜间免打扰开着）。';
+    if (why === 'call') return '正在通话，等挂了再来。';
+    if (why === 'busy') return '这一件正开着（或者他已经在等你了），先收掉再来。';
+    if (why === 'nocid') return '先选一位联系人。';
+    if (why === 'pending') return '上一张还没擦开，先把它擦开再来。';
+    if (why === 'empty') return '字卡库还是空的，TA 没词可写。';
+    return '现在来不了。';
+  }
+  /* 抽屉顶「一起解压」那行（2026-12-16 用户：「下方不需要显示功能描述的文字」）：
+     不再摊一长串副标，只留标题与图标；里面有什么，点开小册自己看。 */
+  XZ.openCalmSheet = function () {
+    var cid = XZ.contactId && XZ.contactId();
+    var wS = (XZ.Calm && XZ.Calm.stepWhy) ? XZ.Calm.stepWhy(cid) : 'off';
+    var wF = (XZ.Calm && XZ.Calm.fogWhy) ? XZ.Calm.fogWhy(cid) : 'off';
+    var wI = (XZ.Together && XZ.Together.inviteWhy) ? XZ.Together.inviteWhy(cid) : 'off';
+    var wFi = (XZ.Together && XZ.Together.fightWhy) ? XZ.Together.fightWhy(cid) : 'off';
+    var wx = (XZ.season && XZ.season.weather) ? XZ.season.weather() : '';
+    var wxName = ({ snow: '雪', sleet: '雨夹雪', rain: '雨', storm: '雷雨', afterrain: '雨后',
+      fog: '薄雾', glow: '雪光', clear: '晴天', wind: '大风', none: '停' })[wx] || '';
+    /* 这一场玻璃是雪还是雾（2026-12-05）：下雪天是擦雪，其余冷天是擦雾。 */
+    var gk = (XZ.Calm && XZ.Calm.glassKind) ? XZ.Calm.glassKind() : 'fog';
+    function actRow(act, ic, title, sub, why) {
+      return '<button class="calm-act" type="button" data-calm-act="' + act + '"' +
+        (why ? ' disabled' : '') + '>' +
+        '<span class="ca-ic">' + ic + '</span>' +
+        '<span class="ca-tx"><b>' + title + '</b><small>' + sub + '</small></span>' +
+        '<span class="ca-go" aria-hidden="true">' + (why ? '—' : '›') + '</span>' +
+        '</button>' +
+        (why ? '<p class="calm-why">' + XZ.esc(calmWhyText(act, why)) + '</p>' : '');
+    }
+    /* 小册里那几行「玩具」：点了就收小册并开在聊天页（吹泡泡／揉纸团），
+       或者去「揉一揉」那一页（只揉的独立页，不是观察手记的 #/spirit）。
+       ⚠ 用 data-toy，不混进 [data-calm-act]——那两行仍归 XZ.Calm 的 step/fog
+       （量具与 why 文案都按它取）。 */
+    function toyRow(act, ic, title, sub, chal) {
+      return '<button class="calm-act" type="button" data-toy="' + act + '">' +
+        '<span class="ca-ic">' + ic + '</span>' +
+        '<span class="ca-tx"><b>' + title + '</b><small>' + sub + '</small>' +
+        (chal ? '<em class="ca-chal">' + XZ.esc(chal) + '</em>' : '') +
+        '</span>' +
+        '<span class="ca-go" aria-hidden="true">›</span>' +
+        '</button>';
+    }
+    /* 吹泡泡那行副标：抽屉里原先行上的「平时飘不飘」开关，随入口一起搬进小册。
+       点＝开局；长按 520ms／桌面右键＝开/关「平时自己飘」。 */
+    function bubbleSub() {
+      var on = !(XZ.Bubbles && XZ.Bubbles.on) || XZ.Bubbles.on();
+      var best = (XZ.toyBest && XZ.toyBest('bubbles', cid)) || 0;
+      return '1 分钟一局 · 本机最高 ' + (best || '—') + ' · 平时' + (on ? '偶尔飘 · 长按可关' : '不飘 · 长按可开');
+    }
+    /* 揉纸团那行副标（2026-12-05；2026-12-16 改 10 球挑战）：10 球挑战 / 折飞机 + 平时飞不飞。 */
+    function paperSub() {
+      var on = !(XZ.PaperToy && XZ.PaperToy.on) || XZ.PaperToy.on();
+      var bb = XZ.toyBasketOf ? XZ.toyBasketOf(cid) : null;
+      var pb = (XZ.toyBest && XZ.toyBest('planes', cid)) || 0;
+      return '10 球挑战' + (bb ? '（最好 ' + bb.made + '/' + bb.attempts + '）' : '') +
+        ' · 折飞机（本机最高 ' + (pb || '—') + '） · 1 分钟一局 · 平时' + (on ? '偶尔飞 · 长按可关' : '不飞 · 长按可开');
+    }
+    /* 2026-12-16 用户：「互动功能和游戏没有分开，布局很乱」：
+       小册明确分成两组——「互动功能」（在聊天里陪你做件小事）与「小游戏」（点开就能玩）。
+       每组一个 .calm-group，组内 .calm-list 统一卡片间距；组名下面给一句很轻的说明。
+       ⚠ 几行仍走原来的 data-toy / data-calm-act，量具与功能开关的钩子一个没动。 */
+    var interactRows =
+      actRow('fog', DI.weatherFog, '擦玻璃', gk === 'snow'
+        ? '玻璃上落了雪 · 擦开才看得见 TA 写的那句'
+        : '冷天玻璃上起雾 · 擦开才看得见 TA 写的那句', wF) +
+      (XZ.isGroup() || (XZ.featOn && !XZ.featOn('spirit', XZ.contactId())) ? '' :
+        toyRow('spirit', DI.spirit, '揉一揉精神体', '去揉一揉那一页按住揉 · 揉够会呼噜')) +
+      actRow('invite', DI.calm, '让 TA 来邀你', '他发一句「陪我踩两分钟」；接下就一起踩，他一直在动', wI) +
+      actRow('step', DI.calm, '让 TA 跟着踩一脚', '在雪地上随便点几下（空白处也算）· 他会留一串爪印过来', wS);
+    var gameRows =
+      toyRow('bubbles', DI.bubble, '吹泡泡', bubbleSub(),
+        (XZ.toyChallenge ? XZ.toyChallenge('bubbles', cid) : '')) +
+      toyRow('paper', DI.paper, '揉纸团 · 折纸飞机', paperSub(),
+        (XZ.toyChallenge ? XZ.toyChallenge('planes', cid) : '')) +
+      actRow('fight', DI.snowball, '打雪仗',
+        '3 回合计分 · 点雪地扔，点圈挡下 · TA 准头 ' +
+        ((XZ.Together && XZ.Together.aimOf) ? XZ.Together.aimOf(cid) : 55) +
+        (((XZ.Together && XZ.Together.streak) ? XZ.Together.streak(cid).streak : 0) >= 2
+          ? ' · 连胜 ' + XZ.Together.streak(cid).streak : ''), wFi);
+    var body = '<div class="calm-sheet">' +
+      '<p class="calm-sheet-lead">' + (wxName ? '现在是' + wxName + '。' : '') +
+      '点一下就在聊天里发生；不催回复。</p>' +
+      '<section class="calm-group" data-calm-group="interact">' +
+      '<div class="calm-sec"><span>互动功能</span><em>在聊天里陪你做件小事</em></div>' +
+      '<div class="calm-list">' + interactRows + '</div>' +
+      '</section>' +
+      '<section class="calm-group" data-calm-group="games">' +
+      '<div class="calm-sec"><span>小游戏</span><em>点开就能玩</em></div>' +
+      '<div class="calm-list">' + gameRows + '</div>' +
+      '</section>' +
+      '<p class="hint">TA 平时也会自己来。什么时候来、来多少，在 回复设置 → 主动 →「TA 陪你解压」里调。</p>' +
+      '</div>';
+    XZ.sheet('一 起 解 压', body, function (bd) {
+      bd.querySelectorAll('[data-calm-act]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (b.disabled) return;
+          var act = b.dataset.calmAct;
+          var r = act === 'step' ? XZ.Calm.stepManual(cid)
+            : act === 'fog' ? XZ.Calm.fogManual(cid)
+            : act === 'invite' ? (XZ.Together ? XZ.Together.inviteNow(cid, true) : { ok: false, why: 'busy' })
+            : (XZ.Together ? XZ.Together.startFight(cid) : { ok: false, why: 'busy' });
+          if (!r || !r.ok) { XZ.toast(calmWhyText(act, (r && r.why) || '')); return; }
+          XZ.closeSheet();
+          XZ.toast(act === 'step' ? 'TA 过来踩了一脚'
+            : act === 'fog' ? (gk === 'snow' ? '玻璃上落了雪 · 在聊天里擦开' : '玻璃上起雾了 · 在聊天里擦开')
+            : act === 'invite' ? 'TA 发来一张邀请 · 在聊天里接下'
+            : '雪仗开始 · 一分钟');
+        });
+      });
+      bd.querySelectorAll('[data-toy]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var act = b.dataset.toy;
+          if (act === 'spirit') {
+            XZ.closeSheet();
+            XZ.go('rua?cid=' + encodeURIComponent(cid));
+            return;
+          }
+          var api = act === 'bubbles' ? XZ.Bubbles : XZ.PaperToy;
+          if (!api || !api.start) { XZ.toast('这个玩具还没准备好，再点一次'); return; }
+          XZ.closeSheet();
+          if (XZ.view === 'chuanxun') api.start();
+          else { api.start(); XZ.go('home'); }
+        });
+      });
+      /* 「平时偶尔飘／飞」的开关：长按那一行（桌面右键同款）。
+         长按出过声后跟来的那一下 click 由 capture 段吞掉，撂倒的是上面那条开局。
+         2026-12-05 吹泡泡与揉纸团共用这一套。 */
+      function bindToyHold(btn, title, subFn, api, onMsg, offMsg) {
+        if (!btn || !api || !api.setOn || !api.on) return;
+        btn.title = title;
+        var t = 0, fired = false, mouse = false;
+        var stop = function () { if (t) { clearTimeout(t); t = 0; } };
+        var toggle = function () {
+          var on = api.setOn(!api.on());
+          var sm = btn.querySelector('.ca-tx small');
+          if (sm) sm.textContent = subFn();
+          XZ.toast(on ? onMsg : offMsg);
+        };
+        btn.addEventListener('pointerdown', function (e) {
+          mouse = e.pointerType === 'mouse';
+          stop();
+          t = setTimeout(function () {
+            t = 0; fired = true; toggle();
+            setTimeout(function () { fired = false; }, 900);
+          }, 520);
+        });
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (t2) { btn.addEventListener(t2, stop); });
+        btn.addEventListener('contextmenu', function (e) {
+          e.preventDefault();
+          if (!mouse || fired) return;
+          stop(); toggle();
+        });
+        btn.addEventListener('click', function (e) {
+          if (!fired) return;
+          fired = false;
+          e.stopImmediatePropagation();
+        }, true);
+      }
+      bindToyHold(bd.querySelector('[data-toy="bubbles"]'),
+        '点一下玩一局；长按开关平时飘不飘', bubbleSub, XZ.Bubbles,
+        '平时也会偶尔飘几个泡泡 · 长按可关', '平时不飘了 · 想玩仍可点这一行开局');
+      bindToyHold(bd.querySelector('[data-toy="paper"]'),
+        '点一下玩一局；长按开关平时飞不飞', paperSub, XZ.PaperToy,
+        '平时也会偶尔飞一架 · 长按可关', '平时不飞了 · 想玩仍可点这一行开局');
+    });
+  };
+
+  /* 我的小册（2026-12-07 用户：「只能联系人吹泡泡，我自己不能吹泡泡」；
+     同日追加「没有任何控制、也没有声音」；同日再改「我放爱心和放烟花也要放在小册里」；
+     2026-12-07 用户：「在聊天里点击用户头像，里面的吹泡泡按钮删掉，只留爱心和烟花」——
+     入口＝聊天里点自己那枚头像，册子里就两行：放一把爱心／放一发烟花。
+     两行都走 mine 口：从你这一侧出、小条写「你放的」、聊天里用你的口吻落一行；
+     不认「TA 放爱心/TA 放烟花」的开关与间隔（那两道是「他主动」的尺）。
+     ⚠ 吹泡泡那一行已按用户要求撤掉；bubbles.js 的 meBlow 内核留着没有入口，
+       别再从这里挂回来（要恢复先问用户）。 */
+  XZ.openMeBubble = function () {
+    var cid = XZ.contactId && XZ.contactId();
+    var body = '<div class="calm-sheet">' +
+      '<p class="calm-sheet-lead">放爱心、放烟花，都在这本册子里——你放给你的，TA 放给 TA 的。</p>' +
+      '<div class="calm-sec">小互动</div>' +
+      '<button class="calm-act" type="button" data-mespk="heart">' +
+      '<span class="ca-ic">' + DI.heart + '</span>' +
+      '<span class="ca-tx"><b>放一把爱心</b><small>从你这一侧往上飘 · 聊天里落一行</small></span>' +
+      '<span class="ca-go" aria-hidden="true">›</span>' +
+      '</button>' +
+      '<button class="calm-act" type="button" data-mespk="fire">' +
+      '<span class="ca-ic">' + DI.firework + '</span>' +
+      '<span class="ca-tx"><b>放一发烟花</b><small>半空里炸开 · 两三发连着放 · 聊天里落一行</small></span>' +
+      '<span class="ca-go" aria-hidden="true">›</span>' +
+      '</button>' +
+      '<p class="hint">TA 平时也会自己放——什么时候来这些，在 回复设置 → 主动 的「TA 放爱心／TA 放烟花」里调。</p>' +
+      '</div>';
+    XZ.sheet('我 的 小 册', body, function (bd) {
+      /* 我放爱心/放烟花（2026-12-07）：一口气的 click 口——收册、放、toast。
+         mine 口：从你这一侧出，不认「TA 放爱心/放烟花」的开关与间隔（自己在玩）。 */
+      var sparkRows = [
+        { sel: '[data-mespk="heart"]', run: function () { return XZ.Sparks && XZ.Sparks.hearts && XZ.Sparks.hearts(cid, true, true); }, say: '放了一把爱心 · 飘过去了' },
+        { sel: '[data-mespk="fire"]', run: function () { return XZ.Sparks && XZ.Sparks.firework && XZ.Sparks.firework(cid, true, true); }, say: '放了一发烟花 · 半空里炸开了' }
+      ];
+      sparkRows.forEach(function (cfg) {
+        var r = bd.querySelector(cfg.sel);
+        if (!r) return;
+        r.addEventListener('click', function () {
+          /* 册面会盖住特效：先收册，并把这个 .ov 节点直接摘掉（个别 WebView 关层没走完时
+             封层仍挂在头顶，用户就只见提示不见爱心）；下一拍再放，让聊天页先露出来。 */
+          XZ.closeSheet();
+          try {
+            var par = r.closest ? r.closest('.ov') : null;
+            if (par && par.parentNode) par.parentNode.removeChild(par);
+          } catch (e) {}
+          setTimeout(function () {
+            var ok = cfg.run();
+            XZ.toast(ok ? cfg.say : '这一拍放不了，稍后再试');
+          }, 30);
+        });
+      });
+    });
+  };
+
   XZ.openDrawer = function (pane) {
     XZ.closeDrawer();
+    drawerYieldHello(true);
     var ovl = document.createElement('div');
     ovl.className = 'drawer-ov';
     ovl.innerHTML =
@@ -1126,6 +2008,19 @@
       /* 数据条（「N 天相伴｜M 句话｜看统计」）2026-11-28 用户圈图整条撤掉（同一句口径）。
          记录与统计有自己的抽屉行（data-k="records"），入口不缺，别再把这条挂回来。 */
       '<nav class="drawer-list">' +
+      /* 顶栏（2026-12-05，用户：「没有用户主动用这个功能的按钮，帮我放在侧边栏的顶部栏」；
+         同日再改：「不要跟着滑动」——它原先在 .drawer-list 外面，固定占住上面一截，
+         滚列表时只有内容在动、按钮钉着不动，读作「莫名其妙」。
+         现在放进滚动区顶部，跟联系人/功能一起滚走；要再找它往上滑一下就有。 */
+      '<div class="dw-top">' +
+      drawerQuickHTML() +
+      drawerWxHTML() +
+      '<button class="dw-relax" type="button" data-k="calm" aria-label="一起解压">' +
+      '<span class="dwr-ic">' + DI.calm + '</span>' +
+      '<span class="dwr-tx">一起解压</span>' +
+      '<span class="dwr-ar" aria-hidden="true">›</span>' +
+      '</button>' +
+      '</div>' +
       /* 联系人目录（2026-11-29 用户口径：「不能设计成一行一个联系人吗」「没有原来切换联系人的
          完整全部功能」）：联系人从单独一面搬进列表顶上，一行一位、带最后一句、当前与「改」，
          点一行换人并收抽屉。整段在滚动区里，人多了跟功能一起滚，不再另开一面。
@@ -1135,6 +2030,21 @@
       '<button class="dw-add" type="button" data-act="add">＋ 新的</button></div>' +
       '<div class="dw-clist" id="dwClist"></div>' +
       '</div>' +
+      /* 功能小组件（2026-12-15 用户：「功能太多太长不和谐，要把功能收进小组件框里并在里面滑动」）：
+         监视＋常驻＋两张分组都收进一张「功能」卡，卡内单独滚动；顶卡与联系人卡留在外面不动，
+         整个抽屉不再拉成长长一列。 */
+      '<div class="dw-fn"><div class="dw-fn-scroll">' +
+      /* 监视常驻在联系人下面（2026-12-03）：不进「其他功能」组，精简入口开着也看得见。 */
+      '<div class="dw-watchrow">' +
+      /* 2026-12-15：联系人的权限整块并进监视（用户：「联系人的权限完全更改，放入
+         监视功能」）——抽屉不再单列「这一位的权限」，监视页里多一枚「联系人权限」页签。 */
+      dwItem({ k: 'watch', ic: DI.watch, name: '监视', sub: '全天在看 · 偶尔露相' }, false) +
+      /* 功能开关 2026-12-15 按用户口径搬进「设置」（底栏齿轮 → 这台设备 → 功能开关）：
+         侧边栏不再摆这一行；data-k 分叉与 #/feats 路由留着给老快照与深链。 */
+      '</div>' +
+      /* 精简入口开着时：整组收起，但原地留一行「点一下展开」的痕迹（leanHintHTML），
+         不再无声蒸发——用户报障「其它功能全部消失」的病根就在这层无声。 */
+      leanHintHTML() +
       GROUPS.filter(function (g) {
         /* 精简入口＝只收起「其他功能」那一格，设置与联系人照常进。 */
         return !XZ.permOn('lean') || g.name !== '其他功能';
@@ -1143,9 +2053,23 @@
            行里不再有按人开的那一枚；群聊那层守卫挪到 openAppearance 里（页签按 isGroup 收起），
            列表这一处不留空过滤。 */
         /* 群没有单独的「TA」（2026-11-21 口径）：回复设置这一行在群里收起，
-           跟「设置」页里 ta／callset 两行同一个判据。 */
+           跟「设置」页里 ta／callset 两行同一个判据。
+           反向同理（2026-12-01）：群聊设置只在群里有，单聊那册里不摆。 */
+        var inGroup = XZ.isGroup();
         var items = g.items.filter(function (m) {
-          return !(XZ.isGroup() && m.k === 'perm');
+          if (m.k === 'perm') return !inGroup;
+          if (m.k === 'grp') return inGroup;
+          /* AI 出题按这一位的人设走；群没有单独的一位 TA，跟回复设置同一道闸。 */
+          if (m.k === 'askai') return !inGroup;
+          /* 通话设置与 MiniMax 语音（2026-12-15 合并一行）：群没有单独的 TA，打不了这一位的
+             电话、也没有单独的音色，跟回复设置同一道闸。这里只挡群聊，不提前 return true——
+             下面还要过 drawerFeatOn（callset / minimax 两枚任一开着才摆）。 */
+          if (m.k === 'callvoice' && inGroup) return false;
+          /* 功能开关（2026-12-03 起，2026-12-08 扩到整组）：收起来的功能行不摆。
+             CSS v421 那条照旧留着（抽屉开着时在别处拨开关，当场就藏）；
+             在这里再滤一道是为了**组头那个「N 项」**——不然写着 7 项、只摆得出 6 行。 */
+          if (!drawerFeatOn(m.k)) return false;
+          return true;
         });
         if (!items.length) return '';
         /* 组头右端的「N 项」走 data-n + CSS ::after：跟设置页 .pcard-hd 同一副语言，
@@ -1154,13 +2078,14 @@
           items.map(function (m) { return dwItem(m, !!m.toggle); }).join('') +
           '</div>';
       }).join('') +
+      '</div></div>' +
       '</nav>' +
       /* 抽屉底栏（2026-11-20 用户截图圈定 → 同日晚再改；2026-11-21 免打扰、天气也进来）：
          这一位已搬到顶栏，这里只留一排矢量图钮——夜间／全屏／静音／免打扰／天气／消息提醒／这台设备，
          居中一排。版本号那行字按用户口径删掉，要看版本走齿轮钮里的「版本更新」或开屏落款。 */
       '<div class="dw-foot">' +
       '<div class="dw-tools">' +
-      TOOLS.map(function (m) { return dwTool(m, m.k !== 'notify' && m.k !== 'device'); }).join('') +
+      TOOLS.map(function (m) { return dwTool(m, m.k !== 'device'); }).join('') +
       '</div>' +
       '</div>' +
       '</div>' +
@@ -1170,12 +2095,16 @@
       '</aside>';
     app.appendChild(ovl);
     DRAWER = ovl;
-    /* 监视期在抽屉齿轮上也点一粒极淡的状态点（别的页面只有这一处看得到） */
+    syncDrawerFlashGuard();
+    /* 监视态只落到齿轮的 title（桌面悬停读得到），**不再**给它点一粒灰点——
+       2026-12-03 晚用户圈图：「侧边栏的设置右上角为什么有个点，删掉」。
+       同一个「监视开着」在聊天页 #cxWatch 已经报过一次，别在齿轮上重复第二处可见提示。 */
     var dwGear = ovl.querySelector('.dw-tool[data-k="device"]');
     if (dwGear) {
-      var wOn = !!(XZ.watchOn && XZ.watchOn());
-      dwGear.classList.toggle('has-watch', wOn);
-      dwGear.title = wOn ? '设置 · 正在被监视' : '设置';
+      var wPeople = (XZ.watchPeople && XZ.watchPeople()) || [];
+      var wOn = wPeople.length > 0;
+      dwGear.classList.remove('has-watch');
+      dwGear.title = wOn ? ('设置 · ' + (XZ.watchGlobalText ? XZ.watchGlobalText() : '有人在看')) : '设置';
     }
     /* 焦点进层 ＋ Esc 关抽屉（层栈那一支）＋ 关掉后焦点还给开它的那枚按钮 */
     ovl._prevFocus = document.activeElement;
@@ -1197,6 +2126,7 @@
     mutePaint();
     dndPaint();
     weatherPaint();
+    try { if (XZ.realWeather && XZ.realWeather.maybeRefresh) XZ.realWeather.maybeRefresh(); } catch (e) {}
     /* 顶上那枚权限卡的「20/22」计数跟着卡一起撤了（2026-11-20）：现在开着几项
        在回复设置面板的汇总行里看，抽屉不再重复报一遍。 */
 
@@ -1208,18 +2138,26 @@
     function paintContacts() {
       var list = XZ.contacts();
       var cur = XZ.contactId();
-      clist.innerHTML = list.map(function (c) {
+      var html = list.map(function (c) {
         var isG = c.kind === 'group';
         var msgs = XZ.chat(c.id).msgs;
         var last = msgs.length ? msgs[msgs.length - 1] : null;
         var sub = last
-          ? (last.kind === 'voice' ? '语音' : last.kind === 'image' ? '图片' : last.kind === 'poke' ? '拍一拍'
+          ? (last.kind === 'voice' ? '语音' : last.kind === 'image' ? '图片'
+            /* 拍一拍：记录里只有动作原文，主语与名字在这里现拼（与聊天页 pokeText 同口径） */
+            : last.kind === 'poke' ? (XZ.pokeSay ? XZ.pokeSay(last.from, last.text, c.id,
+                (last.pokeWho && isG) ? XZ.memberName(c.id, last.pokeWho) : '',
+                last.pokeFmt, last.pokeTpl) : '拍一拍')
             : (last.kind === 'gift' && last.gift && last.gift.name) ? ('礼物 · ' + last.gift.name)
             : (last.kind === 'takeout' && last.takeout && last.takeout.shop) ? ('外卖 · ' + last.takeout.shop)
             : last.kind === 'ask' ? ('提问 · ' + (last.text || ''))
             : last.text || '')
           : (isG ? (XZ.membersOf(c.id).length + ' 位成员 · 还没说过话') : '还没说过话');
         var selN = (XZ.fwdSelCountOf && XZ.fwdSelCountOf(c.id)) || 0;
+        /* 未读条数（2026-12-03 用户：「缺少未读的联系人消息的数字提醒」）：
+           账本走 core 的 chatUnread（按 seen['chat:'+cid] 计 from!=='me' 且比已读晚的条数），
+           进这一位的聊天页／切人时会 markChatSeen 清零；群聊同一本账。 */
+        var unN = (XZ.chatUnread && XZ.chatUnread(c.id)) || 0;
         return '<div class="c-row' + (c.id === cur ? ' on' : '') + '">' +
           '<button class="c-main" type="button" data-cid="' + XZ.esc(c.id) + '">' +
           '<span class="c-ava">' + XZ.faceHTML(c.id) + '</span>' +
@@ -1227,11 +2165,19 @@
           '<span class="c-nmrow"><b class="c-nm">' + XZ.esc(c.name) + '</b>' + contactDecoHTML(c) + '</span>' +
           '<small class="c-sub">' + XZ.esc(sub) + '</small></span>' +
           (selN ? '<span class="c-sel" title="已勾选待转发">已选 ' + selN + '</span>' : '') +
+          (unN ? '<span class="c-un" title="' + unN + ' 条未读" aria-label="' + unN + ' 条未读">' + (unN > 99 ? '99+' : unN) + '</span>' : '') +
           '<span class="c-now">' + (c.id === cur ? '当前' : '') + '</span>' +
           '</button>' +
           '<button class="c-edit" type="button" data-edit="' + XZ.esc(c.id) + '" aria-label="改这位" title="改这位">' + XZ.icon.dots + '</button>' +
           '</div>';
       }).join('');
+      /* 同一份名单不重写节点（2026-12-01）：抽屉开着时，任何一发 xz:data
+         （TA 来一句、30 秒那拍落账、挑完字符）都会走到这里；以前整列 innerHTML
+         重写，头像与行节点跟着换一遍，手机上看着是一闪一闪的。
+         内容真变了（新加一位／最后一句变了／换了当前）才换节点。 */
+      if (clist.__html === html) return;
+      clist.__html = html;
+      clist.innerHTML = html;
       clist.querySelectorAll('.c-main').forEach(function (b) {
         b.addEventListener('click', function () {
           XZ.switchContact(b.dataset.cid);
@@ -1272,6 +2218,7 @@
       mutePaint();
       dndPaint();
       weatherPaint();
+      try { if (XZ.realWeather && XZ.realWeather.paint) XZ.realWeather.paint(); } catch (e) {}
     };
     /* 联系人目录就在列表顶上，开抽屉即画；点一行换人并收抽屉（paintContacts 里接）。 */
     paintContacts();
@@ -1285,6 +2232,43 @@
     /* ＋新的（2026-11-21 群聊配套）：先摊一枚选择行——加联系人还是拉个群。
        言字卡会话列表同一道口；两支各开各的编辑面板，旧的直接开联系人编辑器的路保留在行里。 */
     ovl.querySelector('[data-act="add"]').addEventListener('click', function () { XZ.openChatAdd(); });
+    /* 抽屉顶那枚「一起解压」（2026-12-05）：点它先收抽屉，再开小册。
+       小册里是小互动入口（吹泡泡／揉纸团／擦玻璃／揉精神体＋踩一脚）。 */
+    var dwRelax = ovl.querySelector('.dw-relax');
+    if (dwRelax) dwRelax.addEventListener('click', function () {
+      XZ.closeDrawer();
+      setTimeout(function () { XZ.openCalmSheet(); });
+    });
+    /* 顶部品牌与版本（2026-12-16）：点它收抽屉、打开「版本更新」面板（里面带检查/拉取更新）。 */
+    var dwBrand = ovl.querySelector('.dw-brand');
+    if (dwBrand) dwBrand.addEventListener('click', function () {
+      XZ.closeDrawer();
+      setTimeout(function () { if (XZ.openVersion) XZ.openVersion(); }, 0);
+    });
+    /* 顶部两个正方形小组件（2026-12-15）：左＝真实天气（点开详情页并拉取），
+       右＝模拟天气（显示当前档，点开原来的天气面板）。 */
+    ovl.querySelectorAll('.dw-wxg').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.wxg === 'real') { XZ.closeDrawer(); if (XZ.openRealWeather) XZ.openRealWeather(); }
+        else { XZ.closeDrawer(); XZ.openWeather(); }
+      });
+    });
+    /* 顶部右上两枚小图标钮（2026-12-16）：左＝TA 的精神体（带当前这位 cid 走
+       drawerGo 进 #/spirit，与长按头像同一页），右＝搜索聊天记录（点这一刻定 cid）。 */
+    ovl.querySelectorAll('.dw-qbtn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.dataset.k;
+        if (k === 'spirit') {
+          XZ.drawerGo('spirit?cid=' + encodeURIComponent(XZ.contactId()));
+          return;
+        }
+        if (k === 'search') {
+          var scid = XZ.contactId();
+          XZ.closeDrawer();
+          XZ.openChatSearch(scid);
+        }
+      });
+    });
     /* 搜索改成列表里的一行（2026-11-30）：抽屉顶上那排图标撤了。
        范围仍在**点这一行这一刻**定下来——在谁的聊天页就只搜那一本。 */
     /* 底栏那排图标钮（2026-11-20 五枚 → 2026-11-21 六枚）：夜间／全屏／静音／夜间免打扰
@@ -1360,19 +2344,72 @@
     ovl.querySelectorAll('.drawer-item').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.dataset.k;
+        /* 吹泡泡（2026-12-05）：点一下＝在聊天页开一局。人在别的页时先回聊天页，
+           start() 会把「想开一局」挂起，等聊天页挂载时自己接上（不排死等路由）。 */
+        if (k === 'bubbles') {
+          XZ.closeDrawer();
+          if (XZ.view === 'chuanxun') {
+            setTimeout(function () { if (XZ.Bubbles) XZ.Bubbles.start(); }, 160);
+          } else {
+            if (XZ.Bubbles) XZ.Bubbles.start();
+            XZ.go('home');
+          }
+          return;
+        }
+        /* 精简入口的收起痕迹行（2026-12-04）：一点＝关掉精简入口并就地重开抽屉，
+           整组「其他功能」当场看得见。permSet 会落盘并派 xz:data；抽屉的组结构
+           是打开时现画的，所以重开一遍而不是只刷联系人列。 */
+        if (k === 'leanhint') {
+          XZ.permSet('lean', false);
+          XZ.toast('其他功能全回来了 · 想再收起：回复设置 → 精简入口');
+          XZ.openDrawer();
+          return;
+        }
         if (k === 'search') {
           var scid = XZ.contactId();
           XZ.closeDrawer();
           XZ.openChatSearch(scid);
           return;
         }
+        /* TA 的精神体（2026-12-05）：侧边栏行带**这一刻的联系人**进观察页，
+           跟长按头像进的是同一页、同一个 cid。drawerGo 会先收抽屉再跳，
+           走它而不是 XZ.go，免得抽屉盖在整页上。 */
+        if (k === 'spirit') {
+          XZ.drawerGo('spirit?cid=' + encodeURIComponent(XZ.contactId()));
+          return;
+        }
+        /* 这一位的权限（2026-12-08）：带当前这位进统一页；群不摆这一行。 */
+        if (k === 'power') {
+          XZ.drawerGo('perm?cid=' + encodeURIComponent(XZ.contactId()));
+          return;
+        }
         if (k === 'fullscreen') { XZ.toggleFullscreen(); return; }
         if (k === 'night') { XZ.toggleNight(); return; }
         /* 外观（v154）与记录与统计（v154）也升了路由：从抽屉点就收抽屉跳页，
            回来还是那一页（不再是「关掉弹层落回聊天」）。 */
-        if (k === 'cards' || k === 'letter' || k === 'divine' || k === 'period' ||
-            k === 'appearance' || k === 'records' || k === 'perm') {
+        /* 字卡库（2026-12-15 轻合并）：聊天字卡（lib）收着、日程/状态字卡（cardlib）还开着时，
+           这行直接开日程/状态那本面板，别跳 #/cards 被路由守卫弹回聊天页。 */
+        if (k === 'cards' && XZ.featOn && !XZ.featOn('lib')) {
+          XZ.closeDrawer();
+          XZ.openCardLib();
+          return;
+        }
+        if (k === 'cards' || k === 'letter' || k === 'divine' || k === 'radio' || k === 'period' ||
+            k === 'appearance' || k === 'records' || k === 'perm' || k === 'watch' ||
+            k === 'feats') {
           XZ.drawerGo(k === 'perm' ? 'ta' : k);
+          return;
+        }
+        /* 群聊设置（2026-12-01）：弹层，不占路由；先收抽屉再开面板。 */
+        if (k === 'grp') {
+          XZ.closeDrawer();
+          XZ.openGroupChatSettings();
+          return;
+        }
+        /* 通话设置与 MiniMax 语音（2026-12-15 合并一行）：先收抽屉，再开双页签面板。 */
+        if (k === 'callvoice') {
+          XZ.closeDrawer();
+          XZ.openCallVoicePanel();
           return;
         }
         XZ.closeDrawer();
@@ -1398,6 +2435,14 @@
         /* stats/calllog 老分叉留着给别处叫；抽屉里已并进「记录与统计」一行。 */
         else if (k === 'stats') XZ.openChatStats();
         else if (k === 'calllog') XZ.openCallLog();
+        /* MiniMax 语音（2026-12-05 从「这台设备」搬进「这一位」）：同一个面板；
+           模块没加载时给一句人话，不生吞。 */
+        else if (k === 'minimax') { if (XZ.MiniMax) XZ.MiniMax.openPanel(); else XZ.toast('语音模块还没加载。'); }
+        else if (k === 'askai') { if (XZ.AskAI) XZ.AskAI.openPanel(); else XZ.toast('AI 出题模块还没加载。'); }
+        /* 音效设置／通话设置（2026-12-05 从「这台设备」搬进「这一位」）：同上，
+           同一个面板，不再各造一套入口。 */
+        else if (k === 'sound') XZ.openSoundSettings();
+        else if (k === 'callset') XZ.openCallSettings();
       });
     });
   };
@@ -1405,18 +2450,20 @@
   /* ---------- 设置（#/settings，v153 升路由；v161 收成只剩设备）----------
      v161 用户口径：「侧边栏底部点击设置里打开的页面，里面在设置里有的功能，这里不该显示」——
      设置页与侧边栏重复的两组（功能／这一位）整段退场，只留「这台设备」那一组：
-     音效／通话／MiniMax／聊天小窗／屏幕常亮／天气／屏幕适配／
-     开屏图片／语言／存储／版本／导出／导入（消息提醒／夜间免打扰 2026-12-01 再撤）。
-     ⚠ 功能与这一位仍从侧边栏进（其他功能 6 行／这一位 2 行／联系人页抽字符），
+     音效／通话／聊天小窗／屏幕常亮／语言／存储／版本／诊断／导出／导入／清除
+     （消息提醒／夜间免打扰 2026-12-01 再撤，天气 2026-12-03 再撤，
+      屏幕适配／底栏按钮／开屏图片 2026-12-03 移进美化设置，
+      MiniMax 语音 2026-12-05 移进侧边栏「这一位」——音色是按人绑的）。
+     ⚠ 功能与这一位仍从侧边栏进（其他功能 7 行／这一位 5 行／联系人页抽字符），
        同一个入口不在两处各留一条路——「设置」现在是设备设置，不再是全部功能目录。
      ⚠ v152 那三段页签早已退场，v153 升成**路由**：点进「音效 / 屏幕适配」再按返回
        落回设置页，刷新也还在这一页。
      ⚠ 设备行的 data-k 一个没动；旧功能行的 click 分叉留着（别处/老快照按 data-k 叫照旧开得出），
        只是目录里不再摆那些行。
-     ⚠ 消息提醒／夜间免打扰 2026-12-01 按用户口径整行撤掉：侧边栏底栏本来就有这两枚
-       （铃铛点开消息提醒整页，月牙点一下就地开关、长按 500ms／桌面右键开整页面板），
-       同一个入口不在两处各留一条路。天气也在底栏有钮，但用户没点名，暂留。
-       data-k 分叉照留（notify/dnd 的 click 线不拆，老快照按 data-k 叫照旧开得出）。
+     ⚠ 消息提醒／夜间免打扰 2026-12-01、天气 2026-12-03 按用户口径逐行撤掉：侧边栏底栏本来就有这三枚
+       （铃铛点开消息提醒整页，月牙点一下就地开关、长按 500ms／桌面右键开整页面板，
+       天气那枚云雨钮点开整张天气面板），同一个入口不在两处各留一条路。
+       data-k 分叉照留（notify/dnd/weather 的 click 线不拆，老快照按 data-k 叫照旧开得出）。
      ⚠ 群聊：通话设置照旧收起（群没有单独的 TA）。 */
   function dvRow(m, grp) {
     /* 行尾真实小信息（v153）：跟抽屉同一个读口（drawerRowInfo），
@@ -1437,35 +2484,40 @@
   var DV_SETS = [
     { k: 'float', name: '悬浮小窗', stamp: '2 项', rows: [
       /* 三种模式共用一页：聊天窗能直接回，字幕只露一句，小卡带头像和未读。 */
-      { k: 'chatfloat', ic: DI.float, name: '聊天小窗', sub: '聊天窗 / 字幕横条 / 联系人小卡 · 网页站内也能浮' },
+      { k: 'chatfloat', ic: DI.float, name: '聊天小窗', sub: '聊天 / 字幕 / 小卡 / 看着你 / 呼吸 / 夜间 · 网页站内也能浮' },
       { k: 'callfloat', ic: DI.callfloat, name: '通话小窗', sub: '仅 APK · 通话中浮在其他应用上 · 接听 / 展开 / 挂断' }
     ]},
     { k: 'dev', name: '这台设备', rows: [
-      { k: 'sound', ic: DI.sound, name: '音效设置', sub: '消息音、铃声、按钮音' },
-      /* 通话设置（2026-11-20，言字卡 callSettings 同源）：打给 TA 的规矩一本账——
-         四种结局的概率、响铃与自动挂断、接通问候、TA 会不会打来。 */
-      { k: 'callset', ic: DI.phone, name: '通话设置', sub: '接不接、打多久 · 问候与来电' },
-      /* MiniMax 语音（2026-11-20 夜，照言字卡）：Key/模型/接口这一台设备一份，
-         音色按人在「回复设置 → 朗读音色」里绑。两处入口、同一份 data.minimax。 */
-      { k: 'minimax', ic: DI.sound, name: 'MiniMax 语音', sub: '把 TA 的话念出来 · Key、模型与音色' },
-      /* 消息提醒这一行 2026-12-01 撤掉：底栏那枚铃铛点一下就开整页，目录里不再摆第二条路。 */
+      /* 功能开关（2026-12-15 用户：「侧边栏的【功能开关】的功能需要放入侧边栏的【设置】里」）：
+         从抽屉联系人下面那排常驻块搬进设置页首行；点它进 #/feats 整页（XZ.ViewFeats 同一份 body）。 */
+      { k: 'feats', ic: DI.feats, name: '功能开关', sub: '真的卸载不需要的功能 · 删数据与权限' },
+      /* 消息提醒（2026-12-15 再改：用户把底栏那枚天气钮换成消息提醒，功能挪回底栏；
+         设置目录不再另摆第二条路，data-k 分叉留着给老快照。 */
+      /* 音效设置／通话设置 2026-12-05 按用户口径搬进侧边栏「这一位」（用户：
+         「侧边栏设置里的通话设置和音效设置，也要移动进侧边栏的【这一位】下方」）。
+         设备页不再摆第二处入口；下面 wireSettingsDir 的 sound/callset 分叉照留
+         （老快照/别处按 data-k 叫照旧开得出同一个面板）。 */
+      /* MiniMax 语音这一行 2026-12-05 按用户口径搬进侧边栏「这一位」
+         （面板里「这一位的声音」本来就是按人绑的；Key/模型仍是一台设备一份）。
+         设置页不再摆第二处入口，老 data-k="minimax" 的分叉留着（老快照照旧开得出）。 */
+      /* （消息提醒 2026-12-15 已搬回本组首行；原先「底栏有铃铛就不摆第二处」的注作废。） */
       /* 屏幕常亮（2026-11-28）：只有 APK 用得上的设备设置，浏览器里照常摆行
          （点开面板会把「只在 APK 生效」讲明白），不按平台藏行。 */
       { k: 'keepon', ic: DI.keepon, name: '聊天时屏幕常亮', sub: '停在聊天页不自动熄屏' },
       /* 夜间免打扰这一行 2026-12-01 撤掉：底栏那枚月牙点一下就地开关、
          长按 500ms／桌面右键开整页面板，目录里不再摆第二条路。 */
-      /* 天气（v153 补进目录）：雨/雪/雷雨…那一整页，以前只在底栏那枚云雨钮里。 */
-      { k: 'weather', ic: DI.weather, name: '天气', sub: '雨 · 雪 · 雷雨 · 大风' },
+      /* 天气（2026-12-03 撤行）：侧边栏底栏那枚云雨钮就是同一个入口，
+         目录里不再摆第二条路。XZ.openWeather 的 data-k 分叉留着（老快照照旧开得出），
+         底栏那枚钮照旧由 weatherPaint 回显当前档。 */
       /* 屏幕适配（2026-11-20 夜从抽屉「设置」那一格搬来）：顶栏贴多高、底栏面板能长多高，
-         本来就是这台手机屏上的事。入口仍是 XZ.openScreenFit 那一整页。 */
-      { k: 'screen', ic: DI.screen, name: '屏幕适配', sub: '顶栏位置 · 底栏面板高度' },
+         本来就是这台手机屏上的事。2026-12-03 用户圈图移进「美化设置 → 页」末尾那节
+         （屏幕与开屏）：三件改的都是聊天页落点，从设置目录撤走，XZ.openScreenFit 照旧。 */
       /* 底栏按钮（2026-11-29）：两行图标的位置与顺序，编辑器在路由 #/barbtn。
-         设置目录这一行是正路；聊天页长按底栏那枚「调整按钮」只是快捷口。 */
-      { k: 'barbtn', ic: DI.nav, name: '底栏按钮', sub: '两行图标的顺序和位置' },
-      /* 开屏图片（2026-11-26 十六改）：用户批量传的一组照片，每次开屏随机换一张。 */
-      { k: 'bootpic', ic: DI.pic, name: '开屏图片', sub: '开屏窗外照片 · 批量传 · 随机换' },
-      /* 语言（2026-11-21）：界面文字简体/繁體，真值在 settings.lang。 */
-      { k: 'lang', ic: DI.lang, name: '语言', sub: '界面文字 · 简体 / 繁體' },
+         2026-12-03 同上移进美化设置；聊天页长按底栏那枚「调整按钮」仍是快捷口。 */
+      /* 开屏图片（2026-11-26 十六改）：用户批量传的一组照片，每次开屏随机换一张。
+         2026-12-03 同上移进美化设置；XZ.openBootPic 照旧。 */
+      /* 语言（2026-11-21；2026-12-07 加英语外壳档）：真值在 settings.lang（'s'/'t'/'en'）。 */
+      { k: 'lang', ic: DI.lang, name: '语言', sub: '界面文字 · 简体 / 繁體 / English' },
       /* 安装到桌面那一行 2026-11-22 按用户口径撤掉（浏览器菜单 →「添加到主屏幕」本来就装得到）。 */
       { k: 'storage', ic: DI.storage, name: '查看存储', sub: '这台机器占了多少地方' },
       /* 版本号与更新记录（2026-11-19）：发版只改 js/version.js，这里只取。 */
@@ -1475,7 +2527,11 @@
       { k: 'diag', ic: DI.diag, name: '信息诊断', sub: '设备 · 存档 · 权限 · 最近错误（可复制/导出）' },
       { k: 'screendiag', ic: DI.screenDiag, name: '屏幕诊断', sub: '视口 · 安全区 · 横向溢出 · 字号' },
       { k: 'export', ic: DI.export, name: '导出数据', sub: '存一份在手上' },
-      { k: 'import', ic: DI.import, name: '导入数据', sub: '把存档读回来' }
+      { k: 'import', ic: DI.import, name: '导入数据', sub: '把存档读回来' },
+      /* 清除全部数据（2026-12-01）：设置页自己的正路——以前只在「导出数据」面板里
+         藏着一枚「全部清空」，目录里没名没分，找不到。同一套清理（本机字节＋主档），
+         二次确认后刷新重开；先导出再清的提醒写在确认框里。 */
+      { k: 'wipe', ic: DI.trash, name: '清除全部数据', sub: '本机的字卡、聊天、信件、设置都会没' }
     ]}
   ];
   /* 群聊过滤一处写，视图与老弹层口共用。 */
@@ -1486,7 +2542,8 @@
         k: g.k, name: g.name, stamp: g.stamp,
         rows: g.rows.filter(function (r) {
           /* 群没有单独的「TA」：通话设置这一行就地收起，其余设备行照常。
-             （v161 起目录只剩设备组，ta 行已随「这一位」一起退场。） */
+             （v161 起目录只剩设备组，ta 行已随「这一位」一起退场；
+              callset 2026-12-05 也搬去侧边栏「这一位」，这道闸留着防哪天加回设备页。） */
           return !(isG && (r.k === 'ta' || r.k === 'callset'));
         })
       };
@@ -1504,10 +2561,10 @@
     bd.querySelectorAll('.dv-row').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.dataset.k;
-        /* 整页路由（字卡库／信箱／占卜／经期／抽字符）：hash 一变就换页。 */
+        /* 整页路由（字卡库／信箱／占卜／经期／抽字符／功能开关）：hash 一变就换页。 */
         if (k === 'cards' || k === 'letter' || k === 'divine' || k === 'period' ||
             k === 'glyph' || k === 'appearance' || k === 'records' ||
-            k === 'barbtn') {
+            k === 'barbtn' || k === 'feats') {
           XZ.go(k); return;
         }
         /* 回复设置这一行在目录里仍叫 ta（老量具照它找），去的是路由 #/ta。 */
@@ -1519,6 +2576,8 @@
         else if (k === 'appearance') XZ.openAppearance();
         else if (k === 'sound') XZ.openSoundSettings();
         else if (k === 'callset') XZ.openCallSettings();
+        /* MiniMax 那一行 2026-12-05 已搬进侧边栏「这一位」；这条分叉留着，
+           老快照/别处按 data-k="minimax" 叫照旧开得出同一个面板。 */
         else if (k === 'minimax') { if (XZ.MiniMax) XZ.MiniMax.openPanel(); else XZ.toast('语音模块还没加载。'); }
         else if (k === 'notify') XZ.openNotifySettings();
         else if (k === 'chatfloat') XZ.openChatFloatPanel();
@@ -1536,6 +2595,7 @@
         else if (k === 'screendiag') { if (XZ.Diag) XZ.Diag.open('screen'); else XZ.toast('诊断模块还没加载，重开一次试试。'); }
         else if (k === 'export') XZ.openExportData();
         else if (k === 'import') XZ.openImportData();
+        else if (k === 'wipe') XZ.wipeAllData();
       });
     });
   }
@@ -1560,7 +2620,7 @@
         '<span class="tb-title">设置</span>' +
         '</header>' +
         '<div class="vbody st-body">' +
-        '<p class="hint">只管这台机器上的事；功能与这一位都在侧边栏。</p>' +
+        '<p class="hint">只管这台机器上的事；功能开关在这台设备里，别的功能与这一位都在侧边栏。</p>' +
         backupHintHTML() +
         settingsDirHTML() +
         '</div></div>';
@@ -1576,8 +2636,134 @@
       try { dndPaint(); } catch (e) {}
     }
   };
+  /* ---------- 功能开关（#/feats，2026-12-03；2026-12-15 真卸载 · 入口搬进设置）----------
+     用户口径：「把功能开关设计成真的可以卸载功能」「已卸载的功能，联系人也没有使用
+     权限了，监视里也不可能出现已经卸载的功能」。一枚功能一行：装着的那几枚行尾是
+     「卸载」，已卸载的收进页底「已卸载」卡、行尾「装回」。
+     卸载走 core.featSet(id,false)：落 settings.feats[id]=false、清按人例外、删这项功能
+     的本机数据（featUninstallData）；入口/深链/TA 动作由同一枚 featOn 闸住。
+     ⚠ 确认框是站内 XZ.confirm，点确定才真卸；「装回」只是删掉 false —— 数据已在卸载时
+       删掉，重新装回来是出厂空白。 */
+  XZ.openFeatPanel = function () {
+    var G = [
+      { k: 'chat',   n: '聊天底栏',     stamp: '点「+」展开的那一排' },
+      { k: 'tab',    n: '联系人主页',   stamp: '点头像进去的那几枚页签' },
+      { k: 'drawer', n: '侧边栏',       stamp: '「其他功能」与一起解压小册' },
+      { k: 'tool',   n: '这一位的工具', stamp: '「这一位」下面那几行' }
+    ];
+    function bodyHTML() {
+      var installed = XZ.FEATS.filter(function (m) { return XZ.featOn(m.id); });
+      var gone = XZ.FEATS.filter(function (m) { return !XZ.featOn(m.id); });
+      function rowHTML(m) {
+        return '<div class="ta-row feat-row" data-feat="' + m.id + '">' +
+          '<div class="ta-k"><b>' + XZ.esc(m.name) + '</b>' +
+          '<small class="ta-sum">' + XZ.esc(m.desc + (m.per ? ' · 还能只对某一位收' : '')) + '</small></div>' +
+          '<button class="pbtn ghost feat-act" type="button" data-feat-uninstall="' + m.id + '"' +
+          ' aria-label="卸载' + XZ.esc(m.name) + '">卸载</button></div>';
+      }
+      function goneRowHTML(m) {
+        return '<div class="ta-row feat-row is-off" data-feat-gone="' + m.id + '">' +
+          '<div class="ta-k"><b>' + XZ.esc(m.name) + '</b>' +
+          '<small class="ta-sum">已卸载 · 数据与联系人权限已清</small></div>' +
+          '<button class="pbtn ghost feat-act" type="button" data-feat-install="' + m.id + '"' +
+          ' aria-label="装回' + XZ.esc(m.name) + '">装回</button></div>';
+      }
+      var html = '<p class="hint feat-lead">卸载＝真的从这台设备上拿掉：底栏、侧边栏、联系人主页与直达链接一起关，' +
+        'TA 那边跟着它走的动作也一起停；这项功能的本机数据和所有联系人的使用权限一并删除，' +
+        '监视里也不会再出现它。想再用就点「装回」——重新装回来是出厂空白。</p>';
+      html += G.map(function (g) {
+        var rows = installed.filter(function (m) { return m.g === g.k; });
+        if (!rows.length) return '';
+        return '<section class="pcard feat-card" data-feat-grp="' + g.k + '">' +
+          '<div class="pcard-hd">' + XZ.esc(g.n) + '<span>' + XZ.esc(g.stamp) + '</span></div>' +
+          rows.map(rowHTML).join('') + '</section>';
+      }).join('');
+      if (gone.length) {
+        html += '<section class="pcard feat-card feat-gone" data-feat-grp="gone">' +
+          '<div class="pcard-hd">已卸载<span>' + gone.length + ' 枚 · 数据已清</span></div>' +
+          gone.map(goneRowHTML).join('') + '</section>';
+      }
+      html += '<div class="feat-foot">' +
+        '<span class="feat-count" id="ftCount">' +
+        (gone.length ? ('已卸载 ' + gone.length + ' 枚 · 装着 ' + installed.length + ' 枚')
+                     : ('装着 ' + installed.length + ' 枚 · 全都在用')) + '</span>' +
+        '<button class="pbtn ghost" id="ftAll" type="button">全部装回</button></div>' +
+        '<p class="hint feat-cut">按人单独关的几枚（日程/状态/信件/存款/精神体）在「监视 → 联系人权限」里改；' +
+        '整台设备卸载了某一枚，它在联系人权限里也不再出现。</p>' +
+        '<button class="pbtn ghost wide" type="button" id="ftGoPerm">去 监视 → 联系人权限 ›</button>';
+      return html;
+    }
+    XZ.sheet('功能开关', bodyHTML(), function (bd) {
+      function bind() {
+        bd.querySelectorAll('[data-feat-uninstall]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-feat-uninstall');
+            var m = XZ.featMap && XZ.featMap[id];
+            var nm = (m && m.name) || '这个功能';
+            var p = XZ.confirm ? XZ.confirm({
+              title: '卸载「' + nm + '」？',
+              body: '卸载会删除这项功能的本机数据，并收回所有联系人的这项权限；要再用只能重新装回（重新装是出厂空白）。',
+              okText: '卸载', cancelText: '再想想', danger: true
+            }) : Promise.resolve(true);
+            Promise.resolve(p).then(function (ok) {
+              if (!ok) return;
+              XZ.featSet(id, false);
+              if (XZ.haptic) XZ.haptic(5);
+              if (XZ.toast) XZ.toast('「' + nm + '」已卸载');
+              repaint();
+            });
+          });
+        });
+        bd.querySelectorAll('[data-feat-install]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-feat-install');
+            var m = XZ.featMap && XZ.featMap[id];
+            var nm = (m && m.name) || '这个功能';
+            XZ.featSet(id, true);
+            if (XZ.haptic) XZ.haptic(5);
+            if (XZ.toast) XZ.toast('「' + nm + '」装回来了');
+            repaint();
+          });
+        });
+        var goPerm = bd.querySelector('#ftGoPerm');
+        if (goPerm) goPerm.addEventListener('click', function () {
+          if (XZ.closeSheet) XZ.closeSheet();
+          if (XZ.go) XZ.go('watch?tab=people');
+        });
+        var all = bd.querySelector('#ftAll');
+        if (all) all.addEventListener('click', function () {
+          XZ.featsReset();
+          if (XZ.toast) XZ.toast('全都装回来了');
+          repaint();
+        });
+      }
+      function repaint() {
+        bd.innerHTML = bodyHTML();
+        bind();
+      }
+      bind();
+    }, { full: true });
+  };
+
+  /* 功能开关走整页路由 #/feats：跟回复设置／底栏按钮同一副托管壳（返回键、侧滑、
+     安卓返回键都回聊天页；刷新还停在这一页）。 */
+  XZ.ViewFeats = {
+    mount: function (root) {
+      return mountPanePage(root, {
+        title: '功能开关',
+        open: function () { XZ.openFeatPanel(); }
+      });
+    }
+  };
+
+
   /* 老名字留壳（2026-11-28 v153）：量具与别处若还按 openDevicePanel 叫，照旧进设置页。
-     已经在设置页就不重复 go（hash 不变，只会白跑一次路由）。 */
+     已经在设置页就不重复 go（hash 不变，只会白跑一次路由）。
+     ⚠ 2026-12-03 差点被我删掉（写「功能开关」那一版时把这整段当成多余的前缀替换掉了）：
+       它仍是**底栏那枚齿轮**与十来份量具的入口（`_smoke_lang`／`_smoke_group`／`_smoke_call`…
+       都直接叫这个函数），删了就是一片 `XZ.openDevicePanel is not a function`。
+       要动这块，先 `grep -rn openDevicePanel js tools`。
+     2026-12-15：功能开关入口搬进本页「这台设备」首行（data-k="feats" → #/feats）。 */
   XZ.openDevicePanel = function () {
     if (XZ.view !== 'settings') XZ.go('settings');
   };
@@ -1586,8 +2772,10 @@
      panel 函数一行没改；返回键/侧滑回上一页，刷新还在这一页。 */
   XZ.ViewTa = {
     mount: function (root) {
+      /* 群聊里没有单独的 TA（2026-12-15）：回复设置是「一位人」的账，深链直接回聊天。 */
+      if (XZ.isGroup && XZ.isGroup()) { location.hash = '#/home'; return; }
       return mountPanePage(root, {
-        title: '回复设置',
+        title: taPanelTitle(),
         open: function () { XZ.openTaPanel(); }
       });
     }
@@ -1603,14 +2791,22 @@
      auto＝各挑各的；三档频率报档名＋数字；custom＝按数值（=2026-11-28 旧行为）。
      模块顶层：模式中心（_MODE_PAGES）不在通话设置闭包里，也要用它。 */
   function boostText(c) {
-    if (c.chatMode !== 'boost') return '正常聊天 · 不加电话增频';
+    /* 2026-12-12 三档：normal 普通（限字数像聊天，出厂）/ boost 高频（原增频，整卡）/
+       decor 不加频。频率档 boostStyle 由 normal 与 boost 共用。 */
+    if (c.chatMode === 'decor') return '正常聊天 · 不加电话增频';
     var st = c.boostStyle;
-    if (st === 'auto') return '各挑各的 · 每位联系人自己挑频率档';
-    var b = st && XZ.CALL_BOOST_STYLES && XZ.CALL_BOOST_STYLES[st];
-    return b ? '按「' + b.name + '」· ' + b.hint
-             : '每 ' + c.boostMin + '~' + c.boostMax + ' 秒掷一次 · ' + c.boostProb + '% 开口';
+    var freq;
+    if (st === 'auto') freq = '各挑各的 · 每位联系人自己挑频率档';
+    else {
+      var b = st && XZ.CALL_BOOST_STYLES && XZ.CALL_BOOST_STYLES[st];
+      freq = b ? '按「' + b.name + '」· ' + b.hint
+               : '每 ' + c.boostMin + '~' + c.boostMax + ' 秒掷一次 · ' + c.boostProb + '% 开口';
+    }
+    if (c.chatMode === 'boost') return '高频通话（整卡照说）· ' + freq;
+    return '普通通话（像聊天一句句说，每句最多 ' + c.callSayMax + ' 字）· ' + freq;
   }
   XZ.openCallSettings = function () {
+    if (!featGuard('callset')) return;
     var scope = '';   /* ''＝全局；否则这一位联系人的 id */
     function whoName(cid) {
       var cs = (XZ.data.contacts || []).filter(function (x) { return x && x.id === cid; })[0];
@@ -1646,7 +2842,9 @@
           ? '接通时 ' + c.voiceGreetProb + '% 先说 ' + c.voiceGreetMin + '~' + c.voiceGreetMax + ' 句'
           : '接通问候关着') + '；' + (c.incomingEnable
           ? 'TA 大约隔 ' + c.incomingMin + '~' + c.incomingMax + ' 分钟打来一通'
-          : '不允许 TA 来电') + '；' + boostText(c) + '。</div>';
+          : '不允许 TA 来电') + '；' + boostText(c) + '；' + (c.modeFlipEnable
+          ? '通话里 TA 还有 ' + c.modeFlipProb + '% 概率自己换一档（普通 / 高频 / 不加频）'
+          : 'TA 不会自己换档') + '。</div>';
     }
     /* 「试一通」：把上面那些数字摊成一小张通话画面，点一下按呼叫→接通→说话走一遍。
        只是照片（aria-hidden、不落账、不真拨号），改完任一格 paint() 会重画回初始值。 */
@@ -1701,7 +2899,7 @@
         '<div class="pcard"><div class="pcard-hd">谁的账<span>全局一本 · 单独设置过的自己一本</span></div>' +
         '<div class="seg" id="ckScope" style="margin:2px 0 12px">' +
         '<button type="button" data-scope=""' + (!scope ? ' class="on"' : '') + '>全局</button>' +
-        (XZ.data.contacts || []).filter(function (x) { return x && x.id; }).map(function (x) {
+        (XZ.data.contacts || []).filter(function (x) { return x && x.id && x.kind !== 'group'; }).map(function (x) {
           return '<button type="button" data-scope="' + x.id + '"' + (scope === x.id ? ' class="on"' : '') + '>' +
             XZ.esc(x.name) + (XZ.callOwn(x.id) ? ' ·' : '') + '</button>';
         }).join('') +
@@ -1722,6 +2920,8 @@
         /* v173：原来「呼叫与通话／接通问候／TA 来电／通话里的动静／小框偶尔说一句」
            五张白卡＋四段 18px 留白读成一张设置表。合成一张「通话过程」卡，卡内五段，
            段与段之间只一根发丝线（v64：线要少、只在结构转折处）。
+           2026-12-01：「小框偶尔说一句」那段随小框掷签退场撤掉（通话里只认 chatMode），
+           留下的「接通自动播报」单独成一段「播报」。
            ⚠ 每个 input 的 id、seg 的 #ckChatMode、切档 paint 重画口一字未动，量具照旧下钩。 */
         '<div class="pcard"><div class="pcard-hd">通话过程<span>响多久、说多久 · 谁先开口</span></div>' +
         '<div class="cs-sec"><div class="cs-sec-hd">响铃与挂断<span>响多久、说多久</span></div>' +
@@ -1736,23 +2936,43 @@
         swRow('incomingEnable', '允许来电', '到点 TA 打来，接听 / 拒绝 / 超时未接', c.incomingEnable) +
         pairRow(c, 'incomingMin', 'incomingMax', '来电间隔', '隔多久来一通', '分钟') +
         pairRow(c, 'incomingRingMin', 'incomingRingMax', '响铃时长', '响多久算未接', '秒') +
-        '</div><div class="cs-sec"><div class="cs-sec-hd">通话里的动静<span>挂着电话的时候 TA 要不要多说</span></div>' +
+        '</div><div class="cs-sec"><div class="cs-sec-hd">通话里的动静<span>挂着电话的时候 TA 怎么说</span></div>' +
+        /* 2026-12-12 三档 seg：普通（出厂，限字像聊天）/ 高频（原增频，整卡照说）/ 不加频。
+           通话页胶囊三态循环，按一下换一档，与这里同一本账（data-m 值一字不改，量具照旧下钩只用 boost/decor）。 */
         '<div class="seg" id="ckChatMode" style="margin:4px 0 10px">' +
-        '<button type="button" data-m="boost"' + (c.chatMode === 'boost' ? ' class="on"' : '') + '>增频 · TA 多说话</button>' +
-        '<button type="button" data-m="decor"' + (c.chatMode === 'decor' ? ' class="on"' : '') + '>正常聊 · 不加频</button>' +
+        '<button type="button" data-m="normal"' + (c.chatMode === 'normal' ? ' class="on"' : '') + '>普通 · 像聊天一句句说</button>' +
+        '<button type="button" data-m="boost"' + (c.chatMode === 'boost' ? ' class="on"' : '') + '>高频 · TA 多说整卡</button>' +
+        '<button type="button" data-m="decor"' + (c.chatMode === 'decor' ? ' class="on"' : '') + '>不加频 · 安静挂着</button>' +
         '</div>' +
         (c.chatMode === 'decor'
-          ? '<p class="hint">通话只按正常聊天的节奏走：TA 不在通话里加话，平时的「TA 主动开口」照旧。通话页那枚胶囊按一下也能随时切回增频。</p>'
-          : '<p class="hint">通话里隔一阵说一句（字幕＋自动念＋落进聊天页）；通话期间平时的「TA 主动开口」先让过去。通话页那枚胶囊按一下＝切到正常聊天。</p>' +
+          ? '<p class="hint">通话里 TA 一整通都不主动加话（全屏、半屏、小框都一样）：想聊就在聊天页打字，他照常回。' +
+            '平时的「TA 主动开口」不受这条影响，那条在「回复设置 → 这一位 → TA 主动开口」里调。' +
+            '通话页那枚胶囊按一下也能切回普通通话。</p>'
+          : '<p class="hint">' +
+            (c.chatMode === 'boost'
+              ? '高频模式（原「增频」）：隔一阵吐一整张字卡，可能连着说好几句、堆成一大段。'
+              : '普通模式（出厂）：隔一阵说一句，一整张字卡按真人聊天截成一句话（最多 ' + c.callSayMax + ' 字），不会堆几百字。') +
+            '字幕＋自动念＋落进聊天页，全屏／半屏／小框都算；通话期间平时的「TA 主动开口」先让过去。' +
+            '通话页那枚胶囊按一下换一档（普通 → 高频 → 不加频）。</p>' +
+            (c.chatMode === 'normal'
+              ? numRow(c, 'callSayMax', '每句最多几字', '普通模式把长字卡截到这个长度', '字')
+              : '') +
             boostStyleHTML(c, scope) +
             (c.boostStyle === 'custom'
               ? pairRow(c, 'boostMin', 'boostMax', '说话间隔', '隔多少秒说一句（掷中才说）', '秒') +
                 numRow(c, 'boostProb', '掷中几率', '每回掷中才开口，0＝这一通不说', '%')
               : '')) +
-        '</div><div class="cs-sec"><div class="cs-sec-hd">小框偶尔说一句<span>增频档不参与</span></div>' +
+        (scope ? '' : '<p class="hint">⚠ 「单独设置」过的联系人按他自己那本账走——这条全局档改不到他们；要改某一位，把上面切到他再看这里（通话页那枚胶囊也是只改当前这一位）。</p>') +
+        /* 通话里换档（2026-12-07 用户口径；2026-12-18 三档循环＋小概率）：
+           通话接着时我在这一位聊天里发消息、或 TA 说了话，掷 modeFlipProb 中了就由 TA 自己
+           按「普通 → 高频 → 不加频 → 普通」换到下一档并落一条系统消息（core.js XZ.callFlipMaybe）。
+           概率在这格里调（出厂 2%）；某一位不想让他换＝切到他关掉开关。 */
+        '</div><div class="cs-sec"><div class="cs-sec-hd">通话里换档<span>聊着聊着 TA 自己换一档（普通 / 高频 / 不加频）</span></div>' +
+        swRow('modeFlipEnable', '让 TA 自己换档', '通话里我发消息或 TA 说了话就掷一次；中了 TA 换档并在聊天里说一声', c.modeFlipEnable) +
+        numRow(c, 'modeFlipProb', '换档几率', '每次掷中才换，0＝从不换（小概率，出厂 2%）', '%') +
+        '<p class="hint">换档与通话页那枚胶囊是同一本账（没单独设置的会顺手开一本），按 普通 → 高频 → 不加频 → 普通 三档轮着来；换完至少隔 2 分钟才可能再换，免得一句话换过去、下一句又换回来。某一位不想要这个：切到他，把「让 TA 自己换档」关掉就行。</p>' +
+        '</div><div class="cs-sec"><div class="cs-sec-hd">播报<span>TA 在电话里说的话念不念</span></div>' +
         swRow('callSpeak', '接通自动播报', 'TA 在电话里说的话自动念出来（MiniMax，要绑音色）；本通开关在动作排「TA 语音」', c.callSpeak) +
-        swRow('talkEnable', '小框掷签', '视频通话收成小框后小概率说一句（全屏不自发发消息，语音小框也不说）', c.talkEnable) +
-        pairRow(c, 'talkMin', 'talkMax', '掷签间隔', '隔多少秒掷一次（中了 45% 才说）', '秒') +
         '</div>' + callTry(c) + '</div>';
       if (scope) {
         html +=
@@ -1789,8 +3009,12 @@
     XZ.sheet('通话设置', '', function (bd) {
       function paint() {
         stopTry();
+        /* 整页重画不把正在看的位置掀回第一屏（2026-12-07 用户：「通话设置…点击会闪屏」）：
+           以前任何一格改动都把这张长表单重建一遍并滚回顶上，读作屏幕闪了一下。 */
+        var keepTop = bd.scrollTop;
         bd.innerHTML = body();
         bind(bd);
+        bd.scrollTop = keepTop;
       }
       function bind(bd) {
         bd.querySelectorAll('#ckScope button').forEach(function (b) {
@@ -1814,21 +3038,49 @@
           XZ.callOwnSet(scope, this.checked);
           paint(bd);   /* 开＝账本变成自己的（框里回合并视图）；关＝回到跟随全局 */
         });
-        bd.querySelectorAll('input[type="number"]').forEach(function (inp) {
+        /* ⚠ 这里不能按 `input[type="number"]` 查（2026-12-08）：core.js 会把落到 DOM
+           的 type=number 换成 type=text（那套「数字倒着输」的绕法，见 core 4005 段），
+           换血发生在 bind() 之后——绑定时还命中，可 change 回调里再查
+           `input[type="number"]` 已经一个都找不到了，于是「越界夹回框里」那一步
+           一直空转（框里留 150、存档是 100）。换血会给元素挂 __xzNum（JS 属性，
+           不是 class，别写 `.xzNum` 选择器），所以两处都按「type 是 number 或
+           有 __xzNum」逐个筛。 */
+        function eachNumInput(fn) {
+          bd.querySelectorAll('input').forEach(function (inp) {
+            if (inp.type !== 'number' && !inp.__xzNum) return;
+            fn(inp);
+          });
+        }
+        eachNumInput(function (inp) {
           inp.addEventListener('change', function () {
             var k = inp.id.slice(3);
             var v = parseFloat(inp.value);
-            if (!isFinite(v)) { paint(bd); return; }
+            if (!isFinite(v)) {
+              /* 填了个不是数的东西：只把这格拉回真值，不重建整页（键盘不会掉）。 */
+              var cv = XZ.callCfg(scope || undefined);
+              if (cv && cv[k] !== undefined) inp.value = cv[k];
+              return;
+            }
             var patch = {}; patch[k] = v;
             XZ.callSet(patch, patchTarget());
-            paint(bd);   /* 改完按规整后的真值整面重画：越界被夹回、min>max 被拉平 */
+            /* 改完按规整后的真值就地刷新（越界被夹回、min>max 被拉平），不重画整页：
+               重建 DOM 会摘掉正在编辑的输入框——键盘收起、页面滚回顶上，
+               手机上就是「点一下闪一下」。结构性的改动（切人/切档/开单独设置）
+               仍走 paint()，那里已经保住了滚动位置。 */
+            var c2 = XZ.callCfg(scope || undefined);
+            eachNumInput(function (x) {
+              var kk = x.id.slice(3);
+              if (c2 && c2[kk] !== undefined && String(c2[kk]) !== x.value) x.value = c2[kk];
+            });
+            var pv = bd.querySelector('#ckPv');
+            if (pv && c2) pv.innerHTML = callPreview(c2);
           });
         });
         var ah = bd.querySelector('#ck_autoHang');
         if (ah) ah.addEventListener('change', function () {
           XZ.callSet({ noAutoHangup: !this.checked }, patchTarget());
         });
-        ['#ck_voiceGreetEnable', '#ck_incomingEnable', '#ck_talkEnable', '#ck_callSpeak'].forEach(function (sel) {
+        ['#ck_voiceGreetEnable', '#ck_incomingEnable', '#ck_callSpeak', '#ck_modeFlipEnable'].forEach(function (sel) {
           var el = bd.querySelector(sel);
           if (el) el.addEventListener('change', function () {
             var patch = {}; patch[this.id.slice(3)] = this.checked;
@@ -1859,7 +3111,7 @@
           var top = scr.querySelector('.cs-try-top'), line = scr.querySelector('.cs-try-line');
           var bubs = scr.querySelector('.cs-try-bubs');
           var g = cc.voiceGreetEnable ? '今晚有雾，别走河边。' : '（问候关着）';
-          var t = cc.chatMode === 'boost' ? '绕远路了，慢十分钟。' : '（正常聊天，不加电话增频）';
+          var t = XZ.callTalks(cc.chatMode) ? '绕远路了，慢十分钟。' : '（正常聊天，不加电话增频）';
           tryBtn.disabled = true; tryBtn.textContent = '正在试…';
           [
             [0, '语音通话 · 响 ' + cc.ringMin + '~' + cc.ringMax + ' 秒', '正在呼叫…', ''],
@@ -1878,6 +3130,25 @@
       }
       paint(bd);
     }, { full: true });
+  };
+  /* 通话设置＋MiniMax 语音并成一个入口（2026-12-15，用户：「变成通话设置与minimax语音」）：
+     下拉一行、页内两枚页签——「通话设置」接不接/打多久/问候与来电，「MiniMax 语音」
+     TA 的音色（Key/模型/接口仍是这台设备一份）。原 XZ.openCallSettings / XZ.MiniMax.openPanel
+     一行未动，这里只做 tabbedSheet 壳；功能开关 callset / minimax 仍各管各的：
+     都收着时不开并给回执，只开一枚时只列那一枚页签。 */
+  XZ.openCallVoicePanel = function () {
+    /* 群聊没有单独的 TA／音色／电话（2026-12-15）：抽屉里这行已收起，直调也挡住。 */
+    if (XZ.isGroup && XZ.isGroup()) {
+      if (XZ.toast) XZ.toast('群聊里没有单独的 TA。');
+      return;
+    }
+    var callOn = XZ.featOn ? XZ.featOn('callset') : true;
+    var mmOn = XZ.featOn ? XZ.featOn('minimax') : true;
+    if (!callOn && !mmOn) { featGuard('callset'); return; }
+    var tabs = [];
+    if (callOn) tabs.push({ k: 'call', n: '通话设置', open: function () { XZ.openCallSettings(); } });
+    if (mmOn) tabs.push({ k: 'voice', n: 'MiniMax 语音', open: function () { if (XZ.MiniMax) XZ.MiniMax.openPanel(); else XZ.toast('语音模块还没加载。'); } });
+    tabbedSheet('通话设置与 MiniMax 语音', tabs, callOn ? 'call' : 'voice');
   };
   /* ---------- 夜间模式 ----------
      抽屉里直接切一枚，不用钻进「聊天美化 → 外观」。
@@ -1922,6 +3193,20 @@
     var rows = document.querySelectorAll('[data-k="weather"]');
     for (var i = 0; i < rows.length; i++) {
       var b = rows[i];
+      /* 侧边栏顶部右边那枚正方形「模拟天气」小组件（2026-12-15）：只更新自己的
+         图标/主字/副标，不要走下面那套「天气 · 当前…」长文案。 */
+      if (b.classList && b.classList.contains('dw-wxg')) {
+        var face = wxSimFace(t);
+        var wmain = b.querySelector('.dw-wxg-main');
+        if (wmain) wmain.textContent = face.main;
+        var wsub = b.querySelector('.dw-wxg-sub');
+        if (wsub) wsub.textContent = face.sub;
+        var wic = b.querySelector('.dw-wxg-ic');
+        if (wic) wic.innerHTML = face.ic;
+        b.setAttribute('aria-label', face.label);
+        b.setAttribute('title', face.label);
+        continue;
+      }
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       var badge = b.querySelector('.fs-state');
       if (badge) badge.textContent = on ? '开' : '关';
@@ -1935,8 +3220,354 @@
     }
   }
   document.addEventListener('xz:weather', weatherPaint);
+  document.addEventListener('xz:wx-scene', weatherPaint);
 
-  /* ---------- 静音模式（2026-11-20）----------
+  /* ---------- 真实天气（2026-12-15）----------
+     侧边栏顶部左边那枚正方形小组件：按当前位置联网拉取真实天气（Open-Meteo，
+     免 Key）。定位优先用已授权的浏览器定位，否则退回 IP 定位（不弹权限框）；
+     结果缓存在 localStorage，30 分钟内算新，开抽屉顺手刷新。点开是详情页，
+     可手动重新拉取；断网/失败保留上次结果，没结果就显示「点一下拉取」。 */
+  var RWX_KEY = 'xzk-realwx-v1';
+  var RWX_GEO_KEY = 'xzk-realwx-geo-v1';
+  var RWX_PLACE_KEY = 'xzk-realwx-place-v1';
+  var RWX_FRESH = 30 * 60 * 1000;
+  var rwxMem = { busy: false, lastTry: 0, err: '', q: '', results: [], searching: false, searchErr: '' };
+
+  function rwxInfo(code) {
+    var c = Number(code);
+    if (c === 0) return { n: '晴', ic: DI.weatherSunny };
+    if (c === 1) return { n: '晴间多云', ic: DI.weatherSunny };
+    if (c === 2) return { n: '多云', ic: DI.weatherClear };
+    if (c === 3) return { n: '阴', ic: DI.weatherClear };
+    if (c === 45 || c === 48) return { n: '雾', ic: DI.weatherFog };
+    if (c >= 51 && c <= 57) return { n: '毛毛雨', ic: DI.weather };
+    if (c >= 61 && c <= 67) return { n: '雨', ic: DI.weather };
+    if (c >= 71 && c <= 77) return { n: '雪', ic: DI.weatherSnow };
+    if (c >= 80 && c <= 82) return { n: '阵雨', ic: DI.weather };
+    if (c === 85 || c === 86) return { n: '阵雪', ic: DI.weatherSnow };
+    if (c === 95) return { n: '雷雨', ic: DI.weatherStorm };
+    if (c === 96 || c === 99) return { n: '雷雨冰雹', ic: DI.weatherStorm };
+    return { n: '天气', ic: DI.weatherClear };
+  }
+  function rwxRead() {
+    try {
+      var o = JSON.parse(localStorage.getItem(RWX_KEY) || 'null');
+      return (o && typeof o === 'object' && o.temp != null) ? o : null;
+    } catch (e) { return null; }
+  }
+  function rwxGeoRead() {
+    try {
+      var o = JSON.parse(localStorage.getItem(RWX_GEO_KEY) || 'null');
+      if (o && typeof o.lat === 'number' && typeof o.lon === 'number' &&
+          Date.now() - (o.t || 0) < 24 * 3600 * 1000) return o;
+    } catch (e) {}
+    return null;
+  }
+  function rwxGeoWrite(lat, lon, city) {
+    try { localStorage.setItem(RWX_GEO_KEY, JSON.stringify({ lat: lat, lon: lon, city: city || '', t: Date.now() })); } catch (e) {}
+  }
+  function rwxPlaceRead() {
+    try {
+      var o = JSON.parse(localStorage.getItem(RWX_PLACE_KEY) || 'null');
+      if (o && typeof o.lat === 'number' && typeof o.lon === 'number' && o.name) return o;
+    } catch (e) {}
+    return null;
+  }
+  function rwxPlaceWrite(p) {
+    try {
+      if (p) localStorage.setItem(RWX_PLACE_KEY, JSON.stringify(p));
+      else localStorage.removeItem(RWX_PLACE_KEY);
+    } catch (e) {}
+  }
+  function rwxTimeout(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var tm = setTimeout(function () { if (!done) { done = true; reject(new Error('timeout')); } }, ms);
+      p.then(function (v) { if (!done) { done = true; clearTimeout(tm); resolve(v); } },
+             function (e) { if (!done) { done = true; clearTimeout(tm); reject(e); } });
+    });
+  }
+  function rwxJson(url, ms) {
+    return rwxTimeout(fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }), ms || 8000);
+  }
+  function rwxFromIP() {
+    return rwxJson('https://ipwho.is/', 6000).then(function (j) {
+      if (j && j.success !== false && typeof j.latitude === 'number' && typeof j.longitude === 'number') {
+        return { lat: j.latitude, lon: j.longitude, city: j.city || j.region || '' };
+      }
+      throw new Error('ip');
+    }).catch(function () {
+      return rwxJson('https://get.geojs.io/v1/ip/geo.json', 6000).then(function (j) {
+        if (j && j.latitude != null && j.longitude != null) {
+          return { lat: Number(j.latitude), lon: Number(j.longitude), city: j.city || j.region || '' };
+        }
+        throw new Error('ip2');
+      });
+    });
+  }
+  function rwxLocate() {
+    /* 手动搜索城市优先于自动定位（2026-12-15：用户反馈自动拉取地点有误）。 */
+    var pl = rwxPlaceRead();
+    if (pl) return Promise.resolve({ lat: pl.lat, lon: pl.lon, city: pl.name || '' });
+    var g = rwxGeoRead();
+    if (g) return Promise.resolve({ lat: g.lat, lon: g.lon, city: g.city || '' });
+    function fromIP() {
+      return rwxFromIP().then(function (loc) {
+        rwxGeoWrite(loc.lat, loc.lon, loc.city);
+        return loc;
+      });
+    }
+    try {
+      if (navigator.permissions && navigator.permissions.query && navigator.geolocation) {
+        return navigator.permissions.query({ name: 'geolocation' }).then(function (st) {
+          if (st && st.state === 'granted') {
+            return new Promise(function (resolve) {
+              navigator.geolocation.getCurrentPosition(function (pos) {
+                var lat = pos.coords.latitude, lon = pos.coords.longitude;
+                rwxGeoWrite(lat, lon, '');
+                resolve({ lat: lat, lon: lon, city: '' });
+              }, function () {
+                fromIP().then(resolve, function () { resolve(null); });
+              }, { timeout: 6000, maximumAge: 1800000, enableHighAccuracy: false });
+            });
+          }
+          return fromIP();
+        }, function () { return fromIP(); });
+      }
+    } catch (e) {}
+    return fromIP();
+  }
+  function rwxSearchCity(q) {
+    q = String(q == null ? '' : q).trim();
+    rwxMem.q = q;
+    if (!q) {
+      rwxMem.results = []; rwxMem.searching = false; rwxMem.searchErr = '';
+      rwxPaint(); return;
+    }
+    rwxMem.searching = true; rwxMem.searchErr = ''; rwxMem.results = [];
+    rwxPaint();
+    var url = 'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) +
+      '&count=6&language=zh&format=json';
+    rwxJson(url, 8000).then(function (j) {
+      var rs = (j && j.results) || [];
+      rwxMem.results = rs.map(function (r) {
+        return {
+          name: r.name || q, admin1: r.admin1 || '', country: r.country || '',
+          lat: Number(r.latitude), lon: Number(r.longitude)
+        };
+      }).filter(function (r) { return isFinite(r.lat) && isFinite(r.lon); });
+      rwxMem.searching = false;
+      if (!rwxMem.results.length) rwxMem.searchErr = '没找到这个城市';
+      rwxPaint();
+    }, function () {
+      rwxMem.searching = false; rwxMem.searchErr = '搜索失败，稍后再试'; rwxPaint();
+    });
+  }
+  function rwxPickPlace(r) {
+    if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return;
+    rwxPlaceWrite({ name: r.name, admin1: r.admin1 || '', country: r.country || '', lat: r.lat, lon: r.lon });
+    rwxMem.results = []; rwxMem.searchErr = ''; rwxMem.q = r.name;
+    rwxFetch().then(function () { rwxPaint(); }, function () { rwxPaint(); });
+  }
+  function rwxPanelHTML() {
+    var rw = rwxRead();
+    var info = rw ? rwxInfo(rw.code) : { n: '还没拉取', ic: DI.weatherClear };
+    var temp = (rw && rw.temp != null) ? (Math.round(rw.temp) + '°') : '--°';
+    var when = rw ? new Date(rw.t) : null;
+    var time = when ? ((when.getMonth() + 1) + '/' + when.getDate() + ' ' +
+      (when.getHours() < 10 ? '0' : '') + when.getHours() + ':' +
+      (when.getMinutes() < 10 ? '0' : '') + when.getMinutes()) : '';
+    var kvs = rw ? (
+      '<div class="rwx-kvs">' +
+      '<div class="rwx-kv"><span>体感</span><b>' + (rw.feels != null ? Math.round(rw.feels) + '°' : '--') + '</b></div>' +
+      '<div class="rwx-kv"><span>湿度</span><b>' + (rw.hum != null ? Math.round(rw.hum) + '%' : '--') + '</b></div>' +
+      '<div class="rwx-kv"><span>风速</span><b>' + (rw.wind != null ? Number(rw.wind).toFixed(1) + ' km/h' : '--') + '</b></div>' +
+      '</div>'
+    ) : '';
+    var place = rwxPlaceRead();
+    var res = rwxMem.results || [];
+    var resultsHtml = '';
+    if (rwxMem.searching) resultsHtml = '<div class="rwx-empty">正在搜索…</div>';
+    else if (rwxMem.searchErr) resultsHtml = '<div class="rwx-empty">' + XZ.esc(rwxMem.searchErr) + '</div>';
+    else if (res.length) {
+      resultsHtml = res.map(function (r, i) {
+        var sub = [r.admin1, r.country].filter(Boolean).join(' · ');
+        return '<button type="button" class="rwx-cityres" data-rwxcity="' + i + '">' +
+          '<b>' + XZ.esc(r.name) + '</b>' + (sub ? '<small>' + XZ.esc(sub) + '</small>' : '') + '</button>';
+      }).join('');
+    }
+    return '<div class="rwx-panel">' +
+      '<p class="hint">按当前地点联网拉取真实天气，和右边那枚「模拟天气」不是一回事；地点不对可以在下面搜城市换掉。</p>' +
+      '<div class="rwx-searchbox">' +
+      '<div class="rwx-searchrow">' +
+      '<input id="rwxCity" class="rwx-cityin" type="search" autocomplete="off" placeholder="搜索城市，如 北京 / 上海 / 东京" value="' + XZ.esc(rwxMem.q || '') + '">' +
+      '<button class="pbtn ghost rwx-citygo" type="button" id="rwxCityGo">搜索</button>' +
+      '</div>' +
+      (resultsHtml ? '<div class="rwx-results" id="rwxResults">' + resultsHtml + '</div>' : '') +
+      (place ? '<div class="rwx-placebar"><span class="rwx-placetip">当前按「' + XZ.esc(place.name) + '」显示</span>' +
+        '<button class="rwx-locbtn" type="button" id="rwxUseLoc">用自动定位</button></div>' : '') +
+      '</div>' +
+      '<div class="rwx-card">' +
+      '<div class="rwx-ic">' + info.ic + '</div>' +
+      '<div class="rwx-temp">' + XZ.esc(temp) + '</div>' +
+      '<div class="rwx-cond">' + XZ.esc(info.n) + (rw && rw.city ? ' · ' + XZ.esc(rw.city) : '') + '</div>' +
+      (rw ? '<div class="rwx-meta">' + XZ.esc((rw.city || '当前位置') + ' · 更新于 ' + time) + '</div>' : '') +
+      '</div>' + kvs +
+      '<button class="pbtn rwx-refresh" type="button" id="rwxRefresh"' + (rwxMem.busy ? ' disabled' : '') + '>' +
+      (rwxMem.busy ? '正在拉取…' : '重新拉取真实天气') + '</button>' +
+      '<p class="hint rwx-err">' + (rwxMem.err ? XZ.esc(rwxMem.err) + '，稍后再试' : '') + '</p>' +
+      '</div>';
+  }
+  function rwxPanelMount(bd) {
+    if (!bd || !bd.isConnected) return;
+    bd.innerHTML = rwxPanelHTML();
+    var btn = bd.querySelector('#rwxRefresh');
+    if (btn) btn.addEventListener('click', function () {
+      if (rwxMem.busy) return;
+      rwxFetch().then(function () { rwxPanelMount(bd); rwxPaint(); },
+        function () { rwxPanelMount(bd); rwxPaint(); });
+    });
+    var inp = bd.querySelector('#rwxCity');
+    if (inp) {
+      inp.addEventListener('input', function () { rwxMem.q = inp.value; });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); rwxSearchCity(inp.value); }
+      });
+    }
+    var go = bd.querySelector('#rwxCityGo');
+    if (go) go.addEventListener('click', function () {
+      rwxSearchCity(inp ? inp.value : rwxMem.q);
+    });
+    bd.querySelectorAll('[data-rwxcity]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var i = Number(b.dataset.rwxcity);
+        rwxPickPlace(rwxMem.results[i]);
+      });
+    });
+    var loc = bd.querySelector('#rwxUseLoc');
+    if (loc) loc.addEventListener('click', function () {
+      rwxPlaceWrite(null);
+      try { localStorage.removeItem(RWX_GEO_KEY); } catch (e) {}
+      rwxMem.results = []; rwxMem.searchErr = ''; rwxMem.q = '';
+      rwxFetch().then(function () { rwxPaint(); }, function () { rwxPaint(); });
+    });
+  }
+  function rwxPaint() {
+    var b = document.querySelector('.dw-wxg-real');
+    var rw = rwxRead();
+    var info = rw ? rwxInfo(rw.code) : { n: '真实天气', ic: DI.weatherClear };
+    if (b) {
+      var main = (rw && rw.temp != null) ? (Math.round(rw.temp) + '°') : (rwxMem.busy ? '…' : '--°');
+      var sub = rw ? info.n : (rwxMem.busy ? '正在拉取…' : '点一下拉取');
+      var ic = b.querySelector('.dw-wxg-ic');
+      if (ic) ic.innerHTML = info.ic;
+      var m = b.querySelector('.dw-wxg-main');
+      if (m) m.textContent = main;
+      var su = b.querySelector('.dw-wxg-sub');
+      if (su) su.textContent = sub;
+      var label = '真实天气' + (rw ? ' · ' + info.n + ' · ' + Math.round(rw.temp) + '°' : ' · 点一下拉取');
+      b.setAttribute('aria-label', label);
+      b.setAttribute('title', label);
+    }
+    var pn = document.querySelector('.rwx-panel');
+    if (pn) {
+      var bd = pn.closest ? pn.closest('.sheet-bd') : null;
+      if (bd) rwxPanelMount(bd);
+    }
+  }
+  function rwxFetch() {
+    if (rwxMem.busy && rwxMem.p) return rwxMem.p;
+    rwxMem.busy = true;
+    rwxMem.lastTry = Date.now();
+    rwxMem.err = '';
+    rwxPaint();
+    rwxMem.p = rwxLocate().then(function (loc) {
+      if (!loc) throw new Error('no-location');
+      var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat.toFixed(4) +
+        '&longitude=' + loc.lon.toFixed(4) +
+        '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto';
+      return rwxJson(url, 9000).then(function (j) {
+        var c = j && j.current;
+        if (!c || c.temperature_2m == null) throw new Error('no-data');
+        var o = {
+          t: Date.now(), city: loc.city || '', lat: loc.lat, lon: loc.lon,
+          temp: Number(c.temperature_2m), code: Number(c.weather_code),
+          feels: c.apparent_temperature != null ? Number(c.apparent_temperature) : null,
+          hum: c.relative_humidity_2m != null ? Number(c.relative_humidity_2m) : null,
+          wind: c.wind_speed_10m != null ? Number(c.wind_speed_10m) : null
+        };
+        try { localStorage.setItem(RWX_KEY, JSON.stringify(o)); } catch (e) {}
+        return o;
+      });
+    }).then(function (o) {
+      rwxMem.busy = false; rwxMem.err = ''; rwxPaint();
+      /* 跟着窗外的天（2026-12-18）：real 模式下把拉到的天气码喂给引擎换档。
+         non-real 模式 autoFromReal 内部自己 short-circuit，不会动用户手动档。 */
+      if (XZ.weather && XZ.weather.autoFromReal) {
+        try { XZ.weather.autoFromReal(o.code); } catch (e) {}
+      }
+      return o;
+    }, function (e) {
+      rwxMem.busy = false; rwxMem.err = '拉取失败'; rwxPaint(); throw e;
+    });
+    return rwxMem.p;
+  }
+  function rwxMaybeRefresh() {
+    var rw = rwxRead();
+    if (rw && Date.now() - (rw.t || 0) < RWX_FRESH) { rwxPaint(); return; }
+    if (rwxMem.busy) return;
+    if (Date.now() - rwxMem.lastTry < 60 * 1000) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    rwxFetch().catch(function () {});
+  }
+  XZ.realWeather = {
+    get: rwxRead,
+    info: rwxInfo,
+    place: rwxPlaceRead,
+    searchCity: function (q) {
+      return new Promise(function (resolve) {
+        rwxMem.searching = true; rwxMem.searchErr = ''; rwxMem.results = []; rwxMem.q = String(q || '').trim();
+        if (!rwxMem.q) { rwxMem.searching = false; resolve([]); return; }
+        var url = 'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(rwxMem.q) +
+          '&count=6&language=zh&format=json';
+        rwxJson(url, 8000).then(function (j) {
+          var rs = (j && j.results) || [];
+          rwxMem.results = rs.map(function (r) {
+            return {
+              name: r.name || rwxMem.q, admin1: r.admin1 || '', country: r.country || '',
+              lat: Number(r.latitude), lon: Number(r.longitude)
+            };
+          }).filter(function (r) { return isFinite(r.lat) && isFinite(r.lon); });
+          rwxMem.searching = false;
+          if (!rwxMem.results.length) rwxMem.searchErr = '没找到这个城市';
+          rwxPaint(); resolve(rwxMem.results);
+        }, function () {
+          rwxMem.searching = false; rwxMem.searchErr = '搜索失败，稍后再试';
+          rwxPaint(); resolve([]);
+        });
+      });
+    },
+    pickPlace: rwxPickPlace,
+    refresh: function () { return rwxFetch().then(function (o) { return o; }, function () { return null; }); },
+    paint: rwxPaint,
+    maybeRefresh: rwxMaybeRefresh
+  };
+  XZ.openRealWeather = function () {
+    XZ.sheet('真实天气', '', function (bd) {
+      rwxPanelMount(bd);
+      var rw = rwxRead();
+      if (!rw || Date.now() - (rw.t || 0) > 10 * 60 * 1000) {
+        rwxFetch().then(function () { rwxPanelMount(bd); rwxPaint(); },
+          function () { rwxPanelMount(bd); rwxPaint(); });
+      }
+    });
+  };
+
+  /* ---------- 静音模式（2026-11-20）----------`;
+
      开关 2026-11-20 晚从「其他功能」首行搬到底栏图标排，点了就地切、不收抽屉；
      状态三处回显：aria-pressed（读屏与量具）、隐藏的「开/关」字、喇叭图标的有声/带叉两态。
      图标在列表行里包过 .di、在底栏钮里是直接挂的 svg，这里只换 svg 自身，
@@ -2036,7 +3667,7 @@
       '<input type="checkbox" class="sw" id="stNightNow"' + (XZ.nightCfg().on ? ' checked' : '') + '></div>' +
       '<div class="row"><span class="k">当前状态<small id="stNightState">' + XZ.esc(XZ.nightStatusText()) + '</small></span></div></div>' +
       '<div class="pcard"><div class="pcard-hd">以后每晚<span>时间窗固定 · 23:00–07:00</span></div>' +
-      '<div class="row"><span class="k">到点怎么办<small>每晚问我＝23:00 弹一问（问到凌晨 1 点）；到点自动开＝不问直接开；不用了＝不拦也不再问</small></span>' +
+      '<div class="row night-mode-row"><span class="k">到点怎么办<small>每晚问我＝23:00 弹一问（问到凌晨 1 点）；到点自动开＝不问直接开；不用了＝不拦也不再问</small></span>' +
       '<div class="seg" id="stNightMode">' +
       chip('ask', '每晚问我') + chip('auto', '到点自动开') + chip('off', '不用了') +
       '</div></div></div>' +
@@ -2077,6 +3708,9 @@
      屏上已压着别的确认框就不弹（这一晚的问过标记已经记下，不补问）。 */
   function nightAskModal() {
     if (confirmEl && confirmEl.parentNode) return;
+    /* 屏上已经有任何确认框（尤其是快照/年轮恢复）就先不问：恢复比「今夜开不开免打扰」
+       更急，两层叠着会把恢复提示压住（2026-12-08，23:2x 实测）。 */
+    if (document.querySelector('.confirm')) return;
     var box = document.createElement('div');
     box.className = 'confirm';
     box.setAttribute('role', 'dialog');
@@ -2152,10 +3786,22 @@
     nightAskModal();
   };
 
+  /* 公告卡（.hello，z110）盖在抽屉（z66）之上：公告还没点「确认进入」时
+     点顶栏菜单，抽屉会开在它后面，读起来像「抽屉打不开」。
+     与公告里「版本更新」面板同一条出口（.hello--yield，见 boot.js）：
+     先让公告淡出让位，抽屉收起再淡回来——「确认进入」这一步没被绕过。 */
+  function drawerYieldHello(on) {
+    var h = document.querySelector('.hello');
+    if (!h) return;
+    if (on) h.classList.add('hello--yield');
+    else h.classList.remove('hello--yield');
+  }
   XZ.closeDrawer = function () {
     var node = DRAWER;
     if (node && node.parentNode) node.parentNode.removeChild(node);
     DRAWER = null;
+    drawerYieldHello(false);
+    syncDrawerFlashGuard();
     dropLayer(drawerOut);
     restoreFocus(node);
   };
@@ -2171,12 +3817,19 @@
     var node = DRAWER;
     if (node && node.parentNode) flyOut(node, 200);
     DRAWER = null;
+    drawerYieldHello(false);
+    syncDrawerFlashGuard();
+    setTimeout(syncDrawerFlashGuard, 0);
+    setTimeout(syncDrawerFlashGuard, 240);
     dropLayer(drawerOut);
     restoreFocus(node);
   }
   XZ.drawerGo = function (name) {
     if (XZ.drawerGo.busy) return;
     XZ.drawerGo.busy = true;
+    /* 去「美化设置」之前先把聊天页拍一份：那一跳会把聊天 DOM 整页换掉，
+       而美化里的「预览」要从这份真快照里缩放出来（2026-12-02）。 */
+    if (name === 'appearance' && XZ.cxSnapCapture) { try { XZ.cxSnapCapture(); } catch (e) {} }
     if (XZ.preloadRoute) XZ.preloadRoute(name);
     if (XZ.swipeNav) XZ.swipeNav.mark('forward');
     drawerOut();
@@ -2336,19 +3989,27 @@
     if (k === 'takeout') return '外卖';
     if (k === 'ask') return '提问';
     if (k === 'divine') return '占卜';
+    if (k === 'calm') return '擦雾';
     if (k === 'glyph') return '字符';
     if (k === 'poke') return '拍一拍';
     if (k === 'revoke') return '撤回';
     return '';
   }
   function csBodyOf(m) {
-    var body = XZ.liveTextOf(m) || '';
+    var body = XZ.msgPreviewOf ? XZ.msgPreviewOf(m) : (XZ.liveTextOf(m) || '');
     var k = m.kind || '';
     /* 礼盒的正文是那句留言，但物品名也得能搜到——不然一盒东西在搜索里只剩一句话。 */
     if (k === 'giftbox') {
       var gb = m.giftbox || {};
       body = [body, gb.wish || '', (gb.items || []).map(function (x) { return (x && x.name) || ''; }).join(' ')]
         .filter(function (s) { return !!s; }).join(' ');
+    }
+    /* 擦雾卡（2026-12-05）：擦开了，玻璃上那句也搜得到；没擦开只搜得到「写了一句」——
+       搜索不能成了剧透的旁门。 */
+    /* 邀请卡（2026-12-05）：正文就是那句邀请，按正文搜得到。 */
+    if (k === 'invite' && m.text) { body = [body, m.text].filter(Boolean).join(' '); }
+    if (k === 'calm' && m.calm && m.calm.status === 'done' && m.calm.text) {
+      body = [body, m.calm.text].filter(Boolean).join(' ');
     }
     if (!body) {
       if (k === 'rp') body = (m.rp && m.rp.wish) || '';
@@ -2500,6 +4161,7 @@
     } else if (legacy()) ok(); else no();
   }
   XZ.openChatSearch = function (cid, startQ) {
+    if (!featGuard('search')) return;
     cid = cid || XZ.contactId();
     var who = XZ.contactName(cid);
     /* 结果按**时间**新→旧排（不信数组顺序：导入/老档可能有乱序） */
@@ -2725,7 +4387,7 @@
             }).join('') + '</div></div>';
         }
         /* 图片结果的一枚缩略图（2026-11-20 用户点第 4 件）：
-           图钥匙与聊天页同一条管线（裸 key → XZ.media.url）；inline 兜底直接当 src。
+           图钥匙与聊天页同一条管线（裸 key → XZ.media.src）；inline 兜底直接当 src。
            取不到就留一枚线稿占位，不挂破图图标；多图在角上叠「N」。 */
         function thumbHTML(m) {
           var k = m.media || '';
@@ -2754,9 +4416,10 @@
             img.addEventListener('error', function () { img.removeAttribute('src'); }, { once: true });
             var k = img.getAttribute('data-k');
             if (!k) return;
-            XZ.media.url(k).then(function (u) {
+            XZ.media.src(k).then(function (u) {
               if (!u || !img.isConnected) return;
               img.setAttribute('src', u);
+              if (XZ.media && XZ.media.armImg) XZ.media.armImg(img);
             }).catch(function () {});
           });
           /* inline 兜底图：一有 src 就等它解，解不开退回占位 */
@@ -3252,7 +4915,7 @@
   /* 出厂配色（自由取色的起点）；跟 themes.css/winter.css 的昼／夜值一致。
      ⚠ 2026-11-29：日间出厂改「近白微纱」#f8f9f8（原来 #f1f2f2），夜间不动。 */
   var SITE_DEFAULT = {
-    light: { bg: '#f8f9f8', paper: '#ffffff', text: '#242424' },
+    light: { bg: '#f4f3f5', paper: '#ffffff', text: '#242424' },
     night: { bg: '#262626', paper: '#2d2d2d', text: '#ececec' }
   };
   var SITE_VARS = [
@@ -3412,7 +5075,7 @@
       var t4 = reach(mixTo(ink, paper, .42), paper, 4.5);
       var black = { r: 0, g: 0, b: 0 };
       out['--bg'] = f !== 1 ? rgbHex(bg) : v.bg;   /* 保留 hex：syncThemeColor 与 iOS 状态栏都按 hex 读 */
-      out['--bg-2'] = rgbCss(mixTo(bg, black, .07));
+      out['--bg-2'] = rgbCss(mixTo(bg, black, dark ? .07 : .02));
       out['--paper'] = rgbCss(paper);
       out['--paper-2'] = rgbCss(mixTo(paper, black, .05));
       out['--solid'] = rgbCss(paper);
@@ -3420,14 +5083,14 @@
       out['--text-2'] = rgbCss(t2);
       out['--text-3'] = rgbCss(t3);
       out['--text-4'] = rgbCss(t4);
-      out['--tint'] = rgbCss(mixTo(paper, ink, dark ? .14 : .10));
+      out['--tint'] = rgbCss(mixTo(paper, ink, dark ? .14 : .05));
       out['--card'] = dark ? 'rgba(255,255,255,.075)' : rgbaCss(paper, .74);
       out['--card-2'] = dark ? 'rgba(255,255,255,.05)' : rgbaCss(paper, .54);
       out['--askc-bg'] = rgbaCss(paper, dark ? .72 : .68);
       out['--sheet-bg'] = rgbaCss(paper, .97);
       out['--drawer-bg'] = rgbCss(paper);
       out['--field-bg'] = dark ? 'rgba(255,255,255,.08)' : rgbCss(paper);
-      out['--sw-off'] = dark ? 'rgba(255,255,255,.14)' : rgbCss(mixTo(paper, ink, .13));
+      out['--sw-off'] = dark ? 'rgba(255,255,255,.14)' : rgbCss(mixTo(paper, ink, .10));
       out['--goods-plate'] = rgbCss(paper);
       out['--chrome-bg'] = rgbaCss(paper, .66);
       out['--chrome-line'] = dark ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.58)';
@@ -3502,6 +5165,10 @@
     var ta = lookAt(LOOK.ta, L.ta);
     var meBg = CU.meBg || me.bg, meInk = CU.meInk || me.text;
     var taBg = CU.taBg || ta.bg, taInk = CU.taInk || ta.text;
+    /* TA 的气泡色被用户明确挑过（色板/自选色）：聊天页 .cx 上那层装扮池内联变量要让位，
+       否则「改了颜色没反应」（见 view-chuanxun 的 applyDeco 同一条）。 */
+    var taLookSet = !!(CU.taBg || CU.taInk ||
+      (L.ta !== null && L.ta !== undefined && L.ta !== '' && L.ta !== 0));
     var guard = null;
     var gMe = guardInk(meBg, meInk), gTa = guardInk(taBg, taInk);
     if (gMe) { meInk = gMe; guard = 'me'; }
@@ -3509,6 +5176,10 @@
     XZ.lookGuard = guard;
     put('--msg-out-bg', meBg); put('--msg-out-ink', meInk);
     put('--msg-in-bg', taBg); put('--msg-in-ink', taInk);
+    if (taLookSet) {
+      var cxLive = document.querySelector('#stage > .view.cx');
+      if (cxLive) { try { cxLive.style.removeProperty('--msg-in-bg'); cxLive.style.removeProperty('--msg-in-ink'); } catch (e) {} }
+    }
     /* 透明度走 color-mix（v75 的基础规则吃 --bub-op），不在这里拆 rgba——
        主题默认那几档本来就是 rgba 字符串，JS 拆不动。 */
     put('--bub-op', (typeof E.opacity === 'number' && isFinite(E.opacity) && E.opacity < 100)
@@ -3529,12 +5200,29 @@
     var TS = ['under', 'under-av', 'pill', 'float', 'center', 'divider', 'hidden'];
     var ts = TS.indexOf(E.tstyle) >= 0 ? E.tstyle : 'under';
     root.setAttribute('data-tstyle', ts);
+    /* 连续消息分组（2026-12-04）：默认关。开后才按同一人、同一天、
+       这个时间轴内的相邻消息合并头像与时间；旧档缺键＝关。 */
+    var msgGroupOn = E.msgGroup === true;
+    var msgGroupMin = (typeof E.msgGroupMin === 'number' && isFinite(E.msgGroupMin))
+      ? Math.max(1, Math.min(10, Math.round(E.msgGroupMin))) : 3;
+    root.setAttribute('data-msg-group', msgGroupOn ? '1' : '0');
+    root.setAttribute('data-msg-group-min', String(msgGroupMin));
     put('--mt-ink', E.tink || null);
     put('--mt-dx', (typeof E.tdx === 'number' && isFinite(E.tdx) && E.tdx) ? E.tdx + 'px' : null);
     put('--mt-dy', (typeof E.tdy === 'number' && isFinite(E.tdy) && E.tdy) ? E.tdy + 'px' : null);
     /* 头像形状、发送键显隐、占位文字显隐：属性切换（CSS v75 收）。 */
     root.setAttribute('data-avshape', E.avShape === 'square' ? 'square' : 'circle');
     root.setAttribute('data-send-hide', E.sendHide ? '1' : '0');
+    /* 回车键默认寄出：手机上输入法的回车键**就是**发送键，用户原话
+       「手机端的输入法的回车键就是发送按键」。设置 `ext.enterSend=false`
+       才把回车改成换行（换行仍有一枚「↵」按钮可用，见 view-chuanxun 的
+       data-act="newline"）。默认 true，别按输入方式猜——这里和用户想要的是反的。 */
+    var enterOn = (typeof E.enterSend === 'boolean') ? E.enterSend : true;
+    root.setAttribute('data-enter-send', enterOn ? '1' : '0');
+    /* 输入法的回车键图标：发送档＝「发送」，换行档＝「↵」。设置可能在
+       聊天页开着时被改（微调抽屉），这一拍顺手把框上的提示改掉。 */
+    var cxInpNow = document.querySelector('#cxInput');
+    if (cxInpNow) cxInpNow.setAttribute('enterkeyhint', enterOn ? 'send' : 'enter');
     root.setAttribute('data-ph-hide', E.phHide ? '1' : '0');
     put('--send-bg', E.sendBg || null); put('--send-ink', E.sendInk || null);
     put('--typing-ink', E.typingInk || null);
@@ -3545,6 +5233,16 @@
       ? Math.max(0, CH.head) + '%' : null);
     put('--chrome-input-op', (typeof CH.input === 'number' && isFinite(CH.input) && CH.input < 100)
       ? Math.max(0, CH.input) + '%' : null);
+    /* 顶栏 / 底栏自选色（2026-12-02）：留空＝跟材质与主题走。
+       底色与字色都选上时，按气泡那条对比度闸把字色压到读得清的一档
+       （guardInk 只返回真正要改的值；只选一边时不猜另一边的合成色）。 */
+    var hexOnly = function (v) { return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? v : null; };
+    var hBg = hexOnly(E.headBg), hInk = hexOnly(E.headInk);
+    var iBg = hexOnly(E.inputBg), iInk = hexOnly(E.inputInk);
+    if (hBg && hInk) { var gh2 = guardInk(hBg, hInk); if (gh2) hInk = gh2; }
+    if (iBg && iInk) { var gi3 = guardInk(iBg, iInk); if (gi3) iInk = gi3; }
+    put('--chrome-head-bg', hBg); put('--chrome-head-ink', hInk);
+    put('--chrome-input-bg', iBg); put('--chrome-input-ink', iInk);
     /* 壁纸铺满方式与位置/缩放：图库那张图由 core 的 applyChatPic 挂上去。 */
     var BG = (L.bg && typeof L.bg === 'object') ? L.bg : {};
     var fit = ['cover', 'contain', 'tile', 'stretch'].indexOf(BG.fit) >= 0 ? BG.fit : 'cover';
@@ -3582,6 +5280,13 @@
     if (!night && typeof E.veilPct === 'number' && isFinite(E.veilPct)) {
       var av = Math.max(0, Math.min(14, E.veilPct)) / 100;
       root.style.setProperty('--veil', 'rgba(26,28,30,' + av + ')');
+    }
+    /* 昼间窗光强度：0＝纯色底，100＝出厂光影。夜间与用户壁纸由 CSS 强制关掉，
+       这里只写白天的值；清空后回落 themes.css 的 1。 */
+    if (!night && typeof E.lightPct === 'number' && isFinite(E.lightPct)) {
+      root.style.setProperty('--xzk-light-op', String(Math.max(0, Math.min(100, E.lightPct)) / 100));
+    } else {
+      root.style.removeProperty('--xzk-light-op');
     }
 
     /* 前台横幅：底色与字色成对写，圆角/阴影/字号各一枚。
@@ -3626,6 +5331,10 @@
     } else {
       put('--on-accent', null);
     }
+    /* 自由 CSS 的第二本账（卡片 / 其它页面，2026-12-08）：换人、切范围、
+       存档回填都走这一处——它的作用域是 body[data-view] 与卡片根类，
+       跟着「当下这一位」变，所以必须和外观同一拍重铺。 */
+    if (XZ.LookCss) { try { XZ.LookCss.apply(cidNow); } catch (e) {} }
   };
 
   /* ---------- APK 屏幕适配桥（2026-11-22）----------
@@ -3675,13 +5384,86 @@
         try { window.XZAndroid.setStatusBarColor(bg); } catch (e) {}
       }
     },
+    /* 是否跟随手机系统字号（2026-12-18 小米 17T Pro「按回大字号重开又变小」）：
+       用户在美化里手动开/关过就照他的（localStorage 'xz-follow-sysfont' 的 1/0）；
+       没设过时「正常/偏大但不过界（≤1.35 倍）」默认跟随系统——手机把字号调大
+       打开 App 就看得见，不再每次进页被校准成小字；极端放大（如 1.4 倍，会把
+       紧排布局撑坏、iQOO Neo7 那类报障）仍归一到标准档，想跟就在美化里打开。 */
+    followSys: function () {
+      var raw = null;
+      try { raw = localStorage.getItem('xz-follow-sysfont'); } catch (e) {}
+      if (raw === '1') return true;
+      if (raw === '0') return false;
+      if (!XZ.apk.on()) return false;
+      var sc = XZ.apk._fsScale0 || 0;
+      if (!sc) {
+        try {
+          if (typeof window.XZAndroid.getFontScale === 'function') sc = +window.XZAndroid.getFontScale() || 1;
+          else sc = 1;
+        } catch (e) { sc = 1; }
+      }
+      return sc <= 1.35;
+    },
+    /* 系统字体放大校准（2026-12-03 iQOO Neo7 APK，用户：「莫名其妙默认字体非常大，
+       在美化设置里调整也没有任何反应」）。Android WebView 会把手机「字体大小」
+       乘进网页（1.4 档实测 15px 算成 21px），美化那根字号滑杆因此怎么拖都还是大。
+       这里用一枚 100px 的隐形探针量出真实倍率：倍率与 textZoom 成正比，
+       所以把 textZoom 除以倍率一次就回到 1.0；「跟随系统字体」打开时回到出厂
+       textZoom（等于系统那档）。桥接方法 getTextZoom/setWebTextZoom 只有 APK 里有，
+       浏览器整段空转（探针也不建）。 */
+    fontFix: function () {
+      if (!XZ.apk.on()) return;
+      if (typeof window.XZAndroid.getTextZoom !== 'function' ||
+          typeof window.XZAndroid.setWebTextZoom !== 'function') return;
+      var self = XZ.apk;
+      if (!self._fsProbe) {
+        var el = document.createElement('span');
+        el.id = 'xzFsProbe';
+        el.setAttribute('aria-hidden', 'true');
+        el.textContent = 'M';
+        el.style.cssText = 'position:absolute;left:-9999px;top:0;font-size:100px;' +
+          'line-height:1;visibility:hidden;pointer-events:none';
+        (document.body || document.documentElement).appendChild(el);
+        self._fsProbe = el;
+      }
+      var cur = 100;
+      try { cur = +window.XZAndroid.getTextZoom() || 100; } catch (e) {}
+      /* 出厂 textZoom：第一次进来时记下（那时还没被我们改过），「跟随系统」回到它。 */
+      if (!self._fsZ0) self._fsZ0 = cur;
+      var h = 0;
+      try { h = self._fsProbe.getBoundingClientRect().height || 0; } catch (e) {}
+      if (!(h > 0)) return;
+      var scale = h / 100;
+      /* 首拍量一次系统的真实字号倍率（系统 fontScale 与探针取大者）：
+         用来决定「没手动设过开关」时的出厂口径，避免每次进页被归一成小字。 */
+      if (!self._fsScale0) {
+        var fsN = 1;
+        try { if (typeof window.XZAndroid.getFontScale === 'function') fsN = +window.XZAndroid.getFontScale() || 1; } catch (e) {}
+        self._fsScale0 = Math.max(fsN, scale * cur / 100);
+      }
+      var follow = self.followSys();
+      var target = follow ? self._fsZ0 : Math.round(cur / scale);
+      target = Math.max(30, Math.min(300, target));
+      if (Math.abs(target - cur) < 1) { self._fsTries = 0; return; }
+      try { window.XZAndroid.setWebTextZoom(target); } catch (e) { return; }
+      /* 有的 ROM 只吃掉一半差值：隔一拍再量一次，最多追两拍。 */
+      var tries = self._fsTries || 0;
+      if (tries < 2) {
+        self._fsTries = tries + 1;
+        setTimeout(function () { try { XZ.apk.fontFix(); } catch (e) {} }, 160);
+      } else self._fsTries = 0;
+    },
     /* 原生接口理论上在页面脚本执行前就挂好；这里轮询几拍兜底。 */
     boot: function (tries) {
-      if (XZ.apk.on()) { XZ.apk.paint(); return; }
+      if (XZ.apk.on()) { XZ.apk.paint(); XZ.apk.fontFix(); return; }
       if (tries > 0) setTimeout(function () { XZ.apk.boot(tries - 1); }, 100);
     }
   };
   if (/Android/i.test(navigator.userAgent)) XZ.apk.boot(30);
+  /* 从后台回来时系统字号可能被改过：再校一次（幂等，倍率没变就什么都不做）。 */
+  window.addEventListener('pageshow', function () {
+    try { if (XZ.apk && XZ.apk.fontFix) XZ.apk.fontFix(); } catch (e) {}
+  });
 
   /* ---------- APK 专属四件（2026-11-28）----------
      聊天小窗 / 聊天页屏幕常亮 / 系统分享存卡 / 长按图标快捷方式。
@@ -3701,6 +5483,9 @@
      以前只有把整站调成静音才收得住——那连系统通知与铃声一起掐了；这一键只管小窗那一下。
      记本机（跟透明度／出现时机同口径），缺键＝开，老档行为一字不变。 */
   var KEY_APK_FLOAT_VIBE = 'xuzika-chatfloat-vibe';
+  /* 小窗等比缩小（2026-12-16）：浮窗页按窗口宽/320 整页 zoom；关掉则保持 1（字更大更挤）。
+     缺键＝开（0.75~1），与上面几项一样只记本机。 */
+  var KEY_APK_FLOAT_FIT = 'xuzika-chatfloat-fit';
   /* 预览里拖出来的自由尺寸：按模式记 {w,h}（dp）。跟模式/尺寸同记本机；
      原生 prefs 的 custom_<mode> 由载荷 sizeW/sizeH 写过去，浮窗下次出来就用它。 */
   var KEY_APK_FLOAT_CUSTOM = 'xuzika-chatfloat-custom';
@@ -3710,7 +5495,7 @@
   /* 2026-11-30 v197：通话小框的外貌三档，跟开关分开记本机——
      deco＝装饰小卡（头像＋名字＋计时，展开/挂断点一下才浮出，出厂）；
      bubble＝头像气泡（先只留头像，点一下摊成整张小卡）；
-     follow＝跟着这一通「通话里的动静」走：装饰档收起按钮、增频档按钮常显。 */
+     follow＝跟着这一通「通话里的动静」走：不加频档收起按钮、普通/高频档按钮常显。 */
   var KEY_APK_CALL_STYLE = 'xuzika-callfloat-style';
   var KEY_APK_KEEPON = 'xuzika-keepon';
   var APK_FLOAT_SETTINGS = false;
@@ -3786,7 +5571,7 @@
   };
 
   /* 最近的「必须醒来」事件：回话 / 来电 / 回信 / 主动开口。
-     主动来信仍按原可见性节奏，不额外叫醒；只挑十分钟内的钟。
+     主动来信仍按原可见性节奏，不额外叫醒；只挑未来三十分钟内的钟。
      ⚠ 2026-11-30：主动开口（asAt）很早以前不排——没人看着时说话没意义，还白烧电。
      同日用户点头放宽：**APK 里一律排**（不看聊天小窗开没开）——「切出去 TA 也能自己
      发消息」是用户要的效果，靠系统通知送到；不排这一条，切出去之后那支钟连
@@ -3798,7 +5583,10 @@
     var now = Date.now(), best = null;
     function put(at, kind, cid, title, body) {
       at = Number(at) || 0;
-      if (!at || at < now - 10 * 60000 || at > now + 10 * 60000) return;
+      /* 2026-12-04：未来窗口从 10 分钟放宽到 30 分钟——事件闹钟能排得更早，
+         到点不必等下一拍 15 分钟心跳；过期仍只给 10 分钟宽限（别把老账补发）。
+         30 分钟之外的由心跳兜底（原生每 15 分钟醒一次，见 XzQuickActionReceiver）。 */
+      if (!at || at < now - 10 * 60000 || at > now + 30 * 60000) return;
       if (!best || at < best.at) best = { at: at, kind: kind, cid: cid || '', title: title, body: body };
     }
     Object.keys(XZ.data.cxReplyAtByCid || {}).forEach(function (cid) {
@@ -3838,9 +5626,26 @@
     try { XZ.native.scheduleWake(e); } catch (err) {}
     return e;
   };
+  /* 15 分钟心跳的落点（2026-12-04）：不管有没有事件，原生都会醒一次。
+     该到点的三支钟各跑一拍（它们自己会判「还没到点就什么都不做」），
+     随后 apkWakeFire 末尾照旧 apkWakeSync —— 把下一件事与下一拍心跳接上。
+     ⚠ 别在这里直接推消息：生成/投递仍走 asTick／mailTick／callTick 原路，
+     否则会出现「心跳也发一句、钟也发一句」。 */
+  XZ.apkHeartbeatNow = function () {
+    try { if (XZ.asTick) XZ.asTick(); } catch (e) {}
+    try { if (XZ.mailTick) XZ.mailTick({}); } catch (e) {}
+    try { if (XZ.callTick) XZ.callTick(); } catch (e) {}
+    /* 心跳落盘兜底（2026-12-04）：XZ.save 是 120ms 尾随防抖，屏幕灭着时
+       这 120ms 里 CPU 可能已经睡了；原生那头 WakeLock 会放，但消息不能只停在内存。
+       刚跳完就把待写的当场写掉，顺带补一拍快照。 */
+    try { if (XZ.savePending && XZ.savePending()) XZ.flush(); } catch (e) {}
+    try { if (XZ.snapDirty && XZ.snapDirty() && XZ.snapSave) XZ.snapSave(); } catch (e) {}
+    return true;
+  };
   XZ.apkWakeFire = function (kind, cid) {
     try {
-      if (kind === 'reply' && XZ.cxReplay) {
+      if (kind === 'tick' && XZ.apkHeartbeatNow) XZ.apkHeartbeatNow();
+      else if (kind === 'reply' && XZ.cxReplay) {
         var r = cid && XZ.data && XZ.data.cxReplyAtByCid ? XZ.data.cxReplyAtByCid[cid] : null;
         if (r) XZ.data.cxReplyAt = r;
         XZ.cxReplay();
@@ -3856,10 +5661,44 @@
 
   /* —— 聊天小窗：聊天窗（默认，能直接回）/ 字幕横条 / 联系人小卡，离开 app 也留着 —— */
   XZ.apkFloatOn = function () { return apkPref(KEY_APK_FLOAT); };
-  /* 三档（2026-11-29 并行线补了 chat＝聊天窗）：getter 的白名单必须跟 setter／原生
-     normMode 同一套，否则选了「聊天窗」取回来还是 caption，新档等于没接上。
-     出厂 chat：原生默认也是 chat，第一次离开 app 看到的就是能直接回话的窗。 */
-  XZ.apkFloatMode = function () { return apkChoice(KEY_APK_FLOAT_MODE, ['chat', 'caption', 'card'], 'chat'); };
+  /* 小窗现在是不是真的挂在系统上（2026-12-04）：系统通知让路与「通话条」都读它。
+     只表示网页这一侧最近一次推送成功；权限没给时 getter 自己回落 false。 */
+  var apkFloatLive = false;
+  /* 小窗是不是收成了小球（2026-12-04 二轮）：小球只有未读角标、读不到内容，
+     这时系统通知不该让路。原生 collapse/expand 会经 evalFloatJs 写回这一枚。 */
+  var apkFloatCollapsedFlag = false;
+  XZ.apkFloatCollapsed = function (v) {
+    if (typeof v === 'boolean') apkFloatCollapsedFlag = v;
+    return apkFloatCollapsedFlag;
+  };
+  function apkFloatHideNow() {
+    apkFloatLive = false;
+    try { if (XZ.native && XZ.native.chatFloatHide) XZ.native.chatFloatHide(); } catch (e) {}
+  }
+  XZ.apkFloatLive = function () {
+    if (!apkFloatLive) return false;
+    /* 小球态（2026-12-05，用户：「缩成圆形的悬浮小框，无法触发后台通知弹窗」）：
+       只信 JS 里那枚镜像不够——收球是用户在别的应用上点的，那一刻主 WebView
+       常被冻住，notifyCollapsed 的 evaluateJavascript 不一定跑得到；镜像停在 false，
+       系统通知就一直被当成「小窗已经显示了」而压掉。原生真状态优先：
+       · 新包：bridge 说小球就是小球，说展开就按展开（哪怕镜像还没跟上）；
+       · 老包没有这枚方法：回落到镜像，行为与以前一样。 */
+    var ballNow = null;
+    try {
+      if (XZ.native && XZ.native.chatFloatCollapsed) ballNow = !!XZ.native.chatFloatCollapsed();
+    } catch (e) {}
+    if (ballNow === true) return false;
+    if (ballNow === null && apkFloatCollapsedFlag) return false;
+    try { return !XZ.apkFloatCanDraw || XZ.apkFloatCanDraw(); } catch (e) { return false; }
+  };
+  /* 六档（2026-12-05 加 watch／breathe／night 三种陪伴样子）：getter 的白名单必须跟
+     setter／原生 normMode 同一套，否则选了那一档取回来还是旧的，新档等于没接上。
+     出厂 chat：原生默认也是 chat，第一次离开 app 看到的就是能直接回话的窗。
+     · watch＝谁在看着你（正在翻看 / 全天在看 / 最近看到什么）；
+     · breathe＝呼吸陪伴（一枚会呼吸的头像＋按钟点的短句，不催回复）；
+     · night＝夜间陪着（深夜的一句「陪你熬着」＋今天用了多久）。 */
+  XZ.FLOAT_MODES = ['chat', 'caption', 'card', 'watch', 'breathe', 'night'];
+  XZ.apkFloatMode = function () { return apkChoice(KEY_APK_FLOAT_MODE, XZ.FLOAT_MODES, 'chat'); };
   XZ.apkFloatSize = function () { return apkChoice(KEY_APK_FLOAT_SIZE, ['small', 'medium', 'large'], 'medium'); };
   /* 透明度与出现时机（v180）：两档都只影响小窗自己，别的不碰。
      alpha 记百分比 55~100；old 档没有这一键＝100，行为跟以前一样。 */
@@ -3881,6 +5720,18 @@
     } catch (e) {}
     return !!on;
   };
+  /* 小窗等比缩小（2026-12-16）：缺键＝开（浮窗页按窗口宽/320 zoom，0.75~1）。 */
+  XZ.apkFloatFitOn = function () {
+    try { return localStorage.getItem(KEY_APK_FLOAT_FIT) !== '0'; } catch (e) { return true; }
+  };
+  XZ.apkFloatSetFit = function (on) {
+    try {
+      if (on) localStorage.removeItem(KEY_APK_FLOAT_FIT);
+      else localStorage.setItem(KEY_APK_FLOAT_FIT, '0');
+    } catch (e) {}
+    if (document.hidden) { try { XZ.apkFloatRefresh(); } catch (e) {} }
+    return !!on;
+  };
   XZ.apkFloatSetAlpha = function (v) {
     var n = Math.max(55, Math.min(100, Math.round(Number(v) || 100)));
     try {
@@ -3895,7 +5746,7 @@
     if (document.hidden) XZ.apkFloatRefresh();
   };
   XZ.apkFloatSetMode = function (v) {
-    apkChoiceSet(KEY_APK_FLOAT_MODE, v, ['chat', 'caption', 'card'], 'chat');
+    apkChoiceSet(KEY_APK_FLOAT_MODE, v, XZ.FLOAT_MODES, 'chat');
     if (document.hidden) XZ.apkFloatRefresh();
   };
   XZ.apkFloatSetSize = function (v) {
@@ -3906,23 +5757,32 @@
     }
     if (document.hidden) XZ.apkFloatRefresh();
   };
-  /* 预设尺寸（dp）：跟 XzChatFloat.java 的三档对齐；card 高度按内容取近似值，
-     caption 的宽是屏宽减 24。预览里拖出来的自由尺寸另记一本（本机）。 */
+  /* 预设尺寸（dp）：跟 XzChatFloat.java 的三档对齐；card 与三种陪伴样子高度按内容取近似值，
+     caption 的宽是屏宽减 24。预览里拖出来的自由尺寸另记一本（本机）。
+     陪伴样子比小卡多一行状态，高度各给一档宽裕；宽度仍沿用 250/286/326 那条尺。 */
   var FLOAT_SIZE_DEF = {
-    chat: { small: { w: 260, h: 220 }, medium: { w: 320, h: 300 }, large: { w: 380, h: 380 } },
+    chat: { small: { w: 280, h: 340 }, medium: { w: 340, h: 460 }, large: { w: 420, h: 620 } },
     card: { small: { w: 250, h: 60 }, medium: { w: 286, h: 66 }, large: { w: 326, h: 74 } },
-    caption: { small: { w: 406, h: 34 }, medium: { w: 406, h: 42 }, large: { w: 406, h: 52 } }
+    caption: { small: { w: 406, h: 34 }, medium: { w: 406, h: 42 }, large: { w: 406, h: 52 } },
+    watch: { small: { w: 250, h: 78 }, medium: { w: 286, h: 86 }, large: { w: 326, h: 96 } },
+    breathe: { small: { w: 232, h: 70 }, medium: { w: 264, h: 78 }, large: { w: 300, h: 88 } },
+    night: { small: { w: 250, h: 78 }, medium: { w: 286, h: 86 }, large: { w: 326, h: 96 } }
   };
   function floatModeFix(mode) {
-    return mode === 'card' ? 'card' : mode === 'caption' ? 'caption' : 'chat';
+    return XZ.FLOAT_MODES.indexOf(mode) >= 0 ? mode : 'chat';
+  }
+  function floatIsCardLike(m) {
+    return m === 'card' || m === 'watch' || m === 'breathe' || m === 'night';
   }
   function floatSizeClamp(mode, w, h) {
     var m = floatModeFix(mode);
     w = Math.round(Number(w) || 0); h = Math.round(Number(h) || 0);
     if (m === 'caption') w = 406;
-    else w = Math.max(m === 'card' ? 220 : 240, Math.min(420, w));
-    var minH = m === 'card' ? 60 : m === 'caption' ? 30 : 180;
-    var maxH = m === 'card' ? 220 : m === 'caption' ? 160 : 380;
+    /* 2026-12-16：有了整页等比缩小，小窗最小宽从 280 放到 240、高从 320 放到 280
+       （原生 clampWidth/clampHeight 同步改）；其它模式不动。 */
+    else w = Math.max(floatIsCardLike(m) ? 220 : 240, Math.min(460, w));
+    var minH = floatIsCardLike(m) ? 56 : m === 'caption' ? 30 : 280;
+    var maxH = floatIsCardLike(m) ? 220 : m === 'caption' ? 160 : 640;
     h = Math.max(minH, Math.min(maxH, h));
     return { w: w, h: h };
   }
@@ -3961,7 +5821,7 @@
   };
   XZ.apkFloatSet = function (v) {
     apkPrefSet(KEY_APK_FLOAT, v);
-    if (!v && XZ.native && XZ.native.chatFloatHide) { try { XZ.native.chatFloatHide(); } catch (e) {} }
+    if (!v) apkFloatHideNow();
     if (XZ.webFloatSync) { try { XZ.webFloatSync(); } catch (e) {} }
     /* 刚打开却发现系统没放行：当场问一句，别等用户切出去才发现没浮出来。
        force=true——这是他刚按下开关的这一刻，跟「这次会话已经劝过」是两件事。 */
@@ -4050,6 +5910,7 @@
      门一开就没人再问了。这里慢速补看：前 3 分钟每 10 秒一眼，
      问过、权限已放行、或小窗关着就自己停。 */
   XZ.apkFloatPermWatch = function () {
+    if (XZ.floatPage && XZ.floatPage()) return;
     if (!XZ.apk || !XZ.apk.on()) return;
     var hits = 0;
     var t = setInterval(function () {
@@ -4089,7 +5950,7 @@
     if (!k || apkFloatAudios[k] || apkFloatAudioPending[k]) return Promise.resolve(false);
     apkFloatAudioPending[k] = 1;
     var src = (m.inline && /^data:audio\//i.test(m.inline)) ? Promise.resolve(m.inline)
-      : (m.media && XZ.media && XZ.media.url ? Promise.resolve(XZ.media.url(m.media)) : Promise.resolve(''));
+      : (m.media && XZ.media && XZ.media.src ? Promise.resolve(XZ.media.src(m.media)) : Promise.resolve(''));
     return src.then(function (u) {
       if (!u) return '';
       if (/^data:audio\//i.test(u)) return u;
@@ -4119,7 +5980,7 @@
     }
   }
   function apkFloatText(m, cid) {
-    var t = XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || '') : '';
+    var t = XZ.msgPreviewOf ? XZ.msgPreviewOf(m, cid) : (XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || '') : '');
     if (!t) t = m.text || '';
     if (!t) {
       var k = m.kind || '';
@@ -4129,7 +5990,8 @@
         : k === 'rp' ? '[红包] ' + (m.text || '')
         : k === 'gift' ? '[礼物] ' + (m.text || '')
         : k === 'takeout' ? '[外卖] ' + (m.text || '')
-        : k === 'ask' ? '[提问] ' + (m.text || '')
+        : k === 'ask' ? ((m.ask && m.ask.by === 'ta') ? '[反问] ' : '[提问] ') + (m.text || '')
+        : k === 'calm' ? '[擦雾] ' + (m.text || '')
         : k === 'poke' ? '[拍一拍]'
         : m.letter ? '[一封信]' : '';
     }
@@ -4181,6 +6043,7 @@
   };
   XZ.apkFloatLines = function (cid) {
     return XZ.apkFloatBubbles(cid).map(function (b) {
+      if (b.kind === 'poke') return b.text;
       return (b.from === 'system' ? '· ' : (b.from === 'me' ? '我：' : 'TA：')) + b.text;
     });
   };
@@ -4212,7 +6075,7 @@
   XZ.apkFloatFavStickers = apkFloatFavStickers;
   function apkFloatThumbSource(m) {
     if (m.inline) return Promise.resolve(m.inline);
-    if (m.media && XZ.media && XZ.media.url) return Promise.resolve(XZ.media.url(m.media));
+    if (m.media && XZ.media && XZ.media.src) return Promise.resolve(XZ.media.src(m.media));
     return Promise.resolve('');
   }
   function apkFloatMakeThumb(m, cid) {
@@ -4300,12 +6163,130 @@
     audios.forEach(function (m) { chain = chain.then(function (made) { return apkFloatMakeAudio(m, cid).then(function (x) { return made || x; }); }); });
     return jobs.length > 0 || audios.length > 0;
   };
+  /* ---------- 陪伴模式（2026-12-05）----------
+     小窗除了聊天窗／字幕／小卡，还有三种「常驻陪着」的样子：
+       watch   谁在看着你（正在翻看 · 还剩几分钟 / 全天在看 · 此刻没露相 / 最近看到什么）；
+       breathe 呼吸陪伴（一枚会呼吸的头像＋按钟点的短句，不催回复）；
+       night   夜间陪着（深夜的一句「陪你熬着」＋今天用了多久）。
+     ⚠ 文案只写在这一处：网页站内浮窗、APK 原生窗与设置预览都读同一份，
+       别在 app.js 的 wfPaint、XzChatFloat.java 与设置页各抄一套。
+     ⚠ 隐私档（lock!=='full'）不署名、不报「最近看到」——名字与翻看到的内容都算内容。 */
+  function floatMinText(mins) {
+    mins = Math.max(0, Math.round(Number(mins) || 0));
+    if (mins < 60) return mins + ' 分钟';
+    var h = Math.floor(mins / 60), m = mins % 60;
+    return h + ' 小时' + (m ? ' ' + m + ' 分' : '');
+  }
+  function floatBreatheLines(h) {
+    if (h >= 23 || h < 5) return ['这么晚还没睡', '别熬太久，我在', '忙完这点就睡吧', '夜里安静，我陪你'];
+    if (h < 9) return ['早，慢慢来', '醒这么早', '先喝点水再忙', '今天也不用太用力'];
+    if (h < 18) return ['我在', '忙你的，我就在旁边', '累了就停一下', '想说什么随时'];
+    return ['忙完了吗', '今天辛苦了', '晚点也陪你', '回来就好'];
+  }
+  function floatCompanionOf(cid, lock) {
+    var full = lock === 'full';
+    var h = new Date().getHours();
+    var now = Date.now();
+    var anyOn = false, always = false, peek = false, wname = '', left = 0, seen = '';
+    try { anyOn = !!(XZ.watchPeople && XZ.watchPeople().length); } catch (e) {}
+    try { always = !!(cid && XZ.watchAlways && XZ.watchAlways(cid)); } catch (e) {}
+    try { peek = !!(always && XZ.watchOn && XZ.watchOn(cid)); } catch (e) {}
+    if (full) {
+      try { wname = always && XZ.watchByName ? (XZ.watchByName(cid) || '') : ''; } catch (e) {}
+      try { left = peek && XZ.watchLeftMin ? XZ.watchLeftMin(cid) : 0; } catch (e) {}
+      try { seen = peek && XZ.watchSeenText ? XZ.watchSeenText(cid) : ''; } catch (e) {}
+    }
+    var w = {
+      on: always, peeking: peek, name: full ? wname : '', leftMin: left,
+      seen: full ? seen : '', tone: 'off', title: '', meta: ''
+    };
+    if (!full) {
+      w.tone = 'hidden'; w.title = '在看着你'; w.meta = '内容按隐私档收着';
+    } else if (!(XZ.watchCfg && XZ.watchCfg().on)) {
+      w.title = '监视关着'; w.meta = '不看也不管';
+    } else if (cid && XZ.isGroup && XZ.isGroup(cid)) {
+      w.title = '群聊不参与监视'; w.meta = '这里没有监视者';
+    } else if (!always) {
+      w.title = anyOn ? '这一位没开着监视' : '现在没人开着监视';
+      w.meta = anyOn ? '别处还有人全天在看' : '可以安心做自己的事';
+    } else if (peek) {
+      /* ⚠ 别把两件事挤进同一行：286 宽的小卡里「名字＋正在翻看 · 还剩 N 分钟」
+         一长就被省略号切在「还剩 7 …」（_shots/probe 实拍）。名字与状态留第一行，
+         剩余分钟与最近看到什么放第二行——分钟数在最前，截断也只截后半句。 */
+      w.tone = 'peek';
+      w.title = (wname || 'TA') + ' 正在翻看';
+      w.meta = '还剩 ' + Math.max(1, left) + ' 分钟' + (seen ? ' · ' + seen : '');
+    } else {
+      w.tone = 'all';
+      w.title = (wname || 'TA') + ' 全天在看';
+      w.meta = '此刻没露相';
+    }
+    var bl = floatBreatheLines(h);
+    /* 呼吸档副行取「最近一句人说的话」：系统提示（字卡库空着、已读不回…）
+       放进陪伴窗会像报错，不像有人在旁边。往前 40 条找，找不到才回落提示语。 */
+    var last = '';
+    try {
+      if (full && cid && XZ.chat) {
+        var mss = XZ.chat(cid).msgs || [];
+        for (var mi = mss.length - 1; mi >= 0 && mi >= mss.length - 40; mi--) {
+          var mm = mss[mi];
+          if (!mm || mm.from === 'system') continue;
+          var tt = XZ.msgPreviewOf ? XZ.msgPreviewOf(mm, cid) : (XZ.liveTextOf ? (XZ.liveTextOf(mm, cid) || '') : (mm.text || ''));
+          if (!tt) tt = mm.kind === 'image' ? '[图片]' : mm.kind === 'voice' ? '[语音]' : (mm.text || '');
+          if (tt) { last = tt; break; }
+        }
+      }
+    } catch (e) {}
+    var b = {
+      line: bl[Math.floor(now / 9000) % bl.length],
+      lines: bl,
+      sub: last ? String(last).slice(0, 40) : (full ? '点一下 · 说句话' : '点一下 · 回一句')
+    };
+    var u = null;
+    try { u = XZ.watchUsage ? XZ.watchUsage() : null; } catch (e) {}
+    var mins = (u && u.minutes > 0) ? u.minutes : 0;
+    var late = h >= 23 || h < 5;
+    var n = {
+      late: late,
+      mins: mins,
+      title: late ? '陪你熬着' : '夜里见',
+      meta: (mins > 0 ? '今天已经用了 ' + floatMinText(mins) : '今天还没怎么用') + (late ? ' · 早点睡' : ' · 晚上早点休息')
+    };
+    return { watch: w, breathe: b, night: n };
+  }
+  XZ.floatCompanionOf = floatCompanionOf;
+  /* 30 秒一拍补一次陪伴同步（只在这三档里跑）：监视剩余分钟与作息时长都在动，
+     只靠消息事件驱动会让「还剩 8 分钟」一直停在旧数。人在前台时不推——
+     浮窗本来就被主界面收着，下一拍自然还会算。 */
+  XZ.apkCompanionTick = function () {
+    if (!XZ.apk || !XZ.apk.on || !XZ.apk.on()) return false;
+    if (!XZ.apkFloatOn || !XZ.apkFloatOn()) return false;
+    var m = XZ.apkFloatMode ? XZ.apkFloatMode() : 'chat';
+    if (m !== 'watch' && m !== 'breathe' && m !== 'night') return false;
+    var cid = (apkFloatPin && XZ.contact && XZ.contact(apkFloatPin)) ? apkFloatPin
+      : ((XZ.data && XZ.data.activeChat) || '');
+    if (!cid) return false;
+    try { XZ.apkFloatSync({ cid: cid, body: '' }); } catch (e) { return false; }
+    return true;
+  };
   /* 消息落地与切后台共用这一份载荷；字幕档只露最后一句，隐私档仍只报「收到一条新消息」。 */
   XZ.apkFloatSync = function (o) {
-    if (!XZ.apk.on() || !(XZ.native && XZ.native.chatFloat)) return;
-    if (!XZ.apkFloatOn()) { try { XZ.native.chatFloatHide(); } catch (e) {} return; }
+    var force = !!(o && o.force);
+    /* 浮窗页自己就是聊天页：再推一次原生小窗会成环（而且会把两个窗叠起来）。 */
+    if (XZ.floatPage && XZ.floatPage()) return false;
+    if (!XZ.apk.on() || !(XZ.native && XZ.native.chatFloat)) { apkFloatLive = false; return false; }
+    if (!XZ.apkFloatOn()) { apkFloatHideNow(); return false; }
     var cid = (o && o.cid) || '';
-    if (!cid) { try { XZ.native.chatFloatHide(); } catch (e) {} return; }
+    if (!cid) { apkFloatHideNow(); return false; }
+    /* 用户正在小窗里操作（输入框聚焦/浮窗有焦点）时，别把窗切到另一个人：
+       切 cid 会重载浮窗网页，草稿与光标都丢。这一条不推给小窗，返回 false；
+       notify.send 据此不压系统通知——那一条从通知栏进得来。force 用于来电/用户
+       自己点「换一位」：这些必须切。 */
+    if (!force && apkFloatPin && cid !== apkFloatPin) {
+      var busy = false;
+      try { busy = !!(XZ.native && XZ.native.chatFloatBusy && XZ.native.chatFloatBusy()); } catch (e) {}
+      if (busy) return false;
+    }
     /* 视角跟着最近一次同步走：新消息来自别人时，小窗就该切成那一位。 */
     apkFloatPin = cid;
     var c = cid ? (XZ.contact ? XZ.contact(cid) : null) : null;
@@ -4320,20 +6301,26 @@
     var peek = (lock === 'full' && !(o && o.body)) ? XZ.apkPeekActive() : '';
     if (peek) bubbles = bubbles.concat([{ id: '__peek', from: 'system', text: peek, kind: 'peek', t: Date.now() }]);
     var lines = bubbles.map(function (b) {
+      /* 拍一拍的句子自带主语（「我拍了拍 XX」），不再叠「我：」前缀。 */
+      if (b.kind === 'poke') return b.text;
       return (b.from === 'system' ? '· ' : (b.from === 'me' ? '我：' : 'TA：')) + b.text;
     });
     var lastBody = lock === 'full' ? ((o && o.body) || '') : '';
     if (!lastBody && lock === 'full' && lines.length) {
       lastBody = lines[lines.length - 1].replace(/^(我|TA|·)\s*[：:]\s*/, '');
     }
-    if (!lastBody) lastBody = lock === 'full' ? '点开回一句' : '收到一条新消息';
+    if (!lastBody) {
+      /* 原生卡片/字幕条不经过 DOM，显示层转换要在这里做（2026-12-04 三轮）。 */
+      var phConv = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
+      lastBody = lock === 'full' ? phConv('点开回一句') : phConv('收到一条新消息');
+    }
     /* 探头那句话就是这一刻的「最后一句」（字幕条/小卡直接露它）。 */
     if (peek) lastBody = peek;
     /* 字幕横条那一句是谁说的（2026-11-30）：只给「我」或群成员，1:1 里 TA 说的留空
        （字幕条本来只露一句，不加多余前缀）。 */
     var lastB = bubbles.length ? bubbles[bubbles.length - 1] : null;
     var speaker = '';
-    if (lastB && lock === 'full') {
+    if (lastB && lock === 'full' && lastB.kind !== 'poke') {
       if (lastB.from === 'me') speaker = '我';
       else if (lastB.from === 'ta' && lastB.sender && XZ.isGroup && XZ.isGroup(cid) && XZ.memberName) {
         speaker = XZ.memberName(cid, lastB.sender) || '';
@@ -4349,8 +6336,8 @@
     if (peek) typing = false;
     /* 轻震（2026-11-30）：只有 core 的 push 会在「TA 刚说了一句」时带 cue，
        这里再按「这条会不会弹系统通知」判一次，避免一条消息两声。 */
-    /* 监视期：原生小窗也要点名（网页浮窗那半 2026-11-30 已做，APK 这边补齐）。
-       隐私档不署名——名字本身也算内容。 */
+    /* 露相窗：原生小窗也只在这一小段点名（2026-12-04）。
+       全天监视平时不露标；隐私档不署名——名字本身也算内容。 */
     var watchText = '';
     if (lock === 'full' && XZ.watchOn && XZ.watchOn() && XZ.watchByName) {
       var wby = XZ.watchByName();
@@ -4360,10 +6347,26 @@
       }
     }
     var cue = !!(o && o.cue) && floatCueWanted(cid);
+    /* 通话条（2026-12-04，用户：「聊天小框和通话小框没有合并成一个」）：
+       聊天窗模式下通话中不再单独浮通话小窗，而是把这一通话态交给聊天小窗，
+       由它在顶部画一条「来电／呼叫中／已接通 · 计时 · 接听/拒绝 或 展开/挂断」。
+       两个开关都要开着才给；通话小窗关掉时聊天窗保持干净。 */
+    var callCs = XZ.callState ? XZ.callState() : null;
+    var callLive = !!(callCs && (callCs.state === 'incoming' || callCs.state === 'calling' || callCs.state === 'connected'));
+    var call = (callLive && fMode === 'chat' && XZ.apkCallFloatOn && XZ.apkCallFloatOn())
+      ? { state: callCs.state, video: !!callCs.video, startAt: Number(callCs.startAt) || 0 }
+      : null;
+    /* 陪伴三档的正文（2026-12-05）：与网页站内浮窗读同一份 floatCompanionOf；
+       另外三档用不上，也一并交上去——原生只在自己那一档里读。 */
+    var comp = floatCompanionOf(cid, lock);
     XZ.native.chatFloat({
       cid: cid,
       cue: cue ? 1 : 0,
       watchText: watchText,
+      watch: comp.watch,
+      breathe: comp.breathe,
+      breatheLines: comp.breathe.lines,
+      night: comp.night,
       name: lock === 'hidden' ? '序字卡' : (c && c.name ? c.name : ((o && o.title) || 'TA')),
       last: lastBody,
       speaker: speaker,
@@ -4380,13 +6383,18 @@
       night: !!(XZ.data && XZ.data.settings && XZ.data.settings.theme === 'night'),
       mode: fMode,
       size: XZ.apkFloatSize(),
+      /* 通话条：只有聊天窗模式且两个开关都开着时非空；原生按它画/收顶部那一条。 */
+      call: call,
+      callLabels: call ? XZ.callLabels() : null,
       /* 自由尺寸（dp）：只在预览里拖过才有；没有就交给原生自己的预设/手调。 */
       sizeW: csm ? csm.w : 0,
       sizeH: csm ? csm.h : 0,
       alpha: XZ.apkFloatAlpha() / 100,
       safeTop: Math.round(safeTop)
     });
+    apkFloatLive = true;
     if (lock === 'full') XZ.apkFloatPrimeMedia(cid);
+    return true;
   };
   /* 小窗里「换一位」（2026-11-30）：钉住的是**小窗的视角**，不写 activeChat——
      整页聊天仍停在用户自己那一本，直到他真在小窗里发一句（quickSay 才换人）。 */
@@ -4394,7 +6402,7 @@
   XZ.apkFloatPick = function (cid) {
     if (!cid || !XZ.contact || !XZ.contact(cid)) return false;
     apkFloatPin = cid;
-    XZ.apkFloatSync({ cid: cid, body: '' });
+    XZ.apkFloatSync({ cid: cid, body: '', force: true });
     return true;
   };
   /* 「换一位」那一列最近会话：只给 id／名字／未读（头像 dataURL 太肥，不传）；
@@ -4426,19 +6434,30 @@
      「切出去就显示」照旧恢复当前这一句。 */
   XZ.apkFloatRefresh = function () {
     if (APK_FLOAT_SETTINGS) return false;
-    if (!XZ.apkFloatOn()) { try { XZ.native.chatFloatHide(); } catch (e) {} return false; }
+    if (!XZ.apkFloatOn()) { apkFloatHideNow(); return false; }
     /* 小窗里「换一位」钉住的会话优先（2026-11-30）：切出去/回来仍看这一位；
        新消息来了照样会把它切回说话那位（apkFloatSync 每次都按 cid 重画）。 */
     var cid = (apkFloatPin && XZ.contact && XZ.contact(apkFloatPin)) ? apkFloatPin
       : ((XZ.data && XZ.data.activeChat) || '');
-    if (XZ.apkFloatWhen() === 'new') {
+    /* 合并成一个窗（2026-12-04）：通话中且是聊天窗模式，即使「只在新消息时」
+       也不能收窗——通话条要一直看得见；视角优先切到通话那一位，别先闪一下旧会话。 */
+    var callCs = XZ.callState ? XZ.callState() : null;
+    var callLive = !!(callCs && (callCs.state === 'incoming' || callCs.state === 'calling'
+      || callCs.state === 'connected') && XZ.apkFloatMode() === 'chat'
+      && XZ.apkCallFloatOn && XZ.apkCallFloatOn());
+    if (callLive && callCs.cid && XZ.contact && XZ.contact(callCs.cid)) cid = callCs.cid;
+    /* 陪伴三档是常驻样子（2026-12-05）：「只在新消息时」收它就没有意义了，
+       跟网页站内浮窗同一条口径。 */
+    var cfm = XZ.apkFloatMode();
+    var cComp = cfm === 'watch' || cfm === 'breathe' || cfm === 'night';
+    if (XZ.apkFloatWhen() === 'new' && !callLive && !cComp) {
       var un = (cid && XZ.chatUnread) ? XZ.chatUnread(cid) : 0;
-      if (!un) { try { XZ.native.chatFloatHide(); } catch (e) {} return false; }
+      if (!un) { apkFloatHideNow(); return false; }
     }
     var msgs = cid && XZ.chat ? XZ.chat(cid).msgs : [];
     var m = msgs && msgs.length ? msgs[msgs.length - 1] : null;
-    var last = m && XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || '') : (m ? (m.text || '') : '');
-    XZ.apkFloatSync({ cid: cid, body: String(last || '').slice(0, 120) });
+    var last = m ? (XZ.msgPreviewOf ? XZ.msgPreviewOf(m, cid) : (XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || '') : (m.text || ''))) : '';
+    XZ.apkFloatSync({ cid: cid, body: String(last || '').slice(0, 120), force: callLive });
     return true;
   };
 
@@ -4459,7 +6478,9 @@
      单联系人也够用——它不需要有别人，只要你在。 */
   function apkPeekLines() {
     var h = new Date().getHours();
-    var L = ['（探头）', '在吗', '我就看看你在不在', '看了你一眼', '先不打扰你'];
+    /* 「（探头）」那条撤了（2026-12-04 三轮）：它是一句功能提示，不是话；
+       用户在小窗里看到只当「莫名其妙」。其余几句都是自然的短话。 */
+    var L = ['在吗', '我就看看你在不在', '看了你一眼', '先不打扰你'];
     if (h >= 23 || h < 5) L.push('这么晚还不睡');
     else if (h >= 5 && h < 9) L.push('醒这么早');
     else if (h >= 18 && h < 23) L.push('忙完了吗');
@@ -4484,19 +6505,22 @@
     if (!document.hidden) return false;
     var w = XZ.data && XZ.data.watch;
     if (!w) return false;
+    var peekCid = (XZ.data && XZ.data.activeChat) || XZ.contactId();
+    var peekB = w.byCid && peekCid ? w.byCid[peekCid] : null;
+    if (peekB) w = peekB;
     var now = Date.now();
-    if (!(w.peekNextAt > 0)) {
-      w.peekNextAt = now + (APK_PEEK_GAP_MIN + Math.random() * (APK_PEEK_GAP_MAX - APK_PEEK_GAP_MIN)) * 60000;
+    if (!(w.apkNextAt > 0)) {
+      w.apkNextAt = now + (APK_PEEK_GAP_MIN + Math.random() * (APK_PEEK_GAP_MAX - APK_PEEK_GAP_MIN)) * 60000;
       XZ.save();
       return false;
     }
-    if (now < w.peekNextAt) return false;
-    if ((w.peekN || 0) >= APK_PEEK_MAX) return false;
-    w.peekNextAt = now + (APK_PEEK_GAP_MIN + Math.random() * (APK_PEEK_GAP_MAX - APK_PEEK_GAP_MIN)) * 60000;
+    if (now < w.apkNextAt) return false;
+    if ((w.apkN || 0) >= APK_PEEK_MAX) return false;
+    w.apkNextAt = now + (APK_PEEK_GAP_MIN + Math.random() * (APK_PEEK_GAP_MAX - APK_PEEK_GAP_MIN)) * 60000;
     if (Math.random() * 100 >= APK_PEEK_PCT) { XZ.save(); return false; }
     var cid = (XZ.data.activeChat) || '';
     if (!cid) { XZ.save(); return false; }
-    w.peekN = (w.peekN || 0) + 1;
+    w.apkN = (w.apkN || 0) + 1;
     XZ.save();
     var lines = apkPeekLines();
     apkPeek = { until: now + APK_PEEK_HOLD, line: lines[Math.floor(Math.random() * lines.length)] };
@@ -4507,6 +6531,17 @@
   };
 
   /* —— 通话小窗：与聊天小窗共用权限，但开关独立，出厂开 —— */
+  /* 通话条/通话小窗的原生字（2026-12-04 三轮）：繁體模式走显示层转换，
+     原生只照抄，不再各写一套简体。key 与两个 Java 文件同名。 */
+  XZ.callLabels = function () {
+    var c = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
+    return {
+      answer: c('接听'), reject: c('拒绝'), expand: c('展开'), hangup: c('挂断'),
+      incoming: c('来电'), calling: c('呼叫中…'), voice: c('语音'), video: c('视频'),
+      /* 通话中不能把小窗收掉/收起：那会把接听/挂断一起藏了。 */
+      busy: c('通话中先挂断再收起')
+    };
+  };
   XZ.apkCallFloatOn = function () {
     try { return localStorage.getItem(KEY_APK_CALL_FLOAT) !== '0'; } catch (e) { return true; }
   };
@@ -4524,7 +6559,7 @@
   };
   /* 把「三档偏好＋这一通的档位」折成浮窗真正画哪一副样子：
      follow 档现读 XZ.callCfg(cid).chatMode（跟 boostTick 同一份真值），
-     装饰档＝deco、增频档＝classic（按钮常显，旧样子）。没传 cid 就取当前这位。 */
+     不加频档＝deco、普通/高频档＝classic（按钮常显，旧样子）。没传 cid 就取当前这位。 */
   XZ.callFloatVisual = function (cid) {
     var s = XZ.callFloatStyle();
     if (s === 'bubble') return 'bubble';
@@ -4572,7 +6607,8 @@
     if (!text && !image) { XZ.toast('没有可存的内容'); return false; }
     var gid = '';
     (XZ.groups ? XZ.groups() : []).forEach(function (g) {
-      if (!gid && g && g.scope === 'public') gid = g.id;
+      /* 大众跟公用同权：分享进来的字卡落进第一组大众/公用组。 */
+      if (!gid && g && (g.scope === 'public' || g.scope === 'mass')) gid = g.id;
     });
     if (!gid) gid = (XZ.newGroup({ name: '常用', scope: 'public' }) || {}).id || '';
     if (!gid) { XZ.toast('字卡库还没准备好，等一等再试'); return false; }
@@ -4608,7 +6644,7 @@
       var lines = (cid && XZ.apkFloatLines) ? XZ.apkFloatLines(cid) : [];
       var msgs = (cid && XZ.chat) ? (XZ.chat(cid).msgs || []) : [];
       var m = msgs.length ? msgs[msgs.length - 1] : null;
-      var last = m && XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || '') : (m ? (m.text || '') : '');
+      var last = m ? (XZ.msgPreviewOf ? XZ.msgPreviewOf(m, cid) : (XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || '') : (m.text || ''))) : '';
       if (!last) last = '点开回一句';
       return {
         cid: cid,
@@ -4625,7 +6661,10 @@
     var apk = XZ.apk.on();
     var lock = XZ.apkLock();
     var lockName = lock === 'hidden' ? '完全隐藏' : lock === 'name' ? '只报名字' : '完整内容';
-    var modeName = { chat: '聊天窗', caption: '字幕横条', card: '联系人小卡' };
+    var modeName = {
+      chat: '聊天窗', caption: '字幕横条', card: '联系人小卡',
+      watch: '看着你', breathe: '呼吸陪伴', night: '夜间陪你'
+    };
     var sizeName = { small: '小', medium: '标准', large: '大' };
     /* 预览缩比：预览里的 px ≈ 真 dp × .72；拖出来的尺寸反算回 dp 存本机。
        （不是像素级等比例——示意屏本来就是裁过的一段，只求手感与相对大小对。） */
@@ -4642,7 +6681,13 @@
         '<button type="button" data-cf-mode="caption"' + (mode === 'caption' ? ' class="xf-mode on"' : ' class="xf-mode"') + ' aria-pressed="' + (mode === 'caption') + '">' +
           '<i class="xf-mi xf-mi--caption" aria-hidden="true"></i><b>字幕横条</b><small>只露一句 · 看视频</small></button>' +
         '<button type="button" data-cf-mode="card"' + (mode === 'card' ? ' class="xf-mode on"' : ' class="xf-mode"') + ' aria-pressed="' + (mode === 'card') + '">' +
-          '<i class="xf-mi xf-mi--card" aria-hidden="true"></i><b>联系人小卡</b><small>头像 · 未读 · 回</small></button>';
+          '<i class="xf-mi xf-mi--card" aria-hidden="true"></i><b>联系人小卡</b><small>头像 · 未读 · 回</small></button>' +
+        '<button type="button" data-cf-mode="watch"' + (mode === 'watch' ? ' class="xf-mode on"' : ' class="xf-mode"') + ' aria-pressed="' + (mode === 'watch') + '">' +
+          '<i class="xf-mi xf-mi--watch" aria-hidden="true"></i><b>看着你</b><small>谁在翻看 · 看到什么</small></button>' +
+        '<button type="button" data-cf-mode="breathe"' + (mode === 'breathe' ? ' class="xf-mode on"' : ' class="xf-mode"') + ' aria-pressed="' + (mode === 'breathe') + '">' +
+          '<i class="xf-mi xf-mi--breathe" aria-hidden="true"></i><b>呼吸陪伴</b><small>会呼吸 · 按钟点说话</small></button>' +
+        '<button type="button" data-cf-mode="night"' + (mode === 'night' ? ' class="xf-mode on"' : ' class="xf-mode"') + ' aria-pressed="' + (mode === 'night') + '">' +
+          '<i class="xf-mi xf-mi--night" aria-hidden="true"></i><b>夜间陪你</b><small>陪你熬着 · 用了多久</small></button>';
     }
     function sizeBtns() {
       return '<button type="button" data-cf-size="small"' + (!custom0 && size === 'small' ? ' class="on"' : '') + '>小</button>' +
@@ -4669,8 +6714,11 @@
       (mode === 'caption' ? 'height:' + pv0.h + 'px' : 'width:' + pv0.w + 'px;height:' + pv0.h + 'px');
 
     XZ.sheet('悬浮小窗',
-      '<p class="hint xf-lead">把 TA 留在屏幕上：APK 是盖在别的应用上，网页是留在站内右下角。三种样子按场合挑：' +
-      '<b>聊天窗</b>能直接回，<b>字幕横条</b>只露一句，<b>联系人小卡</b>带头像和未读。' +
+      '<p class="hint xf-lead">把 TA 留在屏幕上：APK 是盖在别的应用上，网页是留在站内右下角。六种样子按场合挑：' +
+      '<b>聊天窗</b>能直接回，<b>字幕横条</b>只露一句，<b>联系人小卡</b>带头像和未读；' +
+      '想安静陪着就换三档陪伴样子——<b>看着你</b>报谁在翻看、还剩几分钟、最近看到什么，' +
+      '<b>呼吸陪伴</b>是一枚会呼吸的头像＋按钟点的短句，<b>夜间陪你</b>在深夜说一句「陪你熬着」并报今天用了多久。' +
+      '<br><b>通话时只浮一个窗</b>：聊天小窗开着且是「聊天窗」模式时，通话条会并到这枚小窗顶上（状态、计时、接听/拒绝或展开/挂断），不再另外弹通话小窗；收成小球时，球底那枚小片会接着走计时，点球才出现按钮。其它样子仍用原来的通话小窗。' +
       (apk ? '' : '<br><b>网页版</b>：在站内切到别的页面（字卡库 / 占卜 / 设置…）时，小窗会留在右下角；点一下回聊天。浏览器不能盖到别的应用上，那一层要装 APK。') + '</p>' +
 
       '<div class="pcard xf-pv"><div class="pcard-hd">实时预览<span>别的应用 · 示意</span></div>' +
@@ -4686,7 +6734,9 @@
       badgeHTML +
       '<span class="cf-go">回</span><span class="cf-x">×</span>' +
       '<span class="cf-chat">' +
-      '<span class="cf-chd"><span class="cf-chava">' + demo.face + '</span><b>' + XZ.esc(demo.name) + '</b><span class="cf-cx">×</span></span>' +
+      '<span class="cf-chd"><span class="cf-chava">' + demo.face + '</span><b>' + XZ.esc(demo.name) + '</b>' +
+      (demo.unread > 0 ? '<em class="cf-cnum">' + (demo.unread > 99 ? '99+' : demo.unread) + '</em>' : '') +
+      '<span class="cf-csp"></span><span class="cf-cmin" aria-hidden="true">▾</span><span class="cf-cmore" aria-hidden="true">⋯</span></span>' +
       '<span class="cf-cbody">' + lineHTML + '</span>' +
       '<span class="cf-cin"><i>说点什么…</i><em>发送</em></span>' +
       '</span>' +
@@ -4709,6 +6759,10 @@
          那连系统通知与铃声一起掐掉；这一键只管小窗那一下，声音照旧。 */
       '<div class="row"><span class="k">新消息轻震<small>小窗收到新消息时震一下 · 只有 APK 会震；静音模式下自动让路</small></span>' +
       '<input type="checkbox" class="sw" id="cfVibe"' + (XZ.apkFloatVibe() ? ' checked' : '') + '></div>' +
+      /* 小窗等比缩小（2026-12-16，用户：「框太小…没有设计等比缩小」）：窗口比 320 窄时
+         整页按比例缩，输入栏、按钮、面板一起缩；关掉则保持原字大小（小窗里会更挤）。 */
+      '<div class="row"><span class="k">窗口变小时等比缩小<small>关掉：字保持原来大小，输入栏会更挤</small></span>' +
+      '<input type="checkbox" class="sw" id="cfFit"' + (XZ.apkFloatFitOn() ? ' checked' : '') + '></div>' +
       '<div class="row xf-row"><span class="k">不透明度<small>调低字也会跟着淡；看视频建议 90% 以上</small></span>' +
       '<div class="xf-ctl"><input type="range" id="cfAlpha" min="55" max="100" step="5" value="' + alpha + '" aria-label="浮窗不透明度">' +
       '<span class="xf-val" id="cfAlphaVal">' + alpha + '%</span></div></div>' +
@@ -4718,7 +6772,7 @@
       '<button type="button" class="pbtn ghost" id="cfPosReset">回到默认位置</button></div>' +
       '<div class="row"><span class="k">消息内容<small>跟随「消息提醒 → 锁屏显示内容」</small></span>' +
       '<span class="xf-read" id="cfLock">' + XZ.esc(lockName) + '</span></div>' +
-      '<p class="hint">聊天窗里可以直接打字回；长按头像能换一位，「+」里可以发语音、把这段对话里出现过的表情包再发回去。字幕与小卡点一下会开一张小输入卡，也不打开主界面；回到 app 会自动收起。</p></div>' +
+      '<p class="hint">聊天窗里可以直接打字回；长按头像、或点右上「⋯」都能换一位，「+」里可以发语音、把这段对话里出现过的表情包再发回去。通话中把它收成小球时，球底会走通话计时；点一下球先摊出「接听／拒绝」或「展开／挂断」，再点空白收回小球。字幕与小卡点一下会开一张小输入卡，也不打开主界面；回到 app 会自动收起。</p></div>' +
 
       '<div class="pcard" id="cfCallCard"><div class="pcard-hd">通话小窗<span>APK · 示意</span></div>' +
       '<div class="xf-callmock xf-callmock--' + callStyle + '" aria-hidden="true">' +
@@ -4729,7 +6783,7 @@
       '<input type="checkbox" class="sw" id="cflOn"' + (XZ.apkCallFloatOn() ? ' checked' : '') + '></div>' +
       '<div class="row xf-row"><span class="k">浮窗样子<small id="cflStyleHint"></small></span>' +
       '<div class="seg" id="cflStyle">' + callStyleBtns() + '</div></div>' +
-      '<p class="hint">通话中切到微信、桌面、视频软件，右上角仍浮着这枚小框：来电照旧直接给接听/拒绝，通话里按下面的样子收起按钮，点一下浮窗才出现；靠近左右边缘会自动贴边。关掉后只在序字卡内部显示原来的通话小卡。</p></div>' +
+      '<p class="hint">通话中切到微信、桌面、视频软件，右上角仍浮着这枚小框：来电照旧直接给接听/拒绝，通话里按下面的样子收起按钮，点一下浮窗才出现；靠近左右边缘会自动贴边。关掉后只在序字卡内部显示原来的通话小卡。<br>聊天小窗开着且是「聊天窗」模式时，通话中会并进聊天小窗、只浮一个窗；这条通话条只报一行状态、浮在消息上方，点一下才出接听/拒绝或展开/挂断。把它收成小球时，球底会接着走计时，点一下球才出现按钮。想保留这枚独立小框，把聊天小窗关掉或切成字幕横条／联系人小卡即可。</p></div>' +
 
       (apk ?
         '<div class="pcard"><div class="pcard-hd">悬浮窗权限<span id="cfPerm">还没授权</span></div>' +
@@ -4743,6 +6797,7 @@
         var onEl = bd.querySelector('#cfOn');
         var stEl = bd.querySelector('#cfState');
         var vibeEl = bd.querySelector('#cfVibe');
+        var fitEl = bd.querySelector('#cfFit');
         var permEl = bd.querySelector('#cfPerm');
         var go = bd.querySelector('#cfGo');
         var modeBox = bd.querySelector('#cfMode');
@@ -4766,7 +6821,7 @@
         var STYLE_HINT = {
           deco: '头像＋名字＋计时，按钮点一下才浮出',
           bubble: '先只留头像，点一下摊成整张小卡',
-          follow: '装饰档按钮收起，增频档按钮常显'
+          follow: '不加频档按钮收起，普通/高频档按钮常显'
         };
         function nightNow() {
           return !!(XZ.data && XZ.data.settings && XZ.data.settings.theme === 'night');
@@ -4798,6 +6853,7 @@
           if (alphaOut) alphaOut.textContent = fa + '%';
           if (alphaEl && String(alphaEl.value) !== String(fa)) alphaEl.value = fa;
           if (vibeEl) vibeEl.checked = XZ.apkFloatVibe();
+          if (fitEl) fitEl.checked = XZ.apkFloatFitOn();
           if (modeBox) Array.prototype.forEach.call(modeBox.querySelectorAll('button'), function (b) {
             var on = b.getAttribute('data-cf-mode') === fm;
             b.classList.toggle('on', on);
@@ -4814,6 +6870,15 @@
             b.setAttribute('aria-pressed', on ? 'true' : 'false');
           });
           if (mockGo) mockGo.textContent = fm === 'chat' ? '发送' : '回';
+          /* 陪伴三档的预览正文（2026-12-05）：示意屏里也写该档真要说的话，
+             别让六枚钮里后三枚点了跟小卡长得一模一样。 */
+          var mockTxt = mock ? mock.querySelector('.cf-txt') : null;
+          if (mockTxt) {
+            mockTxt.textContent = fm === 'watch' ? '正在翻看 · 还剩 8 分钟'
+              : fm === 'breathe' ? '我在，忙你的'
+              : fm === 'night' ? '陪你熬着 · 今天 2 小时'
+              : demo.last;
+          }
           if (cflState) cflState.textContent = !isApk ? '只在 APK 里生效（浏览器里用不上）'
             : (XZ.apkCallFloatOn() ? '开着 · 通话中跨应用显示' : '没开 · 只在序字卡内显示');
           var cs = XZ.callFloatStyle ? XZ.callFloatStyle() : 'deco';
@@ -4891,6 +6956,14 @@
           paint();
           XZ.toast(v ? '小窗来消息会轻震一下' : '小窗不震了 · 声音与通知照旧');
         });
+        /* 小窗等比缩小：只记本机偏好；浮窗页读同一个键（原生每次同步会叫一次
+           XZ.floatFit 让它即时生效）。 */
+        if (fitEl) fitEl.addEventListener('change', function () {
+          var v = XZ.apkFloatSetFit(fitEl.checked);
+          paint();
+          try { XZ.apkFloatSync({ cid: apkFloatPin || ((XZ.data && XZ.data.activeChat) || ''), body: '' }); } catch (e) {}
+          XZ.toast(v ? '小窗会随窗口大小等比缩小' : '小窗保持原来大小');
+        });
         if (modeBox) modeBox.addEventListener('click', function (e) {
           var b = e.target.closest('[data-cf-mode]'); if (!b) return;
           XZ.apkFloatSetMode(b.getAttribute('data-cf-mode')); paint();
@@ -4948,13 +7021,40 @@
      ⚠ 大小不在运行时拖：设置页预览里定好的 dp 直接当 CSS px 用（网页 1px=1dp）。 */
   var WEBFLOAT_ID = 'xzWebFloat';
   var KEY_WEBFLOAT_POS = 'xuzika-chatfloat-web-pos';
-  var webFloatEl = null, webFloatDrag = null;
+  var webFloatEl = null, webFloatDrag = null, webFloatTapGuard = 0;
   var webFloatDismiss = '', webFloatView = '';
   var webFloatPreFocus = null, webFloatLoadAt = 0;
   var wfSeenT = 0;
   var KEY_WEBFLOAT_BALL = 'xuzika-chatfloat-web-ball';
   var webFloatCollapsed = false;
   try { webFloatCollapsed = localStorage.getItem(KEY_WEBFLOAT_BALL) === '1'; } catch (e) {}
+  /* 2026-12-02（用户：IQOO Neo7 · 雨见浏览器——「小窗无法向上滚动查看之前的消息，
+     且小窗时设置的美化也不显示」）：
+     以前 wfPaint 每 700ms 把 .wf-body 整份 innerHTML 重写再 scrollTop=scrollHeight，
+     人往上一翻下一拍就被拉回底部；气泡也写死白灰两色，美化令牌一条没进来。
+     现在两件事各留一处状态：
+       wfBodySig/wfBodyCid —— 内容签名没变就不碰 DOM（图片、滚动、选区都活得下来）；
+       wfFollow            —— 贴底才跟着新消息走，人在翻历史就原地不动。
+     美化走 wfApplyLook：与聊天页 applyDeco 同一套令牌（气泡底色/字色/圆角/壁纸）。 */
+  var wfBodySig = '', wfBodyCid = '', wfFollow = true;
+  var wfBgKey = '', wfBgUrl = '', wfVvBound = false;
+  /* 可见区：键盘弹起时 visualViewport 比布局视口矮（浏览器工具栏动画只差几十像素，
+     不认）。返回的是布局坐标里的可见下缘，夹小窗时用。 */
+  function wfViewBox() {
+    var vw = window.innerWidth || 360, vh = window.innerHeight || 640;
+    var top = 0, left = 0;
+    var vv = window.visualViewport;
+    if (vv && vv.height > 0) {
+      var vt = vv.offsetTop || 0, vl = vv.offsetLeft || 0;
+      /* 只在「真的矮了一截」时认键盘（>24px）；否则窗口大小变化交给 innerHeight。 */
+      if (vt + vv.height < vh - 24) { vh = vt + vv.height; top = vt; left = vl; }
+    } else {
+      var kb = 0;
+      try { kb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xzk-kb')) || 0; } catch (e) {}
+      if (kb > 0) vh = Math.max(160, vh - kb);
+    }
+    return { w: vw, h: Math.max(120, vh), top: top, left: left };
+  }
   function wfCid() {
     if (!XZ.data) return '';
     return XZ.data.activeChat || (XZ.contactId ? XZ.contactId() : '');
@@ -4979,20 +7079,69 @@
     try { localStorage.setItem(KEY_WEBFLOAT_POS, JSON.stringify(o)); } catch (e) {}
   }
   function wfDefaultPos(mode, w, h) {
-    var vw = window.innerWidth || 360, vh = window.innerHeight || 640;
-    if (mode === 'caption') return { x: Math.max(8, (vw - w) / 2), y: Math.max(8, vh - h - 88) };
-    return { x: Math.max(8, vw - w - 12), y: Math.max(8, vh - h - 88) };
+    var vb = wfViewBox();
+    if (mode === 'caption') return { x: Math.max(8, (vb.w - w) / 2), y: Math.max(8 + vb.top, vb.top + vb.h - h - 88) };
+    return { x: Math.max(8, vb.w - w - 12), y: Math.max(8 + vb.top, vb.top + vb.h - h - 88) };
   }
   function wfClampPos(x, y, w, h) {
-    var vw = window.innerWidth || 360, vh = window.innerHeight || 640;
-    return { x: Math.max(4, Math.min(x, vw - w - 4)), y: Math.max(4, Math.min(y, vh - h - 4)) };
+    var vb = wfViewBox();
+    return {
+      x: Math.max(4 + vb.left, Math.min(x, vb.left + vb.w - w - 4)),
+      y: Math.max(4 + vb.top, Math.min(y, vb.top + vb.h - h - 4))
+    };
   }
   function wfLastText(cid) {
     var ms = (XZ.chat && cid) ? (XZ.chat(cid).msgs || []) : [];
     var m = ms.length ? ms[ms.length - 1] : null;
-    var t = m ? (XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || m.text || '') : (m.text || '')) : '';
+    var t = m ? (XZ.msgPreviewOf ? XZ.msgPreviewOf(m, cid) : (XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || m.text || '') : (m.text || ''))) : '';
     if (!t && m) t = m.kind === 'image' ? '[图片]' : m.kind === 'voice' ? '[语音]' : m.kind === 'poke' ? '[拍一拍]' : '';
     return String(t || '').replace(/\s+/g, ' ').trim();
+  }
+  /* 小窗吃与聊天页同一套美化令牌（2026-12-02）：
+     底色/字色/圆角/透明度/字号由 applyLook 写在 html 上，小窗是 body 的孩子，
+     天然继承；这里只补「这一位」的装扮覆盖（气泡色板、圆角、壁纸），
+     与 view-chuanxun 的 applyDeco 同一口径——否则小窗永远白灰两色。 */
+  function wfApplyLook(el, cid) {
+    var d = (XZ.decoOf && cid) ? XZ.decoOf(cid) : null;
+    var LOOK = XZ.LOOK || {};
+    var put = function (k, v) {
+      if (v === null || v === undefined || v === '') el.style.removeProperty(k);
+      else el.style.setProperty(k, v);
+    };
+    var look = function (list, i) {
+      var o = list && list[i];
+      return (o && typeof o === 'object') ? o : (list && list[0]);
+    };
+    /* 这一位挑的气泡色板（0＝随主题，摘掉内联，回落到 applyLook 写在 html 上的那份）。
+       用户自己在聊天美化里挑过 TA 气泡色时，同样以用户挑的为准（与 applyDeco 一致）。 */
+    var LLw = (XZ.lookOf ? (XZ.lookOf(cid) || {}) : {});
+    var LCUw = (LLw.cust && typeof LLw.cust === 'object') ? LLw.cust : {};
+    var lookTaSetW = !!(LCUw.taBg || LCUw.taInk ||
+      (LLw.ta !== null && LLw.ta !== undefined && LLw.ta !== '' && LLw.ta !== 0));
+    var ta = look(LOOK.ta, d && d.bub ? d.bub.ta : 0);
+    if (lookTaSetW) { put('--msg-in-bg', null); put('--msg-in-ink', null); }
+    else { put('--msg-in-bg', ta ? ta.bg : null); put('--msg-in-ink', ta ? ta.text : null); }
+    var rad = look(LOOK.radius, d && d.bub ? d.bub.radius : 0);
+    put('--chat-bubble-radius', rad ? rad.v : null);
+    /* 这一位的聊天壁纸（装扮 → 气泡·背景）：挂在 .wf-body 上，与 .cx 同一副铺法。 */
+    var key = (d && d.bg && d.bg.at) || '';
+    if (!key || !XZ.isIdbKey || !XZ.isIdbKey(key)) {
+      wfBgKey = ''; wfBgUrl = '';
+      put('--cx-img', null);
+      return;
+    }
+    if (key === wfBgKey) {
+      if (wfBgUrl) put('--cx-img', 'url("' + wfBgUrl + '")');
+      else put('--cx-img', null);
+      return;
+    }
+    wfBgKey = key;
+    if (!(XZ.media && XZ.media.src)) { wfBgUrl = ''; put('--cx-img', null); return; }
+    XZ.media.src(key.slice(XZ.IDB_PREFIX ? XZ.IDB_PREFIX.length : 0)).then(function (u) {
+      if (wfBgKey !== key) return;
+      wfBgUrl = u || '';
+      wfPaint();
+    }).catch(function () { wfBgKey = ''; wfBgUrl = ''; });
   }
   function wfEnsure() {
     if (webFloatEl && webFloatEl.isConnected) return webFloatEl;
@@ -5013,6 +7162,14 @@
         '<form class="wf-in"><button type="button" class="wf-plusb" data-wf="plus" aria-label="更多">+</button><input class="wf-input" type="text" autocomplete="off" placeholder="说点什么…" aria-label="回一句"><button type="submit" class="wf-send">发送</button></form>' +
       '</div>' +
       '<div class="wf-ball"><span class="wf-ava"></span><span class="wf-badge"></span></div>' +
+      /* 陪伴三档（2026-12-05）：头像（呼吸档外面套一圈会呼吸的晕）＋两行字。
+         形制跟小卡同一家，只是把「最后一句」换成此刻的状态；不加新色相。 */
+      '<div class="wf-comp">' +
+        '<span class="wf-comp-ava"><span class="wf-halo"></span><span class="wf-ava"></span></span>' +
+        '<span class="wf-comp-mid"><b class="wf-comp-t"></b><span class="wf-comp-s"></span></span>' +
+        '<span class="wf-badge"></span>' +
+        '<button type="button" class="wf-x" data-wf="close" aria-label="收起小窗">×</button>' +
+      '</div>' +
       '<div class="wf-caption"><span class="wf-dot"></span><span class="wf-txt"></span></div>' +
       '<div class="wf-card"><span class="wf-ava"></span><b class="wf-nm"></b><span class="wf-eye" hidden aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 12c2.4-3.6 5.5-5.4 9.2-5.4s6.8 1.8 9.2 5.4c-2.4 3.6-5.5 5.4-9.2 5.4S5.2 15.6 2.8 12Z"/><circle cx="12" cy="12" r="2.4"/></svg></span><span class="wf-last"></span><span class="wf-badge"></span>' +
       '<button type="button" class="wf-go" data-wf="reply">回</button><button type="button" class="wf-x" data-wf="close" aria-label="收起小窗">×</button></div>';
@@ -5044,6 +7201,7 @@
     function endDrag(e) {
       if (!webFloatDrag) return;
       var d = webFloatDrag; webFloatDrag = null;
+      if (d.moved) webFloatTapGuard = Date.now();   /* 拖完那一下 click 不当作点按（别把刚拖过的球又展开） */
       try { webFloatEl.releasePointerCapture(e.pointerId); } catch (err) {}
       if (webFloatCollapsed) {
         if (d.moved) {
@@ -5063,6 +7221,10 @@
           webFloatEl.style.left = lx + 'px';
         }
         wfPosSet(d.mode, lx, ly);
+      } else if (d.mode === 'watch' && XZ.openWatchInfo) {
+        /* 看着你这一档（2026-12-05）：点开就是监视说明层（谁在看、最近看到什么、
+           去监视页／收回这一位），比先跳聊天页再找那枚小标少一步。 */
+        try { XZ.openWatchInfo(); } catch (err) {}
       } else if (d.mode !== 'chat') {
         XZ.go('home');
       }
@@ -5070,6 +7232,7 @@
     webFloatEl.addEventListener('pointerup', endDrag);
     webFloatEl.addEventListener('pointercancel', endDrag);
     webFloatEl.addEventListener('click', function (e) {
+      if (Date.now() - webFloatTapGuard < 450) return;
       var b = e.target && e.target.closest ? e.target.closest('[data-wf]') : null;
       if (!b) {
         /* 球上没有按钮：点整枚球展开。 */
@@ -5122,6 +7285,11 @@
       }
     });
     var wfBody = webFloatEl.querySelector('.wf-body');
+    /* 滚动位置只有两种：贴底（跟新消息）或停住（人在翻历史）。
+       程序化贴底写 scrollTop 也会走到这儿，结论一样是贴底，没有来回抖。 */
+    wfBody.addEventListener('scroll', function () {
+      wfFollow = (wfBody.scrollHeight - wfBody.clientHeight - wfBody.scrollTop) < 48;
+    }, { passive: true });
     wfBody.addEventListener('click', function (e) {
       var v = e.target.closest ? e.target.closest('.wf-bvoice') : null;
       if (v) { XZ.floatPlayVoice(wfCid(), v.getAttribute('data-voice-mid')); return; }
@@ -5142,22 +7310,41 @@
       try { inp.focus(); } catch (err) {}
     });
     /* 手机输入法：fixed 元素不会自己让位，聚焦时先把浮窗挪到上方，
-       失焦再回原位。桌面（宽 > 520）不做这一手，免得打字时窗突然跳。 */
+       失焦再回原位。桌面（宽 > 520）不做这一手，免得打字时窗突然跳。
+       2026-12-02：键盘那 250ms 里只报一两拍 resize，所以聚焦后再补几拍重画——
+       wfPaint 会按 visualViewport 把高度夹到键盘上方，输入栏不会落到键盘后面。 */
     var wfInput = webFloatEl.querySelector('.wf-input');
     if (wfInput) {
       wfInput.addEventListener('focus', function () {
         if ((window.innerWidth || 0) > 520) return;
         webFloatPreFocus = { l: webFloatEl.style.left, t: webFloatEl.style.top };
-        var q = wfClampPos(12, 12, webFloatEl.offsetWidth, webFloatEl.offsetHeight);
-        webFloatEl.style.left = q.x + 'px';
-        webFloatEl.style.top = q.y + 'px';
+        /* 要打字了＝要看最新一句；贴底态交给后面的每一拍（键盘动画里高度会换）。 */
+        wfFollow = true;
+        wfPaint();
+        [80, 220, 420, 700].forEach(function (ms) {
+          setTimeout(function () { if (webFloatPreFocus) wfPaint(); }, ms);
+        });
       });
       wfInput.addEventListener('blur', function () {
         if (!webFloatPreFocus) return;
         webFloatEl.style.left = webFloatPreFocus.l;
         webFloatEl.style.top = webFloatPreFocus.t;
         webFloatPreFocus = null;
+        wfPaint();
       });
+    }
+    /* 键盘/窗口变化时重画：只重算尺寸与位置，内容签名没变就不碰 DOM。 */
+    if (!wfVvBound) {
+      wfVvBound = true;
+      var wfVvRepaint = function () {
+        if (webFloatEl && webFloatPreFocus && webFloatEl.style.display !== 'none') wfPaint();
+      };
+      document.addEventListener('xz:vp', wfVvRepaint);
+      window.addEventListener('resize', wfVvRepaint);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', wfVvRepaint);
+        window.visualViewport.addEventListener('scroll', wfVvRepaint);
+      }
     }
     return webFloatEl;
   }
@@ -5178,7 +7365,7 @@
       a.play().catch(function () { XZ.toast('浏览器把这个音频拦下了。'); });
     };
     if (m.inline) play(m.inline);
-    else if (m.media && XZ.media && XZ.media.url) XZ.media.url(m.media).then(play, function () { XZ.toast('这段语音已经不在本机上了。'); });
+    else if (m.media && XZ.media && XZ.media.src) XZ.media.src(m.media).then(play, function () { XZ.toast('这段语音已经不在本机上了。'); });
     else XZ.toast('这段语音没有可播放的音频');
     return true;
   };
@@ -5207,7 +7394,7 @@
       XZ.go('home');
     };
     if (m.inline) send(m.inline);
-    else if (m.media && XZ.media && XZ.media.url) XZ.media.url(m.media).then(send, function () { send(''); });
+    else if (m.media && XZ.media && (XZ.media.dataUrl || XZ.media.src)) (XZ.media.dataUrl || XZ.media.src)(m.media).then(send, function () { send(''); });
     else send('');
     return true;
   };
@@ -5232,9 +7419,21 @@
       document.body.appendChild(d);
     };
     if (m.inline) show(m.inline);
-    else if (m.media && XZ.media && XZ.media.url) XZ.media.url(m.media).then(show);
+    else if (m.media && XZ.media && XZ.media.src) XZ.media.src(m.media).then(show);
   }
   function collapseWebFloat() {
+    /* 收起时落点：用户拖过球就回球原来的那一格；没拖过的球别跳到屏幕正中，
+       按当前聊天窗的位置收过去（2026-12-15：「收起聊天悬浮窗后悬浮球不在原来位置」）。 */
+    if (webFloatEl && !webFloatCollapsed) {
+      try {
+        if (!wfPosGet('ball')) {
+          var rr = webFloatEl.getBoundingClientRect();
+          var bs = 54;
+          var bq = wfClampPos(rr.left + (rr.width - bs) / 2, rr.top, bs, bs);
+          wfPosSet('ball', bq.x, bq.y);
+        }
+      } catch (e) {}
+    }
     webFloatCollapsed = true;
     try { localStorage.setItem(KEY_WEBFLOAT_BALL, '1'); } catch (e) {}
     wfPaint();
@@ -5242,9 +7441,17 @@
   function expandWebFloat() {
     webFloatCollapsed = false;
     try { localStorage.removeItem(KEY_WEBFLOAT_BALL); } catch (e) {}
+    /* 从小球展开＝要看最新一句：清掉签名，让下一拍重画并贴底。 */
+    wfBodySig = ''; wfFollow = true;
     wfPaint();
   }
-  function wfShow() { if (webFloatEl) webFloatEl.style.display = 'flex'; }
+  function wfShow() {
+    if (!webFloatEl) return;
+    var wasHidden = !webFloatEl.style.display || webFloatEl.style.display === 'none';
+    webFloatEl.style.display = 'flex';
+    /* 从藏到显（切页回来/重开小窗）：重画一次并落到底，别停在旧滚动位置。 */
+    if (wasHidden) { wfBodySig = ''; wfFollow = true; }
+  }
   function wfHide() {
     if (wfSeenT) { clearTimeout(wfSeenT); wfSeenT = 0; }
     if (!webFloatEl) return;
@@ -5259,10 +7466,20 @@
     var c = XZ.contact ? XZ.contact(cid) : null;
     var mode = wfMode();
     var sz = wfSizeOf(mode);
-    var vw = window.innerWidth || 360, vh = window.innerHeight || 640;
+    /* 可见区（键盘弹起时是键盘上方那一截）：小窗的尺寸与落位都按它夹。 */
+    var vb = wfViewBox();
+    var vw = vb.w, vh = vb.h;
     var w = Math.min(sz.w, vw - 16);
     var h = Math.min(sz.h, vh - 140);
     if (mode === 'caption') w = Math.min(406, vw - 24);
+    /* 输入框聚焦时：整窗挪到可见区左上，高度夹到键盘上方（留 12px 边）。
+       以前只挪位置不夹高度——小窗比键盘上方的空当高时，输入栏就落到键盘后，
+       末条消息也被切掉半截（用户 2026-12-02 报的「输入栏遮住最后一条消息」）。 */
+    var focusFit = !!webFloatPreFocus;
+    if (focusFit && mode === 'chat') {
+      w = Math.max(180, Math.min(sz.w, vb.w - 24));
+      h = Math.max(150, Math.min(sz.h, vb.h - 24));
+    }
     var p = wfClampPos.apply(null, (function () {
       var q = wfPosGet(mode) || wfDefaultPos(mode, w, h);
       return [q.x, q.y, w, h];
@@ -5273,11 +7490,13 @@
     if (!last) last = '点开回一句';
     var unread = XZ.chatUnread ? XZ.chatUnread(cid) : 0;
     var face = lock === 'hidden' ? (XZ.face ? XZ.face() : '') : (cid && XZ.faceHTML ? XZ.faceHTML(cid) : '');
-    /* 被监视状态（2026-11-30）：小窗是「人不在聊天页」时唯一的窗口，
-       监视者有名有姓时在这儿点出来（只有一位联系人时就是这一位）。 */
-    var wby = (XZ.watchOn && XZ.watchOn() && XZ.watchByName) ? XZ.watchByName() : '';
-    var wseen = wby && XZ.watchSeenText ? XZ.watchSeenText() : '';
+    /* 露相窗（2026-12-04）：小窗是「人不在聊天页」时唯一的窗口，
+       但只在真的翻看的那一小段点名；窗口外连眼睛都不亮（全天监视不露相）。 */
+    var wby = (XZ.watchOn && XZ.watchByName && XZ.watchOn(cid)) ? XZ.watchByName(cid) : '';
+    var wseen = wby && XZ.watchSeenText ? XZ.watchSeenText(cid) : '';
     var isBall = !!webFloatCollapsed;
+    /* 正在拖动时（700ms 一次的同步重画）别把 left/top 写回旧值，否则手一拖就被拽回去、上下乱跳。 */
+    var draggingNow = !!(webFloatDrag && webFloatDrag.moved);
     if (isBall) {
       var bs = 54;
       var bp = wfPosGet('ball') || { x: Math.max(8, vw - bs - 12), y: Math.max(8, (vh - bs) / 2) };
@@ -5285,19 +7504,32 @@
       el.className = 'wf wf--ball' + (wby ? ' wf--watch' : '');
       el.style.width = bs + 'px';
       el.style.height = bs + 'px';
-      el.style.left = bp.x + 'px';
-      el.style.top = bp.y + 'px';
+      if (!draggingNow) {
+        el.style.left = bp.x + 'px';
+        el.style.top = bp.y + 'px';
+      }
     } else {
       el.className = 'wf wf--' + mode;
       el.style.width = w + 'px';
       el.style.height = h + 'px';
-      /* 输入法聚焦那会儿位置已临时挪到上方，tick 重画时别把它拽回底部。 */
-      if (!webFloatPreFocus) {
+      if (draggingNow) {
+        /* 拖动中保持手指当前落点 */
+      } else if (focusFit) {
+        el.style.left = (vb.left + 12) + 'px';
+        el.style.top = (vb.top + 12) + 'px';
+      } else if (!webFloatPreFocus) {
+        /* 输入法聚焦那会儿位置已临时挪到上方，tick 重画时别把它拽回底部。 */
         el.style.left = p.x + 'px';
         el.style.top = p.y + 'px';
       }
     }
     el.style.opacity = String((XZ.apkFloatAlpha ? XZ.apkFloatAlpha() : 100) / 100);
+    /* 与聊天页同一套美化令牌（气泡色板 / 圆角 / 这一位的壁纸）。 */
+    if (mode === 'chat') {
+      wfApplyLook(el, cid);
+      /* 自定义气泡 CSS 方案也带进小窗（bubCssApply 会同时铺 .cx 与 #xzWebFloat）。 */
+      if (XZ.bubCssApply) { try { XZ.bubCssApply(cid); } catch (e) {} }
+    }
     Array.prototype.forEach.call(el.querySelectorAll('.wf-ava'), function (a) { a.innerHTML = face; });
     Array.prototype.forEach.call(el.querySelectorAll('.wf-nm'), function (n) { n.textContent = name; });
     Array.prototype.forEach.call(el.querySelectorAll('.wf-eye'), function (e2) { e2.hidden = !wby; });
@@ -5310,6 +7542,22 @@
       return;
     }
     el.setAttribute('aria-label', '聊天小窗');
+    /* 陪伴三档（2026-12-05）：同一枚浮窗换正文，不再往里塞气泡。
+       watch 走状态（谁在翻看·剩几分钟·最近看到什么），breathe 走会呼吸的头像＋短句，
+       night 走深夜时长。三种都只读 floatCompanionOf，不在这里另写文案。 */
+    if (mode === 'watch' || mode === 'breathe' || mode === 'night') {
+      var co = floatCompanionOf(cid, lock);
+      var ct = '', cs = '', tone = '';
+      if (mode === 'watch') { ct = co.watch.title; cs = co.watch.meta; tone = co.watch.tone; }
+      else if (mode === 'breathe') { ct = co.breathe.line; cs = co.breathe.sub; }
+      else { ct = co.night.title; cs = co.night.meta; }
+      var ctEl = el.querySelector('.wf-comp-t'); if (ctEl) ctEl.textContent = ct;
+      var csEl = el.querySelector('.wf-comp-s'); if (csEl) csEl.textContent = cs;
+      el.classList.toggle('wf-tone-peek', tone === 'peek');
+      el.classList.toggle('wf-tone-night', mode === 'night');
+      el.setAttribute('aria-label', '陪伴小窗 · ' + ct + (cs ? '，' + cs : '') + '，点按打开聊天');
+      return;
+    }
     var txtEl = el.querySelector('.wf-txt'); if (txtEl) txtEl.textContent = last;
     var lastEl = el.querySelector('.wf-last'); if (lastEl) lastEl.textContent = last;
     if (mode === 'chat') {
@@ -5353,16 +7601,34 @@
             inner += XZ.esc(b.text);
           }
           var nameTag = (!mine && b.senderName) ? '<span class="wf-bname">' + XZ.esc(b.senderName) + '</span>' : '';
-          html += '<div class="wf-row wf-row--' + (mine ? 'me' : 'ta') + '">' +
+          html += '<div class="wf-row wf-row--' + (mine ? 'me' : 'ta') + ' msg ' + (mine ? 'msg-out' : 'msg-in') + '">' +
             (mine ? '' : '<span class="wf-bava">' + face + '</span>') +
-            '<span class="wf-bub">' + nameTag + inner + '</span></div>';
+            '<span class="wf-bub msg-bubble">' + nameTag + inner + '</span></div>';
         });
         if (typing) {
-          html += '<div class="wf-row wf-row--ta"><span class="wf-bava">' + face + '</span>' +
-            '<span class="wf-bub wf-bub--typing">' + XZ.esc(name) + ' 正在输入…</span></div>';
+          html += '<div class="wf-row wf-row--ta msg msg-in"><span class="wf-bava">' + face + '</span>' +
+            '<span class="wf-bub wf-bub--typing msg-bubble">' + XZ.esc(name) + ' 正在输入…</span></div>';
         }
-        body.innerHTML = html;
-        body.scrollTop = body.scrollHeight;
+        /* 内容签名：没变就一个字都不碰。以前每 700ms 整份 innerHTML 重写，
+           图片重新取、滚动被拉回底部——小窗里根本翻不了历史。 */
+        var sig = cid + '|' + lock + '|' + (typing ? 1 : 0) + '|' + html;
+        if (sig !== wfBodySig) {
+          var keepTop = body.scrollTop;
+          var cidChanged = !!wfBodyCid && wfBodyCid !== cid;
+          /* 以「重画前这一刻」的真实位置为准，别只信 scroll 事件：
+             程序化写 scrollTop 后事件是异步到的，同一拍先重画会把 40 又拉回底部
+             （_smoke_webfloat 的上滚两条就是撞在这个缝里）。 */
+          var gapNow = body.scrollHeight - body.clientHeight - keepTop;
+          var atBottom = gapNow < 48;
+          body.innerHTML = html;
+          wfBodySig = sig;
+          wfBodyCid = cid;
+          if (atBottom || cidChanged) { body.scrollTop = body.scrollHeight; wfFollow = true; }
+          else { body.scrollTop = keepTop; wfFollow = false; }
+        }
+        /* 键盘弹起时高度每一拍都在变（夹到键盘上方）：贴底态就继续贴底，
+           正在打字的这一屏永远露出最后一条；人自己翻上去（wfFollow=false）就不动。 */
+        if (focusFit && wfFollow) body.scrollTop = body.scrollHeight;
       }
       var inp = el.querySelector('.wf-input');
       if (inp) inp.placeholder = lock === 'hidden' ? '回一句…' : '说点什么…';
@@ -5383,6 +7649,8 @@
     }
   }
   XZ.webFloatSync = function () {
+    /* 系统浮窗页只画聊天页本身，不再叠站内浮窗。 */
+    if (XZ.floatPage && XZ.floatPage()) { wfHide(); return false; }
     /* APK 里只留系统浮层（2026-11-28 v189 的口径，这里补回）：站内浮窗是给浏览器/PWA 的
        替身——在 APK 里再浮一张，等于同一件事两个窗，还盖在自家设置页上。 */
     if (XZ.apk && XZ.apk.on && XZ.apk.on()) { wfHide(); return false; }
@@ -5401,8 +7669,14 @@
     var unread = XZ.chatUnread ? XZ.chatUnread(cid) : 0;
     var pend = XZ.data && XZ.data.cxReplyAtByCid ? XZ.data.cxReplyAtByCid[cid] : null;
     var when = XZ.apkFloatWhen ? XZ.apkFloatWhen() : 'always';
-    if (when === 'new' && !unread && !pend) { wfHide(); return false; }
-    if (!msgs.length && !pend) { wfHide(); return false; }
+    /* 陪伴三档是常驻的（2026-12-05）：它们不报消息、不催回复，按「只在新消息时」
+       收起来就没了意义；没聊过也照样浮着（正文会写「还没怎么用」这类状态）。 */
+    var wfCompanion = (function () {
+      var m = wfMode();
+      return m === 'watch' || m === 'breathe' || m === 'night';
+    })();
+    if (when === 'new' && !unread && !pend && !wfCompanion) { wfHide(); return false; }
+    if (!msgs.length && !pend && !wfCompanion) { wfHide(); return false; }
     if (!wfEnsure()) return false;
     wfShow();
     wfPaint();
@@ -5462,10 +7736,11 @@
     var chat = cid ? XZ.chat(cid) : null;
     if (chat && chat.msgs) ms = chat.msgs;
     var m = ms.length ? ms[ms.length - 1] : null;
-    if (last == null) last = m ? (XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || m.text || '') : (m.text || '')) : '';
+    if (last == null) last = m ? (XZ.msgPreviewOf ? XZ.msgPreviewOf(m, cid) : (XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || m.text || '') : (m.text || ''))) : '';
     /* 大尺寸小组件的两行旧话：次新、再前（最新那句已经在 last 那行）。 */
     var lines = ms.slice(Math.max(0, ms.length - 3), Math.max(0, ms.length - 1)).reverse().map(function (x) {
-      var tx = XZ.liveTextOf ? (XZ.liveTextOf(x, cid) || x.text || '') : (x.text || '');
+      var tx = XZ.msgPreviewOf ? XZ.msgPreviewOf(x, cid) : (XZ.liveTextOf ? (XZ.liveTextOf(x, cid) || x.text || '') : (x.text || ''));
+      if (x.kind === 'poke') return String(tx).slice(0, 30);
       return (x.from === 'me' ? '我：' : 'TA：') + String(tx).slice(0, 30);
     });
     var lock = XZ.apkLock();
@@ -5523,9 +7798,10 @@
       XZ.apkFloatRefresh();
     } else {
       APK_FLOAT_SETTINGS = false;
-      if (XZ.native && XZ.native.chatFloatHide) {
-        try { XZ.native.chatFloatHide(); } catch (e) {}
-      }
+      apkFloatHideNow();
+      /* 从浮窗回 App：浮窗页销毁时那轮回话钟也跟着没了；存档里挂着 cxReplyAt，
+         回前台按绝对时刻接回来（过点当场掷）。别只靠刷新/重进聊天页。 */
+      if (XZ.cxReplay) setTimeout(function () { try { XZ.cxReplay(); } catch (e) {} }, 300);
       /* 刚在别处切回来：如果他刚从系统设置页回来却仍然没授权，这里会再劝一次
          （一次会话只劝一次，由 apkFloatPermNote 自己把门）。 */
       try { XZ.apkFloatPermNote(false); } catch (e) {}
@@ -5625,35 +7901,34 @@
      点行展开参数（手风琴，同时只开一个）。
      数据层一字不动：PERMS / permOn / permSet 照旧，判定点照旧；
      控件 id 沿用旧回复设置（stRnOn / stMail* / mc* ……），量具照钩。
-     关掉开关只收行为，参数原样留着，切回来还是你那一档
-     （预设只切开关不动参数，同一条规矩）。
+     关掉开关只收行为，参数原样留着，切回来还是你那一档。
      顺手修的旧账：旧面板聊天「引用概率」与信箱「回信引用来信」共用
      id stQuote，改聊天那格会把 quoteLetterPct 一起写掉、信箱那格存不进
      ——现在聊天留 stQuote（quoteProb），信箱改名 stMailQuote（quoteLetterPct）。 */
-  var PERM_MAIL_ON = ['asChat', 'mailWrite', 'mailPush', 'dailyReply'];
-  function permPreset(k) {
-    var map = {};
-    XZ.PERMS.forEach(function (m) {
-      map[m.id] = k === 'chat' ? (m.id === 'lean')
-        : k === 'mail' ? (PERM_MAIL_ON.indexOf(m.id) >= 0)
-          : (m.def !== false);
-    });
-    return map;
-  }
-  var PERM_PRESETS = [
-    { k: 'chat', n: '只要聊天', sub: '只留聊天和表情包，其他全关' },
-    { k: 'mail', n: '聊天 + 信', sub: '再留写信、摊信和每日留言' },
-    { k: 'all', n: '恢复出厂', sub: '全部按出厂打开' }
-  ];
+  /* 2026-12-02 用户口径：这一页只有这些开关与参数，页顶那套「现在开着 N/M 项」
+     「只要聊天／聊天+信／恢复出厂」和「展开全部」都不再显示——功能不多，
+     再垫一层摘要与预设只是把真正的设置推下去。组别胶囊保留，用来分四组。 */
   /* 分组（2026-11-20 用户口径「应该按聊天、信箱分类」）：
      聊天＝回话的样子＋聊天里的主动行为（开口/红包）；信箱＝写信/摊信/提醒/留言；
      其余主动行为（装扮/日程/字符）与界面项各占一组。 */
   var TA_GROUPS = [
-    { n: '聊天' },
-    { n: '信箱' },
-    { n: 'TA 主动做的事' },
-    { n: '界面与其他' }
+    { n: '聊天', short: '聊天' },
+    { n: '信箱', short: '信箱' },
+    /* 主动组（2026-12-08 重排）：聊天里的主动行为（开口/红包/礼物/外卖/心愿）
+       从「聊天」组搬来，与换装扮、反问同一组——都是「TA 自己会做的事」。
+       泡泡/纸飞机/爱心/烟花/揉/日程/字符另立「小玩意」：那是玩具，不是主动开口。 */
+    { n: 'TA 主动做的事', short: '主动' },
+    { n: '小玩意', short: '小玩意' },
+    { n: '界面与其他', short: '其他' }
   ];
+  /* 页标题带上正在设置的那一位：多个联系人时不至于改错人。
+     名字为空就退回单纯的「回复设置」（页面极窄时标题自带省略号）。 */
+  function taPanelTitle() {
+    var n = XZ.contactName ? XZ.contactName() : '';
+    /* 出厂那一位就叫「联系人」/「TA」：这时的后缀只是噪音，仍写单纯的「回复设置」。 */
+    if (!n || n === '联系人' || n === 'TA') return '回复设置';
+    return '回复设置 · ' + n;
+  }
   /* 拼接符号白名单的中文名：跟 XZ.JOIN_SYMS 一一对位（下标即 data-i）。 */
   var SYM_LABEL = ['空格', '，', '。', '！', '？', '……', '——', '换行'];
 
@@ -5723,6 +7998,37 @@
 
   function taS() { return XZ.behaviorOf(XZ.contactId()); }
   function taD(v, d) { return v == null ? d : v; }
+  /* 五行小玩意的「去字卡库」入口（2026-12-16）：文案入字卡库后，从这一行直接跳过去
+     改系统预设、添/上传自己的字卡，不用自己去字卡库找第四枚页签。 */
+  function toyLibRow(id, kindName) {
+    return '<div class="row"><span class="k">文案字卡<small>系统预设 + 自己添/上传 · 在字卡库 → 小玩意 → ' + kindName + '</small></span>' +
+      '<button class="pbtn ghost" id="' + id + '" type="button">去改文案</button></div>';
+  }
+  /* 三件小玩意（吹泡泡／放爱心／放烟花）的间隔与概率读数（2026-12-08 用户：
+     「频率应该设置可以统一调整的功能，毕竟是一样的机制」→「还是不能调触发的概率啊」）。
+     新那行「小玩意一起调」要一次看到三格，而三格分住在 Bubbles / Sparks 两个模块里
+     （模块可能还没加载——冷启动直接开面板时 XZ.Sparks 还是 undefined），
+     都从这里读，读不到退回 settings，别让面板报 undefined。
+     ⚠ 概率三个键语义不同（吹泡泡那枚是「换他吹」，泡泡照样自己飘；爱心/烟花那两枚
+       才是「放不放」）——所以读数分开列，但**可以一起写**（写的是各自的键，
+       各模块照旧按自己的语义读，不是把三个 % 当成一个东西）。 */
+  function fxGaps() {
+    var s = taS();
+    var bub = (XZ.Bubbles && XZ.Bubbles.gapMin) ? XZ.Bubbles.gapMin() : taD(s.bubGapMin, 60);
+    var heart = (XZ.Sparks && XZ.Sparks.heartGap) ? XZ.Sparks.heartGap() : taD(s.heartGapMin, 60);
+    var fire = (XZ.Sparks && XZ.Sparks.fireGap) ? XZ.Sparks.fireGap() : taD(s.fireGapMin, 90);
+    var pb = (XZ.Bubbles && XZ.Bubbles.taPct) ? XZ.Bubbles.taPct() : taD(s.taBubPct, 10);
+    var ph = (XZ.Sparks && XZ.Sparks.heartPct) ? XZ.Sparks.heartPct() : taD(s.heartPct, 15);
+    var pf = (XZ.Sparks && XZ.Sparks.firePct) ? XZ.Sparks.firePct() : taD(s.firePct, 10);
+    return { bub: bub, heart: heart, fire: fire, pb: pb, ph: ph, pf: pf };
+  }
+  /* 「现在：…」那句也是现算的：单独改完某一行、或一起调之后，
+     paint() 会把它重写一遍（面板不重开，免得滚回顶上）。 */
+  function fxNowText(g) {
+    g = g || fxGaps();
+    return '现在：吹泡泡 ' + g.bub + ' 分 · ' + g.pb + '% ｜ 放爱心 ' + g.heart + ' 分 · ' +
+      g.ph + '% ｜ 放烟花 ' + g.fire + ' 分 · ' + g.pf + '%。';
+  }
   /* 存的都是 cfg() 规整后的整份（multiCard/asChat/mail/dailyMsg）：
      输入框里的数与判定时算的数必须同一份，否则面板写着 10、实际按 5 抽。 */
   function taSaveMc(patch) {
@@ -5750,6 +8056,100 @@
     XZ.save();
   }
 
+  /* ---------- 信箱（回复设置 · 2026-12-02 补全）----------
+     言字卡《信箱设置》分四节：信件内容 / TA 主动写信 / TA 回你的信 / 信里夹的图。
+     这边原来把它们全塞在一行「写信」的展开区里，收起时只看见「每天 N 封 · 回信 N%」，
+     用户读成「信箱的数据和概率不见了」。现在按这四节拆成四行，摘要直接写概率与区间；
+     另加一行「写信统计」，把这一册的收/寄/未读/字数与下一次排期摊开。
+     数据层仍是 XZ.mailCfg() / XZ.letterBook() / XZ.mailTodayCount()，一个字段没新立。 */
+  function mailWaitSay(a, b) {
+    if (b < 60) return a + '~' + b + ' 秒';
+    if (a >= 60) return (a / 60) + '~' + (b / 60) + ' 分';
+    return a + ' 秒~' + (b / 60) + ' 分';
+  }
+  function mailDay(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts);
+    return d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate();
+  }
+  function mailStatsOf(cid) {
+    var who = cid || XZ.contactId();
+    var book = XZ.letterBook(who) || [];
+    var recv = [], sent = [], days = {};
+    book.forEach(function (l) {
+      if (!l) return;
+      if (l.from === 'me') sent.push(l);
+      else recv.push(l);
+      if (l.t) days[new Date(l.t).toLocaleDateString('zh-CN')] = 1;
+    });
+    var proactive = recv.filter(function (l) { return l.kind !== 'reply'; });
+    var replies = recv.filter(function (l) { return l.kind === 'reply'; });
+    var unread = recv.filter(function (l) { return !l.read; }).length;
+    var fav = book.filter(function (l) { return !!l.fav; }).length;
+    var withImg = book.filter(function (l) {
+      return !!(l && (l.img || (Array.isArray(l.imgs) && l.imgs.length)));
+    }).length;
+    var words = function (arr) {
+      return arr.reduce(function (n, l) { return n + String((l && l.text) || '').length; }, 0);
+    };
+    return {
+      who: who,
+      book: book,
+      recv: recv.length,
+      sent: sent.length,
+      proactive: proactive.length,
+      replies: replies.length,
+      unread: unread,
+      fav: fav,
+      withImg: withImg,
+      words: words(book),
+      recvWords: words(recv),
+      sentWords: words(sent),
+      avgWords: Math.round(words(book) / Math.max(1, book.length)),
+      days: Object.keys(days).length,
+      first: book.length ? book[book.length - 1] : null,
+      last: book.length ? book[0] : null,
+      today: XZ.mailTodayCount(who)
+    };
+  }
+  function mailContentSum() {
+    var c = XZ.mailCfg();
+    var kinds = [];
+    if (c.useKaomoji) kinds.push('颜文字');
+    if (c.useEmoji) kinds.push('emoji');
+    return '一封 ' + c.minCards + '~' + c.maxCards + ' 张 · ' + (c.punct ? '随机标点' : '空格') +
+      (kinds.length ? ' · ' + kinds.join(' ') : '');
+  }
+  function mailWriteSum() {
+    var c = XZ.mailCfg();
+    return (c.on ? '' : '关 · ') + '每天 ' + c.daily + ' 封 · ' + c.pct + '% · 隔 ' + gapSay(c.minMin, c.maxMin);
+  }
+  function mailReplySum() {
+    var s = taS(), c = XZ.mailCfg();
+    return '回信 ' + c.replyPct + '% · 等 ' + mailWaitSay(c.replyMin, c.replyMax) +
+      ' · 引用 ' + taD(s.quoteLetterPct, 25) + '% · 提及 ' + taD(s.mentionChatPct, 30) + '%';
+  }
+  function mailImgSum() {
+    var c = XZ.mailCfg();
+    var kinds = [];
+    if (c.attachSticker) kinds.push('表情包');
+    if (c.attachImage) kinds.push('图片');
+    return (kinds.length ? kinds.join(' · ') : '两类都不夹') + ' · ' + c.minImages + '~' + c.maxImages + ' 张';
+  }
+  function mailStatsSum() {
+    var st = mailStatsOf();
+    return '今天 ' + st.today + ' 封 · 收 ' + st.recv + ' / 寄 ' + st.sent + ' · 未读 ' + st.unread;
+  }
+  function mailNextSay(st) {
+    var c = XZ.mailCfg();
+    if (!c.on) return '主动写信关着';
+    if (c.daily <= 0) return '每天 0 封＝不主动写';
+    var at = (XZ.data.mailAt || {})[st.who] || 0;
+    if (at > Date.now()) return '约 ' + XZ.leftText(at - Date.now()) + '后';
+    if (st.today >= c.daily) return '今天额度用完，明早再排';
+    return '还没排，下一次点检排上';
+  }
+
   /* 行为注册表。g＝组下标；swId＝行尾开关的输入框 id（旧 id 沿用，量具照钩）；
      perm＝权限 id（有就带 data-perm，走 permOn/permSet——跟旧权限中心同一把尺）；
      sum＝状态摘要（实时算）；sumId＝摘要挂旧 id（mcSum/mailSum/dmSum，旧量具读它）；
@@ -5763,7 +8163,26 @@
           '<div class="num"><input class="input" id="stMin" type="number" min="1" max="600" value="' + taS().replyMin + '">' +
           '<span>~</span><input class="input" id="stMax" type="number" min="1" max="600" value="' + taS().replyMax + '"></div></div>' +
           '<div class="row"><span class="k">一次最多几条</span>' +
-          '<div class="num"><input class="input" id="stBub" type="number" min="1" max="5" value="' + taS().bubbles + '"></div></div>';
+          '<div class="num"><input class="input" id="stBub" type="number" min="1" max="5" value="' + taS().bubbles + '"></div></div>' +
+          '<p class="hint">视频通话默认实时回复，快到零点几秒，通话里点「实时回复」那枚可关掉、恢复这里的等待节奏；语音通话（以及没在通话的聊天）＝按上面这段等待时间走。</p>';
+      } },
+    { g: 0, id: 'cardSearch', name: '翻字卡动画', swId: 'stCardSearchAutoOn',
+      swGet: function () { return taS().cardSearchAutoOn !== false; },
+      swSet: function (v) { taS().cardSearchAutoOn = !!v; XZ.touch(); },
+      sum: function () {
+        var s = taS();
+        if (s.cardSearchAutoOn === false) return '关 · 只保留点三点查看';
+        return '自动翻开 ' + taD(s.cardSearchPct, 25) + '% · 冷却 ' + taD(s.cardSearchCoolMin, 10) + ' 分';
+      },
+      body: function () {
+        var s = taS();
+        return '<p class="hint">联系人准备回复时，像翻真实字卡一样找一张。自动翻开只在这一轮第一条前出现；第一条落地就收起，后面几条不会重复弹。关掉总开关或把概率写成 0，都只保留点「正在输入」三点手动查看。</p>' +
+          '<div class="row"><span class="k">自动翻开概率<small>总开关开着时每次准备回复掷一次；0＝从不自动弹</small></span>' +
+          '<div class="num"><input class="input" id="stCardSearchPct" type="number" min="0" max="100" value="' + taD(s.cardSearchPct, 25) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">自动翻开冷却<small>同一位两次自动翻开至少隔多久；0＝不冷却。手动点三点不受限制</small></span>' +
+          '<div class="num"><input class="input" id="stCardSearchCoolMin" type="number" min="0" max="1440" value="' + taD(s.cardSearchCoolMin, 10) + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">试看一次<small>不发消息，直接看翻卡动画与声音</small></span>' +
+          '<button class="pbtn ghost" id="stCardSearchPreview" type="button">试看一次</button></div>';
       } },
     { g: 0, id: 'cont', name: '点名字让 TA 接着说', swId: 'csName',
       swGet: function () { return taS().csTriggerName !== false; },
@@ -5771,11 +8190,27 @@
          全挂在 paintHero 上，靠 xz:data 重画。只落盘不派事件＝面板关掉了，
          聊天页名字还亮着手型、按下去没反应（2026-11-19 量具 [6] 逮到的）。 */
       swSet: function (v) { taS().csTriggerName = !!v; XZ.touch(); },
-      sum: function () { var s = taS(); return (s.csTriggerName === false ? '关 · ' : '') + (s.csNormal ? '按正常回复时间' : '立即快速回一条'); },
-      body: function () {
-        return '<div class="row"><span class="k">按正常回复时间<small>关着＝点名字后立即快速回一条；打开后按等待时长与条数回</small></span>' +
-          '<input type="checkbox" class="sw" id="csNormal"' + (taS().csNormal ? ' checked' : '') + '></div>';
-      } },
+      /* 摘要不照抄下面那两枚的字：说的是「这样选之后会怎样」，
+         与别的行「关 · …」同一副写法（关着就直接说名字不可点）。 */
+      sum: function () {
+        var s = taS();
+        if (s.csTriggerName === false) return '关 · 名字不可点';
+        return s.csNormal ? '照「回话节奏」等' : '点完马上答一句';
+      },
+      /* 回法两档（2026-12-03 用户：「需要在回复设置里新增，可以切换这个功能的模式，
+         是立即发送消息，还是切换为按回复时长」）：原来它是参数区里一枚复选框
+         （点开这一行才看得见），读作「没有这个设置」。搬成行上常驻的两段开关——
+         进来就能切，与「回话节奏」同一处口径。
+           fast   ＝立即快速回一条（出厂；300~1000ms、条数封顶一条）；
+           normal ＝按 replyMin~replyMax 等、条数照 bubbles 掷。
+         ⚠ 存的仍是 settings.csNormal 那一格（id 也沿用 csNormal），老档与量具不用迁移。 */
+      seg: {
+        id: 'csNormal', label: '点名字后的回法',
+        get: function () { return taS().csNormal ? 'normal' : 'fast'; },
+        set: function (v) { taS().csNormal = (v === 'normal'); XZ.touch(); },
+        opts: [{ v: 'fast', n: '立即回一条' }, { v: 'normal', n: '按回复时长' }]
+      },
+      tip: '立即回一条＝点完马上答一句；按回复时长＝照上面「回话节奏」的等待与条数回。' },
     { g: 0, id: 'rn', name: '已读不回', swId: 'stRnOn', perm: 'rnOn',
       swGet: function () { return XZ.permOn('rnOn'); },
       swSet: function (v) { XZ.permSet('rnOn', v); },
@@ -5847,13 +8282,16 @@
         return '<div class="row"><span class="k">概率<small>说完一句再附一张颜文字卡（不抢正文）；0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stKao" type="number" min="0" max="100" value="' + taD(taS().kaomojiProb, 5) + '"><span>%</span></div></div>';
       } },
-    { g: 0, id: 'quote', name: '引用你的话', perm: 'quote',
+    { g: 0, id: 'quote', name: '引用', perm: 'quote',
       swGet: function () { return XZ.permOn('quote'); },
       swSet: function (v) { XZ.permSet('quote', v); },
-      sum: function () { return taD(taS().quoteProb, 30) + '%'; },
+      sum: function () { var s = taS(); return '你的 ' + taD(s.quoteProb, 30) + '% · 自己 ' + taD(s.quoteSelfProb, 15) + '%'; },
       body: function () {
-        return '<div class="row"><span class="k">概率<small>回话带上你最近一条话的引用块；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stQuote" type="number" min="0" max="100" value="' + taD(taS().quoteProb, 30) + '"><span>%</span></div></div>';
+        var s = taS();
+        return '<div class="row"><span class="k">引用你的话<small>回话带上你最近一条话的引用块；0＝从不</small></span>' +
+          '<div class="num"><input class="input" id="stQuote" type="number" min="0" max="100" value="' + taD(s.quoteProb, 30) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">引用自己的话<small>掷中「引用」后，改引 TA 自己最近一句的概率；0＝永远只引你的话（自己还没说过话时也照旧引你的）</small></span>' +
+          '<div class="num"><input class="input" id="stQuoteSelf" type="number" min="0" max="100" value="' + taD(s.quoteSelfProb, 15) + '"><span>%</span></div></div>';
       } },
     { g: 0, id: 'recall', name: '撤回又补发', more: true, perm: 'recall',
       swGet: function () { return XZ.permOn('recall'); },
@@ -5873,34 +8311,21 @@
         return '<div class="row"><span class="k">收进【喜欢】<small>TA 发出、或你从面板发出表情包 / 颜文字 / emoji 时记进「喜欢」的概率；0＝从不。【想收到】在面板里点一下让 TA 抽，不走概率</small></span>' +
           '<div class="num"><input class="input" id="stFavLike" type="number" min="0" max="100" value="' + taD(taS().stkLikePct, 6) + '"><span>%</span></div></div>';
       } },
-    /* 被监视状态（2026-11-30）：全站随机的时段，不按这一位分账。
-       监视期里 TA 会引用/转来别处会话的话，你也可以从别处挑一句来引。
-       多选转发不归这枚开关管——那是常驻能力。 */
-    { g: 0, id: 'watch', name: '被监视状态', more: true, swId: 'stWatchOn',
+    /* 监视（2026-12-04 收口）：全天常驻、多人、按人开关。
+       这里只留总开关与摘要；逐位开关、露相节奏、休息/护眼/夜间都在 #/watch。 */
+    { g: 2, id: 'watch', name: '监视', more: true, swId: 'stWatchOn',
       swGet: function () { return XZ.watchCfg().on; },
       swSet: function (v) { XZ.watchSet({ on: !!v }); },
-      sum: function () { return XZ.watchStatusText(); },
+      sum: function () { return XZ.watchGlobalText ? XZ.watchGlobalText() : XZ.watchStatusText(); },
       body: function () {
-        var c = XZ.watchCfg();
-        return '<div class="row"><span class="k">被看见的概率<small>每次点检掷一次；0＝永远不会进入监视期</small></span>' +
-          '<div class="num"><input class="input" id="stWatchPct" type="number" min="0" max="100" value="' + c.pct + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">隔多久点检一次<small>两次掷签之间的随机区间（分钟）</small></span>' +
-          '<div class="num"><input class="input" id="stWatchMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
-          '<span>~</span><input class="input" id="stWatchMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
-          '<div class="row"><span class="k">每次持续多久<small>一段监视期的长度区间（分钟）</small></span>' +
-          '<div class="num"><input class="input" id="stWatchDurMin" type="number" min="1" max="180" value="' + c.durMin + '">' +
-          '<span>~</span><input class="input" id="stWatchDurMax" type="number" min="1" max="180" value="' + c.durMax + '"><span>分</span></div></div>' +
-          '<div class="row"><span class="k">期间跨会话引用<small>监视期里，TA 回话改成引用别处会话一句话的概率；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stWatchQuote" type="number" min="0" max="100" value="' + c.quotePct + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">期间跨会话转发<small>监视期里，TA 把别处一段消息转给当前会话的概率；0＝从不。两次之间至少隔 3 分钟</small></span>' +
-          '<div class="num"><input class="input" id="stWatchLeak" type="number" min="0" max="100" value="' + c.leakPct + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">现在试一次<small>按当前「每次持续多久」立刻进入监视，不用等下一次点检</small></span>' +
-          '<button class="pbtn ghost" id="stWatchTry" type="button">试一次</button></div>' +
-          '<p class="hint">监视期对全站所有会话生效；聊天页左上角只留一枚很小的提示。多选转发不归这枚开关管。</p>';
+        return '<p class="hint">监视是全天常驻的：开着的单聊联系人能看到你全部单聊、聊天历史、跨会话、使用时长与作息；群聊不参与。' +
+          '平时不露标——只在某一位真的翻看的那一小段，聊天页才出现「正在翻看」；引用别处的话、转来一段则全天都可能（按冷却管节奏）。' +
+          '逐位开关、露相节奏、休息、护眼与夜间限用都在「监视」页。</p>' +
+          '<button class="pbtn ghost wide" id="stWatchGo" type="button">去 监 视 页</button>';
       } },
 
     /* 主动开口＝聊天里的主动行为，归「聊天」组（2026-11-20 按聊天／信箱分类）。 */
-    { g: 0, id: 'as', name: '主动开口', swId: 'stAsOn', perm: 'asChat',
+    { g: 2, id: 'as', name: '主动开口', swId: 'stAsOn', perm: 'asChat', sub: '聊天里的主动行为',
       swGet: function () { return XZ.asCfg().on; },
       swSet: function (v) { taSaveAs({ on: !!v }); },
       /* 摘要补「群 N%」（2026-12-01）：落进群聊的概率是这一组最容易忘的参数，
@@ -5919,7 +8344,7 @@
           '<div class="row"><span class="k">落进群聊的概率<small>开口那一句有多大发进他所在的群（几位成员的群各分一点）；0＝只落单聊。群没有自己的钟，都是成员开口落进去的</small></span>' +
           '<div class="num"><input class="input" id="stAsGrp" type="number" min="0" max="100" value="' + c.grpPct + '"><span>%</span></div></div>';
       } },
-    { g: 0, id: 'rpAuto', name: 'TA 自动发红包', perm: 'rpAuto',
+    { g: 2, id: 'rpAuto', name: 'TA 自动发红包', perm: 'rpAuto',
       swGet: function () { return XZ.permOn('rpAuto'); },
       swSet: function (v) { XZ.permSet('rpAuto', v); },
       sum: function () { var a = XZ.rpAutoCfg(); return (XZ.permOn('rpAuto') ? '' : '关 · ') + taD(a.pct, 4) + '% · 一天最多 ' + (a.daily || '不限') + ' 枚'; },
@@ -5930,22 +8355,37 @@
           '<div class="row"><span class="k">一天最多几枚<small>发够就收手；0＝不限。钱从 TA 的余额里扣，不够也照发</small></span>' +
           '<div class="num"><input class="input" id="stRpDaily" type="number" min="0" max="99" value="' + taD(a.daily, 5) + '"><span>枚</span></div></div>';
       } },
-    { g: 0, id: 'giftAuto', name: 'TA 自动送礼物', perm: 'giftAuto',
+    { g: 2, id: 'giftAuto', name: 'TA 自动送礼物', perm: 'giftAuto',
       swGet: function () { return XZ.permOn('giftAuto'); },
       swSet: function (v) { XZ.permSet('giftAuto', v); },
-      sum: function () { var a = XZ.giftAutoCfg(); return (XZ.permOn('giftAuto') ? '' : '关 · ') + taD(a.pct, 5) + '% · 一天最多 ' + (a.daily || '不限') + ' 件'; },
+      sum: function () {
+        var a = XZ.giftAutoCfg();
+        return (XZ.permOn('giftAuto') ? '' : '关 · ') + taD(a.pct, 5) + '% · 一天最多 ' + (a.daily || '不限') + ' 件' +
+          (a.noPct > 0 ? ' · 小戏 ' + a.noPct + '%' : '') +
+          (a.cardPct > 0 ? ' · 留言字卡 ' + a.cardPct + '%' : '');
+      },
       body: function () {
         var a = XZ.giftAutoCfg();
         return '<p class="hint">你发消息后独立掷一次，不是送你礼物的回赠；夜里和群聊不触发。</p>' +
           '<div class="row"><span class="k">概率<small>每次触发掷一次；0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stGiftPct" type="number" min="0" max="100" value="' + taD(a.pct, 5) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">一天最多几件<small>发够就收手；0＝不限。钱从 TA 的余额里扣，不够也照送</small></span>' +
-          '<div class="num"><input class="input" id="stGiftDaily" type="number" min="0" max="99" value="' + taD(a.daily, 3) + '"><span>件</span></div></div>';
+          '<div class="num"><input class="input" id="stGiftDaily" type="number" min="0" max="99" value="' + taD(a.daily, 3) + '"><span>件</span></div></div>' +
+          /* 拒收的小戏（2026-12-05）：摆在同一个面板里，与「送不送」分开——
+             它管的是**他已经送到你手上那张卡**长什么样，不是他送不送。 */
+          '<div class="row"><span class="k">拒收的小戏<small>他送的礼物卡上带一枚「拒收」——点了拒不掉：他会哄你几句，最后还是替你收下。0＝不出现</small></span>' +
+          '<div class="num"><input class="input" id="stGiftNo" type="number" min="0" max="100" value="' + taD(a.noPct, 45) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">哄几回才收下<small>点几次「拒收」之后他就不问了，直接替你收</small></span>' +
+          '<div class="num"><input class="input" id="stGiftNoR" type="number" min="1" max="4" value="' + taD(a.noRounds, 3) + '"><span>回</span></div></div>' +
+          /* 收礼后留言用字卡（2026-12-06 用户口径）：两个方向共用这一格——
+             卡上那句「像正常聊天一样用字卡」的概率，张数与拼接跟聊天回话同一套。 */
+          '<div class="row"><span class="k">收礼后留言用字卡<small>他收下你的礼物、或你收下他的礼物之后补的那句，有这么多概率走字卡（张数与拼接跟正常聊天同一套），其余用预设话术。0＝全用预设</small></span>' +
+          '<div class="num"><input class="input" id="stGiftCardPct" type="number" min="0" max="100" value="' + taD(a.cardPct, 40) + '"><span>%</span></div></div>';
       } },
     /* TA 请你吃外卖（2026-11-24）：开关本体是行尾那枚 stWmAutoOn（permSet takeoutAuto）。
        概率／间隔／一天几顿都写进 settings.takeoutAutoCfg —— XZ.takeoutAutoCfg 返回的
        就是判定时读的那份对象，改完 save 即落盘，面板与钟不会各说各话。 */
-    { g: 0, id: 'takeoutAuto', name: 'TA 请你吃外卖', swId: 'stWmAutoOn', perm: 'takeoutAuto',
+    { g: 2, id: 'takeoutAuto', name: 'TA 请你吃外卖', swId: 'stWmAutoOn', perm: 'takeoutAuto',
       swGet: function () { return XZ.permOn('takeoutAuto'); },
       swSet: function (v) { XZ.permSet('takeoutAuto', v); },
       sum: function () {
@@ -5963,8 +8403,29 @@
           '<div class="row"><span class="k">一天最多几顿<small>按人各算；0＝不限。钱从 TA 的余额里扣，不够也照点</small></span>' +
           '<div class="num"><input class="input" id="stWmDaily" type="number" min="0" max="99" value="' + c.daily + '"><span>顿</span></div></div>';
       } },
-    /* ---- 信箱（2026-11-20 按聊天／信箱分类）----
-       写信行的参数照言字卡《信箱设置》分四节摆：信件内容 / TA 主动写信 / TA 回你的信 / 信里夹的图。 */
+    /* TA 发橱窗 / 心愿卡（2026-12-04 用户：「这个概率可以在设置里由用户自己调整」）。
+       两枚概率都落在他「本来会送礼 / 点外卖」的那一拍里，不另开钟；各一天最多一张。
+       写 settings.byCid[cid].wishTaPct，读口是 XZ.wishTaCfg()。 */
+    { g: 2, id: 'taWish', name: 'TA 发橱窗 / 心愿卡',
+      sum: function () { var w = XZ.wishTaCfg(); return '分享 ' + w.share + '% · 求购 ' + w.ask + '%'; },
+      body: function () {
+        var w = XZ.wishTaCfg();
+        return '<p class="hint">他主动送礼、或主动点外卖的那一拍里，先按「求购」掷一次、没中再按「分享」掷一次；中了就发一张卡，这一拍不再送东西。两边各一天最多一张。</p>' +
+          '<div class="row"><span class="k">求购<small>「想让你给我买」；你应下才花你的钱</small></span>' +
+          '<div class="num"><input class="input" id="stWishAsk" type="number" min="0" max="100" value="' + w.ask + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">分享<small>「给你看看」；不花钱，也不用你回应</small></span>' +
+          '<div class="num"><input class="input" id="stWishShare" type="number" min="0" max="100" value="' + w.share + '"><span>%</span></div></div>';
+      } },
+    /* ---- 信箱（2026-11-20 按聊天／信箱分类；2026-12-02 补全）----
+       照言字卡《信箱设置》四节拆行：信件内容 / TA 主动写信 / TA 回你的信 / 信里夹的图；
+       另加一行「写信统计」把这一册的数据摊开（收/寄/未读/字数/排期）。 */
+    { g: 1, id: 'mailStats', name: '写信统计',
+      sum: mailStatsSum,
+      body: function () {
+        return '<div id="taMailStats"></div>' +
+          '<div class="row"><span class="k">去信箱<small>看信、写信、翻这一位的往来</small></span>' +
+          '<button class="pbtn ghost" id="taMailGo" type="button">去信箱</button></div>';
+      } },
     { g: 1, id: 'mailNotice', name: '来信提醒',
       sum: function () { return '提醒' + noticeLabel('letterMode'); },
       body: function () {
@@ -5972,58 +8433,74 @@
           noticeSegHTML('taMailNotice', 'letterMode') +
           '<div class="pv-slot" id="taMailNoticePv">' + XZ.noticePreviewHTML('letterMode', noticeModeOf('letterMode')) + '</div>';
       } },
-    { g: 1, id: 'mail', name: '写信', swId: 'stMailOn', perm: 'mailWrite', sumId: 'mailSum',
-      swGet: function () { return XZ.mailCfg().on; },
-      swSet: function (v) { taSaveMail({ on: !!v }); },
+    { g: 1, id: 'mailContent', name: '信件内容',
+      sum: mailContentSum,
       body: function () {
         var c = XZ.mailCfg();
-        return '<p class="hint">来信提醒的形式在上一行「来信提醒」里选（同一份设置）。</p>' +
-          '<div class="ta-sub">信件内容</div>' +
-          '<div class="row"><span class="k">一封信几张卡<small>一张＝一句；一封信是一整页话，不是一两句（出厂 10~25，最多 999）</small></span>' +
+        return '<p class="hint">一封信是好几张字卡拼成的一整页话，不是一两句；出厂 10~25 张，最多 999 张。颜文字与 emoji 是文本卡，能进正文；表情包和图片走下一组「信里夹的图」。</p>' +
+          '<div class="row"><span class="k">一封信几张卡<small>一张＝一句</small></span>' +
           '<div class="num"><input class="input" id="stMailCardMin" type="number" min="1" max="999" value="' + c.minCards + '">' +
           '<span>~</span><input class="input" id="stMailCardMax" type="number" min="1" max="999" value="' + c.maxCards + '"><span>张</span></div></div>' +
-          '<div class="row"><span class="k">信内拼接随机标点<small>关着＝卡与卡固定空格相连</small></span>' +
+          '<div class="row"><span class="k">信内拼接随机标点<small>关＝只用空格</small></span>' +
           '<input type="checkbox" class="sw" id="stMailPunct"' + (c.punct ? ' checked' : '') + '></div>' +
           '<div class="row"><span class="k">信里也用颜文字<small>关掉＝组信只取主字卡</small></span>' +
           '<input type="checkbox" class="sw" id="stMailKao"' + (c.useKaomoji ? ' checked' : '') + '></div>' +
-          '<div class="row"><span class="k">信里也用 emoji<small>同上，另一类小表情</small></span>' +
-          '<input type="checkbox" class="sw" id="stMailEmoji"' + (c.useEmoji ? ' checked' : '') + '></div>' +
-          '<div class="ta-sub">TA 主动写信</div>' +
-          '<div class="row"><span class="k">每天最多几封<small>只数他自己写的；回信不算。0＝不写</small></span>' +
+          '<div class="row"><span class="k">信里也用 emoji<small>另一类小表情</small></span>' +
+          '<input type="checkbox" class="sw" id="stMailEmoji"' + (c.useEmoji ? ' checked' : '') + '></div>';
+      } },
+    { g: 1, id: 'mail', name: 'TA 主动写信', swId: 'stMailOn', perm: 'mailWrite', sumId: 'mailSum',
+      swGet: function () { return XZ.mailCfg().on; },
+      swSet: function (v) { taSaveMail({ on: !!v }); },
+      sum: mailWriteSum,
+      body: function () {
+        var c = XZ.mailCfg();
+        return '<p class="hint">TA 自己按节奏寄来的信；回你的信不占这里的每日额度，在下一行单独设。每天填 0＝不主动写；到点掷概率没中就等下一次钟，钟在下面的区间里随机排。</p>' +
+          '<div class="row"><span class="k">每天最多几封<small>回信不算</small></span>' +
           '<div class="num"><input class="input" id="stMailDaily" type="number" min="0" max="20" value="' + c.daily + '"><span>封</span></div></div>' +
-          '<div class="row"><span class="k">到点掷概率<small>每次钟响掷一次；没中就等下一次钟</small></span>' +
+          '<div class="row"><span class="k">到点掷概率<small>每次钟响掷一次</small></span>' +
           '<div class="num"><input class="input" id="stMailPct" type="number" min="0" max="100" value="' + c.pct + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">隔多久排一次钟<small>两次钟之间的随机区间（分钟）</small></span>' +
+          '<div class="row"><span class="k">隔多久排一次钟<small>两次钟之间的随机区间</small></span>' +
           '<div class="num"><input class="input" id="stMailGapMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
           '<span>~</span><input class="input" id="stMailGapMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
-          '<div class="ta-sub">TA 回你的信</div>' +
-          '<div class="row"><span class="k">我寄出后回信概率<small>100＝每封都回；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stMailReplyPct" type="number" min="0" max="100" value="' + c.replyPct + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">回信等多久<small>寄出到回信之间的随机区间（秒）</small></span>' +
-          '<div class="num"><input class="input" id="stMailReplyMin" type="number" min="1" max="3600" value="' + c.replyMin + '">' +
-          '<span>~</span><input class="input" id="stMailReplyMax" type="number" min="1" max="3600" value="' + c.replyMax + '"><span>秒</span></div></div>' +
-          '<div class="row"><span class="k">回信引用来信<small>回信有概率把你信里的话抬进正文（0＝从不）</small></span>' +
-          '<div class="num"><input class="input" id="stMailQuote" type="number" min="0" max="100" value="' + taD(taS().quoteLetterPct, 25) + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">回信提及聊天<small>回信有概率提你在聊天里说过的话（0＝从不）</small></span>' +
-          '<div class="num"><input class="input" id="stMention" type="number" min="0" max="100" value="' + taD(taS().mentionChatPct, 30) + '"><span>%</span></div></div>' +
-          '<div class="ta-sub">信里夹的图</div>' +
-          '<div class="row"><span class="k">信里夹表情包<small>字卡库「表情包」那一类真图</small></span>' +
-          '<input type="checkbox" class="sw" id="stMailImgStk"' + (c.attachSticker ? ' checked' : '') + '></div>' +
-          '<div class="row"><span class="k">信里夹图片<small>字卡库「图片」那一类真图</small></span>' +
-          '<input type="checkbox" class="sw" id="stMailImgPic"' + (c.attachImage ? ' checked' : '') + '></div>' +
-          '<div class="row"><span class="k">一封信夹几张图<small>下限 0＝有时不夹；上下都 0＝一封不夹</small></span>' +
-          '<div class="num"><input class="input" id="stMailImgMin" type="number" min="0" max="9" value="' + c.minImages + '">' +
-          '<span>~</span><input class="input" id="stMailImgMax" type="number" min="0" max="9" value="' + c.maxImages + '"><span>张</span></div></div>' +
           '<p class="hint" id="mailStat"></p>' +
           '<div class="row"><span class="k">现在就试一封<small>不走概率与每日额度，直接落一封看样子（机制不变）</small></span>' +
           '<button class="pbtn ghost" id="stMailTest" type="button">试一封</button></div>';
+      } },
+    { g: 1, id: 'mailReply', name: 'TA 回你的信',
+      sum: mailReplySum,
+      body: function () {
+        var c = XZ.mailCfg();
+        return '<p class="hint">你寄出一封之后，TA 按这里的概率与等待回信；回信不占「TA 主动写信」的每日额度。引用与提及都填 0＝从不。</p>' +
+          '<div class="row"><span class="k">我寄出后回信概率<small>100＝每封都回</small></span>' +
+          '<div class="num"><input class="input" id="stMailReplyPct" type="number" min="0" max="100" value="' + c.replyPct + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">回信等多久<small>寄出到回信的随机区间</small></span>' +
+          '<div class="num"><input class="input" id="stMailReplyMin" type="number" min="1" max="3600" value="' + c.replyMin + '">' +
+          '<span>~</span><input class="input" id="stMailReplyMax" type="number" min="1" max="3600" value="' + c.replyMax + '"><span>秒</span></div></div>' +
+          '<div class="row"><span class="k">回信引用来信<small>把你信里的话抬进正文</small></span>' +
+          '<div class="num"><input class="input" id="stMailQuote" type="number" min="0" max="100" value="' + taD(taS().quoteLetterPct, 25) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">回信提及聊天<small>提你在聊天里说过的话</small></span>' +
+          '<div class="num"><input class="input" id="stMention" type="number" min="0" max="100" value="' + taD(taS().mentionChatPct, 30) + '"><span>%</span></div></div>';
+      } },
+    { g: 1, id: 'mailImg', name: '信里夹的图',
+      sum: mailImgSum,
+      body: function () {
+        var c = XZ.mailCfg();
+        return '<p class="hint">TA 写的信（主动来信与回信都算）里夹几张图，在这个区间里现掷：最少 0＝有时不夹，上下都 0＝一封都不夹；图从这一位的字卡库里取。</p>' +
+          '<div class="row"><span class="k">信里夹表情包<small>「表情包」类真图</small></span>' +
+          '<input type="checkbox" class="sw" id="stMailImgStk"' + (c.attachSticker ? ' checked' : '') + '></div>' +
+          '<div class="row"><span class="k">信里夹图片<small>「图片」类真图</small></span>' +
+          '<input type="checkbox" class="sw" id="stMailImgPic"' + (c.attachImage ? ' checked' : '') + '></div>' +
+          '<div class="row"><span class="k">一封信夹几张图<small>0＝有时不夹</small></span>' +
+          '<div class="num"><input class="input" id="stMailImgMin" type="number" min="0" max="9" value="' + c.minImages + '">' +
+          '<span>~</span><input class="input" id="stMailImgMax" type="number" min="0" max="9" value="' + c.maxImages + '"><span>张</span></div></div>';
       } },
     { g: 1, id: 'push', name: '当面摊开信', swId: 'stMailPush', perm: 'mailPush',
       swGet: function () { return XZ.mailCfg().pushOn; },
       swSet: function (v) { XZ.permSet('mailPush', v); },
       sum: function () { var c = XZ.mailCfg(); return (!c.pushOn ? '关 · ' : '') + c.pushPct + '%'; },
       body: function () {
-        return '<div class="row"><span class="k">摊开概率<small>每封未读信只掷一次；命中后在你正看着这一位时摊开最新那封。0＝从不当面摊开（信还是照常落到信箱）</small></span>' +
+        return '<p class="hint">每封未读信只掷一次；命中后在你正看着这一位时，把最新那封当场摊开。0＝从不当面摊开，信还是照常落到信箱。</p>' +
+          '<div class="row"><span class="k">摊开概率<small>0＝从不当面摊开</small></span>' +
           '<div class="num"><input class="input" id="stMailPushPct" type="number" min="0" max="100" value="' + XZ.mailCfg().pushPct + '"><span>%</span></div></div>';
       } },
     { g: 1, id: 'dm', name: '回每日留言', swId: 'stDmOn', perm: 'dailyReply', sumId: 'dmSum',
@@ -6031,9 +8508,10 @@
       swSet: function (v) { XZ.permSet('dailyReply', v); },
       body: function () {
         var c = XZ.dailyCfg();
-        return '<div class="row"><span class="k">回复概率<small>每次留言掷一次；没掷中这条就不回（一天一回，不补掷）。0＝从不</small></span>' +
+        return '<p class="hint">每天一条留言只掷一次；没掷中就不回，一天一回不补掷。0＝从不回。</p>' +
+          '<div class="row"><span class="k">回复概率<small>0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stDmPct" type="number" min="0" max="100" value="' + c.pct + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">回等多久<small>掷中后到回话之间的随机区间（秒）</small></span>' +
+          '<div class="row"><span class="k">回等多久<small>掷中后到回话的随机区间</small></span>' +
           '<div class="num"><input class="input" id="stDmMin" type="number" min="1" max="3600" value="' + c.minSec + '">' +
           '<span>~</span><input class="input" id="stDmMax" type="number" min="1" max="3600" value="' + c.maxSec + '"><span>秒</span></div></div>';
       } },
@@ -6049,103 +8527,435 @@
           '<div class="row"><span class="k">隔多久换一次<small>两次钟之间的随机区间（分钟）；池子少于两样的项自己跳过</small></span>' +
           '<div class="num"><input class="input" id="taDecoMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
           '<span>~</span><input class="input" id="taDecoMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
-          '<p class="hint">换哪几样、各从哪个池子换，去抽屉「外观 → 装扮」那页管。</p>';
+          '<p class="hint">换哪几样、各从哪个池子换，去抽屉「美化设置 → 装扮」那页管。</p>';
       } },
-    { g: 2, id: 'dlAuto', name: '日程自动更新', perm: 'dlAuto',
+    { g: 2, id: 'askback', name: 'TA 反问我', perm: 'askBack',
+      swGet: function () { return XZ.permOn('askBack'); },
+      swSet: function (v) { XZ.permSet('askBack', v); },
+      sum: function () {
+        var p = XZ.askBackPct ? XZ.askBackPct() : 15;
+        var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 10;
+        var ep = XZ.askEchoPct ? XZ.askEchoPct() : 15;
+        var cp = XZ.askChatPct ? XZ.askChatPct() : 8;
+        var tc = XZ.askTypes ? XZ.askTypes() : { on: true };
+        return (XZ.permOn('askBack') ? '' : '关 · ') + p + '% · 问卷 ' + sp + '% · 发出 ' + ep + '% · 闲聊 ' + cp + '%' +
+          (tc.on ? ' · 换题型开' : '');
+      },
+      body: function () {
+        var p = XZ.askBackPct ? XZ.askBackPct() : 15;
+        var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 10;
+        var ep = XZ.askEchoPct ? XZ.askEchoPct() : 15;
+        var cp = XZ.askChatPct ? XZ.askChatPct() : 8;
+        var tc = XZ.askTypes ? XZ.askTypes() : { on: true, text: 20, single: 25 };
+        var pendA = (XZ.Ask && XZ.Ask.pendingInfo) ? XZ.Ask.pendingInfo() : null;
+        return (!XZ.permOn('askBack') ? '<p class="hint" id="stAskBackOff">「TA 反问我」总开关关着：下面这些概率都不会生效——把这一行开头的开关打开。</p>' : '') +
+          (pendA ? '<p class="hint" id="stAskBackPend">TA 还有一张' + (pendA.kind === 'survey' ? '问卷' : '题卡') + '在等你答：先答完（或去「提问记录」清掉这张），下一轮才会再问。</p>' : '') +
+          '<div class="row"><span class="k">单题概率<small>答完你的题后掷一次；0＝从不</small></span>' +
+          '<div class="num"><input class="input" id="stAskBackPct" type="number" min="0" max="100" value="' + p + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">发出时<small>你发出提问时当场掷一次；一半问回这道，一半从题池随机</small></span>' +
+          '<div class="num"><input class="input" id="stAskEchoPct" type="number" min="0" max="100" value="' + ep + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">闲聊时<small>TA 正常回完一句时掷一次；0＝从不</small></span>' +
+          '<div class="num"><input class="input" id="stAskChatPct" type="number" min="0" max="100" value="' + cp + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">问卷概率<small>答完你的题、或 TA 主动开口时掷；0＝不出问卷</small></span>' +
+          '<div class="num"><input class="input" id="stAskSurveyPct" type="number" min="0" max="100" value="' + sp + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">换题型<small>每题被问回来时按概率改，只改 TA 问你的</small></span>' +
+          '<div class="num">' +
+          '<input type="checkbox" class="sw" id="stAskTypeOn" role="switch" aria-label="反问时换题型"' + (tc.on ? ' checked' : '') + '>' +
+          '<span>文字</span><input class="input" id="stAskTypeText" type="number" min="0" max="100" value="' + tc.text + '"><span>%</span>' +
+          '<span>多选转单选</span><input class="input" id="stAskTypeSingle" type="number" min="0" max="100" value="' + tc.single + '"><span>%</span>' +
+          '</div></div>' +
+          '<p class="hint">题从「提问记录」里的单题、问卷里答过的题和「题型库」一起挑（默认全部可用，取消勾选才禁用）；同一份问卷最多把一道改成文字题。参数也都在提问记录页里能调；想让 TA 接 API 自己出题，在提问记录 → 题型库 →「AI 出题」里接。</p>';
+      } },
+    /* TA 陪你解压（2026-12-05，js/calm.js）：你踩雪时 TA 跟着踩、冷天在起雾的玻璃上写字。
+       开关是权限中心那一枚（perm.calm）；两枚概率是标量键，走下面的 CHAT_PCT 写进
+       这一位的 byCid。判定、间隔、一天几回都在 calm.js，面板只调参。 */
+    { g: 3, id: 'calm', name: 'TA 陪你解压', perm: 'calm',
+      swGet: function () { return XZ.permOn('calm'); },
+      swSet: function (v) { XZ.permSet('calm', v); },
+      sum: function () {
+        var c = XZ.Calm, cid = XZ.contactId();
+        var sp = c ? c.pct(cid, 'calmStepPct', 40) : 40;
+        var fp = c ? c.pct(cid, 'calmFogPct', 8) : 8;
+        var ip = c ? c.pct(cid, 'invitePct', 5) : 5;
+        return (XZ.permOn('calm') ? '' : '关 · ') + '跟着踩 ' + sp + '% · 玻璃写字 ' + fp + '% · 来邀 ' + ip + '%';
+      },
+      body: function () {
+        var c = XZ.Calm, cid = XZ.contactId();
+        var sp = c ? c.pct(cid, 'calmStepPct', 40) : 40;
+        var fp = c ? c.pct(cid, 'calmFogPct', 8) : 8;
+        var ip = c ? c.pct(cid, 'invitePct', 5) : 5;
+        return '<p class="hint">聊天页里在雪地上连点几下（点空白处也算踩一脚），TA 有概率过来跟你一起踩；下雪、起雾这类冷天，TA 主动开口时可能改为在起雾的玻璃上写一句，擦开才看得到。他也会在你发完话后按概率递一张「陪我踩两分钟」的邀请卡。夜里和群聊不触发。</p>' +
+          '<div class="row"><span class="k">跟着踩<small>连踩 3 下算一次机会，每 15 秒最多掷一次；0＝从不</small></span>' +
+          '<div class="num"><input class="input" id="stCalmStepPct" type="number" min="0" max="100" value="' + sp + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">玻璃上写字<small>冷天 TA 主动开口那一拍掷一次，一天最多 2 回；0＝从不</small></span>' +
+          '<div class="num"><input class="input" id="stCalmFogPct" type="number" min="0" max="100" value="' + fp + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">来邀你一起<small>主动开口那一拍掷一次，改成「陪我踩两分钟」的邀请卡；0＝从不</small></span>' +
+          '<div class="num"><input class="input" id="stInvitePct" type="number" min="0" max="100" value="' + ip + '"><span>%</span></div></div>' +
+          '<p class="hint">玻璃上那句是 TA 从自己那本字卡里抽的一张；擦开后留在卡上，可以再擦一次。邀请卡接下就一起踩两分钟（他一直在动），「等会儿」之后 20 分钟内不再来邀。</p>';
+      } },
+    /* TA 打雪仗的准头（2026-12-16）：0~100 的性格参数，按这一位各记一份。
+       越准：雪球扔得越勤、飞得越快、落点命中圈越大；越低越好躲。 */
+    { g: 3, id: 'taAim', name: '打雪仗准头',
+      sum: function () {
+        var n = (XZ.Together && XZ.Together.aimOf) ? XZ.Together.aimOf(XZ.contactId()) : taD(taS().taAim, 55);
+        return '准头 ' + n + ' / 100';
+      },
+      body: function () {
+        var n = (XZ.Together && XZ.Together.aimOf) ? XZ.Together.aimOf(XZ.contactId()) : taD(taS().taAim, 55);
+        return '<p class="hint">打雪仗里 TA 的准头（性格参数）：越准雪球扔得越勤、飞得越快、落点圈越难躲；越低越容易跑开。按这一位各记一份，出厂 55。</p>' +
+          '<div class="row"><span class="k">准头<small>0~100；0 最不准、100 最准</small></span>' +
+          '<div class="num"><input class="input" id="stTaAim" type="number" min="0" max="100" value="' + n + '"></div></div>';
+      } },
+    /* 三件小玩意的频率一起调（2026-12-08 用户：「联系人吹泡泡 发爱心 放烟花的频率
+       应该设置可以统一调整的功能，毕竟是一样的机制」→「还是不能调触发的概率啊」）。
+       吹泡泡／放爱心／放烟花本来各占一行、各有「隔多久」与「概率」两格，同一个机制
+       要改三次；这一行**只做一起写**：两个框分别把三格的间隔、三格的概率一次写齐。
+       ⚠ 不另开一本账——隔的仍是 bubGapMin / heartGapMin / fireGapMin，概率仍是
+         taBubPct / heartPct / firePct，三行照旧能单独调（改完这里再单独调，
+         就是「各不相同」）。⚠ 只管这三件：纸飞机与揉精神体各有各的间隔。
+       ⚠ 概率三个键语义不同（吹泡泡＝「换他吹」，泡泡照样自己飘；爱心/烟花＝
+         「放不放」）——所以读数分开列，但一起写不冲突：各模块按自己的语义读。 */
+    { g: 3, id: 'fxFreq', name: '小玩意一起调',
+      sum: function () {
+        var g = fxGaps();
+        var gapSame = (g.bub === g.heart && g.heart === g.fire);
+        var pctSame = (g.pb === g.ph && g.ph === g.pf);
+        var a = gapSame ? (g.bub > 0 ? '三件都隔 ' + g.bub + ' 分钟' : '三件都不自己来') : '间隔各调';
+        var b = pctSame ? '概率 ' + g.pb + '%' : '概率各调';
+        return a + ' · ' + b;
+      },
+      body: function () {
+        var g = fxGaps();
+        var gapSame = (g.bub === g.heart && g.heart === g.fire);
+        var pctSame = (g.pb === g.ph && g.ph === g.pf);
+        var ph = function (same, v) { return 'value="' + (same ? v : '') + '" placeholder="' + (same ? '' : '—') + '"'; };
+        return '<p class="hint">吹泡泡、放爱心、放烟花是同一副机制（隔一阵掷一次，掷中才来）。原来要分别在下面三行里改「隔多久」与「概率」，这里各填一个数，三格一起变成它；想给某一件单独调，再回它自己那一行改。只管这三件，纸飞机与揉精神体仍各有各的。</p>' +
+          '<div class="row"><span class="k">隔多久（三件一起）<small>写进三行同一个值；0＝三件都不自己来</small></span>' +
+          '<div class="num"><input class="input" id="stFxGapMin" type="number" min="0" max="240" ' + ph(gapSame, g.bub) + '><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率（三件一起）<small>吹泡泡＝换他吹（泡泡照样自己飘）；爱心/烟花＝放不放。0＝都不来</small></span>' +
+          '<div class="num"><input class="input" id="stFxPct" type="number" min="0" max="100" ' + ph(pctSame, g.pb) + '><span>%</span></div></div>' +
+          '<p class="hint" id="stFxNow">' + fxNowText(g) + '</p>';
+      } },
+    /* TA 吹泡泡（2026-12-05，js/bubbles.js）：聊天页平时偶尔飘的那几串泡泡，按概率
+       改由 TA 吹——泡泡从他那一侧冒上来、左下角一句「TA 吹的」，聊天里落一条系统消息。
+       开关是权限那一枚（taBubOn，按人可关）；概率 taBubPct 走下面的 CHAT_PCT 按人存。
+       2026-12-06：补「隔多久才飘一次」（bubGapMin，0＝从不）与「为什么吹」的说明；
+       行里还能「现在试一串」——面板一收就在聊天里真吹一次。 */
+    { g: 3, id: 'bubTa', name: 'TA 吹泡泡', perm: 'bubTa',
+      swGet: function () { return XZ.permOn('bubTa'); },
+      swSet: function (v) { XZ.permSet('bubTa', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.Bubbles && XZ.Bubbles.gapMin) ? XZ.Bubbles.gapMin() : 60;
+        var sp = (XZ.Bubbles && XZ.Bubbles.showPct) ? XZ.Bubbles.showPct() : taD(s.bubPct, 100);
+        return (XZ.permOn('bubTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟飘一次' : '从不自己飘') +
+          ' · 出现 ' + sp + '% · 换他吹 ' + taD(s.taBubPct, 10) + '%';
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.Bubbles && XZ.Bubbles.gapMin) ? XZ.Bubbles.gapMin() : 60;
+        var sp = (XZ.Bubbles && XZ.Bubbles.showPct) ? XZ.Bubbles.showPct() : taD(s.bubPct, 100);
+        return '<p class="hint">聊天页平时会偶尔飘几串泡泡。每次到点先按「出现概率」掷一次，中了才飘一串；这一串再按「换他吹」掷一次，中了就由他吹（从他那一侧冒上来、聊天里落一条说明）。他为什么吹？一个人坐久了有点闷、窗边风轻、或者刚喝完一盏茶——每次都会在聊天里落一条系统消息，把原因说一句（文案从 字卡库 → 小玩意 → 吹泡泡 里抽，可自己添/上传）。只影响「平时偶尔飘」，小册里点开一局照常；群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久飘一次<small>至少隔这么久；换页重进也不会提前冒。0＝从不自己飘。三件一起改见「小玩意一起调」</small></span>' +
+          '<div class="num"><input class="input" id="stBubGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">出现概率<small>每次到点掷一次；中了才飘一串。0＝从不自己飘</small></span>' +
+          '<div class="num"><input class="input" id="stBubPct" type="number" min="0" max="100" value="' + sp + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">换他吹<small>真飘的时候再掷一次；0＝从不换他吹（泡泡照旧自己飘）</small></span>' +
+          '<div class="num"><input class="input" id="stTaBubPct" type="number" min="0" max="100" value="' + taD(s.taBubPct, 10) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场吹一串</small></span>' +
+          '<button class="pbtn ghost" id="stBubTry" type="button">吹一串</button></div>' +
+          toyLibRow('stBubLib', '吹泡泡');
+      } },
+    /* TA 折纸飞机（2026-12-06，js/paper.js）：平时偶尔折一架从聊天里飞过去，
+       点一下接住，他会小声说一句。以前只有小册那行长按开关，没有频率与说明；
+       现在与「TA 吹泡泡」同一副骨架：开关＋间隔＋现在试一架。 */
+    { g: 3, id: 'taPaper', name: 'TA 折纸飞机', perm: 'paperFold',
+      swGet: function () { return XZ.permOn('paperFold'); },
+      swSet: function (v) { XZ.permSet('paperFold', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.PaperToy && XZ.PaperToy.gapMin) ? XZ.PaperToy.gapMin() : 60;
+        var pct = (XZ.PaperToy && XZ.PaperToy.showPct) ? XZ.PaperToy.showPct() : taD(s.paperPct, 100);
+        return (XZ.permOn('paperFold') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟飞一架' : '从不自己飞') +
+          (gap > 0 ? ' · 概率 ' + pct + '%' : '');
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.PaperToy && XZ.PaperToy.gapMin) ? XZ.PaperToy.gapMin() : 60;
+        var pct = (XZ.PaperToy && XZ.PaperToy.showPct) ? XZ.PaperToy.showPct() : taD(s.paperPct, 100);
+        return '<p class="hint">平时不进小游戏，他也会偶尔折一架纸飞机从聊天里飞过去；每次到点先按「概率」掷一次，中了才飞。纸飞机夹着一张纸条，接住时把抽到的字卡摊开给你看（文案从 字卡库 → 小玩意 → 纸飞机 里抽，可自己添/上传），不落聊天消息、不催回复。只影响「平时偶尔飞」，小册里点开一局照常；群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久飞一架<small>至少隔这么久；换页重进也不会提前飞。0＝从不自己飞</small></span>' +
+          '<div class="num"><input class="input" id="stPaperGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率<small>每次到点掷一次；中了才飞一架。0＝从不自己飞</small></span>' +
+          '<div class="num"><input class="input" id="stPaperPct" type="number" min="0" max="100" value="' + pct + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场折一架飞过来</small></span>' +
+          '<button class="pbtn ghost" id="stPaperTry" type="button">飞一架</button></div>' +
+          toyLibRow('stPaperLib', '纸飞机');
+      } },
+    /* TA 放爱心（2026-12-07，js/sparks.js）：TA 偶尔朝你这边撒一把小爱心，
+       与「TA 吹泡泡」同一副骨架：开关＋间隔＋概率＋现在试一把。
+       两路触发：独立间隔掷一次；他回话那一拍也掷一回（8 分钟最多一回）。 */
+    { g: 3, id: 'heartTa', name: 'TA 放爱心', perm: 'heartTa',
+      swGet: function () { return XZ.permOn('heartTa'); },
+      swSet: function (v) { XZ.permSet('heartTa', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.heartGap) ? XZ.Sparks.heartGap() : 60;
+        return (XZ.permOn('heartTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不放') +
+          ' · 概率 ' + taD(s.heartPct, 15) + '% · 回话也掷';
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.heartGap) ? XZ.Sparks.heartGap() : 60;
+        return '<p class="hint">TA 偶尔朝你这边撒一把小爱心，慢慢飘上来——为什么撒（心里一暖、想起你笑、就是想你了），聊天里会落一条系统消息说一句（文案从 字卡库 → 小玩意 → 撒爱心 里抽，可在那里关预设句或添/上传自己的）。两路触发：隔一阵自己掷一次；他每次回你消息也掷一回（8 分钟内最多一回）。群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不放（回话那一路也一起停）。三件一起改见「小玩意一起调」</small></span>' +
+          '<div class="num"><input class="input" id="stHeartGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不放</small></span>' +
+          '<div class="num"><input class="input" id="stHeartPct" type="number" min="0" max="100" value="' + taD(s.heartPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场撒一把</small></span>' +
+          '<button class="pbtn ghost" id="stHeartTry" type="button">撒一把</button></div>' +
+          toyLibRow('stHeartLib', '撒爱心');
+      } },
+    /* TA 放烟花（2026-12-07，js/sparks.js）：与「TA 放爱心」同一副骨架，
+       火点升到半空炸开一圈火星；默认隔 90 分钟掷一次、概率 10%。 */
+    { g: 3, id: 'fireTa', name: 'TA 放烟花', perm: 'fireTa',
+      swGet: function () { return XZ.permOn('fireTa'); },
+      swSet: function (v) { XZ.permSet('fireTa', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.fireGap) ? XZ.Sparks.fireGap() : 90;
+        return (XZ.permOn('fireTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不放') +
+          ' · 概率 ' + taD(s.firePct, 10) + '% · 回话也掷';
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.fireGap) ? XZ.Sparks.fireGap() : 90;
+        return '<p class="hint">TA 偶尔放一发小烟花：火点从底边升到半空炸开，散一圈暖色火星——为什么放（值得庆祝、心情正好、攒了个开心），聊天里会落一条系统消息说一句（文案从 字卡库 → 小玩意 → 放烟花 里抽，可在那里关预设句或添/上传自己的）。两路触发：隔一阵自己掷一次；隔够了之后他回你消息也会再掷一回（8 分钟内最多一回）。群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不放（回话那一路也一起停）。三件一起改见「小玩意一起调」</small></span>' +
+          '<div class="num"><input class="input" id="stFireGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不放</small></span>' +
+          '<div class="num"><input class="input" id="stFirePct" type="number" min="0" max="100" value="' + taD(s.firePct, 10) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场放一发</small></span>' +
+          '<button class="pbtn ghost" id="stFireTry" type="button">放一发</button></div>' +
+          toyLibRow('stFireLib', '放烟花');
+      } },
+    /* TA 揉你的精神体（2026-12-07，js/ta-rua.js）：「揉一揉」那一页只有你自己动手，
+       这一行补上 TA 的那一手——聊天页里偶尔伸手揉一揉你的那只精神体，
+       爪印与呼噜圈从他的那一侧浮出来，聊天里落一条带原因的系统消息。
+       与「TA 放爱心」同一副骨架：开关＋隔多久＋概率＋现在试一下。 */
+    { g: 3, id: 'ruaTa', name: 'TA 揉你的精神体', perm: 'ruaTa',
+      swGet: function () { return XZ.permOn('ruaTa'); },
+      swSet: function (v) { XZ.permSet('ruaTa', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.TaRua && XZ.TaRua.gapMin) ? XZ.TaRua.gapMin() : 60;
+        return (XZ.permOn('ruaTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟揉一回' : '从不自己揉') +
+          ' · 概率 ' + taD(s.ruaPct, 15) + '%';
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.TaRua && XZ.TaRua.gapMin) ? XZ.TaRua.gapMin() : 60;
+        return '<p class="hint">TA 偶尔会伸手揉一揉你的那只精神体——揉它的头、捞到腿上、从后颈顺到尾巴根；它呼噜一声，聊天里落一条系统消息说一句为什么揉（文案从 字卡库 → 小玩意 → 揉精神体 里抽，可自己添/上传）。只揉你这只（不改设定、不进存档）。群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久揉一回<small>至少隔这么久；换页重进也不会提前揉。0＝从不自己揉</small></span>' +
+          '<div class="num"><input class="input" id="stRuaGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率<small>每次该揉时掷一次；0＝从不揉</small></span>' +
+          '<div class="num"><input class="input" id="stRuaPct" type="number" min="0" max="100" value="' + taD(s.ruaPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场揉一揉</small></span>' +
+          '<button class="pbtn ghost" id="stRuaTry" type="button">揉一揉</button></div>' +
+          toyLibRow('stRuaLib', '揉精神体');
+      } },
+    { g: 3, id: 'dlAuto', name: '日程自动更新', perm: 'dlAuto',
       swGet: function () { return XZ.permOn('dlAuto'); },
       swSet: function (v) { XZ.permSet('dlAuto', v); },
-      sum: function () { return (XZ.permOn('dlAuto') ? '' : '关 · ') + '隔 2~6 小时换一条 · ' + (XZ.DL_PUSH_PCT || 40) + '% 播到聊天'; } },
-    { g: 2, id: 'glyph', name: 'TA 抽到字符', perm: 'glyph',
+      sum: function () {
+        var c = XZ.dlAutoCfg();
+        return (XZ.permOn('dlAuto') ? '' : '关 · ') + '隔 ' + gapSay(c.minMin, c.maxMin) +
+          '换一条 · ' + c.pushPct + '% 播到聊天';
+      },
+      body: function () {
+        var c = XZ.dlAutoCfg();
+        return '<p class="hint">联系人会按这个节奏自己换一条日程（在哪里／在做什么／想对你说）：到点必换一条，再按概率在聊天里播一句。夜里照换，只是不播到聊天；改完间隔会立刻照新区间重排下一次。</p>' +
+          '<div class="row"><span class="k">隔多久换一条<small>两次自动更新之间的随机区间</small></span>' +
+          '<div class="num"><input class="input" id="stDlGapMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
+          '<span>~</span><input class="input" id="stDlGapMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">播到聊天概率<small>自动换完掷一次；没中只在自己页面变，0＝从不播</small></span>' +
+          '<div class="num"><input class="input" id="stDlPushPct" type="number" min="0" max="100" value="' + c.pushPct + '"><span>%</span></div></div>';
+      } },
+    /* TA 自动换状态（2026-12-15 用户口径：「联系人自己更换的状态，和联系人更换日程同一机制，
+       要设计相关时间和概率放入回复设置里」）：跟 dlAuto 同一副骨架，但间隔不是写死的
+       2~6 小时——区间与「播到聊天」概率都摆在展开区里按人各调。 */
+    { g: 3, id: 'statusAuto', name: '状态自动更新', perm: 'statusAuto',
+      swGet: function () { return XZ.permOn('statusAuto'); },
+      swSet: function (v) { XZ.permSet('statusAuto', v); },
+      sum: function () {
+        var c = XZ.statusAutoCfg();
+        return (XZ.permOn('statusAuto') ? '' : '关 · ') + '隔 ' + gapSay(c.minMin, c.maxMin) +
+          '换一句 · ' + c.pushPct + '% 播到聊天';
+      },
+      body: function () {
+        var c = XZ.statusAutoCfg();
+        return '<p class="hint">联系人会按这个节奏自己换「此刻」的状态（跟日程自动更新同一机制）：到点必换一句，再按概率在聊天里播一句。夜里照换，只是不播到聊天；改完间隔会立刻照新区间重排下一次。</p>' +
+          '<div class="row"><span class="k">隔多久换一句<small>两次自动换状态之间的随机区间</small></span>' +
+          '<div class="num"><input class="input" id="stStatusGapMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
+          '<span>~</span><input class="input" id="stStatusGapMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">播到聊天概率<small>自动换完掷一次；没中只在自己页面变，0＝从不播</small></span>' +
+          '<div class="num"><input class="input" id="stStatusPushPct" type="number" min="0" max="100" value="' + c.pushPct + '"><span>%</span></div></div>';
+      } },
+    { g: 3, id: 'glyph', name: 'TA 抽到字符', perm: 'glyph',
       swGet: function () { return XZ.permOn('glyph'); },
       swSet: function (v) { XZ.permSet('glyph', v); },
       sum: function () {
         var g = XZ.glyphRoot && XZ.glyphRoot(XZ.contactId());
         if (!g) return '';
-        return (XZ.permOn('glyph') ? '' : '关 · ') + '今天还能抽 ' + (g.taLeft == null ? XZ.GLYPH_TA_DAILY : g.taLeft) + ' 枚 · 隔 2~5 小时';
+        var c = XZ.glyphCfg ? XZ.glyphCfg() : { minMin: 120, maxMin: 300, daily: XZ.GLYPH_TA_DAILY, decoPct: 2 };
+        return (XZ.permOn('glyph') ? '' : '关 · ') + '今天还能抽 ' + (g.taLeft == null ? c.daily : g.taLeft) +
+          ' 枚 · 隔 ' + gapSay(c.minMin, c.maxMin) + ' · 自己换挂饰 ' + c.decoPct + '%';
+      },
+      body: function () {
+        var c = XZ.glyphCfg ? XZ.glyphCfg() : { minMin: 120, maxMin: 300, daily: XZ.GLYPH_TA_DAILY, decoPct: 2 };
+        return '<p class="hint">TA 会按这个节奏自己抽一枚字符：到点必抽一枚，落一张符牌卡进聊天；每天有上限，用完就把钟拨到明天零点后；夜里不抽，早上不补抽。改完间隔会立刻照新区间重排下一次。抽到之后还会掷一次「自己换名字旁的字符」：中了就从 TA 收过的字符里随手换一枚挂上（默认 2%，非常小概率）。</p>' +
+          '<div class="row"><span class="k">隔多久抽一枚<small>两次之间的随机区间</small></span>' +
+          '<div class="num"><input class="input" id="stGlyphGapMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
+          '<span>~</span><input class="input" id="stGlyphGapMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">每天最多几枚<small>用完今天就停；0＝从不自己抽</small></span>' +
+          '<div class="num"><input class="input" id="stGlyphDaily" type="number" min="0" max="20" value="' + c.daily + '"><span>枚</span></div></div>' +
+          '<div class="row"><span class="k">自己换名字旁的字符<small>每次抽到字符后掷一次；中了从收过的里换一枚挂上；0＝从不自己换</small></span>' +
+          '<div class="num"><input class="input" id="stGlyphDecoPct" type="number" min="0" max="100" value="' + c.decoPct + '"><span>%</span></div></div>';
       } },
     /* ---- 界面与其他 ----
        「出现形式」不再单独立节（2026-11-19 晚用户口径，2026-12-01 收口）：
        各档位说明就地摆在行里；原先收拢它们的「模式」页签已整段退场。
        2026-11-20 起写信行里也摆着本行的提醒四选（同一份设置）。 */
-    { g: 3, id: 'lean', name: '精简入口（只留聊天）', perm: 'lean', desc: '收起扩展按钮，只留聊天',
+    /* 抽取冷却（2026-12-08，用户：「关于圈起来的功能的全部类似机制功能，
+       需要设置可以取消 10 分钟冷却……更改为无冷却」）：
+       字卡抽屉四屉／表情包【想收到】三类／商场与外卖的「现在正合适」共用这一格。
+       它不是聊天里的某一件事（2026-12-08 用户：「聊天组？这并不是聊天功能啊」），
+       所以摆在「界面与其他」组——这里本来就是「哪个面板的事、跟回话无关」的收口。
+       它是**这台设备**的账（写 data.settings.drawCoolMin，不住 byCid）；
+       0＝无冷却，出厂 10 分钟＝加这枚设置之前的行为，老档缺键照 10 分钟走。 */
+    { g: 4, id: 'drawcool', name: '抽取冷却',
+      /* 摘要后缀「所有人共用」（2026-12-08 用户）：这一页是按人打开的「回复设置」，
+         标题带着这一位的名字，不加后缀容易被读成「只对这一位生效」——它是全设备的账。 */
+      sum: function () {
+        var m = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
+        return (m > 0 ? '抽完冷却 ' + m + ' 分' : '无冷却') + ' · 所有人共用';
+      },
+      body: function () {
+        var m = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
+        return '<p class="hint">字卡抽屉的四个屉、表情包【想收到】、商场与外卖的「现在正合适」都照这一条走：抽完之后要等多久才能再抽。写成 0＝不冷却，抽完可以马上再抽。这是这台设备的账，不按联系人各记。</p>' +
+          '<div class="row"><span class="k">抽完冷却<small>0＝无冷却；四类抽取共用这一格</small></span>' +
+          '<div class="num"><input class="input" id="stDrawCoolMin" type="number" min="0" max="1440" value="' + m + '"><span>分</span></div></div>';
+      } },
+    { g: 4, id: 'lean', name: '精简入口（只留聊天）', perm: 'lean',
+      /* 2026-12-04 补回程说明：双机报「功能全消失找不到字卡库」——收起要在抽屉里看得见。 */
+      desc: '收起抽屉「其他功能」整组与底栏扩展钮；抽屉里会留一行「点一下全部展开」',
       swGet: function () { return XZ.permOn('lean'); },
       swSet: function (v) { XZ.permSet('lean', v); } },
-    { g: 3, id: 'msgdel', name: '长按删除消息', swId: 'stMsgDel',
+    { g: 4, id: 'msgdel', name: '长按删除消息', swId: 'stMsgDel',
       swGet: function () { return !!taS().msgDelete; },
       swSet: function (v) { taS().msgDelete = !!v; XZ.save(); },
       desc: '打开后，长按一条消息会多出「删除」' },
     /* MiniMax 朗读音色（2026-11-20 夜）：按人一份的 voice_id。Key/模型那半在齿轮里。 */
-    { g: 3, id: 'mmvoice', name: '朗读音色',
+    { g: 4, id: 'mmvoice', name: '朗读音色',
       sum: function () { return XZ.MiniMax ? 'MiniMax · ' + XZ.MiniMax.voiceLabel(XZ.contactId()) : 'MiniMax 语音未加载'; },
       body: function () { return XZ.MiniMax ? XZ.MiniMax.voiceRowHTML() : '<p class="hint">MiniMax 语音模块未加载。</p>'; } },
-    { g: 3, id: 'clear', name: '清空这一本的聊天', desc: '收不回来', clear: true }
+    { g: 4, id: 'clear', name: '清空这一本的聊天', desc: '收不回来', clear: true, sub: '危险操作' }
   ];
 
   XZ.openTaPanel = function () {
+    /* 群聊不是一位联系人（2026-12-15）：抽屉已收起这一行，直调/老快照也挡住；
+       若正停在 #/ta 路由就退回聊天页。 */
+    if (XZ.isGroup && XZ.isGroup(XZ.contactId())) {
+      if (XZ.toast) XZ.toast('群聊里没有单独的 TA。');
+      if (location.hash.indexOf('#/ta') === 0) location.hash = '#/home';
+      return;
+    }
     function taRowHTML(r) {
       var sum = '';
       if (r.sumId) sum = '<small class="ta-sum" id="' + r.sumId + '"></small>';
       else if (r.sum) sum = '<small class="ta-sum"></small>';
       else if (r.desc) sum = '<small class="ta-sum">' + XZ.esc(r.desc) + '</small>';
+      /* 功能开关（2026-12-03）：这一行的动作是某个功能的衍生物时（送礼物→商场、
+         点外卖→外卖、写信→信件、日程自动更新→日程、回留言→状态），功能收起来
+         这一枚就跟着读作关。开关置灰并指回「功能开关」——不然两处各拨一次，
+         用户会以为这边坏了。 */
+      var gate = r.perm && XZ.featGateOf ? XZ.featGateOf(r.perm) : '';
+      /* 2026-12-08：按人收的几枚（信件/日程/状态）也要在这里看出来——只对这位收着时
+         写「去这一位的权限打开」，别再一律指功能开关（那边打开整台设备也不解决）。 */
+      var gateWhy = gate && XZ.featOffReason ? XZ.featOffReason(gate, XZ.contactId()) : (gate && !XZ.featOn(gate) ? 'device' : '');
+      var gated = !!gateWhy;
+      if (gated) sum += '<small class="ta-sum ta-gate">' + (gateWhy === 'person'
+        ? '只对这位收着 · 去「监视 → 联系人权限」打开'
+        : '功能已卸载 · 去 设置 → 功能开关 装回') + '</small>';
       var sw = '';
       if (r.swId || r.perm) {
         sw = '<input type="checkbox" class="sw ta-sw" id="' + (r.swId || 'taSw-' + r.id) + '" data-ta="' + r.id + '"' +
-          (r.perm ? ' data-perm="' + r.perm + '"' : '') + (r.swGet() ? ' checked' : '') + '>';
+          (r.perm ? ' data-perm="' + r.perm + '"' : '') + ' aria-label="' + XZ.esc(r.name) + '"' +
+          (gated ? ' disabled' : '') +
+          (r.swGet() ? ' checked' : '') + '>';
+      }
+      /* 行上常驻的分段开关（2026-12-03）：有的设置只有两三档、取决于「这一行要不要用」，
+         不该再藏进展开区（用户找不到＝没有）。r.seg.get() 现读现值，点击由下面统一接线。
+         独占一行（CSS v292），320 宽下两枚等分，不会把行名挤成一字一行。 */
+      var seg = '';
+      if (r.seg) {
+        var cur = r.seg.get();
+        seg = '<div class="seg ta-seg" id="' + r.seg.id + '" role="group" aria-label="' + XZ.esc(r.seg.label || r.name) + '">' +
+          r.seg.opts.map(function (o) {
+            return '<button type="button" data-v="' + o.v + '"' + (o.v === cur ? ' class="on"' : '') +
+              ' aria-pressed="' + (o.v === cur ? 'true' : 'false') + '">' + XZ.esc(o.n) + '</button>';
+          }).join('') + '</div>' +
+          (r.tip ? '<p class="hint ta-seg-tip">' + XZ.esc(r.tip) + '</p>' : '');
       }
       var clearBtn = r.clear ? '<button class="pbtn ghost" id="stClearChat" type="button">清空</button>' : '';
-      var go = r.body ? '<span class="ta-go">›</span>' : '';
+      var go = r.body ? '<span class="ta-go" aria-hidden="true">›</span>' : '';
+      /* 有参数区的行，行名是一枚可聚焦的按钮（role=button）：键盘 Enter / 空格也能展开，
+         展开态用 aria-expanded 告诉读屏。没有参数区的行保持纯文本，别多一枚空按钮。 */
+      var kAttr = r.body ? ' role="button" tabindex="0" aria-expanded="false"' : '';
       return '<div class="ta-row' + (r.body ? ' ta-has' : '') + (r.clear ? ' ta-clear' : '') + '" data-ta="' + r.id + '">' +
-        '<div class="ta-k"><b>' + XZ.esc(r.name) + '</b>' + sum + '</div>' + go + sw + clearBtn +
+        '<div class="ta-k"' + kAttr + '><b>' + XZ.esc(r.name) + '</b>' + sum + '</div>' + go + sw + clearBtn + seg +
         (r.body ? '<div class="ta-body" hidden>' + r.body() + '</div>' : '') +
         '</div>';
     }
-    XZ.sheet('回复设置',
+    XZ.sheet(taPanelTitle(),
       /* v214：页头说明行整段撤掉——分组题已经把「聊天／信箱」说清楚，
          首屏不再垫一行解释（用户口径「太杂乱」的第一笔）。
-      三枚预设（2026-11-30）从独立一排收进下面 #pcQuick 的「跳到…」抽屉：
-      收起时首屏只剩一枚工具行，正文提前露头；预设材质改 B 簇纸底。data-preset / .pc-preset 原样，量具照钩。 */
+     2026-12-02：页顶的汇总行、三枚预设与「展开全部」一并撤场（用户：
+     这一站功能不多，图上那一排没必要）；只留组别胶囊与真正的设置行。 */
       /* 「模式」页签整段退场（2026-12-01，用户：「没什么用」）——页签条连同
          modePages 注册表、paintModes 一起删；六件设置各有入口（行为页行里 /
          表情包面板 / 出题卷 / 通话设置），一笔没丢。 */
       '<div class="pc-view" data-pv="acts">' +
-        '<div class="pc-sum" id="pcSum"></div>' +
-        /* 长页工具行（2026-11-28）：26 行细调铺开 2.3 屏，给一条收放＋分组跳转。
-           挂在这层、不塞 #pcSum / #mcTags 那几个会被 innerHTML 重写的位置；
-           只改 .ta-body.hidden 与 .ta-row.open，不碰任何开关 id / data / 行结构。 */
-        /* v202：四枚跳组平时收成一枚「跳到…」，点开才摊整排（跟外观页 #apQuick 同一招）。
-           [data-jump] / [data-fold] 一个没删、仍在 DOM，量具直点照旧生效。 */
-        '<div class="pc-quick is-collapsed" id="pcQuick">' +
-          '<button type="button" class="pc-quick-more" aria-expanded="false">跳到…</button>' +
+        /* 这一位的权限（2026-12-08）：回复设置只讲「TA 能做什么」，监视页只讲
+           「能看见什么」；用户要一页看全。这枚钮把三块并到统一页（2026-12-15 起
+           挂在「监视 → 联系人权限」页签下），不搬走这里的任何一个参数——概率与等待
+           仍在这一页调。 */
+        (XZ.isGroup() ? '' : '<button class="ta-row ta-jump" type="button" id="taToPerm">' +
+          '<span class="ta-k"><b>这一位的权限</b><small>能做 · 能看见 · 能用，在「监视 → 联系人权限」里</small></span>' +
+          '<span class="ta-go" aria-hidden="true">›</span></button>') +
+        /* 2026-12-02 重排：页顶不再垫「现在开着 N/M 项」与三枚预设／展开全部，
+           只留一排组别胶囊。功能不多，摘要与批量预设反而把真正的设置推下去；
+           四组各一张卡，组内全部行直接摊出来（不再套「更多行为」折叠）。 */
+        '<div class="pc-groups" id="pcGroups" role="tablist" aria-label="回复设置分组">' +
           TA_GROUPS.map(function (g, gi) {
-            return '<button type="button" class="pc-jump" data-jump="' + gi + '">' + XZ.esc(g.n) + '</button>';
-          }).join('') +
-          '<button type="button" class="pc-fold" data-fold="all">展开全部</button>' +
-          PERM_PRESETS.map(function (p) {
-            return '<button type="button" class="pc-preset" data-preset="' + p.k + '">' +
-              '<b>' + p.n + '</b><small>' + XZ.esc(p.sub) + '</small></button>';
+            var n = TA_ROWS.filter(function (r) { return r.g === gi; }).length;
+            return '<button type="button" role="tab" data-tg="' + gi + '" aria-controls="taGroup' + gi + '"' +
+              ' aria-selected="' + (gi === 0 ? 'true' : 'false') + '" tabindex="' + (gi === 0 ? '0' : '-1') + '"' +
+              (gi === 0 ? ' class="on"' : '') + '>' +
+              XZ.esc(g.short || g.n) + '<i>' + n + '</i></button>';
           }).join('') +
         '</div>' +
         /* 四组改成 v80 那副卡化骨架（2026-11-26）：节＝一张 .pcard，卡内不画线、
-           节间只留白；原先 .pc-grp/.pc-gt 是裸题＋通栏线，和设备册那族页不是一个材质。
-           .ta-row / data-ta / 各 swId 一个没改，量具照旧下钩。 */
-        /* v215：带 more 标记的低频行（被监视/拍一拍/颜文字/撤回/收表情）收进卡内
-           「更多行为」折叠节——行本体与开关 id 原样渲染，只是默认藏起来；
-           状态全在 DOM（.pc-more-bd[hidden]），不新增存档。 */
+           节间只留白；.ta-row / data-ta / 各 swId 一个没改，量具照旧下钩。 */
         TA_GROUPS.map(function (g, gi) {
           var rows = TA_ROWS.filter(function (r) { return r.g === gi; });
-          var main = rows.filter(function (r) { return !r.more; });
-          var more = rows.filter(function (r) { return r.more; });
-          return '<section class="pcard" data-ta-group="' + gi + '"><div class="pcard-hd">' + XZ.esc(g.n) +
-            '<span>' + rows.length + ' 项</span></div>' +
-            main.map(taRowHTML).join('') +
-            (more.length ?
-              '<div class="pc-more" data-more>' +
-                '<button type="button" class="pc-more-hd" aria-expanded="false">更多行为' +
-                  '<i>' + more.length + ' 项</i><span class="ta-go" aria-hidden="true">›</span></button>' +
-                '<div class="pc-more-bd" hidden>' + more.map(taRowHTML).join('') + '</div>' +
-              '</div>' : '') +
-            (gi === TA_GROUPS.length - 1 ?
-              '<p class="hint">关掉随时能回来，字卡和记录一条不丢；调过的数值不会因为关开关被重置。</p>' : '') +
+          /* 卡片头（「信箱 8 项」）不再画：上面的组别胶囊已经写着组名与条数，
+             同一句话在两张地方出现只是重复。卡里直接摆行。 */
+          return '<section class="pcard" id="taGroup' + gi + '" data-ta-group="' + gi + '"' +
+            ' role="group" aria-label="' + XZ.esc(g.n) + '">' +
+            rows.map(function (r) {
+              return (r.sub ? '<div class="ta-sub">' + XZ.esc(r.sub) + '</div>' : '') + taRowHTML(r);
+            }).join('') +
             '</section>';
         }).join('') +
       '</div>',
@@ -6158,86 +8968,74 @@
           v.setAttribute('role', 'tabpanel');
           v.id = 'pcView' + i;
         });
-        /* ---- 长页工具行：四组跳转 ＋ 细调收放。
-           状态仍完全在 DOM（.ta-body.hidden / .ta-row.open），不新增存档、不动行结构；
-           paint() 只改文字与 checked，不会把这一行冲掉。 */
-        var quickEl = bd.querySelector('#pcQuick');
-        var foldBtn = quickEl && quickEl.querySelector('[data-fold]');
-        function syncFoldBtn() {
-          if (!foldBtn) return;
-          var bodies = bd.querySelectorAll('.pc-view[data-pv="acts"] .ta-body');
-          var closed = 0;
-          for (var i = 0; i < bodies.length; i++) if (bodies[i].hidden) closed++;
-          var label = (bodies.length && !closed) ? '收起全部' : '展开全部';
-          foldBtn.textContent = label;
-          foldBtn.setAttribute('aria-label', label === '收起全部' ? '收起所有细调' : '展开所有细调');
-        }
-        if (quickEl) {
-          quickEl.addEventListener('click', function (e) {
-            /* v202：先摊开跳组。跳钮本就在 DOM 里，量具直点不经过这里也照旧生效。 */
-            var more = e.target.closest ? e.target.closest('.pc-quick-more') : null;
-            if (more && quickEl.contains(more)) {
-              quickEl.classList.remove('is-collapsed');
-              more.setAttribute('aria-expanded', 'true');
-              return;
-            }
-            var f = e.target.closest ? e.target.closest('[data-fold]') : null;
-            if (f && quickEl.contains(f)) {
-              var bodies = bd.querySelectorAll('.pc-view[data-pv="acts"] .ta-body');
-              var openAll = false;
-              for (var i = 0; i < bodies.length; i++) if (bodies[i].hidden) { openAll = true; break; }
-              for (var j = 0; j < bodies.length; j++) bodies[j].hidden = !openAll;
-              bd.querySelectorAll('.pc-view[data-pv="acts"] .ta-row').forEach(function (r) {
-                r.classList.toggle('open', openAll && !!r.querySelector('.ta-body'));
-              });
-              /* v215：「更多行为」折叠节跟着一起开合，别出现「点了展开全部却没动静」 */
-              bd.querySelectorAll('.pc-view[data-pv="acts"] .pc-more').forEach(function (m) {
-                var mb = m.querySelector('.pc-more-bd');
-                if (mb) mb.hidden = !openAll;
-                m.classList.toggle('open', openAll);
-                var mh = m.querySelector('.pc-more-hd');
-                if (mh) mh.setAttribute('aria-expanded', String(openAll));
-              });
-              syncFoldBtn();
-              return;
-            }
-            var jp = e.target.closest ? e.target.closest('[data-jump]') : null;
-            if (!jp || !quickEl.contains(jp)) return;
-            var sec = bd.querySelector('.pcard[data-ta-group="' + jp.getAttribute('data-jump') + '"]');
-            if (!sec) return;
-            try { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-            catch (err) { sec.scrollIntoView(); }
-            /* 复用现成的 pcFlash：跳到位那一节闪一下，长页里知道落点在哪 */
-            sec.classList.remove('sec-flash');
-            void sec.offsetWidth;
-            sec.classList.add('sec-flash');
-            setTimeout(function () { sec.classList.remove('sec-flash'); }, 900);
+        /* 分组切换：默认「聊天」，点哪一组只摊哪一张卡。四张卡都留在 DOM 里，
+           切组只改 section.hidden——开关与行不重建。 */
+        var groupsEl = bd.querySelector('#pcGroups');
+        /* 记住上一次停在哪一组（只在内存里，不进存档）：调信箱调一半关掉再开，
+           不必每次从「聊天」重新点。脏值夹回 0。 */
+        var savedGroup = parseInt(XZ._taGroup, 10);
+        var curGroup = String(isFinite(savedGroup) ? Math.max(0, Math.min(TA_GROUPS.length - 1, savedGroup)) : 0);
+        function showGroup(gi) {
+          curGroup = String(gi);
+          XZ._taGroup = curGroup;
+          if (groupsEl) groupsEl.querySelectorAll('button[data-tg]').forEach(function (b) {
+            var on = b.getAttribute('data-tg') === curGroup;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+            b.setAttribute('tabindex', on ? '0' : '-1');
+          });
+          bd.querySelectorAll('.pc-view[data-pv="acts"] .pcard[data-ta-group]').forEach(function (sec) {
+            sec.hidden = sec.getAttribute('data-ta-group') !== curGroup;
           });
         }
-        syncFoldBtn();
-        /* 「更多行为」折叠节（v215）：头行开合只动 DOM hidden，不碰行结构与开关 id。 */
-        bd.querySelectorAll('.pc-more-hd').forEach(function (h) {
-          h.addEventListener('click', function () {
-            var m = h.parentNode;
-            var mb = m.querySelector('.pc-more-bd');
-            if (!mb) return;
-            var open = mb.hidden;
-            mb.hidden = !open;
-            m.classList.toggle('open', open);
-            h.setAttribute('aria-expanded', String(open));
+        if (groupsEl) {
+          groupsEl.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('button[data-tg]') : null;
+            if (!b || !groupsEl.contains(b)) return;
+            showGroup(b.getAttribute('data-tg'));
+            /* 换组后回到组别条，别让人停在上一组滚到的位置 */
+            try { groupsEl.scrollIntoView({ block: 'start' }); } catch (err) { try { groupsEl.scrollIntoView(); } catch (e2) {} }
           });
+          /* role=tablist 的键盘口径：左右方向键在四组之间走，跟手就把那一组摊开。 */
+          groupsEl.addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            var btns = [].slice.call(groupsEl.querySelectorAll('button[data-tg]'));
+            var at = btns.indexOf(document.activeElement);
+            if (at < 0) return;
+            e.preventDefault();
+            var next = (at + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length;
+            btns[next].focus();
+            showGroup(btns[next].getAttribute('data-tg'));
+          });
+        }
+        showGroup(curGroup);
+        /* 这一位的权限总览（2026-12-08）：带着当前这位去统一页；面板先收掉。 */
+        var toPerm = bd.querySelector('#taToPerm');
+        if (toPerm) toPerm.addEventListener('click', function () {
+          var pcid = XZ.contactId();
+          XZ.closeSheet();
+          if (XZ.go) XZ.go('perm?cid=' + encodeURIComponent(pcid));
         });
-        /* 手风琴：点行名展开参数区，同时只开一个；再点一下收起。开关不进参数区。 */
+        /* 手风琴：点行名展开参数区，同时只开一个；再点一下收起。开关不进参数区。
+           行名有 role=button，键盘 Enter / 空格与点击同一条路；aria-expanded 跟着开合走。 */
         bd.querySelectorAll('.ta-row.ta-has .ta-k').forEach(function (k) {
-          k.addEventListener('click', function () {
+          function toggleRow() {
             var row = k.parentNode;
             var body = row.querySelector('.ta-body');
             if (!body) return;
             var wasOpen = !body.hidden;
             bd.querySelectorAll('.ta-body').forEach(function (b) { b.hidden = true; });
             bd.querySelectorAll('.ta-row.open').forEach(function (x) { x.classList.remove('open'); });
-            if (!wasOpen) { body.hidden = false; row.classList.add('open'); }
-            syncFoldBtn();
+            bd.querySelectorAll('.ta-row.ta-has .ta-k').forEach(function (x) { x.setAttribute('aria-expanded', 'false'); });
+            if (!wasOpen) {
+              body.hidden = false;
+              row.classList.add('open');
+              k.setAttribute('aria-expanded', 'true');
+            }
+          }
+          k.addEventListener('click', toggleRow);
+          k.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRow(); }
           });
         });
         /* MiniMax 朗读音色（2026-11-20 夜）：音色按人存 data.minimax.voiceByCid；
@@ -6249,21 +9047,16 @@
             var r = rowMap[inp.getAttribute('data-ta')];
             if (!r || !r.swSet) return;
             r.swSet(inp.checked);
+            /* 2026-12-07：这两行一拨开关就重排平时的钟——关掉立刻停，
+               再打开也不用等下次进聊天页。 */
+            try {
+              if (r.id === 'bubTa' && XZ.Bubbles && XZ.Bubbles.refresh) XZ.Bubbles.refresh();
+              if (r.id === 'taPaper' && XZ.PaperToy && XZ.PaperToy.refresh) XZ.PaperToy.refresh();
+              if ((r.id === 'heartTa' || r.id === 'fireTa') && XZ.Sparks && XZ.Sparks.refresh) XZ.Sparks.refresh();
+              if (r.id === 'ruaTa' && XZ.TaRua && XZ.TaRua.refresh) XZ.TaRua.refresh();
+              if (r.id === 'statusAuto' && inp.checked && XZ.statusAutoReschedule) XZ.statusAutoReschedule(XZ.contactId());
+            } catch (e) {}
             paint();
-          });
-        });
-        bd.querySelectorAll('.pc-preset').forEach(function (b) {
-          b.addEventListener('click', function () {
-            var k = b.dataset.preset;
-            XZ.permSetMany(permPreset(k));
-            /* 三枚预设都管不到「点名字让 TA 接着说」——它没有 perm id（不占 PERMS 那位），
-               但三枚预设的语义都含着它：只要聊天／聊天＋信都是聊天玩法，恢复出厂更是
-               「全部按出厂打开」。不补这一行，关掉它再点恢复出厂，名字还是不可点
-               （2026-11-19 用户报的「点了没反应」里就有一条是这个形状）。 */
-            if (taS().csTriggerName === false) { taS().csTriggerName = true; XZ.touch(); }
-            if (k === 'all' && taS().csNormal) { taS().csNormal = false; XZ.touch(); }
-            paint();
-            XZ.toast('已切到「' + b.querySelector('b').textContent + '」');
           });
         });
         bd.querySelector('#stClearChat').addEventListener('click', function () {
@@ -6282,19 +9075,58 @@
             XZ.touch();
           });
         });
-        /* 回话节奏：等待 1~600、条数 1~5、回信提及 0~100。 */
+        /* 回话节奏：等待 1~600、条数 1~5、回信提及 0~100。
+           2026-12-03（红米 Turbo 4 Pro · via 浏览器：「等待时长秒数没法自由设置，
+           会莫名其妙回弹别的数字」「设置后没有提示弹窗显示已保存」）：
+           · 空串不再当成 1 —— 安卓上清空/换焦点时会带着空串派 change，旧代码当场
+             回填 1，接着打的两位数就成了「130」这种怪数；现在空了就让它空着、
+             存档不动，只说一句要填什么。
+           · 上下限写成一对：一头越过另一头时，另一头连着存档**和框里**一起改
+             （旧代码只改存档不改框，关掉再开框里又换成别的数，读作回弹）。
+           · 落盘给一枚 toast：写完能看见「已保存」。
+           · 点进框先全选：由 core.js 的数字框换血统一挂（2026-12-03 全站一份），
+             这里不再重复。 */
         ['stMin', 'stMax', 'stBub', 'stMention'].forEach(function (id) {
-          bd.querySelector('#' + id).addEventListener('change', function () {
-            var hi = id === 'stBub' ? 5 : id === 'stMention' ? 100 : 600;
-            var lo = id === 'stMention' ? 0 : 1;
-            var v = Math.max(lo, Math.min(hi, +this.value || 0));
-            this.value = v;
-            if (id === 'stMin') taS().replyMin = v;
-            if (id === 'stMax') taS().replyMax = Math.max(v, +bd.querySelector('#stMin').value || 1);
-            if (id === 'stBub') taS().bubbles = v;
-            if (id === 'stMention') taS().mentionChatPct = v;
+          var inp = bd.querySelector('#' + id);
+          if (!inp) return;
+          var lo = id === 'stMention' ? 0 : 1;
+          var hi = id === 'stBub' ? 5 : id === 'stMention' ? 100 : 600;
+          inp.addEventListener('change', function () {
+            var raw = String(this.value == null ? '' : this.value).trim();
+            var n = Math.round(Number(raw));
+            if (!raw || !isFinite(n)) {
+              /* 空着就让它空着，等用户接着打；**别**当场填回一个数——
+                 那正是「打完一位变成 130」的来源。存档那一格不动。
+                 正常路径由 core.js 的数字框兜底先拦（同一句提示），这里留一份
+                 以防 core 不在/没标上；两处口径必须是同一句。 */
+              if (raw) this.value = '';
+              XZ.toast('没改 · 这里要填 ' + lo + '~' + hi + ' 的数字');
+              return;
+            }
+            var s = taS();
+            var v = Math.max(lo, Math.min(hi, n));
+            var note = '';
+            if (id === 'stMin') {
+              s.replyMin = v;
+              if (taD(s.replyMax, 40) < v) { s.replyMax = v; note = ' · 上限一起改成 ' + v + ' 秒'; }
+            } else if (id === 'stMax') {
+              s.replyMax = v;
+              if (taD(s.replyMin, 1) > v) { s.replyMin = v; note = ' · 下限一起改成 ' + v + ' 秒'; }
+            } else if (id === 'stBub') s.bubbles = v;
+            else s.mentionChatPct = v;
+            /* 夹过的值照实写回框里（含被带着改的那一头），别让框和存档两副样。 */
+            var setV = function (q, val) { var el = bd.querySelector(q); if (el) el.value = val; };
+            setV('#stMin', taD(s.replyMin, 1)); setV('#stMax', taD(s.replyMax, 40));
+            setV('#stBub', taD(s.bubbles, 1)); setV('#stMention', taD(s.mentionChatPct, 30));
             XZ.save();
             paint();
+            if (id === 'stMin' || id === 'stMax') {
+              XZ.toast('已保存 · 回复随机等 ' + taD(s.replyMin, 1) + '~' + taD(s.replyMax, 40) + ' 秒' + note);
+            } else if (id === 'stBub') {
+              XZ.toast('已保存 · 一次最多 ' + taD(s.bubbles, 1) + ' 条');
+            } else {
+              XZ.toast('已保存 · 回信里提及聊天 ' + taD(s.mentionChatPct, 30) + '%');
+            }
           });
         });
         /* 已读不回的开关是行尾那枚（stRnOn，走 permSet）；
@@ -6303,8 +9135,38 @@
           stSticker: 'stickerProb', stImage: 'imageProb', stVoice: 'voiceProb',
           stEmoji: 'emojiProb', stKao: 'kaomojiProb',
           stFavLike: 'stkLikePct',
-          stQuote: 'quoteProb', stRc: 'rcProb', stRcFix: 'rcRefix',
-          stRnProb: 'rnProb', stRnTipProb: 'rnTipProb'
+          stQuote: 'quoteProb', stQuoteSelf: 'quoteSelfProb', stRc: 'rcProb', stRcFix: 'rcRefix',
+          /* 拍一拍代替回话（2026-12-08 补接线）：这一格原来在面板里有框、
+             却没有任何 change 监听——填了不落账，刷新回 10%。 */
+          stPoke: 'pokeProb',
+          /* 回信引用来信（2026-12-08 改正）：原来挂在 MAIL_NUM 上写进
+             settings.mail.quoteLetterPct，而判定读的是 settings.quoteLetterPct
+             （core.js 的 planLetter），填完刷新就回 25%。它与聊天那枚
+             quoteProb 是两本账，别混。 */
+          stMailQuote: 'quoteLetterPct',
+          stRnProb: 'rnProb', stRnTipProb: 'rnTipProb',
+          stCardSearchPct: 'cardSearchPct',
+          /* TA 反问（2026-12-04）：与「提问记录」页那排频率写同一格。 */
+          stAskBackPct: 'askBackPct',
+          stAskEchoPct: 'askEchoPct',
+          stAskChatPct: 'askChatPct',
+          stAskSurveyPct: 'askSurveyPct',
+          /* TA 陪你解压（2026-12-05）：跟着踩／玻璃写字两枚概率，按人各记。 */
+          stCalmStepPct: 'calmStepPct',
+          stCalmFogPct: 'calmFogPct',
+          /* TA 吹泡泡（2026-12-05）：每次该飘泡泡时掷一次，命中才换他吹。 */
+          stTaBubPct: 'taBubPct',
+          /* 吹泡泡出现概率与纸飞机概率（2026-12-18）：到点掷一次，命中才飘／才飞。 */
+          stBubPct: 'bubPct',
+          stPaperPct: 'paperPct',
+          /* 爱心/烟花（2026-12-07，js/sparks.js）：两路触发掷的都是这一枚概率。 */
+          stHeartPct: 'heartPct',
+          stFirePct: 'firePct',
+          /* TA 揉你的精神体（2026-12-07，js/ta-rua.js）：每次该揉时掷一次。 */
+          stRuaPct: 'ruaPct',
+          stInvitePct: 'invitePct',
+          /* TA 打雪仗准头（2026-12-16）：0~100 性格参数，按这一位存。 */
+          stTaAim: 'taAim'
         };
         Object.keys(CHAT_PCT).forEach(function (id) {
           var el = bd.querySelector('#' + id);
@@ -6312,59 +9174,347 @@
           el.addEventListener('change', function () {
             var v = Math.max(0, Math.min(100, Math.round(+this.value || 0)));
             this.value = v;
+            if (id === 'stTaAim' && XZ.Together && XZ.Together.setAim) {
+              XZ.Together.setAim(XZ.contactId(), v);
+              paint();
+              if (XZ.toast) XZ.toast('已保存 · TA 打雪仗准头 ' + v);
+              return;
+            }
             taS()[CHAT_PCT[id]] = v;
             XZ.save();
             paint();
           });
         });
-        /* 被监视状态（2026-11-30）：全局那本 settings.watch，不走 taS/byCid。
-           区间两头就近夹：改了下限超过上限、或上限低于下限，另一头跟着挪。 */
-        var WATCH_NUM = {
-          stWatchPct:    { k: 'pct',      lo: 0,  hi: 100 },
-          stWatchMin:    { k: 'minMin',   lo: 1,  hi: 1440 },
-          stWatchMax:    { k: 'maxMin',   lo: 1,  hi: 1440 },
-          stWatchDurMin: { k: 'durMin',   lo: 1,  hi: 180 },
-          stWatchDurMax: { k: 'durMax',   lo: 1,  hi: 180 },
-          stWatchQuote:  { k: 'quotePct', lo: 0,  hi: 100 },
-          stWatchLeak:   { k: 'leakPct',  lo: 0,  hi: 100 }
-        };
-        Object.keys(WATCH_NUM).forEach(function (id) {
+        var CARD_RANGE = { stCardSearchCoolMin: 'cardSearchCoolMin' };
+        Object.keys(CARD_RANGE).forEach(function (id) {
           var el = bd.querySelector('#' + id);
           if (!el) return;
-          var m = WATCH_NUM[id];
           el.addEventListener('change', function () {
-            var v = Math.max(m.lo, Math.min(m.hi, Math.round(+this.value || 0)));
+            var v = Math.max(0, Math.min(1440, Math.round(+this.value || 0)));
             this.value = v;
-            var c = XZ.watchCfg();
-            var patch = {};
-            patch[m.k] = v;
-            /* 区间：改这一头时，另一头不合规就一起写 */
-            if (m.k === 'minMin' && v > c.maxMin) patch.maxMin = v;
-            if (m.k === 'maxMin' && v < c.minMin) patch.minMin = v;
-            if (m.k === 'durMin' && v > c.durMax) patch.durMax = v;
-            if (m.k === 'durMax' && v < c.durMin) patch.durMin = v;
-            XZ.watchSet(patch);
-            var now = XZ.watchCfg();
-            var a = bd.querySelector('#stWatchMin'), b = bd.querySelector('#stWatchMax');
-            var da = bd.querySelector('#stWatchDurMin'), db = bd.querySelector('#stWatchDurMax');
-            if (a) a.value = now.minMin;
-            if (b) b.value = now.maxMin;
-            if (da) da.value = now.durMin;
-            if (db) db.value = now.durMax;
+            taS()[CARD_RANGE[id]] = v;
+            XZ.save();
             paint();
           });
         });
-        /* 「现在试一次」：按当前时长立刻开一段，方便当场验收（不用等 30 分钟的点检） */
-        var tryWatch = bd.querySelector('#stWatchTry');
-        if (tryWatch) tryWatch.addEventListener('click', function () {
-          var c = XZ.watchCfg();
-          XZ.watchSet({ on: true });
-          XZ.data.watch.until = Date.now() + Math.max(1, c.durMin) * 60000;
-          XZ.data.watchNextAt = 0;
-          XZ.touch();
-          if (XZ.watchChromePaint) XZ.watchChromePaint();
-          paint();
-          XZ.toast('这一小段先当作被看着；回聊天页看左上角的「被监视」。');
+        /* 抽取冷却（2026-12-08）：四类抽取共用、写全局 settings.drawCoolMin。
+           ⚠ 与上一段 CARD_RANGE 不是同一本账——那一格是「翻字卡动画」按人各记的，
+             这一格是字卡抽屉/想收到/商场/外卖共用的。0＝无冷却。 */
+        var drawCoolEl = bd.querySelector('#stDrawCoolMin');
+        if (drawCoolEl) {
+          drawCoolEl.addEventListener('change', function () {
+            var raw = String(this.value == null ? '' : this.value).trim();
+            var n = Math.round(Number(raw));
+            if (!raw || !isFinite(n)) {
+              if (raw) this.value = '';
+              XZ.toast('没改 · 这里要填 0~1440 的数字（0＝无冷却）');
+              return;
+            }
+            var v = Math.max(0, Math.min(1440, n));
+            this.value = v;
+            XZ.data.settings.drawCoolMin = v;
+            XZ.save();
+            paint();
+            XZ.toast(v > 0 ? '已保存 · 抽完冷却 ' + v + ' 分钟' : '已保存 · 抽取无冷却');
+          });
+        }
+        /* 平时玩具的「隔多久」（2026-12-06）：0~240 分钟，按人存；
+           改完立刻重排钟——0＝停，非 0＝按新间隔等。 */
+        var MIN_RANGE = { stBubGapMin: 'bubGapMin', stPaperGapMin: 'paperGapMin',
+          stHeartGapMin: 'heartGapMin', stFireGapMin: 'fireGapMin', stRuaGapMin: 'ruaGapMin' };
+        Object.keys(MIN_RANGE).forEach(function (id) {
+          var el = bd.querySelector('#' + id);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            var v = Math.max(0, Math.min(240, Math.round(+this.value || 0)));
+            this.value = v;
+            taS()[MIN_RANGE[id]] = v;
+            XZ.save();
+            paint();
+            try {
+              if (id === 'stBubGapMin' && XZ.Bubbles && XZ.Bubbles.refresh) XZ.Bubbles.refresh();
+              if (id === 'stPaperGapMin' && XZ.PaperToy && XZ.PaperToy.refresh) XZ.PaperToy.refresh();
+              if ((id === 'stHeartGapMin' || id === 'stFireGapMin') && XZ.Sparks && XZ.Sparks.refresh) XZ.Sparks.refresh();
+              if (id === 'stRuaGapMin' && XZ.TaRua && XZ.TaRua.refresh) XZ.TaRua.refresh();
+            } catch (e) {}
+          });
+        });
+        /* 状态自动更新（2026-12-15）：区间按人对存（statusGapMin/statusGapMax/statusPushPct）；
+           上下限一头越过另一头时另一头一起改（回话节奏同一口径），改完立刻重排下一次钟。 */
+        var STATUS_NUM = {
+          stStatusGapMin: { k: 'statusGapMin', lo: 1, hi: 1440, pair: 'stStatusGapMax', pk: 'statusGapMax', isMin: true },
+          stStatusGapMax: { k: 'statusGapMax', lo: 1, hi: 1440, pair: 'stStatusGapMin', pk: 'statusGapMin' },
+          stStatusPushPct: { k: 'statusPushPct', lo: 0, hi: 100 }
+        };
+        Object.keys(STATUS_NUM).forEach(function (id) {
+          var el = bd.querySelector('#' + id);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            var o = STATUS_NUM[id];
+            var raw = String(this.value == null ? '' : this.value).trim();
+            var n = Math.round(Number(raw));
+            if (!raw || !isFinite(n)) {
+              if (raw) this.value = '';
+              XZ.toast('没改 · 这里要填 ' + o.lo + '~' + o.hi + ' 的数字');
+              return;
+            }
+            var v = Math.max(o.lo, Math.min(o.hi, n));
+            this.value = v;
+            var s = taS();
+            s[o.k] = v;
+            if (o.pair) {
+              var other = bd.querySelector('#' + o.pair);
+              var ov = other ? Math.max(o.lo, Math.min(o.hi, Math.round(+other.value || o.lo))) : v;
+              if ((o.isMin && v > ov) || (!o.isMin && v < ov)) {
+                s[o.pk] = v;
+                if (other) other.value = v;
+              }
+            }
+            if (o.k === 'statusPushPct') XZ.save();
+            else if (XZ.statusAutoReschedule) XZ.statusAutoReschedule(XZ.contactId());
+            else XZ.save();
+            paint();
+          });
+        });
+        /* 日程自动更新（2026-12-18）：与状态自动更新同一副骨架，按人存
+           dlGapMin/dlGapMax/dlPushPct；改间隔立刻照新区间重排下一次日程更新。 */
+        var DL_NUM = {
+          stDlGapMin: { k: 'dlGapMin', lo: 1, hi: 1440, pair: 'stDlGapMax', pk: 'dlGapMax', isMin: true },
+          stDlGapMax: { k: 'dlGapMax', lo: 1, hi: 1440, pair: 'stDlGapMin', pk: 'dlGapMin' },
+          stDlPushPct: { k: 'dlPushPct', lo: 0, hi: 100 }
+        };
+        Object.keys(DL_NUM).forEach(function (id) {
+          var el = bd.querySelector('#' + id);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            var o = DL_NUM[id];
+            var raw = String(this.value == null ? '' : this.value).trim();
+            var n = Math.round(Number(raw));
+            if (!raw || !isFinite(n)) {
+              if (raw) this.value = '';
+              XZ.toast('没改 · 这里要填 ' + o.lo + '~' + o.hi + ' 的数字');
+              return;
+            }
+            var v = Math.max(o.lo, Math.min(o.hi, n));
+            this.value = v;
+            var s = taS();
+            s[o.k] = v;
+            if (o.pair) {
+              var other = bd.querySelector('#' + o.pair);
+              var ov = other ? Math.max(o.lo, Math.min(o.hi, Math.round(+other.value || o.lo))) : v;
+              if ((o.isMin && v > ov) || (!o.isMin && v < ov)) {
+                s[o.pk] = v;
+                if (other) other.value = v;
+              }
+            }
+            if (o.k === 'dlPushPct') XZ.save();
+            else if (XZ.dlAutoReschedule) XZ.dlAutoReschedule(XZ.contactId());
+            else XZ.save();
+            paint();
+          });
+        });
+        /* TA 抽到字符（2026-12-18）：间隔、每日上限与自己换名字旁字符的概率按人存
+           （glyphGapMin/glyphGapMax/glyphDaily/glyphDecoPct）。 */
+        var GLYPH_NUM = {
+          stGlyphGapMin: { k: 'glyphGapMin', lo: 1, hi: 1440, pair: 'stGlyphGapMax', pk: 'glyphGapMax', isMin: true },
+          stGlyphGapMax: { k: 'glyphGapMax', lo: 1, hi: 1440, pair: 'stGlyphGapMin', pk: 'glyphGapMin' },
+          stGlyphDaily: { k: 'glyphDaily', lo: 0, hi: 20 },
+          stGlyphDecoPct: { k: 'glyphDecoPct', lo: 0, hi: 100 }
+        };
+        Object.keys(GLYPH_NUM).forEach(function (id) {
+          var el = bd.querySelector('#' + id);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            var o = GLYPH_NUM[id];
+            var raw = String(this.value == null ? '' : this.value).trim();
+            var n = Math.round(Number(raw));
+            if (!raw || !isFinite(n)) {
+              if (raw) this.value = '';
+              XZ.toast('没改 · 这里要填 ' + o.lo + '~' + o.hi + ' 的数字');
+              return;
+            }
+            var v = Math.max(o.lo, Math.min(o.hi, n));
+            this.value = v;
+            var s = taS();
+            s[o.k] = v;
+            if (o.pair) {
+              var other = bd.querySelector('#' + o.pair);
+              var ov = other ? Math.max(o.lo, Math.min(o.hi, Math.round(+other.value || o.lo))) : v;
+              if ((o.isMin && v > ov) || (!o.isMin && v < ov)) {
+                s[o.pk] = v;
+                if (other) other.value = v;
+              }
+            }
+            if (o.k === 'glyphDaily') {
+              var gg = XZ.glyphRoot ? XZ.glyphRoot(XZ.contactId()) : null;
+              if (gg && gg.taLeft > v) gg.taLeft = v;
+              XZ.save();
+            } else if (o.k === 'glyphDecoPct') {
+              XZ.save();
+            } else if (XZ.glyphReschedule) XZ.glyphReschedule(XZ.contactId());
+            else XZ.save();
+            paint();
+          });
+        });
+        /* 「小玩意一起调」（2026-12-08）：一行写三格——吹泡泡／爱心／烟花共用同一个
+           间隔。⚠ 空着不改：三格不相等时框里本来就是空的（「各不相同」是显示态，
+           不是 0），回车/失焦都按「没改」走。改完三处都重排钟、三行里的格子当场
+           对齐；不重开面板（滚到哪还留在哪）。 */
+        var fxGapEl = bd.querySelector('#stFxGapMin');
+        if (fxGapEl) {
+          fxGapEl.addEventListener('change', function () {
+            var raw = String(this.value == null ? '' : this.value).trim();
+            if (!raw) { paintFx(); return; }
+            var n = Math.round(Number(raw));
+            if (!isFinite(n)) { this.value = ''; paintFx(); XZ.toast('没改 · 这里要填 0~240 的数字'); return; }
+            var v = Math.max(0, Math.min(240, n));
+            var s = taS();
+            s.bubGapMin = v; s.heartGapMin = v; s.fireGapMin = v;
+            XZ.save();
+            paint();
+            try {
+              if (XZ.Bubbles && XZ.Bubbles.refresh) XZ.Bubbles.refresh();
+              if (XZ.Sparks && XZ.Sparks.refresh) XZ.Sparks.refresh();
+            } catch (e) {}
+            XZ.toast(v > 0 ? '已保存 · 三件都隔 ' + v + ' 分钟（吹泡泡 / 爱心 / 烟花）'
+                           : '已保存 · 三件都不自己来（手动仍可放）');
+          });
+        }
+        /* 概率一起调（2026-12-08 用户：「还是不能调触发的概率啊」）：与上面那格同一副
+           规矩——写的是三件各自的键（taBubPct / heartPct / firePct），三件语义不同
+           （吹泡泡＝换他吹，爱心/烟花＝放不放），各模块照旧按自己的读口取；空着不改。 */
+        var fxPctEl = bd.querySelector('#stFxPct');
+        if (fxPctEl) {
+          fxPctEl.addEventListener('change', function () {
+            var raw = String(this.value == null ? '' : this.value).trim();
+            if (!raw) { paintFx(); return; }
+            var n = Math.round(Number(raw));
+            if (!isFinite(n)) { this.value = ''; paintFx(); XZ.toast('没改 · 这里要填 0~100 的数字'); return; }
+            var v = Math.max(0, Math.min(100, n));
+            var s = taS();
+            s.taBubPct = v; s.heartPct = v; s.firePct = v;
+            XZ.save();
+            paint();
+            XZ.toast(v > 0 ? '已保存 · 三件概率都是 ' + v + '%（吹泡泡 / 爱心 / 烟花）'
+                           : '已保存 · 三件概率都是 0%（不会自己来，手动仍可放）');
+          });
+        }
+        /* 「现在试一下」（2026-12-06）：与「试看一次」同一路——收面板回聊天页，
+           再真吹一串／飞一架。绕过间隔（这是手动预览），原因照常写在聊天里。 */
+        var bubTryBtn = bd.querySelector('#stBubTry');
+        if (bubTryBtn) bubTryBtn.addEventListener('click', function () {
+          /* 预览也是「TA 吹」，群里没有单独的 TA；这一行关着就先让用户打开，
+             别收掉面板再报「聊天页还没准备好」（那是错的原因）。 */
+          if (XZ.isGroup && XZ.isGroup(XZ.contactId())) { XZ.toast('群聊里没有单独的 TA'); return; }
+          if (!XZ.permOn || !XZ.permOn('bubTa')) { XZ.toast('先把「TA 吹泡泡」这一行打开'); return; }
+          XZ.closeSheet();
+          XZ.go('home');
+          var tries = 0;
+          var run = function () {
+            if (XZ.Bubbles && XZ.Bubbles.taBlow && XZ.Bubbles.taBlow(XZ.contactId(), true)) {
+              if (XZ.toast) XZ.toast('TA 吹了一串泡泡 · 原因写在聊天里');
+              return;
+            }
+            if (++tries < 12) { setTimeout(run, 180); return; }
+            if (XZ.toast) XZ.toast('聊天页还没准备好，稍后再试');
+          };
+          setTimeout(run, 320);
+        });
+        var paperTryBtn = bd.querySelector('#stPaperTry');
+        if (paperTryBtn) paperTryBtn.addEventListener('click', function () {
+          if (XZ.isGroup && XZ.isGroup(XZ.contactId())) { XZ.toast('群聊里没有单独的 TA'); return; }
+          if (!XZ.permOn || !XZ.permOn('paperFold')) { XZ.toast('先把「TA 折纸飞机」这一行打开'); return; }
+          XZ.closeSheet();
+          XZ.go('home');
+          var tries = 0;
+          var run = function () {
+            if (XZ.PaperToy && XZ.PaperToy.ambientPlane && XZ.PaperToy.ambientPlane(true)) {
+              if (XZ.toast) XZ.toast('TA 折了一架纸飞机 · 点一下接住');
+              return;
+            }
+            if (++tries < 12) { setTimeout(run, 180); return; }
+            if (XZ.toast) XZ.toast('聊天页还没准备好，稍后再试');
+          };
+          setTimeout(run, 320);
+        });
+        /* 爱心/烟花「试一下」（2026-12-07，js/sparks.js）：与「试看一次」同一路——
+           收面板回聊天页，当场撒一把／放一发（force 口，不掷概率不认间隔）。 */
+        var sparkTryBtns = [
+          { id: 'stHeartTry', perm: 'heartTa', name: 'TA 放爱心', run: function (cid) { return XZ.Sparks && XZ.Sparks.hearts && XZ.Sparks.hearts(cid, true); }, say: 'TA 撒了一把小爱心 · 原因写在聊天里' },
+          { id: 'stFireTry', perm: 'fireTa', name: 'TA 放烟花', run: function (cid) { return XZ.Sparks && XZ.Sparks.firework && XZ.Sparks.firework(cid, true); }, say: 'TA 放了一发烟花 · 原因写在聊天里' },
+          { id: 'stRuaTry', perm: 'ruaTa', name: 'TA 揉你的精神体', run: function (cid) { return XZ.TaRua && XZ.TaRua.rub && XZ.TaRua.rub(cid, true); }, say: 'TA 揉了揉你的精神体 · 原因写在聊天里' }
+        ];
+        sparkTryBtns.forEach(function (cfg) {
+          var btn = bd.querySelector('#' + cfg.id);
+          if (!btn) return;
+          btn.addEventListener('click', function () {
+            if (XZ.isGroup && XZ.isGroup(XZ.contactId())) { XZ.toast('群聊里没有单独的 TA'); return; }
+            if (!XZ.permOn || !XZ.permOn(cfg.perm)) { XZ.toast('先把「' + cfg.name + '」这一行打开'); return; }
+            XZ.closeSheet();
+            XZ.go('home');
+            var tries = 0;
+            var run = function () {
+              if (cfg.run(XZ.contactId())) { if (XZ.toast) XZ.toast(cfg.say); return; }
+              if (++tries < 12) { setTimeout(run, 180); return; }
+              if (XZ.toast) XZ.toast('聊天页还没准备好，稍后再试');
+            };
+            setTimeout(run, 320);
+          });
+        });
+        [['stBubLib', 'bubble'], ['stPaperLib', 'paper'], ['stHeartLib', 'heart'], ['stFireLib', 'fire'], ['stRuaLib', 'rua']].forEach(function (pair) {
+          var btn = bd.querySelector('#' + pair[0]);
+          if (!btn) return;
+          btn.addEventListener('click', function () {
+            XZ.closeSheet();
+            setTimeout(function () { XZ.openToyLib(pair[1]); }, 30);
+          });
+        });
+        var cardPreviewBtn = bd.querySelector('#stCardSearchPreview');
+        if (cardPreviewBtn) cardPreviewBtn.addEventListener('click', function () {
+          XZ.closeSheet();
+          XZ.go('home');
+          var tries = 0;
+          var run = function () {
+            if (XZ.cxCardSearchPreview) { XZ.cxCardSearchPreview(); return; }
+            if (++tries < 12) { setTimeout(run, 180); return; }
+            if (XZ.toast) XZ.toast('聊天页还没准备好，稍后再试');
+          };
+          setTimeout(run, 320);
+        });
+        /* 换题型（2026-12-04 第六轮）：开关与两个百分比都落 taS().askTypes，
+           与提问记录页那三格写同一处（XZ.askTypesSet 夹值）。 */
+        (function () {
+          var onEl = bd.querySelector('#stAskTypeOn');
+          var txEl = bd.querySelector('#stAskTypeText');
+          var sgEl = bd.querySelector('#stAskTypeSingle');
+          if (!onEl && !txEl && !sgEl) return;
+          function saveTypes() {
+            if (!XZ.askTypesSet) return;
+            var cur = XZ.askTypes ? XZ.askTypes() : { on: true, text: 20, single: 25 };
+            var next = XZ.askTypesSet(XZ.contactId(), {
+              on: onEl ? !!onEl.checked : cur.on,
+              text: txEl ? txEl.value : cur.text,
+              single: sgEl ? sgEl.value : cur.single
+            });
+            /* 夹过的值写回框里（2026-12-08）：askTypesSet 会把百分比夹到 0~100，
+               以前只落账不回写——填 150 时框里停在 150、摘要却是 100%，
+               关掉再开才回 100。 */
+            if (next) {
+              if (txEl) txEl.value = next.text;
+              if (sgEl) sgEl.value = next.single;
+            }
+            paint();
+          }
+          [onEl, txEl, sgEl].forEach(function (el) {
+            if (el) el.addEventListener('change', saveTypes);
+          });
+        })();
+        /* 监视的节奏与逐位开关全在 #/watch（2026-12-04 收口）：这里原先那组
+           监视数字框接线对应的节点早已不在这一行里，删掉免得「写了个没人读的钩子」。 */
+        var watchGo = bd.querySelector('#stWatchGo');
+        if (watchGo) watchGo.addEventListener('click', function () {
+          XZ.closeSheet();
+          XZ.go('watch');
         });
         var CHAT_SW = { stRnTipOn: 'rnTipOn', stTsOn: 'tsOn' };
         Object.keys(CHAT_SW).forEach(function (id) {
@@ -6386,11 +9536,21 @@
             XZ.save();
           });
         });
-        /* 让对方继续说的第二枚：开关本体是行尾 csName，这里只接 csNormal。 */
-        bd.querySelector('#csNormal').addEventListener('change', function () {
-          taS().csNormal = this.checked;
-          XZ.save();
-          paint();
+        /* 行上常驻的分段开关（2026-12-03）：点哪一枚就把那一档写进 settings。
+           眼下只有「点名字怎么回」这一处（csNormal，两档 fast/normal）。
+           ⚠ 必须 XZ.touch() 而不是 save()：聊天页顶栏昵称的可点态挂在 paintHero 上，
+             靠 xz:data 重画；只落盘不派事件＝面板上切了、聊天页那枚名字还是旧态。
+           ⚠ 存的仍是 settings.csNormal 那一格，取值由 r.seg.set 决定（见 TA_ROWS）。 */
+        bd.querySelectorAll('.ta-seg').forEach(function (seg) {
+          var row = seg.closest('.ta-row');
+          var r = row ? rowMap[row.getAttribute('data-ta')] : null;
+          if (!r || !r.seg || !r.seg.set) return;
+          seg.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('button[data-v]') : null;
+            if (!b || !seg.contains(b)) return;
+            r.seg.set(b.getAttribute('data-v'));
+            paint();
+          });
         });
         /* 提醒形式四选：写的就是页面齿轮同一份 settings（letterMode），
            这里改完，写信页下次重画就跟着变；行里的预览当场跟着换。 */
@@ -6410,11 +9570,25 @@
             XZ.toast('提醒形式已设为：' + (hit ? hit.n : ''));
           });
         });
-        /* 主动开口参数（开关本体是行尾 stAsOn，走 taSaveAs）。 */
+        /* 主动开口参数（开关本体是行尾 stAsOn，走 taSaveAs）。
+           2026-12-03 同类扫查：asCfg 会把「最慢顶不过最快」的两头拉平
+           （maxMin = max(minMin, …) / maxN = max(minN, …)），旧代码只写存档
+           不回写另一头 —— 填完关掉再开看到的又是另一个数，与回话节奏同族。
+           落账后整组按规整结果回写。 */
+        var AS_FIELDS = [['stAsPct', 'pct'], ['stAsMin', 'minMin'], ['stAsMax', 'maxMin'],
+          ['stAsNMin', 'minN'], ['stAsNMax', 'maxN'], ['stAsGrp', 'grpPct']];
+        function syncAsFields() {
+          var c = XZ.asCfg();
+          AS_FIELDS.forEach(function (f) {
+            var e = bd.querySelector('#' + f[0]);
+            if (e) e.value = c[f[1]];
+          });
+        }
         bd.querySelector('#stAsPct').addEventListener('change', function () {
           var v = Math.max(0, Math.min(100, Math.round(+this.value || 0)));
           this.value = v;
           taSaveAs({ pct: v });
+          syncAsFields();
           paint();
         });
         var AS_RANGE = { stAsMin: ['minMin', 1, 1440], stAsMax: ['maxMin', 1, 1440], stAsNMin: ['minN', 1, 5], stAsNMax: ['maxN', 1, 5], stAsGrp: ['grpPct', 0, 100] };
@@ -6426,6 +9600,7 @@
             var p = {};
             p[r[0]] = v;
             taSaveAs(p);
+            syncAsFields();
             paint();
           });
         });
@@ -6446,7 +9621,9 @@
           });
         });
         /* TA 自动送礼物的概率与日额度；开关本体走 permSet('giftAuto')。 */
-        var GIFT_NUM = { stGiftPct: { k: 'pct', lo: 0, hi: 100 }, stGiftDaily: { k: 'daily', lo: 0, hi: 99 } };
+        var GIFT_NUM = { stGiftPct: { k: 'pct', lo: 0, hi: 100 }, stGiftDaily: { k: 'daily', lo: 0, hi: 99 },
+          stGiftNo: { k: 'noPct', lo: 0, hi: 100 }, stGiftNoR: { k: 'noRounds', lo: 1, hi: 4 },
+          stGiftCardPct: { k: 'cardPct', lo: 0, hi: 100 } };
         Object.keys(GIFT_NUM).forEach(function (id) {
           var el = bd.querySelector('#' + id);
           if (!el) return;
@@ -6488,6 +9665,22 @@
             paint();
           });
         });
+        /* TA 发橱窗/心愿卡的两枚概率（2026-12-04）：写这一位的 settings.wishTaPct。
+           同一份对象，判定时 XZ.wishTaCfg() 现读——改完 save 即落盘，面板与钟不会各说各话。 */
+        var WISH_NUM = { stWishAsk: 'ask', stWishShare: 'share' };
+        Object.keys(WISH_NUM).forEach(function (id) {
+          var el = bd.querySelector('#' + id);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            var v = Math.max(0, Math.min(100, Math.round(+this.value || 0)));
+            this.value = v;
+            var patch = {};
+            patch[WISH_NUM[id]] = v;
+            XZ.wishTaSet(XZ.contactId(), patch);
+            XZ.save();
+            paint();
+          });
+        });
         /* TA 换装扮的参数（开关本体是行尾那枚 deco，走 permSet）。与「装扮权限」面板
            同一份 settings.deco——decoCfg() 每次把规整结果写回 settings.deco，
            改返回对象再 save 即落盘。 */
@@ -6520,10 +9713,37 @@
         /* ---- 写信 ----
            开关本体是行尾 stMailOn（permSet mailWrite，写回 settings.mail.on）；
            这里接全部参数，存的是 XZ.mailCfg() 规整后的整份。 */
+        var paintMailStats = function () {
+          var box = bd.querySelector('#taMailStats');
+          if (!box) return;
+          var st = mailStatsOf();
+          var ra = (XZ.data.mailReplyAtByCid || {})[st.who] || 0;
+          var replySay = ra > Date.now() ? '约 ' + XZ.leftText(ra - Date.now()) + '后' : '还没排';
+          function line(k, v) {
+            return '<div class="ta-stat-line"><span>' + XZ.esc(k) + '</span><b>' + v + '</b></div>';
+          }
+          box.innerHTML =
+            line('今天主动信', st.today + ' 封') +
+            line('累计收到', st.recv + ' 封 <small>主动 ' + st.proactive + ' · 回信 ' + st.replies + '</small>') +
+            line('寄出', st.sent + ' 封') +
+            line('未读 / 收藏', st.unread + ' / ' + st.fav + ' 封') +
+            line('总字数', st.words + ' 字 <small>TA ' + st.recvWords + ' · 我 ' + st.sentWords + '</small>') +
+            line('平均每封', st.avgWords + ' 字') +
+            line('夹图的信', st.withImg + ' 封') +
+            line('写信天数', st.days + ' 天') +
+            line('最早 / 最近', mailDay(st.first && st.first.t) + ' / ' + mailDay(st.last && st.last.t)) +
+            line('下一封', mailNextSay(st)) +
+            line('回信', replySay);
+          /* 收起态的摘要也跟这 5 秒一拍走：信到了、未读变了，别让那一行停在旧的数上。
+             paint() 只在开关变动时跑，这一拍得自己补。 */
+          var srow = bd.querySelector('.ta-row[data-ta="mailStats"] .ta-sum');
+          if (srow) srow.textContent = '今天 ' + st.today + ' 封 · 收 ' + st.recv + ' / 寄 ' + st.sent + ' · 未读 ' + st.unread;
+        };
         var paintMail = function () {
           var c = XZ.mailCfg();
           var sum = bd.querySelector('#mailSum');
-          if (sum) sum.textContent = (c.on ? '' : '关 · ') + '每天 ' + c.daily + ' 封 · 回信 ' + c.replyPct + '%';
+          if (sum) sum.textContent = mailWriteSum();
+          paintMailStats();
           var st = bd.querySelector('#mailStat');
           if (!st) return;
           var today = XZ.mailTodayCount();
@@ -6555,8 +9775,10 @@
           stMailReplyMin: { k: 'replyMin', lo: 1, hi: 3600, pair: 'stMailReplyMax', pk: 'replyMax', isMin: true },
           stMailReplyMax: { k: 'replyMax', lo: 1, hi: 3600, pair: 'stMailReplyMin', pk: 'replyMin' },
           /* stMention 不在这张表：它写在 settings 根上（回信提及聊天），不是 mail cfg 的格，
-             通用列表那道已经接了——再绑一道会被规整进 settings.mail，两处打架。 */
-          stMailQuote: { k: 'quoteLetterPct', lo: 0, hi: 100 }
+             通用列表那道已经接了——再绑一道会被规整进 settings.mail，两处打架。
+             ⚠ stMailQuote 也不在这张表（2026-12-08）：它同样写在 settings 根上
+             （quoteLetterPct），判定读的是 settingsOf(cid).quoteLetterPct；
+             挂在 MAIL_NUM 上会写进 settings.mail 里一个没人读的格子。走 CHAT_PCT。 */
         };
         Object.keys(MAIL_NUM).forEach(function (id) {
           var el = bd.querySelector('#' + id);
@@ -6597,6 +9819,11 @@
           }
           XZ.toast('去信箱翻翻（这封不占今天的额度）');
           paintMail();
+        });
+        var goMail = bd.querySelector('#taMailGo');
+        if (goMail) goMail.addEventListener('click', function () {
+          XZ.closeSheet();
+          XZ.go('letter');
         });
         /* ---- 回每日留言 ----
            开关本体是行尾 stDmOn（permSet dailyReply，写回 settings.dailyMsg.on）。 */
@@ -6699,18 +9926,23 @@
             var pv = bd.querySelector('#' + p[0] + 'Pv');
             if (pv) pv.innerHTML = XZ.noticePreviewHTML(p[1], cur);
           });
+          /* 行上那几枚分段开关（2026-12-03）：现值可能与画行时不同（换人、别处改过），
+             重画摘要时一起把 .on / aria-pressed 对齐。 */
+          bd.querySelectorAll('.ta-seg').forEach(function (seg) {
+            var row = seg.closest('.ta-row');
+            var r = row ? rowMap[row.getAttribute('data-ta')] : null;
+            if (!r || !r.seg) return;
+            var cur = r.seg.get();
+            seg.querySelectorAll('button[data-v]').forEach(function (x) {
+              var on = x.getAttribute('data-v') === cur;
+              x.classList.toggle('on', on);
+              x.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+          });
         }
-        /* 汇总行＋每一行的摘要与关态。面板开着时计时在走，每 5 秒重画一遍
+        /* 每一行的摘要与关态。面板开着时计时在走，每 5 秒重画一遍
            「下一封约几分钟后」；面板关掉（节点脱离文档）就自己停。 */
         function paint() {
-          var sum = XZ.permSummary();
-          var acts = sum.list.filter(function (m) { return m.group !== 'entry'; });
-          var names = acts.slice(0, 4).map(function (m) { return m.name.replace(/^TA\s*/, ''); });
-          bd.querySelector('#pcSum').innerHTML =
-            '<span>现在开着 <b>' + sum.on + '</b> / ' + sum.total + ' 项</span>' +
-            '<small>' + (names.length
-              ? 'TA 现在会：' + XZ.esc(names.join('、')) + (acts.length > names.length ? ' 等 ' + acts.length + ' 项' : '')
-              : 'TA 只回话，不主动做任何扩展行为') + '</small>';
           TA_ROWS.forEach(function (r) {
             var row = bd.querySelector('.ta-row[data-ta="' + r.id + '"]');
             if (!row) return;
@@ -6727,11 +9959,29 @@
           paintMail();
           paintDm();
           paintMcTip();
-          bd.querySelectorAll('.pc-preset').forEach(function (b) {
-            var map = permPreset(b.dataset.preset);
-            var same = XZ.PERMS.every(function (m) { return XZ.permOn(m.id) === !!map[m.id]; });
-            b.classList.toggle('on', same);
+          paintFx();
+        }
+        /* 三件一起调那一行的显示态（2026-12-08）：三格相等时框里就是那个数，
+           不相等时框里留空、灰字只摆一枚「—」（「各不相同」四个字在 52px 的框里
+          会被切掉，真正的读数在下面那句「现在：…」与摘要里）；那句「现在：…」现算。
+           ⚠ 正在这个框里打字时别覆盖——paint() 会被别处的改动顺手调到。 */
+        function paintFx() {
+          var g = fxGaps();
+          var gapSame = (g.bub === g.heart && g.heart === g.fire);
+          var pctSame = (g.pb === g.ph && g.ph === g.pf);
+          /* 两格（间隔 / 概率）与三行里的六个数框：一处算、一起对齐。
+             正在打字的框不碰——paint() 会被别处的改动顺手调到。 */
+          [['#stFxGapMin', gapSame, g.bub], ['#stFxPct', pctSame, g.pb],
+            ['#stBubGapMin', true, g.bub], ['#stHeartGapMin', true, g.heart], ['#stFireGapMin', true, g.fire],
+            ['#stTaBubPct', true, g.pb], ['#stHeartPct', true, g.ph], ['#stFirePct', true, g.pf]
+          ].forEach(function (p) {
+            var box = bd.querySelector(p[0]);
+            if (!box || document.activeElement === box) return;
+            box.value = p[1] ? p[2] : '';
+            if (!p[1]) box.placeholder = '—';
           });
+          var now = bd.querySelector('#stFxNow');
+          if (now) now.textContent = fxNowText(g);
         }
         var mailT = setInterval(function () {
           if (!bd.isConnected) { clearInterval(mailT); return; }
@@ -6780,6 +10030,13 @@
     var perm = XZ.notify.perm();
     var permText = permTipText(perm);
     var keep = XZ.keep.state();
+    /* iOS Safari / 主屏幕网页：系统不许网页后台常驻（音频也常被挂起），只能尽力 + 把限制说明白。 */
+    var iosWeb = false;
+    try {
+      var uaNow = navigator.userAgent || '';
+      var iosNow = /iP(hone|od|ad)/.test(uaNow) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      iosWeb = iosNow && !(XZ.apk && XZ.apk.on && XZ.apk.on());
+    } catch (e) { iosWeb = false; }
     /* 回前台重画自检用的监听（在 onReady 里赋值、在 opts.onClose 里摘）——
        两处闭包都要看得见，所以挂在这一层，别在 onReady 里 var。 */
     var onNotifyVis = null;
@@ -6789,10 +10046,24 @@
 
       /* ---- 后台保活 ---- */
       '<div class="pcard"><div class="pcard-hd">后台保活</div>' +
-      '<div class="row"><span class="k">开启后台保活<small id="stKeepTip">十分钟内有回话、来电、来信或 TA 下次主动开口时才保活；都没有就歇着，省电</small></span>' +
+      '<div class="row"><span class="k">开启后台保活<small id="stKeepTip">前台服务常驻；切到后台也一直守着，TA 的消息照常到达</small></span>' +
       '<input type="checkbox" class="sw" id="stKeep"' + (s.keepAlive === false ? '' : ' checked') + '></div>' +
+      (iosWeb ? '<p class="hint" id="stKeepIos">iPhone / iPad 的 Safari（含添加到主屏幕）不允许网页在后台持续运行脚本或播放音频：保活只能尽力尝试，切后台后消息可能晚到、通知也可能不弹。要稳定后台送达需要安卓 APK。</p>' : '') +
       '<div class="row"><span class="k">保活状态<small id="stKeepState">正在读</small></span>' +
-      '<button class="pbtn ghost" id="stKeepTest" type="button">试试</button></div></div>' +
+      '<button class="pbtn ghost" id="stKeepTest" type="button">试试</button>' +
+      (XZ.native.keepAvailable ? '<button class="pbtn ghost" id="stKeepTick" type="button">打一拍</button>' : '') +
+      '</div>' +
+      /* 2026-12-04：光有前台服务不够——国产 ROM 还要这三格。只读状态 + 三个跳转，
+         不偷偷改系统设置；浏览器里整段不露（没有意义）。 */
+      (XZ.native.keepAvailable ?
+        '<div class="row"><span class="k">电池优化<small id="stKeepBattTip">正在读</small></span>' +
+        '<button class="pbtn ghost" id="stKeepBatt" type="button">去设置</button></div>' +
+        '<div class="row"><span class="k">精确闹钟<small id="stKeepAlarmTip">正在读</small></span>' +
+        '<button class="pbtn ghost" id="stKeepAlarm" type="button">去设置</button></div>' +
+        '<div class="row"><span class="k">自启动 / 后台运行<small>国产 ROM 要手动允许，进程被收走才会自己回来</small></span>' +
+        '<button class="pbtn ghost" id="stKeepAuto" type="button">去设置</button></div>'
+        : '') +
+      '</div>' +
 
       /* ---- 系统通知（切后台）---- */
       '<div class="pcard"><div class="pcard-hd">系统通知（切后台）</div>' +
@@ -6840,7 +10111,7 @@
               '<button type="button" data-mode="silent"' + (cur === 'silent' ? ' class="on"' : '') + '>静音</button>' +
               '</div></div>';
           }).join('') + '</div>' : '') : '') +
-      '<div class="row"><span class="k">通知测试<small>先切到别的窗口/标签，再按这里，看系统通知弹不弹</small></span>' +
+      '<div class="row"><span class="k">通知测试<small>按一下先看前台横幅；系统通知要等你在后台收到新消息时才弹</small></span>' +
       '<button class="pbtn ghost" id="stBgTest" type="button">测一下</button></div>' +
       /* 横幅自检（2026-12-01）：把「为什么只有声音、不弹横幅」拆成一句人话，
          再给一枚直达系统通知设置的钮（「悬浮通知/横幅」那一项就在里面）。
@@ -6870,13 +10141,65 @@
 
       function (bd) {
         var S = XZ.data.settings;
+        /* 顶层页签（2026-12-08，用户：「消息提醒里没有设计顶部 tag 把功能分类和排版布局分好」）：
+           三张卡原来一列铺开（保活 6 行、系统通知 9 行、弹窗 6 行），手机上要连着滑两屏。
+           这里按节头切三段——后台保活 / 系统通知 / 前台弹窗；每段只有这一件事的卡。
+           ⚠ 组名是页签上的短词，卡头仍是原来的全名（「系统通知（切后台）」）。
+           ⚠ headSel 认卡头 .pcard-hd（不是 .pcard）：卡里正文掺着「每位联系人」那张
+             子卡，整卡 textContent 当前缀匹配迟早会错。
+           ⚠ 必须在下面那些 paint/wire 之前：它们按 id 找节点，节点只是被搬进段容器，
+             不在屏上的段 hidden 也照样查得到、点得动。 */
+        try {
+          if (XZ.sectionSeg) {
+            XZ.sectionSeg(bd, {
+              key: 'notify-panel', headSel: '.pcard-hd',
+              groups: [
+                { k: 'keep', n: '后台保活', heads: ['后台保活'] },
+                { k: 'bg', n: '系统通知', heads: ['系统通知'] },
+                { k: 'desk', n: '前台弹窗', heads: ['桌面前台弹窗'] }
+              ]
+            });
+            /* 切段回到这一段顶上：弹层里没有 .vbody，XZ.pageSeg 不代管滚动
+               （它只认路由页的 .vbody）。 */
+            var shBd = bd.closest ? bd.closest('.sheet-bd') : null;
+            var segBar = bd.querySelector('.pg-bar[data-xzseg="notify-panel"]');
+            if (shBd && segBar) {
+              segBar.addEventListener('click', function (e) {
+                var b = e.target && e.target.closest ? e.target.closest('[data-pseg]') : null;
+                if (b) shBd.scrollTop = 0;
+              });
+            }
+          }
+        } catch (e) {}
         var permTip = bd.querySelector('#stBgNotifyTip');
         var keepState = bd.querySelector('#stKeepState');
         /* 原生 APK 里保活靠前台 Service（通知栏常驻），不是静音音频——小字别再说错。 */
         if (nativeNotify && XZ.native.keepAvailable) {
           var keepTip = bd.querySelector('#stKeepTip');
-          if (keepTip) keepTip.textContent = '系统前台服务常驻，通知栏会一直有「序字卡正在后台运行」那一条，进程不易被回收';
+          if (keepTip) keepTip.textContent = '前台服务常驻 + 15 分钟心跳；通知栏一直有「序字卡正在后台运行」那一条';
         }
+        /* 保活体检（2026-12-04）：白名单 / 精确闹钟两格读原生真值；
+           自启动没有可查询的接口，只给入口 + 一句说明。 */
+        var keepBattTip = bd.querySelector('#stKeepBattTip');
+        var keepAlarmTip = bd.querySelector('#stKeepAlarmTip');
+        var paintKeepHealth = function () {
+          var h = (XZ.native && XZ.native.keepHealth) ? XZ.native.keepHealth() : null;
+          if (!keepBattTip) return;
+          if (!h) {
+            keepBattTip.textContent = '读不到系统状态（重开一次试试）';
+            if (keepAlarmTip) keepAlarmTip.textContent = '读不到系统状态（重开一次试试）';
+            return;
+          }
+          keepBattTip.textContent = h.batteryIgnoring === false
+            ? '未放行：省电策略可能把进程收走'
+            : '已放行 · 进程不易被省电策略收走';
+          if (keepAlarmTip) {
+            keepAlarmTip.textContent = h.exactAlarm === false
+              ? '未授权：到点可能晚十几分钟'
+              : '已授权 · 到点准时';
+          }
+        };
+        paintKeepHealth();
         var paintPerm = function () {
           var p = XZ.notify.perm();
           /* APK：开关开着但系统没放行（被收回／拒绝）时，「还没申请」会让人以为
@@ -6919,7 +10242,16 @@
         paintNotifyHealth();
         /* 从系统通知页回来那一刻重画一次：人刚在里面打开「悬浮通知」，
            这一行不该还挂着出门前的旧结论。sheet 关掉时由 opts.onClose 摘掉。 */
-        onNotifyVis = function () { if (!document.hidden) paintNotifyHealth(); };
+        onNotifyVis = function () {
+          if (document.hidden) return;
+          /* 人刚从系统通知页回来：权限可能刚被打开/收回，缓存要重读一次，
+             否则标题还挂着出门前那个「未允许」（2026-12-01 实测）。 */
+          if (XZ.native && XZ.native.perm) {
+            try { Promise.resolve(XZ.native.perm()).then(function () { paintPerm(); }, function () {}); } catch (e) {}
+          }
+          paintNotifyHealth();
+          paintKeepHealth();
+        };
         document.addEventListener('visibilitychange', onNotifyVis);
         if (sysBtn) {
           sysBtn.addEventListener('click', function () {
@@ -6935,9 +10267,26 @@
           if (!st.on) { keepState.textContent = '关着'; return; }
           /* 原生 APK：前台 Service 是「真在跑」，跟桌面那套静音音频是两回事 */
           if (st.nativeKeep) {
+            var kh = (XZ.native && XZ.native.keepHealth) ? XZ.native.keepHealth() : null;
+            var ago = function (t) {
+              if (!t) return '还没跳过';
+              var d = Math.max(0, Date.now() - t);
+              if (d < 60000) return '刚刚';
+              if (d < 3600000) return Math.round(d / 60000) + ' 分钟前';
+              if (d < 86400000) return Math.round(d / 3600000) + ' 小时前';
+              return Math.round(d / 86400000) + ' 天前';
+            };
+            var stale = !!(kh && kh.lastTick && Date.now() - kh.lastTick > 45 * 60000);
             keepState.textContent = st.service
-              ? '系统保活中（通知栏有常驻那一条）'
+              ? '系统保活中 · 上次心跳 ' + (kh ? ago(kh.lastTick) : '读不到') +
+                (stale ? ' · 可能被系统限制了，去看下面三格' : '')
               : '已开 · 服务还没起来，点「试试」重开一次';
+            return;
+          }
+          if (iosWeb) {
+            keepState.textContent = document.hidden
+              ? '已开 · iOS 后台已挂起（苹果限制，回前台后照常走）'
+              : (st.audio ? '正在保活（静音音频在播）' : '已开 · 前台歇着；iPhone 网页切后台可能被系统挂起');
             return;
           }
           keepState.textContent = st.audio ? '正在保活（静音音频在播）'
@@ -6986,6 +10335,41 @@
             : document.hidden ? '音频还没起来：回页面点一下（浏览器要求先有一次手势）'
             : '前台不播（省电）——切到别的窗口那一刻它自己会播起来');
         });
+        /* 「打一拍」：真的走一次 15 分钟心跳（拿锁、跑 asTick/mailTick、重排下一拍），
+           不用等。跳完把「上次心跳」重画出来——那格不动＝闹钟这条路没通。 */
+        var tickBtn = bd.querySelector('#stKeepTick');
+        if (tickBtn) tickBtn.addEventListener('click', function () {
+          if (S.keepAlive === false) { XZ.toast('先把上面那枚开关打开再试'); return; }
+          if (!(XZ.native.tickNow && XZ.native.tickNow())) {
+            XZ.toast('这个壳没有心跳口');
+            return;
+          }
+          setTimeout(function () {
+            if (XZ.keep.probe) { try { XZ.keep.probe().then(paintKeep); } catch (e) {} }
+            else paintKeep();
+            XZ.toast('已打一拍，看「保活状态」里上次心跳');
+          }, 700);
+        });
+
+        /* 三枚「去设置」：只跳系统页，回来由 onNotifyVis 重画状态。 */
+        var battBtn = bd.querySelector('#stKeepBatt');
+        if (battBtn) battBtn.addEventListener('click', function () {
+          if (!(XZ.native.requestIgnoreBattery && XZ.native.requestIgnoreBattery())) {
+            XZ.toast('这个壳打不开电池优化设置');
+          }
+        });
+        var alarmBtn = bd.querySelector('#stKeepAlarm');
+        if (alarmBtn) alarmBtn.addEventListener('click', function () {
+          if (!(XZ.native.openExactAlarmSettings && XZ.native.openExactAlarmSettings())) {
+            XZ.toast('这个壳打不开精确闹钟设置');
+          }
+        });
+        var autoBtn = bd.querySelector('#stKeepAuto');
+        if (autoBtn) autoBtn.addEventListener('click', function () {
+          if (!(XZ.native.openAutoStart && XZ.native.openAutoStart())) {
+            XZ.toast('这个壳打不开自启动设置');
+          }
+        });
 
         bd.querySelector('#stBgNotify').addEventListener('change', function () {
           var cb = this;
@@ -7014,12 +10398,19 @@
         });
         bd.querySelector('#stBgTest').addEventListener('click', function () {
           var r = XZ.notify.test();
+          /* 前台横幅那一条已经由 test() 自己弹出来了（就写在下栏上方），
+             别再压一条解释，两条叠着读像出故障。 */
+          if (r === 'fg') return;
           var msg = r === 'bg' ? '系统通知发出去了'
             : r === 'bg-off' ? '后台通知开关还关着，先打开上面那枚'
             : r === 'bg-noperm' ? '没有通知权限，先在浏览器设置里允许'
             : r === 'bg-fail' ? '系统通知没发出去，这台浏览器可能不支持'
-            : '切到别的窗口再试，前台只会弹横幅';
-          XZ.notify.fg({ title: '通知测试', body: msg });
+            : r === 'fg-off' ? '前台横幅开关关着，先打开下面「显示横幅」'
+            : '前台横幅刚弹过一条，稍等再试';
+          /* force：这枚钮就长在消息提醒整页面板里，面板本身算「整页层」——
+             不绕过去，fg 一进门就让路，按下去看着就是没反应
+             （2026-12-02 iPhone 12 反馈「按测试没反应」）。真画不出来再用 toast 兜底。 */
+          if (!XZ.notify.fg({ title: '通知测试', body: msg, force: true })) XZ.toast(msg);
         });
 
         bd.querySelector('#stDeskPop').addEventListener('change', function () {
@@ -7141,17 +10532,29 @@
      选中内置只是把 use 翻成 preset，文件还在，随时「用上传的」切回来。
      所有读写走 XZ.sound.*，面板不碰 data.settings.sounds。 */
   XZ.openSoundSettings = function () {
+    if (!featGuard('sound')) return;
+    /* 2026-12-11 用户：「按钮声音和天气互动声音，还有其他声音控制的地方没有分开，
+       关一个就全部关了」。分组从「按钮音／翻字卡」两枚扩成「按钮音」＋一组「互动音效」：
+       翻字卡、天气互动、揉一揉、敲门各一枚开关（天气互动另带音量）。
+       每类在 sound.js 里各是一本账（wxTouch/rua/knock），关掉互不连坐；
+       静音总闸仍管全部（那是「这台设备现在一律别响」）。 */
     var GROUPS = [
-      { sec: '消息音效', sub: '对方回话 / 自己发话时响一声', keys: ['partnerMsg', 'myMsg'] },
-      { sec: '通话铃声', sub: '呼叫时循环响，接通或挂断停', keys: ['callRing', 'callRingVideo'] },
-      { sec: '按钮音效', sub: '触摸按钮时响一声', keys: ['tap'] }
+      { tab: 'msg', n: '消息音效', sec: '消息音效', sub: '对方回话 / 自己发话时响一声', keys: ['partnerMsg', 'myMsg'] },
+      { tab: 'ring', n: '通话铃声', sec: '通话铃声', sub: '呼叫时循环响，接通或挂断停', keys: ['callRing', 'callRingVideo'] },
+      { tab: 'tap', n: '按钮音效', sec: '按钮音效', sub: '触摸按钮时响一声', keys: ['tap'] },
+      { tab: 'multi', n: '互动音效', sec: '互动音效', sub: '各管各的 · 四类',
+        multi: true, keys: ['cardSearch', 'wxTouch', 'rua', 'knock'] }
     ];
     var LABEL = {
       partnerMsg: { n: 'TA 发来消息', d: '对方回话、通话里说话时响' },
       myMsg: { n: '我发出消息', d: '自己发出去时响' },
       callRing: { n: '语音通话铃声', d: '语音呼叫时的循环铃' },
       callRingVideo: { n: '视频通话铃声', d: '视频呼叫时的循环铃' },
-      tap: { n: '点按按钮', d: '触摸按钮时那一下轻响' }
+      tap: { n: '点按按钮', d: '触摸按钮时那一下轻响' },
+      cardSearch: { n: '翻字卡声', d: '联系人翻卡、抽卡、落进聊天时的纸张声' },
+      wxTouch: { n: '天气互动音', d: '点雪花、踩雪、擦玻璃、TA 跟着踩一下、点天气小牌' },
+      rua: { n: '揉一揉', d: '揉毛的簌、呼噜、摸头那一下（#/rua 那一页）' },
+      knock: { n: '敲门声', d: '有人在聊天页敲门的两记木叩' }
     };
     /* 「随天气」那枚的说明只认当前有效档：场景顶替天气，停档落晴天。
        跟 sound.js 的 WX_STEP_SCENE / WX_SCENES 同一套键，不另造数据。 */
@@ -7160,6 +10563,13 @@
       glow: '雪光', storm: '雷雨', wind: '大风', afterrain: '雨后', clear: '晴天',
       sea: '海边', stream: '溪流', night: '夜里', cafe: '咖啡馆', fire: '壁炉'
     };
+
+    /* 音量读数统一从这一处走：0~TAP_VOL_MAX（150），整数。 */
+    function tapVolClamp(v) {
+      var max = (XZ.sound && XZ.sound.TAP_VOL_MAX) || 150;
+      var n = Math.round(+v || 0);
+      return Math.max(0, Math.min(max, isFinite(n) ? n : 0));
+    }
 
     function toneChips(key) {
       var cfg = XZ.sound.cfg(key);
@@ -7183,10 +10593,13 @@
           (WX_TAP_NAME[XZ.sound.tapWeatherKey()] || '晴天') +
           '<span data-wx-flair></span></small>'
         : '';
-      return chips + up +
+      /* 音色胶囊与操作钮分两行：胶囊是「选哪一枚」，上传/试听是「对这一档做什么」，
+         不再混在同一排里长得一模一样。 */
+      return '<div class="snd-chips">' + chips + '</div>' +
+        '<div class="snd-acts">' + up +
         '<button type="button" class="pbtn ghost snd-up data-tap-silent" data-key="' + key + '">本地上传</button>' +
         '<button type="button" class="pbtn ghost snd-try data-tap-silent" data-key="' + key + '">试听</button>' +
-        fileName + wxNow;
+        '</div>' + fileName + wxNow;
     }
 
     /* 随天气那一枚独立开关：只在 tap 选了「随天气」且不是上传音频时出现。
@@ -7198,35 +10611,99 @@
         '<input type="checkbox" class="sw snd-wx-on" data-tap-silent' + (cfg.wxOn === false ? '' : ' checked') + '></div>';
     }
 
+    /* 按钮音音量（2026-12-01 用户：「声音太小了，无法设置音量大小」）：
+       原来挤在 .row 右边那枚 62px 的小框里（实测 62×17，手机上很难拖），
+       上限还只有 100——拖到头也还是不够响。现在整行铺开：
+       标题一行、百分比在右，滑杆占满卡宽（20px 圆钮），下面三个刻度说明
+       0／100／150 各是什么意思；拖动时按节流试听，耳朵当场就能对照。 */
+    function volBlock(cfg, key) {
+      var max = (XZ.sound && XZ.sound.TAP_VOL_MAX) || 150;
+      var id = 'sndVol-' + key;
+      var label = key === 'tap' ? '按钮音音量' : (key === 'wxTouch' ? '天气互动音量' : '翻字卡音量');
+      return '<div class="snd-vol">' +
+        '<div class="snd-vol-hd">' +
+          '<span class="snd-vol-k">' + label + '<small>0＝静音 · 100＝标准 · 150＝最响</small></span>' +
+          '<span class="snd-vol-num" id="' + id + 'Val">' + cfg.vol + '%</span>' +
+        '</div>' +
+        '<input type="range" id="' + id + '" data-key="' + key + '" class="snd-vol-range" data-tap-silent min="0" max="' + max + '" step="1" value="' + cfg.vol + '" aria-label="' + label + '">' +
+        '<div class="snd-vol-tick"><span>静音</span><span>标准</span><span>更响</span></div>' +
+        '</div>';
+    }
+
     function block(key) {
       var cfg = XZ.sound.cfg(key);
       var lb = LABEL[key];
-      var vol = key === 'tap'
-        ? '<div class="row"><span class="k">按钮音音量<small>0＝静音</small></span>' +
-          '<div class="num"><input class="input" id="sndTapVol" type="range" min="0" max="100" value="' + cfg.vol + '">' +
-          '<span id="sndTapVolVal">' + cfg.vol + '%</span></div></div>'
+      var isInter = (key === 'cardSearch' || key === 'wxTouch' || key === 'rua' ||
+        key === 'knock');
+      var vol = (key === 'tap' || key === 'cardSearch' || key === 'wxTouch') ? volBlock(cfg, key) : '';
+      /* 只有「有音色表」的那几档画一排音色胶囊；互动音效五类没有可选项，
+         只在行尾留一枚小「试听」，点一下当场听这一记。 */
+      var tones = isInter ? '' : '<div class="snd-tones" data-tones="' + key + '">' + toneChips(key) + '</div>';
+      var peek = isInter
+        ? '<button type="button" class="pbtn ghost snd-peek snd-try" data-key="' + key + '">试听</button>'
         : '';
       /* 2026-11-28：选了「随天气」才露出这一枚。关掉＝按钮回落「弹一下」照常有声，
-         只关掉「天气音」这一样；跟天气面板的背景音总闸各管各的，两处都能关。 */
+         只关掉「按钮上的天气音」这一样；跟「天气互动音」、天气面板的背景音各管各的。 */
       var wxSw = key === 'tap' ? wxSwitchRow() : '';
-      return '<div class="snd-card" data-card="' + key + '">' +
-        '<div class="row"><span class="k">' + lb.n + '<small>' + lb.d + '</small></span>' +
-        '<input type="checkbox" class="sw snd-on" data-key="' + key + '"' + (cfg.on ? ' checked' : '') + '></div>' +
-        '<div class="snd-tones" data-tones="' + key + '">' + toneChips(key) + '</div>' +
-        vol + wxSw + '</div>';
+      return '<div class="snd-card' + (isInter ? ' snd-mini' : '') + '" data-card="' + key + '">' +
+        '<div class="row snd-hd"><span class="k">' + lb.n + '<small>' + lb.d + '</small></span>' +
+        '<span class="snd-hd-act">' + peek +
+        '<input type="checkbox" class="sw snd-on" data-key="' + key + '"' + (cfg.on ? ' checked' : '') + '></span></div>' +
+        tones + vol + wxSw + '</div>';
+    }
+
+    /* 试听按类分派（2026-12-11）：新四类不是「音色」档，不能用 play(key)
+       （那会落到 SEQ.ding 去）。开关打开/点「试听」都走这一处。 */
+    function soundTry(key) {
+      try {
+        if (key === 'wxTouch') return XZ.sound.weatherTap(1);
+        if (key === 'rua') return XZ.sound.petPat();
+        if (key === 'knock') return XZ.sound.knock();
+      } catch (e) { return false; }
+      return XZ.sound.play(key);
     }
 
     /* v80 面板骨架（2026-11-21）：节＝一张 .pcard 卡，行住进卡里、卡内不画线；
-       页头 hint 砍到一句，「跟着存档导出」挪去设备册那行副标的心智里，不占屏。 */
-    var body = '<p class="hint">内置音色即时合成，也可以传一段自己的音频（≤500KB）。</p>';
-    GROUPS.forEach(function (g) {
-      body += '<div class="pcard"><div class="pcard-hd">' + g.sec + '<span>' + g.sub + '</span></div>';
+       2026-12-16 重排（更名「音效设置与通话铃声」）：四类收进顶部一枚吸顶页签条，
+       默认只摊开第一栏，面板不再是一条两屏长的竖卷；四张卡仍全在 DOM 里
+       （音色重画 / 量具都按节点找），别的栏只是 hidden。 */
+    var body = '<div class="snd-tabs" role="tablist" aria-label="声音分类">' +
+      GROUPS.map(function (g, i) {
+        return '<button type="button" role="tab" data-stab="' + g.tab + '"' +
+          (i === 0 ? ' class="on" aria-selected="true"' : ' aria-selected="false"') + '>' +
+          XZ.esc(g.n) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="hint snd-lead">内置音色即时合成，也可以传一段自己的音频（≤500KB）。每一类声音各一枚开关，关一类不会带走别的。</p>';
+    GROUPS.forEach(function (g, i) {
+      body += '<section class="pcard snd-pane" data-stabpane="' + g.tab + '"' +
+        (g.multi ? ' data-sec="snd-multi"' : '') + (i === 0 ? '' : ' hidden') + '>' +
+        '<div class="pcard-hd"><b>' + g.sec + '</b><span>' + g.sub + '</span></div>';
       g.keys.forEach(function (k) { body += block(k); });
-      body += '</div>';
+      body += '</section>';
     });
     body += '<p class="hint">首次要点一下页面，浏览器才允许出声。</p>';
 
-    XZ.sheet('音效设置', body, function (bd) {
+    XZ.sheet('音效设置与通话铃声', body, function (bd) {
+      /* 顶部页签：只切哪一栏露出来，不重画任何控件（滑杆/音色的节点原样留着）。 */
+      var tabBar = bd.querySelector('.snd-tabs');
+      if (tabBar) {
+        tabBar.addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('[data-stab]') : null;
+          if (!b || !bd.contains(b)) return;
+          var cur = b.getAttribute('data-stab');
+          [].slice.call(tabBar.querySelectorAll('[data-stab]')).forEach(function (x) {
+            var on = x === b;
+            x.classList.toggle('on', on);
+            x.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          [].slice.call(bd.querySelectorAll('[data-stabpane]')).forEach(function (p) {
+            var on = p.getAttribute('data-stabpane') === cur;
+            p.hidden = !on;
+            p.classList.toggle('is-off', !on);
+          });
+          bd.scrollTop = 0;
+        });
+      }
       /* 隐藏的文件选择框：点哪一枚「本地上传」就把 key 记在这儿 */
       var file = document.createElement('input');
       file.type = 'file';
@@ -7245,7 +10722,7 @@
         }
         XZ.sound.upload(pendingKey, f).then(function (ok) {
           if (!ok) { XZ.toast('这段音频没能存进这台设备'); return; }
-          repaint();
+          repaint(pendingKey);
           XZ.sound.play(pendingKey);
           XZ.toast('已换上本地音频');
         });
@@ -7255,26 +10732,33 @@
         var t = e.target;
         if (t.classList.contains('snd-on')) {
           XZ.sound.setCfg(t.dataset.key, { on: t.checked });
-          if (t.checked) XZ.sound.play(t.dataset.key);   /* 打开即试听一声 */
-          repaint();
+          if (t.checked) soundTry(t.dataset.key);   /* 打开即试听一声（按类分派） */
+          repaint(t.dataset.key);
         } else if (t.classList.contains('snd-wx-on')) {
           XZ.sound.setCfg('tap', { wxOn: t.checked });
           if (t.checked) XZ.sound.play('tap');           /* 打开即试听一记天气音 */
           else if (XZ.toast) XZ.toast('按钮改回「弹一下」，天气音关了');
-          repaint();
-        } else if (t.id === 'sndTapVol') {
-          XZ.sound.setCfg('tap', { vol: Math.max(0, Math.min(100, Math.round(+t.value || 0))) });
-          var v = bd.querySelector('#sndTapVolVal');
-          if (v) v.textContent = XZ.sound.cfg('tap').vol + '%';
+          repaint('tap');
+        } else if (t.classList.contains('snd-vol-range')) {
+          var key = t.dataset.key;
+          XZ.sound.setCfg(key, { vol: tapVolClamp(t.value) });
+          var v = bd.querySelector('#sndVol-' + key + 'Val');
+          if (v) v.textContent = XZ.sound.cfg(key).vol + '%';
         }
       });
 
-      /* 拖动音量杆时只改内存、不落盘（range 的 input 一秒几十发，别每发都同步写） */
+      /* 拖动音量杆时只改内存、不落盘（range 的 input 一秒几十发，别每发都同步写）；
+         但每 140ms 放一记这一档的试听——拖到哪儿、耳朵当场就知道。 */
+      var lastTry = 0;
       bd.addEventListener('input', function (e) {
-        if (e.target.id !== 'sndTapVol') return;
-        XZ.sound.cfg('tap').vol = Math.max(0, Math.min(100, Math.round(+e.target.value || 0)));
-        var v = bd.querySelector('#sndTapVolVal');
-        if (v) v.textContent = XZ.sound.cfg('tap').vol + '%';
+        var t = e.target;
+        if (!t.classList.contains('snd-vol-range')) return;
+        var key = t.dataset.key;
+        XZ.sound.cfg(key).vol = tapVolClamp(t.value);
+        var v = bd.querySelector('#sndVol-' + key + 'Val');
+        if (v) v.textContent = XZ.sound.cfg(key).vol + '%';
+        var now = Date.now();
+        if (now - lastTry > 140) { lastTry = now; soundTry(key); }
       });
 
       bd.addEventListener('click', function (e) {
@@ -7284,7 +10768,7 @@
         if (b.dataset.tone) {
           XZ.sound.setCfg(key, { preset: b.dataset.tone, use: 'preset' });
           if (!XZ.sound.cfg(key).on) XZ.sound.setCfg(key, { on: true });
-          repaint();
+          repaint(key);
           XZ.sound.play(key);
           paintWxFlair();
           return;
@@ -7293,17 +10777,17 @@
         if (b.classList.contains('snd-use')) {
           XZ.sound.setCfg(key, { use: 'custom' });
           if (!XZ.sound.cfg(key).on) XZ.sound.setCfg(key, { on: true });
-          repaint();
+          repaint(key);
           XZ.sound.play(key);
           return;
         }
         if (b.classList.contains('snd-clr')) {
           XZ.sound.clearCustom(key);
-          repaint();
+          repaint(key);
           return;
         }
         if (b.classList.contains('snd-try')) {
-          XZ.sound.play(key);
+          soundTry(key);
           paintWxFlair();
           return;
         }
@@ -7318,20 +10802,24 @@
       }
 
       /* 整块重画（音色选中态 / 上传按钮的显隐），开关与音量杆的值不回写
-         ——用户手上正拖着的东西不该被顶回去。 */
-      function repaint() {
+         ——用户手上正拖着的东西不该被顶回去。
+         2026-12-07 用户：「音效设置…点击会闪屏」：以前点一枚音色会把四张卡
+         的 .snd-tones 全部拆掉重建，标题与滑杆跟着重排一帧。现在只重画
+         点中的那一档（only），其余三个键的节点原样不动。 */
+      function repaint(only) {
         GROUPS.forEach(function (g) {
           g.keys.forEach(function (key) {
+            if (only && key !== only) return;
             var host = bd.querySelector('[data-tones="' + key + '"]');
             if (host) {
               var keep = bd.querySelector('[data-card="' + key + '"] .snd-on').checked;
-              var vol = key === 'tap' ? bd.querySelector('#sndTapVol').value : null;
+              var vol = key === 'tap' ? bd.querySelector('#sndVol-tap').value : null;
               host.outerHTML = '<div class="snd-tones" data-tones="' + key + '">' + toneChips(key) + '</div>';
               var on = bd.querySelector('[data-card="' + key + '"] .snd-on');
               if (on) on.checked = keep;
               if (key === 'tap') {
-                var vinput = bd.querySelector('#sndTapVol');
-                var vtext = bd.querySelector('#sndTapVolVal');
+                var vinput = bd.querySelector('#sndVol-tap');
+                var vtext = bd.querySelector('#sndVol-tapVal');
                 if (vinput) vinput.value = vol;
                 if (vtext) vtext.textContent = vol + '%';
                 /* 换音色时随天气那枚开关跟着增删（wxOn 真值一直在存档里，
@@ -7380,10 +10868,10 @@
   }
   /* 点搜索结果后，回到那一组把命中的那句闪一下。 */
   function libFlash(root, text) {
-    var els = root.querySelectorAll('.pf-lib-row .t, .dl-chip-t');
+    var els = root.querySelectorAll('.pf-lib-row .t, .dl-chip-t, .dlc-etx, .dlc-ptx');
     for (var i = 0; i < els.length; i++) {
       if (els[i].textContent !== text) continue;
-      var host = els[i].closest ? els[i].closest('.pf-lib-row, .dl-chip') : null;
+      var host = els[i].closest ? els[i].closest('.pf-lib-row, .dl-chip, .dlc-erow, .dlc-prow') : null;
       if (!host) continue;
       host.classList.add('lib-flash');
       try { host.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
@@ -7392,6 +10880,22 @@
       return true;
     }
     return false;
+  }
+  /* 两册共用的三枚小图标与页脚添加框（2026-12-04 纸面版）。 */
+  var libRefreshIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>';
+  var libPlusIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+  var libCheckIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>';
+  function libAddFootHTML(idIn, idBtn, label, ph, value) {
+    var lines = String(value || '').split(/\r?\n/).filter(function (s) { return s.trim(); });
+    var n = lines.length;
+    return '<div class="dlc-add"><div class="dlc-addlab">' + XZ.esc(label) + '</div>' +
+      '<div class="dlc-addrow"><textarea class="dlc-addin" id="' + idIn + '" rows="1" placeholder="' +
+      XZ.esc(ph) + '">' + XZ.esc(value || '') + '</textarea>' +
+      '<button class="dlc-addbtn" id="' + idBtn + '" type="button" aria-label="添上"' +
+      (n ? '' : ' disabled') + '>' + libPlusIcon + '</button></div>' +
+      '<p class="dlc-addpreview" id="' + idIn + 'Preview"' + (n > 1 ? '' : ' hidden') +
+      '>将添 <b>' + n + '</b> 句 · 重复的自动跳过</p>' +
+      '<p class="dlc-addtip">回车添上 · Shift+回车换行 · 多行粘贴一次添完</p></div>';
   }
 
   /* ---------- 联系人主页：点头像进去的那一整页 ----------
@@ -7412,9 +10916,691 @@
      抽屉只留一行「日程与状态字卡库」，页内顶部一枚「用途」tag 切两册。
      两页各自仍是原来的整页面板（openDlLib／openMiscLib），存档与抽取一字未动：
      日程走 data.dlLib，状态走 data.misc.status。 */
-  XZ.openCardLib = function (tab, back) {
-    if (tab === 'status') XZ.openMiscLib('status', back);
-    else XZ.openDlLib(back);
+  XZ.openCardLib = function (tab, back, opts) {
+    if (!featGuard('cardlib')) return;
+    if (tab === 'status') XZ.openMiscLib('status', back, opts);
+    else if (tab === 'toy') XZ.openToyLib('', back, opts);
+    else XZ.openDlLib(back, opts);
+  };
+
+  /* ---------- 小玩意字卡库（2026-12-16） ----------
+     用户：「撒爱心 / 纸飞机 / 吹泡泡 / 放烟花 / 揉精神体没有多种文案，
+     也没有放在字卡库里显示系统预设字卡和可以用户自行上传的字卡」。
+     这是字卡库的第四枚用途页签（聊天字卡 / 日程 / 状态 / 小玩意）：
+       · 五种玩法各一册（撒爱心 / 纸飞机 / 吹泡泡 / 放烟花 / 揉精神体）；
+       · 来源：系统预设（只读、可逐句或整组关）/ 我的添加（公用、专属两组，可增删改）；
+       · 我的添加支持直接输入、多行粘贴，也支持上传 .txt（一行一句）与 .json
+         （数组 / {cards:[]} / {groups:[{cards:[]}]}）字卡；
+       · 抽取只走 XZ.toyPick(kind, cid)，这五册不进 TA 回话拼句池。 */
+  XZ.openToyLib = function (kind, back, opts) {
+    if (!featGuard('cardlib')) return;
+    if (kind && typeof kind === 'object') { opts = kind; back = undefined; kind = ''; }
+    var KINDS = (XZ.TOY_KINDS || ['heart', 'paper', 'bubble', 'fire', 'rua']).slice();
+    var NAMES = XZ.TOY_NAMES || { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体' };
+    var VIEW_KEY = 'xuzika-toylib-view';
+    var saved = libViewGet(VIEW_KEY) || {};
+    var st = {
+      kind: KINDS.indexOf(kind) >= 0 ? kind : (KINDS.indexOf(saved.kind) >= 0 ? saved.kind : 'heart'),
+      src: saved.src === 'mine' ? 'mine' : 'sys',
+      book: saved.book === 'own' ? 'own' : 'pub'
+    };
+    if (st.src === 'sys') st.book = 'pub';
+    if (XZ.isGroup && XZ.isGroup()) st.book = 'pub';
+    var gids = (saved.gids && typeof saved.gids === 'object' && !Array.isArray(saved.gids)) ? saved.gids : {};
+    var gid = '', editing = -1, footDraft = '', focusAdd = false;
+    var PH = { heart: '比如：想到你就笑了，撒一把小爱心。', paper: '比如：见字如面，今天也要好好吃饭。',
+      bubble: '比如：今天心情好得很，吹了一串泡泡给你。', fire: '比如：心情正好，放一枚小烟花。',
+      rua: '比如：看见{p}趴在脚边，揉了它的头，它呼噜了一声。' };
+    function kindName(k) { return NAMES[k] || k; }
+    function cidNow() { return XZ.contactId && XZ.contactId(); }
+    /* 每册（撒爱心/纸飞机/…）各记各的选中分组：不然在这册选过的组 id 会带到另一册，回来看像串册。 */
+    function vkey() { return st.kind + '|' + (st.src === 'sys' ? 'sys' : st.book); }
+    function pickGid() {
+      var v = gids[vkey()];
+      gid = typeof v === 'string' ? v : '';
+    }
+    function saveView() {
+      libViewSet(VIEW_KEY, { kind: st.kind, src: st.src, book: st.book, gids: gids });
+    }
+    function mineCountFor(kind, book) {
+      var cid = cidNow();
+      var n = 0;
+      XZ.toyGroups(kind).forEach(function (g) {
+        if (g.scope === 'own' && g.contactId !== cid) return;
+        if (book === 'pub' && g.scope === 'own') return;
+        if (book === 'own' && g.scope !== 'own') return;
+        n += g.cards.length;
+      });
+      return n;
+    }
+    pickGid();
+
+    XZ.sheet('字卡库',
+      '<div class="dlc-tabs" id="libUse" role="tablist">' +
+      '<button type="button" data-u="chat" role="tab" aria-selected="false">聊天字卡</button>' +
+      '<button type="button" data-u="dl" role="tab" aria-selected="false">日程</button>' +
+      '<button type="button" data-u="st" role="tab" aria-selected="false">状态</button>' +
+      '<button type="button" data-u="toy" class="on" role="tab" aria-selected="true">小玩意</button></div>' +
+      '<details class="dlc-leadbox"><summary>说明</summary>' +
+      '<p class="hint dlc-lead">这里是小玩意的文案字卡：撒爱心、纸飞机上的纸条、吹泡泡、放烟花、揉精神体各一册。' +
+      '这些句子只给对应小玩意抽用，不进 TA 回话拼句。系统预设公用、可逐句或整组关；自己加或上传的进「我的添加」，可公用或专属。</p></details>' +
+      '<div id="toyNow" class="dlc-now"></div>' +
+      '<div class="dlc-filters" id="toyFilters">' +
+      '<div class="dlc-srcrow">' +
+      '<div class="dlc-srctabs" id="toySrc" role="tablist"></div>' +
+      '<span class="dlc-scope" id="toyBooksRow" role="group" aria-label="归属" hidden></span>' +
+      '<button type="button" class="dlc-sicon" id="toySearchBtn" aria-label="搜索">' + XZ.icon.search + '</button>' +
+      '</div>' +
+      '<div class="dlc-kinds" id="toyKinds" role="tablist"></div>' +
+      '</div>' +
+      '<div class="dlc-searchrow" id="toySearchRow" hidden>' +
+      '<div class="dlc-searchfield">' + XZ.icon.search +
+      '<input id="toySearch" type="text" placeholder="搜这一册的字" aria-label="搜小玩意字卡"></div>' +
+      '<button type="button" class="dlc-cancel" id="toySearchCancel">取消</button></div>' +
+      '<p class="dl-warn" id="toyWarn" hidden></p>' +
+      '<div id="toyPane"></div>' +
+      '<div id="toyResults" class="dl-results" hidden></div>',
+      function (bd) {
+        var pane = bd.querySelector('#toyPane');
+        var warnEl = bd.querySelector('#toyWarn');
+        var nowEl = bd.querySelector('#toyNow');
+        var srcEl = bd.querySelector('#toySrc');
+        var booksEl = bd.querySelector('#toyBooksRow');
+        var kindsEl = bd.querySelector('#toyKinds');
+        var filtersEl = bd.querySelector('#toyFilters');
+        var searchRow = bd.querySelector('#toySearchRow');
+        var searchEl = bd.querySelector('#toySearch');
+        var resultsEl = bd.querySelector('#toyResults');
+        var searchOpen = false, q = '';
+        var root = bd.closest ? bd.closest('.sheet') : null;
+        var ft = root && root.querySelector('.sheet-ft');
+        if (ft) ft.classList.add('dlc-ft');
+        else {
+          ft = document.createElement('div');
+          ft.className = 'dlc-ftfallback';
+          bd.appendChild(ft);
+        }
+
+        /* 顶部用途页签：切换回原先三册。 */
+        bd.querySelectorAll('#libUse [data-u]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var u = b.getAttribute('data-u');
+            if (b.classList.contains('on')) return;
+            if (u === 'chat') {
+              if (XZ.featGuard && !XZ.featGuard('lib')) return;
+              XZ.closeSheet();
+              XZ.go('cards');
+            } else if (u === 'dl') XZ.openDlLib(back, { quiet: true });
+            else if (u === 'st') XZ.openMiscLib('status', back, { quiet: true });
+          });
+        });
+
+        function mineGroups() {
+          var book = st.book === 'own' ? 'own' : 'public';
+          var cid = cidNow();
+          /* 公用书只列 public 组、专属书只列这一位的 own 组（同 miscGroupsOf 口径）：
+             以前公用书把 own 组也列了出来，专属里添/上传的分组会跑到「公用」这本里。 */
+          return XZ.toyGroupsOf(st.kind, book).filter(function (g) {
+            return book !== 'own' || g.contactId === cid;
+          });
+        }
+        function sysEnabledCount() {
+          var p = XZ.toyPreset();
+          if (p.use === false) return 0;
+          var n = 0;
+          XZ.toyPresetGroups(st.kind).forEach(function (g) { n += g.cards.length - g.off.length; });
+          return n;
+        }
+        function mineCount(book) {
+          return mineCountFor(st.kind, book);
+        }
+
+        function paintKinds() {
+          kindsEl.innerHTML = KINDS.map(function (k) {
+            var n = st.src === 'sys' ? (function () {
+              var p = XZ.toyPreset();
+              if (p.use === false) return 0;
+              var nn = 0;
+              XZ.toyPresetGroups(k).forEach(function (g) { nn += g.cards.length - g.off.length; });
+              return nn;
+            })() : mineCountFor(k, st.book === 'own' ? 'own' : 'pub');
+            return '<button type="button" class="dlc-kind' + (st.kind === k ? ' on' : '') +
+              '" data-tk="' + k + '"><span class="dlc-kind-t">' + XZ.esc(kindName(k)) + '</span><i>' + n + '</i></button>';
+          }).join('');
+          kindsEl.querySelectorAll('[data-tk]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var k = b.getAttribute('data-tk');
+              if (k === st.kind) return;
+              st.kind = k;
+              gid = '';
+              editing = -1;
+              footDraft = '';
+              pickGid();
+              paint();
+            });
+          });
+        }
+
+        function paintSrc() {
+          var sysN = sysEnabledCount();
+          var mineN = mineCount('pub') + mineCount('own');
+          srcEl.innerHTML =
+            '<button type="button" class="dlc-src' + (st.src === 'sys' ? ' on' : '') + '" data-s="sys">系统预设<i>' + sysN + '</i></button>' +
+            '<button type="button" class="dlc-src' + (st.src === 'mine' ? ' on' : '') + '" data-s="mine">我的添加<i>' + mineN + '</i></button>';
+          srcEl.querySelectorAll('[data-s]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var v = b.getAttribute('data-s');
+              if (v === st.src) return;
+              st.src = v;
+              if (v === 'sys') st.book = 'pub';
+              editing = -1;
+              footDraft = '';
+              pickGid();
+              paint();
+            });
+          });
+        }
+
+        function paintBooks() {
+          var inGrp = XZ.isGroup && XZ.isGroup();
+          booksEl.innerHTML =
+            '<button type="button" data-b="pub"' + (st.book === 'pub' ? ' class="on"' : '') + '>公用</button>' +
+            (inGrp ? '' : '<button type="button" data-b="own"' + (st.book === 'own' ? ' class="on"' : '') + '>专属</button>');
+          booksEl.hidden = st.src === 'sys' || inGrp;
+          booksEl.querySelectorAll('[data-b]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var v = b.getAttribute('data-b');
+              if (v === 'own' && inGrp) return;
+              if (v === st.book) return;
+              st.book = v;
+              if (v === 'own') st.src = 'mine';
+              editing = -1;
+              footDraft = '';
+              pickGid();
+              paint();
+            });
+          });
+        }
+
+        function paintNow() {
+          if (!nowEl) return;
+          var cid = XZ.heroContactId ? XZ.heroContactId() : cidNow();
+          if (!cid && XZ.isGroup && XZ.isGroup()) cid = cidNow();
+          var pool = XZ.toyPool(st.kind, cid);
+          var sample = pool.length ? XZ.toyPick(st.kind, cid) : '';
+          nowEl.innerHTML =
+            '<div class="dlc-now-hd"><span>小玩意 · ' + XZ.esc(kindName(st.kind)) + '<span class="dlc-now-stamp">字卡</span></span>' +
+            '<button class="dlc-now-btn" id="toyPickBtn" type="button">抽一句看看</button></div>' +
+            (sample ? '<p class="dlc-now-status" id="toyNowTx">' + XZ.esc(sample) + '</p>'
+              : '<p class="dlc-now-empty" id="toyNowTx">这一册现在抽不出句子：把下面的预设打开，或到「我的添加」添一句。</p>') +
+            '<p class="dlc-now-foot">只给小玩意抽用 · 不进 TA 回话 · 共 ' + pool.length + ' 句可抽</p>';
+          var btn = nowEl.querySelector('#toyPickBtn');
+          if (btn) btn.addEventListener('click', function () {
+            if (!pool.length) { XZ.toast('这一册现在抽不出句子，先开预设或添一句。'); return; }
+            var t = XZ.toyPick(st.kind, cid);
+            var tx = nowEl.querySelector('#toyNowTx');
+            if (tx && t) { tx.className = 'dlc-now-status'; tx.textContent = t; }
+          });
+        }
+
+        function paintSys() {
+          var gs = XZ.toyPresetGroups(st.kind);
+          var pg = null;
+          gs.forEach(function (g) { if (g.id === gid) pg = g; });
+          if (!pg) pg = gs[0] || null;
+          if (!pg) {
+            gid = '';
+            delete gids[vkey()];
+            pane.innerHTML = '<div class="dlc-empty">这一册没有系统预设，切到「我的添加」添几句。</div>';
+            return;
+          }
+          gid = pg.id;
+          gids[vkey()] = gid;
+          var p = XZ.toyPreset();
+          var use = p.use !== false;
+          var onN = use ? pg.cards.length - pg.off.length : 0;
+          var html = '<div class="dlc-grouprow" id="toyGroups">' +
+            gs.map(function (g) {
+              var n = use ? g.cards.length - g.off.length : 0;
+              return '<button type="button" class="dlc-gchip' + (g.id === pg.id ? ' on' : '') + '" data-g="' + XZ.esc(g.id) + '">' +
+                XZ.esc(g.name) + '<i>' + n + '</i></button>';
+            }).join('') + '</div>' +
+            '<div class="dlc-sechd"><span class="t">系统预设 <small>· ' + XZ.esc(pg.name) + '</small></span>' +
+            '<span class="dlc-master"><button type="button" class="dlc-quickadd" id="toyQuickAdd" aria-label="添一句" title="添一句">＋</button><span class="ml">整组</span>' +
+            '<button type="button" class="dlc-mswitch' + (onN ? ' on' : '') + '" id="toyGrpAll" aria-label="整组使用" aria-pressed="' + !!onN + '"></button>' +
+            '<span class="n">' + onN + ' / ' + pg.cards.length + '</span></span></div>' +
+            '<div class="dlc-paperlist" id="toyList">' +
+            pg.cards.map(function (s) {
+              var off = !use || pg.off.indexOf(s) >= 0;
+              return '<button type="button" class="dlc-prow' + (off ? ' off' : '') + '" data-card="' + XZ.esc(s) + '" aria-pressed="' + !off + '">' +
+                '<span class="dlc-ptx">' + XZ.esc(s) + '</span><span class="dlc-ptoggle"></span></button>';
+            }).join('') + '</div>' +
+            '<p class="dlc-hintline">关掉的句子不会被小玩意抽到；改这里不用重开面板。</p>' +
+            '<button type="button" class="dlc-gomine" id="toyGoMine"><span>要添自己的话 / 上传字卡</span><span>切到「我的添加」 →</span></button>';
+          pane.innerHTML = html;
+          pane.querySelectorAll('#toyGroups [data-g]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              gid = b.getAttribute('data-g');
+              gids[vkey()] = gid;
+              paint();
+            });
+          });
+          pane.querySelector('#toyQuickAdd').addEventListener('click', function () {
+            st.src = 'mine';
+            st.book = 'pub';
+            gid = '';
+            editing = -1;
+            footDraft = '';
+            focusAdd = true;
+            paint();
+          });
+          pane.querySelector('#toyGrpAll').addEventListener('click', function () {
+            var pp = XZ.toyPreset();
+            var offNow = pp.off[pg.id] || [];
+            if (pp.use !== false && offNow.length < pg.cards.length) XZ.toyPresetGroupSet(st.kind, pg.id, false);
+            else { XZ.toyPresetSet(true); XZ.toyPresetGroupSet(st.kind, pg.id, true); }
+            paint();
+          });
+          pane.querySelectorAll('[data-card]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var card = b.getAttribute('data-card');
+              var pp = XZ.toyPreset();
+              var offNow = pg.off || [];
+              var on = pp.use !== false && offNow.indexOf(card) < 0;
+              if (pp.use === false) {
+                XZ.toyPresetSet(true);
+                XZ.toyPresetGroupSet(st.kind, pg.id, false);
+                XZ.toyPresetCardSet(st.kind, pg.id, card, true);
+              } else XZ.toyPresetCardSet(st.kind, pg.id, card, !on);
+              paint();
+            });
+          });
+          pane.querySelector('#toyGoMine').addEventListener('click', function () {
+            st.src = 'mine';
+            st.book = 'pub';
+            gid = '';
+            editing = -1;
+            footDraft = '';
+            focusAdd = true;
+            paint();
+          });
+        }
+
+        function paintMine() {
+          var book = st.book === 'own' ? 'own' : 'public';
+          var gs = mineGroups();
+          var g = null;
+          gs.forEach(function (x) { if (x.id === gid) g = x; });
+          if (!g) gid = gs.length ? gs[0].id : '';
+          g = null;
+          gs.forEach(function (x) { if (x.id === gid) g = x; });
+          if (gid) gids[vkey()] = gid;
+          else delete gids[vkey()];
+          if (editing >= 0 && (!g || editing >= g.cards.length)) editing = -1;
+          var html = '<div class="dlc-grouprow" id="toyGroups">' +
+            gs.map(function (x) {
+              return '<button type="button" class="dlc-gchip' + (x.id === gid ? ' on' : '') + '" data-g="' + XZ.esc(x.id) + '">' +
+                XZ.esc(x.name) + '<i>' + x.cards.length + '</i></button>';
+            }).join('') +
+            '<button type="button" class="dlc-gchip add" id="toyNewGrp" title="新建一组">＋ 新组</button></div>';
+          if (g) {
+            html += '<div class="dlc-gname">' +
+              '<input class="dlc-gnamein" id="toyGrpName" value="' + XZ.esc(g.name) + '" maxlength="24" aria-label="组名">' +
+              '<span class="dlc-gnamehint">点标题改名</span></div>' +
+              '<div class="lib-gmeta"><span>' + g.cards.length + ' 句</span><span class="sp"></span>' +
+              '<button class="set" type="button" id="toyGrpDel">删掉这一组</button></div>' +
+              '<div class="dlc-paperlist" id="toyList">' +
+              (g.cards.length
+                ? g.cards.map(function (s, i) {
+                  return i === editing
+                    ? '<div class="dlc-erow editing"><input class="dlc-ein" id="toyEditIn" value="' + XZ.esc(s) + '" maxlength="80" aria-label="改这一句">' +
+                      '<button class="dlc-eok" type="button" data-act="ok" aria-label="存下">' + libCheckIcon + '</button>' +
+                      '<button class="dlc-edel" type="button" data-act="cancel" aria-label="取消">×</button></div>'
+                    : '<div class="dlc-erow"><button class="dlc-etx" type="button" data-edit="' + i + '" title="点一下改这一句">' + XZ.esc(s) + '</button>' +
+                      '<button class="dlc-edel" type="button" data-i="' + i + '" aria-label="删掉">×</button></div>';
+                }).join('')
+                : '<div class="dlc-empty" style="border:0;box-shadow:none">这一组还没有字卡，下面添一句或上传一份。</div>') +
+              '</div>';
+          } else {
+            html += '<div class="dlc-empty">这一本还没有分组；下面添一句会自动收进「常用」。</div>';
+          }
+          pane.innerHTML = html;
+          pane.querySelectorAll('#toyGroups [data-g]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              gid = b.getAttribute('data-g');
+              gids[vkey()] = gid;
+              editing = -1;
+              footDraft = '';
+              paint();
+            });
+          });
+          var nb = pane.querySelector('#toyNewGrp');
+          if (nb) nb.addEventListener('click', function () {
+            var x = XZ.toyNewGroup(st.kind, '新分组', book);
+            gid = x.id;
+            gids[vkey()] = gid;
+            editing = -1;
+            footDraft = '';
+            paint();
+            var n = pane.querySelector('#toyGrpName');
+            if (n) { n.focus(); n.select(); }
+          });
+          if (g) {
+            var nameEl = pane.querySelector('#toyGrpName');
+            nameEl.addEventListener('change', function () {
+              XZ.toySetGroup(st.kind, g.id, { name: nameEl.value });
+              paint();
+            });
+            nameEl.addEventListener('keydown', function (e) {
+              if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nameEl.blur(); }
+            });
+            pane.querySelector('#toyGrpDel').addEventListener('click', function () {
+              XZ.confirm({
+                title: '删掉这一组',
+                body: '「' + g.name + '」这一组连同里面 ' + g.cards.length + ' 句一起没了。',
+                okText: '删 掉', danger: true
+              }).then(function (yes) {
+                if (!yes) return;
+                XZ.toyDelGroup(st.kind, g.id);
+                gid = '';
+                editing = -1;
+                footDraft = '';
+                paint();
+              });
+            });
+          }
+          var listEl = pane.querySelector('#toyList');
+          if (!listEl) return;
+          listEl.querySelectorAll('.dlc-edel[data-i]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var i = Number(b.dataset.i);
+              var target = XZ.toyGroup(st.kind, gid);
+              if (!target) return;
+              XZ.confirm({
+                title: '删掉这一句', body: '「' + target.cards[i] + '」从这一组去掉，小玩意就不会再抽到它。',
+                okText: '删 掉', danger: true
+              }).then(function (yes) { if (yes && XZ.toyDelAt(st.kind, target.id, i)) paint(); });
+            });
+          });
+          listEl.querySelectorAll('[data-edit]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              editing = Number(b.getAttribute('data-edit'));
+              paint();
+              var inp = pane.querySelector('#toyEditIn');
+              if (inp) { inp.focus(); inp.select(); }
+            });
+          });
+          var cancel = listEl.querySelector('[data-act="cancel"]');
+          if (cancel) cancel.addEventListener('click', function () { editing = -1; paint(); });
+          var ok = listEl.querySelector('[data-act="ok"]');
+          if (ok) ok.addEventListener('click', function () {
+            var inp = listEl.querySelector('#toyEditIn');
+            var v = inp ? inp.value.trim() : '';
+            var target = XZ.toyGroup(st.kind, gid);
+            if (v && target) XZ.toySetAt(st.kind, target.id, editing, v);
+            editing = -1;
+            paint();
+          });
+          var ein = listEl.querySelector('#toyEditIn');
+          if (ein) ein.addEventListener('keydown', function (e) {
+            var target = XZ.toyGroup(st.kind, gid);
+            if (e.key === 'Enter' && !e.isComposing) {
+              e.preventDefault();
+              if (target) XZ.toySetAt(st.kind, target.id, editing, ein.value.trim());
+              editing = -1; paint();
+            } else if (e.key === 'Escape') { e.preventDefault(); editing = -1; paint(); }
+          });
+        }
+
+        function paintFoot() {
+          if (!ft) return;
+          if (st.src !== 'mine' || searchOpen) { ft.hidden = true; ft.innerHTML = ''; return; }
+          var book = st.book === 'own' ? 'own' : 'public';
+          var gs = mineGroups();
+          var g = null;
+          gs.forEach(function (x) { if (x.id === gid) g = x; });
+          if (!g && gs.length) { g = gs[0]; gid = g.id; gids[vkey()] = gid; }
+          ft.hidden = false;
+          ft.innerHTML = libAddFootHTML('toyNew', 'toyAdd',
+              g ? '加到「' + g.name + '」' : '加一句',
+              PH[st.kind] || '一行一句，回车添上', footDraft) +
+            '<div class="toy-up"><button type="button" class="pbtn ghost" id="toyUpBtn">上传字卡 (.txt / .json)</button>' +
+            '<input type="file" id="toyUpFile" accept=".txt,.json,text/plain,application/json" multiple>' +
+            '<span class="toy-up-note">一行一句；JSON 认数组、{cards:[...]} 或 {groups:[...]}</span></div>';
+          if (focusAdd) {
+            focusAdd = false;
+            var inp = ft.querySelector('#toyNew');
+            if (inp) {
+              inp.focus();
+              try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+            }
+          }
+        }
+        function addFoot() {
+          var ta = ft && ft.querySelector('#toyNew');
+          if (!ta) return;
+          var v = String(ta.value || '').trim();
+          if (!v) { XZ.toast('先写一句，再点加上去。'); ta.focus(); return; }
+          var book = st.book === 'own' ? 'own' : 'public';
+          if (!gid) { gid = XZ.toyNewGroup(st.kind, '常用', book).id; gids[vkey()] = gid; }
+          var n = XZ.toyAdd(st.kind, v, gid);
+          if (!n) { XZ.toast('这一组里已经有这一句了。'); ta.focus(); return; }
+          footDraft = '';
+          editing = -1;
+          focusAdd = true;
+          XZ.toast('加了 ' + n + ' 句。');
+          paint();
+        }
+        if (ft) {
+          ft.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('#toyAdd') : null;
+            if (b) addFoot();
+            var ub = e.target.closest ? e.target.closest('#toyUpBtn') : null;
+            if (ub) {
+              var fi = ft.querySelector('#toyUpFile');
+              if (fi) fi.click();
+            }
+          });
+          ft.addEventListener('keydown', function (e) {
+            if (e.target && e.target.id === 'toyNew' && e.key === 'Enter' &&
+              !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              addFoot();
+            }
+          });
+          ft.addEventListener('input', function (e) {
+            if (!e.target || e.target.id !== 'toyNew') return;
+            footDraft = e.target.value;
+            var b = ft.querySelector('#toyAdd');
+            if (b) b.disabled = !e.target.value.trim();
+            var n = e.target.value.split(/\r?\n/).filter(function (s) { return s.trim(); }).length;
+            var pv = ft.querySelector('#toyNewPreview');
+            if (pv) {
+              pv.hidden = n <= 1;
+              pv.innerHTML = '将添 <b>' + n + '</b> 句 · 重复的自动跳过';
+            }
+            e.target.style.height = 'auto';
+            e.target.style.height = Math.min(e.target.scrollHeight, 100) + 'px';
+          });
+          ft.addEventListener('change', function (e) {
+            if (!e.target || e.target.id !== 'toyUpFile') return;
+            var input = e.target;
+            var files = [].slice.call(input.files || []);
+            if (!files.length) return;
+            var targetGid = gid;
+            function ensureGid() {
+              if (targetGid) return targetGid;
+              var book = st.book === 'own' ? 'own' : 'public';
+              var ng = XZ.toyNewGroup(st.kind, '上传', book);
+              targetGid = ng.id;
+              gid = ng.id;
+              gids[vkey()] = gid;
+              return targetGid;
+            }
+            var left = files.length, added = 0;
+            files.forEach(function (f) {
+              var fr = new FileReader();
+              function fin() {
+                if (--left > 0) return;
+                input.value = '';
+                editing = -1;
+                footDraft = '';
+                XZ.toast(added > 0 ? '上传了 ' + added + ' 句字卡。' : '没有读到新的字卡（可能重复或文件为空）。');
+                paint();
+                focusAdd = false;
+              }
+              fr.onload = function () {
+                try { added += XZ.toyImportText(st.kind, String(fr.result || ''), ensureGid()); } catch (err) {}
+                fin();
+              };
+              fr.onerror = fin;
+              fr.readAsText(f, 'utf-8');
+            });
+          });
+        }
+
+        function paintWarn() {
+          if (!warnEl) return;
+          var pool = XZ.toyPool(st.kind, cidNow());
+          if (pool.length) { warnEl.hidden = true; warnEl.innerHTML = ''; return; }
+          warnEl.innerHTML = '<span class="dl-warn-tx">这一册现在抽不出句子：系统预设全关着，我的添加里也还没有卡。</span>' +
+            '<span class="dl-warn-acts"><button type="button" data-w="add">去添一句</button>' +
+            '<button type="button" data-w="preset">把预设打开</button></span>';
+          warnEl.hidden = false;
+          warnEl.querySelector('[data-w="add"]').addEventListener('click', function () {
+            st.src = 'mine'; st.book = 'pub'; gid = ''; editing = -1; footDraft = ''; focusAdd = true; paint();
+          });
+          warnEl.querySelector('[data-w="preset"]').addEventListener('click', function () {
+            XZ.toyPresetSet(true);
+            XZ.toyPresetGroups(st.kind).forEach(function (g) { XZ.toyPresetGroupSet(st.kind, g.id, true); });
+            paint();
+          });
+        }
+
+        /* 搜这一册的字：系统预设（含已关）+ 我的添加（公用 + 这一位的专属）。
+           点一条结果直接跳到它所在的分组并闪一下（与日程/状态册同一套手感）。 */
+        function searchRows() {
+          var ql = q.toLowerCase();
+          var out = [];
+          var p = XZ.toyPreset();
+          XZ.toyPresetGroups(st.kind).forEach(function (g) {
+            var off = g.off || [];
+            g.cards.forEach(function (s) {
+              if (s.toLowerCase().indexOf(ql) < 0) return;
+              out.push({ text: s, src: 'sys', gid: g.id,
+                tag: '系统 · ' + g.name + ((p.use === false || off.indexOf(s) >= 0) ? ' · 已关' : '') });
+            });
+          });
+          var cid = cidNow();
+          XZ.toyGroups(st.kind).forEach(function (g) {
+            var own = g.scope === 'own';
+            if (own && g.contactId !== cid) return;
+            g.cards.forEach(function (s) {
+              if (s.toLowerCase().indexOf(ql) < 0) return;
+              out.push({ text: s, src: 'mine', book: own ? 'own' : 'pub', gid: g.id,
+                tag: (own ? '专属' : '公用') + ' · ' + g.name });
+            });
+          });
+          return out;
+        }
+        function emptySearch() {
+          pane.hidden = true;
+          warnEl.hidden = true;
+          resultsEl.hidden = false;
+          resultsEl.innerHTML = '<p class="dlc-sempty">输入一两个字，这一册都能搜。</p>';
+        }
+        function renderSearch() {
+          pane.hidden = true;
+          warnEl.hidden = true;
+          resultsEl.hidden = false;
+          var list = searchRows();
+          if (!list.length) {
+            resultsEl.innerHTML = '<p class="dlc-sempty">没有找到「' + XZ.esc(q) + '」。</p>';
+            return;
+          }
+          resultsEl.innerHTML = '<div class="dlc-results-hd">搜 到 · ' + list.length + ' 句</div>' +
+            '<div class="dlc-paperlist">' + list.map(function (r, i) {
+              return '<button type="button" class="dlc-rrow" data-i="' + i + '">' +
+                '<span class="dlc-rtx">' + libHi(r.text, q) + '</span>' +
+                '<span class="dlc-rtag">' + XZ.esc(r.tag) + '</span></button>';
+            }).join('') + '</div><p class="dlc-shint">点一句，回到它所在的分组继续改。</p>';
+          resultsEl.querySelectorAll('.dlc-rrow').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var r = list[Number(b.dataset.i)];
+              if (!r) return;
+              q = '';
+              searchEl.value = '';
+              searchOpen = false;
+              if (r.src === 'sys') {
+                st.src = 'sys';
+                st.book = 'pub';
+                gid = r.gid;
+                gids[vkey()] = gid;
+              } else {
+                st.src = 'mine';
+                st.book = r.book === 'own' ? 'own' : 'pub';
+                gid = r.gid;
+                gids[vkey()] = gid;
+              }
+              editing = -1;
+              paint();
+              libFlash(bd, r.text);
+            });
+          });
+        }
+        function onToySearch(e) {
+          var composing = !!(e && e.isComposing);
+          var run = function () {
+            q = String(searchEl.value || '').trim();
+            if (q) renderSearch(); else emptySearch();
+          };
+          if (XZ.keepCaret) XZ.keepCaret(searchEl, run, composing);
+          else if (!composing) run();
+        }
+        searchEl.addEventListener('input', onToySearch);
+        searchEl.addEventListener('compositionend', function () { onToySearch(null); });
+        var toySearchBtn = bd.querySelector('#toySearchBtn');
+        var toySearchCancel = bd.querySelector('#toySearchCancel');
+        if (toySearchBtn) toySearchBtn.addEventListener('click', function () {
+          searchOpen = true; q = ''; searchEl.value = '';
+          paint();
+          bd.scrollTop = 0;
+          try { searchEl.focus(); } catch (e) {}
+        });
+        if (toySearchCancel) toySearchCancel.addEventListener('click', function () {
+          searchOpen = false; q = ''; searchEl.value = '';
+          paint();
+        });
+
+        function paint() {
+          paintKinds();
+          paintSrc();
+          paintBooks();
+          paintNow();
+          if (filtersEl) filtersEl.hidden = searchOpen;
+          if (searchRow) searchRow.hidden = !searchOpen;
+          if (searchOpen) {
+            if (q) renderSearch(); else emptySearch();
+            paintFoot();
+            saveView();
+            return;
+          }
+          if (resultsEl) resultsEl.hidden = true;
+          pane.hidden = false;
+          if (st.src === 'sys') { editing = -1; paintSys(); } else paintMine();
+          paintWarn();
+          paintFoot();
+          saveView();
+        }
+        paint();
+      },
+      (function () {
+        var o = back ? { onClose: back, full: true, foot: '<div></div>' } : { full: true, foot: '<div></div>' };
+        o.cls = 'lib-sheet';
+        if (opts && opts.quiet) o.quiet = true;
+        return o;
+      })()
+    );
   };
 
   /* ---------- 状态字卡库（2026-11-20 晚起从「用途」tag 切进来） ----------
@@ -7425,7 +11611,8 @@
      · 系统预设：只读，逐句配开关（关掉不参与「换一个」），另有一枚总闸；
      · 我的添加：公用 / 专属各一本，组内仍用分组 chips，可增删改。
      「换一个」仍走 XZ.miscPool：预设里没关掉的 ＋ 这一位抽得到的我的组。 */
-  XZ.openMiscLib = function (kind, back) {
+  XZ.openMiscLib = function (kind, back, opts) {
+    if (!featGuard('cardlib')) return;
     kind = kind || 'status';
     var LABEL = '状态';
     var VIEW_KEY = 'xuzika-stglib-view';
@@ -7441,6 +11628,10 @@
     var gids = (saved.gids && typeof saved.gids === 'object' && !Array.isArray(saved.gids)) ? saved.gids : {};
     var gid = '';
     var q = '';
+    var searchOpen = false;
+    var srcOpen = false;
+    var footDraft = '';
+    var focusAdd = false;
     function vkey() { return st.src === 'sys' ? 'sys' : st.book; }
     function pickGid() {
       var v = gids[vkey()];
@@ -7451,32 +11642,72 @@
     }
     pickGid();
 
-    XZ.sheet('状态字卡库',
-      '<p class="hint">这些' + LABEL + '只给联系人主页上的「此刻」抽着用，不会发给 TA，也不会被 TA 抽去回话。' +
-      '系统预设是公用的、只能逐句关掉；自己加的可以收在公用或专属。</p>' +
-      '<div class="dl-tagrow"><span class="dl-taglab">用途</span><div class="seg" id="libUse">' +
-      '<button type="button" data-u="dl">日程</button>' +
-      '<button type="button" data-u="st" class="on">状态</button></div></div>' +
-      '<div class="dl-tagrow"><span class="dl-taglab">来源</span><div class="seg" id="stgSrc"></div></div>' +
-      '<div class="dl-tagrow"><span class="dl-taglab">归属</span><div class="seg" id="stgBooks"></div></div>' +
+    XZ.sheet('字卡库',
+      '<div class="dlc-tabs" id="libUse" role="tablist">' +
+      '<button type="button" data-u="chat" role="tab" aria-selected="false">聊天字卡</button>' +
+      '<button type="button" data-u="dl" role="tab" aria-selected="false">日程</button>' +
+      '<button type="button" data-u="st" class="on" role="tab" aria-selected="true">状态</button>' +
+      '<button type="button" data-u="toy" role="tab" aria-selected="false">小玩意</button></div>' +
+      '<details class="dlc-leadbox"><summary>说明</summary>' +
+      '<p class="hint dlc-lead">只给「此刻」抽用，不会发给 TA，也不会被抽去回话。' +
+      '系统预设公用、只能逐句关；自己加的可公用或专属。</p></details>' +
+      '<div class="dlc-srcbox" id="stgDrawerBox" role="group" aria-label="取卡来源"></div>' +
+      '<div id="stgNow" class="dlc-now"></div>' +
+      '<div class="dlc-filters" id="stgFilters">' +
+      '<div class="dlc-srcrow">' +
+      '<div class="dlc-srctabs" id="stgSrc" role="tablist"></div>' +
+      '<span class="dlc-scope" id="stgBooksRow" role="group" aria-label="归属" hidden></span>' +
+      '<button type="button" class="dlc-sicon" id="stgSearchBtn" aria-label="搜索">' + XZ.icon.search + '</button>' +
+      '</div></div>' +
+      '<div class="dlc-searchrow" id="stgSearchRow" hidden>' +
+      '<div class="dlc-searchfield">' + XZ.icon.search +
+      '<input id="stgSearch" type="text" placeholder="搜这一册的字" aria-label="搜状态字卡"></div>' +
+      '<button type="button" class="dlc-cancel" id="stgSearchCancel">取消</button></div>' +
       '<p class="hint" id="stgGrpHint" hidden>群聊没有专属书：此刻状态按人各一本，群里的回话用各成员自己的字卡。</p>' +
-      '<div class="lib-searchbox"><input class="input" id="stgSearch" type="text" ' +
-      'placeholder="搜这一册的状态（系统预设／我的添加）" aria-label="搜状态字卡"></div>' +
       '<p class="dl-warn" id="stgWarn" hidden></p>' +
-      '<div id="stgPane" class="pcard"></div>' +
-      '<div id="stgResults" class="dl-results pcard" hidden></div>' +
-      '<div class="row"><span class="k">现在这一位的此刻<small>换个状态，或点开联系人主页抽一句</small></span>' +
-      '<button class="pbtn ghost" id="pfLibRoll" type="button">换 一 个</button></div>',
+      '<div id="stgPane"></div>' +
+      '<div id="stgResults" class="dl-results" hidden></div>',
       function (bd) {
         var pane = bd.querySelector('#stgPane');
         var resultsEl = bd.querySelector('#stgResults');
         var warnEl = bd.querySelector('#stgWarn');
         var searchEl = bd.querySelector('#stgSearch');
+        var root = bd.closest ? bd.closest('.sheet') : null;
+        var ft = root && root.querySelector('.sheet-ft');
+        if (ft) ft.classList.add('dlc-ft');
+        else {
+          ft = document.createElement('div');
+          ft.className = 'dlc-ftfallback';
+          bd.appendChild(ft);
+        }
+        var ctxBar = document.createElement('div');
+        ctxBar.className = 'dlc-ctxbar';
+        if (root) {
+          root.appendChild(ctxBar);
+          var shd = root.querySelector('.sheet-hd');
+          if (shd) ctxBar.style.top = (shd.offsetTop + shd.offsetHeight) + 'px';
+        } else bd.appendChild(ctxBar);
+        ctxBar.addEventListener('click', function (e) {
+          var btn = e.target.closest ? e.target.closest('[data-ctx-search]') : null;
+          if (btn) {
+            var s = bd.querySelector('#stgSearchBtn');
+            if (s) s.click();
+          }
+        });
+        bd.addEventListener('scroll', paintCtx);
 
-        /* 顶部「用途」tag：切到日程册换一个整页面板（两册存档各归各的）。 */
+        /* 顶部「用途」tag（2026-12-15 三枚）：聊天字卡回 #/cards；切到日程册换面板。 */
         bd.querySelectorAll('#libUse [data-u]').forEach(function (b) {
           b.addEventListener('click', function () {
-            if (b.getAttribute('data-u') === 'dl') XZ.openDlLib(back);
+            var u = b.getAttribute('data-u');
+            if (b.classList.contains('on')) return;   /* 点当前页签不重画（免得滚动位置被清回顶部） */
+            if (u === 'dl') XZ.openDlLib(back, { quiet: true });
+            else if (u === 'toy') XZ.openToyLib('', back, { quiet: true });
+            else if (u === 'chat') {
+              if (XZ.featGuard && !XZ.featGuard('lib')) return;
+              XZ.closeSheet();
+              XZ.go('cards');
+            }
           });
         });
 
@@ -7501,31 +11732,25 @@
             mineN += g.cards.length;
           });
           el.innerHTML =
-            '<button type="button" data-s="sys"' + (st.src === 'sys' ? ' class="on"' : '') + '>系统预设<i>' + sysN + '</i></button>' +
-            '<button type="button" data-s="mine"' + (st.src === 'mine' ? ' class="on"' : '') + '>我的添加<i>' + mineN + '</i></button>';
+            '<button type="button" class="dlc-src' + (st.src === 'sys' ? ' on' : '') + '" data-s="sys">系统预设<i>' + sysN + '</i></button>' +
+            '<button type="button" class="dlc-src' + (st.src === 'mine' ? ' on' : '') + '" data-s="mine">我的添加<i>' + mineN + '</i></button>';
           bindTabs(el, 'data-s', function (v) {
             if (v === st.src) return;
             st.src = v;
             st.book = v === 'sys' ? 'pub' : st.book;
+            searchOpen = false;
             pickGid();
             paint();
           });
         }
 
         function paintBooks() {
-          var el = bd.querySelector('#stgBooks');
-          var pubN = 0, ownN = 0;
-          var cidNow = XZ.contactId();
+          var el = bd.querySelector('#stgBooksRow');
           var inGrp = XZ.isGroup && XZ.isGroup();
-          XZ.miscGroupsOf(kind, 'public').forEach(function (g) { pubN += g.cards.length; });
-          if (!inGrp) {
-            XZ.miscGroupsOf(kind, 'own').forEach(function (g) {
-              if (g.contactId === cidNow) ownN += g.cards.length;
-            });
-          }
           el.innerHTML =
-            '<button type="button" data-b="pub"' + (st.book === 'pub' ? ' class="on"' : '') + '>公用<i>' + pubN + '</i></button>' +
-            (inGrp ? '' : '<button type="button" data-b="own"' + (st.book === 'own' ? ' class="on"' : '') + '>专属<i>' + ownN + '</i></button>');
+            '<button type="button" data-b="pub"' + (st.book === 'pub' ? ' class="on"' : '') + '>公用</button>' +
+            (inGrp ? '' : '<button type="button" data-b="own"' + (st.book === 'own' ? ' class="on"' : '') + '>专属</button>');
+          el.hidden = st.src === 'sys' || inGrp;
           var gh = bd.querySelector('#stgGrpHint');
           if (gh) gh.hidden = !inGrp;
           bindTabs(el, 'data-b', function (v) {
@@ -7539,14 +11764,12 @@
           });
         }
 
-        /* 系统预设：卡片本体来自 SEED_MISC，这里只有开关，没有删改。 */
+        /* 系统预设：总闸收进小节标题；整组开关 + 圆点逐句。 */
         function paintSys() {
           var gs = XZ.miscPresetGroups(kind);
           var pg = null;
           gs.forEach(function (g) { if (g.id === gid) pg = g; });
           if (!pg) pg = gs[0] || null;
-          var total = 0;
-          gs.forEach(function (g) { total += g.cards.length; });
           if (!pg) {
             gid = '';
             delete gids.sys;
@@ -7556,31 +11779,26 @@
           gid = pg.id;
           gids.sys = gid;
           var use = pg.use !== false;
-          var onN = pg.cards.length - pg.off.length;
-          var allOff = pg.cards.length > 0 && pg.off.length >= pg.cards.length;
-          pane.innerHTML =
-            '<div class="dm-sec">系 统 预 设 <small>公用 · ' + total + ' 句</small></div>' +
-            '<div class="row stg-userow"><span class="k">使用系统预设字卡' +
-            '<small>关掉后预设这些句子都不参与「换一个」，单句的开关会留着</small></span>' +
-            '<label class="stg-sw"><input type="checkbox" class="sw" id="stgPresetUse"' + (use ? ' checked' : '') + ' aria-label="使用系统预设字卡"></label></div>' +
-            '<div class="stg-groups" id="stgGroups">' +
+          var onN = use ? pg.cards.length - pg.off.length : 0;
+          var html = '<div class="dlc-grouprow" id="stgGroups">' +
             gs.map(function (g) {
               var n = use ? g.cards.length - g.off.length : 0;
-              return '<button type="button" class="pk-chip' + (g.id === pg.id ? ' on' : '') + '" data-g="' + XZ.esc(g.id) + '">' +
+              return '<button type="button" class="dlc-gchip' + (g.id === pg.id ? ' on' : '') + '" data-g="' + XZ.esc(g.id) + '">' +
                 XZ.esc(g.name) + '<i>' + n + '</i></button>';
             }).join('') + '</div>' +
-            '<div class="stg-head"><div class="stg-name-ro">' + XZ.esc(pg.name) + '</div>' +
-            '<div class="lib-gmeta"><span>' + onN + ' / ' + pg.cards.length + ' 句</span><span class="sp"></span>' +
-            '<button class="set" type="button" id="stgGrpAll">' + (allOff ? '本组全开' : '本组全关') + '</button>' +
-            '</div></div>' +
-            '<div class="pf-lib dl-syslist' + (use ? '' : ' is-off') + '" id="pfLibList">' +
-            pg.cards.map(function (s, i) {
-              var on = pg.off.indexOf(s) < 0;
-              return '<div class="pf-lib-row stg-pr' + (on ? '' : ' off') + '">' +
-                '<span class="t">' + XZ.esc(s) + '</span>' +
-                '<input type="checkbox" class="sw" data-pi="' + i + '"' + (on ? ' checked' : '') +
-                ' aria-label="这一句参与抽取"></div>';
-            }).join('') + '</div>';
+            '<div class="dlc-sechd"><span class="t">系统预设 <small>· ' + XZ.esc(pg.name) + '</small></span>' +
+            '<span class="dlc-master"><button type="button" class="dlc-quickadd" id="stgQuickAdd" aria-label="添一句" title="添一句">＋</button><span class="ml">整组</span>' +
+            '<button type="button" class="dlc-mswitch' + (onN ? ' on' : '') + '" id="stgGrpAll" aria-label="整组使用" aria-pressed="' + !!onN + '"></button>' +
+            '<span class="n">' + onN + ' / ' + pg.cards.length + '</span></span></div>' +
+            '<div class="dlc-paperlist" id="pfLibList">' +
+            pg.cards.map(function (s) {
+              var off = !use || pg.off.indexOf(s) >= 0;
+              return '<button type="button" class="dlc-prow' + (off ? ' off' : '') + '" data-card="' + XZ.esc(s) + '" aria-pressed="' + !off + '">' +
+                '<span class="dlc-ptx">' + XZ.esc(s) + '</span><span class="dlc-ptoggle"></span></button>';
+            }).join('') + '</div>' +
+            '<p class="dlc-hintline">关掉的句子不会出现在「换一个」里。</p>' +
+            '<button type="button" class="dlc-gomine" id="stgGoMine"><span>要添自己的话</span><span>切到「我的添加」 →</span></button>';
+          pane.innerHTML = html;
 
           pane.querySelectorAll('#stgGroups [data-g]').forEach(function (b) {
             b.addEventListener('click', function () {
@@ -7589,20 +11807,41 @@
               paint();
             });
           });
+          pane.querySelector('#stgQuickAdd').addEventListener('click', function () {
+            st.src = 'mine';
+            st.book = 'pub';
+            gid = '';
+            editing = -1;
+            footDraft = '';
+            focusAdd = true;
+            paint();
+          });
           pane.querySelector('#stgGrpAll').addEventListener('click', function () {
-            XZ.miscPresetGroupSet(kind, pg.id, allOff);
+            if (pg.use !== false && pg.off.length < pg.cards.length) XZ.miscPresetGroupSet(kind, pg.id, false);
+            else { XZ.miscPresetSet(kind, true); XZ.miscPresetGroupSet(kind, pg.id, true); }
             paint();
           });
-          pane.querySelector('#stgPresetUse').addEventListener('change', function () {
-            XZ.miscPresetSet(kind, this.checked);
-            paint();
-          });
-          pane.querySelectorAll('input[data-pi]').forEach(function (inp) {
-            inp.addEventListener('change', function () {
-              var i = Number(inp.dataset.pi);
-              XZ.miscPresetCardSet(kind, pg.id, pg.cards[i], inp.checked);
+          pane.querySelectorAll('[data-card]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var s = b.getAttribute('data-card');
+              var p = XZ.miscPreset(kind);
+              var off = pg.off || [];
+              var on = p.use !== false && off.indexOf(s) < 0;
+              if (p.use === false) {
+                XZ.miscPresetSet(kind, true);
+                XZ.miscPresetGroupSet(kind, pg.id, false);
+                XZ.miscPresetCardSet(kind, pg.id, s, true);
+              } else XZ.miscPresetCardSet(kind, pg.id, s, !on);
               paint();
             });
+          });
+          pane.querySelector('#stgGoMine').addEventListener('click', function () {
+            st.src = 'mine';
+            st.book = 'pub';
+            gid = '';
+            footDraft = '';
+            focusAdd = true;
+            paint();
           });
         }
 
@@ -7621,26 +11860,33 @@
           if (gid) gids[st.book] = gid;
           else delete gids[st.book];
 
-          var html = '<div class="dm-sec">我 的 添 加 <small>' + (book === 'own' ? '专属 · 只给「' + XZ.esc(XZ.contactName()) + '」' : '公用 · 所有联系人都抽得到') + '</small></div>' +
-            '<div class="stg-groups" id="stgGroups">' +
+          var html = '<div class="dlc-grouprow" id="stgGroups">' +
             gs.map(function (x) {
-              return '<button type="button" class="pk-chip' + (x.id === gid ? ' on' : '') + '" data-g="' + XZ.esc(x.id) + '">' +
+              return '<button type="button" class="dlc-gchip' + (x.id === gid ? ' on' : '') + '" data-g="' + XZ.esc(x.id) + '">' +
                 XZ.esc(x.name) + '<i>' + x.cards.length + '</i></button>';
             }).join('') +
-            '<button type="button" class="pk-chip stg-new" id="stgNew" title="新建一组">＋ 新组</button></div>';
+            '<button type="button" class="dlc-gchip add" id="stgNew" title="新建一组">＋ 新组</button></div>';
           if (g) {
-            html += '<div class="stg-head">' +
-              '<input class="lib-name" id="stgName" value="' + XZ.esc(g.name) + '" maxlength="24" aria-label="组名">' +
+            html += '<div class="dlc-gname">' +
+              '<input class="dlc-gnamein" id="stgName" value="' + XZ.esc(g.name) + '" maxlength="24" aria-label="组名">' +
+              '<span class="dlc-gnamehint">点标题改名</span></div>' +
               '<div class="lib-gmeta"><span>' + g.cards.length + ' 句</span><span class="sp"></span>' +
-              '<button class="set" type="button" id="stgDel">删掉这一组</button></div></div>';
+              '<button class="set" type="button" id="stgDel">删掉这一组</button></div>' +
+              '<div class="dlc-paperlist" id="pfLibList">' +
+              (g.cards.length
+                ? g.cards.map(function (s, i) {
+                  return i === editing
+                    ? '<div class="dlc-erow editing"><input class="dlc-ein" id="pfLibEditIn" value="' + XZ.esc(s) + '" maxlength="40" aria-label="改这一句">' +
+                      '<button class="dlc-eok" type="button" data-act="ok" aria-label="存下">' + libCheckIcon + '</button>' +
+                      '<button class="dlc-edel" type="button" data-act="cancel" aria-label="取消">×</button></div>'
+                    : '<div class="dlc-erow"><button class="dlc-etx" type="button" data-edit="' + i + '" title="点一下改这一句">' + XZ.esc(s) + '</button>' +
+                      '<button class="dlc-edel" type="button" data-i="' + i + '" aria-label="删掉">×</button></div>';
+                }).join('')
+                : '<div class="dlc-empty" style="border:0;box-shadow:none">这一组还没有字卡，下面添几句。</div>') +
+              '</div>';
+          } else {
+            html += '<div class="dlc-empty">这本还没有分组；下面添一句会自动收进「常用」。</div>';
           }
-          html += '<div class="pf-lib" id="pfLibList"></div>';
-          if (!g) {
-            html += '<p class="dm-empty">这本还没有分组。点上面的「＋ 新组」建一组，或直接在下面添一句——会自动收进「常用」。</p>';
-          }
-          html += '<label class="field"><span id="stgAddLabel">' + (g ? '加到「' + XZ.esc(g.name) + '」（一行一句）' : '加几句（一行一句）') + '</span>' +
-            '<textarea class="input" id="pfLibNew" rows="3" placeholder="比如：在发呆、有点困、心情不错"></textarea></label>' +
-            '<button class="pbtn wide" id="pfLibAdd" type="button">加 上 去</button>';
           pane.innerHTML = html;
 
           pane.querySelectorAll('#stgGroups [data-g]').forEach(function (b) {
@@ -7648,6 +11894,7 @@
               gid = b.dataset.g;
               gids[st.book] = gid;
               editing = -1;
+              footDraft = '';
               paint();
             });
           });
@@ -7656,6 +11903,7 @@
             gid = x.id;
             gids[st.book] = gid;
             editing = -1;
+            footDraft = '';
             paint();
             var n = pane.querySelector('#stgName');
             if (n) { n.focus(); n.select(); }
@@ -7680,32 +11928,17 @@
                 XZ.miscDelGroup(kind, cur.id);
                 gid = '';
                 editing = -1;
+                footDraft = '';
                 paint();
               });
             });
           }
 
-          var arr = g ? g.cards : [];
           var listEl = pane.querySelector('#pfLibList');
-          listEl.innerHTML = g
-            ? (arr.length
-              ? arr.map(function (s, i) {
-                return '<div class="pf-lib-row' + (i === editing ? ' editing' : '') + '" data-i="' + i + '">' +
-                  (i === editing
-                    ? '<input class="pf-lib-input" id="pfLibEditIn" value="' + XZ.esc(s) + '" maxlength="40">' +
-                      '<button class="ok" type="button" data-act="ok" aria-label="存下" title="存下">✓</button>' +
-                      '<button class="d" type="button" data-act="cancel" aria-label="取消" title="取消">' + XZ.icon.close + '</button>'
-                    : '<span class="t">' + XZ.esc(s) + '</span>' +
-                      '<button class="e" type="button" data-act="edit" aria-label="改" title="改">' + XZ.icon.dots + '</button>' +
-                      '<button class="d" type="button" data-act="del" aria-label="删" title="删">' + XZ.icon.close + '</button>') +
-                  '</div>';
-              }).join('')
-              : '<div class="empty">这一组还没有' + LABEL + '卡，下面写几句。</div>')
-            : '';
-
-          listEl.querySelectorAll('[data-act="del"]').forEach(function (b) {
+          if (!listEl) return;
+          listEl.querySelectorAll('.dlc-edel[data-i]').forEach(function (b) {
             b.addEventListener('click', function () {
-              var i = Number(b.parentNode.dataset.i);
+              var i = Number(b.dataset.i);
               var target = g ? XZ.miscGroup(kind, g.id) : null;
               if (!target) return;
               XZ.confirm({
@@ -7714,9 +11947,9 @@
               }).then(function (yes) { if (yes && XZ.miscDelAt(kind, target.id, i)) paint(); });
             });
           });
-          listEl.querySelectorAll('[data-act="edit"]').forEach(function (b) {
+          listEl.querySelectorAll('[data-edit]').forEach(function (b) {
             b.addEventListener('click', function () {
-              editing = Number(b.parentNode.dataset.i);
+              editing = Number(b.dataset.edit);
               paint();
               var inp = pane.querySelector('#pfLibEditIn');
               if (inp) { inp.focus(); inp.select(); }
@@ -7742,14 +11975,75 @@
               editing = -1; paint();
             } else if (e.key === 'Escape') { e.preventDefault(); editing = -1; paint(); }
           });
+        }
 
-          pane.querySelector('#pfLibAdd').addEventListener('click', function () {
-            var v = pane.querySelector('#pfLibNew').value.trim();
-            if (!v) { XZ.toast('先写一句，再点加上去。'); return; }
-            if (!gid) gid = XZ.miscNewGroup(kind, '常用', book).id;
-            var n = XZ.miscAdd(kind, v, gid);
-            paint();
-            XZ.toast(n ? '加了 ' + n + ' 句。' : '这一组里已经有这一句了。');
+        /* 页脚添加框：在滚动区之外，不压列表最后一行。 */
+        function paintFoot() {
+          if (!ft) return;
+          var inGrp = XZ.isGroup && XZ.isGroup();
+          var show = !searchOpen && st.src === 'mine' && !(inGrp && st.book === 'own');
+          if (!show) { ft.hidden = true; ft.innerHTML = ''; return; }
+          var book = st.book === 'own' ? 'own' : 'public';
+          var cidNow = XZ.contactId();
+          var gs = XZ.miscGroupsOf(kind, book).filter(function (g) {
+            return book !== 'own' || g.contactId === cidNow;
+          });
+          var g = null;
+          gs.forEach(function (x) { if (x.id === gid) g = x; });
+          if (!g && gs.length) { g = gs[0]; gid = g.id; gids[st.book] = gid; }
+          ft.hidden = false;
+          ft.innerHTML = libAddFootHTML('pfLibNew', 'pfLibAdd',
+            g ? '加到「' + g.name + '」' : '加一句',
+            '比如：在发呆、有点困、心情不错', footDraft);
+          if (focusAdd) {
+            focusAdd = false;
+            var inp = ft.querySelector('#pfLibNew');
+            if (inp) {
+              inp.focus();
+              try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+            }
+          }
+        }
+        function addFoot() {
+          var ta = ft && ft.querySelector('#pfLibNew');
+          if (!ta) return;
+          var v = String(ta.value || '').trim();
+          if (!v) { XZ.toast('先写一句，再点加上去。'); ta.focus(); return; }
+          var book = st.book === 'own' ? 'own' : 'public';
+          if (!gid) { gid = XZ.miscNewGroup(kind, '常用', book).id; gids[st.book] = gid; }
+          var n = XZ.miscAdd(kind, v, gid);
+          if (!n) { XZ.toast('这一组里已经有这一句了。'); ta.focus(); return; }
+          footDraft = '';
+          editing = -1;
+          focusAdd = true;
+          XZ.toast('加了 ' + n + ' 句。');
+          paint();
+        }
+        if (ft) {
+          ft.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('#pfLibAdd') : null;
+            if (b) addFoot();
+          });
+          ft.addEventListener('keydown', function (e) {
+            if (e.target && e.target.id === 'pfLibNew' && e.key === 'Enter' &&
+              !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              addFoot();
+            }
+          });
+          ft.addEventListener('input', function (e) {
+            if (!e.target || e.target.id !== 'pfLibNew') return;
+            footDraft = e.target.value;
+            var b = ft.querySelector('#pfLibAdd');
+            if (b) b.disabled = !e.target.value.trim();
+            var n = e.target.value.split(/\r?\n/).filter(function (s) { return s.trim(); }).length;
+            var pv = ft.querySelector('#pfLibNewPreview');
+            if (pv) {
+              pv.hidden = n <= 1;
+              pv.innerHTML = '将添 <b>' + n + '</b> 句 · 重复的自动跳过';
+            }
+            e.target.style.height = 'auto';
+            e.target.style.height = Math.min(e.target.scrollHeight, 100) + 'px';
           });
         }
 
@@ -7760,7 +12054,7 @@
         function paintWarn() {
           var el = warnEl;
           var pool = XZ.miscPool(kind, XZ.contactId());
-          if (pool.length || q) { el.hidden = true; el.innerHTML = ''; return; }
+          if (pool.length || q || searchOpen) { el.hidden = true; el.innerHTML = ''; return; }
           var p = XZ.miscPreset(kind);
           var allOff = true;
           XZ.miscPresetGroups(kind).forEach(function (g) {
@@ -7768,22 +12062,21 @@
           });
           var why = p.use === false ? '系统预设总闸关着'
             : (allOff ? '系统预设的句子全关掉了' : '系统预设没有可用的句子');
+          var chatOn = XZ.miscSrcOf().useChat;
           el.innerHTML = '<span class="dl-warn-tx">现在抽不出状态：' + XZ.esc(why) +
-            '，公用和专属两本里也还没有卡。</span>' +
+            '，公用和专属两本里也还没有卡' + (chatOn ? '，聊天字卡册里也没有' : '') + '。</span>' +
             '<span class="dl-warn-acts">' +
             '<button type="button" data-w="add">去添一句</button>' +
             '<button type="button" data-w="preset">把预设打开</button></span>';
           el.hidden = false;
           el.querySelector('[data-w="add"]').addEventListener('click', function () {
             st.src = 'mine';
+            st.book = 'pub';
+            gid = '';
             editing = -1;
-            pickGid();
+            footDraft = '';
+            focusAdd = true;
             paint();
-            var ta = pane.querySelector('#pfLibNew');
-            if (ta) {
-              ta.focus();
-              try { ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
-            }
           });
           el.querySelector('[data-w="preset"]').addEventListener('click', function () {
             XZ.miscPresetSet(kind, true);
@@ -7799,23 +12092,21 @@
           resultsEl.hidden = true;
         }
 
-        /* 搜卡：在当前来源里搜（系统预设按组、我的添加按当前书）。 */
+        /* 搜卡：整本可搜（系统预设 ＋ 公用 ＋ 这一位的专属）。 */
         function searchRows() {
           var ql = q.toLowerCase();
           var out = [];
-          if (st.src === 'sys') {
-            var p = XZ.miscPreset(kind);
-            XZ.miscPresetGroups(kind).forEach(function (g) {
-              var off = g.off || [];
-              g.cards.forEach(function (s) {
-                if (s.toLowerCase().indexOf(ql) < 0) return;
-                out.push({ text: s, src: 'sys', gid: g.id,
-                  tag: '系统 · ' + g.name + ((p.use === false || off.indexOf(s) >= 0) ? ' · 已关' : '') });
-              });
+          var p = XZ.miscPreset(kind);
+          XZ.miscPresetGroups(kind).forEach(function (g) {
+            var off = g.off || [];
+            g.cards.forEach(function (s) {
+              if (s.toLowerCase().indexOf(ql) < 0) return;
+              out.push({ text: s, src: 'sys', gid: g.id,
+                tag: '系统 · ' + g.name + ((p.use === false || off.indexOf(s) >= 0) ? ' · 已关' : '') });
             });
-          } else {
-            var cidNow = XZ.contactId();
-            var book = st.book === 'own' ? 'own' : 'public';
+          });
+          var cidNow = XZ.contactId();
+          ['public', 'own'].forEach(function (book) {
             XZ.miscGroupsOf(kind, book).forEach(function (g) {
               if (book === 'own' && g.contactId !== cidNow) return;
               g.cards.forEach(function (s) {
@@ -7824,38 +12115,44 @@
                   tag: (book === 'own' ? '专属' : '公用') + ' · ' + g.name });
               });
             });
-          }
+          });
           return out;
         }
-
+        function emptySearch() {
+          pane.hidden = true;
+          warnEl.hidden = true;
+          resultsEl.hidden = false;
+          resultsEl.innerHTML = '<p class="dlc-sempty">输入一两个字，整本都能搜。</p>';
+        }
         function renderSearch() {
           pane.hidden = true;
           warnEl.hidden = true;
           resultsEl.hidden = false;
           var list = searchRows();
           if (!list.length) {
-            resultsEl.innerHTML = '<p class="dm-empty">没有找到「' + XZ.esc(q) + '」。</p>';
+            resultsEl.innerHTML = '<p class="dlc-sempty">没有找到「' + XZ.esc(q) + '」。</p>';
             return;
           }
-          resultsEl.innerHTML = '<div class="dm-sec">搜 到 <small>' + list.length + ' 句</small></div>' +
-            '<div class="pf-lib">' + list.map(function (r, i) {
-              return '<button type="button" class="dl-srow" data-i="' + i + '">' +
-                '<span class="t">' + libHi(r.text, q) + '</span>' +
-                '<span class="dl-stag">' + XZ.esc(r.tag) + '</span></button>';
-            }).join('') + '</div>';
-          resultsEl.querySelectorAll('.dl-srow').forEach(function (b) {
+          resultsEl.innerHTML = '<div class="dlc-results-hd">搜 到 · ' + list.length + ' 句</div>' +
+            '<div class="dlc-paperlist">' + list.map(function (r, i) {
+              return '<button type="button" class="dlc-rrow" data-i="' + i + '">' +
+                '<span class="dlc-rtx">' + libHi(r.text, q) + '</span>' +
+                '<span class="dlc-rtag">' + XZ.esc(r.tag) + '</span></button>';
+            }).join('') + '</div><p class="dlc-shint">点一句，回到它所在的分组继续改。</p>';
+          resultsEl.querySelectorAll('.dlc-rrow').forEach(function (b) {
             b.addEventListener('click', function () {
               var r = list[Number(b.dataset.i)];
               if (!r) return;
               q = '';
               searchEl.value = '';
+              searchOpen = false;
               if (r.src === 'sys') {
                 st.src = 'sys';
                 st.book = 'pub';
                 gid = r.gid;
               } else {
                 st.src = 'mine';
-                st.book = r.book;
+                st.book = r.book === 'own' ? 'own' : 'pub';
                 gid = r.gid;
               }
               editing = -1;
@@ -7865,41 +12162,166 @@
           });
         }
 
+        /* 当前状态置顶（2026-12-04 纸面版）：跟日程册同一副骨架。 */
+        function paintNow() {
+          var el = bd.querySelector('#stgNow');
+          if (!el) return;
+          /* 群聊不是一位联系人（2026-12-15）：此刻取上一个单聊联系人（与侧边栏顶部同口径），
+             不把群名当联系人去抽状态/落账。 */
+          var nowCid = (XZ.isGroup && XZ.isGroup())
+            ? (XZ.heroContactId ? XZ.heroContactId() : XZ.contactId())
+            : XZ.contactId();
+          var txt = XZ.statusOf(nowCid);
+          el.innerHTML =
+            '<div class="dlc-now-hd"><span>现在 · 这一位的此刻<span class="dlc-now-stamp">此刻</span></span>' +
+            '<button class="dlc-now-btn" id="pfLibRoll" type="button">' + libRefreshIcon + '换一个</button></div>' +
+            (txt ? '<p class="dlc-now-status">' + XZ.esc(txt) + '</p>'
+              : '<p class="dlc-now-empty">还没抽此刻，点「换一个」抽一句。</p>') +
+            '<p class="dlc-now-foot">只给「此刻」抽用，不发给 TA</p>';
+          el.querySelector('#pfLibRoll').addEventListener('click', function () {
+            var pool = XZ.miscPool(kind, nowCid);
+            if (!pool.length) {
+              XZ.toast('现在抽不出状态：独立库和系统预设都没有卡' +
+                (XZ.miscSrcOf().useChat ? '，聊天字卡册里也没有' : '') + '。');
+              return;
+            }
+            var t = XZ.rollStatus(nowCid);
+            XZ.toast(t ? '此刻：' + t : '现在抽不出状态。');
+            paintNow();
+          });
+        }
+
+        function paintCtx() {
+          if (!ctxBar) return;
+          var on = bd.scrollTop > 58 && !searchOpen;
+          ctxBar.classList.toggle('on', on);
+          if (!on) return;
+          var src = st.src === 'sys' ? '系统预设' : '我的添加';
+          var sub = '';
+          if (st.src === 'sys') {
+            XZ.miscPresetGroups(kind).forEach(function (g) { if (g.id === gid) sub = g.name; });
+          } else {
+            var g = XZ.miscGroup(kind, gid);
+            if (g) sub = g.name;
+          }
+          ctxBar.innerHTML = '<span class="ck"><b>状态 · ' + src + '</b>' +
+            (sub ? ' · ' + XZ.esc(sub) : '') + '</span>' +
+            '<button type="button" class="dlc-ctx-search" data-ctx-search aria-label="搜索">' + XZ.icon.search + '</button>';
+        }
+
+        /* 取卡来源抽屉（2026-12-07）：「独立库」「聊天字卡」两行，各带可抽张数。
+           只开一只＝用那个；两只都开＝合用（池合并）；全关被 core 的 last 保护拦下。 */
+        function paintDrawersStg() {
+          var el = bd.querySelector('#stgDrawerBox');
+          if (!el) return;
+          var s = XZ.miscSrcOf();
+          var mineN = 0;
+          var cidNow = XZ.contactId();
+          XZ.miscGroups(kind).forEach(function (g) {
+            if (g.scope === 'own' && g.contactId !== cidNow) return;
+            mineN += g.cards.length;
+          });
+          var p = XZ.miscPreset(kind);
+          var sysN = p.use === false ? 0 : (function () {
+            var n = 0;
+            XZ.miscPresetGroups(kind).forEach(function (g) { n += g.cards.length - g.off.length; });
+            return n;
+          })();
+          var chatN = XZ.pool('main', cidNow).filter(function (c) {
+            return typeof c === 'string' && c && !XZ.isIdbKey(c);
+          }).length;
+          function row(key, name, on, n) {
+            return '<button type="button" class="dlc-drawerrow' + (on ? ' on' : '') + '" data-d="' + key + '"' +
+              ' aria-pressed="' + !!on + '"><span class="dlc-drawername">' + name + '<i>' + n + '</i></span>' +
+              '<span class="dlc-mswitch' + (on ? ' on' : '') + '" aria-hidden="true"></span></button>';
+          }
+          /* 2026-12-15：取卡来源默认收成一行摘要，点开再展开两行开关（首屏让给预览与列表）。 */
+          var sum = [];
+          if (s.useOwn) sum.push('独立库 ' + (sysN + mineN));
+          if (s.useChat) sum.push('聊天字卡 ' + chatN);
+          el.innerHTML =
+            '<button type="button" class="dlc-srcsum" data-srcsum aria-expanded="' + (srcOpen ? 'true' : 'false') + '">' +
+            '<span class="dlc-srcsum-k">取卡来源</span>' +
+            '<span class="dlc-srcsum-v">' + XZ.esc(sum.join(' · ')) + '</span>' +
+            '<span class="dlc-srcsum-ar" aria-hidden="true">›</span></button>' +
+            '<div class="dlc-srcrows"' + (srcOpen ? '' : ' hidden') + '>' +
+            row('own', '独立库', s.useOwn, sysN + mineN) +
+            row('chat', '聊天字卡', s.useChat, chatN) +
+            '</div>';
+          el.classList.toggle('open', srcOpen);
+          var sb = el.querySelector('[data-srcsum]');
+          if (sb) sb.addEventListener('click', function () { srcOpen = !srcOpen; paintDrawersStg(); });
+          el.querySelectorAll('[data-d]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var k = b.getAttribute('data-d');
+              var cur = XZ.miscSrcOf();
+              var r = XZ.miscSrcSet(
+                k === 'own' ? !cur.useOwn : undefined,
+                k === 'chat' ? !cur.useChat : undefined);
+              if (!r.ok) XZ.toast('至少要留一个取卡来源。');
+              paint();
+            });
+          });
+        }
+
         function paint() {
+          paintDrawersStg();
           paintSrc();
           paintBooks();
-          if (q) { renderSearch(); saveView(); return; }
+          paintNow();
+          var filtersEl = bd.querySelector('#stgFilters');
+          var searchRow = bd.querySelector('#stgSearchRow');
+          if (filtersEl) filtersEl.hidden = searchOpen;
+          if (searchRow) searchRow.hidden = !searchOpen;
+          if (searchOpen) {
+            if (q) renderSearch(); else emptySearch();
+            paintFoot();
+            paintCtx();
+            saveView();
+            return;
+          }
           showPane();
           if (st.src === 'sys') { editing = -1; paintSys(); } else paintMine();
           paintWarn();
+          paintFoot();
+          paintCtx();
           saveView();
         }
 
-        bd.querySelector('#pfLibRoll').addEventListener('click', function () {
-          var pool = XZ.miscPool(kind, XZ.contactId());
-          if (!pool.length) {
-            XZ.toast('现在抽不出状态：系统预设关掉了，自己的两本书里也没有卡。');
-            return;
-          }
-          var t = XZ.rollStatus(XZ.contactId());
-          XZ.toast(t ? '此刻：' + t : '现在抽不出状态。');
-        });
         /* 2026-11-29 全站查同类：这条输入回调会整片重画列表（行数/高度都变），
            包 keepCaret 兜光标；组词收尾再补一次（安卓有的输入法不补发终态 input）。 */
         function onStgSearch(e) {
           var composing = !!(e && e.isComposing);
           var run = function () {
             q = String(searchEl.value || '').trim();
-            if (q) renderSearch(); else paint();
+            if (q) renderSearch(); else emptySearch();
           };
           if (XZ.keepCaret) XZ.keepCaret(searchEl, run, composing);
           else if (!composing) run();
         }
         searchEl.addEventListener('input', onStgSearch);
         searchEl.addEventListener('compositionend', function () { onStgSearch(null); });
+        var sbtn = bd.querySelector('#stgSearchBtn');
+        var scancel = bd.querySelector('#stgSearchCancel');
+        if (sbtn) sbtn.addEventListener('click', function () {
+          searchOpen = true; q = ''; searchEl.value = '';
+          paint();
+          bd.scrollTop = 0;
+          paintCtx();
+          try { searchEl.focus(); } catch (e) {}
+        });
+        if (scancel) scancel.addEventListener('click', function () {
+          searchOpen = false; q = ''; searchEl.value = '';
+          paint();
+        });
         paint();
       },
-      back ? { onClose: back, full: true } : { full: true }
+      (function () {
+        var o = back ? { onClose: back, full: true, foot: '<div></div>' } : { full: true, foot: '<div></div>' };
+        o.cls = 'lib-sheet';
+        if (opts && opts.quiet) o.quiet = true;
+        return o;
+      })()
     );
   };
 
@@ -7913,11 +12335,14 @@
      与自添卡合并抽取、按原文去重。跟两本大书硬隔开：不进 XZ.pool，TA 回话抽不到。
      ⚠ 面板里的「日常」一律写「日程」（2026-11-18 用户口径：「写错了，是日程不是日常」）。
      联系人页日程面板里那枚「给日常字卡添几句」同日删掉，入口只剩这里。 */
-  XZ.openDlLib = function (back) {
+  XZ.openDlLib = function (back, opts) {
+    if (!featGuard('cardlib')) return;
     var cid = XZ.contactId();
     var VIEW_KEY = 'xuzika-dllib-view';
     var saved = libViewGet(VIEW_KEY) || {};
-    var KINDS = [['place', '在哪里'], ['action', '在做什么'], ['msg', '想对你说']];
+    /* pic＝【图片】分类（2026-12-07）：卡片存 idb: 钥匙，不上文本添卡、没有系统
+       预设——传图走页脚那枚上传钮，图随日程进面板缩略图与聊天推送。 */
+    var KINDS = [['place', '在哪里'], ['action', '在做什么'], ['msg', '想对你说'], ['pic', '图片']];
     var st = {
       kind: KINDS.some(function (x) { return x[0] === saved.kind; }) ? saved.kind : 'place',
       src: saved.src === 'mine' ? 'mine' : 'sys',
@@ -7930,6 +12355,10 @@
     var gids = (saved.gids && typeof saved.gids === 'object' && !Array.isArray(saved.gids)) ? saved.gids : {};
     var gid = '';
     var q = '';
+    var searchOpen = false;
+    var srcOpen = false;
+    var footDraft = '';
+    var focusAdd = false;
     var PH = {
       place: '一行一条，如：在被窝里',
       action: '一行一条，如：在抄喜欢的句子',
@@ -7960,35 +12389,75 @@
     }
     pickGid();
 
-    XZ.sheet('日程字卡库',
-      '<p class="hint">这些字卡只给「' + XZ.esc(XZ.contactName(cid)) + '」的日程抽着用——' +
-      '在哪里、在做什么、想对你说各抽一条，拼成一条日程。' +
-      '系统预设是公用的；自己添的可以收在公用或专属。不会进聊天回话的池子。</p>' +
-      '<div class="dl-tagrow"><span class="dl-taglab">用途</span><div class="seg" id="libUse">' +
-      '<button type="button" data-u="dl" class="on">日程</button>' +
-      '<button type="button" data-u="st">状态</button></div></div>' +
-      '<div class="dl-tagrow"><span class="dl-taglab">分类</span><div class="seg" id="dlKinds"></div></div>' +
-      '<div class="dl-tagrow"><span class="dl-taglab">来源</span><div class="seg" id="dlSrc"></div></div>' +
-      '<div class="dl-tagrow"><span class="dl-taglab">归属</span><div class="seg" id="dlBooks"></div></div>' +
+    XZ.sheet('字卡库',
+      '<div class="dlc-tabs" id="libUse" role="tablist">' +
+      '<button type="button" data-u="chat" role="tab" aria-selected="false">聊天字卡</button>' +
+      '<button type="button" data-u="dl" class="on" role="tab" aria-selected="true">日程</button>' +
+      '<button type="button" data-u="st" role="tab" aria-selected="false">状态</button>' +
+      '<button type="button" data-u="toy" role="tab" aria-selected="false">小玩意</button></div>' +
+      '<details class="dlc-leadbox"><summary>说明</summary>' +
+      '<p class="hint dlc-lead">只给「' + XZ.esc(XZ.contactName(cid)) + '」的日程抽用，不会进聊天回话池。' +
+      '系统预设公用；自己添的可公用或专属。</p></details>' +
+      '<div class="dlc-srcbox" id="dlDrawerBox" role="group" aria-label="取卡来源"></div>' +
+      '<div id="dlNow" class="dlc-now"></div>' +
+      '<div class="dlc-filters" id="dlFilters">' +
+      '<div class="dlc-srcrow">' +
+      '<div class="dlc-srctabs" id="dlSrc" role="tablist"></div>' +
+      '<span class="dlc-scope" id="dlBooksRow" role="group" aria-label="归属" hidden></span>' +
+      '<button type="button" class="dlc-sicon" id="dlSearchBtn" aria-label="搜索">' + XZ.icon.search + '</button>' +
+      '</div>' +
+      '<div class="dlc-kinds" id="dlKinds" role="tablist"></div>' +
+      '</div>' +
+      '<div class="dlc-searchrow" id="dlSearchRow" hidden>' +
+      '<div class="dlc-searchfield">' + XZ.icon.search +
+      '<input id="dlSearch" type="text" placeholder="搜这一册的字" aria-label="搜日程字卡"></div>' +
+      '<button type="button" class="dlc-cancel" id="dlSearchCancel">取消</button></div>' +
       '<p class="hint" id="dlGrpHint" hidden>群聊没有专属书：日程按人各一本，群里的回话用各成员自己的字卡。</p>' +
-      '<div class="lib-searchbox"><input class="input" id="dlSearch" type="text" ' +
-      'placeholder="搜这一类的字（系统预设／我的添加）" aria-label="搜日程字卡"></div>' +
       '<p class="dl-warn" id="dlWarn" hidden></p>' +
-      '<div id="dlPane" class="pcard"></div>' +
-      '<div id="dlResults" class="dl-results pcard" hidden></div>' +
-      '<div class="row"><span class="k">现在这一位的日程<small>当场换一条，旧的落进日程记录</small></span>' +
-      '<button class="pbtn ghost" id="dlbRoll" type="button">换 一 条</button></div>',
+      '<div id="dlPane"></div>' +
+      '<div id="dlResults" class="dl-results" hidden></div>',
       function (bd) {
         var pane = bd.querySelector('#dlPane');
         var resultsEl = bd.querySelector('#dlResults');
         var warnEl = bd.querySelector('#dlWarn');
         var searchEl = bd.querySelector('#dlSearch');
         var editing = -1;
+        var root = bd.closest ? bd.closest('.sheet') : null;
+        var ft = root && root.querySelector('.sheet-ft');
+        if (ft) ft.classList.add('dlc-ft');
+        else {
+          ft = document.createElement('div');
+          ft.className = 'dlc-ftfallback';
+          bd.appendChild(ft);
+        }
+        var ctxBar = document.createElement('div');
+        ctxBar.className = 'dlc-ctxbar';
+        if (root) {
+          root.appendChild(ctxBar);
+          var shd = root.querySelector('.sheet-hd');
+          if (shd) ctxBar.style.top = (shd.offsetTop + shd.offsetHeight) + 'px';
+        } else bd.appendChild(ctxBar);
+        ctxBar.addEventListener('click', function (e) {
+          var btn = e.target.closest ? e.target.closest('[data-ctx-search]') : null;
+          if (btn) {
+            var s = bd.querySelector('#dlSearchBtn');
+            if (s) s.click();
+          }
+        });
+        bd.addEventListener('scroll', paintCtx);
 
-        /* 顶部「用途」tag：切到状态册换一个整页面板（两册存档各归各的）。 */
+        /* 顶部「用途」tag（2026-12-15 三枚）：聊天字卡回 #/cards；切到状态册换面板。 */
         bd.querySelectorAll('#libUse [data-u]').forEach(function (b) {
           b.addEventListener('click', function () {
-            if (b.getAttribute('data-u') === 'st') XZ.openMiscLib('status', back);
+            var u = b.getAttribute('data-u');
+            if (b.classList.contains('on')) return;   /* 点当前页签不重画（免得滚动位置被清回顶部） */
+            if (u === 'st') XZ.openMiscLib('status', back, { quiet: true });
+            else if (u === 'toy') XZ.openToyLib('', back, { quiet: true });
+            else if (u === 'chat') {
+              if (XZ.featGuard && !XZ.featGuard('lib')) return;
+              XZ.closeSheet();
+              XZ.go('cards');
+            }
           });
         });
 
@@ -7998,18 +12467,74 @@
           });
         }
 
+        /* 取卡来源抽屉（2026-12-07）：「独立库」「聊天字卡」两行，各带可抽张数。
+           只开一只＝用那个；两只都开＝合用（池合并）；全关被 core 的 last 保护拦下。 */
+        function paintDrawers() {
+          var el = bd.querySelector('#dlDrawerBox');
+          if (!el) return;
+          var s = XZ.dlSrcOf();
+          var inGrp = XZ.isGroup && XZ.isGroup();
+          var p = XZ.dlPreset();
+          var ownN = 0;
+          XZ.DL_CORE.forEach(function (k) {
+            if (p.use !== false) ownN += (XZ.DL_DEF[k] || []).length - (p.off[k] || []).length;
+            ownN += XZ.dlCards('pub', k, cid).length;
+            if (!inGrp) ownN += XZ.dlCards('own', k, cid).length;
+          });
+          var chatN = XZ.dlChatPool(cid).length;
+          function row(key, name, on, n) {
+            return '<button type="button" class="dlc-drawerrow' + (on ? ' on' : '') + '" data-d="' + key + '"' +
+              ' aria-pressed="' + !!on + '"><span class="dlc-drawername">' + name + '<i>' + n + '</i></span>' +
+              '<span class="dlc-mswitch' + (on ? ' on' : '') + '" aria-hidden="true"></span></button>';
+          }
+          /* 2026-12-15：取卡来源默认收成一行摘要，点开再展开两行开关（首屏让给预览与列表）。 */
+          var sum = [];
+          if (s.useOwn) sum.push('独立库 ' + ownN);
+          if (s.useChat) sum.push('聊天字卡 ' + chatN);
+          el.innerHTML =
+            '<button type="button" class="dlc-srcsum" data-srcsum aria-expanded="' + (srcOpen ? 'true' : 'false') + '">' +
+            '<span class="dlc-srcsum-k">取卡来源</span>' +
+            '<span class="dlc-srcsum-v">' + XZ.esc(sum.join(' · ')) + '</span>' +
+            '<span class="dlc-srcsum-ar" aria-hidden="true">›</span></button>' +
+            '<div class="dlc-srcrows"' + (srcOpen ? '' : ' hidden') + '>' +
+            row('own', '独立库', s.useOwn, ownN) +
+            row('chat', '聊天字卡', s.useChat, chatN) +
+            '</div>';
+          el.classList.toggle('open', srcOpen);
+          var sb = el.querySelector('[data-srcsum]');
+          if (sb) sb.addEventListener('click', function () { srcOpen = !srcOpen; paintDrawers(); });
+          el.querySelectorAll('[data-d]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var k = b.getAttribute('data-d');
+              var cur = XZ.dlSrcOf();
+              var r = XZ.dlSrcSet(
+                k === 'own' ? !cur.useOwn : undefined,
+                k === 'chat' ? !cur.useChat : undefined);
+              if (!r.ok) XZ.toast('至少要留一个取卡来源。');
+              paint();
+            });
+          });
+        }
+
         function paintKinds() {
           var el = bd.querySelector('#dlKinds');
           el.innerHTML = KINDS.map(function (p) {
-            var n = XZ.dlPoolOf(p[0], cid).length;
-            return '<button type="button" data-k="' + p[0] + '"' + (st.kind === p[0] ? ' class="on"' : '') + '>' +
-              p[1] + '<i>' + n + '</i></button>';
+            var n;
+            if (st.src === 'sys') {
+              var pp = XZ.dlPreset();
+              n = pp.use === false ? 0 : (XZ.DL_DEF[p[0]] || []).length - (pp.off[p[0]] || []).length;
+            } else {
+              n = XZ.dlCards(st.book, p[0], cid).length;
+            }
+            return '<button type="button" class="dlc-kind' + (st.kind === p[0] ? ' on' : '') +
+              '" data-k="' + p[0] + '"><span class="dlc-kind-t">' + p[1] + '</span><i>' + n + '</i></button>';
           }).join('');
           bindTabs(el, 'data-k', function (v) {
             if (v === st.kind) return;
             st.kind = v;
             pickGid();
             editing = -1;
+            footDraft = '';
             paint();
           });
         }
@@ -8017,28 +12542,41 @@
         function paintSrc() {
           var el = bd.querySelector('#dlSrc');
           var p = XZ.dlPreset();
-          var list = XZ.DL_DEF[st.kind] || [];
-          var sysN = p.use === false ? 0 : list.length - (p.off[st.kind] || []).length;
-          var mineN = XZ.dlCards('pub', st.kind, cid).length + XZ.dlCards('own', st.kind, cid).length;
+          var use = p.use !== false;
+          /* 计数只算三类文本；pic（图片）没有预设、张数另在页签上（2026-12-07）。 */
+          var COREK = KINDS.filter(function (k) { return k[0] !== 'pic'; });
+          var sysN = 0;
+          COREK.forEach(function (k) {
+            sysN += use ? (XZ.DL_DEF[k[0]] || []).length - (p.off[k[0]] || []).length : 0;
+          });
+          var mineN = 0;
+          COREK.forEach(function (k) {
+            mineN += XZ.dlCards('pub', k[0], cid).length;
+            if (!(XZ.isGroup && XZ.isGroup())) mineN += XZ.dlCards('own', k[0], cid).length;
+          });
           el.innerHTML =
-            '<button type="button" data-s="sys"' + (st.src === 'sys' ? ' class="on"' : '') + '>系统预设<i>' + sysN + '</i></button>' +
-            '<button type="button" data-s="mine"' + (st.src === 'mine' ? ' class="on"' : '') + '>我的添加<i>' + mineN + '</i></button>';
+            (st.kind === 'pic' ? '' :
+              '<button type="button" class="dlc-src' + (st.src === 'sys' ? ' on' : '') + '" data-s="sys">系统预设<i>' + sysN + '</i></button>') +
+            '<button type="button" class="dlc-src' + (st.src === 'mine' ? ' on' : '') + '" data-s="mine">我的添加<i>' + mineN + '</i></button>';
           bindTabs(el, 'data-s', function (v) {
             if (v === st.src) return;
             st.src = v;
             st.book = (v === 'sys' || (XZ.isGroup && XZ.isGroup())) ? 'pub' : 'own';
+            searchOpen = false;
             pickGid();
             editing = -1;
+            footDraft = '';
             paint();
           });
         }
 
         function paintBooks() {
-          var el = bd.querySelector('#dlBooks');
+          var el = bd.querySelector('#dlBooksRow');
           var inGrp = XZ.isGroup && XZ.isGroup();
           el.innerHTML =
             '<button type="button" data-b="pub"' + (st.book === 'pub' ? ' class="on"' : '') + '>公用</button>' +
             (inGrp ? '' : '<button type="button" data-b="own"' + (st.book === 'own' ? ' class="on"' : '') + '>专属</button>');
+          el.hidden = st.src === 'sys' || inGrp;
           var gh = bd.querySelector('#dlGrpHint');
           if (gh) gh.hidden = !inGrp;
           bindTabs(el, 'data-b', function (v) {
@@ -8049,6 +12587,7 @@
             st.book = v;
             pickGid();
             editing = -1;
+            footDraft = '';
             paint();
           });
         }
@@ -8058,43 +12597,58 @@
           var p = XZ.dlPreset();
           var use = p.use !== false;
           var off = p.off[st.kind] || [];
-          var onN = list.length - off.length;
-          var allOff = list.length > 0 && off.length >= list.length;
+          var onN = use ? list.length - off.length : 0;
           pane.innerHTML =
-            '<div class="dm-sec">系 统 预 设 <small>公用 · ' + list.length + ' 句</small></div>' +
-            '<div class="row stg-userow"><span class="k">使用系统预设字卡' +
-            '<small>关掉后预设这些句子都不参与日程抽取，单句的开关会留着</small></span>' +
-            '<label class="stg-sw"><input type="checkbox" class="sw" id="dlPresetUse"' + (use ? ' checked' : '') +
-            ' aria-label="使用系统预设字卡"></label></div>' +
-            '<div class="stg-head"><div class="stg-name-ro">' + kindName(st.kind) + '</div>' +
-            '<div class="lib-gmeta"><span>' + onN + ' / ' + list.length + ' 句</span><span class="sp"></span>' +
-            '<button class="set" type="button" id="dlKindAll">' + (allOff ? '本类全开' : '本类全关') + '</button>' +
-            '</div></div>' +
-            '<div class="pf-lib dl-syslist' + (use ? '' : ' is-off') + '">' +
-            list.map(function (s, i) {
-              var on = off.indexOf(s) < 0;
-              return '<div class="pf-lib-row stg-pr' + (on ? '' : ' off') + '">' +
-                '<span class="t">' + XZ.esc(s) + '</span>' +
-                '<input type="checkbox" class="sw" data-pi="' + i + '"' + (on ? ' checked' : '') +
-                ' aria-label="这一句参与抽取"></div>';
+            '<div class="dlc-sechd"><span class="t">系统预设 <small>· ' + XZ.esc(kindName(st.kind)) + '</small></span>' +
+            '<span class="dlc-master"><button type="button" class="dlc-quickadd" id="dlQuickAdd" aria-label="添一句" title="添一句">＋</button><span class="ml">整类</span>' +
+            '<button type="button" class="dlc-mswitch' + (onN ? ' on' : '') + '" id="dlKindAll" aria-label="整类使用" aria-pressed="' + !!onN + '"></button>' +
+            '<span class="n">' + onN + ' / ' + list.length + '</span></span></div>' +
+            '<div class="dlc-paperlist">' +
+            list.map(function (s) {
+              var offOne = !use || off.indexOf(s) >= 0;
+              return '<button type="button" class="dlc-prow' + (offOne ? ' off' : '') + '" data-card="' + XZ.esc(s) + '" aria-pressed="' + !offOne + '">' +
+                '<span class="dlc-ptx">' + XZ.esc(s) + '</span><span class="dlc-ptoggle"></span></button>';
             }).join('') +
             '</div>' +
-            '<p class="hint">要添自己的话，把「来源」切到「我的添加」。</p>';
+            '<p class="dlc-hintline">关掉的句子不会出现在「换一条」里。</p>' +
+            '<button type="button" class="dlc-gomine" id="dlGoMine"><span>要添自己的话</span><span>切到「我的添加」 →</span></button>';
 
+          pane.querySelector('#dlQuickAdd').addEventListener('click', function () {
+            st.src = 'mine';
+            st.book = XZ.isGroup && XZ.isGroup() ? 'pub' : 'own';
+            pickGid();
+            editing = -1;
+            footDraft = '';
+            focusAdd = true;
+            paint();
+          });
           pane.querySelector('#dlKindAll').addEventListener('click', function () {
-            XZ.dlPresetKindSet(st.kind, allOff);
+            if (use && off.length < list.length) XZ.dlPresetKindSet(st.kind, false);
+            else { XZ.dlPresetSet(true); XZ.dlPresetKindSet(st.kind, true); }
             paint();
           });
-          pane.querySelector('#dlPresetUse').addEventListener('change', function () {
-            XZ.dlPresetSet(this.checked);
-            paint();
-          });
-          pane.querySelectorAll('input[data-pi]').forEach(function (inp) {
-            inp.addEventListener('change', function () {
-              var i = Number(inp.dataset.pi);
-              XZ.dlPresetCardSet(st.kind, list[i], inp.checked);
+          pane.querySelectorAll('[data-card]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var s = b.getAttribute('data-card');
+              var pp = XZ.dlPreset();
+              var offs = pp.off[st.kind] || [];
+              var on = pp.use !== false && offs.indexOf(s) < 0;
+              if (pp.use === false) {
+                XZ.dlPresetSet(true);
+                XZ.dlPresetKindSet(st.kind, false);
+                XZ.dlPresetCardSet(st.kind, s, true);
+              } else XZ.dlPresetCardSet(st.kind, s, !on);
               paint();
             });
+          });
+          pane.querySelector('#dlGoMine').addEventListener('click', function () {
+            st.src = 'mine';
+            st.book = XZ.isGroup && XZ.isGroup() ? 'pub' : 'own';
+            pickGid();
+            editing = -1;
+            footDraft = '';
+            focusAdd = true;
+            paint();
           });
         }
 
@@ -8104,41 +12658,71 @@
           var g = null;
           gs.forEach(function (x) { if (x.id === gid) g = x; });
           if (editing >= 0 && (!g || editing >= g.cards.length)) editing = -1;
-          var html = '<div class="dm-sec">我 的 添 加 <small>' + bookWord(st.book) + ' · ' +
-            (st.book === 'pub' ? '所有联系人都抽得到' : '只给「' + XZ.esc(XZ.contactName(cid)) + '」') + '</small></div>' +
-            '<div class="stg-groups" id="dlGroups">' +
+          var html = '<div class="dlc-grouprow" id="dlGroups">' +
             gs.map(function (x) {
-              return '<button type="button" class="pk-chip' + (x.id === gid ? ' on' : '') + '" data-g="' + XZ.esc(x.id) + '">' +
+              return '<button type="button" class="dlc-gchip' + (x.id === gid ? ' on' : '') + '" data-g="' + XZ.esc(x.id) + '">' +
                 XZ.esc(x.name) + '<i>' + x.cards.length + '</i></button>';
             }).join('') +
-            '<button type="button" class="pk-chip stg-new" id="dlNewGrp" title="新建一组">＋ 新组</button></div>';
+            '<button type="button" class="dlc-gchip add" id="dlNewGrp" title="新建一组">＋ 新组</button></div>';
           if (g) {
-            html += '<div class="stg-head" id="dlGroupHead">' +
-              '<input class="lib-name" id="dlGroupName" value="' + XZ.esc(g.name) + '" maxlength="24" aria-label="分组名">' +
-              '<div class="lib-gmeta"><span>' + g.cards.length + ' 句</span><span class="sp"></span>' +
-              '<button class="set" type="button" id="dlGroupDel">删掉这一组</button></div></div>' +
-              '<div class="dl-chiplist">' +
-              (g.cards.length
-                ? g.cards.map(function (s, i) {
-                  if (i === editing) {
-                    return '<span class="dl-chip editing">' +
-                      '<input class="dl-chip-in" id="dlChipIn" value="' + XZ.esc(s) + '" maxlength="60" aria-label="改这一句">' +
-                      '<button class="dl-chip-ok" type="button" data-act="ok" aria-label="存下">✓</button>' +
-                      '<button class="dl-chip-del" type="button" data-act="cancel" aria-label="取消">×</button></span>';
-                  }
-                  return '<span class="dl-chip">' +
-                    '<button class="dl-chip-t" type="button" data-edit="' + i + '" title="点一下改这一句">' + XZ.esc(s) + '</button>' +
-                    '<button class="dl-chip-del" type="button" data-i="' + i + '" aria-label="删掉">×</button></span>';
-                }).join('')
-                : '<p class="dm-empty">这一组还没有字卡，下面添几句。</p>') +
-              '</div>';
+            html += '<div class="dlc-gname">' +
+              '<input class="dlc-gnamein" id="dlGroupName" value="' + XZ.esc(g.name) + '" maxlength="24" aria-label="分组名">' +
+              '<span class="dlc-gnamehint">点标题改名</span></div>' +
+              '<div class="lib-gmeta"><span>' + g.cards.length + (st.kind === 'pic' ? ' 张' : ' 句') + '</span><span class="sp"></span>' +
+              '<button class="set" type="button" id="dlGroupDel">删掉这一组</button></div>';
+            if (st.kind === 'pic') {
+              /* 【图片】分类（2026-12-07）：格子墙，不走文本行的那套编辑。 */
+              html += '<div class="dlc-pgrid">' +
+                (g.cards.length
+                  ? g.cards.map(function (s, i) {
+                    var img = XZ.isIdbKey(s)
+                      ? '<img alt="" data-ref="' + XZ.esc(s.slice(XZ.IDB_PREFIX.length)) + '">'
+                      : '<img alt="" src="' + XZ.esc(s) + '">';
+                    return '<span class="dlc-pcell">' +
+                      '<button class="dlc-pthumb" type="button" data-pdel="' + i + '" aria-label="删掉这张图">' + img + '</button></span>';
+                  }).join('')
+                  : '<div class="dlc-empty" style="border:0;box-shadow:none">这一组还没有图，下面传几张。</div>') +
+                '</div>';
+            } else {
+              html += '<div class="dlc-paperlist">' +
+                (g.cards.length
+                  ? g.cards.map(function (s, i) {
+                    return i === editing
+                      ? '<div class="dlc-erow editing"><input class="dlc-ein" id="dlChipIn" value="' + XZ.esc(s) + '" maxlength="60" aria-label="改这一句">' +
+                        '<button class="dlc-eok" type="button" data-act="ok" aria-label="存下">' + libCheckIcon + '</button>' +
+                        '<button class="dlc-edel" type="button" data-act="cancel" aria-label="取消">×</button></div>'
+                      : '<div class="dlc-erow"><button class="dlc-etx" type="button" data-edit="' + i + '" title="点一下改这一句">' + XZ.esc(s) + '</button>' +
+                        '<button class="dlc-edel" type="button" data-i="' + i + '" aria-label="删掉">×</button></div>';
+                  }).join('')
+                  : '<div class="dlc-empty" style="border:0;box-shadow:none">这一组还没有字卡，下面添几句。</div>') +
+                '</div>';
+            }
           } else {
-            html += '<p class="dm-empty">这个分类下还没有分组。点上面的「＋ 新组」建一组，或直接在下面添一句——会自动收进「常用」。</p>';
+            html += '<div class="dlc-empty">这个分类下还没有分组；' + (st.kind === 'pic' ? '下面传一张会自动收进「常用」。' : '下面添一句会自动收进「常用」。') + '</div>';
           }
-          html += '<label class="field"><span>' + (g ? '加到「' + XZ.esc(g.name) + '」（一行一条）' : '添几句（一行一条）') + '</span>' +
-            '<textarea class="input" id="dlNew" rows="3" placeholder="' + PH[st.kind] + '"></textarea></label>' +
-            '<button class="pbtn wide" id="dlbAdd" type="button">添 上 去</button>';
           pane.innerHTML = html;
+          if (st.kind === 'pic') {
+            /* 缩略图补图（idb: 钥匙异步取回，装扮池同一模式）。 */
+            pane.querySelectorAll('img[data-ref]').forEach(function (img) {
+              var key = img.getAttribute('data-ref');
+              if (key && XZ.media && XZ.media.src) {
+                XZ.media.src(key).then(function (u) { if (u) img.src = u; }).catch(function () {});
+              }
+            });
+            pane.querySelectorAll('[data-pdel]').forEach(function (b) {
+              b.addEventListener('click', function () {
+                var i = Number(b.dataset.pdel);
+                XZ.confirm({
+                  title: '删掉这张图', body: '从这一组去掉，日程里就不带这张图了。',
+                  okText: '删 掉', danger: true
+                }).then(function (yes) {
+                  if (!yes) return;
+                  XZ.dlDelAt(st.book, 'pic', g.id, i, cid);
+                  paint();
+                });
+              });
+            });
+          }
 
           function saveEdit() {
             var input = pane.querySelector('#dlChipIn');
@@ -8154,6 +12738,7 @@
               gid = b.dataset.g;
               gids[vkey()] = gid;
               editing = -1;
+              footDraft = '';
               paint();
             });
           });
@@ -8162,6 +12747,7 @@
             gid = x.id;
             gids[vkey()] = gid;
             editing = -1;
+            footDraft = '';
             paint();
             var n = pane.querySelector('#dlGroupName');
             if (n) { n.focus(); n.select(); }
@@ -8186,6 +12772,7 @@
                 gid = '';
                 delete gids[vkey()];
                 editing = -1;
+                footDraft = '';
                 paint();
               });
             });
@@ -8197,11 +12784,18 @@
                 if (inp) { inp.focus(); inp.select(); }
               });
             });
-            pane.querySelectorAll('.dl-chip-del[data-i]').forEach(function (b) {
+            pane.querySelectorAll('.dlc-edel[data-i]').forEach(function (b) {
               b.addEventListener('click', function () {
-                XZ.dlDelAt(st.book, st.kind, g.id, Number(b.dataset.i), cid);
-                editing = -1;
-                paint();
+                var i = Number(b.dataset.i);
+                XZ.confirm({
+                  title: '删掉这一句', body: '「' + g.cards[i] + '」从这一组去掉，日程里就抽不到了。',
+                  okText: '删 掉', danger: true
+                }).then(function (yes) {
+                  if (!yes) return;
+                  XZ.dlDelAt(st.book, st.kind, g.id, i, cid);
+                  editing = -1;
+                  paint();
+                });
               });
             });
             var okB = pane.querySelector('[data-act="ok"]');
@@ -8214,20 +12808,110 @@
               else if (e.key === 'Escape') { e.preventDefault(); editing = -1; paint(); }
             });
           }
-          pane.querySelector('#dlbAdd').addEventListener('click', function () {
-            var ta = pane.querySelector('#dlNew');
-            var n = XZ.dlAddTo(st.book, st.kind, gid, ta.value, cid);
-            if (!n) {
-              XZ.toast('没有添上新的（重复、空行，或系统预设里已经有这一句）。');
-              return;
+        }
+
+        /* 页脚添加框：在滚动区之外，不压列表最后一行。 */
+        function paintFoot() {
+          if (!ft) return;
+          var inGrp = XZ.isGroup && XZ.isGroup();
+          var show = !searchOpen && st.src === 'mine' && !(inGrp && st.book === 'own');
+          if (!show) { ft.hidden = true; ft.innerHTML = ''; return; }
+          var gs = XZ.dlGroups(st.book, st.kind, cid);
+          var g = null;
+          gs.forEach(function (x) { if (x.id === gid) g = x; });
+          if (!g && gs.length) { g = gs[0]; gid = g.id; gids[vkey()] = gid; }
+          /* 【图片】分类没有文本添卡：页脚换成一枚上传钮（2026-12-07）。 */
+          if (st.kind === 'pic') {
+            ft.hidden = false;
+            ft.innerHTML = '<div class="dlc-picfoot">' +
+              '<button type="button" class="pbtn" id="dlPicUp">' + (g ? '传图到「' + XZ.esc(g.name) + '」' : '上传图片') + '</button>' +
+              '<span class="dlc-picfoot-hint">图存本机；抽到带图的日程会随手带上</span></div>';
+            var up = ft.querySelector('#dlPicUp');
+            if (up) up.addEventListener('click', uploadPics);
+            return;
+          }
+          ft.hidden = false;
+          ft.innerHTML = libAddFootHTML('dlNew', 'dlbAdd',
+            g ? '加到「' + g.name + '」' : '添一句', PH[st.kind], footDraft);
+          if (focusAdd) {
+            focusAdd = false;
+            var inp = ft.querySelector('#dlNew');
+            if (inp) {
+              inp.focus();
+              try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
             }
-            if (!gid) {
-              gid = XZ.dlGroups(st.book, st.kind, cid)[0].id;
-              gids[vkey()] = gid;
+          }
+        }
+        function addFoot() {
+          var ta = ft && ft.querySelector('#dlNew');
+          if (!ta) return;
+          var n = XZ.dlAddTo(st.book, st.kind, gid, ta.value, cid);
+          if (!n) {
+            XZ.toast('没有添上新的（重复、空行，或系统预设里已经有这一句）。');
+            ta.focus();
+            return;
+          }
+          if (!gid) {
+            gid = XZ.dlGroups(st.book, st.kind, cid)[0].id;
+            gids[vkey()] = gid;
+          }
+          footDraft = '';
+          editing = -1;
+          focusAdd = true;
+          XZ.toast('添上了 ' + n + ' 条。');
+          paint();
+        }
+        /* 传图（2026-12-07）：XZ.media.pickImages 压到 900px 进本机
+           （IndexedDB 存不下退内联），一张图一枚卡；加进当前组，没有组先建「常用」。 */
+        function uploadPics() {
+          XZ.media.pickImages(function (rs) {
+            if (!rs.length) return;
+            var g = null;
+            XZ.dlGroups(st.book, 'pic', cid).forEach(function (x) { if (x.id === gid) g = x; });
+            var taken = XZ.dlCards(st.book, 'pic', cid);
+            var refs = [];
+            rs.forEach(function (r) {
+              var ref = r.inline || (XZ.IDB_PREFIX + r.key);
+              if (taken.indexOf(ref) < 0 && refs.indexOf(ref) < 0) refs.push(ref);
+            });
+            var dup = rs.length - refs.length;
+            var n = refs.length ? XZ.dlAddTo(st.book, 'pic', g ? g.id : '', refs, cid) : 0;
+            if (!g) {
+              var gs2 = XZ.dlGroups(st.book, 'pic', cid);
+              if (gs2.length) { gid = gs2[0].id; gids[vkey()] = gid; }
             }
-            editing = -1;
-            XZ.toast('添上了 ' + n + ' 条。');
+            if (n) XZ.toast('传上了 ' + n + ' 张' + (dup ? '，' + dup + ' 张重复跳过' : '') + '。');
+            else XZ.toast('没有传上新的（选的图都已经在这一册里）。');
             paint();
+          }, function (err) {
+            XZ.toast((err && err.message) || '换几张试试');
+          });
+        }
+        if (ft) {
+          ft.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('#dlbAdd') : null;
+            if (b) addFoot();
+          });
+          ft.addEventListener('keydown', function (e) {
+            if (e.target && e.target.id === 'dlNew' && e.key === 'Enter' &&
+              !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              addFoot();
+            }
+          });
+          ft.addEventListener('input', function (e) {
+            if (!e.target || e.target.id !== 'dlNew') return;
+            footDraft = e.target.value;
+            var b = ft.querySelector('#dlbAdd');
+            if (b) b.disabled = !e.target.value.trim();
+            var n = e.target.value.split(/\r?\n/).filter(function (s) { return s.trim(); }).length;
+            var pv = ft.querySelector('#dlNewPreview');
+            if (pv) {
+              pv.hidden = n <= 1;
+              pv.innerHTML = '将添 <b>' + n + '</b> 句 · 重复的自动跳过';
+            }
+            e.target.style.height = 'auto';
+            e.target.style.height = Math.min(e.target.scrollHeight, 100) + 'px';
           });
         }
 
@@ -8235,7 +12919,7 @@
         function paintWarn() {
           var el = warnEl;
           var miss = XZ.dlMissing(cid);
-          if (!miss.length || q) { el.hidden = true; el.innerHTML = ''; return; }
+          if (!miss.length || q || searchOpen) { el.hidden = true; el.innerHTML = ''; return; }
           var p = XZ.dlPreset();
           var names = miss.map(kindName);
           var who = miss.length === 3 ? '三类都' : names.join('、') + (miss.length === 2 ? '这两类' : '这一类');
@@ -8251,14 +12935,12 @@
             if (miss.indexOf(st.kind) < 0) st.kind = miss[0];
             st.src = 'mine';
             st.book = 'own';
+            gid = '';
             pickGid();
             editing = -1;
+            footDraft = '';
+            focusAdd = true;
             paint();
-            var ta = pane.querySelector('#dlNew');
-            if (ta) {
-              ta.focus();
-              try { ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
-            }
           });
           el.querySelector('[data-w="preset"]').addEventListener('click', function () {
             XZ.dlPresetSet(true);
@@ -8272,54 +12954,67 @@
           resultsEl.hidden = true;
         }
 
-        /* 搜卡：当前来源 ＋ 当前这一类（系统预设按整类、我的添加按当前书）。 */
+        /* 搜卡：整本可搜（系统预设 ＋ 公用 ＋ 专属），结果标出处。 */
         function searchRows() {
           var ql = q.toLowerCase();
           var out = [];
-          if (st.src === 'sys') {
-            var p = XZ.dlPreset();
-            var off = p.off[st.kind] || [];
-            (XZ.DL_DEF[st.kind] || []).forEach(function (s) {
+          var p = XZ.dlPreset();
+          KINDS.forEach(function (kk) {
+            var off = p.off[kk[0]] || [];
+            (XZ.DL_DEF[kk[0]] || []).forEach(function (s) {
               if (s.toLowerCase().indexOf(ql) < 0) return;
-              out.push({ text: s, src: 'sys', book: 'pub',
-                tag: '系统' + ((p.use === false || off.indexOf(s) >= 0) ? ' · 已关' : '') });
+              out.push({ text: s, src: 'sys', book: 'pub', kind: kk[0],
+                tag: '系统 · ' + kindName(kk[0]) + ((p.use === false || off.indexOf(s) >= 0) ? ' · 已关' : '') });
             });
-          } else {
-            XZ.dlGroups(st.book, st.kind, cid).forEach(function (g) {
-              g.cards.forEach(function (s) {
-                if (s.toLowerCase().indexOf(ql) < 0) return;
-                out.push({ text: s, src: 'mine', book: st.book, gid: g.id,
-                  tag: (st.book === 'pub' ? '公用' : '专属') + ' · ' + g.name });
+          });
+          ['pub', 'own'].forEach(function (book) {
+            if (book === 'own' && XZ.isGroup && XZ.isGroup()) return;
+            KINDS.forEach(function (kk) {
+              if (kk[0] === 'pic') return; /* 图片不按字搜（卡是 idb 钥匙） */
+              XZ.dlGroups(book, kk[0], cid).forEach(function (g) {
+                g.cards.forEach(function (s) {
+                  if (s.toLowerCase().indexOf(ql) < 0) return;
+                  out.push({ text: s, src: 'mine', book: book, kind: kk[0], gid: g.id,
+                    tag: (book === 'pub' ? '公用' : '专属') + ' · ' + g.name + ' · ' + kindName(kk[0]) });
+                });
               });
             });
-          }
+          });
           return out;
         }
-
+        function emptySearch() {
+          pane.hidden = true;
+          warnEl.hidden = true;
+          resultsEl.hidden = false;
+          resultsEl.innerHTML = '<p class="dlc-sempty">输入一两个字，整本都能搜。</p>';
+        }
         function renderSearch() {
           pane.hidden = true;
           warnEl.hidden = true;
           resultsEl.hidden = false;
           var list = searchRows();
           if (!list.length) {
-            resultsEl.innerHTML = '<p class="dm-empty">没有找到「' + XZ.esc(q) + '」。</p>';
+            resultsEl.innerHTML = '<p class="dlc-sempty">没有找到「' + XZ.esc(q) + '」。</p>';
             return;
           }
-          resultsEl.innerHTML = '<div class="dm-sec">搜 到 <small>' + list.length + ' 句</small></div>' +
-            '<div class="pf-lib">' + list.map(function (r, i) {
-              return '<button type="button" class="dl-srow" data-i="' + i + '">' +
-                '<span class="t">' + libHi(r.text, q) + '</span>' +
-                '<span class="dl-stag">' + XZ.esc(r.tag) + '</span></button>';
-            }).join('') + '</div>';
-          resultsEl.querySelectorAll('.dl-srow').forEach(function (b) {
+          resultsEl.innerHTML = '<div class="dlc-results-hd">搜 到 · ' + list.length + ' 句</div>' +
+            '<div class="dlc-paperlist">' + list.map(function (r, i) {
+              return '<button type="button" class="dlc-rrow" data-i="' + i + '">' +
+                '<span class="dlc-rtx">' + libHi(r.text, q) + '</span>' +
+                '<span class="dlc-rtag">' + XZ.esc(r.tag) + '</span></button>';
+            }).join('') + '</div><p class="dlc-shint">点一句，回到它所在的分组继续改。</p>';
+          resultsEl.querySelectorAll('.dlc-rrow').forEach(function (b) {
             b.addEventListener('click', function () {
               var r = list[Number(b.dataset.i)];
               if (!r) return;
               q = '';
               searchEl.value = '';
+              searchOpen = false;
+              st.kind = r.kind;
               if (r.src === 'sys') {
                 st.src = 'sys';
                 st.book = 'pub';
+                gid = '';
               } else {
                 st.src = 'mine';
                 st.book = r.book;
@@ -8332,55 +13027,148 @@
           });
         }
 
+        /* 当前日程置顶（2026-12-04 纸面版）：三行日程用伪元素编号。 */
+        function paintNow() {
+          var el = bd.querySelector('#dlNow');
+          if (!el) return;
+          /* 群聊不是一位联系人（2026-12-15）：此刻取上一个单聊联系人，不替群生成日程。 */
+          var nowCid = (XZ.isGroup && XZ.isGroup())
+            ? (XZ.heroContactId ? XZ.heroContactId() : cid)
+            : cid;
+          var cur = XZ.dlOf(nowCid);
+          var miss = XZ.dlMissing(nowCid);
+          /* 整句日程（2026-12-07 双抽屉）：聊天字卡抽的那条不拆三行。 */
+          var lines = cur.whole
+            ? [['日程', cur.whole, ' mut']]
+            : [
+              ['在哪里', cur.place, ''],
+              ['在做什么', cur.action, ''],
+              ['想对你说', cur.msg, ' mut']
+            ].filter(function (x) { return !!x[1]; });
+          var imgHtml = (cur.img && XZ.isIdbKey(cur.img))
+            ? '<img class="dlc-now-img" alt="" data-ref="' + XZ.esc(cur.img.slice(XZ.IDB_PREFIX.length)) + '">'
+            : '';
+          el.innerHTML =
+            '<div class="dlc-now-hd"><span>现在 · 这一位的日程<span class="dlc-now-stamp">今天</span></span>' +
+            '<button class="dlc-now-btn" id="dlbRoll" type="button">' + libRefreshIcon + '换一条</button></div>' +
+            (lines.length
+              ? '<div class="dlc-now-lines">' + lines.map(function (x) {
+                return '<p class="dlc-now-line' + x[2] + '" data-lab="' + x[0] + '">' + XZ.esc(x[1]) + '</p>';
+              }).join('') + '</div>'
+              : '<p class="dlc-now-empty">现在抽不出日程。</p>') +
+            imgHtml +
+            (miss.length ? '<p class="dlc-now-miss">还差' + XZ.esc(miss.map(kindName).join('、')) + '这一类</p>' : '') +
+            '<p class="dlc-now-foot">' + (cur.whole ? '「聊天字卡」抽屉抽的一句' : '三类各抽一条，拼成今天的日程') + '</p>';
+          var nowImg = el.querySelector('img[data-ref]');
+          if (nowImg && XZ.media && XZ.media.src) {
+            XZ.media.src(nowImg.getAttribute('data-ref')).then(function (u) { if (u) nowImg.src = u; }).catch(function () {});
+          }
+          el.querySelector('#dlbRoll').addEventListener('click', function () {
+            var m = XZ.dlMissing(nowCid);
+            if (m.length) {
+              XZ.toast('现在抽不出日程：' + m.map(kindName).join('、') + '还没有可抽的卡。');
+              return;
+            }
+            XZ.dlRefresh(nowCid, false);
+            XZ.toast('换了一条日程。');
+            paintNow();
+          });
+        }
+
+        function paintCtx() {
+          if (!ctxBar) return;
+          var on = bd.scrollTop > 58 && !searchOpen;
+          ctxBar.classList.toggle('on', on);
+          if (!on) return;
+          var src = st.src === 'sys' ? '系统预设' : '我的添加';
+          var sub = kindName(st.kind);
+          if (st.src === 'mine') {
+            var g = XZ.dlGroup(st.book, st.kind, gid, cid);
+            if (g) sub = g.name + ' · ' + sub;
+          }
+          ctxBar.innerHTML = '<span class="ck"><b>日程 · ' + src + '</b> · ' + XZ.esc(sub) + '</span>' +
+            '<button type="button" class="dlc-ctx-search" data-ctx-search aria-label="搜索">' + XZ.icon.search + '</button>';
+        }
+
         function paint() {
+          /* 【图片】分类没有系统预设（2026-12-07）：落进 pic 页签就钉在「我的添加」。 */
+          if (st.kind === 'pic' && st.src !== 'mine') st.src = 'mine';
+          paintDrawers();
           paintKinds();
           paintSrc();
           paintBooks();
-          if (q) { renderSearch(); saveView(); return; }
+          paintNow();
+          var filtersEl = bd.querySelector('#dlFilters');
+          var searchRow = bd.querySelector('#dlSearchRow');
+          if (filtersEl) filtersEl.hidden = searchOpen;
+          if (searchRow) searchRow.hidden = !searchOpen;
+          if (searchOpen) {
+            if (q) renderSearch(); else emptySearch();
+            paintFoot();
+            paintCtx();
+            saveView();
+            return;
+          }
           showPane();
-          if (st.src === 'sys') paintSys(); else paintMine();
+          if (st.src === 'sys') { editing = -1; paintSys(); } else paintMine();
           paintWarn();
+          paintFoot();
+          paintCtx();
           saveView();
         }
 
-        bd.querySelector('#dlbRoll').addEventListener('click', function () {
-          var miss = XZ.dlMissing(cid);
-          if (miss.length) {
-            XZ.toast('现在抽不出日程：' + miss.map(kindName).join('、') + '还没有可抽的卡。');
-            return;
-          }
-          XZ.dlRefresh(cid, false);
-          XZ.toast('换了一条日程。');
-        });
         /* 2026-11-29 全站查同类：同状态字卡库，整片重画列表前先兜住光标。 */
         function onDlSearch(e) {
           var composing = !!(e && e.isComposing);
           var run = function () {
             q = String(searchEl.value || '').trim();
-            if (q) renderSearch(); else paint();
+            if (q) renderSearch(); else emptySearch();
           };
           if (XZ.keepCaret) XZ.keepCaret(searchEl, run, composing);
           else if (!composing) run();
         }
         searchEl.addEventListener('input', onDlSearch);
         searchEl.addEventListener('compositionend', function () { onDlSearch(null); });
+        var sbtn = bd.querySelector('#dlSearchBtn');
+        var scancel = bd.querySelector('#dlSearchCancel');
+        if (sbtn) sbtn.addEventListener('click', function () {
+          searchOpen = true; q = ''; searchEl.value = '';
+          paint();
+          bd.scrollTop = 0;
+          paintCtx();
+          try { searchEl.focus(); } catch (e) {}
+        });
+        if (scancel) scancel.addEventListener('click', function () {
+          searchOpen = false; q = ''; searchEl.value = '';
+          paint();
+        });
         paint();
       },
-      back ? { onClose: back, full: true } : { full: true }
+      (function () {
+        var o = back ? { onClose: back, full: true, foot: '<div></div>' } : { full: true, foot: '<div></div>' };
+        o.cls = 'lib-sheet';
+        if (opts && opts.quiet) o.quiet = true;
+        return o;
+      })()
     );
   };
 
   /* ---------- 装扮权限（2026-11-19 三改，抽屉「这一位」组的整页面板） ----------
-     总闸（概率/间隔）＋六项装饰池，顶部三枚页签（dk-tabs）分家：
-     「TA 的」＝头像/昵称；「我 的」＝TA 给我换头像/昵称（mochi 同款互动，meAva/meNick，
-     池子与授权跟 TA 那半完全对称，镜像落在 contacts[i].me）；
-     「气泡 · 背景」＝色板 + 自定义 CSS 方案池（bub.pool {n,css}，TA 随机切）+ 背景池。
-     判定全在 core（XZ.decoTick/decoChange）。页签状态存 root.dataset.dkTab——
-     面板开着时 xz:data 来了就地重画，别把人切回第一页。
-     池子里的真图只存本机（idb: 钥匙），面板里走 XZ.media.url 取回缩略图。 */
+     总闸（概率/间隔）＋六项装饰池，**一列三段**（2026-12-01 起，原来顶部还有三枚
+     .dk-tab 页签，跟「美化设置」的七枚叠成三层）：
+       TA 的 · 头像 / 昵称；我 · 头像 / 昵称（mochi 同款互动，meAva/meNick，
+       池子与授权跟 TA 那半完全对称，镜像落在 contacts[i].me）；
+       气泡 / 背景（色板 + 自定义 CSS 方案池 bub.pool {n,css} + 背景池）。
+     判定全在 core（XZ.decoTick/decoChange）。面板开着时 xz:data 来了就地重画，
+     别把人的滚动位置打回顶部。
+     池子里的真图只存本机（idb: 钥匙），面板里走 XZ.media.src 取回缩略图。 */
   function paneDeco(root, cid) {
     var taW = XZ.taWordOf(cid);
-    var tab = root.dataset.dkTab || 'ta';
+    /* 三段一直摊着（2026-12-01）：原先这里按 root.dataset.dkTab 三选一显示，
+       于是「美化设置」这一层里还压着一排页签（TA 的 / 我的 / 气泡·背景）——
+       七枚页签下面再一排页签，读作「三层页签」。
+       现在三段按 头像·昵称 → 我·头像·昵称 → 气泡·背景 一列铺开，
+       靠 .dm-sec 节题分段（v257 把这一页的节题改成与聊天页同一副）。 */
     /* 池子不限量后，大池一次全塞进 DOM 会卡死——每张图还立刻发一次 IDB 读取、
        建一个 objectURL，而 URL 缓存只有 200 把（media.js）。只建前 60 格，
        点「显示更多」再扩一页，索引仍是原池索引、点击/删逻辑不变（2026-11-28 修）。 */
@@ -8410,17 +13198,61 @@
         '<button class="dk-use" type="button" data-i="' + i + '">' + XZ.esc(v) + '</button>' +
         '<button class="dk-x" type="button" data-i="' + i + '" aria-label="删掉">×</button></span>';
     }
-    /* 方案格：bub.at 存下标，选中判断跟字符串池不同构；title 里带原文好核对。 */
+    /* ---------- 气泡 CSS 方案：真渲染的小样（2026-12-05，用户「帮我做方案缩略图」）----------
+       每套方案在池子里画一条迷你聊天（.msg.msg-in / .msg.msg-out + .msg-bubble），
+       外面套一枚**只属于这一格**的作用域类，把方案自己的 CSS 用 XZ.scopeRules 包进来
+       （先过 XZ.compatBubCss：mochi／网页模板那套 .me/.friend/.bubble 类名照旧认）。
+       ⚠ 小样**不要**挂 .cx：聊天页那套 #xzBubCss 的作用域正是 .cx，「正在使用的
+         方案」会铺到每一格上，所有小样就变成一个样（反向对照由量具守着）。
+       ⚠ 只能真渲染：内距／字号／阴影没法手算；缩略化靠整体 transform:scale（TH_K），
+         外层高度在 paint 之后按 getBoundingClientRect 回填（读到的已经是缩过的值）。
+       ⚠ style 只写进 <style id="xzBubThumbs">，跟着面板开合：关面板时摘掉
+         （见下面 openDecoPanel 的 onClose），别让它留在 head 里过夜。 */
+    var TH_K = 0.62;
+    var TH_TOKEN = 'k' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 5);
+    function thCls(i) { return 'dk-th-' + TH_TOKEN + '-' + i; }
+    function thRows() {
+      return '<span class="msg msg-in"><span class="mwrap"><span class="msg-bubble">今天过得怎么样？</span></span></span>' +
+        '<span class="msg msg-out"><span class="mwrap"><span class="msg-bubble">还行，刚睡醒。</span></span></span>';
+    }
+    /* 方案格：bub.at 存下标，选中判断跟字符串池不同构；名字写在下面（title 里带原文好核对）。 */
     function schemeCell(s, sel, i) {
-      return '<span class="dk-cell' + (sel ? ' sel' : '') + '">' +
-        '<button class="dk-use" type="button" data-i="' + i + '" title="' + XZ.esc(s.css) + '">' + XZ.esc(s.n) + '</button>' +
+      return '<span class="dk-cell dk-thcell' + (sel ? ' sel' : '') + '">' +
+        '<button class="dk-use dk-thuse" type="button" data-i="' + i + '" aria-label="用方案「' + XZ.esc(s.n) + '」">' +
+        '<span class="dk-thwrap"><span class="dk-th ' + thCls(i) + '" title="' + XZ.esc(s.css) + '">' +
+        thRows() + '</span></span>' +
+        '<span class="dk-thn">' + XZ.esc(s.n) + '</span></button>' +
         '<button class="dk-x" type="button" data-i="' + i + '" aria-label="删掉">×</button></span>';
     }
     function schemePool(bub, id) {
       if (!bub.pool.length) return '<p class="dm-empty">还没有方案。写一段 CSS 存进来，' + taW + '就能随机换着用。</p>';
       var shown = poolShown[id] || POOL_PAGE;
-      return bub.pool.slice(0, shown).map(function (s, i) { return schemeCell(s, i === bub.at, i); }).join('') +
-        moreBtn(id, bub.pool.length);
+      return '<div class="dk-schgrid">' +
+        bub.pool.slice(0, shown).map(function (s, i) { return schemeCell(s, i === bub.at, i); }).join('') +
+        '</div>' + moreBtn(id, bub.pool.length);
+    }
+    /* 小样作用域 CSS：一次铺满当前可见的那几格；重画整段重写（幂等比较，不抖）。 */
+    function paintThumbs() {
+      var tag = document.getElementById('xzBubThumbs');
+      if (!tag) {
+        tag = document.createElement('style');
+        tag.id = 'xzBubThumbs';
+        document.head.appendChild(tag);
+      }
+      var d = XZ.decoOf(cid), shown = poolShown.dkBubCss || POOL_PAGE, css = '';
+      d.bub.pool.slice(0, shown).forEach(function (s, i) {
+        var raw = String(s.css || '').replace(/@import\s+[^;]+;/gi, '').replace(/<\/?style[^>]*>/gi, '');
+        if (!raw.trim()) return;
+        if (XZ.compatBubCss) raw = XZ.compatBubCss(raw);
+        css += XZ.scopeRules(raw, '.' + thCls(i), XZ.cardBubGuard ? XZ.cardBubGuard() : '') + '\n';
+      });
+      if (tag.__css !== css) { tag.__css = css; tag.textContent = css; }
+      root.querySelectorAll('.dk-thwrap').forEach(function (w) {
+        var inner = w.querySelector('.dk-th');
+        if (!inner) return;
+        var h = Math.round(inner.getBoundingClientRect().height);
+        if (h > 0) w.style.height = h + 'px';
+      });
     }
     function poolBox(id, item, empty, cellFn) {
       var b = XZ.decoOf(cid)[item];
@@ -8450,13 +13282,8 @@
         '<small class="hint">跳过概率当场换；哪一项都得先有两个选择、并开了权限</small></div>' +
         '</div>' +
 
-        '<div class="dk-tabs" role="tablist" aria-label="装扮分类">' +
-        [['ta', 'TA 的'], ['me', '我的'], ['bub', '气泡 · 背景']].map(function (t) {
-          return '<button class="dk-tab' + (tab === t[0] ? ' on' : '') + '" type="button" data-tab="' + t[0] + '" role="tab" aria-selected="' + (tab === t[0]) + '">' + t[1] + '</button>';
-        }).join('') + '</div>' +
-
-        (tab === 'ta' ?
-        sec('头 像') +
+        (
+        sec('TA 的 · 头 像') +
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkAvaCur"></span>' + permBox('dkAvaOn', d.ava.on) + '</div>' +
         poolBox('dkAva', 'ava', '池子还空着。传至少两张，' + taW + '才有得换。', thumbCell) +
@@ -8466,7 +13293,7 @@
         '<small class="hint">压到 240px 存本机；一次可以选多张；点缩略图＝现在就用这张</small>' +
         '</div></div>' +
 
-        sec('昵 称') +
+        sec('TA 的 · 昵 称') +
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkNickCur"></span>' + permBox('dkNickOn', d.nick.on) + '</div>' +
         poolBox('dkNick', 'nick', '想让他叫的名字，先写进来一两个。', textCell) +
@@ -8474,9 +13301,9 @@
         '<textarea class="input dk-batch" id="dkNickIn" rows="3" placeholder="一行一个昵称，想添几个就写几行…"></textarea>' +
         '<button class="pbtn ghost" id="dkNickAdd" type="button">批量添加</button>' +
         '<small class="hint">一行一个；空行、重名自动跳过，超过 16 字的那行不添。Ctrl/⌘ + Enter 也能添</small></div>' +
-        '</div>' : '') +
+        '</div>') +
 
-        (tab === 'me' ?
+        (
         /* mochi 同款互动（2026-11-19）：TA 给「我」换头像/昵称——授权 + 池子 + 掷签，
            与 TA 那半对称；想自己动手仍走联系人编辑或点池子里的格子。 */
         sec('我 · 头 像') +
@@ -8497,22 +13324,32 @@
         '<textarea class="input dk-batch" id="dkMeNickIn" rows="3" placeholder="一行一个昵称，想添几个就写几行…"></textarea>' +
         '<button class="pbtn ghost" id="dkMeNickAdd" type="button">批量添加</button>' +
         '<small class="hint">一行一个；空行、重名自动跳过，超过 16 字的那行不添。Ctrl/⌘ + Enter 也能添</small></div>' +
-        '</div>' : '') +
+        '</div>') +
 
-        (tab === 'bub' ?
+        (
         sec('气 泡') +
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkBubCur"></span>' + permBox('dkBubOn', d.bub.on) + '</div>' +
+        /* 分工说明（2026-12-04，用户「系统自带的气泡和用户上传的有毛关系」）：
+           这页的气泡颜色/天气/CSS 方案是 TA 随机换用的池子（deco 账），跟「聊天」页签
+           自己日常的样子（look 账）是两套账，长得像容易混。一句话钉在气泡块顶上。 */
+        '<p class="dk-divnote">这里的颜色、天气是<b>TA 随机换用的池子</b>；你自己日常的样子在「聊天」页签调，两套互不影响。</p>' +
         '<div class="dk-sub">颜色</div>' +
         '<div class="dk-pool" id="dkBubTa">' + (L.ta || []).map(function (o, i) {
           return '<button class="dk-chip' + (d.bub.ta === i ? ' sel' : '') + '" type="button" data-ta="' + i + '">' +
             '<i style="background:' + (o.bg ? XZ.esc(o.bg) : 'transparent') + '"></i>' + XZ.esc(o.n) + '</button>';
         }).join('') + '</div>' +
-        '<div class="dk-sub">天气主题</div>' +
+        /* 天气主题（2026-12-04，用户：「系统自带的气泡和用户上传的有毛关系」）：
+           自定义 CSS 方案在用时天气整块不再渲染——机制上方案本来就盖过天气，
+           把 13 枚胶囊摆在这里只会让人把内置天气档误读成「存方案冒出来的东西」。
+           停用方案（回色板）后照旧回来。 */
+        (d.bub.at >= 0 && !!d.bub.pool[d.bub.at]
+          ? '<small class="hint dk-wx-gated">天气主题被你的方案盖着——停用方案（回色板）后，天气档才会回到这里。</small>'
+          : '<div class="dk-sub">天气主题</div>' +
         '<div class="dk-pool" id="dkBubWx">' + (XZ.WX_BUB_TYPES || []).map(function (k) {
           return '<button class="dk-chip dk-wxchip' + ((d.bub.wx || 'off') === k ? ' sel' : '') + '" type="button" data-wx="' + k + '">' +
             '<i style="background:' + (WX_BUB_DOT[k] || 'transparent') + '"></i>' + XZ.esc(WX_BUB_NAME[k] || k) + '</button>';
-        }).join('') + '</div>' +
+        }).join('') + '</div>') +
         /* 实时预览（2026-11-28）：两枚真气泡挂 .cx 走 v147 同一套 CSS，
            off 时不挂 data-wx-bub＝露色板原样；auto 由 html[data-weather] 决定档。 */
         '<div class="dk-wxprev">' +
@@ -8522,26 +13359,37 @@
         '<div class="msg msg-out"><div class="mwrap"><div class="msg-bubble">还行，刚睡醒。</div></div></div>' +
         '</div>' +
         /* 十一档小样（2026-11-28 二改）：每枚都是真气泡挂自己的 data-wx-bub，
-           走同一套 v147 CSS，一屏扫完色差；点一枚即选中该档。 */
+           走同一套 v147 CSS，一屏扫完色差；点一枚即选中该档。
+           2026-12-04：与上面「天气主题」同一支闸——方案在用时十一枚小样也不渲染，
+           预览框（dk-wxprev）保留，露的就是方案本身。 */
+        ((d.bub.at >= 0 && !!d.bub.pool[d.bub.at]) ? '' :
         '<div class="dk-wxstrip-hd">十一档小样 · 点一枚直接用</div>' +
         '<div class="dk-wxstrip" id="dkWxStrip">' + (XZ.WX_BUB_TYPES || []).slice(2).map(function (k) {
           return '<button class="dk-wxsw' + ((d.bub.wx || 'off') === k ? ' sel' : '') +
             '" type="button" data-wx="' + k + '" aria-label="用' + XZ.esc(WX_BUB_NAME[k] || k) + '">' +
             '<span class="cx dk-wxsw-cx" data-wx-bub="' + k + '"><span class="msg-bubble">' +
             XZ.esc(WX_BUB_NAME[k] || k) + '</span></span></button>';
-        }).join('') + '</div></div>' +
+        }).join('') + '</div>') + '</div>' +
         '<small class="hint">「随天气」＝气泡跟着天气那枚钮自动换；单挑一档就固定成那天的样子。不用＝回色板；自定义 CSS 方案在用时盖过天气。</small>' +
         '<div class="dk-sub">圆角</div>' +
         '<div class="dk-pool" id="dkBubRad">' + (L.radius || []).map(function (o, i) {
           return '<button class="dk-chip' + (d.bub.radius === i ? ' sel' : '') + '" type="button" data-rad="' + i + '">' + XZ.esc(o.n) + '</button>';
         }).join('') + '</div>' +
         '<div class="dk-sub">自定义 CSS 方案</div>' +
-        '<div class="dk-pool" id="dkBubCssPool">' + schemePool(d.bub, 'dkBubCss') + '</div>' +
+        '<div class="dk-pool dk-pool--sch" id="dkBubCssPool">' + schemePool(d.bub, 'dkBubCss') + '</div>' +
         '<div class="dk-addrow dk-css">' +
         '<input class="input" id="dkBubNameIn" maxlength="12" placeholder="方案名（可空）">' +
         '<textarea class="input" id="dkBubCssIn" rows="4" placeholder=".msg-bubble{border-radius:18px;border:1px solid #d9c8b4}&#10;.msg.msg-out .msg-bubble{background:#f7e9d8}"></textarea>' +
+        /* 粘贴（2026-12-03，用户：「美化设置的气泡框里粘贴没有反应」）：
+           这一框本来就是拿来贴 CSS 的，给一枚明确入口，不指望系统长按条。
+           同一行再给一枚「传 .css 文件」（同日用户：「气泡也没有上传文件的功能」）：
+           只把文件读进框里，存不存仍由「存一套」决定。 */
+        '<button class="pbtn ghost" id="dkBubCssPaste" type="button">粘 贴</button>' +
+        '<button class="pbtn ghost" id="dkBubCssUp" type="button">传 .css 文件</button>' +
+        '<input type="file" id="dkBubCssFile" accept=".css,text/css" hidden>' +
         '<button class="pbtn ghost" id="dkBubCssAdd" type="button">存 一 套</button>' +
-        '<small class="hint">写普通 CSS 就行，保存时自动包进 .cx 只染这本聊天的气泡；点方案名＝现在就用这套；开了上面的允许，' + taW + '就在方案间随机切</small>' +
+        '<small class="hint">写普通 CSS 就行，保存时自动包进 .cx 只染这本聊天的气泡；点方案名＝现在就用这套；开了上面的允许，' + taW + '就在方案间随机切' +
+        '。提问 / 问卷 / 占卜牌卡默认不吃这段，要吃得去「美化设置 → 自己调 → 卡片」开</small>' +
         '</div>' +
         '<small class="hint">色板 0 号＝跟整站主题走；方案在用时盖过色板</small>' +
         '</div>' +
@@ -8555,7 +13403,7 @@
         '<button class="pbtn ghost" id="dkBgAdd" type="button">＋ 传背景（可多选）</button>' +
         (d.bg.at ? '<button class="pbtn ghost" id="dkBgOff" type="button">不再用这一张</button>' : '') +
         '<small class="hint">一次可以选多张；只染这一位的聊天页；空着＝用整站背景</small>' +
-        '</div></div>' : '');
+        '</div></div>');
 
       /* 当前值一行（页签藏着的那半没有这些节点，先问有没有再写） */
       var el;
@@ -8601,15 +13449,20 @@
         b.classList.toggle('sel', (d.bub.wx || 'off') === b.dataset.wx);
       });
 
-      /* 真图缩略图取回（XZ.media.url 带 objectURL 缓存） */
+      /* 真图缩略图取回（XZ.media.src 带 objectURL 缓存） */
       root.querySelectorAll('.dk-pool img[data-ref]').forEach(function (img) {
         /* 懒加载（2026-11-19，与聊天页同一批口径）：属性在 src 之前挂才生效。 */
         img.loading = 'lazy';
         img.decoding = 'async';
         var key = img.getAttribute('data-ref');
-        if (key) XZ.media.url(key).then(function (u) { if (u) img.src = u; }).catch(function () {});
+        if (key) XZ.media.src(key).then(function (u) { if (u) { img.src = u; if (XZ.media && XZ.media.armImg) XZ.media.armImg(img); } }).catch(function () {});
       });
       bind();
+      /* 气泡 CSS 方案的小样（2026-12-05）：作用域 CSS 铺一次、缩略高度回填。
+         放在 bind 之后是因为高度要等这一帧的 DOM 都落位才量得准。 */
+      paintThumbs();
+      /* 节折叠（2026-12-04）：装扮权限的 .dk-sub 小节题可点收放，记忆本机。 */
+      wireFoldSection(root, 'dk-sub', ['dk-head', 'dk-item', 'dm-sec'], 'dk:');
     }
 
     function bind() {
@@ -8824,6 +13677,32 @@
           paint();
         });
       });
+      /* 气泡 CSS 的「粘贴」（2026-12-03）：落进框里就好，存不存由「存一套」决定。 */
+      wirePasteBtn(q('#dkBubCssPaste'), q('#dkBubCssIn'));
+      /* 气泡 CSS 的「传 .css 文件」（同日用户：「气泡也没有上传文件的功能」）：
+         读文件只填框，不自动入池——用户还要看一眼、改个名字再点「存一套」。
+         剥 @import 与 </style> 的口径与「自己调」那只传文件的框同一份（cleanCss）。 */
+      (function wireBubCssFile() {
+        var btn = q('#dkBubCssUp'), inp = q('#dkBubCssFile');
+        if (!btn || !inp) return;
+        btn.addEventListener('click', function () { try { inp.value = ''; } catch (e) {} inp.click(); });
+        inp.addEventListener('change', function () {
+          var f = (inp.files || [])[0];
+          if (!f) return;
+          var r = new FileReader();
+          r.onload = function () {
+            var el = q('#dkBubCssIn');
+            if (!el) return;
+            var txt = String(r.result || '');
+            if (XZ.CustomLook && XZ.CustomLook.cleanCss) txt = XZ.CustomLook.cleanCss(txt);
+            el.value = txt;
+            try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+            XZ.toast(txt.trim() ? '读进来了，点「存一套」就收下' : '这个文件里没有 CSS');
+          };
+          r.onerror = function () { XZ.toast('这个文件读不出来'); };
+          r.readAsText(f);
+        });
+      })();
       /* 背景：与头像同一支批量上传（按「铺多大」给像素，picPx 的 chuanxun 档 §3）。 */
       batchBind('#dkBgFile', '#dkBgAdd', 'bg', '背景', true);
       var bgOff = q('#dkBgOff');
@@ -8876,15 +13755,8 @@
         XZ.decoOf(cid).bub.radius = Number(b.dataset.rad) || 0;
         XZ.touch();
       });
-      /* 页签：状态存 root.dataset.dkTab（xz:data 重画走 paneDeco 重入时读它），
-         闭包里的 tab 同步改——paint() 只认闭包这份。 */
-      root.querySelectorAll('.dk-tab').forEach(function (b) {
-        b.addEventListener('click', function () {
-          tab = b.dataset.tab;
-          root.dataset.dkTab = tab;
-          paint();
-        });
-      });
+      /* 页签那一段接线随「三段一列」一起撤了（2026-12-01）：
+         原来点 .dk-tab 就把 tab 写进闭包与 root.dataset.dkTab 再重画。 */
     }
 
     paint();
@@ -8892,11 +13764,30 @@
   XZ.openDecoPanel = function (back) {
     var cid = XZ.contactId();
     var onData = null, onWx = null;
-    XZ.sheet('装扮权限', '<div class="xzl-entry">' + liveBtnHTML('deco') + '</div><div id="dkWrap"></div>', function (bd) {
+    XZ.sheet('装扮权限', '<div class="xzl-entry">' + liveBtnHTML('deco') + lookHelpBtn() + '</div><div id="dkWrap"></div>', function (bd) {
       wireLiveBtn(bd);
+      wireLookHelp(bd);
       var host = bd.querySelector('#dkWrap');
-      paneDeco(host, cid);
-      onData = function () { if (document.body.contains(host)) paneDeco(host, cid); };
+      /* 装扮权限也分段（2026-12-08）：TA 的 / 我 / 气泡与背景，三段原先一列铺开
+         2354px。paneDeco 每次都整段重画（host.innerHTML=），所以段在这里重建：
+         hero（总开关与概率）留在段外，节头是 .dm-sec。 */
+      var dkSeg = null;
+      function paintDeco() {
+        paneDeco(host, cid);
+        dkSeg = XZ.sectionSeg ? XZ.sectionSeg(host, {
+          key: 'ap-deco', headSel: '.dm-sec',
+          skip: function (n) { return n.classList && n.classList.contains('dk-hero'); },
+          groups: [
+            { k: 'ta', n: 'TA 的', heads: ['TA的·头像', 'TA的·昵称'] },
+            { k: 'me', n: '我', heads: ['我·头像', '我·昵称'] },
+            { k: 'bub', n: '气泡与背景', heads: ['气泡', '背景'] }
+          ]
+        }) : null;
+        /* 重画后段容器是新的：把选中的那段重新显出来（pageSeg 只认当前 DOM） */
+        if (dkSeg) dkSeg.show(dkSeg.cur(), true);
+      }
+      paintDeco();
+      onData = function () { if (document.body.contains(host)) paintDeco(); };
       document.addEventListener('xz:data', onData);
       /* 天气切换时只改「现在用着」那一行，不整页重画（不丢滚动位置）。
          气泡本体是 CSS 按 html[data-weather] 自己换的，这里纯文案。 */
@@ -8916,6 +13807,11 @@
       onClose: function () {
         if (onData) document.removeEventListener('xz:data', onData);
         if (onWx) document.removeEventListener('xz:weather', onWx);
+        /* 方案小样的作用域 CSS 跟着面板走：关掉就摘，别留在 head 里 */
+        try {
+          var th = document.getElementById('xzBubThumbs');
+          if (th) { th.__css = ''; th.parentNode && th.parentNode.removeChild(th); }
+        } catch (e) {}
         if (typeof back === 'function') back();
       }
     });
@@ -8979,6 +13875,10 @@
       '<label class="field"><span>我的昵称（留空就用「你」）</span><input class="input" id="cdMeName" maxlength="16" value="' + XZ.esc(mine.name) + '" placeholder="我"></label>' +
 
       '<button class="pbtn wide" id="cdSave" type="button">' + (isNew ? '添 加' : '存 下') + '</button>' +
+      /* 清空聊天记录（2026-12-01）：以前只有「回复设置」最底下一行收着，找不着；
+         资料编辑这一页摆一行正路。只清这一本的 msgs，不动字卡与设置。 */
+      (isNew ? '' : '<div class="row" style="margin-top:12px"><span class="k">清空聊天记录<small>这一本的聊天都会没，收不回来</small></span>' +
+        '<button class="pbtn ghost" id="cdClear" type="button">清 空</button></div>') +
       (isNew ? '' : '<div class="row" style="margin-top:12px"><span class="k">删除这位<small>他这本聊天一起没，专属字卡转成公用</small></span>' +
         '<button class="pbtn ghost" id="cdDel" type="button">删 除</button></div>');
 
@@ -9060,6 +13960,27 @@
           after();
         });
       });
+
+      /* 清空聊天记录（2026-12-01）：与回复设置那枚 stClearChat 同一套账——
+         先留旧消息副本再清，媒体字节交给 dropMsgMedia 收（判活扫的是清完的 data）。
+         广播 xz:data，聊天页开着就当场重画成空一本。 */
+      var clr = bd.querySelector('#cdClear');
+      if (clr) clr.addEventListener('click', function () {
+        XZ.confirm({
+          title: '清空聊天记录',
+          body: '「' + (c.name || '联系人') + '」这一本的聊天记录都会没，收不回来。',
+          okText: '清 空', danger: true
+        }).then(function (yes) {
+          if (!yes) return;
+          var chat = (XZ.data.chats || {})[c.id];
+          var old = chat ? chat.msgs.slice() : [];
+          if (chat) chat.msgs = [];
+          if (old.length && XZ.dropMsgMedia) XZ.dropMsgMedia(old);
+          XZ.touch();
+          XZ.closeSheet();
+          XZ.toast('已清空「' + (c.name || '联系人') + '」的聊天记录');
+        });
+      });
     });
   };
 
@@ -9094,6 +14015,10 @@
   XZ.openGroupEditor = function (cid, back) {
     var isNew = !cid;
     var c = isNew ? { id: '', name: '', members: [] } : XZ.contact(cid);
+    /* 「我」在这个群里（2026-12-05 用户口径）：群聊也要能设自己的头像与昵称。
+       与单聊那本同一套存法（contacts[id].me），只是群里没人来收——自己定。 */
+    var mine = isNew ? { name: '', avatar: '' }
+      : (XZ.meOf ? XZ.meOf(c.id) : { name: '', avatar: '' });
     /* 勾选态：活成员按 id 记；已被删的成员条目（快照）默认保留，只能显式摘。 */
     var picked = {};
     var deadKeep = {};
@@ -9156,6 +14081,20 @@
       '</div></div>' +
       '<label class="field"><span>群名称</span><input class="input" id="grName" maxlength="16" value="' +
       XZ.esc(c.name) + '" placeholder="群名称"></label>' +
+      /* 我 · 在这个群里（2026-12-05 用户口径）：群聊也要能设自己的头像与昵称，
+         与单聊那本同一副形制（头像 ＋ 我的昵称），存进 contacts[id].me。 */
+      '<div class="lk-sec">我 · 在这个群里</div>' +
+      '<div class="cd-top">' +
+      '<button class="cd-ava me" id="grMeAva" type="button" aria-label="换我的群头像">' +
+      (mine.avatar ? '<img src="' + XZ.esc(mine.avatar) + '" alt="">' : XZ.face()) +
+      '</button>' +
+      '<div class="cd-pick">' +
+      '<input type="file" id="grMeFile" accept="image/*" hidden>' +
+      '<button class="pbtn ghost" id="grMePick" type="button">' + (mine.avatar ? '换 我 的 群 头 像' : '上 传 我 的 群 头 像') + '</button>' +
+      '<small class="hint">只改这个群里的你</small>' +
+      '</div></div>' +
+      '<label class="field"><span>我的群昵称（留空就用「我」）</span><input class="input" id="grMeName" maxlength="16" value="' +
+      XZ.esc(mine.name) + '" placeholder="我"></label>' +
       '<div class="lk-sec"><span>群成员</span><small class="hint" id="grCount" style="margin:0"></small></div>' +
       '<div class="member-list" id="grList">' + memberRows() + '</div>' +
       '<button class="pbtn wide" id="grSave" type="button">' + (isNew ? '建 群' : '存 下') + '</button>' +
@@ -9179,6 +14118,21 @@
         XZ.readImage(f, function (url) {
           grAva.v = url;
           grAvaEl.innerHTML = '<img src="' + url + '" alt="">';
+        });
+      });
+
+      /* 我的群头像：与单聊「我 · 在这本聊天里」同一副选图流程。 */
+      var grMeAva = { v: mine.avatar || '' };
+      var grMeAvaEl = bd.querySelector('#grMeAva'), grMeFileEl = bd.querySelector('#grMeFile');
+      function grMePickFile() { grMeFileEl.click(); }
+      grMeAvaEl.addEventListener('click', grMePickFile);
+      bd.querySelector('#grMePick').addEventListener('click', grMePickFile);
+      grMeFileEl.addEventListener('change', function () {
+        var f = grMeFileEl.files && grMeFileEl.files[0];
+        if (!f) return;
+        XZ.readImage(f, function (url) {
+          grMeAva.v = url;
+          grMeAvaEl.innerHTML = '<img src="' + url + '" alt="">';
         });
       });
 
@@ -9270,8 +14224,13 @@
           if (deadKeep[mm.id]) members.push(withCfg({ id: mm.id, name: mm.name }));
         });
         if (!members.length) { XZ.toast('至少勾选一位成员'); return; }
+        /* 我 · 在这个群里：昵称与头像一并落进 this group 的 contacts[id].me。 */
+        var mePatch = {
+          name: bd.querySelector('#grMeName').value.trim(),
+          avatar: grMeAva.v
+        };
         if (isNew) {
-          var made = XZ.addContact({ name: name, kind: 'group', members: members, avatar: grAva.v });
+          var made = XZ.addContact({ name: name, kind: 'group', members: members, avatar: grAva.v, me: mePatch });
           XZ.switchContact(made.id);
         } else {
           /* 成员差集 → 系统行（言字卡口径：进群/离群都在群里说一声，账上看得见） */
@@ -9287,7 +14246,7 @@
           left.forEach(function (mm) {
             XZ.push('system', '「' + (mm.name || XZ.memberName(c.id, mm.id)) + '」离开了群聊', null, c.id);
           });
-          XZ.setContact(c.id, { name: name, members: members, avatar: grAva.v });
+          XZ.setContact(c.id, { name: name, members: members, avatar: grAva.v, me: mePatch });
           if (joined.length || left.length) XZ.touch();
         }
         after();
@@ -9310,6 +14269,120 @@
           XZ.delContact(c.id);
           after();
         });
+      });
+    });
+  };
+
+  /* ---------- 群聊设置（2026-12-01，照言字卡群聊设置口径）----------
+     群没有「单独的一位 TA」：单聊那册「回复设置」在群聊里收起，群里要调的是
+     「谁开口 / 等多久 / 几条」——每位成员各一份（data.groupBh，读侧走
+     XZ.groupMemberBh 合并有效值）。每轮每位各掷自己的开口概率，命中的才开口；
+     全都没中就这一轮没人应；@ / 拍一拍点到的那位必开口、不看概率。 */
+  XZ.openGroupChatSettings = function () {
+    var gid = XZ.contactId();
+    if (!XZ.isGroup(gid)) { XZ.toast('先切到一个群聊再调'); return; }
+    var members = XZ.liveMembers(gid);
+
+    function hasOwn(mid) {
+      return !!(XZ.data.groupBh && XZ.data.groupBh[gid] && XZ.data.groupBh[gid][mid]);
+    }
+    function sumOf(mid) {
+      var b = XZ.groupMemberBh(gid, mid);
+      return b.speakPct + '% · 等 ' + b.replyMin + '~' + b.replyMax + ' 秒 · 最多 ' + b.bubbles + ' 条';
+    }
+    function tagOf(mid) { return hasOwn(mid) ? '单独设' : '跟随'; }
+    function rowHTML(mm) {
+      var mid = mm.id;
+      var b = XZ.groupMemberBh(gid, mid);
+      return '<div class="gsp-row' + (hasOwn(mid) ? ' is-own' : '') + '" data-mid="' + XZ.esc(mid) + '">' +
+        '<button class="gsp-hd" type="button" aria-expanded="false">' +
+        '<span class="gsp-ava">' + XZ.faceHTML(mid) + '</span>' +
+        '<span class="gsp-tx"><b>' + XZ.esc(XZ.memberName(gid, mid)) + '</b>' +
+        '<small class="gsp-sum">' + XZ.esc(sumOf(mid)) + '</small></span>' +
+        '<span class="gsp-tag">' + tagOf(mid) + '</span><span class="ta-go" aria-hidden="true">›</span>' +
+        '</button>' +
+        '<div class="gsp-body" hidden>' +
+        '<div class="row"><span class="k">开口概率<small>这一轮这位说话的概率；0＝在群里从不主动开口</small></span>' +
+        '<div class="num"><input class="input gsp-pct" type="number" min="0" max="100" value="' + b.speakPct + '"><span>%</span></div></div>' +
+        '<div class="row"><span class="k">回复前等多久<small>这位在群里回话前的等待（秒）</small></span>' +
+        '<div class="num"><input class="input gsp-min" type="number" min="1" max="600" value="' + b.replyMin + '">' +
+        '<span>~</span><input class="input gsp-max" type="number" min="1" max="600" value="' + b.replyMax + '"><span>秒</span></div></div>' +
+        '<div class="row"><span class="k">一次说几条<small>这一轮最多说几条</small></span>' +
+        '<div class="num"><input class="input gsp-bub" type="number" min="1" max="5" value="' + b.bubbles + '"><span>条</span></div></div>' +
+        (hasOwn(mid) ? '<button class="pbtn ghost gsp-follow" type="button">恢复跟随（用现有设置）</button>' : '') +
+        '</div>' +
+        '</div>';
+    }
+    var body =
+      '<p class="hint">每轮每位成员各掷一次自己的开口概率，命中的才开口；全都没中就这一轮没人应。@ 点到的那位必开口、不看概率。'
+        + '这个概率也管「主动开口」落进群里的比例：设成 0 的人在群里从不主动开口（单聊照旧说）；'
+        + '多久主动说一次，按他自己「回复设置 → 主动开口」的间隔走，每位各一条钟。</p>' +
+      '<div class="ta-sub">群成员</div>' +
+      (members.length ? '<div class="gsp-list" id="gspList">' + members.map(rowHTML).join('') + '</div>'
+        : '<p class="hint">群里还没有在册成员。先点群头像把人拉进来。</p>');
+
+    XZ.sheet('群聊设置', body, function (bd) {
+      var list = bd.querySelector('#gspList');
+      if (!list) return;
+
+      function repaintRow(row) {
+        var mid = row.dataset.mid;
+        var sum = row.querySelector('.gsp-sum');
+        if (sum) sum.textContent = sumOf(mid);
+        var tag = row.querySelector('.gsp-tag');
+        if (tag) tag.textContent = tagOf(mid);
+        row.classList.toggle('is-own', hasOwn(mid));
+        var fo = row.querySelector('.gsp-follow');
+        if (!fo && hasOwn(mid)) {
+          fo = document.createElement('button');
+          fo.type = 'button'; fo.className = 'pbtn ghost gsp-follow';
+          fo.textContent = '恢复跟随（用现有设置）';
+          row.querySelector('.gsp-body').appendChild(fo);
+        } else if (fo && !hasOwn(mid)) {
+          fo.remove();
+        }
+      }
+
+      list.addEventListener('click', function (e) {
+        var hd = e.target.closest ? e.target.closest('.gsp-hd') : null;
+        if (hd) {
+          var row = hd.parentNode;
+          var open = !hd.classList.contains('open');
+          /* 一次只摊开一位，别让三张输入框一起把面板撑长 */
+          list.querySelectorAll('.gsp-hd.open').forEach(function (h) { h.classList.remove('open'); h.setAttribute('aria-expanded', 'false'); });
+          list.querySelectorAll('.gsp-body').forEach(function (b) { b.hidden = true; });
+          hd.classList.toggle('open', open);
+          hd.setAttribute('aria-expanded', open ? 'true' : 'false');
+          var bd2 = row.querySelector('.gsp-body');
+          if (bd2) bd2.hidden = !open;
+          return;
+        }
+        var fo = e.target.closest ? e.target.closest('.gsp-follow') : null;
+        if (fo) {
+          var r2 = fo.parentNode.parentNode;
+          XZ.groupMemberFollow(gid, r2.dataset.mid);
+          repaintRow(r2);
+          return;
+        }
+      });
+
+      /* 三格都在 change 时才写（拖动/中间位数不落盘），写完当场把摘要与「跟随/单独设」刷新。 */
+      list.addEventListener('change', function (e) {
+        var inp = e.target;
+        var row = inp.closest ? inp.closest('.gsp-row') : null;
+        if (!row) return;
+        var mid = row.dataset.mid;
+        if (inp.classList.contains('gsp-pct')) XZ.groupMemberSet(gid, mid, 'speakPct', inp.value);
+        else if (inp.classList.contains('gsp-min')) XZ.groupMemberSet(gid, mid, 'replyMin', inp.value);
+        else if (inp.classList.contains('gsp-max')) XZ.groupMemberSet(gid, mid, 'replyMax', inp.value);
+        else if (inp.classList.contains('gsp-bub')) XZ.groupMemberSet(gid, mid, 'bubbles', inp.value);
+        else return;
+        /* 区间被夹回来后把框里的数对回真值（别让面板写着 0、判定按 1）。 */
+        var b = XZ.groupMemberBh(gid, mid);
+        var set = function (cls, v) { var el = row.querySelector(cls); if (el) el.value = v; };
+        set('.gsp-pct', b.speakPct); set('.gsp-min', b.replyMin);
+        set('.gsp-max', b.replyMax); set('.gsp-bub', b.bubbles);
+        repaintRow(row);
       });
     });
   };
@@ -9338,24 +14411,305 @@
       }).join('') + '</div>';
   }
 
+  /* ---------- 「说明」开关（2026-12-01 收成一套）----------
+     原来只有聊天 / 页面 / 方案三页自带这枚按钮，主题 · 横幅 · 装扮是灰说明常显——
+     同一个面板两种密度，切过去字就多一截。现在偏好只有一份（本机），
+     按钮由各页自己摆（.lk-top 或 .xzl-entry），状态写 bd.lk-tight，CSS 见 v257。
+     ⚠ id 仍是 #lkHelp：量具与别处按它下钩。 */
+  var LOOK_HELP_KEY = 'xuzika-look-help';
+  function lookHelpOn() {
+    try { return localStorage.getItem(LOOK_HELP_KEY) === '1'; } catch (e) { return false; }
+  }
+  function lookHelpBtn() {
+    var on = lookHelpOn();
+    return '<button class="lk-help" id="lkHelp" type="button" aria-pressed="' +
+      (on ? 'true' : 'false') + '" title="显示每一行的说明">' + (on ? '收起说明' : '说明') + '</button>';
+  }
+  function wireLookHelp(bd) {
+    if (!bd) return;
+    var on = lookHelpOn();
+    bd.classList.toggle('lk-tight', !on);
+    var btn = bd.querySelector('#lkHelp');
+    if (!btn) return;
+    var paint = function () {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.textContent = on ? '收起说明' : '说明';
+    };
+    paint();
+    btn.addEventListener('click', function () {
+      on = !on;
+      bd.classList.toggle('lk-tight', !on);
+      try { localStorage.setItem(LOOK_HELP_KEY, on ? '1' : '0'); } catch (e) {}
+      paint();
+    });
+  }
+
   /* ---------- 聊天美化 v2（2026-11-21）----------
      这一页只管「聊天页长什么样」：气泡、字色、尺寸、透明度、时间戳、头像形状、
      栏位、发送键、壁纸、方案；每一格都能选「改全部 / 只改这一位」。
      上半截是活预览（真 .msg/.msg-bubble，跟着同一套变量变），改一格立刻能看见。
      控件全部写 settings.look（全局）或 settings.lookByCid[cid]（按人），
      读回时由 core 的 XZ.lookOf 合并；applyLook 负责落到 CSS 变量与 html 属性。 */
+  /* ---------- 美化预览：聊天页真实 DOM 小样（2026-12-02）----------
+     用户：「美化设置里的预览页面不是聊天里的真实 ui 啊」。
+     原来那两副样张是手画的近似图（一枚假顶栏 + 两枚气泡 / 一枚迷你页），
+     和聊天页的真实结构对不上：真页是头像 + 名牌 + 两枚浮钮，底栏还有一排功能钮。
+     现在把聊天页（#stage 里那份 .view.cx）当场克隆一份当预览：
+       · 去掉所有 id（真页面还挂着时也绝不撞 id）；
+       · 摘掉面板/搜索条/录音/引用/多选这些临时浮层；
+       · 只留最近三条消息；空聊天补两句真骨架示例；
+       · 输入框换成一行占位字（预览不接输入）。
+     颜色、字号、时间戳、壁纸都走同一套 CSS 变量，面板里改哪一格这张小样当场跟着变。
+     真 DOM 会在去 #/appearance 的路由里被整页换掉，所以快照要在那之前抓
+     （drawerGo 里），并留一份 localStorage，刷新/新标签开 #/appearance 也拿得到。 */
+  XZ._cxSnap = '';
+  XZ._cxSnapCid = '';
+  XZ.cxSnapGet = function () {
+    var cid = XZ.contactId ? XZ.contactId() : '';
+    if (XZ._cxSnap && XZ._cxSnapCid === cid) return XZ._cxSnap;
+    XZ._cxSnap = ''; XZ._cxSnapCid = '';
+    try {
+      /* 快照只对这一位有效：换人后别把上一位的脸与名字当成这一位的预览。 */
+      if (!cid || localStorage.getItem('xz-cx-snap-cid') !== cid) return '';
+      XZ._cxSnap = localStorage.getItem('xz-cx-snap') || '';
+      XZ._cxSnapCid = cid;
+    } catch (e) {}
+    return XZ._cxSnap;
+  };
+  XZ.cxSnapCapture = function () {
+    try {
+      var stage = document.getElementById('stage');
+      var src = stage && stage.querySelector('.view.cx');
+      if (!src) src = document.querySelector('.view.cx');
+      if (!src) return XZ.cxSnapGet();
+      var c = src.cloneNode(true);
+      var cid = XZ.contactId();
+      /* 浮层与临时条：面板、通话菜单、搜索条、录音/引用/附件、多选条、第二行功能栏。
+         ⚠ 别把 .composer / .chat-list 整块删掉——那两处是真底栏与真气泡。
+         ⚠ .atmo 必须摘：winter.js 用 `document.querySelector('.atmo')` 找天气层，
+           克隆一份留在 DOM 里会跟真层抢（真页可能反而没雪）。 */
+      ['.atmo', '.cx-hero-reveal', '.cx-hero-bg', '.cx-callmenu', '.cx-findbar', '.cx-vstage',
+        '.cx-watch', '.cx-rec', '.quote-bar', '.attach-bar', '.cx-selbar', '.cx-panel-grip',
+        '.stk-panel', '.cd-panel', '.poke-panel', '.rp-panel', '.gift-panel', '.wm-panel',
+        '.ask-panel', '.cx-nav-pop'].forEach(function (sel) {
+        c.querySelectorAll(sel).forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+      });
+      /* 「正在输入」不是消息；旧消息的入场动画也别带进预览。 */
+      c.querySelectorAll('.msg-bubble.dots').forEach(function (n) {
+        var row = n.closest ? n.closest('.msg') : null;
+        if (row && row.parentNode) row.parentNode.removeChild(row);
+      });
+      c.querySelectorAll('.msg-anim').forEach(function (n) { n.classList.remove('msg-anim'); });
+      var hero = c.querySelector('.cx-hero');
+      if (hero) hero.classList.remove('cx-hero--hide', 'cx-hero--dim', 'cx-hero--adj');
+      /* 只留最近三条：预览窗只有四百来像素高，多了既卡又看不到重点。 */
+      var list = c.querySelector('.chat-list');
+      if (list) {
+        var rows = [].slice.call(list.querySelectorAll('.msg'));
+        for (var i = 0; i < rows.length - 3; i++) {
+          if (rows[i].parentNode) rows[i].parentNode.removeChild(rows[i]);
+        }
+        /* 空聊天：用真的消息骨架补两句示例（不是另画一套样张），否则气泡页没东西可看。 */
+        if (!list.querySelector('.msg')) {
+          var t1 = (XZ.hms ? XZ.hms(Date.now() - 60000) : '21:40');
+          var t2 = (XZ.hms ? XZ.hms(Date.now()) : '21:41');
+          list.innerHTML =
+            '<div class="msg msg-in"><span class="mav" aria-label="' + XZ.esc(XZ.contactName(cid)) + '">' +
+            (XZ.faceHTML ? XZ.faceHTML(cid) : '') + '</span>' +
+            '<div class="mwrap"><div class="msg-bubble">今晚有雾，别走河边。</div><span class="mt">' + XZ.esc(t1) + '</span></div></div>' +
+            '<div class="msg msg-out"><div class="mwrap"><div class="msg-bubble">绕远路了，慢十分钟。</div><span class="mt">' + XZ.esc(t2) + '</span></div>' +
+            '<span class="mav me" aria-label="' + XZ.esc(XZ.meName ? XZ.meName(cid) : '我') + '">' +
+            (XZ.meHTML ? XZ.meHTML(cid) : '') + '</span></div>';
+        }
+      }
+      /* 输入框不接输入：换成一行占位字（发送键在空输入时本来就藏着，照旧）。 */
+      var inpEl = c.querySelector('.composer-row textarea, .composer-row input');
+      if (inpEl) {
+        var phEl = document.createElement('span');
+        phEl.className = 'lk-cx-ph';
+        phEl.textContent = '写一句';
+        inpEl.parentNode.replaceChild(phEl, inpEl);
+      }
+      /* 去掉所有 id：真页面还挂着时（从聊天页直接开面板）也绝不撞 id。 */
+      c.removeAttribute('id');
+      c.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
+      var sc = c.querySelector('.chat-scroll');
+      if (sc) { sc.removeAttribute('style'); sc.scrollTop = 0; }
+      var html = c.outerHTML;
+      /* 本地缓存攒不下大图：超过一档就把 <img> 的字节摘掉，结构与排布全留。
+         放 localStorage（不是 session）：新标签/直接开 #/appearance 也能拿上一次的真样张。 */
+      if (html.length > 180000) {
+        c.querySelectorAll('img').forEach(function (im) { im.removeAttribute('src'); });
+        html = c.outerHTML;
+      }
+      XZ._cxSnap = html;
+      XZ._cxSnapCid = cid;
+      /* 写不进去就留着上一份（setItem 失败不会破坏旧值），别把能用的快照删掉。 */
+      try { localStorage.setItem('xz-cx-snap', html); localStorage.setItem('xz-cx-snap-cid', cid); } catch (e) {}
+      return html;
+    } catch (e) { return XZ.cxSnapGet(); }
+  };
+
+  /* 真样张等比缩放：虚拟页 430×400，按栏宽缩到预览框里。
+     ⚠ 用 transform 缩，不改虚拟页内部的 px（头像 60、气泡 15px 那套不能动）。 */
+  function fitLookPv(bd) {
+    var pv = (bd || document).querySelector ? (bd || document).querySelector('#lkPv') : document.getElementById('lkPv');
+    if (!pv) return;
+    var box = pv.querySelector('.lk-real');
+    if (!box) return;
+    var inner = box.querySelector('.view.cx');
+    if (!inner) return;
+    var W = 430, H = 400;
+    var k = Math.max(0.45, Math.min(1, (box.clientWidth || 360) / W));
+    inner.style.width = W + 'px';
+    inner.style.height = H + 'px';
+    inner.style.transform = 'scale(' + k + ')';
+    box.style.height = Math.round(H * k) + 'px';
+  }
+  try {
+    window.addEventListener('resize', function () {
+      var pv = document.getElementById('lkPv');
+      if (pv) fitLookPv(pv.parentNode);
+    });
+  } catch (e) {}
+
+  /* ---------- 美化设置里的「粘贴」钮（2026-12-03，用户：气泡框里粘贴没反应） ----------
+     病：美化设置（自己调的 CSS 框、方案导入框、装扮权限的气泡 CSS 框）本来
+         就是让人贴一段的地方，可长按只靠系统选词条——部分 ROM 的 WebView 起不来，
+         而这几只框不像聊天底栏/字卡库那样有自己的「粘贴」入口，用户就贴不进。
+     法：全站长按兜底（core.js）之外，这几只框各给一枚明确的「粘 贴」，走同一条
+         XZ.clipboardText + XZ.pasteInto 真路；落完照常派 input，字数/上墙回调照跑。
+     ⚠ 只给「本来就是贴内容」的框挂；别把它铺成全站每只输入框一枚钮。 */
+  function wirePasteBtn(btn, el) {
+    if (!btn || !el) return;
+    btn.addEventListener('click', function () {
+      XZ.clipboardText().then(function (t) {
+        var txt = String(t == null ? '' : t);
+        if (!txt) { if (XZ.toast) XZ.toast('剪贴板里没有文字'); return; }
+        if (!XZ.pasteInto(el, txt) && XZ.toast) XZ.toast('没能贴进来');
+      }, function (err) {
+        if (XZ.toast) XZ.toast((err && err.message) || '读不到剪贴板');
+      });
+    });
+  }
+
+  /* 重开面板时把滚动位置带回来（2026-12-07 二改）：
+     上传 / 卡片头 ↺ / 改范围这几处都是「关掉再开一次」，原来一开就回顶上——
+     气泡 CSS 卡本来就在第二屏，改完想接着看下一项又得重新滑。
+     用法：关之前调 `XZ.lkKeepScroll()`；`openBeautySettings` 建好后自己取一次。
+     ⚠ 只给美化这类「同一块页签内重开」的场合；换页签时面板自己会把 scrollTop 清零。 */
+  function lkScrollHost() {
+    var ov = document.querySelector('.ov');
+    if (ov) {
+      var b = ov.querySelector('.sheet-bd') || ov.querySelector('.pane-body');
+      if (b) return b;
+    }
+    return document.querySelector('.pane-body');
+  }
+  XZ.lkKeepScroll = function () {
+    var h = lkScrollHost();
+    XZ._lkKeepScroll = h ? (h.scrollTop || 0) : 0;
+  };
+
+  /* 节折叠（2026-12-04，用户「美化设置里就是很乱」）：
+     美化设置 / 装扮权限里每个分节标题（.lk-sec / .dk-sub）可点收放。
+     零 DOM 改动：收放只给节头后面的兄弟节点挂 .lk-fold（CSS display:none），
+     类名、结构、量具钩子全不动。状态记本机（localStorage['xz-lk-fold']，
+     按「面板前缀＋pane＋节题」做键）；没点过＝全开——现状不变，
+     量具的全新环境永远全开，realClick 真点零破坏。 */
+  function foldStore() {
+    try { return JSON.parse(localStorage.getItem('xz-lk-fold') || '{}') || {}; }
+    catch (e) { return {}; }
+  }
+  function wireFoldSection(root, headCls, stopCls, prefix) {
+    var heads = [].slice.call(root.querySelectorAll('.' + headCls));
+    if (!heads.length) return;
+    var mem = foldStore();
+    function bodyToggle(h, on) {
+      var n = h.nextElementSibling;
+      while (n) {
+        var cl = ' ' + (n.className || '') + ' ';
+        if (cl.indexOf(' ' + headCls + ' ') >= 0) return;
+        for (var i = 0; i < stopCls.length; i++) {
+          if (cl.indexOf(' ' + stopCls[i] + ' ') >= 0) return;
+        }
+        /* 卡片身子（custom-look 的 .lk-card-bd）自己会折，别在这儿再挂一把锁：
+           两套折法一打架就出「箭头朝上、身子没了」（2026-12-07 二改撞见——
+           点卡片头的 ↺ 顺带把这一段折了，记忆落盘，重开仍是折着的）。 */
+        if (cl.indexOf(' lk-card-bd ') < 0) n.classList.toggle('lk-fold', on);
+        n = n.nextElementSibling;
+      }
+    }
+    heads.forEach(function (h) {
+      var pane = h.closest ? h.closest('.lk-pane,.dk-item') : null;
+      var pk = pane ? (pane.getAttribute('data-p') ||
+        String([].indexOf.call(pane.parentNode.children, pane))) : '';
+      var k = prefix + pk + ':' + (h.textContent || '').replace(/\s+/g, '').slice(0, 10);
+      if (mem[k] === 1) { h.classList.add('is-folded'); bodyToggle(h, true); }
+      h.addEventListener('click', function (e) {
+        /* 节头里的小按钮（卡片头那枚 ↺）是干活的，不是折页开关。
+           以前点 ↺ 会顺带把这一节折上——读作「点了恢复默认，整段却没了」。 */
+        if (e && e.target && e.target.closest && e.target.closest('button,input,select,textarea,a')) return;
+        /* 已经是卡片头（custom-look 的 wrapCards / wrapGeneric）就让它自己折：
+           那边用 is-open + xz-lk-open，两套折法不能同时挂。 */
+        if (h.closest && h.closest('.lk-card')) return;
+        var on = !h.classList.contains('is-folded');
+        h.classList.toggle('is-folded', on);
+        bodyToggle(h, on);
+        var m = foldStore(); m[k] = on ? 1 : 0;
+        try { localStorage.setItem('xz-lk-fold', JSON.stringify(m)); } catch (e2) {}
+      });
+    });
+  }
+
   XZ.openBeautySettings = function (sub) {
     var cid = XZ.contactId();
     var L = XZ.lookOf(cid);
     var scope = (XZ.data.settings.look && XZ.data.settings.look.lookScope === 'one') ? 'one' : 'all';
     var E = (L.ext && typeof L.ext === 'object') ? L.ext : {};
+    /* 「屏幕」格内嵌屏幕适配要用的读数（2026-12-04）：与 openScreenFit sheet 同一批
+       真值口，不另存账；APK 才有系统状态栏开关。 */
+    var devTop = XZ.cxTopShift ? XZ.cxTopShift() : 0;
+    var devPan = XZ.cxPanelH ? XZ.cxPanelH() : 48;
+    var devTopRead = function (v) { return v ? (v > 0 ? '+' : '') + v + 'px' : '默认'; };
+    var devPanRead = function (v) { return v + '% · 约 ' + Math.round((window.innerHeight || 0) * v / 100) + 'px'; };
+    var devApkOn = !!(XZ.apk && XZ.apk.on());
+    var devSbShown = false;
+    if (devApkOn) { try { devSbShown = !!window.XZAndroid.isStatusBarShown(); } catch (e) {} }
+    /* 回车键：默认「发送」（手机回车键就是发送）；关掉后改「换行」，
+       聊天页里照常有「↵」按钮换行。 */
+    var enterNow = (typeof E.enterSend === 'boolean') ? E.enterSend : true;
+    var enterDflt = 'send';
+    /* 连续消息分组：默认关闭，时间轴只决定“隔多久还算同一组”。 */
+    var msgGroupNow = E.msgGroup === true;
+    var msgGroupMin = (typeof E.msgGroupMin === 'number' && isFinite(E.msgGroupMin))
+      ? Math.max(1, Math.min(10, Math.round(E.msgGroupMin))) : 3;
     var CU = (L.cust && typeof L.cust === 'object') ? L.cust : {};
     var BG = (L.bg && typeof L.bg === 'object') ? L.bg : {};
+    /* 字体与「跟随系统字体」（2026-12-03 iQOO Neo7 APK）：
+       字体字节在 IDB，settings 里只有钥匙；这里读一次给气泡页第一屏用。
+       「跟随系统」是这台设备的开关（localStorage），不随存档/方案走——
+       它管的是 WebView 要不要把手机系统字号乘进来，跟某一位的外观无关。 */
+    var CUS = (XZ.CustomLook && XZ.CustomLook.cfg) ? XZ.CustomLook.cfg() : null;
+    var sysFollow = false;
+    try { sysFollow = (XZ.apk && XZ.apk.followSys) ? XZ.apk.followSys() : (localStorage.getItem('xz-follow-sysfont') === '1'); } catch (e) {}
+    /* 「用这套」那一行（2026-12-07 二改）：建面板时与「打完字才第一次有 CSS」时
+       用的是同一段 HTML——就地展开编辑器以后，不再靠重开面板把它长出来。 */
+    function bubCssOnRow(on) {
+      return '<div class="row" id="lkBubCssOnRow"><span class="k">用这套' +
+        '<small>关掉＝退回色板；写的东西都留着</small></span>' +
+        '<input type="checkbox" class="sw" id="lkBubCssOn"' + (on ? ' checked' : '') + '></div>';
+    }
     var face = XZ.faceHTML ? XZ.faceHTML() : '';
     var TABS = [
       { k: 'bub', n: '气泡' },
+      /* 字体（2026-12-16）：上传的字体是全站一份、不按联系人分，从气泡卡里
+         单独提出来成一页（用户：「字体功能应该单独放出来，因为是全站字体」）。 */
+      { k: 'font', n: '字体' },
       { k: 'page', n: '页' },
       { k: 'bg', n: '背景' },
+      /* 屏幕（2026-12-03）：屏幕适配／底栏按钮／开屏图片，顶部独立一格。 */
+      { k: 'dev', n: '屏幕' },
       { k: 'sch', n: '方案' },
       { k: 'user', n: '自己调' },
       { k: 'one', n: '这一位' }
@@ -9366,7 +14720,7 @@
        不传＝老路：六枚 tag 全摆出来（量具与别处直调照旧能用，不拆钩子）。 */
     var MULTI = { page: ['page', 'bg'] };
     var fixed = '';
-    if (sub === 'bub' || sub === 'page' || sub === 'bg' || sub === 'sch' || sub === 'user' || sub === 'one') fixed = sub;
+    if (sub === 'bub' || sub === 'font' || sub === 'page' || sub === 'bg' || sub === 'dev' || sub === 'sch' || sub === 'user' || sub === 'one') fixed = sub;
     var shown = fixed ? (MULTI[fixed] || [fixed]) : [];
     var cur = fixed || XZ.data.settings.lookTab;
     if (cur === 'site') cur = 'page';
@@ -9376,11 +14730,69 @@
       return (fixed ? shown.indexOf(p) < 0 : p !== cur) ? ' hidden' : '';
     }
 
-    /* 写一格：'' / null 一律当「随主题」（写 null，读侧回落）。 */
+    /* 样张分两副（2026-12-01）：聊天/自己调 改的是气泡，样张就给两枚真气泡；
+       页面/背景 改的是顶栏、输入栏、发送键、底色与壁纸——样张换成一小张「迷你页」，
+       改哪一处当场看得见（原来这一页也摆两枚气泡，改顶栏不透明度、发送键颜色都白调）。
+       两副都保留 .msg/.msg-bubble 骨架：滑杆与 `_smoke_bubble_preview` 照旧作用于气泡本体。 */
+    var I_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"' +
+      ' stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 11.2 20.6 4 13.4 20.6 11.8 14.4 3.4 11.2Z"/>' +
+      '<path d="m11.8 14.4 8.8-10.4"/></svg>';   /* 与 view-chuanxun.js 的 I.send 同一枚 */
+    /* 顶栏样张里的左右两枚：菜单用全局那枚，话筒照抄 view-chuanxun 的 I.phone
+       （那枚没收进 XZ.icon，这里只当样张用，别在别处再复制一遍）。 */
+    var I_PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"' +
+      ' stroke-linecap="round" stroke-linejoin="round"><path d="M8.2 4.6 5.6 5.8c-1 .5-1.4 1.7-1 2.8' +
+      ' 2 5.6 6.2 9.8 11.8 11.8 1.1.4 2.3 0 2.8-1l1.2-2.6-4-1.9-1.6 1.7a13 13 0 0 1-4.4-4.4l1.7-1.6-1.9-4Z"/></svg>';
+    var pvMode = (cur === 'page' || cur === 'bg') ? 'page' : 'bub';
+    function pvBubbles() {
+      return '<div class="msg"><span class="mav">' + face + '</span>' +
+        '<div class="mwrap"><div class="msg-bubble"><div class="msg-quote">' +
+        (XZ.meName ? XZ.meName() : '我') + '：路上小心</div>今晚有雾，别走河边。</div></div></div>' +
+        '<div class="msg msg-out"><div class="mwrap"><div class="msg-bubble"><div class="msg-quote">' +
+        (XZ.contactName ? XZ.contactName(cid) : 'TA') + '：到了说一声</div>绕远路了，慢十分钟。</div></div>' +
+        '<span class="mav me">' + (XZ.meHTML ? XZ.meHTML() : XZ.face()) + '</span></div>';
+    }
+    /* 真页面小样（2026-12-02，用户：「预览页面不是聊天里的真实 ui 啊」）：
+       把聊天页的 .view.cx 克隆进来（去 id、摘浮层、留最近三条），按 430 宽等比缩放。
+       聊天页此刻多半已被路由换掉，所以用打开抽屉那一刻抓下的快照（XZ._cxSnap）；
+       实在没有快照（新标签直接开 #/appearance、还没看过聊天）才回落到下面那副手画样张。 */
+    function pvReal() {
+      var snap = XZ.cxSnapCapture ? XZ.cxSnapCapture() : (XZ._cxSnap || '');
+      return snap ? '<div class="lk-real" aria-hidden="true">' + snap + '</div>' : '';
+    }
+    function pvInner(mode) {
+      var real = pvReal();
+      if (real) return real;
+      if (mode !== 'page') return pvBubbles();
+      return '<div class="lk-pvp">' +
+        '<div class="lk-pv-bar" aria-hidden="true">' + (XZ.icon && XZ.icon.menu ? XZ.icon.menu : '') +
+        '<b>' + XZ.esc(XZ.contactName ? XZ.contactName(cid) : 'TA') + '</b>' + I_PHONE + '</div>' +
+        '<div class="lk-pv-mid">' + pvBubbles() + '</div>' +
+        '<div class="lk-pv-in" aria-hidden="true"><span class="lk-pv-ph">写一句</span>' +
+        '<span class="lk-pv-send">' + I_SEND + '</span></div>' +
+        '</div>';
+    }
+
+    /* 写一格：'' / null 一律当「随主题」（写 null，读侧回落）。
+       2026-12-03（用户：「1 2 3 反正用了没有反应 / 字号读数和我拖的值对不上 / 每行的 ↺ 也没用」）：
+       改「全部」时，顺手把**这一位**的同名覆盖键摘掉。覆盖组的键一直盖着全局，
+       原来只写全局就会出现「面板读数变了、聊天页不动、↺ 也『回到了随主题』却没反应」。
+       只摘这一位、只摘这次写的键；别的联系人自己的设置不动（`XZ.lookDropBy`）。 */
     function write(group, patch) {
+      if (scope === 'all' && XZ.lookDropBy) {
+        var keys = (patch && typeof patch === 'object' && !Array.isArray(patch)) ? Object.keys(patch) : null;
+        XZ.lookDropBy(cid, group, keys);
+      }
       XZ.lookSet(cid, scope, group, patch);
       XZ.applyLook(cid);
+      /* 分组是 DOM 结构而不是 CSS 变量：写完立刻让聊天页按新时间轴重画。 */
+      var grouping = group === 'ext' && patch && typeof patch === 'object' &&
+        (Object.prototype.hasOwnProperty.call(patch, 'msgGroup') ||
+         Object.prototype.hasOwnProperty.call(patch, 'msgGroupMin'));
+      if (grouping) XZ.touch();
+      if (afterWrite) afterWrite();
     }
+    /* 面板里那张「这一位有自己的设置」提示，由 onReady 里接管；写一格后跟着刷新。 */
+    var afterWrite = null;
     /* 行的三段式（2026-11-28 收一笔，用户「帮我改」第 3 条）：
        ① hint 传空就不渲染那枚 <small>——上一版四行各写一句「色板到不了的颜色自己取」，
           分节题里已经说过一次了，重复四遍只是把行撑高；
@@ -9400,7 +14812,7 @@
        ⚠ `.lk-pick[data-ck]` 与里面那颗 `input[type=color]` 必须留着——
          写入接线与 `_smoke_beauty_ext` 的 setColor 都按它找；`.ac-hex` 也留着但视觉收进读屏。 */
     function pickMini(key, label, val, dflt) {
-      return '<span class="lk-pickc"><span class="lk-pickc-l">' + label + '</span>' +
+      return '<span class="lk-pickc' + (val ? '' : ' is-def') + '"><span class="lk-pickc-l">' + label + '</span>' +
         '<span class="ac-pick lk-pick" data-ck="' + key + '" data-cg="cust">' +
         '<button type="button" class="ac-dot' + (val ? ' on' : '') + '" aria-label="' + label + ' 自定义色"' +
         ' title="' + (val ? XZ.esc(String(val)) : '随主题') + '" style="--sw:' + (val || 'var(--card-2)') + '"></button>' +
@@ -9417,22 +14829,27 @@
         pickMini(kind + 'Ink', '字', inkV, inkD) + '</div>' +
         '</div>';
     }
-    /* 滑杆一行：value 为 null 时显示「随主题」，滑块停在出厂值上。 */
-    function rangeRow(key, group, label, hint, min, max, step, val, dflt, unit) {
+    /* 滑杆一行：value 为 null 时显示「随主题」，滑块停在出厂值上。
+       默认档挂 `.is-def`（2026-12-01 减噪）：这一档右侧的「随主题」与 ↺ 一起隐去，
+       只剩滑杆本身；一拖出值就露出来。节点照留——量具按 .lk-rv / .lk-rr 下钩。
+       2026-12-03（iQOO Neo7 APK「字体大小的功能不明显」）：字号两行例外（showNum）——
+       默认档也把数值写出来（15px / 0px），不然用户看到的只是一根没有刻度的滑杆。 */
+    function rangeRow(key, group, label, hint, min, max, step, val, dflt, unit, showNum) {
       var nu = (val === null || val === undefined || val === '');
       var shown = nu ? dflt : val;
-      return '<div class="row lk-row"><span class="k">' + label + hintOf(hint) + '</span>' +
-        '<div class="lk-range" data-rk="' + key + '" data-rg="' + group + '">' +
+      var hideNum = nu && !showNum;
+      return '<div class="row lk-row' + (hideNum ? ' is-def' : '') + '"><span class="k">' + label + hintOf(hint) + '</span>' +
+        '<div class="lk-range" data-rk="' + key + '" data-rg="' + group + '"' + (showNum ? ' data-shownum="1"' : '') + '>' +
         '<input type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + shown +
         '" data-unit="' + (unit || '') + '" data-dflt="' + dflt + '" aria-label="' + label + '">' +
-        '<code class="lk-rv">' + (nu ? '随主题' : shown + (unit || '')) + '</code>' +
+        '<code class="lk-rv">' + (hideNum ? '随主题' : shown + (unit || '')) + '</code>' +
         resetBtn('rr') +
         '</div></div>';
     }
     /* 取色一行：原生 input[type=color]（复用「自定义主色」那套 .ac-pick 的形），
        点色点开取色器；↺＝清掉回主题/色板。 */
     function colorRow(key, group, label, hint, val, dflt) {
-      return '<div class="row lk-row"><span class="k">' + label + hintOf(hint) + '</span>' +
+      return '<div class="row lk-row' + (val ? '' : ' is-def') + '"><span class="k">' + label + hintOf(hint) + '</span>' +
         '<div class="ac-pick lk-pick" data-ck="' + key + '" data-cg="' + group + '">' +
         '<button type="button" class="ac-dot' + (val ? ' on' : '') + '" aria-label="' + label +
         '" style="--sw:' + (val || 'var(--card-2)') + '"></button>' +
@@ -9456,15 +14873,29 @@
       ['float', '悬浮'], ['center', '上方居中'], ['divider', '分隔线'], ['hidden', '隐藏']];
     var FITS = [['cover', '铺满'], ['contain', '完整'], ['tile', '平铺'], ['stretch', '拉伸']];
 
-    /* 方案卡：缩略摘要 + 四枚动作（预览/应用/改名/删除）。 */
+    /* 方案卡：缩略摘要 + 四枚动作（预览/应用/改名/删除）。
+       摘要只写**小样上看不出来的数字**（颜色/圆角/头像形状小样里已经能看出来），
+       一行扫完就知道这套改了什么（2026-12-05 随缩略图重做）。 */
     function schCard(s, i) {
       var d = s.data || {};
       var bits = [];
-      var cu = d.cust || {};
+      var cu = d.cust || {}, E = d.ext || {};
       if (cu.meBg || cu.taBg) bits.push('自定义色');
-      if (d.ext && (d.ext.fs || d.ext.radius || d.ext.opacity)) bits.push('尺寸');
-      if (d.ext && d.ext.tstyle && d.ext.tstyle !== 'under') bits.push('时间样式');
+      if (typeof E.fs === 'number') bits.push('字 ' + E.fs + (E.textAdj ? '＋' + E.textAdj : ''));
+      if (typeof E.radius === 'number') bits.push('圆角 ' + E.radius);
+      if (typeof E.pad === 'number') bits.push('内距 ' + E.pad);
+      if (typeof E.opacity === 'number' && E.opacity < 100) bits.push('透明 ' + E.opacity + '%');
+      if (typeof E.lightPct === 'number' && E.lightPct < 100) bits.push('光影 ' + E.lightPct + '%');
+      if (E.tstyle && E.tstyle !== 'under') {
+        var tv = '';
+        for (var ti = 0; ti < TSTYLES.length; ti++) if (TSTYLES[ti][0] === E.tstyle) tv = TSTYLES[ti][1];
+        if (tv) bits.push(tv);
+      }
+      if (E.avShape === 'square') bits.push('方头像');
+      if (E.headBg || E.headInk || E.inputBg || E.inputInk || E.chrome) bits.push('顶栏/底栏');
+      if (E.sendBg || E.sendInk) bits.push('发送键色');
       if (d.bg && d.bg.gallery && d.bg.gallery.length) bits.push('壁纸 ×' + d.bg.gallery.length);
+      if (d.callbg && d.callbg.key) bits.push('通话背景');
       return '<div class="lk-sch" data-si="' + i + '">' +
         '<div class="lk-sch-hd"><b class="lk-sch-nm">' + XZ.esc(s.name || '未命名') + '</b>' +
         '<small>' + (s.time ? new Date(s.time).toLocaleDateString() : '') + '</small></div>' +
@@ -9477,7 +14908,7 @@
         '</div></div>';
     }
 
-    XZ.sheet(fixed ? '外观' : '聊天美化',
+    XZ.sheet(fixed ? '美化设置' : '聊天美化',
       /* 顶行＝范围开关 + 说明开关。
          2026-11-28 v163：每一行的灰说明与节题副题默认收起（整页读成「标题＋解释＋控件」
          的设置表），需要时点右上「说明」摊开；偏好记本机。
@@ -9495,8 +14926,13 @@
          点开＝回聊天页、底边浮一条控件，聊天在上、控件在下，改哪看哪。
          ⚠ 页/背景那两块改的是栏位和壁纸（抽屉 chr 段），别一律落气泡段。 */
       liveBtnHTML((cur === 'page' || cur === 'bg') ? 'chr' : 'bub') +
-      '<button class="lk-help" id="lkHelp" type="button" aria-pressed="false" title="显示每一行的说明">说明</button>' +
+      lookHelpBtn() +
       '</div>' +
+
+      /* 这一位有自己的设置（2026-12-03）：范围是「改全部」时把话说在前面——
+         这位的覆盖键会盖掉刚改的全局值（面板读数变了、聊天页不动、↺ 也没反应）。
+         这里给一句摘要 + 一枚「让这一位跟随全部」，不用自己去找是哪一格。 */
+      '<div class="lk-ovnote" id="lkOvNote" hidden></div>' +
 
       /* 六枚子页签只在「没有点名要哪一块」时出现（老路：整页一把梳）。 */
       (!fixed ?
@@ -9509,40 +14945,168 @@
          还要都有边看边调」——v152 只在气泡摊那一刀撤掉；页面/壁纸/自己调改的也是
          真聊天页，摆着才看得见，不能再让它空着手调滑杆）。方案页走自己的「预览」动作。 */
       ((!fixed || fixed === 'bub' || fixed === 'page' || fixed === 'bg' || fixed === 'user') ?
-      '<div class="lk-pv" id="lkPv">' +
-      '<div class="msg"><span class="mav">' + face + '</span>' +
-      '<div class="mwrap"><div class="msg-bubble"><div class="msg-quote">' +
-      (XZ.meName ? XZ.meName() : '我') + '：路上小心</div>今晚有雾，别走河边。</div></div></div>' +
-      '<div class="msg msg-out"><div class="mwrap"><div class="msg-bubble"><div class="msg-quote">' +
-      (XZ.contactName ? XZ.contactName(cid) : 'TA') + '：到了说一声</div>绕远路了，慢十分钟。</div></div>' +
-      '<span class="mav me">' + (XZ.meHTML ? XZ.meHTML() : XZ.face()) + '</span></div>' +
-      '</div>' : '') +
+      '<div class="lk-pv" id="lkPv" data-pvm="' + pvMode + '">' + pvInner(pvMode) + '</div>' : '') +
 
       '<div class="lk-panes pcard">' +
 
-      /* ---- 气泡：颜色 / 尺寸 / 透明度 / 时间戳 / 头像 ---- */
+      /* ---- 字体（2026-12-16 独立成页）----
+         用户：「字体功能应该单独放出来，因为是全站字体」：上传的字体与字体 CSS
+         写的是 XZ.CustomLook 那一份全局账，不按联系人分、也不属于某一侧气泡；
+         原先埋在「聊天 → 字号与字体」第二张卡里，预览一挡就看不见。
+         这一页不摊预览、不摆「改全部/只改这一位」——它就是全站一份。 */
+      '<div class="lk-pane" data-p="font"' + paneHidden('font') + '>' +
+      '<div class="lk-sec">字体<small class="lk-sec-note">上传一份字体文件（或字体 CSS），全站聊天都用它 · 不按联系人分开</small></div>' +
+      '<div class="row"><span class="k">字体文件<small id="lkFontCur">' +
+        XZ.esc(CUS && CUS.fontKey ? (CUS.fontName || '已上传字体') : '还没有字体，用主题自带') + '</small></span>' +
+      '<button class="pbtn ghost" id="lkFontUp" type="button">' + (CUS && CUS.fontKey ? '换 一 份' : '上传字体文件') + '</button></div>' +
+      '<div class="row"><span class="k">字体 CSS<small>@font-face 或气泡样式；追加进「自己调」</small></span>' +
+      '<button class="pbtn ghost" id="lkFontCssUp" type="button">上传字体 CSS</button></div>' +
+      (CUS && CUS.fontKey ? '<div class="row"><span class="k">字体用在气泡上<small>关掉＝留着字体但不用</small></span>' +
+        '<input type="checkbox" class="sw" id="lkFontOn"' + (CUS.fontOn ? ' checked' : '') + '></div>' +
+        '<div class="row"><span class="k">移除字体<small>字节也从本机删掉</small></span>' +
+        '<button class="pbtn ghost" id="lkFontDel" type="button">移 除</button></div>' : '') +
+      '<input type="file" id="lkFontFile" accept=".woff2,.woff,.ttf,.otf" hidden>' +
+      '<input type="file" id="lkFontCssFile" accept=".css,text/css" hidden>' +
+      '</div>' +
+
+      /* ---- 气泡：字号 / 气泡 CSS / 颜色 / 形状 / 时间戳 / 头像 ---- */
       '<div class="lk-pane" data-p="bub"' + paneHidden('bub') + '>' +
-      /* 恢复默认气泡（2026-12-01，用户：「没有恢复默认气泡的功能」）：
-         原来只有每一行自己的 ↺，想「整套气泡回到出厂」得逐行点九下。
-         这一枚把气泡页写过的几组一次清掉（颜色/尺寸/引用/时间戳/头像形状）。
-         ⚠ 只管这一页；「自己调」里的 CSS、字体与壁纸各有各的还原，别顺手一起清。 */
-      '<div class="row" id="lkBubResetRow"><span class="k">恢复默认气泡<small>底色、字色、字号、内距、圆角、透明度、时间戳与头像形状一次还原</small></span>' +
-      '<button class="pbtn ghost" id="lkBubReset" type="button">恢复默认</button></div>' +
+      /* 字号与字体提到第一屏（2026-12-03 iQOO Neo7 APK，用户：「美化设置里关于调整
+         字体大小的功能不明显」「没有上传字体 css 和字体文件的功能」）：
+         原来字号埋在「尺寸」七行里、字体上传更藏在 方案→进阶→自己调，
+         用户根本找不到。现在字号两行 + 字体上传都在气泡页开头。
+         2026-12-07 三改（用户：「还能怎么优化」）：原来一张卡叫「字号与字体」，
+         里面既有两根字号滑杆、又有上传字体/字体 CSS 三行——**两件不同的事塞在一张卡**。
+         现在拆成「字号」（滑杆＋跟随系统）与「字体」（上传文件、@font-face、用不用）；
+         字体卡有自己的摘要（主题自带 / 上传了什么），不用时可以单独折起来。 */
+      '<div class="lk-sec">字号<small class="lk-sec-note">拖一下气泡当场变；手机系统字号再大也只按这里</small></div>' +
+      rangeRow('fs', 'ext', '字号', '只改气泡正文，11–30', 11, 30, 1, E.fs, 15, 'px', true) +
+      /* 字号微调（2026-12-03 从「气泡透明度」后面挪上来）：它只叠在上一行的字号上。
+         原来隔着四行、标题叫「全局字号微调」，用户把字拖大了回头只盯「字号」那行——
+         读数当然没变（用户：「字体变大，美化那里字体的数值并没有变大」）。 */
+      rangeRow('textAdj', 'ext', '字号微调', '叠在上一行「字号」上；两行相加才是气泡的实际大小', 0, 12, 1, E.textAdj, 0, 'px', true) +
+      '<p class="lk-eff" id="lkFsEff" hidden></p>' +
+      /* 「跟随系统」管的是 WebView 要不要把手机系统字号乘进来——它跟上面两根滑杆
+         是一件事（字多大），所以留在字号卡尾巴。 */
+      '<div class="row"><span class="k">跟随系统字体<small>关＝手机系统字号再大，App 也只按上面的字号</small></span>' +
+      '<input type="checkbox" class="sw" id="lkFollowSys"' + (sysFollow ? ' checked' : '') + '></div>' +
+
+      /* 字体（上传字体文件 / 字体 CSS / 用不用 / 移除）已搬到独立的「字体」页
+         （data-p="font"，2026-12-16）——全站一份，不按联系人分。 */
+      /* 气泡 CSS（2026-12-07，用户：「没有单独的上传气泡 css 的地方」）：
+         以前要换一段气泡 CSS，得先想到「方案 → 进阶 → 自己调 → 写 CSS」，
+         或者绕去「装扮权限 → 气泡」（那一份是 TA 随机换用的池子，不是同一本账）。
+         现在气泡页自己给一格：上传 .css / 自己写，状态由卡片头那枚摘要报。
+         ⚠ 写的是 **XZ.CustomLook 那一份**（settings.look.custom），与「自己调」
+           同一个真源，不另存第二本账；上传＝整段替换（字体 CSS 才是追加）。
+         ⚠ 装扮权限那本方案池不在这里管，但摘要会如实报「方案「X」」——
+           见 custom-look.js 的 sumOf('css')。
+         2026-12-07 二改（用户：「还能怎么优化更方便使用」）：
+           「自己写」原来跳到「自己调」那一整页——那一页是 `fixed` 打开的，
+           没有顶部页签条，改完只剩返回键，读作走进死胡同。现在**就地展开**一只
+           稿纸框：打字/粘贴当场写进同一份账，上面的预览是 sticky 的，边写边看。
+           想用「用格子调 / 卡片 / 字体」那几样时再点「更多 ›」出去。 */
+      '<div class="lk-sec" id="lkBubCssSec">气泡 CSS<small class="lk-sec-note">上传一份 .css，气泡当场换成那样；和「方案 → 自己调」是同一份</small></div>' +
+      /* 状态不在这儿重复一遍：卡片头右端那枚摘要（data-sum="css"）就是
+         「出厂色板 / 自己写的 · N 行 / 关着」——同一张卡里说两遍反而挤，
+         窄屏下还会把两枚按钮顶到换行（第一版实测 360 宽就折了）。 */
+      '<div class="row"><span class="k">换成文件<small>上传＝整段替换；和「自己调」同一份</small></span>' +
+      '<div class="lk-scope">' +
+      '<button class="pbtn ghost" id="lkBubCssUp" type="button">上传 .css</button>' +
+      '<button class="pbtn ghost" id="lkBubCssEdit" type="button">自己写</button>' +
+      '</div></div>' +
+      (CUS && CUS.css ? bubCssOnRow(CUS.on) : '') +
+      '<input type="file" id="lkBubCssFile" accept=".css,text/css" hidden>' +
+      '<div class="lk-bubcss-ed" id="lkBubCssEd" hidden>' +
+      '<textarea class="lk-code" id="lkBubCssCode" spellcheck="false" aria-label="气泡 CSS"' +
+      ' placeholder=".msg-bubble{border-radius:18px;border:1px solid #d9c8b4}&#10;.msg.msg-out .msg-bubble{background:#f7e9d8}">' +
+      XZ.esc(CUS && CUS.css ? CUS.css : '') + '</textarea>' +
+      '<div class="uc-codeft"><span class="hint" id="lkBubCssCount">' +
+      ((CUS && CUS.css) ? CUS.css.length : 0) + ' / ' + ((XZ.CustomLook && XZ.CustomLook.MAX_CSS) || 40000) + ' 字</span>' +
+      '<button class="pbtn ghost" id="lkBubCssPaste" type="button">粘 贴</button>' +
+      '<button class="pbtn ghost" id="lkBubCssClear" type="button">清 空</button>' +
+      '<button class="pbtn ghost" id="lkBubCssMore" type="button">更多 ›</button>' +
+      '</div></div>' +
+      '<p class="hint">写普通 CSS 就行（.msg-bubble / .msg.msg-out .msg-bubble）。上传后自动打开「用这套」；' +
+      '提问、问卷、占卜卡默认不吃这段，要吃得去「自己调 → 卡片」开。</p>' +
+
+      /* 卡片 CSS（2026-12-08）：气泡 CSS 被 core 的 cardBubGuard 默认挡在五张卡外面
+         （提问 / 问卷 / 占卜 / 擦雾 / 邀请各有自己的纸卡排版），所以卡片需要自己
+         一段通道。写在 settings.look.css.card（按人各一份），作用域只到卡片根类，
+         气泡一个字不碰；下面这块预览按同一段 CSS 上色，边写边看。
+         ⚠ 与「自己调 → 卡片」那五个开关不是一回事：那五个是「气泡 CSS 压不压到
+           卡片上」，这里才是「卡片自己长什么样」。 */
+      '<div class="lk-sec" id="lkCardCssSec">卡片 CSS<small class="lk-sec-note">只写给聊天里那五张卡，气泡与其它页都不动</small></div>' +
+      '<div class="lk-cc-chips">' +
+      [['ask', '提问卡'], ['svyc', '问卷卡'], ['divine', '占卜牌'], ['calmc', '擦雾卡'], ['invitec', '邀请卡']]
+        .map(function (o) {
+          return '<button type="button" class="lk-chip" data-cc-snip="' + o[0] + '">' + o[1] + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="lk-cc-pv" id="lkCcPv" data-cc-cur="ask">' +
+      '<div class="msg msg-in lk-cc-one is-on" data-cc-kind="ask"><div class="msg-bubble askc">' +
+      '<div class="askc-hd"><span class="askc-tag" aria-hidden="true">问</span>' +
+      '<span class="askc-type">提问 · 单选</span><span class="askc-st">等你答</span></div>' +
+      '<p class="askc-q">样例：今晚想问你一件事。</p>' +
+      '<div class="askc-opts tap">' +
+      '<button type="button" class="askc-opt is-tap"><span class="askc-no">1</span>' +
+      '<span class="askc-main"><span class="askc-t">先说</span></span><span class="askc-tick" aria-hidden="true"></span></button>' +
+      '<button type="button" class="askc-opt is-tap"><span class="askc-no">2</span>' +
+      '<span class="askc-main"><span class="askc-t">先不说</span></span><span class="askc-tick" aria-hidden="true"></span></button>' +
+      '</div></div></div>' +
+      /* 其余四张卡的小样（2026-12-08 二改）：结构照各自模块的真卡（survey.js / calm.js /
+         together.js / view-chuanxun 的占卜），点上面那枚名字切过来。 */
+      '<div class="msg msg-in lk-cc-one" data-cc-kind="svyc"><div class="msg-bubble svyc">' +
+      '<div class="svyc-hd"><span class="svyc-tag" aria-hidden="true">卷</span>' +
+      '<span class="svyc-t">问卷 · 2 题</span><span class="svyc-st">等你答</span></div>' +
+      '<div class="svyc-list"><div class="svyc-q"><div class="svyc-qt">' +
+      '<span class="svyc-no">1</span><span class="svyc-tx">样例：今天想做什么？</span>' +
+      '<span class="svyc-kind">单选</span></div></div></div></div></div>' +
+      '<div class="msg msg-in lk-cc-one" data-cc-kind="divine"><div class="msg-bubble divine">' +
+      '<div class="dtext"><span class="dcap">塔罗 · The Star</span><b>星星</b><i>希望</i>' +
+      '<small class="dcore">样例：抬头看见的那一点光。</small></div></div></div>' +
+      '<div class="msg msg-in lk-cc-one" data-cc-kind="calmc"><div class="msg-bubble calmc is-fog">' +
+      '<div class="calmc-pane"><span class="calmc-sky" aria-hidden="true"></span>' +
+      '<span class="calmc-frost" aria-hidden="true"></span>' +
+      '<span class="calmc-gloss" aria-hidden="true"></span>' +
+      '<b class="calmc-line" data-ta-skip="1">样例：起雾了，写在这里。</b></div>' +
+      '<div class="calmc-ft"><span class="calmc-cap">TA 写在起雾的玻璃上</span>' +
+      '<span class="calmc-go">擦开看</span></div></div></div>' +
+      '<div class="msg msg-in lk-cc-one" data-cc-kind="invitec"><div class="msg-bubble invitec" data-invite-state="wait">' +
+      '<div class="ivc-pane"><b class="ivc-line">样例：一起去踩两分钟雪？</b>' +
+      '<small class="ivc-sub">就两分钟，不走远</small></div>' +
+      '<div class="ivc-ft"><span class="ivc-cap">TA 邀你一起</span>' +
+      '<span class="ivc-btns"><button type="button" class="ivc-yes">来</button>' +
+      '<button type="button" class="ivc-no">等会儿</button></span></div></div></div>' +
+      '</div>' +
+      '<div class="lk-cc-ed" id="lkCcEd">' +
+      '<textarea class="lk-code" id="lkCardCss" spellcheck="false" aria-label="卡片 CSS"' +
+      ' placeholder=".askc{border-radius:10px}&#10;.askc-q{font-size:15px}">' +
+      XZ.esc((function () { var g0 = XZ.LookCss ? XZ.LookCss.of(cid) : null; return g0 ? g0.card : ''; })()) + '</textarea>' +
+      '<div class="uc-codeft"><span class="hint" id="lkCcCount">0 / ' +
+      ((XZ.LookCss && XZ.LookCss.MAX) || 20000) + ' 字</span>' +
+      '<button class="pbtn ghost" id="lkCcPaste" type="button">粘 贴</button>' +
+      '<button class="pbtn ghost" id="lkCcUp" type="button">上传 .css</button>' +
+      '<button class="pbtn ghost" id="lkCcClear" type="button">清 空</button>' +
+      '</div></div>' +
+      '<p class="hint lk-csswarn" id="lkCcWarn" hidden></p>' +
+      '<input type="file" id="lkCcFile" accept=".css,text/css" hidden>' +
+      '<p class="hint">点上面的名字切到那张卡的小样，并插一段起手样式；只写声明不写选择器时，五张卡一起吃到。' +
+      '这段不进气泡，也不动信箱和字卡库。</p>' +
+
       '<div class="lk-sec">颜色<small class="lk-sec-note">色板 + 任意取色；字色太接近底色会自动压到读得清的一档</small></div>' +
       /* 六行并成两块（2026-11-28 三改）：一块＝一侧的「色板 ＋ 底/字两个小色点」。 */
-      bubbleBlock('me', '我的气泡', '你说的话，底色和字色成对换', CU.meBg, CU.meInk, '#e9e9e9', '#272727') +
+      bubbleBlock('me', '我的气泡', '你说的话，底色和字色成对换', CU.meBg, CU.meInk, '#f4f4f5', '#272727') +
       bubbleBlock('ta', 'TA 的气泡', '对面说的话', CU.taBg, CU.taInk, '#ffffff', '#242424') +
       (XZ.lookGuard ? '<p class="hint" id="lkGuard">刚才的底色与字色太接近，字色已自动压到' +
         (XZ.lookGuard === 'ta' ? ' TA' : (XZ.lookGuard === 'me' ? ' 我' : '两侧')) + '读得清的一档。</p>' : '') +
 
-      '<div class="lk-sec">尺寸<small class="lk-sec-note">滑杆优先；自己调里写死的 CSS 会盖过这里</small></div>' +
-      rangeRow('fs', 'ext', '字号', '只改气泡正文，11–30', 11, 30, 1, E.fs, 15, 'px') +
+      '<div class="lk-sec">形状<small class="lk-sec-note">滑杆优先；自己调里写死的 CSS 会盖过这里</small></div>' +
       rangeRow('pad', 'ext', '内距', '左右内距 6–24，上下自动按比例', 6, 24, 1, E.pad, 14, 'px') +
       rangeRow('radius', 'ext', '圆角', '0–40，方到圆', 0, 40, 1, E.radius, 18, 'px') +
       '<div class="row lk-row"><span class="k">引用样式<small>引你话时那一小块长什么样，随气泡字色变</small></span>' +
       swatches('qstyle', L.qstyle) + '</div>' +
       rangeRow('opacity', 'ext', '气泡透明度', '100%＝完全不透', 0, 100, 1, E.opacity, 100, '%') +
-      rangeRow('textAdj', 'ext', '全局字号微调', '在这个站所有聊天字号上再加减几像素', 0, 12, 1, E.textAdj, 0, 'px') +
 
       '<div class="lk-sec">时间戳<small class="lk-sec-note">七档位置 + 颜色 + 微调</small></div>' +
       segRow('tstyle', 'ext', '位置', '默认「气泡下方」', TSTYLES, E.tstyle, 'under') +
@@ -9550,21 +15114,58 @@
       rangeRow('tdx', 'ext', '左右微调', '−40…40', -40, 40, 1, E.tdx, 0, 'px') +
       rangeRow('tdy', 'ext', '上下微调', '−40…40', -40, 40, 1, E.tdy, 0, 'px') +
 
+      '<div class="lk-sec">消息分组<small class="lk-sec-note">默认关闭；开启后，同一人在时间轴内接着说话，头像与时间只显示在第一条</small></div>' +
+      '<div class="row"><span class="k">连续消息分组<small>只合并普通消息；卡片、系统提示与不同联系人仍各自独立</small></span>' +
+      '<input type="checkbox" class="sw" id="lkMsgGroup"' + (msgGroupNow ? ' checked' : '') + '></div>' +
+      segRow('msgGroupMin', 'ext', '时间轴', '间隔内的连续消息算一组', [['1', '1 分钟'], ['3', '3 分钟'], ['5', '5 分钟'], ['10', '10 分钟']], msgGroupMin, 3) +
+
       '<div class="lk-sec">头像<small class="lk-sec-note">只改聊天页消息旁那一枚</small></div>' +
       segRow('avShape', 'ext', '形状', '圆或方', [['circle', '圆形'], ['square', '方形']], E.avShape, 'circle') +
+      /* 恢复默认气泡（2026-12-01，用户：「没有恢复默认气泡的功能」）：
+         原来只有每一行自己的 ↺，想「整套气泡回到出厂」得逐行点九下。
+         这一枚把气泡页写过的几组一次清掉（颜色/尺寸/引用/时间戳/头像形状）。
+         2026-12-04（用户：「为什么恢复默认气泡不包括恢复气泡css」）：
+         「自己调」里的 CSS／微调／字体，以及这一位正在用的气泡 CSS 方案
+         也一起还原——否则上传过气泡 CSS 的人点完这里气泡还是老样子，
+         看起来就像「恢复默认没反应」，换哪台设备都一样。方案池本身不删。
+         ⚠ 壁纸各有各的还原，别顺手一起清。
+         ⚠ 摆在页尾（2026-12-01）：它是破坏性动作，原来占着第一屏第一行，
+           整页读起来像「进来先问你要不要清空」。 */
+      '<div class="lk-foot-row" id="lkBubResetRow"><span class="k">恢复默认气泡<small>底色、字色、字号、内距、圆角、透明度、时间戳与头像形状，连同自己调的 CSS 与正在用的气泡方案</small></span>' +
+      '<button class="pbtn ghost" id="lkBubReset" type="button">恢复默认</button></div>' +
       '</div>' +
 
       /* ---- 页：底色 / 栏位 / 发送 / 输入 ---- */
       '<div class="lk-pane" data-p="page"' + paneHidden('page') + '>' +
-      /* 底色自调（2026-11-29）：出厂近白微纱，两个滑杆自己定。
-         ⚠ 只改白天；夜间底色是另一档，不跟着这两个滑杆走（见 applyLook 那段）。
-         值落 ext.bgLum / ext.veilPct，↺ 清回 null＝回出厂 CSS 那一档。 */
-      '<div class="lk-sec">底色<small class="lk-sec-note">出厂近白微纱；只改白天，夜间仍是深底</small></div>' +
-      rangeRow('bgLum', 'ext', '底色亮度', '255＝纯白，235＝浅灰；白卡靠边与影浮起', 235, 255, 1, E.bgLum, 248, '') +
+      /* 底色自调（2026-11-29）：出厂近白微纱；2026-12-05 补昼间窗光强度。
+         ⚠ 三格都只改白天；夜间与用户壁纸自动关掉光影。
+         值落 ext.bgLum / ext.veilPct / ext.lightPct，↺ 清回 null＝回出厂 CSS 那一档。 */
+      '<div class="lk-sec">底色<small class="lk-sec-note">出厂近白微纱＋柔和窗光；只改白天，夜间仍是深底</small></div>' +
+      rangeRow('bgLum', 'ext', '底色亮度', '255＝纯白，235＝浅灰；白卡靠边与影浮起', 235, 255, 1, E.bgLum, 245, '') +
       rangeRow('veilPct', 'ext', '墨纱浓度', '0＝全白，2%＝出厂微纱，越大越压暗壁纸', 0, 14, 1, E.veilPct, 2, '%') +
-      '<div class="lk-sec">顶栏与输入栏<small class="lk-sec-note">只压栏的底色，字和图标不跟着淡</small></div>' +
-      rangeRow('chrome.head', 'ext', '顶栏不透明度', '两枚浮钮与名牌的底', 0, 100, 1, E.chrome && E.chrome.head, 100, '%') +
-      rangeRow('chrome.input', 'ext', '输入栏不透明度', '两枚胶囊的底', 0, 100, 1, E.chrome && E.chrome.input, 100, '%') +
+      rangeRow('lightPct', 'ext', '光影强度', '0＝关闭窗光，100＝出厂光影；预览与真聊天同步', 0, 100, 1, E.lightPct, 100, '%', true) +
+      /* 顶栏 / 底栏（2026-12-02，用户：「无法美化聊天的顶部栏和底部栏」）：
+         原来只有两根不透明度滑杆，颜色无处可改；三档材质又只落在浮钮与底栏，
+         名字牌固定吃 --solid——顶栏一半不跟材质走。现在两栏各自可设底色与字色，
+         留空＝跟材质与主题走；不透明度滑杆照旧压在同一层底上。
+         ⚠ 名字牌默认仍用 --solid（见 CSS v275）：半透毛玻璃会透出底下的礼物图，
+           只有用户主动选色或降不透明度时才让位。 */
+      '<div class="lk-sec">顶栏与底栏<small class="lk-sec-note">名字与浮钮、输入胶囊与功能栏；留空＝跟材质与主题走</small></div>' +
+      /* 顶栏归一处（2026-12-04，用户「美化设置里就是很乱」）：顶栏的「位置／隐藏」
+         原来在「屏幕」格，颜色材质却在「页面」——同一个顶栏劈在两页。
+         现在四件全在这一节管完；「屏幕」格只剩面板高度、系统状态栏、开屏、底栏按钮这些真·设备件。
+         df 前缀 id 不变，接线照旧（本机账 cxTopShift/cxHeroHide）。 */
+      '<div class="row"><span class="k">顶栏上下位置<small>整条顶栏一起挪，名字头像不脱队</small></span>' +
+      '<div class="sf-ctl"><input type="range" id="dfTop" min="-20" max="160" step="1" value="' + devTop + '" aria-label="顶栏上下位置">' +
+      '<span class="sf-val" id="dfTopVal">' + devTopRead(devTop) + '</span></div></div>' +
+      '<div class="row"><span class="k">隐藏顶栏<small>藏起来后顶部留一枚很小的 ⌄，点它请回来</small></span>' +
+      '<input type="checkbox" class="sw" id="dfHide"' + (XZ.cxHeroHide && XZ.cxHeroHide() ? ' checked' : '') + '></div>' +
+      rangeRow('chrome.head', 'ext', '顶栏不透明度', '名字牌与两枚浮钮的底；字和图标不跟着淡', 0, 100, 1, E.chrome && E.chrome.head, 100, '%') +
+      colorRow('headBg', 'ext', '顶栏底色', '', E.headBg, '#ffffff') +
+      colorRow('headInk', 'ext', '顶栏字色', '名字、天气与两枚浮钮', E.headInk, '#3f3f3f') +
+      rangeRow('chrome.input', 'ext', '底栏不透明度', '输入胶囊与功能栏的底；字和图标不跟着淡', 0, 100, 1, E.chrome && E.chrome.input, 100, '%') +
+      colorRow('inputBg', 'ext', '底栏底色', '', E.inputBg, '#ffffff') +
+      colorRow('inputInk', 'ext', '底栏字色', '输入文字与一排图标', E.inputInk, '#3f3f3f') +
       '<div class="row"><span class="k">页面主题<small>雪天＝霜林＋霜玻璃气泡；原样＝出厂近白微纱</small></span>' +
       '<div class="seg" id="lkSkin">' +
       [['snow', '雪天'], ['plain', '原样']].map(function (o) {
@@ -9575,20 +15176,119 @@
       [['glass', '毛玻璃'], ['dark', '黑色半透'], ['solid', '实底']].map(function (o) {
         return '<button type="button" data-v="' + o[0] + '"' + (XZ.chromeMat() === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>';
       }).join('') + '</div></div>' +
-
+      /* 翻页节并入顶栏（2026-12-04）：只剩一行的节不再单独占一节标题。
+         「主题与主色 · 去调整」那一行 2026-11-28 撤了：主题现在是「外观」页签条上的同级一枚，
+         同一页里再摆一条指路＝两条入口指向同一处。 */
+      '<div class="row"><span class="k">翻历史淡出顶栏<small>往上翻历史时头像和名字淡下去让位</small></span>' +
+      '<input type="checkbox" class="sw" id="lkHeroFade"' + (XZ.data.settings.heroFade === true ? ' checked' : '') + '></div>' +
       '<div class="lk-sec">发送与输入<small class="lk-sec-note">发送键、正在输入、占位文字 · 色留空＝随材质</small></div>' +
       colorRow('sendBg', 'ext', '发送键底色', '', E.sendBg, '#e5e5e5') +
       colorRow('sendInk', 'ext', '发送键图标色', '', E.sendInk, '#242424') +
-      segRow('sendHide', 'ext', '发送键', '隐藏后回车仍可发', [['show', '显示'], ['hide', '隐藏']], E.sendHide ? 'hide' : 'show', 'show') +
+      segRow('sendHide', 'ext', '发送键', '隐藏后回车仍可发；换行档会自动请回来', [['show', '显示'], ['hide', '隐藏']], E.sendHide ? 'hide' : 'show', 'show') +
+      /* 回车键（2026-12-03 二改）：手机端输入法的回车键**就是**发送键，默认
+         「发送」；不想让回车寄出就选「换行」——换行时聊天页里照常有「↵」按钮，
+         点它就在光标处加一行。 */
+      segRow('enterSend', 'ext', '回车键', '发送＝回车直接寄出（默认）；换行＝回车打一行，另有「↵」按钮',
+        [['newline', '换行'], ['send', '发送']], enterNow ? 'send' : 'newline', enterDflt) +
       colorRow('typingInk', 'ext', '正在输入色', '等 TA 挑话时那三点', E.typingInk, '#3f6b86') +
       colorRow('phInk', 'ext', '占位文字色', '「写一句」那几个字', E.phInk, '#8a8a8a') +
       segRow('phHide', 'ext', '占位文字', '隐藏后输入框仍是空的，只是不提示', [['show', '显示'], ['hide', '隐藏']], E.phHide ? 'hide' : 'show', 'show') +
 
-      '<div class="lk-sec">翻页<small class="lk-sec-note">跟整站走的那几件</small></div>' +
-      /* 「主题与主色 · 去调整」那一行 2026-11-28 撤了：主题现在是「外观」页签条上的同级一枚，
-         同一页里再摆一条指路＝两条入口指向同一处。 */
-      '<div class="row"><span class="k">翻历史淡出顶栏<small>往上翻历史时头像和名字淡下去让位</small></span>' +
-      '<input type="checkbox" class="sw" id="lkHeroFade"' + (XZ.data.settings.heroFade === true ? ' checked' : '') + '></div>' +
+      /* 其它页面 CSS（2026-12-08）：聊天页壳已经能在「自己调 → 写 CSS」里写
+         （那段作用域是整个 .cx，.cx-hero / .composer / .atmo 都进得去）；这里补的是
+         **别的页面**——信箱、字卡库、外卖这些页现在没有位置放自由 CSS。
+         写法与卡片那段同一本账（settings.look.css.pages，按人各一份），
+         作用域是 `body[data-view^="页名"]`（前缀：子页如 watch/contact、
+         records/calls 也一起覆盖），一页一份、互不串。
+         ⚠ 面板里没有那页可预览，所以给一枚「去这一页看」：关面板、直接走路由过去。
+         ⚠ 2026-12-08 二改：下拉里三页标了「含…」，那是子页并进父页——别再单列。 */
+      '<div class="lk-sec">其它页面<small class="lk-sec-note">信箱 / 字卡库 / 外卖这些页，一页写一份；只染选中的那一页（含它的子页）</small></div>' +
+      '<div class="row"><span class="k">改哪一页<small>换一页各自留着自己的那份</small></span>' +
+      '<select class="lk-pgsel" id="lkPgCssSel" aria-label="要改哪一页">' +
+      [['letter', '信箱'], ['cards', '字卡库'], ['takeout', '外卖'], ['shop', '商场'],
+        ['period', '经期记录'], ['profile', '联系人主页'],
+        ['records', '记录与统计（含通话明细）'], ['watch', '监视（含某一位）'], ['spirit', '精神体'],
+        ['settings', '设置'], ['feats', '功能开关']].filter(function (o) {
+          /* 功能开关里收起的那一页不再列（2026-12-08）：选了也只会被深链守卫弹回聊天页。 */
+          var fid = { letter: 'letter', cards: 'lib', takeout: 'takeout', shop: 'gift',
+            period: 'period', records: 'records', spirit: 'spirit' }[o[0]];
+          return !fid || !XZ.featOn || XZ.featOn(fid);
+        }).map(function (o) {
+        return '<option value="' + o[0] + '">' + o[1] + '</option>';
+      }).join('') + '</select></div>' +
+      /* 这一页能改什么：类名清单 + 两枚起手片段（跟卡片那张对齐）。JS 按选中页重画。 */
+      '<div class="lk-pg-hint" id="lkPgHint"></div>' +
+      '<div class="lk-pg-ed" id="lkPgEd">' +
+      '<textarea class="lk-code" id="lkPgCss" spellcheck="false" aria-label="这一页的 CSS"' +
+      ' placeholder=".lib-tab{border-radius:10px}">' +
+      XZ.esc((function () { var g1 = XZ.LookCss ? XZ.LookCss.of(cid) : null; return (g1 && g1.pages.letter) || ''; })()) + '</textarea>' +
+      '<div class="uc-codeft"><span class="hint" id="lkPgCount">0 / ' +
+      ((XZ.LookCss && XZ.LookCss.MAX) || 20000) + ' 字</span>' +
+      '<button class="pbtn ghost" id="lkPgPaste" type="button">粘 贴</button>' +
+      '<button class="pbtn ghost" id="lkPgUp" type="button">上传 .css</button>' +
+      '<button class="pbtn ghost" id="lkPgClear" type="button">清 空</button>' +
+      '<button class="pbtn ghost" id="lkPgGo" type="button">去这一页看 ›</button>' +
+      '</div></div>' +
+      '<p class="hint lk-csswarn" id="lkPgWarn" hidden></p>' +
+      '<input type="file" id="lkPgFile" accept=".css,text/css" hidden>' +
+      '<p class="hint">这格只染选中的那一页（气泡、卡片、其它页都不动）。改完点「去这一页看」' +
+      '就能看见效果——美化面板里没有这一页的预览。@import 会被剥掉。</p>' +
+
+      '</div>' +
+
+      /* ---- 屏幕（2026-12-03 顶部独立 tag；2026-12-04 用户「不需要有跳转」内嵌化）：
+         屏幕适配两根滑杆与开屏相册直接摊在这一格里，不再点按钮跳出——
+         落账口与 openScreenFit / openBootPic sheet 完全同一批（cxTopShiftSet /
+         cxPanelSet / bootPics* 共享口），不另存账。
+         ⚠ 内嵌版控件 id 一律 df* / db* 前缀：sheet 版（sf* / bp*）与本格可能同时挂在
+           DOM 上（路由页 pane-host 与弹层共存），同 id 会被 querySelector 拿错。
+         底栏按钮仍是跳转：它是整页拖拽编辑器，不是设置项，摊进来没法用。 */
+      '<div class="lk-pane" data-p="dev"' + paneHidden('dev') + '>' +
+      /* 2026-12-04（用户「美化设置里就是很乱」）：顶栏上下位置／隐藏顶栏两行挪进
+         「页面」格的「顶栏与底栏」节——同一个顶栏不再劈在两页。这一格只剩
+         真正的设备件：系统状态栏、面板高度、开屏图片、底栏按钮。 */
+      '<div class="lk-sec">面板与状态栏<small class="lk-sec-note">记本机，不随存档走 · 长按顶栏／底栏也能现场调</small></div>' +
+      (devApkOn ? '<div class="row"><span class="k">显示系统状态栏<small>开着露出手机状态栏；关掉保持全屏，顶栏自动避开刘海和挖孔</small></span>' +
+      '<input type="checkbox" class="sw" id="dfSb"' + (devSbShown ? ' checked' : '') + '></div>' : '') +
+      '<div class="row"><span class="k">面板高度<small>表情包、礼物、外卖、字卡抽屉、提问共用同一个上限</small></span>' +
+      '<div class="sf-ctl"><input type="range" id="dfPan" min="' + (XZ.cxPanelMin || 24) + '" max="' + (XZ.cxPanelMax || 80) + '" step="1" value="' + devPan + '" aria-label="底栏面板高度">' +
+      '<span class="sf-val" id="dfPanVal">' + devPanRead(devPan) + '</span></div></div>' +
+      '<div class="lk-qrow"><span class="lk-qlab">快选</span>' +
+      [40, 48, 60].map(function (p) {
+        return '<button type="button" class="lk-qbtn' + (devPan === p ? ' on' : '') + '" data-dpp="' + p + '">' + p + '%</button>';
+      }).join('') + '</div>' +
+      '<div class="row"><span class="k">回到默认<small>顶栏与面板高度一起回到出厂</small></span>' +
+      '<button class="pbtn ghost" id="dfReset" type="button">回 到</button></div>' +
+      '<div class="lk-sec">开屏<small class="lk-sec-note">图片 / 混合 / 随机天气窗景 · 每日寄语都有</small></div>' +
+      '<div class="row"><span class="k">开屏模式<small>混合＝每次打开随机选图片或天气窗景</small></span>' +
+      '<div class="seg" id="dbBootMode">' +
+      '<button type="button" data-boot-mode="image"' + (XZ.bootMode() === 'image' ? ' class="on"' : '') + '>图片</button>' +
+      '<button type="button" data-boot-mode="mix"' + (XZ.bootMode() === 'mix' ? ' class="on"' : '') + '>混合</button>' +
+      '<button type="button" data-boot-mode="scene"' + (XZ.bootMode() === 'scene' ? ' class="on"' : '') + '>天气窗景</button>' +
+      '</div></div>' +
+      '<div id="dbMixPanel" hidden>' +
+      '<div class="boot-mix-card">' +
+      '<div class="boot-mix-hd"><b>两种开屏随机混用</b><span id="dbBootMixRead">图片 50% · 天气窗景 50%</span></div>' +
+      '<input type="range" id="dbBootMix" min="0" max="100" step="1" value="' + XZ.bootMix() + '" aria-label="混合模式里的图片概率">' +
+      '<div class="boot-mix-ends"><span>天气窗景 <b id="dbBootMixScene">50%</b></span><span>图片 <b id="dbBootMixImg">50%</b></span></div>' +
+      '<small>没有照片时自动使用天气窗景，不会开成空白。</small>' +
+      '</div></div>' +
+      '<div id="dbPicPanel">' +
+      '<div class="bpic-gal" id="dbGal"></div>' +
+      '<div class="row"><span class="k">添加照片<small>可一次选好几张，压到够用的尺寸再存</small></span>' +
+      '<label class="pbtn ghost lk-up">加 图<input type="file" id="dbFile" accept="image/*" multiple hidden></label></div>' +
+      '<div class="row" id="dbClearRow"><span class="k">清空相册<small>只清照片，不删天气窗景模式</small></span>' +
+      '<button class="pbtn ghost" id="dbClear" type="button">清 空</button></div>' +
+      '</div>' +
+      '<div id="dbScenePanel" hidden>' +
+      '<div class="boot-mode-note"><b>一扇会换天气的窗</b><span>晴天、多云、下雨、雷雨、下雪、日落、夜晚、雾天、雨后、春日，随机搭配清晨、午后、傍晚与夜晚。</span><small>窗外景色与雨滴、雪花、云朵、花瓣一起变化；室内窗户、窗帘、窗台与暖光保持不变。</small></div>' +
+      '</div>' +
+      '<div class="row"><span class="k">看一眼开屏<small>按当前模式当场重放一次</small></span>' +
+      '<button class="pbtn ghost" id="dbLook" type="button">看 一 眼</button></div>' +
+      '<div class="lk-sec">底栏按钮<small class="lk-sec-note">两行图标的顺序和位置 · 整页编辑器</small></div>' +
+      '<div class="row"><span class="k">底栏按钮<small>点了进整页编辑器，排完点返回</small></span>' +
+      '<button class="pbtn ghost" data-dev="barbtn" type="button">去 编 辑</button></div>' +
+      '<p class="hint">这几件只影响这台设备：换设备要重新调。</p>' +
       '</div>' +
 
       /* ---- 背景：图库 / 铺满 / 位置缩放 ---- */
@@ -9621,10 +15321,12 @@
       /* ---- 方案：保存 / 预览 / 应用 / 改名 / 删除 / 导出 / 导入 ---- */
       '<div class="lk-pane" data-p="sch"' + paneHidden('sch') + '>' +
       '<div class="lk-sec">保存当前<small class="lk-sec-note">把现在这套外观存成一个方案，随时换回来</small></div>' +
-      '<div class="row"><span class="k">方案名<small>最多 20 字</small></span>' +
-      '<input class="input lk-sch-in" id="lkSchName" maxlength="20" placeholder="例如：雾蓝夜" autocomplete="off"></div>' +
-      '<div class="row"><span class="k"></span>' +
-      '<button class="pbtn ghost" id="lkSchSave" type="button">存 成 方 案</button></div>' +
+      /* 名字与「存成方案」同一行（2026-12-01）：原来分两行、第二行左边空一格，
+         中间空出半屏，读作「表单没画完」。 */
+      '<div class="row lk-sch-new"><span class="k">方案名<small>最多 20 字</small></span>' +
+      '<div class="lk-sch-form">' +
+      '<input class="input lk-sch-in" id="lkSchName" maxlength="20" placeholder="例如：雾蓝夜" autocomplete="off">' +
+      '<button class="pbtn ghost" id="lkSchSave" type="button">存成方案</button></div></div>' +
       '<div class="lk-sec">我的方案<small class="lk-sec-note">预览会先套上看，随时还原</small></div>' +
       '<div class="lk-sch-list" id="lkSchList"></div>' +
       '<p class="hint" id="lkSchEmpty">还没有存过方案。</p>' +
@@ -9635,7 +15337,11 @@
       '<div class="row"><span class="k">导入方案<small>贴一段或选一个 .json；导入前会自动备份当前外观</small></span></div>' +
       '<textarea class="lk-code" id="lkImpIn" spellcheck="false" placeholder="把导出的 JSON 贴在这里"></textarea>' +
       '<div class="row"><span class="k"></span>' +
-      '<div class="lk-scope"><label class="pbtn ghost lk-up">选文件<input type="file" id="lkImpFile" accept=".json,application/json" hidden></label>' +
+      '<div class="lk-scope">' +
+      /* 粘贴（2026-12-03）：这只框本来就是拿来贴一段 JSON 的，给一枚明确入口，
+         不指望系统长按选词条（部分 ROM 起不来）。 */
+      '<button class="pbtn ghost" id="lkImpPaste" type="button">粘 贴</button>' +
+      '<label class="pbtn ghost lk-up">选文件<input type="file" id="lkImpFile" accept=".json,application/json" hidden></label>' +
       '<button class="pbtn ghost" id="lkImpGo" type="button">导 入</button></div></div>' +
       /* 自己调（2026-11-28）：它原来是六枚子页签之一，跟「气泡/页面」平起平坐；
          其实是给会写 CSS 的人准备的进阶口——收进方案页尾巴当一行，点开是原来那一整页。 */
@@ -9665,15 +15371,31 @@
         return '<div class="lk-pane" data-p="user"' + paneHidden('user') + '>' +
           '<div class="lk-sec">用格子调<small class="lk-sec-note">不用写代码，点一格就变</small></div>' +
           tuneRow('pad', '气泡内距', '字挨得多紧') +
-          tuneRow('fs', '气泡字号', '只改气泡正文') +
           tuneRow('lh', '行高', '一行与一行之间') +
           tuneRow('sh', '气泡阴影', '浮起来的深浅') +
           tuneRow('bd', '气泡描边', '给气泡一道边') +
+          '<p class="hint">气泡字号不在这里——回「气泡」页第一行拖那根滑杆（只有那一处真源，别再写死 font-size）。</p>' +
+          /* 卡片开关（2026-12-04，用户：「提问功能发送的卡片现在莫名其妙直接应用上传的
+             气泡 css 了」）：卡片本体也是 .msg-bubble，但各自有一套纸卡排版；这段
+             CSS 默认只挂在普通气泡上，哪一类卡点名打开才吃（默认全关）。
+             判据在 core 的 cardBubGuard（选择器末节 .msg-bubble 挂 :not() 豁免），
+             这里只是那一份名单的回显与写口——别在面板里另写一套类名。 */
+          '<div class="lk-sec">卡片<small class="lk-sec-note">这段 CSS 默认不压在卡片上，打开哪一类哪一类才吃</small></div>' +
+          (XZ.CARD_BUB || []).map(function (p) {
+            return '<div class="row"><span class="k">' + p.n + '<small>' + p.d + '</small></span>' +
+              '<input type="checkbox" class="sw" data-uc-card="' + p.k + '"' +
+              (c.cards[p.k] ? ' checked' : '') + '></div>';
+          }).join('') +
+          '<p class="hint">提问、问卷这些卡有自己的纸卡排版，气泡的底色、内距、圆角压上去会把卡挤歪；' +
+          '默认让它们保持原样。想让某一类也跟着气泡走，打开它就行（字体文件不受这一条影响，照样全聊天都用）。</p>' +
           '<div class="lk-sec">写 CSS<small class="lk-sec-note">会包进聊天页，不影响信箱和字卡库</small></div>' +
           '<div class="uc-codewrap">' +
           '<textarea class="lk-code" id="ucCode" spellcheck="false" placeholder=".msg-bubble{border-radius:18px;border:1px solid #d9c8b4}&#10;.msg.msg-out .msg-bubble{background:#f7e9d8}"' +
           ' aria-label="自定义 CSS">' + XZ.esc(c.css) + '</textarea>' +
           '<div class="uc-codeft"><span class="hint" id="ucCount">' + c.css.length + ' / ' + UC.MAX_CSS + ' 字</span>' +
+          /* 粘贴（2026-12-03）：这只框就是用来贴一段 CSS 的；系统长按条在部分
+             ROM 的 WebView 起不来，给一枚明确入口（同聊天底栏/字卡库那几处）。 */
+          '<button class="pbtn ghost" id="ucCssPaste" type="button">粘 贴</button>' +
           '<button class="pbtn ghost" id="ucCssUp" type="button">传 .css 文件</button>' +
           '<button class="pbtn ghost" id="ucCssClear" type="button">清空</button>' +
           /* 真的 input 留在 DOM 里（隐藏）：点按钮开它；量具与无障碍都按 input 找。 */
@@ -9682,6 +15404,29 @@
           '</div>' +
           '<p class="hint">直接贴选择器就行（.msg-bubble、.msg.msg-out .msg-bubble、.mav…）。写的时候上面预览立刻跟着变；' +
           '停笔片刻自动存，不用逐字存。@import 会被剥掉，别指望外链样式。</p>' +
+          /* 能改什么（2026-12-08）：这段 CSS 的作用域从来就是**整个聊天页**（.cx），
+             页壳（顶栏/底栏/浮钮/天气层）一直写得进去——只是没人说，用户以为它只管气泡。
+             不另开第三只框（那会变成两份账、谁盖谁看运气），就地给一张对照表＋四段起手样式。 */
+          '<div class="uc-what">' +
+          '<button type="button" class="uc-what-t" id="ucWhatT" aria-expanded="false" aria-controls="ucWhatB">' +
+          '能改什么？气泡之外还有页壳</button>' +
+          '<div class="uc-what-b" id="ucWhatB" hidden>' +
+          '<p class="hint">这段的作用域是<strong>整个聊天页</strong>（不会漏到信箱和字卡库）。除了气泡，这些也归它管：</p>' +
+          '<ul class="uc-what-list">' +
+          '<li><code>.cx-hero</code> / <code>.cx-hero-bg</code> 顶栏与它的底</li>' +
+          '<li><code>.cx-fab</code> 顶栏那两枚圆钮（菜单、通话）</li>' +
+          '<li><code>.composer</code> 底栏整块；<code>.composer-row</code> 输入那一行</li>' +
+          '<li><code>.atmo</code> 天气层（雪、雨、落叶都在这层）</li>' +
+          '<li><code>.cx-tonew</code>「回到最新」、<code>.cx-findbar</code> 搜索小条、<code>.cx-watch</code> 被监视小标</li>' +
+          '</ul>' +
+          '<p class="hint">想改卡片（提问/问卷/占卜）去气泡页的「卡片 CSS」；想改别的页面去「页面 → 其它页面」——' +
+          '它们各有各的一份，不会互相盖。</p>' +
+          '<div class="lk-cc-chips">' +
+          [['hero', '顶栏圆角'], ['composer', '底栏磨砂'], ['fab', '浮钮换形'], ['atmo', '天气调淡']]
+            .map(function (o) {
+              return '<button type="button" class="lk-chip" data-uc-snip="' + o[0] + '">' + o[1] + '</button>';
+            }).join('') +
+          '</div></div></div>' +
           '<div class="lk-sec">字体<small class="lk-sec-note">传一份上去，气泡正文就用它</small></div>' +
           '<div class="row"><span class="k">当前字体<small>' + XZ.esc(fontLabel) + '</small></span>' +
           '<button class="pbtn ghost" id="ucFontUp" type="button">' + (c.fontKey ? '换 一 份' : '选 一 份') + '</button></div>' +
@@ -9714,6 +15459,37 @@
       '</div>',
 
       function (bd) {
+        /* 第二级分段（2026-12-08）：美化设置里每枚顶层页签内部还是长条
+           （聊天 1362px / 页面 1261px），430 宽也要滑一屏多。这里按节头切段：
+             聊天 → 字号与字体 / 气泡 / 其它
+             页面 → 底色 / 顶栏与底栏 / 发送与输入
+           ⚠ 必须在 custom-look 的 wrapCards 之前（那边已改成穿透 data-pseg-body），
+             否则卡片把节头当普通节点、一张卡都包不出来。
+           ⚠ 预览（#lkPv）、范围条（#lkScope）、页头都留在段外：它们的兄弟节点
+             在第一个 .lk-sec 之前，sectionSeg 的 cur 还是 null，自然不动。 */
+        try {
+          if (XZ.sectionSeg) {
+            XZ.sectionSeg(bd.querySelector('.lk-pane[data-p="bub"]'), {
+              key: 'ap-bub', headSel: '.lk-sec',
+              groups: [
+                { k: 'font', n: '字号', heads: ['字号'] },
+                { k: 'bub', n: '气泡', heads: ['气泡CSS', '颜色', '形状'] },
+                { k: 'more', n: '其它', heads: ['时间戳', '消息分组', '头像'] }
+              ]
+            });
+            XZ.sectionSeg(bd.querySelector('.lk-pane[data-p="page"]'), {
+              key: 'ap-page', headSel: '.lk-sec',
+              groups: [
+                { k: 'base', n: '底色', heads: ['底色'] },
+                { k: 'bar', n: '顶栏与底栏', heads: ['顶栏与底栏'] },
+                { k: 'input', n: '发送与输入', heads: ['发送与输入'] },
+                /* 其它页面（自由 CSS）：2026-12-08 并行线加的这一节，单独一段，
+                   别让它跟着「发送与输入」混进去。 */
+                { k: 'pages', n: '其它页面', heads: ['其它页面'] }
+              ]
+            });
+          }
+        } catch (e) {}
         /* tag：只切 pane、不重画面板。存 lookTab，下次进来停在同一块。
            从「外观」页签条点名进来时没有这条页签条，整段跳过（null 守卫）。 */
         var tabs = bd.querySelector('#lkTabs');
@@ -9729,6 +15505,14 @@
           /* 入口跟着当前页签走：页/背景落 chr，其余落 bub（wireLiveBtn 点的时候现读）。 */
           var liveBtn = bd.querySelector('#lkLive');
           if (liveBtn) liveBtn.setAttribute('data-live', (t === 'page' || t === 'bg') ? 'chr' : 'bub');
+          /* 样张跟着页签换（页/背景＝迷你页，其余＝两枚气泡） */
+          var pvEl = bd.querySelector('#lkPv');
+          if (pvEl) {
+            var m2 = (t === 'page' || t === 'bg') ? 'page' : 'bub';
+            pvEl.setAttribute('data-pvm', m2);
+            pvEl.innerHTML = pvInner(m2);
+            fitLookPv(bd);
+          }
           bd.scrollTop = 0;
         });
 
@@ -9740,6 +15524,7 @@
           if (!b2) return;
           XZ.data.settings.look.lookScope = b2.getAttribute('data-scope');
           XZ.save();
+          XZ.lkKeepScroll();        /* 换范围不换页：滑到哪儿，回来还在那儿 */
           XZ.closeSheet();
           XZ.openBeautySettings(fixed);
         });
@@ -9750,35 +15535,688 @@
         /* 面板里这块活预览滚到控件区时收成一条，边看边调不挡手。 */
         var pvEl = bd.querySelector('#lkPv');
         if (pvEl) {
+          /* v302 那条（`.pane-body{overflow-anchor:none}`）只治了路由页；
+             弹层版（`.sheet-bd`）同样的病：预览一塌 240px，Chrome 的滚动锚定
+             把这 240 从 scrollTop 里扣掉——刚滚下去又弹回顶上（2026-12-07 二改
+             的「重开回原处」量具当场撞见）。这里只给「有预览的这块」关掉锚定。 */
+          bd.classList.add('lk-no-anchor');
           var pbody = bd.closest ? bd.closest('.pane-body') : null;
+          /* 塌缩判据与余量（2026-12-09，iPhone 17 Pro Max · iOS 27.2 · 添加到主屏）：
+             原来按 `scrollTop > 40` 收成 is-mini。预览一收就矮 224px，而「字号与字体」
+             这一段整页只比屏幕高 231px（440×894 实测）——一收整页反而比屏幕还矮，
+             滚动位置被夹回 7；夹回后又按 y<=40 展开，展开后又够滚，于是「收 → 归零 →
+             展」一直抖，读起来就是页面弹跳、没法用。现在两件一起改：
+               ① 只在预览真的吸到滚动口顶部才收（跟滚动口的 rect.top 比，不能拿 0 比；
+                  路由页 .pane-body 上沿在页签条下 134px）。没吸顶时它本来就跟着内容
+                  往上走，不该在屏幕中间忽然缩一下（那一下也是 224px 的跳）。
+               ② 收之前用「在顶上量好的塌缩量」算余量：塌完剩下的滚动范围不够停在
+                  当前位置（留 24px）就不收，并且这次吸顶期内不再试（miniBlocked）——
+                  短面板保持整块，不把滚动范围收没，也就没有可抖的东西。
+             往回滑：预览离开吸顶位就展开，同样不抖。
+             ⚠ 别改回 `y > 40`：阈值贴着顶时，塌缩量与可滚余量会互相追成死循环。 */
+          var miniBlocked = false;
+          /* 塌缩会让预览矮多少：先量一次存着，收之前用它算余量再决定要不要加类。
+             ⚠ 不能「先加类再量」——加类那一拍浏览器已经按新高度夹过 scrollTop 了
+             （短面板滚到底 231 被夹成 7），撤回后还得把位置写回去，会顿一下。
+             量的时候必须在顶上（y 很小）：加类/摘类都在同一拍里做完，不落画面；
+             滚动回顶与面板新建时各刷一次。 */
+          var miniDelta = -1;
+          var measureMiniDelta = function () {
+            if (pvEl.classList.contains('is-float')) return;   /* 浮动宽度不同，量了也不准 */
+            var h0 = pvEl.offsetHeight;
+            pvEl.classList.add('is-mini');
+            var h1 = pvEl.offsetHeight;
+            pvEl.classList.remove('is-mini');
+            miniDelta = Math.max(0, h0 - h1);
+          };
           var onScroll = function () {
             var y = bd.scrollTop || (pbody ? pbody.scrollTop : 0);
-            pvEl.classList.toggle('is-mini', y > 40);
+            /* 浮动中的预览不跟着收成 is-mini（2026-12-05）：那是吸顶态为了不挡控件
+               的样子；拖走之后由用户自己决定看多大（折叠仍有「收起预览」那一枚）。 */
+            if (pvEl.classList.contains('is-float')) return;
+            var mini = pvEl.classList.contains('is-mini');
+            var sc = pbody || bd;
+            /* 吸顶判据要跟滚动口的顶对齐：路由页的 .pane-body 上沿在页签条下面，
+               rect.top 永远不会到 0（430×920 时停在 134），拿 0 比就永远判不中。 */
+            var scTop = sc.getBoundingClientRect().top + (sc.clientTop || 0);
+            var pinned = pvEl.getBoundingClientRect().top <= scTop + 0.5;
+            if (!pinned || y <= 8) {
+              miniBlocked = false;
+              if (mini) pvEl.classList.remove('is-mini');
+              if (y <= 8) measureMiniDelta();
+              return;
+            }
+            if (mini || miniBlocked) return;
+            if (miniDelta < 0) measureMiniDelta();
+            /* 余量不够就干脆别收（miniBlocked 到离开吸顶位为止）：短面板保持整块，
+               滚动范围不会先被收没再弹回来——原来那圈「收 → 归零 → 展」就是它。 */
+            if ((sc.scrollHeight - miniDelta - sc.clientHeight) < y + 24) { miniBlocked = true; return; }
+            pvEl.classList.add('is-mini');
+            /* 双保险：真矮得比缓存多、浏览器还是夹了位置，撤回并把位置放回去。 */
+            if ((sc.scrollHeight - sc.clientHeight) < y + 8) {
+              pvEl.classList.remove('is-mini');
+              try { sc.scrollTop = y; } catch (e) {}
+              miniBlocked = true;
+            }
           };
           bd.addEventListener('scroll', onScroll);
           if (pbody) pbody.addEventListener('scroll', onScroll);
+          /* fitLookPv 会把真样张的高度按栏宽重定，塌缩量得在那之后再量一次。 */
+          pvEl.__mlMeasureMini = measureMiniDelta;
           onScroll();
         }
 
         /* 说明开关：默认收起灰说明，控件压成一行；点开才回到「标题＋解释＋控件」的详尽版。
-           不进 data、不随整档导出（跟 view 档位一样是本机偏好）。 */
-        var helpOn = false;
-        try { helpOn = localStorage.getItem('xuzika-look-help') === '1'; } catch (e) {}
-        bd.classList.toggle('lk-tight', !helpOn);
-        var helpEl = bd.querySelector('#lkHelp');
-        if (helpEl) {
-          var paintHelp = function () {
-            helpEl.setAttribute('aria-pressed', helpOn ? 'true' : 'false');
-            helpEl.textContent = helpOn ? '收起说明' : '说明';
-          };
-          paintHelp();
-          helpEl.addEventListener('click', function () {
-            helpOn = !helpOn;
-            bd.classList.toggle('lk-tight', !helpOn);
-            try { localStorage.setItem('xuzika-look-help', helpOn ? '1' : '0'); } catch (e) {}
-            paintHelp();
-          });
+           不进 data、不随整档导出（跟 view 档位一样是本机偏好）。
+           2026-12-01：具体实现挪到 wireLookHelp（主题/横幅/装扮共用同一份偏好与按钮）。 */
+        wireLookHelp(bd);
+        /* 真页面小样按栏宽等比缩放（2026-12-02）；页签切换重画后也再量一次。 */
+        fitLookPv(bd);
+        (function () {
+          var pvNow = bd.querySelector('#lkPv');
+          if (pvNow && pvNow.__mlMeasureMini) pvNow.__mlMeasureMini();
+        })();
+
+        /* 这一位有自己的设置 + 气泡实际字号（2026-12-03）：
+           ① 提示条只在「改全部」且这位有覆盖时出现，摘要谁盖着谁，并给一键跟随；
+           ② 「字号微调」不为 0 时在尺寸区写一行「实际 19px（15 ＋ 4）」——
+              用户拖大后盯「字号」那行找不到原因，就是少了这句。 */
+        var ovNote = bd.querySelector('#lkOvNote');
+        function ovBits() {
+          var by = (XZ.data.settings.lookByCid || {})[cid];
+          if (!by) return [];
+          var bits = [], E2 = (by.ext && typeof by.ext === 'object') ? by.ext : null;
+          if (E2) {
+            if (typeof E2.fs === 'number') bits.push('字号 ' + E2.fs + 'px');
+            if (typeof E2.textAdj === 'number' && E2.textAdj) bits.push('字号微调 ' + (E2.textAdj > 0 ? '+' : '') + E2.textAdj + 'px');
+            if (E2.tstyle) {
+              var tn = '时间戳';
+              for (var i = 0; i < TSTYLES.length; i++) if (TSTYLES[i][0] === E2.tstyle) tn = TSTYLES[i][1];
+              bits.push('时间戳 ' + tn);
+            }
+            if (typeof E2.tdx === 'number' || typeof E2.tdy === 'number' || E2.tink) bits.push('时间戳位置/颜色');
+            if (typeof E2.pad === 'number' || typeof E2.radius === 'number' || typeof E2.opacity === 'number') bits.push('气泡尺寸');
+            if (E2.avShape) bits.push('头像形状');
+            if (E2.msgGroup !== undefined) bits.push('消息分组 ' + (E2.msgGroup ? (E2.msgGroupMin || 3) + ' 分钟' : '关'));
+            if (E2.headBg || E2.headInk || E2.inputBg || E2.inputInk || (E2.chrome && typeof E2.chrome === 'object')) bits.push('顶栏底栏');
+            if (E2.sendBg || E2.sendInk || E2.sendHide !== undefined || E2.typingInk || E2.phInk || E2.phHide !== undefined) bits.push('发送与输入');
+            if (E2.enterSend !== undefined) bits.push('回车键');
+          }
+          if (by.cust) bits.push('气泡颜色');
+          if (by.bg) bits.push('聊天壁纸');
+          if (by.callbg) bits.push('通话背景');
+          if (by.me !== undefined || by.ta !== undefined) bits.push('气泡配色');
+          if (by.qstyle !== undefined) bits.push('引用样式');
+          if (by.radius !== undefined || by.veil !== undefined) bits.push('圆角/压暗');
+          return bits;
         }
+        function paintOvNote() {
+          if (!ovNote) return;
+          var show = scope === 'all' && XZ.lookHasOwn && XZ.lookHasOwn(cid);
+          ovNote.hidden = !show;
+          if (!show) return;
+          var bits = ovBits();
+          var sum = bits.slice(0, 4).join('、') + (bits.length > 4 ? ' 等' : '');
+          ovNote.innerHTML = '<span class="lk-ovtx">「' + XZ.esc(XZ.contactName(cid) || '这一位') +
+            '」自己有单独设置' + (sum ? '：' + XZ.esc(sum) : '') +
+            '。这里改的是「全部」：动到哪一格，就把这一位的同一格摘掉（别的联系人不动）。要让 TA 全部跟随，点右边。</span>' +
+            '<button class="pbtn ghost" id="lkOvClear" type="button">让这一位跟随全部</button>';
+        }
+        function paintFsEff() {
+          var el = bd.querySelector('#lkFsEff');
+          if (!el) return;
+          var L2 = XZ.lookOf(cid) || {};
+          var E2 = (L2.ext && typeof L2.ext === 'object') ? L2.ext : {};
+          var base = (typeof E2.fs === 'number' && isFinite(E2.fs)) ? E2.fs : 15;
+          var adj = (typeof E2.textAdj === 'number' && isFinite(E2.textAdj)) ? E2.textAdj : 0;
+          el.hidden = !adj;
+          if (adj) el.textContent = '气泡实际字号：' + (base + adj) + 'px（字号 ' + base + ' ＋ 微调 ' + (adj > 0 ? '+' : '') + adj + '）';
+        }
+        afterWrite = function () { paintOvNote(); paintFsEff(); };
+        paintOvNote(); paintFsEff();
+        /* 节折叠（2026-12-04）：全部面板的 .lk-sec 标题可点收放，记忆本机。 */
+        wireFoldSection(bd, 'lk-sec', ['lk-foot-row', 'lk-pane'], 'lk:');
+        /* 重开时把滚动位置带回来（2026-12-07 二改）：上传 / 卡片头 ↺ / 改范围
+           这几处都会关掉再开一次，原来一开就回顶上。只认「同一块页签内重开」——
+           换页签那一路在 tag 点击里自己把 scrollTop 清零。 */
+        if (XZ._lkKeepScroll != null) {
+          var keepY = XZ._lkKeepScroll;
+          XZ._lkKeepScroll = null;
+          var restoreY = function () { try { bd.scrollTop = keepY; } catch (e) {} };
+          restoreY();
+          if (window.requestAnimationFrame) requestAnimationFrame(restoreY);
+        }
+        if (ovNote) ovNote.addEventListener('click', function (e) {
+          var b2 = e.target.closest ? e.target.closest('#lkOvClear') : null;
+          if (!b2) return;
+          var nm = XZ.contactName(cid) || '这一位';
+          (XZ.confirm ? XZ.confirm({
+            title: '让这一位跟随全部',
+            body: '「' + nm + '」自己的字号、颜色、时间戳、壁纸等设置会全部清掉，之后跟着「全部」走。',
+            okText: '跟着全部', danger: true
+          }) : Promise.resolve(true)).then(function (yes) {
+            if (!yes) return;
+            var all = XZ.data.settings.lookByCid;
+            if (all) delete all[cid];
+            XZ.save();
+            XZ.applyLook(cid);
+            XZ.closeSheet();
+            XZ.openBeautySettings(fixed);
+            XZ.toast('这一位跟着「全部」走了');
+          });
+        });
+
+        /* ---- 字体的上传与开关（2026-12-16 独立成「字体」页）----
+           原先在气泡页第一屏的字体卡里；上传的字体与字体 CSS 写的是
+           XZ.CustomLook 那一份全局账（全站聊天一份，不按联系人分），
+           所以搬到独立的 data-p="font" 页。两条入口改的是同一本账。
+           ⚠ 字体 CSS 是**追加**进 c.css，不覆盖用户已写的那段；重复内容跳过。 */
+        (function wireBubFont() {
+          var UC = XZ.CustomLook;
+          if (!UC) return;
+          var reopen = function () {
+            XZ.lkKeepScroll();      /* 换字体/移除字体不换页：滑到哪儿回来还在那儿 */
+            /* 路由页（#/appearance）里上传/移除完就地重画那一栏，别在整页上再叠一层
+               弹层：ViewAppearance 挂载时把 paneOpen 存成 XZ._apReopen。 */
+            if (typeof XZ._apReopen === 'function' && XZ.view === 'appearance' && !document.querySelector('.ov')) {
+              XZ._apReopen(fixed || 'font');
+              return;
+            }
+            try { XZ.closeSheet(); } catch (e) {}
+            if (fixed) XZ.openBeautySettings(fixed);
+            else XZ.openBeautySettings();
+          };
+          var upBtn = bd.querySelector('#lkFontUp'), upFile = bd.querySelector('#lkFontFile');
+          if (upBtn && upFile) {
+            upBtn.addEventListener('click', function () { try { upFile.value = ''; } catch (e) {} upFile.click(); });
+            upFile.addEventListener('change', function () {
+              var f = (upFile.files || [])[0];
+              if (!f) return;
+              UC.uploadFont(f).then(function (ok) {
+                if (!ok) { XZ.toast('这个字体传不上去（要 .woff2/.woff/.ttf/.otf，小于 6MB）'); return; }
+                XZ.toast('字体用上了');
+                reopen();
+              });
+            });
+          }
+          var cssBtn = bd.querySelector('#lkFontCssUp'), cssFile = bd.querySelector('#lkFontCssFile');
+          if (cssBtn && cssFile) {
+            cssBtn.addEventListener('click', function () { try { cssFile.value = ''; } catch (e) {} cssFile.click(); });
+            cssFile.addEventListener('change', function () {
+              var f = (cssFile.files || [])[0];
+              if (!f) return;
+              var r = new FileReader();
+              r.onload = function () {
+                var c = UC.cfg();
+                var add = UC.cleanCss ? UC.cleanCss(r.result) : String(r.result || '');
+                if (!add.trim()) { XZ.toast('这个文件里没有 CSS'); return; }
+                if (c.css && c.css.indexOf(add.trim()) >= 0) { XZ.toast('这段 CSS 已经在里面了'); return; }
+                c.css = (c.css ? c.css.replace(/\s+$/, '') + '\n' : '') + add;
+                c.on = true;
+                XZ.save();
+                UC.apply();
+                XZ.toast('字体 CSS 加进来了');
+                reopen();
+              };
+              r.onerror = function () { XZ.toast('这个文件读不出来'); };
+              r.readAsText(f);
+            });
+          }
+          var fontOn = bd.querySelector('#lkFontOn');
+          if (fontOn) fontOn.addEventListener('change', function () {
+            UC.cfg().fontOn = this.checked;
+            XZ.save();
+            UC.apply();
+          });
+          var fontDel = bd.querySelector('#lkFontDel');
+          if (fontDel) fontDel.addEventListener('click', function () {
+            (XZ.confirm ? XZ.confirm({
+              title: '移除字体', body: '字体字节从这台设备删掉，气泡回到主题自带字体。',
+              okText: '移 除', danger: true
+            }) : Promise.resolve(true)).then(function (yes) {
+              if (!yes) return;
+              UC.clearFont();
+              XZ.toast('字体移除了');
+              reopen();
+            });
+          });
+          var follow = bd.querySelector('#lkFollowSys');
+          if (follow) follow.addEventListener('change', function () {
+            try { localStorage.setItem('xz-follow-sysfont', this.checked ? '1' : '0'); } catch (e) {}
+            if (XZ.apk && XZ.apk.fontFix) XZ.apk.fontFix();
+            XZ.toast(this.checked ? '跟着手机系统字号走' : '不管系统字号，只用上面这档');
+          });
+        })();
+
+        /* ---- 气泡页的「气泡 CSS」那一格（2026-12-07）----
+           用户：「没有单独的上传气泡 css 的地方」。上传/自己写/用这套三条都写进
+           XZ.CustomLook 那一份（settings.look.custom），与「自己调」是同一本账：
+           · 上传＝整段替换（cleanCss 会剥 @import），并自动 c.on = true；
+           · 「自己写」＝跳到「自己调」那一页（有字数、粘贴、清空、逐字上墙）；
+           · 「用这套」＝只翻 c.on，不清写的东西。
+           ⚠ 面板重开一次（reopen）是为了让「用这套」那一行按新状态长出来——
+             它只在 CUS.css 非空时渲染。 */
+        (function wireBubCss() {
+          var UC = XZ.CustomLook;
+          if (!UC) return;
+          var code = bd.querySelector('#lkBubCssCode');
+          var cnt = bd.querySelector('#lkBubCssCount');
+          var edit = bd.querySelector('#lkBubCssEdit');
+          var MAXC = UC.MAX_CSS || 40000;
+          /* 卡片头那枚摘要只就地改，不重开面板（重开＝滚动位置甩回顶上看不见）。 */
+          function setSum() {
+            var sum = bd.querySelector('.lk-card[data-card="css"] .lk-card-s[data-sum="css"]');
+            if (!sum) return;
+            var c = UC.cfg();
+            var mine = String(c.css || '').trim();
+            if (mine) { sum.textContent = c.on ? ('自己写的 · ' + String(c.css).split(/\r?\n/).length + ' 行') : '关着'; return; }
+            /* 自己这段空着时，如实报装扮权限里 TA 换着的方案（同 sumOf('css') 那三档） */
+            var dk = null;
+            try { dk = XZ.decoOf ? XZ.decoOf(cid) : null; } catch (e) { dk = null; }
+            var bb = dk && dk.bub;
+            sum.textContent = (bb && bb.at >= 0 && bb.pool && bb.pool[bb.at])
+              ? ('方案「' + bb.pool[bb.at].n + '」') : '出厂色板';
+          }
+          function setCount() {
+            if (cnt) cnt.textContent = (code ? code.value.length : 0) + ' / ' + MAXC + ' 字';
+          }
+          /* 「用这套」那行长不长：建面板时没有 CSS 就不渲染它，第一次写进字来
+             当场补上（就地展开以后不再靠重开面板把行补出来）。 */
+          function bindOn(sw) {
+            if (!sw) return;
+            sw.addEventListener('change', function () {
+              UC.cfg().on = this.checked;
+              XZ.save();
+              UC.apply();
+              setSum();
+              XZ.toast(this.checked ? '这套气泡 CSS 又用上了' : '先退回色板，写的都留着');
+            });
+          }
+          function syncOnRow() {
+            var c = UC.cfg();
+            var has = !!String(c.css || '').trim();
+            var row = bd.querySelector('#lkBubCssOnRow');
+            if (has && !row) {
+              var ed = bd.querySelector('#lkBubCssEd');
+              var host = ed && ed.parentNode;
+              if (!host) return;
+              var tmp = document.createElement('div');
+              tmp.innerHTML = bubCssOnRow(c.on);
+              var node = tmp.firstChild;
+              host.insertBefore(node, ed);
+              bindOn(node.querySelector('#lkBubCssOn'));
+            } else if (!has && row) {
+              row.parentNode.removeChild(row);
+            } else if (has && row) {
+              var sw = row.querySelector('#lkBubCssOn');
+              if (sw) sw.checked = !!c.on;
+            }
+          }
+          function setCode(v) {
+            if (!code) return;
+            code.value = v;
+            setCount();
+          }
+          bindOn(bd.querySelector('#lkBubCssOn'));
+
+          /* 上传：整段替换，写完把字也摊进就地那只框里（开着编辑器就当场看见） */
+          var upBtn = bd.querySelector('#lkBubCssUp'), upFile = bd.querySelector('#lkBubCssFile');
+          if (upBtn && upFile) {
+            upBtn.addEventListener('click', function () { try { upFile.value = ''; } catch (e) {} upFile.click(); });
+            upFile.addEventListener('change', function () {
+              var f = (upFile.files || [])[0];
+              if (!f) return;
+              var r = new FileReader();
+              r.onload = function () {
+                var css = UC.cleanCss ? UC.cleanCss(r.result) : String(r.result || '');
+                if (!String(css || '').trim()) { XZ.toast('这个文件里没有 CSS'); return; }
+                var c = UC.cfg();
+                c.css = css;
+                c.on = true;
+                XZ.save();
+                UC.apply();
+                setCode(css);
+                syncOnRow();
+                setSum();
+                /* 上传完把稿纸框摊开：让人当场看见「换进来的到底是什么」，
+                   想改一行就接着改（原来只更新摘要，卡片看着像没反应）。 */
+                var edUp = bd.querySelector('#lkBubCssEd');
+                if (edUp && edUp.hidden) {
+                  edUp.hidden = false;
+                  if (edit) edit.textContent = '收起';
+                }
+                XZ.toast('气泡 CSS 换上了');
+              };
+              r.onerror = function () { XZ.toast('这个文件读不出来'); };
+              r.readAsText(f);
+            });
+          }
+
+          /* 自己写：就地摊开稿纸框（不再跳去「自己调」那一整页——那页没有页签条，
+             改完只剩返回键，读作死胡同）。 */
+          if (edit) edit.addEventListener('click', function () {
+            var ed = bd.querySelector('#lkBubCssEd');
+            if (!ed) return;
+            var open = !!ed.hidden;
+            ed.hidden = !open;
+            edit.textContent = open ? '收起' : '自己写';
+            if (open) {
+              setCount();
+              try { ed.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { try { ed.scrollIntoView(); } catch (e2) {} }
+            }
+          });
+
+          if (code) {
+            setCount();
+            /* 逐字写进同一份账并上墙（与「自己调」那只框同一条路：keepCaret 兜住
+               打字时的光标/版面跳动）。上面的预览是 sticky 的，边写边看。 */
+            var onCode = function (e) {
+              var composing = !!(e && e.isComposing);
+              var run = function () {
+                var c = UC.cfg();
+                c.css = code.value;
+                if (!c.on && String(c.css).trim()) c.on = true;
+                XZ.save();
+                UC.apply();
+                setCount();
+                syncOnRow();
+                setSum();
+              };
+              if (XZ.keepCaret) XZ.keepCaret(code, run, composing);
+              else if (!composing) run();
+            };
+            code.addEventListener('input', onCode);
+            code.addEventListener('compositionend', function () { onCode(null); });
+          }
+          wirePasteBtn(bd.querySelector('#lkBubCssPaste'), code);
+          var clearBtn = bd.querySelector('#lkBubCssClear');
+          if (clearBtn) clearBtn.addEventListener('click', function () {
+            var c = UC.cfg();
+            /* 清空是一次就能把写的东西抹掉的动作：留一段快照，回执条上给「撤销」
+               （卡片头的 ↺ 本来就有撤销，这里同一副口径）。 */
+            var before = { css: c.css, on: c.on };
+            c.css = '';
+            XZ.save();
+            UC.apply();
+            setCode('');
+            syncOnRow();
+            setSum();
+            XZ.toast('气泡 CSS 清空了', {
+              ms: 3200,
+              action: {
+                label: '撤销',
+                fn: function () {
+                  var c2 = UC.cfg();
+                  c2.css = before.css;
+                  c2.on = before.on;
+                  XZ.save();
+                  UC.apply();
+                  setCode(String(before.css || ''));
+                  syncOnRow();
+                  setSum();
+                  XZ.toast('已撤销');
+                }
+              }
+            });
+          });
+          /* 「更多 ›」：格子微调／卡片开关／字体那几样仍在自己调那一页。 */
+          var moreBtn = bd.querySelector('#lkBubCssMore');
+          if (moreBtn) moreBtn.addEventListener('click', function () {
+            XZ.lkKeepScroll && XZ.lkKeepScroll();
+            try { XZ.closeSheet(); } catch (e) {}
+            XZ.openBeautySettings('user');
+          });
+        })();
+
+        /* ---- 卡片 CSS（2026-12-08）----
+           写 settings.look.css.card（按人各一份，走 XZ.LookCss.set → lookSet，
+           「改全部 / 只改这一位」与其它控件同一副语义）。作用域只到五张卡的根类，
+           气泡不碰；下面那块小样用的是同一段 CSS（buildExtra 多包了一份 .lk-cc-pv）。 */
+        (function wireCardCss() {
+          var LC = XZ.LookCss;
+          if (!LC) return;
+          var ta = bd.querySelector('#lkCardCss');
+          var cnt = bd.querySelector('#lkCcCount');
+          var warnEl = bd.querySelector('#lkCcWarn');
+          var MAXC = LC.MAX || 20000;
+          function setCount() { if (cnt) cnt.textContent = (ta ? ta.value.length : 0) + ' / ' + MAXC + ' 字'; }
+          /* 写错提示（2026-12-08 二改）：括号没闭合 / @import / 只有声明没有选择器，
+             浏览器都是静默丢掉——在字数下面直说哪一行，别让人对着「没反应」猜。 */
+          function setWarn(v) {
+            if (!warnEl) return;
+            var w = LC.warn ? LC.warn(v, 'card') : null;
+            warnEl.hidden = !w;
+            warnEl.textContent = w ? ('这段现在不会生效：' + w.msg) : '';
+          }
+          /* 摘要就地刷，不重开面板（重开＝滚动位置甩回顶上）。 */
+          function setSum() {
+            var pn = bd.querySelector('.lk-pane[data-p="bub"]');
+            if (pn && XZ.CustomLook && XZ.CustomLook.paintSums) XZ.CustomLook.paintSums(pn);
+          }
+          function save(v) { LC.set('card', null, v); setSum(); }
+          if (ta) {
+            setCount();
+            setWarn(ta.value);
+            var onIn = function (e) {
+              var composing = !!(e && e.isComposing);
+              var run = function () { save(ta.value); setCount(); setWarn(ta.value); };
+              if (XZ.keepCaret) XZ.keepCaret(ta, run, composing);
+              else if (!composing) run();
+            };
+            ta.addEventListener('input', onIn);
+            ta.addEventListener('compositionend', function () { onIn(null); });
+          }
+          wirePasteBtn(bd.querySelector('#lkCcPaste'), ta);
+          /* 点卡片名：① 切到那张卡的小样；② 顺手插一段起手样式（自己从零写要先知道
+             五个根类叫什么）。小样切的是「看哪张」，与写进账里的 CSS 无关。 */
+          function pickCard(k) {
+            var pv = bd.querySelector('#lkCcPv');
+            if (pv) pv.setAttribute('data-cc-cur', k);
+            bd.querySelectorAll('.lk-cc-one').forEach(function (n) {
+              n.classList.toggle('is-on', n.getAttribute('data-cc-kind') === k);
+            });
+            bd.querySelectorAll('[data-cc-snip]').forEach(function (b) {
+              b.classList.toggle('on', b.getAttribute('data-cc-snip') === k);
+            });
+          }
+          var SNIP = {
+            ask: '.askc{border-radius:10px}\n.askc-q{font-size:15px}',
+            svyc: '.svyc{border-radius:10px}\n.svyc-hd{letter-spacing:.02em}',
+            divine: '.divine{border-radius:12px}',
+            calmc: '.calmc{border-radius:12px}',
+            invitec: '.invitec{border-radius:12px}'
+          };
+          bd.querySelectorAll('[data-cc-snip]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var k = b.getAttribute('data-cc-snip');
+              pickCard(k);
+              if (!ta) return;
+              var add = SNIP[k] || '';
+              if (!add) return;
+              if (ta.value.indexOf(add) >= 0) { XZ.toast('这段已经在里面了'); return; }
+              ta.value = ta.value.replace(/\s+$/, '') + (ta.value.trim() ? '\n' : '') + add;
+              save(ta.value); setCount(); setWarn(ta.value);
+              try { ta.focus(); } catch (e) {}
+            });
+          });
+          pickCard('ask');
+          /* 上传：整段替换（cleanCss 会剥 @import），与气泡 CSS 那只框同一口径。 */
+          var up = bd.querySelector('#lkCcUp'), file = bd.querySelector('#lkCcFile');
+          if (up && file) {
+            up.addEventListener('click', function () { try { file.value = ''; } catch (e) {} file.click(); });
+            file.addEventListener('change', function () {
+              var f = (file.files || [])[0];
+              if (!f) return;
+              var r = new FileReader();
+              r.onload = function () {
+                var css = LC.cleanCss ? LC.cleanCss(r.result) : String(r.result || '');
+                if (!String(css || '').trim()) { XZ.toast('这个文件里没有 CSS'); return; }
+                if (ta) ta.value = css;
+                save(css); setCount(); setWarn(css);
+                XZ.toast('卡片 CSS 换上了');
+              };
+              r.onerror = function () { XZ.toast('这个文件读不出来'); };
+              r.readAsText(f);
+            });
+          }
+          var clr = bd.querySelector('#lkCcClear');
+          if (clr) clr.addEventListener('click', function () {
+            var before = (LC.of(cid) || { card: '' }).card;
+            if (!String(before || '').trim()) { XZ.toast('卡片 CSS 还是空的'); return; }
+            if (ta) ta.value = '';
+            save(''); setCount(); setWarn('');
+            XZ.toast('卡片 CSS 清空了', {
+              ms: 3200,
+              action: {
+                label: '撤销',
+                fn: function () {
+                  if (ta) ta.value = String(before || '');
+                  save(before); setCount(); setWarn(before);
+                  XZ.toast('已撤销');
+                }
+              }
+            });
+          });
+        })();
+
+        /* ---- 其它页面 CSS（2026-12-08）----
+           选一页写一份，落 settings.look.css.pages[页名]（按人各一份）。
+           面板里没有那页可预览，所以尾巴给一枚「去这一页看」：关面板、走路由。
+           2026-12-08 二改：加「这一页能改什么」类名清单＋两枚起手片段（与卡片那张
+           对齐——自由 CSS 真正的门槛是不知道类名），并补写错提示。 */
+        (function wirePageCss() {
+          var LC = XZ.LookCss;
+          if (!LC) return;
+          var sel = bd.querySelector('#lkPgCssSel');
+          var ta = bd.querySelector('#lkPgCss');
+          var cnt = bd.querySelector('#lkPgCount');
+          var warnEl = bd.querySelector('#lkPgWarn');
+          var hintEl = bd.querySelector('#lkPgHint');
+          var MAXC = LC.MAX || 20000;
+          var curPg = sel ? sel.value : 'letter';
+          /* 每页的关键类与两段起手样式。类名都从各自的视图/CSS 里挑的**稳定根类**
+             （.lib-* 字卡库、.wm-* 外卖、.gp-* 商场…），不写内部小零件。 */
+          var PG_HINT = {
+            letter: { k: ['.lt-panel', '.lt-sel', '.lt-boxhd', '.mail-tag'],
+              s: { '信纸圆角': '.lt-panel{border-radius:12px}', '来信小签': '.mail-tag{border-radius:999px}' } },
+            cards: { k: ['.lib-tab', '.lib-card', '.lib-brow', '.lib-tools'],
+              s: { '书签圆角': '.lib-tab{border-radius:10px 10px 0 0}', '卡片阴影': '.lib-card{box-shadow:0 2px 10px rgba(0,0,0,.06)}' } },
+            takeout: { k: ['.wm-item', '.wm-card-art', '.wm-srow', '.wm-crow'],
+              s: { '菜品格圆角': '.wm-item{border-radius:12px}', '菜单行距': '.wm-srow{padding-top:8px;padding-bottom:8px}' } },
+            shop: { k: ['.gp-c', '.gp-chap', '.gp-big'],
+              s: { '商品卡圆角': '.gp-c{border-radius:12px}', '章节题字距': '.gp-chap{letter-spacing:.06em}' } },
+            period: { k: ['.pd-lg', '.pd-big', '.pd-frow'],
+              s: { '日历格圆角': '.pd-lg b{border-radius:8px}', '顶部日期': '.pd-big{letter-spacing:.02em}' } },
+            profile: { k: ['.pf-bar', '.pf-meta', '.dm-row'],
+              s: { '名片圆角': '.pf-meta{border-radius:12px}', '头图高度': '.pf-bar{min-height:120px}' } },
+            records: { k: ['.st-col', '.st-lines', '.st-acc'],
+              s: { '统计格内距': '.st-col{padding:10px 12px}', '数字字重': '.st-lines b{font-weight:600}' } },
+            watch: { k: ['.wv-card', '.wv-bar', '.wv-ava'],
+              s: { '监视卡圆角': '.wv-card{border-radius:12px}', '头像形状': '.wv-ava{border-radius:10px}' } },
+            spirit: { k: ['.sp-card-hd', '.sp-body', '.sp-tabs'],
+              s: { '卡片圆角': '.sp-card-hd{border-radius:12px 12px 0 0}', '正文行高': '.sp-body{line-height:1.8}' } },
+            settings: { k: ['.dv-grp', '.dv-row', '.dv-tabs'],
+              s: { '分组下划线': '.dv-grp{border-bottom-color:currentColor}', '行内距': '.dv-row{padding-top:9px;padding-bottom:9px}' } },
+            feats: { k: ['.feat-lead', '.feat-foot', '.feat-ppl'],
+              s: { '说明字距': '.feat-lead{letter-spacing:.01em}', '底部内距': '.feat-foot{padding-bottom:12px}' } }
+          };
+          function setCount() { if (cnt) cnt.textContent = (ta ? ta.value.length : 0) + ' / ' + MAXC + ' 字'; }
+          function setWarn(v) {
+            if (!warnEl) return;
+            var w = LC.warn ? LC.warn(v, 'page') : null;
+            warnEl.hidden = !w;
+            warnEl.textContent = w ? ('这段现在不会生效：' + w.msg) : '';
+          }
+          function paintHint() {
+            if (!hintEl) return;
+            var h = PG_HINT[curPg];
+            if (!h) { hintEl.innerHTML = ''; return; }
+            hintEl.innerHTML = '<p class="lk-pg-k">能改：' +
+              h.k.map(function (c) { return '<code>' + c + '</code>'; }).join(' ') + '</p>' +
+              '<div class="lk-cc-chips">' +
+              Object.keys(h.s).map(function (n, i) {
+                return '<button type="button" class="lk-chip" data-pg-snip="' + i + '">' + n + '</button>';
+              }).join('') + '</div>';
+          }
+          function setSum() {
+            var pn = bd.querySelector('.lk-pane[data-p="page"]');
+            if (pn && XZ.CustomLook && XZ.CustomLook.paintSums) XZ.CustomLook.paintSums(pn);
+          }
+          function load() {
+            var g = LC.of(cid) || { pages: {} };
+            if (ta) ta.value = String((g.pages || {})[curPg] || '');
+            setCount(); setWarn(ta ? ta.value : ''); paintHint();
+          }
+          load();
+          if (sel) sel.addEventListener('change', function () { curPg = sel.value; load(); });
+          function save(v) { LC.set('page', curPg, v); setSum(); }
+          if (hintEl) hintEl.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('[data-pg-snip]') : null;
+            if (!b || !ta) return;
+            var h = PG_HINT[curPg];
+            if (!h) return;
+            var add = h.s[Object.keys(h.s)[+b.getAttribute('data-pg-snip')]] || '';
+            if (!add) return;
+            if (ta.value.indexOf(add) >= 0) { XZ.toast('这段已经在里面了'); return; }
+            ta.value = ta.value.replace(/\s+$/, '') + (ta.value.trim() ? '\n' : '') + add;
+            save(ta.value); setCount(); setWarn(ta.value);
+            try { ta.focus(); } catch (e) {}
+          });
+          if (ta) {
+            var onIn = function (e) {
+              var composing = !!(e && e.isComposing);
+              var run = function () { save(ta.value); setCount(); setWarn(ta.value); };
+              if (XZ.keepCaret) XZ.keepCaret(ta, run, composing);
+              else if (!composing) run();
+            };
+            ta.addEventListener('input', onIn);
+            ta.addEventListener('compositionend', function () { onIn(null); });
+          }
+          wirePasteBtn(bd.querySelector('#lkPgPaste'), ta);
+          var up = bd.querySelector('#lkPgUp'), file = bd.querySelector('#lkPgFile');
+          if (up && file) {
+            up.addEventListener('click', function () { try { file.value = ''; } catch (e) {} file.click(); });
+            file.addEventListener('change', function () {
+              var f = (file.files || [])[0];
+              if (!f) return;
+              var r = new FileReader();
+              r.onload = function () {
+                var css = LC.cleanCss ? LC.cleanCss(r.result) : String(r.result || '');
+                if (!String(css || '').trim()) { XZ.toast('这个文件里没有 CSS'); return; }
+                if (ta) ta.value = css;
+                save(css); setCount(); setWarn(css);
+                XZ.toast('这一页的 CSS 换上了');
+              };
+              r.onerror = function () { XZ.toast('这个文件读不出来'); };
+              r.readAsText(f);
+            });
+          }
+          var clr = bd.querySelector('#lkPgClear');
+          if (clr) clr.addEventListener('click', function () {
+            var before = ((LC.of(cid) || { pages: {} }).pages || {})[curPg] || '';
+            if (!String(before || '').trim()) { XZ.toast('这一页还没写'); return; }
+            if (ta) ta.value = '';
+            save(''); setCount(); setWarn('');
+            XZ.toast('这一页的 CSS 清空了', {
+              ms: 3200,
+              action: {
+                label: '撤销',
+                fn: function () {
+                  if (ta) ta.value = before;
+                  save(before); setCount(); setWarn(before);
+                  XZ.toast('已撤销');
+                }
+              }
+            });
+          });
+          var goBtn = bd.querySelector('#lkPgGo');
+          if (goBtn) goBtn.addEventListener('click', function () {
+            var to = curPg;
+            XZ.lkKeepScroll && XZ.lkKeepScroll();
+            try { XZ.closeSheet(); } catch (e) {}
+            XZ.go(to);
+          });
+        })();
 
         /* 色板：点一格改一格，立刻应用 + 存盘。写进当前范围（全局或这位）。
            点「我的/TA 的气泡」色板＝色板接管，这对自选色让位（同主色那边的
@@ -9802,12 +16240,15 @@
           });
         });
 
-        /* 滑杆：拖动即写即生效；「随」清回随主题并复位滑块。 */
+        /* 滑杆：拖动即写即生效；「随」清回随主题并复位滑块。
+           `.is-def` 跟着翻（读数是「随主题」时 ↺ 与读数一起隐去，见 rangeRow）。 */
         bd.querySelectorAll('.lk-range').forEach(function (box) {
           var key = box.dataset.rk, group = box.dataset.rg;
           var inp = box.querySelector('input');
           var out = box.querySelector('.lk-rv');
           var reset = box.querySelector('.lk-rr');
+          var rowEl = box.closest ? box.closest('.lk-row,.lk-pickc') : null;
+          function defOn(on) { if (rowEl) rowEl.classList.toggle('is-def', !!on); }
           function setLabel(v) {
             var unit = inp.getAttribute('data-unit') || '';
             out.textContent = v + unit;
@@ -9818,13 +16259,22 @@
             patch[key] = v;
             write(group, patch);
             setLabel(v);
+            defOn(false);
           });
           if (reset) reset.addEventListener('click', function () {
             var patch = {};
             patch[key] = null;
             write(group, patch);
-            inp.value = inp.getAttribute('data-dflt') || inp.defaultValue;
-            out.textContent = '随主题';
+            var dflt = inp.getAttribute('data-dflt') || '';
+            inp.value = dflt;
+            /* 字号那两行（data-shownum）回到默认也报数，跟初始渲染同一口径。 */
+            if (box.getAttribute('data-shownum') === '1') {
+              out.textContent = dflt + (inp.getAttribute('data-unit') || '');
+              defOn(false);
+            } else {
+              out.textContent = '随主题';
+              defOn(true);
+            }
           });
         });
 
@@ -9835,6 +16285,8 @@
           var inp = box.querySelector('input[type=color]');
           var hex = box.querySelector('.ac-hex');
           var reset = box.querySelector('.lk-rr');
+          var rowEl = box.closest ? box.closest('.lk-row,.lk-pickc') : null;
+          function defOn(on) { if (rowEl) rowEl.classList.toggle('is-def', !!on); }
           dot.addEventListener('click', function () { try { inp.click(); } catch (e) {} });
           inp.addEventListener('input', function () {
             var v = inp.value;
@@ -9844,6 +16296,7 @@
             hex.textContent = v.toUpperCase();
             dot.style.setProperty('--sw', v);
             dot.classList.add('on');
+            defOn(false);
           });
           if (reset) reset.addEventListener('click', function () {
             var patch = {};
@@ -9852,6 +16305,7 @@
             hex.textContent = '随主题';
             dot.style.setProperty('--sw', 'var(--card-2)');
             dot.classList.remove('on');
+            defOn(true);
           });
         });
 
@@ -9867,9 +16321,17 @@
             var patch = {};
             if (key === 'sendHide') patch.sendHide = v === 'hide';
             else if (key === 'phHide') patch.phHide = v === 'hide';
+            else if (key === 'enterSend') patch.enterSend = v === 'send';
+            else if (key === 'msgGroupMin') patch.msgGroupMin = Math.max(1, Math.min(10, Math.round(+v || 3)));
             else patch[key] = v;
             write(group, patch);
           });
+        });
+
+        /* 连续消息分组开关（2026-12-04）：默认关，开启后立即按当前时间轴重画。 */
+        var msgGroupEl = bd.querySelector('#lkMsgGroup');
+        if (msgGroupEl) msgGroupEl.addEventListener('change', function () {
+          write('ext', { msgGroup: this.checked });
         });
 
         /* 恢复默认气泡（2026-12-01）：把气泡页写过的几组一次清回「随主题」。
@@ -9877,19 +16339,48 @@
            · 「只改这一位」＝直接删掉这位的覆盖键，让它重新跟着全局走
              （写 null 会留一个 null 覆盖，之后改全局这位不再跟——那是逐行 ↺ 的旧账，
              这一枚不复刻；整组删空了连 lookByCid[cid] 一起摘）。
+           2026-12-03：改「全部」时也把**这一位**同名覆盖摘掉——用户点「恢复默认」
+           看到的还是这位自己的旧字号，就是被那几格盖着（「无法恢复默认数值」）。
+           2026-12-04：再加两件——「自己调」里的 CSS／微调／字体（走
+           CustomLook.reset，跟那一页的「全部还原」同一只手），以及这一位
+           正在用的气泡 CSS 方案（at=-1，池子里的方案不删）。
+           少了这两件，上传过气泡 CSS 的人点完这里看到的还是旧样子
+           （用户原话：「为什么恢复默认气泡不包括恢复气泡css」）。
+           这一枚的口径是「我眼前这套回到默认」，所以只清这一位，别的联系人不动。
            五组只 applyLook 一次，面板重开按新账重画（同范围切换那一支）。 */
         var bubReset = bd.querySelector('#lkBubReset');
         if (bubReset) bubReset.addEventListener('click', function () {
+          var ownName = XZ.contactName ? (XZ.contactName(cid) || '这一位') : '这一位';
+          var ownTail = (scope !== 'one' && XZ.lookHasOwn && XZ.lookHasOwn(cid))
+            ? '；「' + ownName + '」自己的那套也一起清掉' : '';
           (XZ.confirm ? XZ.confirm({
             title: '恢复默认气泡',
-            body: '气泡的底色、字色、字号、内距、圆角、透明度、时间戳与头像形状一次还原；「自己调」里写的 CSS 不动。',
+            /* 2026-12-07 四改：不再连字体字节一起删（那是「移除字体」那枚的事），
+               这句话跟实际动作对齐——用户看得到「字还留着，只是先不用」。 */
+            body: '气泡的底色、字色、字号、内距、圆角、透明度、时间戳与头像形状一次还原' + ownTail +
+              '；「自己调」里写的 CSS 与微调也一起还原，正在用的气泡方案退回色板（方案库本身保留）；' +
+              '上传的字体先停用、字节留着，要删去「字体 → 移除字体」。',
             okText: '还原', danger: true
           }) : Promise.resolve(true)).then(function (yes) {
             if (!yes) return;
+            /* 撤销快照（2026-12-07 四改）：这三份就是这次会动到的全部。
+               字体字节没删（reset(true) 只停用），所以整份撤销是完整的。 */
+            var snapLook = JSON.parse(JSON.stringify(XZ.data.settings.look || {}));
+            var snapBy = JSON.parse(JSON.stringify(XZ.data.settings.lookByCid || {}));
+            var snapCust = (function () {
+              var C = XZ.CustomLook && XZ.CustomLook.cfg ? XZ.CustomLook.cfg() : null;
+              return C ? JSON.parse(JSON.stringify(C)) : null;
+            })();
+            var snapDecoAt = null;
+            try {
+              var dn = XZ.decoOf ? XZ.decoOf(cid) : null;
+              snapDecoAt = (dn && dn.bub && dn.bub.at >= 0) ? dn.bub.at : -1;
+            } catch (e) {}
             var byAll = XZ.data.settings.lookByCid;
             var by = (scope === 'one' && byAll) ? byAll[cid] : null;
             function dropGroup(g, keys) {
               if (scope !== 'one') {
+                if (XZ.lookDropBy) XZ.lookDropBy(cid, g, keys);
                 var patch = {};
                 keys.forEach(function (k) { patch[k] = null; });
                 XZ.lookSet(cid, 'all', g, patch);
@@ -9900,13 +16391,29 @@
               if (!Object.keys(by[g]).length) delete by[g];
             }
             function dropScalar(g) {
-              if (scope !== 'one') { XZ.lookSet(cid, 'all', g, null); return; }
+              if (scope !== 'one') {
+                if (XZ.lookDropBy) XZ.lookDropBy(cid, g, null);
+                XZ.lookSet(cid, 'all', g, null);
+                return;
+              }
               if (by) delete by[g];
             }
             dropScalar('me'); dropScalar('ta'); dropScalar('qstyle');
             dropGroup('cust', ['meBg', 'meInk', 'taBg', 'taInk']);
             dropGroup('ext', ['fs', 'pad', 'radius', 'opacity', 'textAdj',
-              'tstyle', 'tink', 'tdx', 'tdy', 'avShape']);
+              'tstyle', 'tink', 'tdx', 'tdy', 'avShape', 'msgGroup', 'msgGroupMin']);
+            /* 「自己调」的 CSS／微调：走那一页「全部还原」同一只手，不清的话气泡仍被
+               用户 CSS 盖着（看起来像没反应）。reset(true)＝字体只停用、字节留着
+               （要删去「字体 → 移除字体」，那是明说的破坏性动作）。 */
+            try { if (XZ.CustomLook && XZ.CustomLook.reset) XZ.CustomLook.reset(true); } catch (e) {}
+            /* 这一位正在用的气泡 CSS 方案：只退回色板（at=-1），方案池留给人自己删。 */
+            try {
+              var decoNow = XZ.decoOf ? XZ.decoOf(cid) : null;
+              if (decoNow && decoNow.bub && decoNow.bub.at >= 0) {
+                decoNow.bub.at = -1;
+                if (XZ.touch) XZ.touch(); else XZ.save();
+              }
+            } catch (e) {}
             if (scope === 'one' && byAll) {
               if (by && !Object.keys(by).length) delete byAll[cid];
               XZ.save();
@@ -9914,7 +16421,32 @@
             XZ.applyLook(cid);
             XZ.closeSheet();
             XZ.openBeautySettings(fixed);
-            XZ.toast('气泡回到默认');
+            /* 撤销（2026-12-07 四改）：外观是能一键还原的东西，回执上就把退路给出来
+               ——连自己调的 CSS/微调与正在用的方案一起还回来，字体开关也还原。 */
+            XZ.toast('气泡回到默认', {
+              ms: 3600,
+              action: {
+                label: '撤销',
+                fn: function () {
+                  XZ.data.settings.look = snapLook;
+                  XZ.data.settings.lookByCid = snapBy;
+                  if (snapCust && XZ.data.settings.look) {
+                    XZ.data.settings.look.custom = snapCust;
+                  }
+                  try {
+                    var d2 = XZ.decoOf ? XZ.decoOf(cid) : null;
+                    if (d2 && d2.bub) d2.bub.at = snapDecoAt;
+                  } catch (e) {}
+                  XZ.save();
+                  XZ.applyLook(cid);
+                  if (XZ.CustomLook && XZ.CustomLook.apply) { try { XZ.CustomLook.apply(); } catch (e) {} }
+                  if (XZ.bubCssApply) { try { XZ.bubCssApply(cid); } catch (e) {} }
+                  XZ.closeSheet();
+                  XZ.openBeautySettings(fixed);
+                  XZ.toast('已撤销');
+                }
+              }
+            });
           });
         });
 
@@ -9951,6 +16483,168 @@
           XZ.closeSheet();
           XZ.openContactEditor(XZ.contactId(), function () { XZ.openBeautySettings(fixed); });
         });
+        /* 屏幕格内嵌接线（2026-12-04 用户「不需要有跳转」）：
+           屏幕适配滑杆与开屏相册直接摊在 dev 格里，落账口与 sheet 版同批
+           （cxTopShiftSet / cxPanelSet / bootPics 共享口），不另存账。
+           id 用 df 前缀（滑杆）与 db 前缀（相册）：sheet 版（sf、bp 前缀）与内嵌版
+           可能同时挂在 DOM 上，同 id 会被 querySelector 拿错。 */
+        if (!XZ.cxTopShiftSet || !XZ.cxPanelSet) {
+          /* 从设置/美化深链进来（没经过聊天页）时 cx* 读写口还不在——按需取来，
+             滑杆才不是摆设；首屏已加载过就是空操作。 */
+          try { var pDev = XZ.preloadRoute('home'); if (pDev && pDev.then) pDev.catch(function () {}); } catch (e) {}
+        }
+        var dfTopEl = bd.querySelector('#dfTop');
+        var dfTopOut = bd.querySelector('#dfTopVal');
+        if (dfTopEl) dfTopEl.addEventListener('input', function () {
+          if (!XZ.cxTopShiftSet) return;
+          var v = XZ.cxTopShiftSet(this.value);
+          if (dfTopOut) dfTopOut.textContent = devTopRead(v);
+        });
+        var dfHideEl = bd.querySelector('#dfHide');
+        if (dfHideEl) dfHideEl.addEventListener('change', function () {
+          if (XZ.cxHeroHideSet) XZ.cxHeroHideSet(this.checked);
+        });
+        var dfSbEl = bd.querySelector('#dfSb');
+        if (dfSbEl) dfSbEl.addEventListener('change', function () {
+          try { window.XZAndroid.setStatusBarShown(this.checked); } catch (e) {}
+        });
+        var dfPanEl = bd.querySelector('#dfPan');
+        var dfPanOut = bd.querySelector('#dfPanVal');
+        /* 快选三档（2026-12-04）：滑杆、读数、点亮状态一起同步——滑杆拖动、
+           快选点击、「回到默认」都走这一条，互相对齐，不另存一套。 */
+        function dfPanSync(v) {
+          if (dfPanEl) dfPanEl.value = v;
+          if (dfPanOut) dfPanOut.textContent = devPanRead(v);
+          bd.querySelectorAll('[data-dpp]').forEach(function (x) {
+            x.classList.toggle('on', +x.getAttribute('data-dpp') === +v);
+          });
+        }
+        if (dfPanEl) dfPanEl.addEventListener('input', function () {
+          if (!XZ.cxPanelSet) return;
+          dfPanSync(XZ.cxPanelSet(this.value));
+        });
+        bd.querySelectorAll('[data-dpp]').forEach(function (b3) {
+          b3.addEventListener('click', function () {
+            if (!XZ.cxPanelSet) return;
+            dfPanSync(XZ.cxPanelSet(b3.getAttribute('data-dpp')));
+          });
+        });
+        var dfResetBtn = bd.querySelector('#dfReset');
+        if (dfResetBtn) dfResetBtn.addEventListener('click', function () {
+          if (XZ.cxTopShiftSet) {
+            var vT = XZ.cxTopShiftSet(0);
+            if (dfTopEl) dfTopEl.value = vT;
+            if (dfTopOut) dfTopOut.textContent = devTopRead(vT);
+          }
+          if (XZ.cxPanelSet) dfPanSync(XZ.cxPanelSet(48));
+          XZ.toast('顶栏与面板高度回到默认了');
+        });
+        /* 开屏三档：同一格真值，图片相册、混合比例与天气窗景就地切换。
+           不在切换时强行重播——点「看一眼」才是用户明确要预览。 */
+        function dbMixSync(v) {
+          var n = XZ.bootMixSet(v);
+          var slider = bd.querySelector('#dbBootMix');
+          if (slider) slider.value = n;
+          var read = bd.querySelector('#dbBootMixRead');
+          if (read) read.textContent = '图片 ' + n + '% · 天气窗景 ' + (100 - n) + '%';
+          var img = bd.querySelector('#dbBootMixImg'), scene = bd.querySelector('#dbBootMixScene');
+          if (img) img.textContent = n + '%';
+          if (scene) scene.textContent = (100 - n) + '%';
+        }
+        function dbModePaint() {
+          var mode = XZ.bootMode();
+          bd.querySelectorAll('#dbBootMode [data-boot-mode]').forEach(function (b) {
+            b.classList.toggle('on', b.getAttribute('data-boot-mode') === mode);
+            b.setAttribute('aria-pressed', b.getAttribute('data-boot-mode') === mode ? 'true' : 'false');
+          });
+          var pic = bd.querySelector('#dbPicPanel'), scene = bd.querySelector('#dbScenePanel'), mix = bd.querySelector('#dbMixPanel');
+          if (pic) pic.hidden = mode === 'scene';
+          if (scene) scene.hidden = mode !== 'scene';
+          if (mix) mix.hidden = mode !== 'mix';
+          dbMixSync(XZ.bootMix());
+        }
+        bd.querySelectorAll('#dbBootMode [data-boot-mode]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var mode = XZ.bootModeSet(b.getAttribute('data-boot-mode'));
+            dbModePaint();
+            XZ.toast(mode === 'scene' ? '已切到天气窗景，点「看一眼」预览' :
+              (mode === 'mix' ? '已切到混合模式，比例可调' : '已切到图片相册'));
+          });
+        });
+        var dbMixEl = bd.querySelector('#dbBootMix');
+        if (dbMixEl) dbMixEl.addEventListener('input', function () { dbMixSync(this.value); });
+        /* 「看一眼开屏」（2026-12-04 从 sheet 老页补进来）：当场重放当前模式。
+           .boot 层（z-index 120、body 直下）盖得住弹层与路由页，面板不用收——
+           播完自己退场，人还停在「屏幕」格里。 */
+        var dbLookBtn = bd.querySelector('#dbLook');
+        if (dbLookBtn) dbLookBtn.addEventListener('click', function () {
+          if (!XZ.splash || !XZ.splash.again) { XZ.toast('开屏这会儿不在。'); return; }
+          XZ.splash.again();
+        });
+        /* 开屏相册（内嵌）：同一副账口；「清空」行没图时收起。 */
+        var dbGal = bd.querySelector('#dbGal');
+        function dbPaint() {
+          if (!dbGal) return;
+          var list = XZ.bootPicsOf();
+          dbGal.innerHTML =
+            (list.length ? '' : '<span class="bpic-none">还没放照片<br><small>图片模式还没放照片；切到天气窗景不用传图</small></span>') +
+            list.map(function (ref, i) {
+              return '<button type="button" class="bpic-i" data-dbi="' + i + '" aria-label="开屏照片 ' + (i + 1) + '">' +
+                '<img data-bk="' + XZ.esc(ref.slice('idb:'.length)) + '" alt="">' +
+                '<span class="bpic-x" data-ddel="' + i + '" aria-label="删掉这张">×</span></button>';
+            }).join('');
+          dbGal.querySelectorAll('img[data-bk]').forEach(function (img) {
+            var k = img.getAttribute('data-bk');
+            if (XZ.media && XZ.media.src) {
+              XZ.media.src(k).then(function (u) { if (u) img.src = u; }).catch(function () {});
+            }
+          });
+          var clearRow = bd.querySelector('#dbClearRow');
+          if (clearRow) clearRow.hidden = !list.length;
+          dbModePaint();
+        }
+        if (dbGal) dbGal.addEventListener('click', function (e) {
+          var del = e.target.closest ? e.target.closest('[data-ddel]') : null;
+          if (!del) return;
+          e.stopPropagation();
+          var list = XZ.bootPicsOf(), i = +del.getAttribute('data-ddel');
+          if (!(i >= 0 && i < list.length)) return;
+          var gone = list.splice(i, 1);
+          XZ.bootPicsSave(list);
+          XZ.bootPicDrop(gone[0]);
+          XZ.toast('拿掉一张，还剩 ' + list.length + ' 张');
+          dbPaint();
+        });
+        var dbFile = bd.querySelector('#dbFile');
+        if (dbFile) dbFile.addEventListener('change', function () {
+          var files = Array.prototype.slice.call(this.files || []);
+          this.value = '';
+          if (!files.length) return;
+          XZ.bootPicsAdd(files, function (added, bad) {
+            if (added) {
+              XZ.toast('放进去了 ' + added + ' 张' + (bad ? '，' + bad + ' 张打不开跳过了' : '') + '，每次开屏随机换一张');
+              dbPaint();
+            } else if (bad) {
+              XZ.toast('这几张都打不开，换一张试试。');
+            }
+          });
+        });
+        var dbClearBtn = bd.querySelector('#dbClear');
+        if (dbClearBtn) dbClearBtn.addEventListener('click', function () {
+          var list = XZ.bootPicsOf();
+          XZ.bootPicsSave([]);
+          list.forEach(function (ref) { XZ.bootPicDrop(ref); });
+          XZ.toast('清空了，开屏回到空窗');
+          dbPaint();
+        });
+        dbPaint();
+        /* 底栏按钮是整页路由（#/barbtn）：XZ.go('barbtn')，返回落回聊天页，不压弹层。 */
+        bd.querySelectorAll('[data-dev]').forEach(function (b2) {
+          b2.addEventListener('click', function () {
+            var k = b2.getAttribute('data-dev');
+            if (k === 'barbtn') { XZ.closeSheet(); XZ.go('barbtn'); }
+          });
+        });
 
         /* ---- 壁纸图库 ---- */
         var gal = bd.querySelector('#lkGal');
@@ -9967,7 +16661,7 @@
           galEmpty.hidden = list.length > 0;
           gal.querySelectorAll('img[data-gk]').forEach(function (img) {
             var k = img.getAttribute('data-gk');
-            if (XZ.media && XZ.media.url) XZ.media.url(k).then(function (u) { if (u) img.src = u; }).catch(function () {});
+            if (XZ.media && XZ.media.src) XZ.media.src(k).then(function (u) { if (u) img.src = u; }).catch(function () {});
           });
         }
         paintGal();
@@ -10037,8 +16731,8 @@
           cbBox.hidden = !cb.key;
           if (!cb.key) return;
           var key = cb.key;
-          if (XZ.media && XZ.media.url) {
-            XZ.media.url(key, cb.inline || undefined).then(function (u) {
+          if (XZ.media && XZ.media.src) {
+            XZ.media.src(key, cb.inline || undefined).then(function (u) {
               /* 路由页切页签会重写 #paneBd，晚到的 Promise 既可能找不到节点，
                  也可能图上已经换了一张——两种都直接丢，别往旧节点上写。 */
               var img = bd.querySelector('#lkCallBgImg');
@@ -10214,6 +16908,9 @@
         bd.querySelector('#lkImpGo').addEventListener('click', function () {
           doImport(bd.querySelector('#lkImpIn').value);
         });
+        /* 导入框的「粘贴」（2026-12-03）：不依赖系统长按条，点一下就把剪贴板里的
+           JSON 落进框里（落完不自动导入，仍由「导入」那一下确认）。 */
+        wirePasteBtn(bd.querySelector('#lkImpPaste'), bd.querySelector('#lkImpIn'));
         bd.querySelector('#lkImpFile').addEventListener('change', function () {
           var f = (this.files || [])[0];
           if (!f) return;
@@ -10252,6 +16949,9 @@
             });
             var code = ucPane.querySelector('#ucCode');
             var cnt = ucPane.querySelector('#ucCount');
+            /* CSS 框的「粘贴」（2026-12-03）：落字会派 input，上面的 onUcCode
+               照常写配置、上墙、改字数，不用另开一条上墙路。 */
+            wirePasteBtn(ucPane.querySelector('#ucCssPaste'), code);
             if (code) {
               /* 手打/粘贴：当场写进配置并上墙（旧版是停笔 160ms 才上墙，
                  量具与用户都是「一贴就该看见」；上墙本身只是重建一条 <style>，很轻）。
@@ -10280,10 +16980,52 @@
               code.addEventListener('input', onUcCode);
               code.addEventListener('compositionend', function () { onUcCode(null); });
             }
+            /* 「能改什么」那张对照表（2026-12-08）：展开/收起，四枚起手样式
+               直接追加进同一只框——追加后派一发 input，走 onUcCode 那条正路
+               （写配置、上墙、改字数），不另开一条写入路径。 */
+            (function wireUcWhat() {
+              var t = ucPane.querySelector('#ucWhatT');
+              var bx = ucPane.querySelector('#ucWhatB');
+              if (t && bx) t.addEventListener('click', function () {
+                var open = !!bx.hidden;
+                bx.hidden = !open;
+                t.setAttribute('aria-expanded', open ? 'true' : 'false');
+                t.textContent = open ? '收起对照表' : '能改什么？气泡之外还有页壳';
+              });
+              var SNIP = {
+                hero: '.cx-hero{border-radius:0 0 22px 22px}\n.cx-hero-bg{border-radius:inherit}',
+                composer: '.composer{background:rgba(255,255,255,.72)}\n.composer{backdrop-filter:blur(10px)}',
+                fab: '.cx-fab{border-radius:14px}',
+                atmo: '.atmo{opacity:.7}'
+              };
+              ucPane.querySelectorAll('[data-uc-snip]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                  if (!code) return;
+                  var add = SNIP[b.getAttribute('data-uc-snip')] || '';
+                  if (!add) return;
+                  if (code.value.indexOf(add) >= 0) { XZ.toast('这段已经在里面了'); return; }
+                  code.value = code.value.replace(/\s+$/, '') + (code.value.trim() ? '\n' : '') + add;
+                  try { code.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+                  try { code.focus(); } catch (e) {}
+                });
+              });
+            })();
             if (ucOn) ucOn.addEventListener('change', function () {
               UC.cfg().on = this.checked;
               XZ.save();
               ucApply();
+            });
+            /* 卡片开关（2026-12-04）：写进 settings.look.custom.cards，再让两条管道
+               都重铺——自己调这条走 UC.apply；装扮页那本「气泡 CSS 方案池」走 core 的
+               bubCssApply（它给末节 .msg-bubble 挂 :where(:not(...)) 豁免，读同一格设置）。 */
+            ucPane.querySelectorAll('[data-uc-card]').forEach(function (el) {
+              el.addEventListener('change', function () {
+                var c2 = UC.cfg();
+                c2.cards[el.getAttribute('data-uc-card')] = !!el.checked;
+                XZ.save();
+                ucApply();
+                if (XZ.bubCssApply) { try { XZ.bubCssApply(XZ.contactId()); } catch (e) {} }
+              });
             });
             var cssUp = ucPane.querySelector('#ucCssUp');
             var cssFile = ucPane.querySelector('#ucCssFile');
@@ -10374,8 +17116,8 @@
     if (!L || typeof L !== 'object') L = XZ.data.settings.look = {};
     var face = XZ.faceHTML ? XZ.faceHTML() : '';
     XZ.sheet('横幅美化',
-      '<div class="xzl-entry">' + liveBtnHTML('banner') + '</div>' +
-      '<p class="hint">只管页面开着时顶上那一条前台弹窗，跟聊天页和哪一位联系人都无关；' +
+      '<div class="xzl-entry">' + liveBtnHTML('banner') + lookHelpBtn() + '</div>' +
+      '<p class="hint xzl-lead">只管页面开着时顶上那一条前台弹窗，跟聊天页和哪一位联系人都无关；' +
       '不动的地方默认跟着站点主题走。</p>' +
 
       '<div class="pcard">' +
@@ -10403,6 +17145,7 @@
       '<p class="hint">改完不用保存：点一格就写进去，下一条横幅按新样子弹。</p>',
       function (bd) {
         wireLiveBtn(bd);
+        wireLookHelp(bd);
         /* 色板与档位同一口：写 look[data-lk]，0 号存 null＝回主题。 */
         bd.querySelectorAll('.lk-sw').forEach(function (box) {
           box.addEventListener('click', function (e) {
@@ -10443,6 +17186,15 @@
      预览小窗跟外面同一套形状与节奏，选哪一档当场换、当场看见、当场听见。 */
   XZ.openWeather = function () {
     var cur = XZ.season ? XZ.season.weather() : 'none';
+    var curColor = (XZ.season && XZ.season.snowColor) ? XZ.season.snowColor() : 'ice';
+    /* 自动模式（2026-12-18）：三态互斥——手动 / 跟着窗外的天 / 昼夜。
+       自动档是派生的，面板顶部单列一行告诉用户「现在谁在管」，手动点档自动切回手动。 */
+    var curAuto = (XZ.season && XZ.season.auto) ? XZ.season.auto() : 'manual';
+    var AUTO_OPTS = [
+      { k: 'manual', n: '手动', s: '我自己选' },
+      { k: 'real', n: '窗外的天', s: '跟着真实天气' },
+      { k: 'daynight', n: '昼夜', s: '白天晴 · 夜里雪光' }
+    ];
     var OPTS = [
       { k: 'none', n: '停', s: '安安静静' },
       { k: 'rain', n: '下雨', s: '细雨慢落' },
@@ -10462,17 +17214,38 @@
       snow: '轻轻的风雪', flake: '薄薄一层雪', fog: '低缓的风', glow: '雪夜微光',
       storm: '细雨与低响', wind: '很轻的风', afterrain: '雨后的水汽', clear: '几乎静的空气'
     };
-    var A = (XZ.sound && XZ.sound.ambient) ? XZ.sound.ambient.probe() : { on: true, vol: 30 };
+    var A = (XZ.sound && XZ.sound.ambient) ? XZ.sound.ambient.probe() : { on: true, vol: 20 };
     var muteSync = null, sleepSync = null, sleepTick = 0, visFrame = 0, visObserver = null;
     XZ.sheet('天气',
-      '<p class="hint">窗外一层天气，或挑一个地方的声音；很轻，只是陪着，不打断聊天。</p>' +
+      /* 2026-12-16 用户：「这个功能里打开的ui太杂了，也需要重新设计」：
+         面板拆成「天气 / 背景音」两页签，每页只摆自己那一摊；天气页只剩预览＋档位格＋
+         当前档一句说明，背景音页把来源、开关、音量、细节分组收好。所有旧 id/class 保留。 */
+      '<div class="wx-tabs" role="tablist" aria-label="天气与场景">' +
+      '<button type="button" class="wx-tab on" role="tab" id="wxTabWeather" aria-selected="true" aria-controls="wxPaneWeather" data-wxtab="weather">天气</button>' +
+      '<button type="button" class="wx-tab" role="tab" id="wxTabSound" aria-selected="false" aria-controls="wxPaneSound" data-wxtab="sound">场景</button>' +
+      '</div>' +
+      '<div class="wx-pane wx-pane-weather" id="wxPaneWeather" role="tabpanel" aria-labelledby="wxTabWeather">' +
+      '<p class="hint wx-lead">窗外一层天气，很轻，只是陪着，不打断聊天。</p>' +
+      /* 自动模式三态：与档位格分开，避免和「手动选一档」混读。 */
+      '<div class="pcard wx-auto-card">' +
+      '<div class="row wx-auto-row"><span class="k">谁在管<small id="wxAutoDesc">' + XZ.esc((AUTO_OPTS.filter(function (o) { return o.k === curAuto; })[0] || AUTO_OPTS[0]).s) + '</small></span>' +
+      '<div class="wx-auto-picks" id="wxAutoPicks" role="group" aria-label="天气自动模式">' +
+      AUTO_OPTS.map(function (o) {
+        return '<button type="button" class="wx-auto-pick' + (o.k === curAuto ? ' on' : '') + '" data-a="' + o.k +
+          '" aria-pressed="' + (o.k === curAuto ? 'true' : 'false') + '" data-tap-silent>' + o.n + '</button>';
+      }).join('') +
+      '</div></div></div>' +
       '<div class="wx-pv" id="wxPv" aria-hidden="true"></div>' +
-      '<div class="wx-grid" id="wxGrid">' +
+      '<div class="wx-curline"><b id="wxCurName">' + XZ.esc((OPTS.filter(function (o) { return o.k === cur; })[0] || OPTS[0]).n) + '</b>' +
+      '<span id="wxCurDesc">' + XZ.esc((OPTS.filter(function (o) { return o.k === cur; })[0] || OPTS[0]).s) + '</span></div>' +
+      '<div class="wx-grid" id="wxGrid" role="group" aria-label="选一档天气">' +
       OPTS.map(function (o) {
         /* 每档一枚「听一下」：真按钮、独立一枚，点了只放那一档的天气音，不改当前天气。
-           data-tap-silent＝全局按钮音别再补一记，免得同一一下响两声。 */
+           data-tap-silent＝全局按钮音别再补一记，免得同一一下响两声。
+           aria-pressed 标「现在选中的是这一档」（读屏与 .on 同一个状态）。 */
         return '<span class="wx-cell">' +
-          '<button type="button" data-wx="' + o.k + '"' + (o.k === cur ? ' class="on"' : '') + '>' +
+          '<button type="button" data-wx="' + o.k + '" aria-pressed="' + (o.k === cur ? 'true' : 'false') +
+          '"' + (o.k === cur ? ' class="on"' : '') + '>' +
           '<b>' + o.n + '</b><small>' + o.s + '</small></button>' +
           /* 「停」本来就没声音，不挂一枚点了没反应的 ♪ */
           (o.k === 'none' ? '' :
@@ -10480,81 +17253,103 @@
             ' title="听一下这一档" aria-label="听一下' + o.n + '的声音">♪</button>') +
           '</span>';
       }).join('') +
-      /* 「更多 N」：横滑一行只露前四档，滚动条又藏着，后面七档毫无提示
-         （2026-12-01 用户「无法点击查看全部然后切换」）。照礼物屋 .gf-more 那套：
-         sticky 钉在横滚右端永远看得见，点开四列铺满，选一档自动收起。 */
-      '<button type="button" class="wx-more" id="wxMore" aria-expanded="false">更多 ' +
-      (OPTS.length - 4) + '</button>' +
       '</div>' +
-      /* 背景音（2026-11-26）：跟天气同一副纸卡骨架，开关出厂开，页面只读 ambient.probe。
-         2026-11-28 晚：场景音胶囊管「在哪儿」，跟天气互斥；睡眠与频谱折进「细节」，首屏不再像设置表。 */
+      /* 2026-12-18 用户：「模拟天气功能无法单独调整天气的音量了」：音量拆成
+         天气这一层与场景那一层各一条；天气音量就放在天气页里，选了场景也照样
+         只改天气这一层（写天气键，不动场景音量）。 */
+      '<div class="wx-sbox wx-vol-sbox">' +
+      '<div class="row wx-vol-row"><span class="k">天气音量<small>只调天气这一层；0–200%，也能直接输入</small></span>' +
+      '<div class="wx-vol"><div class="num"><input class="input" type="range" id="wxNoiseVol" data-tap-silent min="0" max="200" value="' + (A.weatherVol !== undefined ? A.weatherVol : A.vol) + '">' +
+      '<span id="wxNoiseVolVal">' + (A.weatherVol !== undefined ? A.weatherVol : A.vol) + '%</span></div>' +
+      '<label class="wx-vol-num"><input class="input" type="number" id="wxNoiseVolNum" data-xz-blank-ok data-tap-silent min="0" max="200" step="1" value="' + (A.weatherVol !== undefined ? A.weatherVol : A.vol) + '" aria-label="天气音量"><span>%</span></label></div></div></div>' +
+      /* 雪花颜色（2026-12-01 用户口径：「天气无法切换雪花的颜色」）：
+         只在雪类天气（雪/小雪/雨夹雪/雪光）出现；v450 收成一条轻卡。 */
+      '<div class="pcard wx-color-card" id="wxSnowCard" hidden>' +
+      '<div class="row wx-color-row"><span class="k">雪花颜色<small id="wxColorName">冰蓝是雪的光，白是雪的色</small></span>' +
+      '<div class="wx-scene-picks" id="wxColorPicks">' +
+      '<button type="button" class="wx-scene-pick' + (curColor === 'ice' ? ' on' : '') + '" data-c="ice" data-tap-silent>冰蓝</button>' +
+      '<button type="button" class="wx-scene-pick' + (curColor === 'white' ? ' on' : '') + '" data-c="white" data-tap-silent>白</button>' +
+      '</div></div></div>' +
+      '<p class="hint wx-foot">选一档当场换；格子右上角 ♪ 只听一下，不改当前天气。</p>' +
+      '</div>' +
+      '<div class="wx-pane wx-pane-sound" id="wxPaneSound" role="tabpanel" aria-labelledby="wxTabSound" hidden>' +
+      /* 背景音（2026-11-26）：跟天气同一副纸卡骨架，开关出厂开，页面只读 ambient.probe。 */
       '<div class="pcard wx-noise">' +
-      '<div class="pcard-hd">背景音<span id="wxSrcLabel">跟着天气走</span>' +
+      '<div class="pcard-hd">场景<span id="wxSrcLabel">跟着天气走</span>' +
       '<button type="button" class="wx-detail-btn" id="wxDetailBtn" data-tap-silent aria-expanded="false">细节 ›</button></div>' +
-      /* 场景环境音：''＝跟着天气走；其余五种顶替天气底噪，与天气互斥。 */
+      '<div class="wx-noise-st" id="wxNoiseSt"></div>' +
+      '<div class="wx-sbox">' +
+      /* 场景环境音：''＝跟着天气走；其余档顶替天气底噪，与天气互斥。 */
       '<div class="row wx-scene-row"><span class="k">在哪儿<small id="wxSceneName">跟着天气走</small></span>' +
+      '<button type="button" class="wx-surprise-btn" id="wxSurprise" data-tap-silent>随便来一套</button>' +
       '<div class="wx-scene-picks" id="wxScenePicks">' +
       ((XZ.sound && XZ.sound.ambient && XZ.sound.ambient.scenes) ? XZ.sound.ambient.scenes() : []).map(function (s) {
         return '<button type="button" class="wx-scene-pick' + (s.k === (A.scene || '') ? ' on' : '') +
           '" data-s="' + s.k + '" data-tap-silent title="' + s.s + '">' + s.n + '</button>';
       }).join('') +
-      '<button type="button" class="wx-surprise-btn" id="wxSurprise" data-tap-silent>随便来一套</button></div></div>' +
-      /* 2026-11-28 用户报「天气只能调整音量，无法关闭声音」：原来叫「换天气时自动放」，
-         被读成「切天气才响一下」而不是总开关。改成明说「天气声音」——关掉它，
-         背景底噪、聊天页天气小牌那一记、开屏天气短音全停；按钮的随天气音在
-         「音效设置」里另有一枚独立开关（按钮会改回弹一下，不会跟着哑）。 */
-      '<div class="row"><span class="k">天气声音<small>关掉＝背景音、小牌短音、开屏天气音全停；静音模式下自动让路</small></span>' +
-      '<input type="checkbox" class="sw" id="wxNoiseOn" data-tap-silent' + (A.on ? ' checked' : '') + '></div>' +
-      '<div class="row"><span class="k">统一听感<small>按实际输出补齐天气间的响度差；每种天气仍记住自己的音量</small></span>' +
-      '<input type="checkbox" class="sw" id="wxNormOn" data-tap-silent' + (A.norm ? ' checked' : '') + '></div>' +
-      '<div class="row wx-vol-row"><span class="k">音量<small>0–200%，也可以直接输入</small></span>' +
-      '<div class="wx-vol"><div class="num"><input class="input" type="range" id="wxNoiseVol" data-tap-silent min="0" max="200" value="' + A.vol + '">' +
-      '<span id="wxNoiseVolVal">' + A.vol + '%</span></div>' +
-      '<label class="wx-vol-num"><input class="input" type="number" id="wxNoiseVolNum" data-tap-silent min="0" max="200" step="1" value="' + A.vol + '" aria-label="精确音量"><span>%</span></label></div></div>' +
-      /* 同一档天气不止一种声音（2026-11-28）：三种铺成一排胶囊，点哪枚切哪枚；
-         切档仍自动换一种（不连重）。#wxVariantName 留给量具与状态行不变。 */
+      '</div></div>' +
+      /* 2026-12-18 用户：「不该显示为背景音，应该显示为场景才对，一个是天气，一个是场景」：
+         场景音量单独一条，只调场景这一层（写场景键，不动天气音量）；没选场景时置灰。 */
+      '<div class="row wx-vol-row wx-scene-vol-row' + (A.scene ? '' : ' is-off') + '" id="wxSceneVolRow"><span class="k">场景音量<small id="wxSceneVolNote">' + (A.scene ? '只调场景这一层；0–200%，也能直接输入' : '先在上面选一个场景才单独生效') + '</small></span>' +
+      '<div class="wx-vol"><div class="num"><input class="input" type="range" id="wxSceneVol" data-tap-silent min="0" max="200" value="' + (A.sceneVol != null ? A.sceneVol : (A.weatherVol !== undefined ? A.weatherVol : A.vol)) + '"' + (A.scene ? '' : ' disabled') + '>' +
+      '<span id="wxSceneVolVal">' + (A.sceneVol != null ? A.sceneVol : (A.weatherVol !== undefined ? A.weatherVol : A.vol)) + '%</span></div>' +
+      '<label class="wx-vol-num"><input class="input" type="number" id="wxSceneVolNum" data-xz-blank-ok data-tap-silent min="0" max="200" step="1" value="' + (A.sceneVol != null ? A.sceneVol : (A.weatherVol !== undefined ? A.weatherVol : A.vol)) + '" aria-label="场景音量"' + (A.scene ? '' : ' disabled') + '><span>%</span></label></div></div>' +
+      /* 同一档天气不止一种声音（2026-11-28）：三种铺成一排胶囊，点哪枚切哪枚。 */
       '<div class="row wx-var-row"><span class="k">这一档的声音<small id="wxVariantName">' + (A.variantName || '安安静静') + '</small></span>' +
       '<div class="wx-var-picks" id="wxVarPicks"></div></div>' +
-      /* 以下是「细节」：睡眠、频谱、状态行默认收起，点卡头那枚「细节」才摊开。
-         节点与 id 一个没删——量具照旧按它们找，display:none 不影响点选与取数。 */
+      '</div>' +
+      '<div class="wx-sbox">' +
+      /* 天气声音总开关（文案保留给量具与老用户：关掉只停底噪与开屏音）。 */
+      '<div class="row"><span class="k">天气声音<small>关掉＝只停背景底噪与开屏音；点雪花/小牌那几记在「音效设置 · 天气互动音」里单独管</small></span>' +
+      '<input type="checkbox" class="sw" id="wxNoiseOn" data-tap-silent' + (A.on ? ' checked' : '') + '></div>' +
+      /* 屋里生火（2026-12-11）：雪天／壁炉添一层炉火与柴火声。 */
+      '<div class="row wx-ember-row"><span class="k">屋里生火<small>下雪天／壁炉，添一层炉火与柴火声</small></span>' +
+      '<input type="checkbox" class="sw" id="wxEmberOn" data-tap-silent' + (A.ember !== false ? ' checked' : '') + '></div>' +
+      '</div>' +
+      /* 以下是「细节」：睡眠、频谱、状态行默认收起，点卡头那枚「细节」才摊开。 */
       '<div class="wx-detail" id="wxDetail">' +
-      /* 叠着放（2026-11-28 晚）：默认关＝场景顶替天气；开了按平衡把两种音色插值。 */
+      '<div class="row"><span class="k">统一听感<small>补齐各天气间的响度差，各自记得音量</small></span>' +
+      '<input type="checkbox" class="sw" id="wxNormOn" data-tap-silent' + (A.norm ? ' checked' : '') + '></div>' +
       '<div class="row wx-mix-row"><span class="k">叠着放<small id="wxMixHint">天气与场景一起出声，调两边比例</small></span>' +
       '<input type="checkbox" class="sw" id="wxMixOn" data-tap-silent' + (A.mix ? ' checked' : '') + '></div>' +
       '<div class="row wx-mixbal-row" id="wxMixBalRow"' + (A.mix ? '' : ' hidden') + '>' +
       '<span class="k">偏哪一边<small>左＝偏天气，右＝偏场景</small></span>' +
       '<div class="wx-mix"><input class="input" type="range" id="wxMixBal" data-tap-silent min="0" max="100" step="1" value="' + (A.mixBal || 50) + '">' +
       '<span id="wxMixBalVal">' + (A.mixBal || 50) + '%</span></div></div>' +
-      /* 睡眠定时（2026-11-28）：几档分钟数，到点自己淡出停掉，不惊动聊天。
-         胶囊是快选，数字框可以任意填（1~720 分钟，0 或空＝不定时）。 */
       '<div class="row wx-sleep-row"><span class="k">睡眠定时<small id="wxSleepHint">到点自己淡出停掉</small></span>' +
       '<div class="wx-sleep-picks" id="wxSleepPicks">' +
       [[0, '不定时'], [15, '15 分钟'], [30, '30 分钟'], [45, '45 分钟'], [60, '1 小时'], [90, '90 分钟']].map(function (x) {
         return '<button type="button" class="wx-sleep-pick' + (x[0] === (A.sleepMin || 0) ? ' on' : '') +
           '" data-m="' + x[0] + '" data-tap-silent>' + x[1] + '</button>';
       }).join('') +
-      '<label class="wx-sleep-num"><input class="input" type="number" id="wxSleepNum" data-tap-silent min="1" max="720" step="1" placeholder="自定" aria-label="自定义分钟数"><span>分</span></label></div></div>' +
+      '<label class="wx-sleep-num"><input class="input" type="number" id="wxSleepNum" data-xz-blank-ok data-tap-silent min="1" max="720" step="1" placeholder="自定" aria-label="自定义分钟数"><span>分</span></label></div></div>' +
       '<div class="wx-visual" id="wxVisual">' +
       '<div class="wx-visual-hd"><span>实时频谱</span><small id="wxVisualState">等待播放</small></div>' +
-      '<canvas id="wxWave" role="img" aria-label="天气背景音实时频谱"></canvas>' +
+      '<canvas id="wxWave" role="img" aria-label="天气与场景实时频谱"></canvas>' +
       '<div class="wx-bands">' +
       ['雨', '风', '低响', '细砂', '水汽'].map(function (n, i) {
         return '<div class="wx-band" data-band="' + ['rain', 'wind', 'rumble', 'grit', 'shimmer'][i] + '"><span>' + n + '</span><i></i></div>';
       }).join('') +
       '</div></div>' +
-      '<div class="wx-noise-st" id="wxNoiseSt"></div>' +
       '<p class="hint">点过页面才开始出声；频谱与五路刻度读的是实际输出。</p>' +
-      '</div></div>',
+      '</div></div>' +
+      '</div>',
       function (bd) {
         var SCENES = (XZ.sound && XZ.sound.ambient && XZ.sound.ambient.scenes) ? XZ.sound.ambient.scenes() : [];
         var pv = bd.querySelector('#wxPv');
         var grid = bd.querySelector('#wxGrid');
         var st = bd.querySelector('#wxNoiseSt');
         var onEl = bd.querySelector('#wxNoiseOn');
+        var emberEl = bd.querySelector('#wxEmberOn');
         var normEl = bd.querySelector('#wxNormOn');
         var volEl = bd.querySelector('#wxNoiseVol');
         var volNum = bd.querySelector('#wxNoiseVolNum');
         var volVal = bd.querySelector('#wxNoiseVolVal');
+        var sceneVolEl = bd.querySelector('#wxSceneVol');
+        var sceneVolNum = bd.querySelector('#wxSceneVolNum');
+        var sceneVolVal = bd.querySelector('#wxSceneVolVal');
+        var sceneVolRow = bd.querySelector('#wxSceneVolRow');
+        var sceneVolNote = bd.querySelector('#wxSceneVolNote');
         var varPicks = bd.querySelector('#wxVarPicks');
         var varName = bd.querySelector('#wxVariantName');
         var scenePicks = bd.querySelector('#wxScenePicks');
@@ -10576,24 +17371,31 @@
         var visWeather = cur;
         var bandEls = {};
         bd.querySelectorAll('.wx-band').forEach(function (el) { bandEls[el.dataset.band] = el.querySelector('i'); });
-        /* 「更多」开合（2026-12-01）：只改 class 与钮面字，格子节点与 id 一个不动。 */
-        var moreBtn = bd.querySelector('#wxMore');
-        function wxExpanded(on) {
-          grid.classList.toggle('is-expanded', !!on);
-          if (moreBtn) {
-            moreBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
-            moreBtn.textContent = on ? '收起' : '更多 ' + (OPTS.length - 4);
-          }
+        var snowCard = bd.querySelector('#wxSnowCard');
+        var curNameEl = bd.querySelector('#wxCurName');
+        var curDescEl = bd.querySelector('#wxCurDesc');
+        var autoPicks = bd.querySelector('#wxAutoPicks');
+        var autoDesc = bd.querySelector('#wxAutoDesc');
+        /* 两页签（v450）：默认「天气」；切换只改 hidden/aria-selected，节点都在、监听不重挂。 */
+        var wxTabBtns = bd.querySelectorAll('.wx-tab');
+        var wxPaneWeather = bd.querySelector('#wxPaneWeather');
+        var wxPaneSound = bd.querySelector('#wxPaneSound');
+        var wxScroller = (bd.classList && bd.classList.contains('sheet-bd')) ? bd : (bd.closest ? bd.closest('.sheet-bd') : null);
+        var wxTabCur = 'weather';
+        function setWxTab(k) {
+          wxTabCur = k === 'sound' ? 'sound' : 'weather';
+          wxTabBtns.forEach(function (b) {
+            var on = b.getAttribute('data-wxtab') === wxTabCur;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          if (wxPaneWeather) wxPaneWeather.hidden = wxTabCur !== 'weather';
+          if (wxPaneSound) wxPaneSound.hidden = wxTabCur !== 'sound';
+          if (wxScroller) wxScroller.scrollTop = 0;
         }
-        /* 把横滚里的一格挪进视野。⚠ 别用 scrollIntoView——它把每一层可滚祖先
-           （包括整页文档）都横向滚起来，真机上整块面板会被拖出屏（2026-12-01 量具截图实锤）；
-           这里只动 .wx-grid 自己的 scrollLeft，别层一概不碰。 */
-        function wxGridIntoView(btn) {
-          if (!btn) return;
-          var g = grid.getBoundingClientRect(), b = btn.getBoundingClientRect();
-          if (b.right > g.right - 4) grid.scrollLeft += (b.right - g.right) + 6;
-          else if (b.left < g.left + 4) grid.scrollLeft -= (g.left - b.left) + 6;
-        }
+        wxTabBtns.forEach(function (b) {
+          b.addEventListener('click', function () { setWxTab(b.getAttribute('data-wxtab')); });
+        });
         function sleepLabel(s) {
           return s.min && s.leftMs
             ? '还有 ' + Math.max(1, Math.ceil(s.leftMs / 60000)) + ' 分钟；点「不定时」取消'
@@ -10602,20 +17404,56 @@
         function paint(t) {
           if (pv) {
             pv.setAttribute('data-wx', t);
-            pv.innerHTML = (XZ.season && XZ.season.preview) ? XZ.season.preview(t) : '';
+            var pvHTML = (XZ.season && XZ.season.preview) ? XZ.season.preview(t) : '';
+            /* 停着的那一档不能是一块空白框（2026-12-07 用户「UI 杂乱」：
+               大片空框先被读成没加载出来）。摆一句很轻的字，窗还是同一个窗。 */
+            if (t === 'none') pvHTML = '<span class="wx-pv-idle">窗外很安静</span>';
+            pv.innerHTML = pvHTML;
           }
-          grid.querySelectorAll('button').forEach(function (b) {
-            b.classList.toggle('on', b.getAttribute('data-wx') === t);
+          /* 雪花颜色只跟雪有关：不下雪时整张卡收起来（2026-12-07）。 */
+          if (snowCard) snowCard.hidden = ['snow', 'flake', 'sleet', 'glow'].indexOf(t) < 0;
+          grid.querySelectorAll('button[data-wx]').forEach(function (b) {
+            var on = b.getAttribute('data-wx') === t;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
           });
-          var p = (XZ.sound && XZ.sound.ambient) ? XZ.sound.ambient.probe() : { on: true, vol: 30 };
+          var curOpt = null;
+          for (var ci = 0; ci < OPTS.length; ci++) if (OPTS[ci].k === t) curOpt = OPTS[ci];
+          if (!curOpt) curOpt = OPTS[0];
+          if (curNameEl) curNameEl.textContent = curOpt.n;
+          if (curDescEl) curDescEl.textContent = curOpt.s;
+          /* 自动模式状态：跟随档位重绘一起刷，自动档时说明行点出「当前是跟着谁」。 */
+          var mode = (XZ.season && XZ.season.auto) ? XZ.season.auto() : 'manual';
+          if (autoPicks) autoPicks.querySelectorAll('[data-a]').forEach(function (ab) {
+            var on = ab.getAttribute('data-a') === mode;
+            ab.classList.toggle('on', on);
+            ab.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+          if (autoDesc) {
+            var mo = null;
+            for (var mi = 0; mi < AUTO_OPTS.length; mi++) if (AUTO_OPTS[mi].k === mode) mo = AUTO_OPTS[mi];
+            autoDesc.textContent = (mo ? mo.s : '我自己选') +
+              (mode === 'manual' ? '' : ' · 现在' + curOpt.n);
+          }
+          var p = (XZ.sound && XZ.sound.ambient) ? XZ.sound.ambient.probe() : { on: true, vol: 20 };
           visWeather = t;
           if (onEl) onEl.checked = p.on;
+          if (emberEl) emberEl.checked = !!p.ember;
           if (normEl) normEl.checked = !!p.norm;
-          if (volEl) volEl.value = p.vol;
-          if (volNum) volNum.value = p.vol;
-          if (volVal) volVal.textContent = p.vol + '%';
-          /* 场景音：选了场景就顶替天气底噪，变体胶囊只在「跟着天气」时出现。 */
           var curScene = p.scene || '';
+          var wVol = p.weatherVol !== undefined ? p.weatherVol : p.vol;
+          var sVol = p.sceneVol != null ? p.sceneVol : wVol;
+          if (volEl) volEl.value = wVol;
+          if (volNum) volNum.value = wVol;
+          if (volVal) volVal.textContent = wVol + '%';
+          if (sceneVolEl) { sceneVolEl.value = sVol; sceneVolEl.disabled = !curScene; }
+          if (sceneVolNum) { sceneVolNum.value = sVol; sceneVolNum.disabled = !curScene; }
+          if (sceneVolVal) sceneVolVal.textContent = sVol + '%';
+          if (sceneVolRow) sceneVolRow.classList.toggle('is-off', !curScene);
+          if (sceneVolNote) sceneVolNote.textContent = curScene
+            ? '只调场景这一层；0–200%，也能直接输入'
+            : '先在上面选一个场景才单独生效';
+          /* 场景音：选了场景就顶替天气底噪，变体胶囊只在「跟着天气」时出现。 */
           var sceneText = '跟着天气走';
           if (curScene) {
             SCENES.forEach(function (s) { if (s.k === curScene) sceneText = s.n; });
@@ -10624,7 +17462,11 @@
             b.classList.toggle('on', b.getAttribute('data-s') === curScene);
           });
           if (sceneName) sceneName.textContent = sceneText;
-          if (srcLabel) srcLabel.textContent = (p.mix && curScene) ? (sceneText + ' + ' + (WX_NAME[t] || '天气')) : sceneText;
+          /* 卡头那枚来源只写「跟默认不一样」的时候（2026-12-07）：默认跟天气走时
+             下面「在哪儿」那行已经写着同一句，卡头再写一遍就是同一屏两次。 */
+          if (srcLabel) srcLabel.textContent = (p.mix && curScene)
+            ? (sceneText + ' + ' + (WX_NAME[t] || '天气'))
+            : (curScene ? sceneText : '');
           if (mixOn) mixOn.checked = !!p.mix;
           if (mixBalRow) mixBalRow.hidden = !p.mix;
           if (mixBal) mixBal.value = p.mixBal;
@@ -10655,21 +17497,20 @@
           });
           if (sleepNum && document.activeElement !== sleepNum) sleepNum.value = sl.min ? String(sl.min) : '';
           if (sleepHint) sleepHint.textContent = sleepLabel(sl);
+          var actVol = p.mixVol !== undefined ? p.mixVol : p.vol;
           if (visState) visState.textContent = !p.on ? '天气声音已关'
-            : ((t === 'none' && !curScene) ? '天气已停' : (p.vol === 0 ? '音量为 0'
+            : ((t === 'none' && !curScene) ? '天气已停' : (actVol === 0 ? '音量为 0'
               : (p.muted ? '静音中' : (p.built ? '实际输出' : '点一下页面以启用声音'))));
           if (st) {
-            st.textContent = !p.on ? '天气声音关着，点小牌也不响'
-              : (p.vol === 0 ? '音量在 0，听不见'
+            st.textContent = !p.on ? '天气声音关着·只停了底噪；点小牌/踩雪那几记在「音效设置 · 天气互动音」里'
+              : (actVol === 0 ? '音量在 0，听不见'
                 : (p.muted ? '静音中，暂时让路'
                   : (!p.active ? '停了，没有声音'
-                    : '此刻在播：' + (curScene ? sceneText : (WX_SOUND[t] || '安静的底噪')) + (vn ? ' · ' + vn : ''))));
+                    : '此刻在播：' + (curScene ? sceneText : (WX_SOUND[t] || '安静的底噪')) + (vn ? ' · ' + vn : '') +
+                      (p.emberActive ? ' · 屋里生着火' : ''))));
           }
         }
         paint(cur);
-        /* 折叠横滚下当前档可能不在首屏四格：打开时把它滚进视野，
-           别让用户看着一排没选中的格子猜「现在到底是哪种天气」。 */
-        wxGridIntoView(grid.querySelector('button[data-wx="' + cur + '"]'));
         if (canvas && visual && XZ.sound && XZ.sound.ambient) {
           var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           var ink = getComputedStyle(bd).getPropertyValue('--text-3').trim() || '#666';
@@ -10706,9 +17547,10 @@
               if (ts - lastLabel >= 240) {
                 lastLabel = ts;
                 var p = XZ.sound.ambient.probe();
-                visState.textContent = !p.on ? '天气声音已关'
+                var vVol = p.mixVol !== undefined ? p.mixVol : p.vol;
+                visState.textContent = !p.on ? '底噪已关（互动音另算）'
                   : (visWeather === 'none' ? '天气已停'
-                    : (p.vol === 0 ? '音量为 0'
+                    : (vVol === 0 ? '音量为 0'
                       : (p.muted ? '静音中'
                         : (!p.built ? '点一下页面以启用声音'
                           : (WX_SOUND[visWeather] || '安静的底噪') + ' · ' + (p.variantName || '') + ' · 峰值 ' + Math.round(s.peak * 100) + '%' +
@@ -10723,29 +17565,42 @@
             visObserver.observe(canvas);
           }
         }
+        if (autoPicks) autoPicks.addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('[data-a]') : null;
+          if (!b || !autoPicks.contains(b)) return;
+          var mode = b.getAttribute('data-a');
+          if (!XZ.season || !XZ.season.setAuto) return;
+          XZ.season.setAuto(mode);
+          /* 切到「窗外的天」时立刻拉一次：开了开关就该当帧生效，不等下次抽屉打开。
+             realWeather.refresh 内部拉取完会喂 autoFromReal 换档。 */
+          if (mode === 'real' && XZ.realWeather && XZ.realWeather.refresh) {
+            XZ.realWeather.refresh();
+          }
+          var nt = XZ.season.weather();
+          paint(nt);
+          var mo = AUTO_OPTS.filter(function (o) { return o.k === mode; })[0];
+          XZ.toast(mode === 'manual' ? '天气换回手动了。' :
+            (mo ? mo.n + '：' + mo.s : '自动模式已开。'));
+        });
         grid.addEventListener('click', function (e) {
           /* 「听一下这一档」：只放那档的短音，不切天气；全局按钮音由 data-tap-silent 挡掉。 */
           var hear = e.target.closest ? e.target.closest('[data-hear]') : null;
           if (hear && grid.contains(hear)) {
             var hk = hear.getAttribute('data-hear');
             var sounded = (XZ.sound && XZ.sound.weatherTap) ? XZ.sound.weatherTap(1, hk) : false;
-            if (!sounded) XZ.toast('先打开「天气声音」再试听');
+            if (!sounded) XZ.toast('先打开「音效设置 · 天气互动音」再试听');
             return;
           }
           var b = e.target.closest ? e.target.closest('button') : null;
           if (!b || !grid.contains(b)) return;
-          /* 「更多／收起」是操作钮不是天气档，先摘出来，别落进 setWeather。 */
-          if (b === moreBtn) {
-            wxExpanded(!grid.classList.contains('is-expanded'));
-            return;
-          }
           var t = b.getAttribute('data-wx');
           if (!t) return;
+          /* 手动点档＝接管：先退出自动模式，否则自动档是派生的，setWeather 写完会被盖回去。 */
+          if (XZ.season && XZ.season.auto && XZ.season.auto() !== 'manual' && XZ.season.setAuto) {
+            XZ.season.setAuto('manual');
+          }
           if (XZ.season) XZ.season.setWeather(t);
           paint(t);
-          /* 从「更多」里选了一档：像礼物屋一样自动收起，并把选中那格滚进视野。 */
-          if (grid.classList.contains('is-expanded')) wxExpanded(false);
-          wxGridIntoView(grid.querySelector('button[data-wx="' + t + '"]'));
           XZ.toast(t === 'none' ? '天气停了。' : '天气换成' + (WX_NAME[t] || '') + '了。');
         });
         if (scenePicks) scenePicks.addEventListener('click', function (e) {
@@ -10756,6 +17611,18 @@
           SCENES.forEach(function (s) { if (s.k === k) nm = s.n; });
           paint(XZ.season ? XZ.season.weather() : 'none');
           XZ.toast(k ? ('换成' + nm + '了。') : '回到跟着天气走。');
+        });
+        /* 雪花颜色：当场换色，预览小窗里那几片跟着 --snow 一起变。 */
+        var colorPicks = bd.querySelector('#wxColorPicks');
+        if (colorPicks) colorPicks.addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('.wx-scene-pick') : null;
+          if (!b || !colorPicks.contains(b)) return;
+          var c = b.getAttribute('data-c') === 'white' ? 'white' : 'ice';
+          if (XZ.season && XZ.season.setSnowColor) XZ.season.setSnowColor(c);
+          colorPicks.querySelectorAll('.wx-scene-pick').forEach(function (x) {
+            x.classList.toggle('on', x === b);
+          });
+          XZ.toast(c === 'white' ? '雪花换成白的了。' : '雪花换成冰蓝的了。');
         });
         var surpriseBtn = bd.querySelector('#wxSurprise');
         if (surpriseBtn) surpriseBtn.addEventListener('click', function () {
@@ -10829,23 +17696,59 @@
           XZ.sound.ambient.setNorm(normEl.checked);
           paint(XZ.season ? XZ.season.weather() : 'none');
         });
+        if (emberEl) emberEl.addEventListener('change', function () {
+          if (!XZ.sound || !XZ.sound.ambient) return;
+          XZ.sound.ambient.setEmber(emberEl.checked);
+          paint(XZ.season ? XZ.season.weather() : 'none');
+          XZ.toast(emberEl.checked ? '屋里添了炉火。' : '炉火收了，只剩窗外。');
+        });
+        /* 天气音量：只写天气键（显式第二参），选了场景也不动场景音量。 */
+        var weatherKeyNow = function () { return XZ.season ? XZ.season.weather() : 'none'; };
         if (volEl) volEl.addEventListener('input', function () {
           if (!XZ.sound || !XZ.sound.ambient) return;
-          XZ.sound.ambient.setVol(volEl.value);
-          paint(XZ.season ? XZ.season.weather() : 'none');
+          XZ.sound.ambient.setVol(volEl.value, weatherKeyNow());
+          paint(weatherKeyNow());
         });
         if (volNum) {
           var setExactVol = function () {
             if (!XZ.sound || !XZ.sound.ambient || volNum.value === '') return;
-            XZ.sound.ambient.setVol(volNum.value);
-            paint(XZ.season ? XZ.season.weather() : 'none');
+            XZ.sound.ambient.setVol(volNum.value, weatherKeyNow());
+            paint(weatherKeyNow());
           };
           volNum.addEventListener('input', setExactVol);
           volNum.addEventListener('change', setExactVol);
           volNum.addEventListener('blur', function () {
             setExactVol();
             if (!XZ.sound || !XZ.sound.ambient) return;
-            volNum.value = XZ.sound.ambient.vol();
+            volNum.value = XZ.sound.ambient.vol(weatherKeyNow());
+          });
+        }
+        /* 场景音量：只写场景键，天气音量一个字不动；没选场景时置灰不响应。 */
+        var sceneKeyNow = function () {
+          return (XZ.sound && XZ.sound.ambient && XZ.sound.ambient.scene) ? XZ.sound.ambient.scene() : '';
+        };
+        if (sceneVolEl) sceneVolEl.addEventListener('input', function () {
+          if (!XZ.sound || !XZ.sound.ambient) return;
+          var sk = sceneKeyNow();
+          if (!sk) return;
+          XZ.sound.ambient.setVol(sceneVolEl.value, sk);
+          paint(weatherKeyNow());
+        });
+        if (sceneVolNum) {
+          var setExactSceneVol = function () {
+            if (!XZ.sound || !XZ.sound.ambient || sceneVolNum.value === '') return;
+            var sk = sceneKeyNow();
+            if (!sk) return;
+            XZ.sound.ambient.setVol(sceneVolNum.value, sk);
+            paint(weatherKeyNow());
+          };
+          sceneVolNum.addEventListener('input', setExactSceneVol);
+          sceneVolNum.addEventListener('change', setExactSceneVol);
+          sceneVolNum.addEventListener('blur', function () {
+            setExactSceneVol();
+            if (!XZ.sound || !XZ.sound.ambient) return;
+            var sk = sceneKeyNow();
+            if (sk) sceneVolNum.value = XZ.sound.ambient.vol(sk);
           });
         }
         /* 静音是别处那枚底栏钮翻的，面板开着时状态行要跟着改；关层时摘掉监听，
@@ -10935,8 +17838,8 @@
         '</div></div>';
     }
     XZ.sheet('主题与主色',
-      '<div class="xzl-entry">' + liveBtnHTML('theme') + '</div>' +
-      '<p class="hint">整站一套：明暗、纸色、主色都能自己定；只换界面，不碰聊天记录。下面的配色会跟着外观自动换成昼/夜对应的一版。</p>' +
+      '<div class="xzl-entry">' + liveBtnHTML('theme') + lookHelpBtn() + '</div>' +
+      '<p class="hint xzl-lead">整站一套：明暗、纸色、主色都能自己定；只换界面，不碰聊天记录。下面的配色会跟着外观自动换成昼/夜对应的一版。</p>' +
 
       /* 实样预览：主色只染小面积，光看色块看不出落点，这里把四样并排摆出来。 */
       '<div class="pcard">' +
@@ -11031,7 +17934,19 @@
       '<p class="hint">整套配色与主色都会记在本机；换机器时随整档导出走。</p>',
 
       function (bd) {
+        /* 主题也分两段（2026-12-08）：整站外观（明暗/浓淡/雪）与
+           整站配色 + 主色。三张卡原来是 1141px 一列，现在每段 ≤450px。 */
+        try {
+          if (XZ.sectionSeg) XZ.sectionSeg(bd, {
+            key: 'ap-site', headSel: '.lk-sec',
+            groups: [
+              { k: 'mode', n: '明暗', heads: ['整站外观'] },
+              { k: 'color', n: '配色与主色', heads: ['整站配色', '主色'] }
+            ]
+          });
+        } catch (e) {}
         wireLiveBtn(bd);
+        wireLookHelp(bd);
         var acT = null;
         function lazySave() {
           if (acT) clearTimeout(acT);
@@ -11276,31 +18191,57 @@
       }, { full: true });
   };
 
+  /* 主页美化（2026-12-01）：面板本体住在 view-profile.js（按需取），与主页右上角笔刷
+     是同一张（XZ.openProfileLook）。进「美化设置」时先预取那份脚本，点「主页」页签前
+     多半已经就绪；万一还没到，取完再开（面板会浮上来，不会静默什么都不发生）。 */
+  function openProfileLookPane() {
+    if (typeof XZ.openProfileLook === 'function') { XZ.openProfileLook(); return; }
+    var p = XZ.preloadRoute ? XZ.preloadRoute('profile') : null;
+    if (!p) { if (XZ.toast) XZ.toast('主页美化还没加载好'); return; }
+    Promise.resolve(p).then(function () {
+      if (typeof XZ.openProfileLook === 'function') XZ.openProfileLook();
+      else if (XZ.toast) XZ.toast('主页美化没加载出来');
+    }).catch(function () { if (XZ.toast) XZ.toast('主页美化没加载出来'); });
+  }
+
   /* 外观（2026-11-24 收纳）：聊天美化 / 横幅美化 / 主题与主色三页并成一个抽屉入口。
      三页原本就互相跳，收成三页签后一页管完；各页自己的「去调整」「还原」仍照原路走，
-     跳出去就是那一页本身（返回键回抽屉），功能一个没少。 */
+     跳出去就是那一页本身（返回键回抽屉），功能一个没少。
+     2026-12-01 用户口径：名字改叫「美化设置」，并多一枚「主页」（联系人主页美化）。 */
   XZ.openAppearance = function (sub) {
     /* 2026-11-28 二改（用户：「页面 ui 还是分类杂且不好看」）——把「分类」摊平：
        原来 聊天 那枚页签底下还套着六枚子页签（气泡/页/背景/方案/自己调/这一位），
        三层页签、一屏里三条控件带。现在页签条**直接按对象点名**，点哪一枚就是那一页，
        不再有第三层：
-         聊天（气泡·字号·时间戳·头像）／页面（顶栏·输入栏·材质·壁纸）／主题（整站明暗·配色·主色）／
-         方案（存/套用/导入导出＋进阶「自己调」）／横幅／装扮权限
-       六枚都点得完（文字下划页签实测 265px 宽，430 的屏放得下）。
+         聊天（气泡·字号·时间戳·头像）／页面（顶栏·输入栏·材质·壁纸）／主页（联系人页这一位的选单式美化）／
+         主题（整站明暗·配色·主色）／方案（存/套用/导入导出＋进阶「自己调」）／横幅／装扮权限
+       七枚都点得完（文字下划页签实测放得下）。
        `openBeautySettings(sub)` 收到名就不再自带子页签（两层）；不传仍走老路。
        群里没有单独的 TA，装扮权限那一枚就地收起（守卫从抽屉 GROUPS 过滤搬到这里）。
        `sub` 参数只给「主题页 → 方案页」这类同层跳转留口。 */
-    var tabs = [
-      { k: 'chat', n: '聊天', open: function () { XZ.openBeautySettings('bub'); } },
-      { k: 'page', n: '页面', open: function () { XZ.openBeautySettings('page'); } },
-      { k: 'site', n: '主题', open: function () { XZ.openSiteTheme(); } },
-      { k: 'scheme', n: '方案', open: function () { XZ.openBeautySettings('sch'); } },
-      { k: 'banner', n: '横幅', open: function () { XZ.openFgBeauty(); } }
+    try { if (XZ.preloadRoute) XZ.preloadRoute('profile'); } catch (e) {}
+      var tabs = [
+      /* 两组（2026-12-07，见 tabsGroupHTML）：`g` 只决定排布——
+         第一行「样式」＝某一处长什么样（聊天页 / 页面 / 屏幕 / 主页 / 横幅），
+         第二行「全局」＝整站、存下来、TA 能动什么。
+         ⚠ 横幅从原来「方案之后」挪到第一行末尾（它跟 页面/主页 一样是「看的地方」）；
+           其余七枚的相对顺序一枚没动，data-tk 一个没改。
+         2026-12-16：字体从「聊天」里独立出来，放「全局」组（全站一份，不按联系人分）。 */
+      { k: 'chat', g: '样式', n: '聊天', d: '气泡的颜色、圆角、字号与时间戳、头像——只管聊天里的样子', open: function () { XZ.openBeautySettings('bub'); } },
+      { k: 'page', g: '样式', n: '页面', d: '聊天页的顶栏、输入栏、背景与翻页', open: function () { XZ.openBeautySettings('page'); } },
+      /* 屏幕（2026-12-03）：顶部 tag，见 PANE_AP_TABS 那条注。 */
+      { k: 'dev', g: '样式', n: '屏幕', d: '屏幕适配、底栏按钮、开屏图片——记在这台设备上', open: function () { XZ.openBeautySettings('dev'); } },
+      { k: 'profile', g: '样式', n: '主页', d: '联系人主页的头图、底色与名片', open: openProfileLookPane },
+      { k: 'banner', g: '样式', n: '横幅', d: '桌面上弹的通知横幅的样子', open: function () { XZ.openFgBeauty(); } },
+      { k: 'site', g: '全局', n: '主题', d: '整站的明暗、配色与主色，一动全站跟着变', open: function () { XZ.openSiteTheme(); } },
+      /* 字体（2026-12-16）：全站一份，不按联系人分；单独一页，不埋在聊天气泡里。 */
+      { k: 'font', g: '全局', n: '字体', d: '上传一份字体文件或字体 CSS，全站聊天都用它——不按联系人分开', open: function () { XZ.openBeautySettings('font'); } },
+      { k: 'scheme', g: '全局', n: '方案', d: '把调好的样子存成方案，随时整套换回来', open: function () { XZ.openBeautySettings('sch'); } }
     ];
-    if (!XZ.isGroup()) tabs.push({ k: 'deco', n: '装扮权限', open: function () { XZ.openDecoPanel(); } });
+    if (!XZ.isGroup()) tabs.push({ k: 'deco', g: '全局', n: '装扮权限', d: '让 TA 换头像、昵称、气泡——你授权过的才生效', open: function () { XZ.openDecoPanel(); } });
     var init = 'chat';
     tabs.forEach(function (t) { if (sub && t.k === sub) init = sub; });
-    tabbedSheet('外观', tabs, init);
+    tabbedSheet('美化设置', tabs, init);
   };
 
   /* ---------- 边看边调（2026-11-29）----------
@@ -11329,12 +18270,23 @@
     if (XZ._liveLook) { XZ.closeLiveLook(); return; }
     /* 入口可以点名从哪一段起头（主题页进就摊主题段），没传就落回气泡段。 */
     startSec = startSec || 'bub';
-    if (!XZ.lookSet || !XZ.applyLook) { XZ.toast('外观模块还没加载好。'); return; }
+    if (!XZ.lookSet || !XZ.applyLook) { XZ.toast('美化设置还没加载好。'); return; }
     var cid = XZ.contactId();
     var scope = (XZ.data.settings.look && XZ.data.settings.look.lookScope === 'one') ? 'one' : 'all';
     var L = XZ.lookOf(cid) || {}, E = (L.ext && typeof L.ext === 'object') ? L.ext : {};
+    /* 回车键那格与美化页同一副默认（手机端回车键就是发送键＝默认「发送」） */
+    var enterNowDock = (typeof E.enterSend === 'boolean') ? E.enterSend : true;
     var CU = (L.cust && typeof L.cust === 'object') ? L.cust : {}, BG = (L.bg && typeof L.bg === 'object') ? L.bg : {};
-    function write(g, patch) { XZ.lookSet(cid, scope, g, patch); XZ.applyLook(cid); }
+    /* 跟美化页同一口径（2026-12-03）：改「全部」时顺手摘掉这一位的同名覆盖键，
+       否则这位自己的旧值会一直盖着，抽屉里拖滑杆也「没反应」。 */
+    function write(g, patch) {
+      if (scope === 'all' && XZ.lookDropBy) {
+        var keys = (patch && typeof patch === 'object' && !Array.isArray(patch)) ? Object.keys(patch) : null;
+        XZ.lookDropBy(cid, g, keys);
+      }
+      XZ.lookSet(cid, scope, g, patch);
+      XZ.applyLook(cid);
+    }
     /* ⚠ 主题那几格（sat/accent/accentReach/accentCustom）不在 LOOK_GROUPS 里，
        lookOf() 不会按人合并它们——只能写全局 XZ.data.settings.look。
        原来这里跟着 scope='one' 写进 lookByCid[cid]，写了也读不回来＝控件动了没效果。 */
@@ -11369,7 +18321,7 @@
     var secs = [
       { k: 'bub', n: '气泡', html:
         '<div class="xzl-picks">' +
-        pick('meBg', '我的底色', CU.meBg, '#e9e9e9', 'cust') + pick('taBg', 'TA 的底色', CU.taBg, '#ffffff', 'cust') +
+        pick('meBg', '我的底色', CU.meBg, '#f4f4f5', 'cust') + pick('taBg', 'TA 的底色', CU.taBg, '#ffffff', 'cust') +
         '</div>' +
         slider('fs', 'ext', '字号', 11, 30, 15, E.fs, 'px') +
         slider('pad', 'ext', '内距', 6, 24, 14, E.pad, 'px') +
@@ -11382,11 +18334,17 @@
       { k: 'chr', n: '栏位', html:
         slider('chrome.head', 'ext', '顶栏透明', 0, 100, 100, E.chrome && E.chrome.head, '%') +
         slider('chrome.input', 'ext', '输入栏透明', 0, 100, 100, E.chrome && E.chrome.input, '%') +
+        /* 与美化页「页面」同一份账（2026-12-02）：顶栏/底栏各自可设底色与字色。 */
+        '<div class="xzl-picks">' +
+        pick('headBg', '顶栏底色', E.headBg, '#ffffff', 'ext') + pick('headInk', '顶栏字色', E.headInk, '#3f3f3f', 'ext') +
+        pick('inputBg', '底栏底色', E.inputBg, '#ffffff', 'ext') + pick('inputInk', '底栏字色', E.inputInk, '#3f3f3f', 'ext') +
+        '</div>' +
         '<div class="xzl-picks">' +
         pick('sendBg', '发送键底色', E.sendBg, '#e5e5e5', 'ext') + pick('sendInk', '发送键图标', E.sendInk, '#242424', 'ext') +
         pick('typingInk', '正在输入', E.typingInk, '#3f6b86', 'ext') + pick('phInk', '占位色', E.phInk, '#8a8a8a', 'ext') +
         '</div>' +
         seg('sendHide', '发送键', [['show', '显示'], ['hide', '隐藏']], E.sendHide ? 'hide' : 'show') +
+        seg('enterSend', '回车键', [['newline', '换行'], ['send', '发送']], enterNowDock ? 'send' : 'newline') +
         seg('phHide', '占位字', [['show', '显示'], ['hide', '隐藏']], E.phHide ? 'hide' : 'show') +
         slider('posX', 'bg', '壁纸左右', 0, 100, 50, BG.posX, '%') +
         slider('posY', 'bg', '壁纸上下', 0, 100, 50, BG.posY, '%') +
@@ -11403,10 +18361,11 @@
          不在抽屉里另存；控件名与面板一一对应（量具照它下钩）。 */
       { k: 'theme', n: '主题', html:
         seg('theme', '外观', [['glass', '透光'], ['night', '夜色']], XZ.data.settings.theme || 'glass') +
-        /* 底色两轴（2026-11-29）：出厂近白微纱，边看真聊天边拖。
-           写同一份 ext.bgLum / ext.veilPct，跟「外观 → 页」那两根是同一格。 */
-        slider('bgLum', 'ext', '底色亮度', 235, 255, 248, E.bgLum, '') +
+        /* 底色两轴＋窗光强度（2026-11-29 / 2026-12-05）：边看真聊天边拖。
+           写同一份 ext.bgLum / ext.veilPct / ext.lightPct，跟「外观 → 页」同一格。 */
+        slider('bgLum', 'ext', '底色亮度', 235, 255, 245, E.bgLum, '') +
         slider('veilPct', 'ext', '墨纱浓度', 0, 14, 2, E.veilPct, '%') +
+        slider('lightPct', 'ext', '光影强度', 0, 100, 100, E.lightPct, '%') +
         slider('sat', 'site', '饱和度', 0, 300, 100, (L.sat === null || L.sat === undefined) ? 100 : L.sat, '%') +
         '<div class="xzl-seg" data-k="accent"><span>主色</span><div>' +
         (LOOK.accent || []).map(function (o, i) {
@@ -11519,10 +18478,11 @@
         } else if (k === 'accent') {
           var i = +b.dataset.i, LA = themeRoot();
           LA.accent = i ? i : null; LA.accentCustom = ''; XZ.save(); XZ.applyLook();
-        } else if (k === 'tstyle' || k === 'avShape' || k === 'sendHide' || k === 'phHide') {
+        } else if (k === 'tstyle' || k === 'avShape' || k === 'sendHide' || k === 'enterSend' || k === 'phHide') {
           /* 这几格跟美化页同名同账，只是从边看边调这一侧也够得着。 */
           var v = b.dataset.v;
           if (k === 'sendHide' || k === 'phHide') v = (v === 'hide');
+          else if (k === 'enterSend') v = (v === 'send');
           var patch = {}; patch[k] = v; write('ext', patch);
         }
       });
@@ -11775,30 +18735,97 @@
         settings 里只留几把钥匙；换机后钥匙指向的字节不在，boot.js 读不到就退空窗。
      ⚠ 删图时字节要删，别让「查看存储」里堆一串没人认的 bootbg-*；
         删除后 XZ.media.forget 把地址缓存也撤掉（原地换字节那一类的同一套口径）。 */
+  /* 开屏相册的账口（2026-12-04 从 openBootPic 闭包里提升出来）：
+     「屏幕」页内嵌相册与 openBootPic sheet 两处共用同一份——读账 / 落账 / 删字节 /
+     批量传图各只有一份实现，谁都不许抄第二套。 */
+  /* 开屏形态只有一个真值：settings.bootMode。
+     boot.js 冷启动读 xz-boot 里同一格；页面切换走这里，不另存 localStorage。 */
+  XZ.bootMode = function () {
+    var m = XZ.data && XZ.data.settings && XZ.data.settings.bootMode;
+    return m === 'image' || m === 'scene' ? m : 'mix';
+  };
+  XZ.bootModeSet = function (mode) {
+    XZ.data.settings.bootMode = mode === 'image' || mode === 'scene' ? mode : 'mix';
+    XZ.save();
+    try { document.dispatchEvent(new Event('xz:data')); } catch (e) {}
+    return XZ.data.settings.bootMode;
+  };
+  XZ.bootMix = function () {
+    var n = Number(XZ.data && XZ.data.settings && XZ.data.settings.bootMix);
+    return isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 50;
+  };
+  XZ.bootMixSet = function (pct) {
+    var n = Number(pct);
+    XZ.data.settings.bootMix = isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 50;
+    XZ.save();
+    try { document.dispatchEvent(new Event('xz:data')); } catch (e) {}
+    return XZ.data.settings.bootMix;
+  };
+  XZ.bootPicsOf = function () {
+    var PREFIX = 'idb:';
+    var s = (XZ.data && XZ.data.settings) || {};
+    var arr = Array.isArray(s.bootPics) ? s.bootPics
+            : (typeof s.bootPic === 'string' && s.bootPic ? [s.bootPic] : []);
+    var out = [], seen = {};
+    for (var i = 0; i < arr.length; i++) {
+      var ref = arr[i];
+      if (typeof ref === 'string' && ref.indexOf(PREFIX) === 0 && ref.length > PREFIX.length && !seen[ref]) {
+        seen[ref] = 1; out.push(ref);
+      }
+    }
+    return out;
+  };
+  XZ.bootPicsSave = function (list) {
+    XZ.data.settings.bootPics = list;
+    if (XZ.data.settings.bootPic) delete XZ.data.settings.bootPic;
+    XZ.save();
+  };
+  XZ.bootPicDrop = function (ref) {
+    var PREFIX = 'idb:';
+    var k = (typeof ref === 'string' && ref.indexOf(PREFIX) === 0) ? ref.slice(PREFIX.length) : ref;
+    if (!k) return;
+    if (XZ.media && XZ.media.forget) { try { XZ.media.forget(k); } catch (e) {} }
+    if (XZ.idbDel) XZ.idbDel(k).catch(function () {});
+  };
+  /* 批量传图：压尺寸 → 落 IDB → 追加进账。done(added, bad) 回调给各自的 toast 与重画。 */
+  XZ.bootPicsAdd = function (files, done) {
+    var PREFIX = 'idb:';
+    var list = XZ.bootPicsOf();
+    var added = 0, bad = 0;
+    function next(i) {
+      if (i >= files.length) {
+        if (added) XZ.bootPicsSave(list);
+        if (done) done(added, bad);
+        return;
+      }
+      XZ.readImageScaled(files[i], XZ.picPx('bg'), function (url) {
+        var nk = (XZ.media && XZ.media.keyOf) ? XZ.media.keyOf('bootbg')
+                                              : ('bootbg-' + Date.now().toString(36));
+        XZ.idbSet(nk, url).then(function () {
+          list.push(PREFIX + nk); added++; next(i + 1);
+        }, function () { bad++; next(i + 1); });
+      }, function () { bad++; next(i + 1); });
+    }
+    next(0);
+  };
+
   XZ.openBootPic = function () {
     var PREFIX = 'idb:';
-    function curList() {
-      var s = (XZ.data && XZ.data.settings) || {};
-      var arr = Array.isArray(s.bootPics) ? s.bootPics
-              : (typeof s.bootPic === 'string' && s.bootPic ? [s.bootPic] : []);
-      var out = [], seen = {};
-      for (var i = 0; i < arr.length; i++) {
-        var ref = arr[i];
-        if (typeof ref === 'string' && ref.indexOf(PREFIX) === 0 && ref.length > PREFIX.length && !seen[ref]) {
-          seen[ref] = 1; out.push(ref);
-        }
-      }
-      return out;
-    }
-    function saveList(list) {
-      XZ.data.settings.bootPics = list;
-      if (XZ.data.settings.bootPic) delete XZ.data.settings.bootPic;
-      XZ.save();
-    }
     function body(list) {
       var n = list.length;
-      return '<p class="hint">开屏那扇窗，窗外放你的一组照片。每次打开随机换一张。照片只存在这台机器上，不跟着存档走。</p>' +
-        '<div class="pcard"><div class="pcard-hd">窗外相册<span>' + (n ? '已放 ' + n + ' 张 · 随机换' : '还没放照片') + '</span></div>' +
+      return '<p class="hint">图片模式放你的一组照片；混合模式每次随机选一种；天气窗景模式随机画天气、时段与街景。每日寄语都有。</p>' +
+        '<div class="row"><span class="k">开屏模式<small>混合模式可调图片与天气窗景的出现比例</small></span>' +
+        '<div class="seg" id="bpBootMode">' +
+        '<button type="button" data-bp-mode="image"' + (XZ.bootMode() === 'image' ? ' class="on"' : '') + '>图片</button>' +
+        '<button type="button" data-bp-mode="mix"' + (XZ.bootMode() === 'mix' ? ' class="on"' : '') + '>混合</button>' +
+        '<button type="button" data-bp-mode="scene"' + (XZ.bootMode() === 'scene' ? ' class="on"' : '') + '>天气窗景</button>' +
+        '</div></div>' +
+        '<div id="bpMixPanel" hidden><div class="boot-mix-card">' +
+        '<div class="boot-mix-hd"><b>两种开屏随机混用</b><span id="bpBootMixRead">图片 ' + XZ.bootMix() + '% · 天气窗景 ' + (100 - XZ.bootMix()) + '%</span></div>' +
+        '<input type="range" id="bpBootMix" min="0" max="100" step="1" value="' + XZ.bootMix() + '" aria-label="混合模式里的图片概率">' +
+        '<div class="boot-mix-ends"><span>天气窗景 <b id="bpBootMixScene">' + (100 - XZ.bootMix()) + '%</b></span><span>图片 <b id="bpBootMixImg">' + XZ.bootMix() + '%</b></span></div>' +
+        '<small>没有照片时自动使用天气窗景，不会开成空白。</small></div></div>' +
+        '<div class="pcard" id="bpPicCard"><div class="pcard-hd">窗外相册<span>' + (n ? '已放 ' + n + ' 张 · 随机换' : '还没放照片') + '</span></div>' +
         '<div class="bpic-gal" id="bpGal">' +
         (n ? '' : '<span class="bpic-none">还没放照片<br><small>没放照片时开屏是空窗，不会下雨下雪</small></span>') +
         list.map(function (ref, i) {
@@ -11817,23 +18844,47 @@
         '</div>';
     }
     XZ.sheet('开屏图片', '', function (bd) {
-      function dropBytes(ref) {
-        var k = (typeof ref === 'string' && ref.indexOf(PREFIX) === 0) ? ref.slice(PREFIX.length) : ref;
-        if (!k) return;
-        if (XZ.media && XZ.media.forget) { try { XZ.media.forget(k); } catch (e) {} }
-        if (XZ.idbDel) XZ.idbDel(k).catch(function () {});
-      }
       function paintThumbs() {
         var gal = bd.querySelector('#bpGal');
         if (!gal) return;
         gal.querySelectorAll('img[data-bk]').forEach(function (img) {
           var k = img.getAttribute('data-bk');
-          if (XZ.media && XZ.media.url) {
-            XZ.media.url(k).then(function (u) { if (u) img.src = u; }).catch(function () {});
+          if (XZ.media && XZ.media.src) {
+            XZ.media.src(k).then(function (u) { if (u) img.src = u; }).catch(function () {});
           }
         });
       }
       function bind() {
+        function paintMix(v) {
+          var n = XZ.bootMixSet(v), slider = bd.querySelector('#bpBootMix');
+          if (slider) slider.value = n;
+          var read = bd.querySelector('#bpBootMixRead');
+          if (read) read.textContent = '图片 ' + n + '% · 天气窗景 ' + (100 - n) + '%';
+          var img = bd.querySelector('#bpBootMixImg'), scene = bd.querySelector('#bpBootMixScene');
+          if (img) img.textContent = n + '%';
+          if (scene) scene.textContent = (100 - n) + '%';
+        }
+        function paintMode() {
+          var mode = XZ.bootMode();
+          bd.querySelectorAll('[data-bp-mode]').forEach(function (b) {
+            var on = b.getAttribute('data-bp-mode') === mode;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+          var card = bd.querySelector('#bpPicCard'), mix = bd.querySelector('#bpMixPanel');
+          if (card) card.hidden = mode === 'scene';
+          if (mix) mix.hidden = mode !== 'mix';
+          paintMix(XZ.bootMix());
+        }
+        bd.querySelectorAll('[data-bp-mode]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            XZ.bootModeSet(b.getAttribute('data-bp-mode'));
+            paintMode();
+          });
+        });
+        var bpMixEl = bd.querySelector('#bpBootMix');
+        if (bpMixEl) bpMixEl.addEventListener('input', function () { paintMix(this.value); });
+        paintMode();
         var fileEl = bd.querySelector('#bpFile');
         var pickEl = bd.querySelector('#bpPick');
         if (pickEl) pickEl.addEventListener('click', function () { fileEl.click(); });
@@ -11841,47 +18892,33 @@
           var files = Array.prototype.slice.call(this.files || []);
           this.value = '';                       /* 同一批想再选时还能触发 change */
           if (!files.length) return;
-          var list = curList();
-          var added = 0, bad = 0;
-          function next(i) {
-            if (i >= files.length) {
-              if (added) {
-                saveList(list);
-                XZ.toast('放进去了 ' + added + ' 张' + (bad ? '，' + bad + ' 张打不开跳过了' : '') + '，每次开屏随机换一张');
-                paint();
-              } else if (bad) {
-                XZ.toast('这几张都打不开，换一张试试。');
-              }
-              return;
+          XZ.bootPicsAdd(files, function (added, bad) {
+            if (added) {
+              XZ.toast('放进去了 ' + added + ' 张' + (bad ? '，' + bad + ' 张打不开跳过了' : '') + '，每次开屏随机换一张');
+              paint();
+            } else if (bad) {
+              XZ.toast('这几张都打不开，换一张试试。');
             }
-            XZ.readImageScaled(files[i], XZ.picPx('bg'), function (url) {
-              var nk = (XZ.media && XZ.media.keyOf) ? XZ.media.keyOf('bootbg')
-                                                    : ('bootbg-' + Date.now().toString(36));
-              XZ.idbSet(nk, url).then(function () {
-                list.push(PREFIX + nk); added++; next(i + 1);
-              }, function () { bad++; next(i + 1); });
-            }, function () { bad++; next(i + 1); });
-          }
-          next(0);
+          });
         });
         var gal = bd.querySelector('#bpGal');
         if (gal) gal.addEventListener('click', function (e) {
           var del = e.target.closest ? e.target.closest('[data-bdel]') : null;
           if (!del) return;
           e.stopPropagation();
-          var list = curList(), i = +del.getAttribute('data-bdel');
+          var list = XZ.bootPicsOf(), i = +del.getAttribute('data-bdel');
           if (!(i >= 0 && i < list.length)) return;
           var gone = list.splice(i, 1);
-          saveList(list);
-          dropBytes(gone[0]);
+          XZ.bootPicsSave(list);
+          XZ.bootPicDrop(gone[0]);
           XZ.toast('拿掉一张，还剩 ' + list.length + ' 张');
           paint();
         });
         var clearEl = bd.querySelector('#bpClear');
         if (clearEl) clearEl.addEventListener('click', function () {
-          var list = curList();
-          saveList([]);
-          list.forEach(dropBytes);
+          var list = XZ.bootPicsOf();
+          XZ.bootPicsSave([]);
+          list.forEach(function (ref) { XZ.bootPicDrop(ref); });
           XZ.toast('清空了，开屏回到空窗');
           paint();
         });
@@ -11893,7 +18930,7 @@
         });
       }
       function paint() {
-        bd.innerHTML = body(curList());
+        bd.innerHTML = body(XZ.bootPicsOf());
         bind();
         paintThumbs();
       }
@@ -11907,16 +18944,29 @@
      ⚠ 排版按「天」分组，不按「版」平铺：一天常发好几版，一版一条会把同一天
        的日期重复十几遍（2026-11-20 那天就是 20 多版）。日期当小标题只写一次，
        版本挂在这天下面往下排；日期认不出的旧条目各自成一组，不并进别人那天。 */
-  XZ.openVersion = function () {
-    /* 更新记录 60KB 只在打开这一页时才取（2026-11-27），首屏不再解析它。
+  /* 更新记录的唯一懒加载口（2026-12-04）：版本面板与开屏公告里的「这次改了什么」
+     都从这里取同一份 XZ.CHANGELOG，60KB 的脚本只注入一次。取不到照开面板，
+     别把人挡在门外；失败时清掉 promise，下次还能重试。 */
+  var changelogLoad = null;
+  XZ.loadChangelog = function () {
+    if (XZ.CHANGELOG) return Promise.resolve(XZ.CHANGELOG);
+    if (changelogLoad) return changelogLoad;
+    changelogLoad = loadScript('js/changelog.js').then(function () {
+      return XZ.CHANGELOG || [];
+    }).catch(function (e) {
+      changelogLoad = null;
+      throw e;
+    });
+    return changelogLoad;
+  };
+
+  XZ.openVersion = function (opts) {
+    /* 更新记录 60KB 只在需要时才取（2026-11-27），首屏不再解析它。
        取回来重开一次面板；取不到也照开，只是记录空着，别把人挡在门外。 */
     if (!XZ.CHANGELOG && !XZ._changelogTried) {
       XZ._changelogTried = true;
-      var pr = loadScript('js/changelog.js');
-      if (pr && pr.then) {
-        pr.then(function () { XZ.openVersion(); }).catch(function () { XZ.openVersion(); });
-        return;
-      }
+      XZ.loadChangelog().then(function () { XZ.openVersion(opts); }).catch(function () { XZ.openVersion(opts); });
+      return;
     }
     var V = XZ.VERSION || '0.1.0';
     var D = XZ.VERSION_DATE || '';
@@ -11940,6 +18990,16 @@
     var log = days.map(function (day, di) {
       var open = di === 0;                 /* 只有最新一天是摊开的 */
       var n = day.list.length;
+      /* 抬头报数（2026-12-04 用户：「版本更新里只写了多少版，没写多少处改动」）：
+         处数＝这一天所有版本的 items 之和，与公告「12.04 当天共 N 处改动」同一口径
+         （一处＝changelog 里一条 items；同日几版合起来算）。
+         多版写「81 版 · 295 处」，单版只写「295 处」——单版还写「1 版」是废话。 */
+      var nItem = 0;
+      day.list.forEach(function (e) { nItem += (e.items || []).length; });
+      var cntParts = [];
+      if (n > 1) cntParts.push(n + ' 版');
+      if (nItem) cntParts.push(nItem + ' 处');
+      var dayCnt = cntParts.length ? '<span class="ver-day-n">' + cntParts.join(' · ') + '</span>' : '';
       var entries = day.list.map(function (e, ei) {
         return '<div class="ver-entry' + (ei >= VER_PREVIEW ? ' ver-x' : '') + '">' +
           '<div class="ver-v">v' + XZ.esc(e.v || '') +
@@ -11952,7 +19012,7 @@
         '<button class="ver-day-hd" type="button" data-ver-toggle="' + di + '"' +
         ' aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="verDayBd' + di + '">' +
         '<time>' + XZ.esc(day.d) + '</time>' +
-        (n > 1 ? '<span class="ver-day-n">' + n + ' 版</span>' : '') +
+        dayCnt +
         '<span class="ver-day-cv" aria-hidden="true">' + VER_CV + '</span>' +
         '</button>' +
         '<div class="ver-day-bd" id="verDayBd' + di + '">' + entries +
@@ -11967,6 +19027,17 @@
       '<div class="ver-no">v' + XZ.esc(V) + '</div>' +
       '<span class="ver-tag">' + XZ.esc(S) + '</span>' +
       (D ? '<p class="ver-meta">构建日期 ' + XZ.esc(D) + '</p>' : '') +
+      '</div>' +
+      /* 检查更新 / 拉取更新（2026-12-16，用户：「点击拉取更新的功能【参考yanio】」）：
+         口径沿用 update-check.js 的 probe/refresh；openVersion 后自动问一次线上版号。 */
+      '<div class="ver-upd" id="verUpd">' +
+      '<div class="ver-upd-hd"><span class="ver-upd-tt">版本更新</span>' +
+      '<span class="ver-upd-st" id="verUpdSt" aria-live="polite">正在检查线上版本…</span></div>' +
+      '<div class="ver-upd-acts">' +
+      '<button class="pbtn ghost ver-upd-btn" type="button" id="verUpdChk">检查更新</button>' +
+      '<button class="pbtn ver-upd-btn" type="button" id="verUpdPull">拉取更新</button>' +
+      '</div>' +
+      '<p class="hint ver-upd-hint" id="verUpdHint">检查只问线上有没有新版；拉取更新会下载整套新文件，完成后自动重开。</p>' +
       '</div>' +
       '<div class="ver-loghd"><div class="sec-hd">更新记录</div>' +
       '<button class="ver-all" type="button" data-ver-all="1">展开全部</button></div>' +
@@ -12024,6 +19095,116 @@
           }
         });
         sync();
+        /* 检查更新 / 拉取更新接线（2026-12-16）：同一张面板里问版号、拉整套再重开。 */
+        var updSt = bd.querySelector('#verUpdSt');
+        var updChk = bd.querySelector('#verUpdChk');
+        var updPull = bd.querySelector('#verUpdPull');
+        var updHint = bd.querySelector('#verUpdHint');
+        var updState = '';
+        var updSet = function (txt, st) {
+          if (updSt) updSt.textContent = txt;
+          updState = st || updState;
+          if (updSt) updSt.classList.toggle('is-newer', updState === 'newer');
+        };
+        var updProbe = function () {
+          if (!updChk || !XZ.updateCheck || !XZ.updateCheck.probe) return;
+          updSet('正在检查线上版本…', 'check');
+          XZ.updateCheck.probe(function (st, v) {
+            if (!updSt || !updSt.parentNode) return;
+            if (st === 'newer') updSet('线上已有新版 v' + v + '（当前 v' + V + '）', 'newer');
+            else if (st === 'same') updSet('已是最新版本' + (v ? ' v' + v : ''), 'same');
+            else if (st === 'fail') updSet('网络不稳，没问到线上那一版', 'fail');
+            else if (st === 'app') updSet('当前是 App 安装包，拉取更新请安装新版安装包', 'app');
+            else updSet('读不到当前版本号', 'no-ver');
+            if (updHint) {
+              if (st === 'newer') updHint.textContent = '线上有新版：点「拉取更新」下载整套新文件并自动重开。';
+              else if (st === 'app') updHint.textContent = '网页版可以直接在面板里拉取更新；App 版请安装新版安装包。';
+              else updHint.textContent = '检查只问线上有没有新版；拉取更新会下载整套新文件，完成后自动重开。';
+            }
+          });
+        };
+        if (updChk) updChk.addEventListener('click', function () { updProbe(); });
+        if (updPull) updPull.addEventListener('click', function () {
+          if (!XZ.updateCheck || !XZ.updateCheck.refresh) return;
+          updSet('正在拉取新版…几秒后自动重开', 'check');
+          if (updHint) updHint.textContent = '正在下载新版文件；拉完自己会重开，别退出。';
+          try { XZ.updateCheck.refresh(); } catch (e) {}
+        });
+        updProbe();
+        /* 2026-12-04：开屏公告点版号/「看全部」进来时会先淡让（.hello--yield），
+           必须把关闭回调交给面板，否则关掉后公告卡回不来——上一轮漏了这条。 */
+      }, { full: true, onClose: opts && opts.onClose });
+  };
+
+  /* ---------- 本机年轮备份（2026-12-02）----------
+     自动备份只存文字账，不进媒体字节；这里列最近 10 个不同版本。
+     恢复前先留当前档、二次确认，绝不静默覆盖。 */
+  XZ.openBackupVault = function () {
+    XZ.sheet('本机自动备份',
+      '<p class="hint">这是另一份本机存储里的最近 10 个版本，主存档被清或写坏时还能捞回来。它也会随「清除站点数据」一起没，重要资料请再导出一份完整备份。</p>' +
+      '<div class="pcard"><div class="pcard-hd">最近版本<span id="bvCount">正在读取…</span></div>' +
+      '<div id="bvList"><p class="hint">正在读本机备份…</p></div></div>' +
+      '<div class="pcard"><div class="pcard-hd">再留一份到系统</div>' +
+      '<button class="pbtn wide" id="bvExport" type="button">完整备份到「下载」</button>' +
+      '<button class="pbtn ghost wide" id="bvAs" type="button">完整备份 · 另存为…</button>' +
+      '<p class="hint">完整备份含字卡、聊天、信件、设置，以及图片、语音、头像、字卡配图和自定义音效。文件可能较大。</p></div>',
+      function (bd) {
+        var list = null;
+        var stamp = function (t) {
+          try {
+            var d = new Date(t);
+            return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+              ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+          } catch (e) { return '时间未知'; }
+        };
+        var paint = function (rows) {
+          list = rows || [];
+          var count = bd.querySelector('#bvCount');
+          if (count) count.textContent = list.length + ' 份';
+          var box = bd.querySelector('#bvList');
+          if (!box) return;
+          if (!list.length) { box.innerHTML = '<p class="hint">还没有自动备份。正常使用一会儿、切到后台或关掉页面时就会留。</p>'; return; }
+          box.innerHTML = list.map(function (o) {
+            return '<div class="row"><span class="k">' + stamp(o.t) +
+              '<small>第 ' + (o.rev || 0) + ' 次保存 · ' + fmtBytes(o.bytes * 2) + '</small></span>' +
+              '<button class="pbtn ghost" type="button" data-bv-key="' + XZ.esc(o.key) + '">恢复</button></div>';
+          }).join('');
+        };
+        XZ.vaultList().then(paint, function () {
+          var box = bd.querySelector('#bvList');
+          if (box) box.textContent = '这台浏览器读不到自动备份，请先用完整备份导出一份。';
+        });
+        bd.addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('[data-bv-key]') : null;
+          if (!b) return;
+          var key = b.getAttribute('data-bv-key');
+          XZ.confirm({
+            title: '恢复这个自动备份？',
+            body: '会先保留现在这份，再恢复到 ' + stamp((list.find(function (o) { return o.key === key; }) || {}).t) + ' 的那一版，然后重新打开页面。',
+            okText: '恢 复', danger: true
+          }).then(function (yes) {
+            if (!yes) return;
+            XZ.vaultRestore(key).then(function (ok) {
+              if (ok) location.reload();
+              else XZ.toast('这份恢复不了，换一份试试');
+            }, function () { XZ.toast('这份恢复不了，换一份试试'); });
+          });
+        });
+        var full = function (as) {
+          var btn = bd.querySelector(as ? '#bvAs' : '#bvExport');
+          XZ.busy(btn, true);
+          XZ.backupBundle().then(function (pack) {
+            var name = '序字卡-完整备份-' + Date.now() + '.json';
+            var ok = as ? XZ.downloadAs(name, pack.text, 'application/json')
+                        : XZ.download(name, pack.text, 'application/json');
+            XZ.busy(btn, false);
+            XZ.toast(ok === false ? '完整备份没写成，试一下「另存为…」。'
+              : '完整备份已交出去（' + pack.media + ' 项图片/语音' +
+                (pack.missing.length ? '，' + pack.missing.length + ' 项没读到' : '') + '）。');
+          }, function () { XZ.busy(btn, false); XZ.toast('完整备份没打成，再试一次'); });
+        };
+        bd.querySelector('#bvExport').addEventListener('click', function () { full(false); });
+        bd.querySelector('#bvAs').addEventListener('click', function () { full(true); });
       }, { full: true });
   };
 
@@ -12061,8 +19242,12 @@
     XZ.sheet('查看存储',
       '<p class="hint">数字是浏览器报的，可能略有出入。</p>' +
       '<div class="pcard"><div class="pcard-hd">各处占了多少<span id="svCounts">…</span></div>' +
-      '<div class="row"><span class="k">整份存档<small>字卡、聊天、信件、设置</small></span>' +
+      '<div class="row"><span class="k">整份存档<small id="svSaveTip">字卡、聊天、信件、设置</small></span>' +
       '<span class="v" id="svSave">…</span></div>' +
+      '<div class="row"><span class="k">自动快照<small id="svSnapTip">最近一份独立备份</small></span>' +
+      '<span class="v" id="svSnap">…</span></div>' +
+      '<div class="row"><span class="k">本机年轮<small id="svVaultTip">另一份存储里的自动备份</small></span>' +
+      '<span class="v" id="svVault">…</span></div>' +
       '<div class="row"><span class="k">本机其他字节<small id="svLocalTip">内联图、草稿、偏好等</small></span>' +
       '<span class="v" id="svLocalOther">…</span></div>' +
       '<div class="row"><span class="k">图片<small>聊天里发过的</small></span>' +
@@ -12077,7 +19262,14 @@
       '<div class="pcard"><div class="pcard-hd">浏览器配额</div>' +
       '<div class="row"><span class="k">已用 / 可用<small>整个站点在这个浏览器里的用量</small></span>' +
       '<span class="v" id="svQuota">…</span></div>' +
-      '<p class="hint">图片与语音不进导出的 JSON；「导出数据 → 全部清空」会把本机字节一起清掉。</p></div>',
+      '<div class="row"><span class="k">持久存储<small id="svPersistTip">浏览器是否承诺不自动清这份存档</small></span>' +
+      '<span class="v" id="svPersist">…</span></div>' +
+      '<p class="hint">「整份存档」导出的是文字账；图片、语音、头像等字节在「导出数据 → 完整备份」里一起打包。「全部清空」会把本机字节也清掉。</p></div>' +
+      /* 读不出来的旧档（2026-12-01）：主档读坏时 core 会原样抄一份到 xuzika-v1-bad 留底，
+         这里给它一条出口——不然只有开控制台才捞得回来。没有坏档时整张卡不露。 */
+      '<div class="pcard" id="svBadCard" style="display:none"><div class="pcard-hd">一份读不出来的旧档</div>' +
+      '<div class="row"><span class="k">已留底<small id="svBadTip">上次读不出来的存档，原样存着</small></span>' +
+      '<button class="pbtn ghost" id="svBadSave" type="button">导出</button></div></div>',
       function (bd) {
         var put = function (id, text) { var el = bd.querySelector('#' + id); if (el) el.textContent = text; };
         var orphan = null;
@@ -12113,11 +19305,60 @@
           } else {
             put('svSave', '读不到'); put('svLocalOther', '读不到');
           }
+          /* 写没写进去，在这里说实话（2026-12-02）：原来那两句 toast 撤了
+             （用户看不懂「这台机器存不下了」），真相挪到这一行的小字上。
+             2026-12-02 起正本住 IndexedDB（js/archive-idb.js）：这一行显示正本的大小
+             （读不到才退回镜像），小字说清它在哪儿、本机还有没有副本。 */
+          var paintSave = function (idbBytes) {
+            var mirror = ls.ok ? ls.save : 0;
+            var idb = idbBytes || 0;
+            var total = Math.max(idb, mirror);
+            if (idb || mirror || ls.ok) put('svSave', fmtBytes(total));
+            var saveTip = bd.querySelector('#svSaveTip');
+            if (!saveTip) return;
+            if (XZ.saveBad && XZ.saveBad()) {
+              saveTip.textContent = '写不进去了 · 新消息只在内存里（先去「导出数据」备份）';
+            } else if (idb && mirror) {
+              saveTip.textContent = '存档在 IndexedDB，本机另留一份副本';
+            } else if (idb) {
+              saveTip.textContent = '存档在 IndexedDB（本机那份副本已让位，不再受 10MB 限制）';
+            } else {
+              saveTip.textContent = '字卡、聊天、信件、设置 · 上限约 10MB';
+            }
+          };
+          if (XZ.archBytes) {
+            Promise.resolve(XZ.archBytes()).then(function (n) { paintSave((+n || 0) * 2); }, function () { paintSave(0); });
+          } else paintSave(0);
 
           var chats = XZ.data.chats || {};
           var msgN = 0;
           Object.keys(chats).forEach(function (id) { msgN += (chats[id].msgs || []).length; });
           put('svCounts', XZ.cardCount() + ' / ' + msgN + ' / ' + (XZ.data.letters || []).length);
+
+          /* 自动备份体检（2026-12-02）：两份备份写没写进去都要露出来。
+             写失败不藏——那是「以为有备份、其实没有」最容易骗人的地方。 */
+          if (XZ.snapStatus) {
+            var st = XZ.snapStatus();
+            var when = st.at ? (function (t) {
+              try {
+                var d = new Date(t);
+                return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+                  ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+              } catch (e) { return ''; }
+            })(st.at) : '';
+            put('svSnap', st.bad ? ('没写成' + (st.error ? '：' + st.error : ''))
+              : (st.dirty ? '快写上了…' : (when ? '最近 ' + when : '还没有')));
+            var tip = bd.querySelector('#svSnapTip');
+            if (tip) tip.textContent = st.bad ? '本机快照写失败，先导出一份完整备份'
+              : (st.dirty ? '这一份正在写，不等它完也不丢账' : '主档被清时从这里恢复，最多差 15 秒');
+          }
+          Promise.resolve(XZ.vaultList ? XZ.vaultList() : []).then(function (rows) {
+            put('svVault', rows && rows.length ? (rows.length + ' 个版本') : '还没有');
+            var tip = bd.querySelector('#svVaultTip');
+            if (tip) tip.textContent = rows && rows.length
+              ? '主档和快照一起没了时，还能从这 ' + rows.length + ' 个旧版本恢复'
+              : '另一份本机存储：正常用一会儿、切后台或关页面就会留';
+          }, function () { put('svVault', '读不到'); });
 
           if (XZ.idbScan && XZ.idbOrphans) {
             XZ.idbScan().then(function (scan) {
@@ -12147,7 +19388,37 @@
           } else {
             put('svQuota', '这台浏览器不提供');
           }
+
+          /* 持久存储（2026-12-01）：以浏览器此刻的实际承诺为准（persisted()），
+             不吃启动那次申请的缓存——授予态是会变的（装到主屏幕、常用度涨了都可能转正）。 */
+          var paintPersist = function (granted) {
+            put('svPersist', granted ? '已授予' : '未授予');
+            var tip = bd.querySelector('#svPersistTip');
+            if (tip) tip.textContent = granted
+              ? '浏览器承诺存储紧张时也不自动清（清理软件、手动清数据仍会清）'
+              : '存储紧张时浏览器可能自动清档——常用本站、加到主屏幕更容易拿到承诺';
+          };
+          if (navigator.storage && navigator.storage.persisted) {
+            navigator.storage.persisted().then(paintPersist, function () { paintPersist(false); });
+          } else paintPersist(false);
         };
+
+        /* 坏档出口（2026-12-01）：有留底才露这张卡；点「导出」把原样那份交出去。 */
+        var badCard = bd.querySelector('#svBadCard');
+        var badBtn = bd.querySelector('#svBadSave');
+        var badTxt = XZ.badArchive ? XZ.badArchive() : null;
+        if (badCard && badTxt) {
+          badCard.style.display = '';
+          var badTip = bd.querySelector('#svBadTip');
+          if (badTip) badTip.textContent = '读不出来的存档，原样留着（' + fmtBytes(badTxt.length * 2) + '）';
+        }
+        if (badBtn) badBtn.addEventListener('click', function () {
+          var text = XZ.badArchive ? XZ.badArchive() : null;
+          if (!text) { XZ.toast('那份留底已经没有了'); return; }
+          var done = XZ.downloadAs ? XZ.downloadAs('序字卡-坏档.json', text, 'application/json')
+                                   : XZ.download('序字卡-坏档.json', text, 'application/json');
+          XZ.toast(done === false ? '导出没写成，试一下「另存为…」' : '存档已交出去');
+        });
 
         var clean = bd.querySelector('#svClean');
         if (clean) clean.addEventListener('click', function () {
@@ -12180,6 +19451,42 @@
       }, { full: true });
   };
 
+  /* ---------- 清除全部数据（2026-12-01）----------
+     二次确认后把本机的东西整个收掉：IDB 里的图片／语音字节先清，再删主档与 pics 键，
+     都落定才刷新重开（清失败也别让主档单独没掉）。
+     设置页那一行与「导出数据 → 全部清空」共用这一口。 */
+  XZ.wipeAllData = function () {
+    XZ.confirm({
+      title: '清除全部数据',
+      body: '本机的字卡、聊天、信件、设置、图片都会没。这一步收不回来——想留一份，先去「导出数据」。',
+      okText: '清 除', danger: true
+    }).then(function (yes) {
+      if (!yes) return;
+      var wipe = XZ.idbClear ? XZ.idbClear() : Promise.resolve();
+      /* 正本在另一只库（2026-12-02）：连它一起清，否则「全部清空」清不掉存档。 */
+      if (XZ.archClear) wipe = Promise.resolve(wipe).catch(function () {}).then(function () { return XZ.archClear(); });
+      Promise.resolve(wipe).catch(function () {}).then(function () {
+        XZ.cancelSave();
+        /* 先留墓碑再删键（2026-12-01 晚）：别的开着本站的页看到主档被删，
+           据此知道「这是有人主动清的」，不拿它内存里的旧账写回去把清空撤销。 */
+        if (XZ.markWiped) { try { XZ.markWiped(); } catch (e) {} }
+        try { localStorage.removeItem('xuzika-v1'); } catch (e) {}
+        /* 刻度与小件也是「存档的一部分」，一起收（不然下一局会以为正本还在）。 */
+        try { localStorage.removeItem('xuzika-v1-meta'); } catch (e) {}
+        try { localStorage.removeItem('xz-boot'); } catch (e) {}
+        try { localStorage.removeItem('xz-care'); } catch (e) {}
+        try { localStorage.removeItem('xz-watch-intro'); } catch (e) {}
+        try { localStorage.removeItem('xz-eye-boot'); } catch (e) {}
+        try { localStorage.removeItem('xzk-realwx-v1'); } catch (e) {}
+        try { localStorage.removeItem('xzk-realwx-geo-v1'); } catch (e) {}
+        try { localStorage.removeItem('xzk-realwx-place-v1'); } catch (e) {}
+        if (XZ.PICS_KEY) { try { localStorage.removeItem(XZ.PICS_KEY); } catch (e) {} }
+        if (XZ.vaultClear) { try { Promise.resolve(XZ.vaultClear()).catch(function () {}); } catch (e) {} }
+        location.reload();
+      });
+    });
+  };
+
   /* ---------- 导出 / 导入整份数据 ---------- */
   XZ.openExportData = function () {
     /* 只导一位的聊天：先列人，点谁就摊开格式（TXT 给人读 / JSON 给程序读）。
@@ -12188,15 +19495,22 @@
     var chatRows = cs.map(function (c) {
       var n = (((XZ.data.chats || {})[c.id] || {}).msgs || []).length;
       return '<div class="ex-chat-row"><span class="ex-chat-name">' + XZ.esc(c.name || 'TA') +
-        '<small>' + n + ' 条对话</small></span>' +
+        '<small>' + (c.kind === 'group' ? '群聊 · ' : '') + n + ' 条对话</small></span>' +
         '<button class="pbtn ghost" type="button" data-chat-txt="' + XZ.esc(c.id) + '">TXT</button>' +
         '<button class="pbtn ghost" type="button" data-chat-json="' + XZ.esc(c.id) + '">JSON</button></div>';
     }).join('');
     XZ.sheet('导出数据',
-      '<div class="pcard"><div class="pcard-hd">整份存档</div>' +
+      '<div class="pcard"><div class="pcard-hd">整份存档<span><button class="pbtn ghost" id="exVault" type="button">本机自动备份</button></span></div>' +
       '<button class="pbtn wide" id="exGo" type="button">导 出 整 份 存 档</button>' +
-      '<p class="hint">字卡库、聊天记录、信件、设置一起打包；文件只在你点导出时落到本机。</p></div>' +
-      '<div class="pcard"><div class="pcard-hd">只导某一位的聊天<span>TXT 给人读 · JSON 留原样</span></div>' +
+      '<button class="pbtn ghost wide" id="exAs" type="button">另 存 为…</button>' +
+      '<p class="hint">字卡库、聊天记录、信件、设置一起打包，不含图片/语音的字节。默认落到系统「下载」；' +
+      '要是提示没写成、或在「下载」里找不到，用「另存为…」自己挑个位置存。</p></div>' +
+      '<div class="pcard"><div class="pcard-hd">完整备份<span>换机器 / 想零丢失就用这个</span></div>' +
+      '<button class="pbtn wide" id="exFull" type="button">完 整 备 份 到「下载」</button>' +
+      '<button class="pbtn ghost wide" id="exFullAs" type="button">完 整 备 份 · 另 存 为…</button>' +
+      '<p class="hint">字卡、聊天、信件、设置，外加图片、语音、头像、字卡配图、自定义音效和背景图。' +
+      '文件会大一些；导完再用「导入数据」读回来。图片语音读不到的项会列出来，不报「全部齐」。</p></div>' +
+      '<div class="pcard"><div class="pcard-hd">只导某一位 / 某个群的聊天<span>TXT 给人读 · JSON 留原样</span></div>' +
       '<div class="ex-chat-list">' + (chatRows || '<p class="hint">还没有联系人。</p>') + '</div></div>' +
       '<div class="pcard"><div class="pcard-hd">字卡与清理</div>' +
       '<div class="row"><span class="k">只导字卡<small>导成言字卡或 mochi 认得的格式</small></span>' +
@@ -12204,47 +19518,93 @@
       '<div class="row"><span class="k">全部清空<small>本机的字卡、聊天、信件都会没</small></span>' +
       '<button class="pbtn ghost" id="exWipe" type="button">清空</button></div></div>',
       function (bd) {
+        /* 攒整份存档：装扮池的真图字节只住在本机，整份存档原本只带 idb: 钥匙——
+           换台机器全成了指不着的引用。导出时把这几把钥匙的字节读出来内联进包（2026-11-28 修）。
+           ⚠ 只带 deco 系列（头像/背景）；聊天图、语音照旧只带钥匙，别把包撑爆。 */
+        function buildArchive() {
+          return new Promise(function (resolve) {
+            var refs = {};
+            (function walk(node) {
+              if (!node || typeof node !== 'object') return;
+              if (Array.isArray(node)) { node.forEach(walk); return; }
+              Object.keys(node).forEach(function (k) {
+                var v = node[k];
+                if (typeof v === 'string' && v.indexOf('idb:deco') === 0) refs[v] = 1;
+                else if (v && typeof v === 'object') walk(v);
+              });
+            })(XZ.data.deco || {});
+            var keys = Object.keys(refs), media = {}, chain = Promise.resolve();
+            keys.forEach(function (ref) {
+              chain = chain.then(function () {
+                return XZ.idbGet(ref.slice(XZ.IDB_PREFIX.length)).then(function (v) {
+                  if (typeof v === 'string' && v) media[ref] = v;
+                }, function () {});
+              });
+            });
+            chain.then(function () {
+              /* 记下这次备份的时刻（2026-11-29）：先写回本机档再抓 payload，
+                 导出去的文件与本机都带着它，设置页的「上次导出」才对得上。 */
+              XZ.data.lastExportAt = Date.now();
+              if (XZ.flush) XZ.flush(); else XZ.save();
+              var payload = XZ.exportPayload();
+              if (keys.length) payload.__decoMedia = media;
+              resolve({ text: JSON.stringify(payload, null, 2), keys: keys.length });
+            });
+          });
+        }
+        function subNote(keys) { return keys ? '（含 ' + keys + ' 张装扮图）' : ''; }
+        bd.querySelector('#exVault').addEventListener('click', function () {
+          XZ.closeSheet();
+          if (XZ.openBackupVault) XZ.openBackupVault();
+        });
         bd.querySelector('#exGo').addEventListener('click', function () {
           var btn = this;
           XZ.busy(btn, true);
-          /* 装扮池的真图字节只住在本机，整份存档原本只带 idb: 钥匙——换台机器
-             全成了指不着的引用。导出时把这几把钥匙的字节读出来内联进包（2026-11-28 修）。
-             ⚠ 只带 deco 系列（头像/背景）；聊天图、语音照旧只带钥匙，别把包撑爆。 */
-          var refs = {};
-          (function walk(node) {
-            if (!node || typeof node !== 'object') return;
-            if (Array.isArray(node)) { node.forEach(walk); return; }
-            Object.keys(node).forEach(function (k) {
-              var v = node[k];
-              if (typeof v === 'string' && v.indexOf('idb:deco') === 0) refs[v] = 1;
-              else if (v && typeof v === 'object') walk(v);
-            });
-          })(XZ.data.deco || {});
-          var keys = Object.keys(refs), media = {}, chain = Promise.resolve();
-          keys.forEach(function (ref) {
-            chain = chain.then(function () {
-              return XZ.idbGet(ref.slice(XZ.IDB_PREFIX.length)).then(function (v) {
-                if (typeof v === 'string' && v) media[ref] = v;
-              }, function () {});
-            });
-          });
-          chain.then(function () {
-            /* 记下这次备份的时刻（2026-11-29）：先写回本机档再抓 payload，
-               导出去的文件与本机都带着它，设置页的「上次导出」才对得上。 */
-            XZ.data.lastExportAt = Date.now();
-            if (XZ.flush) XZ.flush(); else XZ.save();
-            var payload = JSON.parse(JSON.stringify(XZ.data));
-            if (keys.length) payload.__decoMedia = media;
-            /* 走 XZ.download 唯一出口：APK 里它转给原生桥写进「下载」，
-               浏览器里仍是 <a download>（2026-11-28 用户报 APK 点了没反应）。 */
-            var ok = XZ.download('xuzika-' + Date.now() + '.json',
-              JSON.stringify(payload, null, 2), 'application/json');
+          buildArchive().then(function (pack) {
+            /* 走 XZ.download 唯一出口：APK 里它分片交给原生桥写进「下载」
+               （写不进会自己开系统「另存为」）；浏览器里仍是 <a download>。 */
+            var ok = XZ.download('xuzika-' + Date.now() + '.json', pack.text, 'application/json');
             XZ.busy(btn, false);
-            XZ.closeSheet();
-            XZ.toast(ok ? ('一份 JSON 存档已经落到本机' + (keys.length ? '（含 ' + keys.length + ' 张装扮图）' : '') + '。')
-              : '导出没写成，再试一次。');
+            if (ok) XZ.closeSheet();
+            XZ.toast(ok
+              ? ('存档已交出去' + subNote(pack.keys) + '：「下载」或系统弹出的保存窗口。')
+              : '导出没写成：系统没接住这次写入，试一下「另存为…」。');
           });
         });
+        /* 系统「另存为」：自己挑位置。APK 里走 ACTION_CREATE_DOCUMENT，
+           不吃存储权限；浏览器没有这个概念，回落普通下载。 */
+        bd.querySelector('#exAs').addEventListener('click', function () {
+          var btn = this;
+          XZ.busy(btn, true);
+          buildArchive().then(function (pack) {
+            var ok = XZ.downloadAs('xuzika-' + Date.now() + '.json', pack.text, 'application/json');
+            XZ.busy(btn, false);
+            if (ok) XZ.closeSheet();
+            XZ.toast(ok ? ('挑好位置就存下了' + subNote(pack.keys) + '。')
+              : '这次没交出去，再试一次。');
+          });
+        });
+        /* 完整备份（2026-12-02）：文字账 + 全部媒体字节。换机器或页面数据被清后
+           不再只剩指不着的 idb:；读不到的项也如实报告，绝不报「全部齐」。 */
+        function fullBackup(as) {
+          var btn = bd.querySelector(as ? '#exFullAs' : '#exFull');
+          XZ.busy(btn, true);
+          XZ.backupBundle().then(function (pack) {
+            var name = '序字卡-完整备份-' + Date.now() + '.json';
+            var ok = as ? XZ.downloadAs(name, pack.text, 'application/json')
+                        : XZ.download(name, pack.text, 'application/json');
+            XZ.busy(btn, false);
+            if (ok) XZ.closeSheet();
+            XZ.toast(ok === false ? '完整备份没写成，用「另存为…」再试一次。'
+              : '完整备份已交出去（' + pack.media + ' 项媒体' +
+                (pack.missing.length ? '，另有 ' + pack.missing.length + ' 项没读到' : '') + '）。');
+          }, function () {
+            XZ.busy(btn, false);
+            XZ.toast('完整备份没打成，再试一次');
+          });
+        }
+        bd.querySelector('#exFull').addEventListener('click', function () { fullBackup(false); });
+        bd.querySelector('#exFullAs').addEventListener('click', function () { fullBackup(true); });
         /* 按人导出：文件名带名字，日期用当天，免得导几份分不清是谁的。 */
         function exportChat(cid, fmt) {
           var name = (XZ.contactName(cid) || 'TA').replace(/[\\/:*?"<>|]/g, '_');
@@ -12268,23 +19628,8 @@
         });
         bd.querySelector('#exWipe').addEventListener('click', function () {
           XZ.closeSheet();
-          XZ.confirm({
-            title: '全部清空',
-            body: '字卡、聊天、信件、牌册都会没。这一步收不回来。',
-            okText: '清空', danger: true
-          }).then(function (yes) {
-            if (!yes) return;
-            /* 本机字节也要清：以前只删 localStorage 两只键，IDB 里几十 MB 的图片、
-               语音、相册原图全留着——「全部清空」名不副实，还占着配额。
-               先清 IDB 再删主档，都落定才刷新（清失败也别让主档单独删掉）。 */
-            var wipe = XZ.idbClear ? XZ.idbClear() : Promise.resolve();
-            Promise.resolve(wipe).catch(function () {}).then(function () {
-              XZ.cancelSave();
-              try { localStorage.removeItem('xuzika-v1'); } catch (e) {}
-              if (XZ.PICS_KEY) { try { localStorage.removeItem(XZ.PICS_KEY); } catch (e) {} }
-              location.reload();
-            });
-          });
+          /* 清理本体收进 XZ.wipeAllData（2026-12-01）：设置页那行与这里同一套账，别再抄一份。 */
+          XZ.wipeAllData();
         });
       }, { full: true });
   };
@@ -12313,33 +19658,118 @@
             try {
               var raw = JSON.parse(fr.result);
               if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('不是存档');
-              /* 新包把装扮图字节内联在 __decoMedia：先写回本机 IDB，再把这只字段
-                 从存档里摘掉（它不该跟着 data 每回序列化一遍）（2026-11-28 修）。
-                 老包没这只字段，走原样导入、行为不变。 */
-              var media = raw.__decoMedia;
-              delete raw.__decoMedia;
-              var chain = Promise.resolve();
-              if (media && typeof media === 'object') {
-                Object.keys(media).forEach(function (ref) {
-                  chain = chain.then(function () {
-                    return XZ.idbSet(ref.slice(XZ.IDB_PREFIX.length), media[ref]).catch(function () {});
+              /* 新包：装扮图 __decoMedia；完整版还有 __xzMedia / __xzPics。
+                 先把字节写回本机 IDB，再把这几只字段从存档里摘掉——它们不该
+                 跟随 data 每回序列化一遍（2026-11-28 修，2026-12-02 扩到全量）。 */
+              var deco = raw.__decoMedia;
+              var media = raw.__xzMedia;
+              var pics = raw.__xzPics;
+              delete raw.__decoMedia; delete raw.__xzMedia; delete raw.__xzPics;
+              /* 完整性预警（2026-12-03，iQOO Neo 7 报「导入后表情包全丢」）：
+                 「整份存档」按设计只带装扮图字节，聊天图/语音只留 idb: 钥匙——
+                 包里一个字节包都没有、档里却引用着钥匙时，导入后那些图全成
+                 「图不见了」。先把话说明白（要连图一起搬得用「完整备份」导的包），
+                 用户点头才动手；带字节包的（完整备份）不拦。 */
+              var refSeen = {};
+              (function countRefs(node) {
+                if (!node || typeof node !== 'object') return;
+                if (Array.isArray(node)) { node.forEach(countRefs); return; }
+                Object.keys(node).forEach(function (k) {
+                  var v = node[k];
+                  if (typeof v === 'string') { if (v.indexOf('idb:') === 0) refSeen[v] = 1; }
+                  else countRefs(v);
+                });
+              })(raw);
+              var refN = Object.keys(refSeen).length;
+              var bundled = ((deco && Object.keys(deco).length) || 0) + ((media && Object.keys(media).length) || 0);
+              function doImport() {
+                var mediaCount = 0, chain = Promise.resolve();
+                function putMedia(refs) {
+                  if (!refs || typeof refs !== 'object') return;
+                  Object.keys(refs).forEach(function (ref) {
+                    mediaCount++;
+                    chain = chain.then(function () {
+                      var k = String(ref).indexOf('idb:') === 0 ? ref.slice(4) : ref;
+                      return XZ.idbSet(k, refs[ref]).catch(function () {});
+                    });
                   });
+                }
+                putMedia(deco); putMedia(media);
+                if (pics && typeof pics === 'object') { raw.__xzPics = pics; }   /* 恢复时仍要接回 pics 键 */
+                else delete raw.__xzPics;
+                chain.then(function () {
+                /* 正本先进 IndexedDB（2026-12-02），回读核对通过才算导进来了；
+                   小档顺手写一份镜像（老版本与量具读它），写不下就只靠 IDB。
+                   rev 要压过本机现有的那一份：否则「导入一份旧备份」会被 hydrate
+                   判成「正本更新」，当场被旧档盖回去。 */
+                var curRev = 0;
+                try { curRev = (XZ.data && +XZ.data.rev) || 0; } catch (e) {}
+                raw.rev = Math.max(curRev, +raw.rev || 0) + 1;
+                raw.savedAt = Date.now();
+                /* 备份里省略了 AI Key（2026-12-08）：保留本机原来那一把，
+                   别让一次「导入旧备份」把本机还能用的 Key 清成空。换机导入时
+                   本机没有 Key，就仍留空（需要重新填）。标记本身不入档。 */
+                if (raw.askAI && typeof raw.askAI === 'object') {
+                  if (raw.askAI.keyOmitted === true || !raw.askAI.key) {
+                    var keepAiKey = XZ.data && XZ.data.askAI && XZ.data.askAI.key;
+                    if (keepAiKey) raw.askAI.key = keepAiKey;
+                    else delete raw.askAI.key;
+                  }
+                  delete raw.askAI.keyOmitted;
+                }
+                /* MiniMax 那把 Key 同理（2026-12-08）：备份里省略了，就保留本机
+                   原来那一把，换机导入仍留空等重填。标记本身不入档。 */
+                if (raw.minimax && typeof raw.minimax === 'object') {
+                  if (raw.minimax.keyOmitted === true || !raw.minimax.key) {
+                    var keepMmKey = XZ.data && XZ.data.minimax && XZ.data.minimax.key;
+                    if (keepMmKey) raw.minimax.key = keepMmKey;
+                    else delete raw.minimax.key;
+                  }
+                  delete raw.minimax.keyOmitted;
+                }
+                var rawText = JSON.stringify(raw);
+                XZ.cancelSave();
+                var put = (XZ.archPut && XZ.archAvailable && XZ.archAvailable())
+                  ? XZ.archPut(rawText, raw.rev, raw.savedAt)
+                  : Promise.resolve({ ok: false });
+                return Promise.resolve(put).then(function (r) {
+                  var mirrored = false;
+                  if (rawText.length <= 1600000) {
+                    try { localStorage.setItem('xuzika-v1', rawText); mirrored = true; } catch (e) {}
+                  }
+                  if ((r && r.ok) || mirrored) {
+                    if (XZ.archMeta) XZ.archMeta(raw.rev, rawText.length, mirrored);
+                    /* pics 另住一只键（core.js 拆的）：导入的档自带一份 pics 躺在主档里，
+                       本机旧键先摘掉，load 那一刻新档的那份才会盖上来（随后自动迁进新键）。 */
+                    if (pics && typeof pics === 'object') {
+                      try { localStorage.setItem(XZ.PICS_KEY || 'xuzika-pics', JSON.stringify(pics)); } catch (e) {}
+                    } else if (XZ.PICS_KEY) { try { localStorage.removeItem(XZ.PICS_KEY); } catch (e) {} }
+                    XZ.busy(btn, false);
+                    /* 恢复了多少项要说在重开前（原来挂在 reload 之后的 .then 里，
+                       页面早卸载了，用户永远看不见）。 */
+                    if (mediaCount) XZ.toast('已恢复 ' + mediaCount + ' 项图片/语音，页面马上重开。');
+                    setTimeout(function () { location.reload(); }, mediaCount ? 700 : 0);
+                    return;
+                  }
+                  XZ.busy(btn, false);
+                  XZ.toast('本机存不下这份存档（图片/语音太多）——先清理媒体，或分两次导。');
+                });
                 });
               }
-              chain.then(function () {
-                try {
-                  localStorage.setItem('xuzika-v1', JSON.stringify(raw));
-                  XZ.cancelSave();
-                  /* pics 另住一只键（core.js 拆的）：导入的档自带一份 pics 躺在主档里，
-                     本机旧键先摘掉，load 那一刻新档的那份才会盖上来（随后自动迁进新键）。 */
-                  if (XZ.PICS_KEY) { try { localStorage.removeItem(XZ.PICS_KEY); } catch (e) {} }
-                  XZ.busy(btn, false);
-                  location.reload();
-                } catch (e2) {
-                  XZ.busy(btn, false);
-                  XZ.toast(e2.message || '本机存不下这份存档');
-                }
-              });
+              if (refN > 0 && bundled === 0) {
+                XZ.busy(btn, false);
+                XZ.confirm({
+                  title: '这份备份不带图片',
+                  body: '「整份存档」只打包文字账，聊天里的 ' + refN + ' 处图片/语音导入后会显示「图不见了」。' +
+                    '要连图一起搬，请换用「完整备份」导出的文件。仍要现在导入吗？',
+                  okText: '仍 然 导 入',
+                  danger: true
+                }).then(function (yes) {
+                  if (yes) { XZ.busy(btn, true); doImport(); }
+                });
+              } else {
+                doImport();
+              }
             } catch (e) {
               XZ.busy(btn, false);
               XZ.toast(e.message || '这个文件不是序字卡的存档');
@@ -12465,9 +19895,11 @@
     { k: 'hours', n: '时段' },
     { k: 'cards', n: '字卡' },
     { k: 'calls', n: '通话' },
+    { k: 'divine', n: '占卜' },
     { k: 'timeline', n: '时光线' }
   ];
   XZ.openChatStats = function () {
+    if (!featGuard('records')) return;
     var view = { scope: 'all', tab: 'overview', side: 'ta' };
     try {
       var v = JSON.parse(localStorage.getItem('xuzika-stats-view') || 'null');
@@ -12491,20 +19923,25 @@
         var tabsEl = bd.querySelector('#stTabs');
         var panelEl = bd.querySelector('#stPanel');
 
+        function statsContacts() {
+          /* 群聊不是一位联系人（2026-12-15）：聊天统计的「全部／某一位」只认单聊联系人。 */
+          return XZ.contacts().filter(function (c) { return c && c.kind !== 'group'; });
+        }
         function msgsOf(scope) {
           if (scope !== 'all') {
+            if (XZ.isGroup && XZ.isGroup(scope)) return [];
             var ch = XZ.data.chats[scope];
             return (ch && Array.isArray(ch.msgs)) ? ch.msgs : [];
           }
           var out = [];
-          XZ.contacts().forEach(function (c) {
+          statsContacts().forEach(function (c) {
             var ch = XZ.data.chats[c.id];
             if (ch && Array.isArray(ch.msgs)) out = out.concat(ch.msgs);
           });
           return out;
         }
         function nameOf(scope) {
-          var c = XZ.contacts().filter(function (x) { return x && x.id === scope; })[0];
+          var c = XZ.contacts().filter(function (x) { return x && x.id === scope && x.kind !== 'group'; })[0];
           return c ? c.name : '';
         }
         /* 横向条：一行一种消息 */
@@ -12599,7 +20036,10 @@
         }
         /* 通话那一格（与记录页同一本账，只报总账不给明细） */
         function stCallsHTML(scope) {
-          var all = XZ.calls().filter(function (r) { return r && (scope === 'all' || r.cid === scope); });
+          var all = XZ.calls().filter(function (r) {
+            if (!r || (XZ.isGroup && XZ.isGroup(r.cid))) return false;
+            return scope === 'all' || r.cid === scope;
+          });
           if (!all.length) return '<div class="empty">' + (scope === 'all' ? '还没有通话记录' : '这位还没有通话记录') + '</div>';
           var cnt = { answer: 0, reject: 0, busy: 0, miss: 0, cancel: 0, drop: 0 }, durMs = 0, vid = 0;
           all.forEach(function (r) {
@@ -12615,6 +20055,57 @@
             '、被拒 ' + cnt.reject + '、忙线 ' + cnt.busy + '、未接 ' + cnt.miss + '、已取消 ' + cnt.cancel +
             (cnt.drop ? '、异常结束 ' + cnt.drop : '') + '。其中视频 ' + vid + ' 通、语音 ' + voi + ' 通。</p>' +
             '<button class="st-more" type="button" id="stToCalls">看每一通 ›</button>';
+        }
+        /* 占卜那一格（2026-12-04）：读各人的占卜历史（xinxunOf().sessions），
+           只报总账——手数、张数、抽得最多的牌、正逆位比例、最近一手。
+           历史已不封顶（view-xinxun.js），这里聚合时不设上限。 */
+        function stDivineHTML(scope) {
+          var roots = [];
+          var byCid = XZ.data.xinxunByCid || {};
+          if (scope === 'all') {
+            Object.keys(byCid).forEach(function (k) {
+              if (!byCid[k]) return;
+              if (XZ.isGroup && XZ.isGroup(k)) return;
+              roots.push(byCid[k]);
+            });
+          } else if (byCid[scope] && !(XZ.isGroup && XZ.isGroup(scope))) {
+            roots.push(byCid[scope]);
+          }
+          var all = [];
+          roots.forEach(function (root) {
+            ((root && root.sessions) || []).forEach(function (s) { if (s) all.push(s); });
+          });
+          if (!all.length) return '<div class="empty">还没有抽过牌 · 占卜页抽一手，这里就有数了</div>';
+          var tiles = 0, up = 0, rev = 0;
+          var freq = {};
+          var last = 0;
+          all.forEach(function (s) {
+            var cards = Array.isArray(s.cards) ? s.cards : [];
+            cards.forEach(function (c) {
+              if (!c) return;
+              tiles++;
+              if (c.deck === 'tarot') { if (c.u) rev++; else up++; }
+              var nm = String(c.name || '');
+              if (nm) freq[nm] = (freq[nm] || 0) + 1;
+            });
+            if (Number(s.t) > last) last = Number(s.t);
+          });
+          var top = Object.keys(freq).sort(function (a, b) { return freq[b] - freq[a]; }).slice(0, 5);
+          return '<div class="st-grid">' +
+            stTile(stNum(all.length), '抽过的手数') + stTile(stNum(tiles), '抽过的牌') + stTile(stNum(rev), '逆位次数') +
+            '</div>' +
+            (top.length
+              ? '<div class="st-sec"><p class="st-lab">抽得最多的牌</p><div class="st-rank">' +
+              top.map(function (nm, i) {
+                return '<div class="st-rrow"><span class="st-rn">' + (i + 1) + '</span><p>' + XZ.esc(nm) + '</p><b>' + freq[nm] + '</b></div>';
+              }).join('') + '</div></div>'
+              : '') +
+            (up + rev
+              ? '<p class="st-note">塔罗正位 ' + stNum(up) + ' 次、逆位 ' + stNum(rev) + ' 次。</p>'
+              : '') +
+            (last
+              ? '<p class="st-note">最近一手：' + stWhen(last) + (last ? ' · 共 ' + stNum(all.length) + ' 手' : '') + '。</p>'
+              : '');
         }
         /* 时光线：月度趋势 ＋ 一串「第一次」。账按当前范围取。 */
         function stTrendHTML(msgs) {
@@ -12645,7 +20136,8 @@
           if (A.first) push(A.first, '第一次对话', '一切从这里开始');
           var firstCall = 0;
           XZ.calls().forEach(function (r) {
-            if (!r || (view.scope !== 'all' && r.cid !== view.scope)) return;
+            if (!r || (XZ.isGroup && XZ.isGroup(r.cid))) return;
+            if (view.scope !== 'all' && r.cid !== view.scope) return;
             if (r.startAt && (!firstCall || r.startAt < firstCall)) firstCall = r.startAt;
           });
           if (firstCall) push(firstCall, '第一次通话', '');
@@ -12675,12 +20167,14 @@
         }
 
         function paint() {
+          /* 旧偏好停在已变成群聊的 cid 上时先退回「全部」，再聚合。 */
+          if (view.scope !== 'all' && XZ.isGroup && XZ.isGroup(view.scope)) view.scope = 'all';
           keep();
           var msgs = msgsOf(view.scope);
           var A = stAgg(msgs);
           scopeEl.innerHTML =
             '<button type="button" data-s="all"' + (view.scope === 'all' ? ' class="on"' : '') + '>全部</button>' +
-            XZ.contacts().map(function (c) {
+            statsContacts().map(function (c) {
               return '<button type="button" data-s="' + XZ.esc(c.id) + '"' + (view.scope === c.id ? ' class="on"' : '') + '>' + XZ.esc(c.name) + '</button>';
             }).join('');
           /* 空态时三格 0 也不渲染（2026-11-21 减法） */
@@ -12697,6 +20191,7 @@
             '<button type="button" data-side="me"' + (view.side === 'me' ? ' class="on"' : '') + '>我的</button>' +
             '</div><div id="stRank"></div>';
           else if (view.tab === 'calls') panelEl.innerHTML = stCallsHTML(view.scope);
+          else if (view.tab === 'divine') panelEl.innerHTML = stDivineHTML(view.scope);
           else panelEl.innerHTML = stTimelineHTML(msgs);
           var rankEl = panelEl.querySelector('#stRank');
           if (rankEl) rankEl.innerHTML = stRankHTML();
@@ -12733,6 +20228,7 @@
   var CL_PAGE = 30;
   var clOpen = {};
   XZ.openCallLog = function () {
+    if (!featGuard('records')) return;
     var view = { tab: 'all', limit: CL_PAGE };
     try {
       var v = JSON.parse(localStorage.getItem('xuzika-calllog-view') || 'null');
@@ -12825,6 +20321,7 @@
      统计页里本来就有「通话」页签读同一本 data.calls，只是总账不给明细、
      末尾还写「去侧边栏看」——页签壳把明细页并进来，两页原函数一行未动。 */
   XZ.openRecords = function () {
+    if (!featGuard('records')) return;
     tabbedSheet('记录与统计', [
       { k: 'stats', n: '聊天统计', open: function () { XZ.openChatStats(); } },
       { k: 'calls', n: '通话明细', open: function () { XZ.openCallLog(); } }
@@ -12895,84 +20392,124 @@
   /* 外观六枚页签（跟 XZ.openAppearance 的 tabbedSheet 表一字不差：聊天／页面／主题／
      方案／横幅／装扮权限；群聊没装扮）。页签切换不占 history——它是同一页里的页签，
      跟字卡库的分类页签一个口径；刷新回到「聊天」那一页。 */
+  /* 每页一句导语（2026-12-04，用户「tag 和分类杂乱，一眼望去不知道怎么使用」）：
+     页签的名字、顺序、data-tk 都被量具钉死（_smoke_drawer_tidy / _smoke_tabs_wrap /
+     _smoke_group），一个字不能动——补的是页签条下那一行灰字：切到哪一页，
+     就说清这一页管什么。「方案」与「主题」、「页面」与「主页」这些名字上的
+     混淆，靠导语分辨，不改名。 */
   var PANE_AP_TABS = [
-    { k: 'chat', n: '聊天', open: function () { XZ.openBeautySettings('bub'); } },
-    { k: 'page', n: '页面', open: function () { XZ.openBeautySettings('page'); } },
-    { k: 'site', n: '主题', open: function () { XZ.openSiteTheme(); } },
-    { k: 'scheme', n: '方案', open: function () { XZ.openBeautySettings('sch'); } },
-    { k: 'banner', n: '横幅', open: function () { XZ.openFgBeauty(); } }
+    { k: 'chat', g: '样式', n: '聊天', d: '气泡的颜色、圆角、字号与时间戳、头像——只管聊天里的样子', open: function () { XZ.openBeautySettings('bub'); } },
+    { k: 'page', g: '样式', n: '页面', d: '聊天页的顶栏、输入栏、背景与翻页', open: function () { XZ.openBeautySettings('page'); } },
+    /* 屏幕（2026-12-03）：屏幕适配／底栏按钮／开屏图片三件从「设置 → 这台设备」移来，
+       用户口径是顶部分类 tag，不是埋在「页面」里。 */
+    { k: 'dev', g: '样式', n: '屏幕', d: '屏幕适配、底栏按钮、开屏图片——记在这台设备上', open: function () { XZ.openBeautySettings('dev'); } },
+    { k: 'profile', g: '样式', n: '主页', d: '联系人主页的头图、底色与名片', open: openProfileLookPane },
+    { k: 'banner', g: '样式', n: '横幅', d: '桌面上弹的通知横幅的样子', open: function () { XZ.openFgBeauty(); } },
+    { k: 'site', g: '全局', n: '主题', d: '整站的明暗、配色与主色，一动全站跟着变', open: function () { XZ.openSiteTheme(); } },
+    { k: 'font', g: '全局', n: '字体', d: '上传一份字体文件或字体 CSS，全站聊天都用它——不按联系人分开', open: function () { XZ.openBeautySettings('font'); } },
+    { k: 'scheme', g: '全局', n: '方案', d: '把调好的样子存成方案，随时整套换回来', open: function () { XZ.openBeautySettings('sch'); } }
   ];
   XZ.ViewAppearance = {
     mount: function (root) {
+      /* 主页美化面板在 view-profile.js 里：进页就先取，点「主页」页签时已在。 */
+      try { if (XZ.preloadRoute) XZ.preloadRoute('profile'); } catch (e) {}
       var tabs = PANE_AP_TABS.slice();
-      if (!XZ.isGroup()) tabs.push({ k: 'deco', n: '装扮权限', open: function () { XZ.openDecoPanel(); } });
+      if (!XZ.isGroup()) tabs.push({ k: 'deco', g: '全局', n: '装扮权限', d: '让 TA 换头像、昵称、气泡——你授权过的才生效', open: function () { XZ.openDecoPanel(); } });
       var cur = 'chat';
       var byKey = function (k) { return tabs.filter(function (t) { return t.k === k; })[0]; };
+      /* 「怎么用」三步卡（2026-12-04）：默认只露一行摘要，点开才看三条。
+         「知道了」收起成胶囊；胶囊再点＝重新展开。状态仍是本机账。 */
+      var AP_GUIDE_KEY = 'xuzika-ap-guide';
+      function apGuideHTML() {
+        var state = '';
+        try { state = localStorage.getItem(AP_GUIDE_KEY) || ''; } catch (e) {}
+        if (state === 'off') return '<button type="button" class="ap-guide-more" id="apGuideMore">怎么用？</button>';
+        var open = state === 'open';
+        return '<div class="ap-guide' + (open ? ' is-open' : ' is-folded') + '" id="apGuide">' +
+          '<button type="button" class="ap-guide-toggle" id="apGuideToggle" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+          '<span class="ap-guide-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 7h14M5 12h9M5 17h14"/></svg></span>' +
+          '<span class="ap-guide-copy"><b>美化设置怎么用</b><small>先选范围，再调样式；改动可以整套保存。</small></span>' +
+          '<svg class="ap-guide-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>' +
+          '</button>' +
+          '<div class="ap-guide-body" id="apGuideBody"' + (open ? '' : ' hidden') + '>' +
+          '<ol>' +
+          '<li>顶上一排是分类，想调什么就点哪一枚；下面这行灰字会说明当前页管什么。</li>' +
+          '<li>动手前先选好「改全部」还是「只改这一位」——选错会把别位的样式一起改掉。</li>' +
+          '<li>滑杆、色板一碰就生效；调满意了去「方案」存一套，随时整套换回来。</li>' +
+          '</ol>' +
+          '<button type="button" class="ap-guide-ok" id="apGuideOk">知道了</button></div></div>';
+      }
+      function wireGuide(rt) {
+        var toggle = rt.querySelector('#apGuideToggle');
+        if (toggle) toggle.addEventListener('click', function () {
+          var open = toggle.getAttribute('aria-expanded') !== 'true';
+          try { if (open) localStorage.setItem(AP_GUIDE_KEY, 'open'); else localStorage.removeItem(AP_GUIDE_KEY); } catch (e) {}
+          swapGuide(rt);
+        });
+        var okBtn = rt.querySelector('#apGuideOk');
+        if (okBtn) okBtn.addEventListener('click', function () {
+          try { localStorage.setItem(AP_GUIDE_KEY, 'off'); } catch (e) {}
+          swapGuide(rt);
+        });
+        var moreBtn = rt.querySelector('#apGuideMore');
+        if (moreBtn) moreBtn.addEventListener('click', function () {
+          try { localStorage.setItem(AP_GUIDE_KEY, 'open'); } catch (e) {}
+          swapGuide(rt);
+        });
+      }
+      function swapGuide(rt) {
+        var old = rt.querySelector('#apGuide') || rt.querySelector('#apGuideMore');
+        var at = null;
+        if (old) { at = old.nextSibling; old.parentNode.removeChild(old); }
+        var tmp = document.createElement('div');
+        tmp.innerHTML = apGuideHTML();
+        var node = tmp.firstChild;
+        var at2 = rt.querySelector('#apDesc');
+        if (at2 && at2.parentNode) at2.parentNode.insertBefore(node, at2.nextSibling);
+        else if (at && at.parentNode) at.parentNode.insertBefore(node, at);
+        wireGuide(rt);
+      }
       /* ⚠ 页签条不带 seg 类（2026-12-01）：`.seg button.on` 的白底浮起（v135/v166）
          会盖掉 v106 的「文字＋墨线」选中态——用户圈图骂过「莫名其妙的白框」。 */
-      var tabsHTML = '<div class="sheet-tabs pane-tabs" id="apTabs">' + tabs.map(function (t, i) {
-        return '<button type="button" data-tk="' + t.k + '"' + (i ? '' : ' class="on"') + '>' + XZ.esc(t.n) + '</button>';
-      }).join('') + '</div>' +
-        /* 长页跳组：挂在页壳上、#paneBd 之外，切页签不会被 innerHTML 冲掉。
-           每一页的节标题类名不同（.lk-sec / .pcard-hd / .dm-sec），所以按当前内容现查。 */
-        '<div class="pc-quick" id="apQuick" hidden></div>';
+      var tabsHTML = '<div class="sheet-tabs pane-tabs' + (tabsG(tabs) ? ' ap-tabs-g' : '') + '" id="apTabs">' +
+        tabsGroupHTML(tabs, cur) + '</div>' +
+        '<p class="ap-tab-desc" id="apDesc">' + XZ.esc(byKey(cur).d || '') + '</p>' +
+        apGuideHTML();
+      /* 引导层要住在滚动区里（2026-12-04 用户圈图「为什么是固定的？滑到哪里都显示」）：
+         路由页骨架是「页头（标题＋页签条）钉在 .vbody 滚动容器外」，页签固定合理，
+         但导语和「怎么用」卡跟着页签钉死就莫名其妙——把它们搬进 .vbody 里、
+         .pane-host 前面：跟着内容滚走，回顶再出现。
+         ⚠ 别放进 #paneBd：各面板函数每次切页签都 innerHTML 重画 paneBd，
+           放里面会被冲掉（挂上就 Uncaught 的来路）。 */
+      function placeApHead(rt) {
+        var vb = rt.querySelector('.vbody');
+        if (!vb) return;
+        var at = vb.firstChild;
+        ['#apGuide', '#apGuideMore', '#apDesc'].forEach(function (id) {
+          var el = rt.querySelector(id);
+          if (el && el.parentNode !== vb) vb.insertBefore(el, at);
+        });
+      }
       var cleanup = mountPanePage(root, {
-        title: '外观', tabsHTML: tabsHTML,
+        title: '美化设置', tabsHTML: tabsHTML,
         open: function () { byKey(cur).open(); }
       });
+      /* 面板内部「重开一次」（上传字体 / 移除 / ↺ 等）走回路由宿主，别叠弹层。 */
+      XZ._apReopen = function (sub) {
+        paneOpen(root, function () { XZ.openBeautySettings(sub); });
+      };
+      var _cleanupAp = cleanup;
+      cleanup = function () {
+        if (XZ._apReopen) XZ._apReopen = null;
+        if (typeof _cleanupAp === 'function') _cleanupAp();
+      };
+      wireGuide(root);
+      placeApHead(root);
       var row = root.querySelector('#apTabs');
       wireTabs(row);
-      var quick = root.querySelector('#apQuick');
-      /* 从当前页签可见的节标题现生成跳组钮；不建全局索引——hidden 的 .lk-pane 还在 DOM 里 */
-      function buildApQuick() {
-        if (!quick) return;
-        var host = root.querySelector('#paneBd');
-        if (!host) return;
-        var nodes = [].slice.call(host.querySelectorAll('.lk-pane:not([hidden]) .lk-sec, .pane-host .pcard-hd, .dm-sec'))
-          .filter(function (e) { return e.getClientRects().length && e.textContent.trim(); });
-        var seen = {}, list = [];
-        nodes.forEach(function (e) {
-          var first = e.childNodes[0];
-          var t = (first && first.nodeType === 3 ? first.textContent : e.textContent)
-            .replace(/\d+\s*项$/, '').replace(/\s+/g, ' ').trim().slice(0, 12);
-          if (!t || seen[t]) return;
-          seen[t] = 1;
-          list.push({ t: t, el: e });
-        });
-        list = list.slice(0, 8);
-        quick.hidden = !list.length;
-        quick._targets = list.map(function (x) { return x.el; });
-        /* v173：跳组平时收成一枚「跳到…」，点开才摊整排——省下首屏一整条控件带。
-           ⚠ [data-jump] 按钮一个没删、仍在 DOM，hidden 也仍按「有没有节」来定，
-           _smoke_page_polish 按 #apQuick [data-jump] 下钩照旧。 */
-        quick.innerHTML =
-          '<button type="button" class="ap-quick-more" aria-expanded="false">跳到…</button>' +
-          list.map(function (x, i) {
-            return '<button type="button" class="pc-jump" data-jump="' + i + '">' + XZ.esc(x.t) + '</button>';
-          }).join('');
-        quick.classList.add('is-collapsed');
-      }
-      if (quick) {
-        quick.addEventListener('click', function (e) {
-          var more = e.target.closest ? e.target.closest('.ap-quick-more') : null;
-          if (more && quick.contains(more)) {
-            quick.classList.remove('is-collapsed');
-            more.setAttribute('aria-expanded', 'true');
-            return;
-          }
-          var b = e.target.closest ? e.target.closest('[data-jump]') : null;
-          if (!b || !quick.contains(b)) return;
-          var sec = (quick._targets || [])[+b.getAttribute('data-jump')];
-          if (!sec || !sec.isConnected) { buildApQuick(); return; }
-          try { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-          catch (err) { sec.scrollIntoView(); }
-          sec.classList.remove('sec-flash');
-          void sec.offsetWidth;
-          sec.classList.add('sec-flash');
-          setTimeout(function () { sec.classList.remove('sec-flash'); }, 1000);
-        });
-      }
-      setTimeout(buildApQuick, 120);
+      /* 「跳到…」跳组 2026-12-03 整段撤场（用户：删掉跳转功能，顶部用 tag 分类）：
+         #apQuick、.ap-quick-more、data-jump 与 sec-flash 闪烁一起删；页内不再有
+         「跳到某一节」这一层，分类只认顶部页签。 */
       row.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('[data-tk]') : null;
         if (!b || b.dataset.tk === cur) return;
@@ -12983,16 +20520,194 @@
           x.setAttribute('aria-selected', on ? 'true' : 'false');
           x.setAttribute('tabindex', on ? '0' : '-1');
         });
+        var dEl = root.querySelector('#apDesc');
+        if (dEl) dEl.textContent = byKey(cur).d || '';
         paneOpen(root, function () { byKey(cur).open(); });
-        setTimeout(buildApQuick, 80);   /* 等 paneOpen 把新页签内容画进 #paneBd 再重取节标题 */
+        placeApHead(root);
+        /* 切页签轻淡入（2026-12-04 用户「切换tag时显示很丑」）：旧内容硬切改 160ms
+           淡入；只动 opacity——transform 祖先会破坏 .lk-pv 的 sticky 预览。 */
+        var pb = root.querySelector('#paneBd');
+        if (pb) { pb.classList.remove('ap-pane-enter'); void pb.offsetWidth; pb.classList.add('ap-pane-enter'); }
       });
       return cleanup;
     }
   };
+  /* 导语文案的权威口（2026-12-04）：路由版 / 弹层版 / 量具都从这一份取，别再抄第二套。 */
+  XZ.PANE_AP_TABS = PANE_AP_TABS;
 
   /* ---------- 启动 ---------- */
+  /* 系统浮窗页（2026-12-02）：只挂聊天页，不跑路由、抽屉、后台钟与通知。
+     窗口外壳（拖动条/收起球/缩放）在原生 XzFloatWeb；这里只负责把真聊天页画出来。
+     数据与主页面走同源 IDB/localStorage + rev/adoptStored 互相同步。 */
+  function floatBoot() {
+    document.documentElement.setAttribute('data-float', '1');
+    /* 小窗等比缩小（2026-12-16，用户：「框太小，无法使用聊天输入栏里的那些功能，
+       并没有设计等比缩小」）：系统浮窗最小只有 280dp 宽，页面却按 320+ 排——
+       输入框被两侧按钮挤到只剩 111px，面板里写死的 150px 余量在键盘压下来时
+       直接把面板算成 0 高。这里按「窗口宽 / 320」给整页一个等比缩放（0.75~1），
+       窄框里的有效版面仍是 ~320 宽，按钮/字/面板一起缩小；再把「扣掉键盘后的
+       可见高度」写进 --fl-avail（除以缩放，供 css 的 zoom 子树上直接当高度用），
+       面板与半屏写按它封顶。CSS 在 muse-views.css 的 v449 段。 */
+    function floatFit() {
+      try {
+        var rootEl = document.documentElement;
+        var w = window.innerWidth || 320;
+        var h = window.innerHeight || 300;
+        var z = Math.min(1, w / 320);
+        /* 高度也收一档（短窗/分屏）：键盘把版面压矮时不继续按高度缩（否则弹键盘会整页
+           再缩一次）；有输入焦点时同样跳过，避免键盘起来那一下抖动。 */
+        var kbOn = rootEl.hasAttribute('data-ime') || rootEl.hasAttribute('data-kb');
+        var ae = document.activeElement;
+        var editing = !!(ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'));
+        if (!kbOn && !editing && h >= 200) z = Math.min(z, h / 300);
+        /* 设置里可关掉等比缩小（字保持原来大小）；缺键＝开。 */
+        var fitOff = false;
+        try { fitOff = localStorage.getItem('xuzika-chatfloat-fit') === '0'; } catch (e0) {}
+        z = fitOff ? 1 : Math.max(0.75, Math.min(1, z));
+        z = Math.round(z * 1000) / 1000;
+        rootEl.style.setProperty('--fl-z', String(z));
+        var kbPx = parseFloat(getComputedStyle(rootEl).getPropertyValue('--xzk-kb')) || 0;
+        var avail = h - kbPx;
+        if (avail > 0) rootEl.style.setProperty('--fl-avail', Math.round(avail / z) + 'px');
+      } catch (e) {}
+    }
+    XZ.floatFit = floatFit;
+    floatFit();
+    window.addEventListener('resize', floatFit);
+    document.addEventListener('xz:vp', floatFit);
+    /* 浮窗页没有主 boot 的 pagehide/visibility 兜底：发完最后一句 120ms 内被收起，
+       那条还在防抖里就会丢。这里补上与主页面同一口径的落盘。 */
+    window.addEventListener('pagehide', function () {
+      try { if (XZ.savePending()) XZ.flush(); } catch (e) {}
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) return;
+      try { if (XZ.savePending()) XZ.flush(); } catch (e) {}
+    });
+    document.body.dataset.view = 'chuanxun';
+    try { if (XZ.lang && XZ.lang.boot) XZ.lang.boot(); } catch (e) {}
+    try { if (XZ.viewport && XZ.viewport.boot) XZ.viewport.boot(); } catch (e) {}
+    try { if (XZ.applyTheme) XZ.applyTheme(); } catch (e) {}
+    try { if (XZ.permApply) XZ.permApply(); } catch (e) {}
+    /* 输入法（2026-12-04，用户：「打开悬浮小框时，手机其他的输入栏就无法打开键盘了」）：
+       浮窗是第二个 WebView，键盘只在真正点进输入框时请一次；焦点走了、或点非输入区，
+       当场收掉。⚠ 别再让原生在每次触摸里无条件 showSoftInput——那样键盘会被这枚
+       浮窗一直占着，切到别的应用也弹不出来。 */
+    try {
+      var kbNat = window.XZFloatNative;
+      if (kbNat) {
+        var kbEditable = function (t) {
+          return !!(t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'));
+        };
+        document.addEventListener('focusin', function (e) {
+          if (kbEditable(e.target) && kbNat.showKb) { try { kbNat.showKb(); } catch (_) {} }
+        });
+        document.addEventListener('focusout', function () {
+          setTimeout(function () {
+            if (!kbEditable(document.activeElement) && kbNat.hideKb) { try { kbNat.hideKb(); } catch (_) {} }
+          }, 30);
+        });
+        /* 点消息/空白＝离开输入：先 blur，让系统把键盘放下。
+           点在输入栏内部（发送、＋、表情…）不 blur——发完一句还要接着打。 */
+        document.addEventListener('pointerdown', function (e) {
+          if (kbEditable(e.target)) {
+            /* 2026-12-04（iQOO Neo7「偶尔不弹」）：已经聚焦的框再点一下不会派 focusin，
+               旧逻辑这里直接 return，键盘被 hideKb 收走后点回去就不弹了。
+               每次点输入框都显式请一次；原生那边还会补两拍。 */
+            if (kbNat.showKb) { try { kbNat.showKb(); } catch (_) {} }
+            return;
+          }
+          var inComposer = false;
+          try {
+            inComposer = !!(e.target && e.target.closest &&
+              e.target.closest('.composer, .ce-box, #cxBigPad, .cx-bigpad, #cxNavPop, .stk-panel, .rp-panel, .gift-panel, .wm-panel, .ask-panel, .poke-panel'));
+          } catch (_) {}
+          if (inComposer) return;
+          try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}
+          if (kbNat.hideKb) { try { kbNat.hideKb(); } catch (_) {} }
+        }, true);
+        /* 草稿有无（2026-12-04 二轮）：有字就别让别人的消息把这扇窗切走
+           （切人会重载网页、草稿直接没）。焦点可能不在输入框里，所以定时补一拍。 */
+        var kbDraft = function () {
+          if (!kbNat.setDraft) return;
+          var val = function (el) {
+            if (!el) return '';
+            try { return String(el.isContentEditable ? el.textContent : (el.value || '')); } catch (_) { return ''; }
+          };
+          var a = val(document.querySelector('#cxInput'));
+          var b = val(document.querySelector('#cxBigInput'));
+          try { kbNat.setDraft(!!((a && a.trim()) || (b && b.trim()))); } catch (_) {}
+        };
+        document.addEventListener('input', kbDraft, true);
+        document.addEventListener('compositionend', kbDraft, true);
+        setInterval(kbDraft, 1200);
+      }
+    } catch (e) {}
+    /* 主页面改主题/装扮后，浮窗页跟着刷；数据认领也会派 xz:data。 */
+    document.addEventListener('xz:data', function () {
+      try { if (XZ.applyTheme) XZ.applyTheme(); } catch (e) {}
+      try { if (XZ.applyLook) XZ.applyLook(XZ.contactId()); } catch (e) {}
+      try { if (XZ.cxDeco) XZ.cxDeco(); } catch (e) {}
+    });
+    function mountIt() {
+      var V = XZ.ViewChuanxun;
+      if (!V || !V.mount || !stage) return;
+      stage.innerHTML = '';
+      try { V.mount(stage); } catch (e) { try { console.error(e); } catch (_) {} }
+      /* 真聊天页同一套美化：全局 look（我的/TA 气泡、圆角、字号）与这一位的装扮。
+         浮窗页没走主 boot，这两口要在这里补一次。 */
+      try { if (XZ.applyLook) XZ.applyLook(XZ.contactId()); } catch (e) {}
+      try { if (XZ.cxDeco) XZ.cxDeco(); } catch (e) {}
+      /* 浮窗页不需要浏览器历史/返回键那一套；只留聊天本身。 */
+      try { document.documentElement.classList.add('xz-float-page'); } catch (e) {}
+      /* 隐私档（2026-12-03）：名字/完全隐藏时消息区遮住，输入栏保留，仍能回话。 */
+      var lock = XZ.floatLock || 'full';
+      if (lock !== 'full') {
+        try {
+          /* 挂在 .view.cx 上，别挂进 .chat-scroll：滚动容器里的绝对定位会跟着
+             消息一起滚走（隐私档打开时列表虽隐藏，容器仍可能停在底部）。 */
+          var sc = stage.querySelector('.view.cx') || stage;
+          if (sc) {
+            var mask = document.createElement('div');
+            mask.className = 'float-lock-mask';
+            mask.innerHTML = '<b>收到一条新消息</b><span>打开序字卡查看</span>';
+            sc.appendChild(mask);
+          }
+          var inp = stage.querySelector('#cxInput');
+          if (inp && lock === 'hidden') inp.placeholder = '回一句…';
+        } catch (e) {}
+      }
+      /* 主进程心跳提示已撤（2026-12-04，用户：「apk 悬浮小框莫名其妙显示提示，
+         不该显示啊，我就是要在小框使用聊天功能」）：主页面切到后台后 JS 定时器
+         会被系统节流甚至冻结，15 秒收不到 ping 就报「主界面没在后台跑」——
+         那是误报，而且正挡在小框聊天上。浮窗本来就不靠主页面钟跑；
+         ⚠ 别再把这枚 .float-dead 加回来（CSS 也已在 0.3.438 一并删掉）。 */
+    }
+    var pending = loadView('home');
+    (pending && pending.then ? pending : Promise.resolve()).then(mountIt, mountIt);
+    /* 大档正本在 IDB：接档可能在第二 WebView 里挂住，绝不能等它才画聊天页。
+       先按当前档画出来，接回来再派一拍 xz:data 重画（聊天页自己会认领）。 */
+    if (XZ.hydrate) {
+      try {
+        Promise.resolve(XZ.hydrate()).then(function (changed) {
+          if (changed) { try { document.dispatchEvent(new CustomEvent('xz:data')); } catch (e) {} }
+        }, function () {});
+      } catch (e) {}
+    }
+  }
+
+  /* 启动（2026-12-02 拆两拍）：第一拍读镜像/出厂档，再把 IDB 里的正本接回来，
+     第二拍才挂视图。开屏最少 3.2 秒、4.5 秒兜底，等得起这一下；
+     IDB 不可用或库里没有正本时 hydrate 立刻回 false，行为与以前一模一样。 */
   function boot() {
     XZ.load();
+    var ready;
+    try { ready = (XZ.hydrate ? XZ.hydrate() : null); } catch (e) { ready = null; }
+    if (ready && typeof ready.then === 'function') { ready.then(bootAfterLoad, bootAfterLoad); return; }
+    bootAfterLoad();
+  }
+  function bootAfterLoad() {
+    if (XZ.floatPage && XZ.floatPage()) { floatBoot(); return; }
     /* 语言（2026-11-21）：显示层转换（lang.js）必须在 load 之后起——
        脚本一执行就 init 时 XZ.data 还不存在，settings.lang 读不到。
        起在挂视图之前：观察器先在场，后落进来的每一块才都盖得到。 */
@@ -13009,27 +20724,130 @@
        （量具注档就是这么被吃掉的）。 */
     window.addEventListener('pagehide', function () {
       try { if (XZ.savePending()) XZ.flush(); } catch (e) {}
+      /* 离场前把「主档写过、快照还没跟上」的那一份补进 IDB（2026-12-01）：
+         用户刚设好字卡就关页／进程被杀，快照不能还停在 5 分钟前。 */
+      try { if (XZ.snapDirty && XZ.snapDirty()) XZ.snapSave(); } catch (e) {}
+      try { if (XZ.vaultSave) XZ.vaultSave(); } catch (e) {}
     });
-    /* 存不下的那一拍（2026-11-30）：信件改成一封不删后，主档可能真的写满。
-       core 的 persist 只在「由好变坏」时派一次事件，这里全站给一条出口，
-       免得用户第二天才发现新信没落盘。 */
-    document.addEventListener('xz:store-full', function () {
-      try { XZ.toast('这台机器存不下了，先去「这台设备 → 导出数据」备份一份。'); } catch (e) {}
+    /* 存不下的那两条 toast 已撤（2026-12-02 用户口径：「用户又看不懂这个弹窗的意思，不需要显示」）。
+       原来 xz:store-full / xz:store-near 各弹一句「这台机器存不下了，先去…」——
+       用户读到的是「莫名其妙」，不知道哪一份东西没存、也找不到那条路径。
+       现在不弹：真相挪进「抽屉 → 这台设备 → 查看存储」那行「整份存档」
+       （XZ.saveBad() 为真时，小字直接写「写不进去了 · 新消息只在内存里」）。
+       ⚠ core 的 persist/storeCheck 仍照旧派这两个事件（量具与将来的面板还要用），
+         别把派发那两处一起删掉；想加提示也先想清楚「用户点了能不能看懂」。 */
+    /* 快照兜底（2026-12-01）：主档没了、本机还留有快照——问一句，点头才写回重开。
+       confirm(90) 会被密码门/公告卡（150/110）盖住，它们退了自然露出来，不用等时机；
+       拒绝就照常开工（core 一个会话只问一次）。 */
+    document.addEventListener('xz:snap-found', function (e) {
+      /* 数据恢复优先（2026-12-08）：23:00 后夜间免打扰的「今夜要不要开」可能已经
+         先弹出来（它借同一个 .confirm 壳），两层叠着时恢复提示会被压住、读作
+         「存档丢了却只问我免打扰」。先把那一张收掉——它的 askedDay 已经记下，
+         今晚不会再问；恢复才是更急的那一件。 */
+      try {
+        var nc = document.querySelector('.confirm');
+        if (nc && /夜里免打扰/.test(nc.textContent || '')) {
+          /* 走它自己的退出路（Escape→done：收 keydown、摘层栈），
+             直接摘节点会在层栈里留一枚失效的 closer。 */
+          try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (e0) {}
+          if (nc.parentNode) nc.parentNode.removeChild(nc);
+        }
+      } catch (err0) {}
+      var t = (e && e.detail && e.detail.t) || 0;
+      var when = '';
+      try {
+        var dt = new Date(t);
+        when = (dt.getMonth() + 1) + '月' + dt.getDate() + '日 ' +
+          ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2);
+      } catch (err) {}
+      XZ.confirm({
+        title: '找到一份快照备份',
+        body: '这台设备的存档没了，本机还留有 ' + (when || '不久前') + ' 的快照（最多差 15 秒的账）。恢复它？',
+        okText: '恢 复'
+      }).then(function (yes) {
+        /* 答案下来就放开写闸（core 的 snapHold，2026-12-01 晚）：
+           点头＝马上写回重开；不要＝记下「这份快照问过了」再照常开工。
+           以前这里不吭声，core 又把空档第一拍就落回主档——手一滑关掉提示，
+           那次丢档就永久了（主档「存在」，快照再也没机会被问）。 */
+        if (!yes) { if (XZ.snapResolved) { try { XZ.snapResolved(true); } catch (e) {} } return; }
+        /* 恢复改成异步（2026-12-02）：正本要写进 IDB 并回读核对，
+           两边（IDB 与小档镜像）都写不进才算没恢复成。 */
+        Promise.resolve(XZ.snapRestore ? XZ.snapRestore() : false).then(function (ok) {
+          if (ok) return;
+          if (XZ.snapResolved) { try { XZ.snapResolved(true); } catch (e) {} }
+          XZ.toast('没恢复成——快照写不回去，重开一次再试');
+        });
+      });
     });
-    /* 提前量（2026-11-30）：用量到 85% 就提醒一次，别等真写不进去。
-       core 的 storeCheck 管阈值与免打扰，这里只负责说人话。 */
-    document.addEventListener('xz:store-near', function () {
-      try { XZ.toast('这台机器快存满了，先去「这台设备 → 导出数据」备份一份，或清一清图片/语音。'); } catch (e) {}
+    /* 第一库也没了、第二库还有年轮：别静默，给一条能选回旧档的路。 */
+    document.addEventListener('xz:vault-found', function (e) {
+      var n = (e && e.detail && e.detail.count) || 0;
+      if (!n) return;
+      XZ.confirm({
+        title: '找到更早的自动备份',
+        body: '这台设备的主存档和最近快照都没了，但另一份本机备份里还留着 ' + n + ' 个版本。去挑一份看看？',
+        okText: '查看备份'
+      }).then(function (yes) {
+        if (yes) XZ.openBackupVault();
+      });
+    });
+    /* 快照写失败要如实说（以前 idbSet 一调用就清 dirty，看起来像备份成功）。 */
+    document.addEventListener('xz:snap-bad', function (e) {
+      try {
+        var why = (e && e.detail && e.detail.error) || '写不进本机快照';
+        XZ.toast('自动备份这一份没写成：' + why + '。请到「导出数据 → 完整备份」留一份。');
+      } catch (err) {}
     });
     if (XZ.storeWatch) { try { XZ.storeWatch(); } catch (e) {} }
+    /* 一直开着也不怕进程突然被收走：每分钟把不同版本滚进第二库（页内一枚钟）。 */
+    if (XZ.vaultStart) { try { XZ.vaultStart(); } catch (e) {} }
     /* 切后台停天气合成（2026-11-27）：这套雪／雨层是 infinite transform，
        看不见的时候还在逐帧合成。只停动画、不拆 DOM——回前台原帧接着落。
-       回复钟与通知走 setTimeout / keepalive，不依赖 CSS 动画，照样在后台走。 */
+       回复钟与通知走 setTimeout / keepalive，不依赖 CSS 动画，照样在后台走。
+       ⚠ 2026-12-09（荣耀 GT90「长时间挂后台切回来，雪也会停」）：
+         `pageshow`／`focus`／Capacitor `resume` 也走同一条自愈；
+         离开超过 15 秒就 force 重挂天气层——合成器有时把动画按死，光摘类不重启。 */
+    var hiddenAt = document.hidden ? Date.now() : 0;
     if (document.hidden) document.documentElement.setAttribute('data-hidden', '1');
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) document.documentElement.setAttribute('data-hidden', '1');
-      else document.documentElement.removeAttribute('data-hidden');
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        document.documentElement.setAttribute('data-hidden', '1');
+        /* 切后台多半不再有 pagehide（手机上是「切走」而不是「关页」）：
+           把还没落盘的写下去、再补一份快照。内存里的东西一秒后可能就被系统收走。 */
+        try { if (XZ.savePending()) XZ.flush(); } catch (e) {}
+        try { if (XZ.snapDirty && XZ.snapDirty()) XZ.snapSave(); } catch (e) {}
+        try { if (XZ.vaultSave) XZ.vaultSave(); } catch (e) {}
+      }
+      else {
+        var awayFor = hiddenAt ? (Date.now() - hiddenAt) : 0;
+        hiddenAt = 0;
+        document.documentElement.removeAttribute('data-hidden');
+        /* 回前台先对一眼主档有没有被别的页改过（core 的 adoptIfChanged 也接了这一支，
+           两处都幂等）；然后照旧重读一次通知权限。 */
+        try { if (XZ.adoptStored) XZ.adoptStored(); } catch (e) {}
+        /* 回前台顺手重读一次通知权限：人可能刚从系统设置里把通知打开/收回，
+           同步缓存（permCache）不重读就会一直停在旧值（2026-12-01 实测）。
+           这里只刷新缓存，不弹框；读失败静默。 */
+        if (XZ.native && XZ.native.available && XZ.native.perm) {
+          try { Promise.resolve(XZ.native.perm()).catch(function () {}); } catch (e) {}
+        }
+        resumeWeather(awayFor > 15000);
+      }
     });
+    /* 从 bfcache 恢复 / 系统切回应用（Capacitor 的 appstate）时补一发：
+       有些 WebView 在长后台这一支不派 visibilitychange。 */
+    window.addEventListener('pageshow', function () { resumeWeather(false); });
+    window.addEventListener('focus', function () { if (!document.hidden) resumeWeather(false); });
+    document.addEventListener('resume', function () { resumeWeather(false); });
+    /* 兜底：真有残留暂停位时，下一记触摸/点击就自愈——不用让用户重开。
+       只在「类挂着但真实栈是空」或「data-hidden 挂着但页面可见」时才动，别的路径零开销。 */
+    document.addEventListener('pointerdown', function () {
+      if (document.hidden) return;
+      if (document.documentElement.hasAttribute('data-hidden')) { resumeWeather(false); return; }
+      if (document.documentElement.classList.contains('xz-layer-open')
+        && XZ.layerCount && XZ.layerCount() === 0) resumeWeather(false);
+    }, true);
     /* 后台保活：存档加载完再按意图开工（本模块若自己绑 DOMContentLoaded 会抢在 load 之前）。
        默认开，切后台让回复链继续走、后台通知弹得出来；用户关了就不碰音频。 */
     if (XZ.keepArm) { try { XZ.keepArm(); } catch (e) {} }
@@ -13075,6 +20893,10 @@
       if (XZ.cxReplay) { try { XZ.cxReplay(); } catch (e) {} }
       if (XZ.callRestoreOrSettle) { try { XZ.callRestoreOrSettle(); } catch (e) {} }
       else if (XZ.callSettleAll) { try { XZ.callSettleAll(); } catch (e) {} }
+      /* 快照兜底这一拍才查（2026-12-01）：首页挂完、boot 那发 mountApply 的
+         confirmClose（切页清弹层）跑过之后再弹，别弹了就被首挂收走。
+         主档还在时 core 里一拍不碰（见 core 快照段）。 */
+      if (XZ.checkSnap) { try { XZ.checkSnap(); } catch (e) {} }
     }
     var firstRoute = route();
     if (firstRoute && typeof firstRoute.then === 'function') firstRoute.then(armChatBoot, armChatBoot);
@@ -13094,9 +20916,14 @@
     /* 今日留言那只小钟（回信语义）：我留言后掷中的那条回复，到点照递——
        离开期间到点也补上（不过宽限，mailTick 回信那一支同口径）。 */
     XZ.dailyTick();
+    /* 每天那张「今日留言」卡（2026-12-04）：每位联系人每天一张，不用等我先回。
+       boot 这一发补上「昨天没开页面」的那张，此后跟 30 秒拍一起走。 */
+    if (XZ.dailyCardTick) { try { XZ.dailyCardTick(); } catch (e) {} }
     /* 日常到点自动更新（寻踪）：boot 先跑一遍，此后跟下面那只 30 秒钟一起走——
        隐藏时也照跑（日常更新是「到点兑现」制，比对时间戳）。 **/
     XZ.dlTick();
+    /* TA 自动换状态（2026-12-15）：boot 先跑一遍（空白状态当场补种子），此后跟 30 秒拍一起走。 */
+    if (XZ.statusTick) { try { XZ.statusTick(); } catch (e) {} }
     /* 外卖到点结算（2026-11-22）：离开期间送达的单要当场补上状态与 TA 那句回执，
        不靠页面在不在看。此后跟下面那只 30 秒钟一起走。 */
     if (XZ.takeoutSettleAll) XZ.takeoutSettleAll();
@@ -13112,6 +20939,11 @@
        一进站不会先被看着），此后跟下面那只 30 秒钟一起走。它只改
        data.watch.until，串话的引用/转发在聊天页回话链里发生。 */
     if (XZ.watchTick) XZ.watchTick();
+    if (XZ.careBoot) XZ.careBoot();
+    /* 在一起纪念日的那一条系统消息（2026-12-04 用户口径）：
+       boot 先补一次——关掉页面过了零点，回来自动补上「第 N 天」；
+       此后跟下面那只 30 秒钟一起走，一天一条（账在 data.annivSaidByCid）。 */
+    if (XZ.annivTick) { try { XZ.annivTick(); } catch (e) {} }
     /* TA 抽字符（2026-11-19）：boot 先排期一遍（没排过＝只排期不抽，
        一进站不会先来一张卡），此后 30 秒一拍；「到点兑现」制、过点只抽一枚再重排
        （离开一整天回来不补一串）。隐藏时也照跑——跟 dlTick 同一族，
@@ -13144,7 +20976,9 @@
       if (document.hidden) {
         if (XZ.mailReplyDue && XZ.mailReplyDue(Date.now()).length) tick('mailTick', { replyOnly: true });
          tick('dailyTick');
+         tick('dailyCardTick');
          tick('dlTick');
+         tick('statusTick');
          tick('takeoutSettleAll');
          /* 送饭也是到点兑现（跟上面的结算同族），后台那一拍照走，
             不会等人回前台才想起给自己点那顿。 */
@@ -13158,19 +20992,29 @@
             浏览器先不动：后台标签的定时器本来就被节流，且这条要的是系统通知。 */
          if (XZ.apk && XZ.apk.on && XZ.apk.on()) tick('asTick');
          tick('watchTick');
+         tick('careTick');
+         /* 在一起第 N 天：后台那一拍照走（到点兑现制，一天只发一条） */
+         tick('annivTick');
          /* 小框「探头」（2026-11-30）：只在后台那一拍走——人不在 app 里，
             系统小窗才是唯一的窗口；函数自己还看小窗开关与留意期。 */
          tick('apkPeekTick');
+         /* 陪伴三档（2026-12-05）：监视剩余分钟、作息时长与呼吸短句都在动，
+            只靠消息事件驱动会让「还剩 8 分钟」一直停在旧数；只在这三档里跑。 */
+         tick('apkCompanionTick');
          if (XZ.apkWakeSync) { try { XZ.apkWakeSync(); } catch (e) {} }
          return;
        }
        tick('mailTick');
        tick('dailyTick');
+       tick('dailyCardTick');
        tick('dlTick');
+       tick('statusTick');
        tick('takeoutSettleAll');
        tick('takeoutAutoTick');
        tick('asTick');
        tick('watchTick');
+       tick('careTick');
+       tick('annivTick');
        tick('glyphTick');
       /* 装扮那一拍跟 asTick 同族：隐藏让位，回前台过点的按宽限处理。 */
       tick('decoTick');

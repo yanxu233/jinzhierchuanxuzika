@@ -189,6 +189,42 @@
     ] },
   ];
 
+  /* ================= 群聊字符池（2026-12-11）=================
+     ⚠ 用户口径：「群聊没有设计字符，单聊和群聊的字符应该不一样」——
+     单聊 XZ.GLYPHS 是**两个世界的私密话**（心愿/星夜/…/晴雨），群聊另开这一本：
+     热闹、接话、起哄、一起玩、饭桌、夜聊、围观、表情、分享、同行十册。
+     每枚同样＝一个 emoji ＋ 一个英文词（唯一 id）＋ 一个中文名 ＋ 一句寓意，
+     但口吻是「一群人」而非「我和 TA」——不写两个世界、不写只对你说的私密话。
+     ⚠ 硬隔离：id 与 XZ.GLYPHS 的 114 词、GLYPH_ALIAS 的 136 键**零重复**（量具守）；
+       英文词仍全大写，中文名全池唯一。档位照旧 norm/rare/flash，
+       80 枚＝10 稀有＋2 闪光＋68 普通，两枚闪光让「全池只有两枚」那句仍成立。
+     ⚠ 账本照旧按 cid 分（glyphs[群id] 一本），只是抽取时按 cid 选这一池。 */
+  XZ.GROUP_GLYPHS = [
+    /* 用户 2026-12-11 晚口径：「只需要设计好运相关的字符就行了」——
+       十册那套（围坐/接话/起哄…）整批作废，群聊只留**一册「好运」**。
+       单聊那本「好运」册是「攒给你的那点运气」（两个人的事），
+       这一册是「攒给这一群人」：转运、头彩、签语、红包、喜事……
+       16 枚＝11 普通＋3 稀有＋2 闪光，词与单聊 114 词、别名 136 键零重复。 */
+    { id: 'gg-luck', name: '好运', sub: '攒给这一群人的运气', list: [
+      { w: 'KOI', ic: '🎏', zh: '锦鲤', tier: 'flash', lore: '转过这条，群里人人有份，一个都别落下。' },
+      { w: 'JACKPOT', ic: '🎰', zh: '头彩', tier: 'flash', lore: '手气会传染，谁先中都算给全群开了个好头。' },
+      { w: 'LUCKYSTAR', ic: '🌟', zh: '幸运星', tier: 'rare', lore: '许愿的人一多，它就多亮一颗。' },
+      { w: 'FIRECRACKER', ic: '🧨', zh: '鞭炮', tier: 'rare', lore: '噼里啪啦一通，晦气都留在门外。' },
+      { w: 'LUCKYDRAW', ic: '🎋', zh: '上上签', tier: 'rare', lore: '抽到这一支，今天写什么都顺。' },
+      { w: 'FORTUNE', ic: '🥠', zh: '签语', lore: '拆开之前别当真，拆开之后都往好处想。' },
+      { w: 'REDPACKET', ic: '🧧', zh: '红包', lore: '抢多抢少不打紧，图的是这一下热闹。' },
+      { w: 'MONEYBAG', ic: '💰', zh: '元宝', lore: '沉是沉了点，一群人抬着就不重。' },
+      { w: 'MAGPIE', ic: '🐦', zh: '喜鹊', lore: '它一叫，群里准有件好事要来。' },
+      { w: 'GOODSTART', ic: '🎊', zh: '开门红', lore: '头一件事就成了，后面跟着顺。' },
+      { w: 'WISHWELL', ic: '⛲', zh: '许愿池', lore: '扔一枚进去，替整群许一个。' },
+      { w: 'WINDBELL', ic: '🎐', zh: '风铃', lore: '风一过就响，像在替谁报个喜。' },
+      { w: 'SAFEPASS', ic: '🛡️', zh: '平安符', lore: '带在身上，平平安安比什么都强。' },
+      { w: 'SMOOTHSAIL', ic: '⛵', zh: '顺风', lore: '风顺水也顺，这一程不用太费劲。' },
+      { w: 'GOODNEWS', ic: '📰', zh: '喜事', lore: '好消息不分大小，先报给群里。' },
+      { w: 'TURNAROUND', ic: '🔃', zh: '转运', lore: '坏运气到头了，拐个弯就是顺的。' },
+    ] },
+  ];
+
   /* 档位出货率（%）：普通 85 / 稀有 13 / 闪光 2 */
   XZ.GLYPH_TIER_PCT = { norm: 85, rare: 13, flash: 2 };
   /* ⚠ 2026-11-20 用户口径：抽字符本来就是纯随机，"没控制住"那套两档说法
@@ -346,20 +382,37 @@
   };
 
 
-  /* 摊平成三档索引 + 「id → 字符」表（页面与卡面都用它取图案与寓意）。 */
+  /* 摊平成三档索引 + 「id → 字符」表（页面与卡面都用它取图案与寓意）。
+     ⚠ 2026-12-11 两本池：BY 是**全局**表（两池都收），因为老聊天/跨会话引用
+     只揣 id、不揣「当时是哪本池」，详情与符牌必须都查得到；而 FLAT 分两本，
+     抽取时按 cid 从对应池抽——单聊抽情侣池、群聊抽群聊池，绝不串池。 */
   var FLAT = { norm: [], rare: [], flash: [] };
+  var GFLAT = { norm: [], rare: [], flash: [] };
   var BY = {};
   (function buildFlat() {
-    XZ.GLYPHS.forEach(function (c) {
-      (c.list || []).forEach(function (g) {
-        if (!g.w || BY[g.w]) return;
-        g.tier = g.tier || 'norm';
-        /* 图案＝emoji（池条目的 `ic` 字段）；id ＝ 英文词。 */
-        BY[g.w] = g;
-        FLAT[g.tier].push(g.w);
+    function load(list, flat) {
+      list.forEach(function (c) {
+        (c.list || []).forEach(function (g) {
+          if (!g.w || BY[g.w]) return;
+          g.tier = g.tier || 'norm';
+          /* 图案＝emoji（池条目的 `ic` 字段）；id ＝ 英文词。 */
+          BY[g.w] = g;
+          flat[g.tier].push(g.w);
+        });
       });
-    });
+    }
+    load(XZ.GLYPHS, FLAT);
+    load(XZ.GROUP_GLYPHS, GFLAT);
   })();
+
+  /* 这一位该抽哪本池：群聊走群池、其余走情侣池。
+     所有抽取口都经它，别在别处再判一次 isGroup。 */
+  XZ.glyphBooksOf = function (cid) {
+    return (XZ.isGroup && XZ.isGroup(cid || XZ.contactId())) ? XZ.GROUP_GLYPHS : XZ.GLYPHS;
+  };
+  function flatOf(cid) {
+    return (XZ.isGroup && XZ.isGroup(cid || XZ.contactId())) ? GFLAT : FLAT;
+  }
 
   XZ.glyphOf = function (id) {
     if (BY[id]) return BY[id];
@@ -370,8 +423,10 @@
     var o = XZ.glyphOf(id);
     return o ? o.tier : 'norm';
   };
-  XZ.glyphPoolSize = function () {
-    return FLAT.norm.length + FLAT.rare.length + FLAT.flash.length;
+  /* 不带 cid＝单聊池枚数（老量具/老调用照旧 114）；带群 cid＝群池枚数。 */
+  XZ.glyphPoolSize = function (cid) {
+    var f = flatOf(cid);
+    return f.norm.length + f.rare.length + f.flash.length;
   };
 
   /* 这枚字符叫什么（页面与卡面共用一处口径）：英文词（AMULET）。
@@ -390,13 +445,15 @@
     return '<i class="ge" style="font-size:' + s + 'px;line-height:1">' + (g.ic || '❋') + '</i>';
   };
 
-  /* 纯随机抽一枚：先掷档位、再在档内均匀挑。没有附加说法。 */
-  XZ.glyphPick = function () {
+  /* 纯随机抽一枚：先掷档位、再在档内均匀挑。没有附加说法。
+     cid 决定抽哪本池——单聊情侣池、群聊群池，两本绝不交叉。 */
+  XZ.glyphPick = function (cid) {
     var r = Math.random() * 100;
     var tier = r < XZ.GLYPH_TIER_PCT.flash ? 'flash'
       : r < XZ.GLYPH_TIER_PCT.flash + XZ.GLYPH_TIER_PCT.rare ? 'rare' : 'norm';
-    var arr = FLAT[tier];
-    if (!arr.length) { tier = 'norm'; arr = FLAT.norm; }
+    var f = flatOf(cid);
+    var arr = f[tier];
+    if (!arr.length) { tier = 'norm'; arr = f.norm; }
     return { id: arr[Math.floor(Math.random() * arr.length)], tier: tier };
   };
 
@@ -408,7 +465,36 @@
      老档里排得太远的疏钟读到那一刻就收进新口径。 */
   var GAP_MIN = 2 * 60 * 60 * 1000, GAP_MAX = 5 * 60 * 60 * 1000;
   var GAP_SEED_MIN = 5 * 60 * 1000, GAP_SEED_MAX = 15 * 60 * 1000;
-  function glyphGap() { return GAP_MIN + Math.random() * (GAP_MAX - GAP_MIN); }
+  /* 按人可调（2026-12-18 补进回复设置）：间隔 glyphGapMin~glyphGapMax 分钟（出厂 120~300）、
+     每天上限 glyphDaily（出厂 2，0＝从不自己抽）。判定与面板读同一份。 */
+  XZ.glyphCfg = function (cid) {
+    cid = cid || XZ.contactId();
+    var s = XZ.settingsOf(cid);
+    function num(v, d, lo, hi) {
+      var n = Number(v);
+      if (v == null || v === '' || !isFinite(n)) n = d;
+      return Math.max(lo, Math.min(hi, Math.round(n)));
+    }
+    var min = num(s.glyphGapMin, 120, 1, 1440);
+    var max = num(s.glyphGapMax, 300, 1, 1440);
+    if (max < min) max = min;
+    var daily = num(s.glyphDaily, XZ.GLYPH_TA_DAILY, 0, 20);
+    /* 抽到字符后顺手换掉名字旁挂饰的概率（2026-12-18 用户：默认联系人有概率自己更换，
+       非常小概率，放进回复设置）：出厂 2%，0＝从不自己换。 */
+    var decoPct = num(s.glyphDecoPct, 2, 0, 100);
+    return { minMin: min, maxMin: max, daily: daily, decoPct: decoPct };
+  };
+  function glyphGap(cid) {
+    var c = XZ.glyphCfg(cid);
+    return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
+  }
+  /* 改完间隔立刻照新区间重排下一次抽字符。 */
+  XZ.glyphReschedule = function (cid) {
+    cid = cid || XZ.contactId();
+    var g = XZ.glyphRoot(cid);
+    g.nextAt = Date.now() + glyphGap(cid);
+    XZ.touch();
+  };
   /* 今天的额度用完了：把钟拨到明天零点后的第一拍（glyphRoot 的 day 懒重置
      一读到就算新的一天，这里只是别让 30 秒的拍子在「已满」上空转）。 */
   function glyphTomorrow() {
@@ -485,13 +571,15 @@
         }
       }
       g.taDay = today;
-      g.taLeft = Math.max(0, XZ.GLYPH_TA_DAILY - taUsed);
+      g.taLeft = Math.max(0, XZ.glyphCfg(c).daily - taUsed);
     }
-    if (typeof g.taLeft !== 'number' || !isFinite(g.taLeft) || g.taLeft < 0) g.taLeft = XZ.GLYPH_TA_DAILY;
+    var gcfg = XZ.glyphCfg(c);
+    if (typeof g.taLeft !== 'number' || !isFinite(g.taLeft) || g.taLeft < 0) g.taLeft = gcfg.daily;
+    if (g.taLeft > gcfg.daily) g.taLeft = gcfg.daily;
     if (typeof g.nextAt !== 'number' || !isFinite(g.nextAt))
       g.nextAt = Date.now() + GAP_SEED_MIN + Math.random() * (GAP_SEED_MAX - GAP_SEED_MIN);
-    else if (g.taLeft > 0 && g.nextAt > Date.now() + GAP_MAX)
-      g.nextAt = Date.now() + glyphGap();   /* 老档的疏钟收进新口径 */
+    else if (g.taLeft > 0 && g.nextAt > Date.now() + gcfg.maxMin * 60000)
+      g.nextAt = Date.now() + glyphGap(c);   /* 老档的疏钟收进新口径（按这一位的上限） */
     /* taLeft 用完了那支钟是「明天零点后」，别把它当疏钟收回今天。 */
     return g;
   };
@@ -511,7 +599,7 @@
     var g = XZ.glyphRoot(c);
     if (g.left <= 0) return null;
     g.left--;
-    var p = XZ.glyphPick();
+    var p = XZ.glyphPick(c);
     var dup = !!(g.mine[p.id] || g.ta[p.id]);
     g.mine[p.id] = (g.mine[p.id] || 0) + 1;
     glyphLog(g, 'me', p.id, dup);
@@ -533,14 +621,16 @@
   XZ.glyphTaDraw = function (cid) {
     var c = cid || XZ.contactId();
     var g = XZ.glyphRoot(c);
-    var p = XZ.glyphPick();
+    var p = XZ.glyphPick(c);
     var dup = !!(g.mine[p.id] || g.ta[p.id]);
     g.ta[p.id] = (g.ta[p.id] || 0) + 1;
     glyphLog(g, 'ta', p.id, dup);
     g.last = { id: p.id, tier: p.tier, dup: dup, t: Date.now(), who: 'ta' };
     /* 名字旁的字符（2026-12-01）：开着「TA 抽到就换」时，这枚新抽到的当场挂上去。
+       关着时按回复设置里的 glyphDecoPct 小概率自己换一枚（2026-12-18，出厂 2%）。
        不落聊天、不另发通知——挂饰是静悄悄换的。 */
     if (g.decoAuto) { g.deco = p.id; }
+    else if (XZ.glyphDecoMaybe) XZ.glyphDecoMaybe(c);
     return g.last;
   };
 
@@ -578,7 +668,7 @@
   XZ.glyphCollected = function (cid) {
     var g = XZ.glyphRoot(cid);
     var out = [];
-    XZ.GLYPHS.forEach(function (ch) {
+    XZ.glyphBooksOf(cid).forEach(function (ch) {
       (ch.list || []).forEach(function (o) {
         if ((g.mine[o.w] || 0) + (g.ta[o.w] || 0) > 0) out.push(o.w);
       });
@@ -598,6 +688,26 @@
       next = pool[(i + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length];
     }
     return XZ.glyphDecoSet(c, next);
+  };
+
+  /* 默认小概率自己换挂饰（2026-12-18 用户：默认联系人有概率自己更换，非常小概率）：
+     TA 抽到字符时掷一次 glyphDecoPct（出厂 2%）；中了就从这一位收过的字符里
+     随机换一枚挂上（换的与现在那枚不同；还没挂过则挂上第一枚）。
+     force=true 跳过掷签（量具/强制口）；群聊不挂、没有收过的、或只有当前这一枚时不空转。
+     返回换上后的 id，没换返回 ''。 */
+  XZ.glyphDecoMaybe = function (cid, force) {
+    var c = cid || XZ.contactId();
+    if (XZ.isGroup && XZ.isGroup(c)) return '';
+    var cfg = XZ.glyphCfg(c);
+    if (!force) {
+      if (cfg.decoPct <= 0) return '';
+      if (Math.random() * 100 >= cfg.decoPct) return '';
+    }
+    var pool = XZ.glyphCollected(c);
+    if (!pool.length) return '';
+    var cur = XZ.glyphDecoOf(c);
+    if (pool.length === 1 && pool[0] === cur) return '';
+    return XZ.glyphDecoRandom(c);
   };
 
   /* 落卡的说明：只在**重复**时给一句（QQ 的幸运字符没有「特意挑给你」
@@ -622,12 +732,12 @@
       if (Date.now() < g.nextAt) return;
       /* 夜间免打扰（2026-11-20）：夜里 TA 不抽字符——到点让过去，钟往后排；
          额度不扣（taLeft 在下面那行才动），早上不补抽。 */
-      if (XZ.nightOn && XZ.nightOn()) { g.nextAt = Date.now() + glyphGap(); return; }
-      /* 按天额度（2026-11-19 晚补）：TA 每天最多 XZ.GLYPH_TA_DAILY 枚——
+      if (XZ.nightOn && XZ.nightOn()) { g.nextAt = Date.now() + glyphGap(c.id); return; }
+      /* 按天额度（2026-11-19 晚补，2026-12-18 起按人可调 glyphDaily）：
          用完就把钟拨到明天零点后，别在「今天已满」上空转 30 秒一拍。 */
       if (g.taLeft <= 0) { g.nextAt = glyphTomorrow(); return; }
       g.taLeft--;
-      g.nextAt = Date.now() + glyphGap();
+      g.nextAt = Date.now() + glyphGap(c.id);
       var gl = XZ.glyphTaDraw(c.id);
       var o0 = XZ.glyphOf(gl.id) || {};
       var text = XZ.ta(XZ.contactName(c.id) + ' 抽到了字符「' + XZ.glyphName(o0) + ' · ' + o0.zh + '」', c.id);
@@ -675,10 +785,14 @@
       : '';
     /* 2026-11-30 v210：顺手说清它住哪一册，省一次「在册子里看这枚」的来回。 */
     var chapName = '';
-    XZ.GLYPHS.some(function (c) {
-      var inChap = (c.list || []).some(function (x) { return x.w === gl.id; });
-      if (inChap) { chapName = c.name; return true; }
-      return false;
+    /* 两池都找（by id 全局唯一）：符牌可能从另一本池的会话转发过来，
+       详情里的册名不该因此开天窗。 */
+    [XZ.GLYPHS, XZ.GROUP_GLYPHS].some(function (book) {
+      return book.some(function (c) {
+        var inChap = (c.list || []).some(function (x) { return x.w === gl.id; });
+        if (inChap) { chapName = c.name; return true; }
+        return false;
+      });
     });
     var chapLine = chapName ? '<span class="gs-chap">在 ' + XZ.esc(chapName) + ' 册</span>' : '';
     var ov = XZ.sheet('字符',
@@ -739,11 +853,15 @@
           '<button class="pbtn ghost" type="button" data-gd="off">不挂字符</button>' +
         '</div>' +
         '<label class="gd-auto"><input type="checkbox" id="gdAuto">' +
-          '<span>TA 抽到新字符就换过来<small>关着时只按你挑的那枚挂</small></span></label>' +
+          '<span>TA 抽到新字符就换过来<small>关着时按回复设置里的小概率（出厂 2%）偶尔自己换，其余只按你挑的挂</small></span></label>' +
         '<p class="gd-note" id="gdNote"></p>' +
         /* 字池入口住在这里（2026-12-01）：联系人主页那条「抽字符」按用户口径撤了，
            抽新字符不再从资料页进——挑挂饰顺手就能去抽一枚。 */
-        '<button type="button" class="gd-link" data-gd="draw">去字池抽一枚 ›</button>' +
+        '<button type="button" class="gd-go" data-gd="draw">' +
+          '<span class="gd-go-ic" aria-hidden="true">' + (XZ.icon && XZ.icon.glyph ? XZ.icon.glyph : '') + '</span>' +
+          '<span class="gd-go-t">去字池抽一枚<small>抽到新字符就回来挂上</small></span>' +
+          '<span class="gd-go-ar" aria-hidden="true">›</span>' +
+        '</button>' +
       '</div>',
       function (bd) {
         var gridEl = bd.querySelector('#gdGrid');
@@ -838,6 +956,6 @@
         else if (t === 'rare') rare++;
       });
     });
-    return { got: got, rare: rare, flash: flash, total: XZ.glyphPoolSize() };
+    return { got: got, rare: rare, flash: flash, total: XZ.glyphPoolSize(cid) };
   };
 })();

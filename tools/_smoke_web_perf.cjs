@@ -125,15 +125,27 @@ process.on('exit', () => {
 
     const initial = await ev(`({
       eager:[...document.scripts].filter(s=>s.src).length,
+      eagerOtherView:[...document.scripts].filter(s=>s.src && /\\/view-/.test(s.src) && !/view-chuanxun\\.js/.test(s.src)).length,
       lazyViews:[...document.scripts].filter(s=>s.dataset.lazySrc && /\\/view-[^/]+\\.js/.test(s.dataset.lazySrc)).length,
       lazyCore:[...document.scripts].filter(s=>s.dataset.lazySrc && /\\/(cardio|divine)\\.js/.test(s.dataset.lazySrc)).length,
       resources:performance.getEntriesByType('resource').filter(r=>r.initiatorType==='script').length
     })`);
-    ok('非主页视图已从首屏脚本中拆出', initial.lazyViews >= 8 && initial.eager <= 26, JSON.stringify(initial));
+    /* 判据是「除首页外的 view-* 一个都不在首屏」，不是数 eager 的绝对条数：
+       核心模块这几年一路加，eager 从 23 涨到 40+，写死 <=26 会一直假红
+       （2026-12-08 加 changelog-head.js 时当场撞上；去掉它也照样 40>26）。 */
+    ok('非主页视图已从首屏脚本中拆出', initial.lazyViews >= 8 && initial.eagerOtherView === 0, JSON.stringify(initial));
     ok('导入导出、牌库内核未在首屏下载',
       initial.lazyCore === 2 && !requests.some(u => /\/(cardio|divine)\.js/.test(u)), JSON.stringify(initial));
     ok('简体首屏不下载繁体转换表', !requests.some(u => /\/js\/lang-table\.js/.test(u)));
     ok('简体首屏不下载信箱视图', !requests.some(u => /\/js\/view-letter\.js/.test(u)));
+    /* 2026-12-08：公告的「这次改了什么」只读预生成的 1KB 摘要，不再拉整本
+       changelog（400KB+）。这条同时守两件事：整本没在首屏请求、摘要确实在。 */
+    ok('首屏不下载整本更新记录（公告只取摘要）',
+      !requests.some(u => /\/js\/changelog\.js/.test(u)) &&
+      requests.some(u => /\/js\/changelog-head\.js/.test(u)),
+      requests.filter(u => /changelog/.test(u)).join(','));
+    ok('公告摘要已就绪且与当前版本同号',
+      (await ev(`!!(window.XZ && XZ.CHANGELOG_HEAD && XZ.CHANGELOG_HEAD.v === XZ.VERSION)`)) === true);
 
     await ev(`location.hash='#/letter';true`);
     if (!await until(`XZ.view==='letter' && XZ.ViewLetter && document.querySelector('.lt-paper')`)) throw new Error('信箱懒加载失败');

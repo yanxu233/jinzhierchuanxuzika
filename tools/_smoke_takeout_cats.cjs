@@ -5,11 +5,11 @@
    用户口径：「圈起来的地方 ui 有问题」（#/takeout 抬头下那排分类）。
    量这些：
    0. 页面档 430：九枚分类都在、都不被裁字、**同一行**（不是横滚剩半个字）；
-   1. 390 也还是一行；360 / 320 折成两行（5＋4）且不裁字（宁可多一行也不留半个字）；
+   1. 390 也还是一行；384 / 360 / 320 折成两行（5＋4）且不裁字（宁可多一行也不留半个字）；
    2. 点得到：点「夜宵」「饮品」真能筛出店，选中态挪过去；
    3. 吸顶：往下滚之后分类条贴住滚动口（与 .rp-body 之间 0px），上方不再露出一截店卡；
    4. 结算页仍是 12px 上内边距（:has 只认带分类条/搜索条的那一页）；
-   5. 面板档（聊天里那块）同样一个不少，一行放下；
+   5. 面板档（聊天里那块）同样一个不少，一行放下；384 折两行、390 回一行（半框裁字修复）；
    6. 控制台无异常。
    =========================================================== */
 'use strict';
@@ -44,6 +44,11 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     let s = ''; r.on('data', d => s += d); r.on('end', () => { try { res(JSON.parse(s)); } catch (e) { rej(e); } });
   }).on('error', rej);
 });
+
+/* 2026-12-03：外卖半屏与商场半屏的框高要同一把尺。 */
+const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
+const TAKEOUT_RULE = (CSS.match(/#takeoutPanel\{[\s\S]*?\}/) || [''])[0];
+const SHARED_RULE = (CSS.match(/\.stk-panel,\.poke-panel,\.rp-panel,\.gift-panel,\.wm-panel,\.cd-panel,\.ask-panel\{[\s\S]*?\}/) || [''])[0];
 
 /* 量一枚分类条：个数 / 被裁字的 / 行数 / 与滚动口的上沿差 */
 const MEASURE = `(function(){
@@ -160,10 +165,16 @@ const MEASURE = `(function(){
     ok('最后一枚没越过分类条右缘', m.lastRight <= m.catRight + 1, m.lastRight + ' <= ' + m.catRight);
     ok('分类条是吸顶的', m.sticky === 'sticky', m.sticky);
 
-    console.log('\n[1] 390 一行 / 360、320 折两行，都不裁字');
+    console.log('\n[1] 390 一行 / 384、360、320 折两行，都不裁字');
     await vp(390, 860);
     m = await ev(MEASURE);
     ok('390：一行放下', m.rows === 1 && m.clipped.length === 0, 'rows=' + m.rows + ' clip=' + JSON.stringify(m.clipped));
+    /* 2026-12-03：380~389 是九格差零点几像素、整排被省略号的灰区（手机上实测「全…／正…」），
+       阈值抬到 389 后这一档必须折成 5＋4。 */
+    await vp(384, 860);
+    m = await ev(MEASURE);
+    ok('384：折成两行（5＋4）', m.rows === 2, 'rows=' + m.rows);
+    ok('384：九个仍然都读全', m.n === 9 && m.clipped.length === 0, JSON.stringify(m.clipped));
     await vp(360, 800);
     m = await ev(MEASURE);
     ok('360：折成两行（5＋4）', m.rows === 2, 'rows=' + m.rows);
@@ -236,15 +247,40 @@ const MEASURE = `(function(){
     ok('结算页 padding-top 仍是 12px', ck.pad === '12px', JSON.stringify(ck));
 
     console.log('\n[5] 面板档（聊天里那块）：一个不少，一行放下');
-    await ev(`XZ.go('home')`);
-    await until(`!!document.querySelector('.cx')`, 5000);
+    await nav();
+    await until(`!!document.querySelector('.cx #takeoutPanel')`, 8000);
     await sleep(400);
-    await ev(`document.querySelector('.cx-nav:not(.cx-nav-pop) [data-act="takeout"]').click()`);
+    await ev(`(function(){var b=document.querySelector('.cx [data-navkey="takeout"]');if(!b)throw new Error('外卖入口不在聊天页');b.click();return true;})()`);
     await until(`!!document.querySelector('#takeoutPanel') && !document.querySelector('#takeoutPanel').hidden`, 5000);
     await sleep(400);
     m = await ev(MEASURE);
     ok('面板档九枚齐全且不裁字', m.n === 9 && m.clipped.length === 0, 'n=' + m.n + ' clip=' + JSON.stringify(m.clipped));
     ok('面板档也是一行', m.rows === 1, 'rows=' + m.rows);
+    /* 用户报的就是这一档：手机半框（面板档）在 380~389 宽时整排被省略号截掉。 */
+    await vp(384, 900);
+    m = await ev(MEASURE);
+    ok('面板档 384：折成两行（5＋4）且不裁字', m.rows === 2 && m.clipped.length === 0, 'rows=' + m.rows + ' clip=' + JSON.stringify(m.clipped));
+    await vp(390, 900);
+    m = await ev(MEASURE);
+    ok('面板档 390：回一行九格且不裁字', m.rows === 1 && m.clipped.length === 0, 'rows=' + m.rows + ' clip=' + JSON.stringify(m.clipped));
+
+    console.log('\n[5b] 半屏框高：外卖跟着商场那把尺');
+    ok('共用面板默认 48vh', /max-height:min\(var\(--cx-panel-h,48vh\)/.test(SHARED_RULE));
+    ok('外卖不再自己写 64vh', !/max-height:min\(var\(--cx-panel-h,64vh\)/.test(TAKEOUT_RULE));
+    const HEIGHTS = `(function(){
+      function one(sel){var e=document.querySelector(sel);return e?parseFloat(getComputedStyle(e).maxHeight):-1;}
+      return {takeout:one('#takeoutPanel'),gift:one('#giftPanel')};
+    })()`;
+    await ev(`XZ.cxPanelSet(48)`);
+    await sleep(150);
+    let hDefault = await ev(HEIGHTS);
+    ok('出厂档两块面板上限一致', hDefault.takeout > 0 && Math.abs(hDefault.takeout - hDefault.gift) <= 1, JSON.stringify(hDefault));
+    await ev(`XZ.cxPanelSet(70)`);
+    await sleep(150);
+    let hDragged = await ev(HEIGHTS);
+    ok('拖过高度后两块面板仍一致', hDragged.takeout > hDefault.takeout && Math.abs(hDragged.takeout - hDragged.gift) <= 1, JSON.stringify(hDragged));
+    await ev(`XZ.cxPanelSet(48)`);
+    await sleep(150);
 
     console.log('\n[6] 控制台');
     ok('无异常', errors.length === 0, errors.slice(0, 3).join(' | '));

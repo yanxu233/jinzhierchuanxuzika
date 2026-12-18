@@ -271,13 +271,23 @@ function ok(name, cond, extra) {
         var e = XZ.dailyEntry(new Date().toDateString());
         return !!e.ta && e.taDone === true && e.taAt === 0;
       })()`));
-    ok('聊天里多一条 from TA / kind daily 的消息',
+    /* 2026-12-04 起一天一张卡：TA 接的那句写进**同一张**（不另起一条），
+       所以这里量「卡片被补全」，不再量「多了一条消息」——
+       没有卡时才该新增（下面那支反向对照守的就是这条退路）。 */
+    ok('TA 接的那句补进今天那张留言卡（kind daily + daily 载荷）',
       await ev(`(function(){
         var m = XZ.chat().msgs;
-        if (m.length !== ${chatCount} + 1) return false;
-        var last = m[m.length - 1];
-        return last.from === 'ta' && last.kind === 'daily' && !!last.text;
+        var card = null;
+        for (var i = m.length - 1; i >= 0; i--) {
+          if (m[i] && m[i].kind === 'daily' && m[i].daily) { card = m[i]; break; }
+        }
+        if (!card) return false;
+        var e = XZ.dailyEntry(new Date().toDateString());
+        return card.daily.ta === e.ta && !!card.text &&
+               card.daily.mine === '今天也早点睡';
       })()`));
+    ok('补全是原地改这张卡，聊天条数不多出来',
+      await ev(`XZ.chat().msgs.length === ${chatCount}`));
 
     /* 5. 一天一回 */
     ok('再寄被挡住（ok:false / why done）',
@@ -384,10 +394,12 @@ function ok(name, cond, extra) {
         return sp[0].textContent === '日' && sp[0].classList.contains('sel') &&
                document.querySelector('#dsDay').textContent.indexOf('今天') >= 0;
       })()`));
-    ok('日历列出三枚有记录的日子，新的在上',
+    /* 2026-12-04 用户口径：「有记录的日子」整块撤掉 —— 这里改成反向断言，
+       别照旧把它量回来（翻日子只走 ‹ ›）。 */
+    ok('日历不再摆「有记录的日子」清单',
       await ev(`(function(){
-        var ds = [].slice.call(document.querySelectorAll('#dsList .ds-day'));
-        return ds.length === 3 && ds[0].textContent.indexOf('今天') >= 0;
+        return !document.querySelector('#dsList') &&
+               document.querySelectorAll('.ds-day').length === 0;
       })()`));
     /* ‹ 一天一天翻也能翻：点一下 prev，日期牌该写昨天 */
     await ev(`document.querySelector('.pf-daynav [data-act=prev]').click()`);
@@ -397,11 +409,7 @@ function ok(name, cond, extra) {
         var d = document.querySelector('#dsDay');
         return !!d && d.textContent.indexOf('今天') < 0;
       })()`));
-    await ev(`(function(){
-      var ds = document.querySelectorAll('#dsList .ds-day');
-      ds[1].click();
-      return true;
-    })()`);
+    /* 上面那一下 ‹ 已经把锚点挪到昨天了（没有日子清单可点），直接关面板看日程。 */
     await ev(`XZ.closeSheet()`);
     await sleep(200);
     ok('翻到昨天：日程记录只摞昨天，今天与前天不串进来',
@@ -432,13 +440,13 @@ function ok(name, cond, extra) {
     ok('选「周」：日期牌写「本周」',
       await ev(`document.querySelector('#dsDay').textContent.indexOf('本周') >= 0`));
     /* 2026-11-20 晚改口径：面板只摊**一天**（用户口径「我只需要每天只显示每天的数据」），
-       周／月档只是 ‹ › 一次翻多远——所以这里量「只点亮锚点那一天」，不再是整排点亮。 */
-    ok('周档：只点亮锚点那一天（面板一天一条清单，不再整排点亮）',
+       周／月档只是 ‹ › 一次翻多远。
+       2026-12-04：「有记录的日子」清单撤掉后，这里反向量「面板不再摆日子清单」。 */
+    ok('周档：日历只留日期牌，不摆日子清单',
       await ev(`(function(){
-        var ds = [].slice.call(document.querySelectorAll('#dsList .ds-day'));
-        if (ds.length !== 3) return false;
-        var sel = ds.filter(function (b) { return b.classList.contains('sel'); });
-        return sel.length === 1 && sel[0].textContent.indexOf('今天') >= 0;
+        return !document.querySelector('#dsList') &&
+               document.querySelectorAll('.ds-day').length === 0 &&
+               document.querySelector('#dsDay').textContent.indexOf('本周') >= 0;
       })()`));
     /* 看的是当下这一周＝不挂小签；‹ 翻到上周才挂「回到本周」 */
     await ev(`document.querySelector('.pf-daynav [data-act=prev]').click()`);

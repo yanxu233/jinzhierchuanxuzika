@@ -68,7 +68,12 @@ function ok(name, cond, detail){ if(cond){pass++;console.log('  PASS '+name)} el
   await send('Network.setCacheDisabled',{cacheDisabled:true});
   await send('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:2,mobile:true});
   await send('Page.navigate',{url:URL+'#/home'}); await sleep(900);
-  await ev(`(async()=>{try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}catch(e){}localStorage.removeItem('xuzika-v1');location.reload();return 1})()`);
+  /* 2026-12-04：原来这里 `localStorage.removeItem('xuzika-v1')` 再 reload——背着应用删主档、
+     却留着 xuzika-v1-meta 与 IDB 正本。真实刷新不会有这种残缺状态，而归档那套
+     「空镜像 → 认领 IDB」正好会整份认领（连合并基准都没有），把这一局刚点出的档位从内存里
+     洗掉：「刷新后保留档 4」因此恒红（rev 停在 1、raw 是空串就是它）。profile 本来就是新的，
+     不用清档；只留 SW 反注册。 */
+  await ev(`(async()=>{try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}catch(e){}return 1})()`);
   await sleep(1400);
   for(let i=0;i<50;i++){if(await ev(`typeof XZ==='object'&&!!document.querySelector('#chatList')`))break;await sleep(100)}
   await ev(`if(XZ.splash&&XZ.splash.hide)XZ.splash.hide()`); await sleep(800);
@@ -83,8 +88,16 @@ function ok(name, cond, detail){ if(cond){pass++;console.log('  PASS '+name)} el
   ok('引用样式有 5 档', box===5, 'got '+box);
   const names=await ev(`Array.from(document.querySelectorAll('.lk-sw[data-lk="qstyle"] button')).map(b=>b.title).join(',')`);
   ok('档位文案正确', names==='引号,发丝,浅底,边线,素字', names);
-  const pv=await ev(`document.querySelectorAll('.lk-pv .msg-quote').length`);
-  ok('预览区带 2 个引用块', pv===2, 'got '+pv);
+  /* 2026-12-02 起样张优先放**真聊天页的克隆**（用户：「预览页面不是聊天里的真实 ui 啊」），
+     克隆里有没有引用块取决于真实聊天，手画样张那条只在没有快照时才走。
+     所以分两档守：有克隆就认克隆的骨架（至少一枚 .msg-bubble），
+     没有克隆才要求手画样张那 2 个引用块。 */
+  const pvState=await ev(`(function(){var p=document.querySelector('.lk-pv'); if(!p) return null;
+    return {real:!!p.querySelector('.lk-real'), quotes:p.querySelectorAll('.msg-quote').length,
+            bubs:p.querySelectorAll('.msg-bubble').length};})()`);
+  ok('预览区在（真样张或手画样张）', !!pvState && (pvState.real || pvState.quotes > 0), JSON.stringify(pvState));
+  ok('样张骨架在（真样张按克隆的聊天页算，手画样张带 2 个引用块）',
+     !!pvState && (pvState.real ? pvState.bubs > 0 : pvState.quotes === 2), JSON.stringify(pvState));
   ok('默认选中第 0 档', await ev(`document.querySelector('.lk-sw[data-lk="qstyle"] button').classList.contains('on')`));
 
   /* 逐档点击：即时改属性 + 存盘 */
@@ -98,11 +111,20 @@ function ok(name, cond, detail){ if(cond){pass++;console.log('  PASS '+name)} el
     ok('点档 '+i+' 已存盘', (i===0?saved===null||saved===undefined:saved===i), 'saved='+saved);
   }
 
-  /* 刷新后保留（停在档 4） */
-  await ev(`location.reload()`); await sleep(1400);
-  for(let i=0;i<50;i++){if(await ev(`typeof XZ==='object'&&!!document.querySelector('#chatList')`))break;await sleep(100)}
-  ok('刷新后保留档 4', (await ev(`document.documentElement.getAttribute('data-qstyle')`))==='4',
-     await ev(`document.documentElement.getAttribute('data-qstyle')`));
+  /* 刷新后保留（停在档 4）
+     ⚠ 落盘是防抖的（120ms 起）＋正本进 IDB 是异步的：点完就 reload 会赶在写之前
+       （2026-12-03 实测只剩 0 档）——先 flush 等这一拍真写完再换文档。 */
+  await ev(`XZ.flush && XZ.flush()`); await sleep(900);
+  await ev(`location.reload()`); await sleep(1600);
+  for(let i=0;i<60;i++){if(await ev(`typeof XZ==='object'&&!!document.querySelector('#chatList')`))break;await sleep(100)}
+  /* 再等一拍：正本从 IDB 回来、applyLook 重跑都在挂载之后 */
+  await sleep(700);
+  const afterReload = await ev(`({attr:document.documentElement.getAttribute('data-qstyle'),
+    mem:(XZ.data&&XZ.data.settings&&XZ.data.settings.look)?XZ.data.settings.look.qstyle:'none',
+    n:(XZ.data&&XZ.data.contacts)?XZ.data.contacts.length:-1,
+    rev:(XZ.data&&XZ.data.rev), keys:(XZ.data&&XZ.data.settings)?Object.keys(XZ.data.settings).slice(0,12):[],
+    raw:(localStorage.getItem('xuzika-v1')||'').slice(0,90)})`);
+  ok('刷新后保留档 4', afterReload && afterReload.attr === '4', JSON.stringify(afterReload));
 
   /* 脏值回退 0 */
   await ev(`XZ.data.settings.look.qstyle=99;XZ.applyLook()`);

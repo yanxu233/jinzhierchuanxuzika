@@ -324,24 +324,27 @@ function getJSON(p) {
     await mouseClick(`.lib-row[data-g="${gOwnG}"]`);
     await until(`!!document.querySelector('#lgSet')`, 8000);
     await mouseClick(`#lgSet`);
-    await until(`!!document.querySelector('#gsScope')`, 8000);
+    await until(`!!document.querySelector('#gsScopeSeg')`, 8000);
     const t9a = await ev(`(function(){
       var sheet = document.querySelector('.sheet-ovl') || document.body;
+      var seg = sheet.querySelector('#gsScopeSeg');
       return {
-        hasBtn: !!sheet.querySelector('#gsScope'),
-        btnTxt: (sheet.querySelector('#gsScope') || {}).textContent || '',
+        has: !!seg,
+        n: seg ? seg.querySelectorAll('[data-v]').length : 0,
+        ownOn: !!(seg && seg.querySelector('[data-v="own"].on')),
         hintP: !!sheet.querySelector('p.hint')
       };
     })()`);
-    (t9a && t9a.hasBtn ? ok : no)('[9a] 群会话下不再是「不绑专属」的实话句（有真按钮）', JSON.stringify(t9a).slice(0, 120));
-    await mouseClick(`#gsScope`);
+    (t9a && t9a.has && t9a.n === 3 && t9a.ownOn ? ok : no)('[9a] 群会话下专属组有真正的三本书切换', JSON.stringify(t9a).slice(0, 120));
+    await mouseClick(`#gsScopeSeg [data-v="public"]`);
     await sleep(300);
     const t9c = await ev(`(function(){
       var g = XZ.groupById('${gOwnG}');
       return { scope: g.scope, contactId: g.contactId };
     })()`);
-    (t9c && t9c.scope === 'public' && !t9c.contactId ? ok : no)('[9c] 专属→转公用（点的是「转公用」）', JSON.stringify(t9c));
-    /* 再绑回去：转公用后还停在组视图＋专属书里——先回列表、切公用书，再点行 */
+    (t9c && t9c.scope === 'public' && !t9c.contactId ? ok : no)('[9c] 专属→转公用（点的是「公用」）', JSON.stringify(t9c));
+    /* 新 UI 选公用后设置层不自动关；关掉它，回到组视图再切公用书。 */
+    await ev(`XZ.closeSheet()`); await sleep(200);
     await until(`!!document.querySelector('#lgBack')`, 8000);
     await mouseClick(`#lgBack`);
     await until(`!!document.querySelector('.lib-tab[data-s="public"]')`, 8000);
@@ -350,17 +353,22 @@ function getJSON(p) {
     await mouseClick(`.lib-row[data-g="${gOwnG}"]`);
     await until(`!!document.querySelector('#lgSet')`, 8000);
     await mouseClick(`#lgSet`);
-    await until(`!!document.querySelector('#gsScope')`, 8000);
+    await until(`!!document.querySelector('#gsScopeSeg')`, 8000);
     const t9b = await ev(`(function(){
       var sheet = document.querySelector('.sheet-ovl') || document.body;
-      return (sheet.textContent || '').indexOf('这个群') >= 0;
+      var seg = sheet.querySelector('#gsScopeSeg');
+      return { has: !!seg, publicOn: !!(seg && seg.querySelector('[data-v="public"].on')) };
     })()`);
-    (t9b ? ok : no)('[9b] 文案说「只给这个群用」');
-    await mouseClick(`#gsScope`);
-    /* 2026-12-01 起「改专属」改成先挑人再落账（不再悄悄绑给此刻开着的会话）：
-       这张表原来只列单聊，群里根本挑不到群自己——补了「这个群」一行，
-       这里按新口径点它。 */
+    (t9b && t9b.has && t9b.publicOn ? ok : no)('[9b] 公用组设置能改专属（分段在位）', JSON.stringify(t9b));
+    await mouseClick(`#gsScopeSeg [data-v="own"]`);
+    /* 2026-12-01 起「改专属」先挑人再落账；群会话的绑定列表末尾补了「这个群」一行。 */
     await until(`!!document.querySelector('[data-bind="${gid}"]')`, 4000);
+    const bindRow = await ev(`(function(){
+      var b = document.querySelector('[data-bind="${gid}"]');
+      var row = b ? b.closest('.row') : null;
+      return { txt: row ? row.textContent : '' };
+    })()`);
+    (bindRow && bindRow.txt.indexOf('这个群') >= 0 ? ok : no)('[9b2] 绑定列表里有「这个群」', JSON.stringify(bindRow).slice(0, 120));
     await mouseClick(`[data-bind="${gid}"]`);
     await sleep(300);
     const t9d = await ev(`(function(){
@@ -372,21 +380,21 @@ function getJSON(p) {
 
     console.log('\n[10] 日程/状态库守卫（群会话）');
     await ev(`XZ.openMiscLib('status')`);
-    await until(`!!document.querySelector('.sheet-full #stgBooks')`, 8000);
+    await until(`!!document.querySelector('.sheet-full #stgBooksRow')`, 8000);
     const t10a = await ev(`(function(){
       var sheet = document.querySelector('.sheet-ovl') || document.body;
       var hint = sheet.querySelector('#stgGrpHint');
-      return { btns: sheet.querySelectorAll('#stgBooks button').length, hintHidden: hint ? hint.hidden : null };
+      return { btns: sheet.querySelectorAll('#stgBooksRow button').length, hintHidden: hint ? hint.hidden : null };
     })()`);
     (t10a && t10a.btns === 1 ? ok : no)('[10a] 状态库群会话：专属 chip 不摆', JSON.stringify(t10a));
     (t10a && t10a.hintHidden === false ? ok : no)('[10b] 状态库 hint 显');
     await ev(`XZ.closeSheet()`); await sleep(200);
     await ev(`XZ.openDlLib()`);
-    await until(`!!document.querySelector('.sheet-full #dlBooks')`, 8000);
+    await until(`!!document.querySelector('.sheet-full #dlBooksRow')`, 8000);
     const t10b = await ev(`(function(){
       var sheet = document.querySelector('.sheet-ovl') || document.body;
       var hint = sheet.querySelector('#dlGrpHint');
-      return { btns: sheet.querySelectorAll('#dlBooks button').length, hintHidden: hint ? hint.hidden : null };
+      return { btns: sheet.querySelectorAll('#dlBooksRow button').length, hintHidden: hint ? hint.hidden : null };
     })()`);
     (t10b && t10b.btns === 1 ? ok : no)('[10c] 日程库群会话：专属 chip 不摆', JSON.stringify(t10b));
     (t10b && t10b.hintHidden === false ? ok : no)('[10d] 日程库 hint 显');
@@ -394,11 +402,11 @@ function getJSON(p) {
     /* 单聊反向 */
     await ev(`(function(){ XZ.data.activeChat = '${cA}'; XZ.save(); return 1; })()`);
     await ev(`XZ.openMiscLib('status')`);
-    await until(`!!document.querySelector('.sheet-full #stgBooks')`, 8000);
+    await until(`!!document.querySelector('.sheet-full #stgBooksRow')`, 8000);
     const t10c = await ev(`(function(){
       var sheet = document.querySelector('.sheet-ovl') || document.body;
       var hint = sheet.querySelector('#stgGrpHint');
-      return { btns: sheet.querySelectorAll('#stgBooks button').length, hintHidden: hint ? hint.hidden : null };
+      return { btns: sheet.querySelectorAll('#stgBooksRow button').length, hintHidden: hint ? hint.hidden : null };
     })()`);
     (t10c && t10c.btns === 2 && t10c.hintHidden === true ? ok : no)('[10e] 单聊反向：两 chip、hint 隐', JSON.stringify(t10c));
     await ev(`XZ.closeSheet()`); await sleep(200);

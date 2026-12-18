@@ -107,8 +107,14 @@ function getJSON(p) {
     const realClick = async (sel) => {
       const p = await ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
       if (!p) throw new Error('元素不在了：' + sel);
-      const hit = await ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});var r=e.getBoundingClientRect();var t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!(t&&(t===e||e.contains(t)));})()`);
-      ok('真点命中 ' + sel, hit === true);
+      const hitInfo = await ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});var r=e.getBoundingClientRect();
+        var t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return {hit:!!(t&&(t===e||e.contains(t))), at:t?(t.tagName+'.'+(t.className||'')):'null',
+          top:Math.round(r.top), left:Math.round(r.left), w:Math.round(r.width), h:Math.round(r.height),
+          bdTop:Math.round((document.querySelector('.sheet-bd')||{scrollTop:-1}).scrollTop),
+          vh:window.innerHeight}})()`);
+      const hit = hitInfo && hitInfo.hit;
+      ok('真点命中 ' + sel, hit === true, hit ? null : JSON.stringify(hitInfo));
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
       await sleep(260);
@@ -136,6 +142,24 @@ function getJSON(p) {
     /* 公告层会吃真点 */
     await ev(`(function(){var c=document.querySelector('.confirm');if(c){var b=c.querySelector('.pbtn,button');if(b)b.click();else c.remove();}return 1;})()`);
     await sleep(150);
+    /* 开屏的 .boot-glass 画布也会吃真点（2026-12-01 装扮页拉长后暴露）：
+       先让开屏退场，再等画布真的不在 DOM 里，别拿命中测试去赌时序。 */
+    await ev(`(function(){try{XZ.splash&&XZ.splash.hide&&XZ.splash.hide(true)}catch(e){}return 1})()`);
+    for (let i = 0; i < 40; i++) {
+      if (await ev(`!document.querySelector('.boot-glass')`).catch(() => false)) break;
+      await sleep(100);
+    }
+    await ev(`(function(){var b=document.querySelector('#boot');if(b&&b.parentNode)b.parentNode.removeChild(b);return 1})()`);
+    await sleep(200);
+    /* 公告卡（v237 起不点不关）会盖住面板中段，真点全落在 .hello-note 上：
+       轮询等它出现再点「确认进入」（卡是开屏退场之后才创建的，早点点会扑空）。 */
+    for (let i = 0; i < 60; i++) {
+      const card = await ev(`(function(){var k=document.querySelector('.hello-ok');if(!k)return 0;k.click();return 1})()`).catch(() => 0);
+      if (card) break;
+      await sleep(150);
+    }
+    await sleep(450);
+    await ev(`(function(){var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);return 1})()`);
 
     console.log('\n— A 出厂 / 档位表 —');
     const types = await ev(`({ wx: XZ.WX_BUB_TYPES, weather: XZ.weather.types })`);
@@ -154,7 +178,7 @@ function getJSON(p) {
       if (await ev(`!!document.querySelector('#dkBubWx')`).catch(() => false)) break;
       await sleep(150);
     }
-    await ev(`(function(){var b=document.querySelector('.dk-tab[data-tab="bub"]');if(b)b.click();return 1;})()`);
+    await ev(`(function(){var b=document.querySelector('#dkWrap .pg-tab[data-pseg="bub"]')||document.querySelector('.dk-tab[data-tab="bub"]');if(b)b.click();return 1;})()`);
     await sleep(250);
     const chips = await ev(`(function(){var n=[].map.call(document.querySelectorAll('#dkBubWx .dk-chip'),function(e){return e.dataset.wx;});return {n:n.length,has:n.indexOf('auto')>=0&&n.indexOf('rain')>=0&&n.indexOf('off')>=0,cur:document.querySelector('#dkBubCur').textContent};})()`);
     ok('B4 气泡页有 13 枚天气 chip（不用/随天气/11 档）', chips && chips.n === 13 && chips.has, JSON.stringify(chips));
@@ -355,7 +379,16 @@ function getJSON(p) {
       prevTip:document.getElementById('dkWxPrevTip').textContent })`);
     ok('D13 自定义 CSS 方案在用时不挂 data-wx-bub（方案盖过天气），预览也露方案',
       scheme && scheme.at === 0 && scheme.attr === null && scheme.prevAttr === null && scheme.prevTip.indexOf('方案') >= 0, JSON.stringify(scheme));
+    /* 2026-12-04（用户：「系统自带的气泡和用户上传的有毛关系」）：方案在用时天气块整闸收掉 */
+    const gated = await ev(`({ wx:document.getElementById('dkBubWx'), strip:document.getElementById('dkWxStrip'),
+      note:(document.querySelector('.dk-wx-gated')||{}).textContent||'' })`);
+    ok('D13b 方案在用时＝天气胶囊与十一档小样都不渲染，只留一行说明',
+      gated && !gated.wx && !gated.strip && gated.note.indexOf('天气主题') >= 0 && gated.note.indexOf('方案') >= 0, JSON.stringify(gated));
     await ev(`XZ.decoUse('c0','bub',-1); 1`); await sleep(280);
+    const ungated = await ev(`({ wx:document.querySelectorAll('#dkBubWx .dk-chip').length,
+      strip:document.querySelectorAll('#dkWxStrip .dk-wxsw').length, note:!!document.querySelector('.dk-wx-gated') })`);
+    ok('D13c 停用方案（回色板）＝天气块整块回来（13 胶囊＋11 小样，说明行撤）',
+      ungated && ungated.wx === 13 && ungated.strip === 11 && !ungated.note, JSON.stringify(ungated));
 
     /* 夜里不叠纹理（白纹在深底上会变贴纸） */
     await ev(`(function(){document.documentElement.setAttribute('data-theme','night');return 1;})()`);

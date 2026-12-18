@@ -3,15 +3,14 @@
    跑法：node tools/_smoke_rp_scroll.cjs（自起 8793 server）
 
    指标：gap = scrollHeight - clientHeight - scrollTop（偏差量，容差 4px）。
-   守的口径（AGENTS.md 红线 9 例外族）：**面板里亲手点的发送一律无条件贴底**——
-   不管页签是「我发」还是「TA 发」；TA 自主来消息仍不拽人（反向对照）。
+   守的口径（AGENTS.md 红线 9 例外族）：**面板里亲手点的发送一律无条件贴底**；
+   TA 自主来消息仍不拽人（反向对照）。
 
    A. 贴底 → 开红包面板 → 发「我发」红包 → 全程贴底
    B.【反向对照】同样位置发一条纯文字 → 贴底（证明列表滚动通路本身是好的）
    C. 翻到历史顶 → 发「我发」红包 → 必须拉回贴底（自己发的无条件贴底）
    D. 键盘压矮(560) → 面板发送 → 键盘收起(900) → 全程贴底
-   E. 翻到历史顶 → 发「TA 发」红包 → 必须拉回贴底（2026-11-19 修复：
-      旧实现 from='ta' 吃了「TA 不拽人」规则，卡画了、人停在原地）
+   E. 红包面板只剩「我发」（2026-12-04：TA 发页签撤掉，这一页只写我发的帖）
    E2.【反向对照】翻历史时 TA 自主 push 一句 → 不拽人（gap 保持 >400）
    =========================================================== */
 'use strict';
@@ -221,34 +220,15 @@ function ok(name, cond, extra) {
     const dWorst = worstOf(dSamples);
     ok('键盘里发红包全程贴底', Math.abs(dWorst.gap) <= 4 && Math.abs(dSamples[dSamples.length - 1].gap) <= 4, '峰值 ' + JSON.stringify(dWorst) + '  采样 ' + show(dSamples));
 
-    /* ---- E. 翻历史顶 → 发「TA 发」红包（本次修复的断言） ---- */
-    console.log('\n=== E. 翻历史后发「TA 发」红包 ===');
-    await ev(toTop);
+    /* ---- E. 「TA 发」页签已撤（2026-12-04 用户圈图）：面板只写我发的帖 ---- */
+    console.log('\n=== E. 红包面板只剩「我发」 ===');
+    await ev(`document.querySelector('.cx-nav [data-act="rp"]').click()`);
+    await sleep(350);
+    ok('面板里没有「我发 / TA 发」页签', await ev(`!document.querySelector('#rpPanel [data-rpside]')`));
+    ok('抬头写「给「…」的红包」，不再有「以…的名义」',
+      await ev(`(function(){var t=document.querySelector('#rpTo');return !!t && t.textContent.indexOf('给「')===0 && t.textContent.indexOf('以「')<0;})()`));
+    await ev(`(function(){var b=document.querySelector('#rpPanel [data-act="rp-close"]');if(b)b.click();return true;})()`);
     await sleep(200);
-    const up2 = await ev(gapExpr);
-    ok('已翻到顶（人在历史里）', up2.st === 0 && up2.gap > 80, JSON.stringify(up2));
-    const eSamples = await ev(`(function(){
-      document.querySelector('.cx-nav [data-act="rp"]').click();
-      var tabs=document.querySelectorAll('#rpPanel [data-rpside]');
-      if(tabs[1]) tabs[1].click();
-      document.querySelector('#rpPanel .rp-amt[data-rpfen="1314"]').click();
-      document.querySelector('#rpWish').value='TA 发也要带到最新';
-      document.querySelector('#rpPanel [data-act="rp-send"]').click();
-      return new Promise(function(res){
-        var sc=document.querySelector('#chatScroll');
-        var out=[];var t0=performance.now();
-        function snap(){out.push({t:Math.round(performance.now()-t0),gap:Math.round(sc.scrollHeight-sc.clientHeight-sc.scrollTop)});}
-        snap();
-        function loop(){snap();if(performance.now()-t0<900){requestAnimationFrame(loop);}}
-        requestAnimationFrame(loop);
-        setTimeout(function(){res(out);},1000);
-      });
-    })()`);
-    const eWorst = worstOf(eSamples);
-    const eLast = eSamples[eSamples.length - 1];
-    const taCardOk = await ev(`(function(){var ms=XZ.chat().msgs;for(var i=ms.length-1;i>=0;i--){if(ms[i].kind==='rp'&&ms[i].from==='ta'&&ms[i].rp.wish==='TA 发也要带到最新')return true;}return false;})()`);
-    ok('「TA 发」红包卡确实落地（from=ta、wish 在）', !!taCardOk);
-    ok('「TA 发」红包也必须带到贴底（修复断言）', Math.abs(eWorst.gap) <= 4 && Math.abs(eLast.gap) <= 4, '峰值 ' + JSON.stringify(eWorst) + ' 终值 ' + JSON.stringify(eLast));
 
     /* ---- E2.【反向对照】翻历史时 TA 自主来消息不拽人 ---- */
     console.log('\n=== E2.【反向对照】TA 自主来消息不拽人 ===');

@@ -13,9 +13,11 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.animation.ObjectAnimator;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -42,6 +44,15 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.WebView;
+import android.webkit.WebSettings;
+import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import java.io.InputStream;
+import android.webkit.MimeTypeMap;
+import android.webkit.JavascriptInterface;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -82,12 +93,31 @@ public final class XzChatFloat {
     private View dragHandle;
     private ImageView avatarImg;
     private TextView avatarText, nameText, lastText, badge, captionText, replyText, closeText;
-    private TextView chatBadge, typingView, quoteText, quoteClose, quoteCopy, sendText, openText, minText, plusText;
+    private TextView swapText, chatBadge, typingView, quoteText, quoteClose, quoteCopy, sendText, openText, minText, plusText;
+    /* 顶栏那枚「⋯」（2026-12-07）：要跟着夜里/白天换色，得挂在字段上。 */
+    private TextView moreText;
     private LinearLayout plusRow;
     private FrameLayout ballRoot;
     private ImageView ballImg;
     private TextView ballTxt, ballBadge;
     private boolean collapsed = false;
+    /* 小球通话态（2026-12-07，用户：「悬浮的小圆球里显示通话时长，点一下出现挂断/接听」）：
+       球收着时通话不再把整扇聊天窗撑开——球底挂一枚计时小片；
+       点一下球先摊出一张只讲这一通的小卡（接听/拒绝 或 展开/挂断），点空白回球。
+       ⚠ 只在小球态用；聊天窗摊开时仍走顶部那条 callBar。 */
+    private LinearLayout ballCallCard;
+    private TextView ballCallChip, ballCallName, ballCallTime, ballCallPri, ballCallSec;
+    private TextView ballCardAvaTxt;
+    private ImageView ballCardAvaImg;
+    private boolean ballCallOpen = false;
+    private int ballXBeforeOpen = -1;
+    private Runnable ballTicker;
+    /* 顶栏「⋯」里的三项（换一位 / 打开聊天 / 关闭小窗）：菜单本身只活在这一枚浮层里，
+       退出/重建时一并摘掉，别把旧 View 留在新窗口上。 */
+    private LinearLayout menuBox;
+    private View menuScrim;
+    /* 上一次小球上的未读数（2026-12-05）：只在真的变多时让球弹一下。 */
+    private int lastBallUnread = 0;
     private int lastSafeTop = 0;
     private Bitmap avatarBmp;
     private float ballDownX, ballDownY;
@@ -105,12 +135,72 @@ public final class XzChatFloat {
     private float downX, downY;
     private float sizeDownX, sizeDownY;
     private int startX, startY, startW, startH, baseY, minY;
+    private boolean kbLifted = false;
     private boolean dragging, moved, kbAttached;
+    /* 键盘真的起来过（2026-12-04 华为畅享70X）：系统用返回键收键盘时，
+       WebView 里的输入框常常还“聚焦着”（不派 blur/focusout）。不认这一格，
+       就会一直留着可聚焦的浮层占住输入法，别的应用又弹不出键盘。 */
+    private boolean kbShown;
     private String cid = "";
     private String mode = "chat";
     private String size = "medium";
     private String currentName = "TA";
+    /* 系统浮窗里的真聊天页（2026-12-02）：第二个 WebView 加载 index.html?float=1&cid=…
+       只挂在 chat 模式；caption/card 与小球仍是原生，失败自动回落原生聊天窗。 */
+    private WebView webView;
+    private boolean webChat = false;
+    /* 上次推给浮窗页的「被键盘盖住的那些像素」（CSS px）：变了才 evaluateJavascript（2026-12-16）。 */
+    private int webKbCss = -1;
+    /* 收成小球时把网页聊天树留着（2026-12-08，用户：「小框每次打开还会闪屏重新加载」）：
+       以前 collapse() 走 remove()，把 WebView 一起销毁，再摊开只能新开一只重新 loadUrl
+       ——白屏一帧、整页重新启动（读档、重画消息）。现在只把它从窗口摘下来，
+       摊开时原样放回去；模式/尺寸变了才真的重建。 */
+    private View keptRoot;
+    private WindowManager.LayoutParams keptLp;
+    private String keptMode = "", keptSize = "";
+    private Context hostCtx;
+    private String webUrl = "";
+    private String lockMode = "full";
     private String currentLast = "";
+    /* 通话条（2026-12-04，用户：「聊天小框和通话小框没有合并成一个」）：
+       聊天窗模式下，网页把这通电话折进载荷 call，原生在顶部画一条
+       「来电／呼叫中／已接通 · 计时 · 接听/拒绝 或 展开/挂断」，
+       同时网页侧收掉独立通话小窗——屏幕上只留这一个窗。
+       字幕横条／联系人小卡不画通话条（仍在网页侧用独立通话小窗）。
+       按钮走 XzFloatView.sendAction，判定与账本只留网页那一份。 */
+    private LinearLayout callBar, webBox;
+    /* 头行（2026-12-04 四轮）：通话条不另起一行——通话时把头行收起、通话条顶上，
+       窗口外框与内容区都不长高（用户：「悬浮小框就变大了…通话应该显示在小框内 UI 的顶部」）。 */
+    private View headBar;
+    /* 顶部「通话条＋头行」那一摞（2026-12-04 二轮）：WebView 的顶部内距不再写死
+       42/76dp——系统字体放大时头行会长高，写死就会被盖住。按它的实际高度算。 */
+    private LinearLayout webTop;
+    private TextView callText, callPriText, callSecText;
+    /* 通话条左端的小头像（2026-12-04 四轮）：头行收起后仍认得出是谁。 */
+    private ImageView callAvaImg;
+    private TextView callAvaTxt;
+    private String callPriAction = "expand", callSecAction = "hangup";
+    private String callState = "";
+    /* 通话条默认只报状态、不摆按钮（2026-12-08，用户：「聊天小框里不要显示通话的按钮挤压页面，
+       应该也是默认隐藏，点击才出现」）：条子浮在聊天内容上方，不进顶栏的排版流，
+       所以它生不长也挤不动消息；点一下状态文字才把接听/拒绝或展开/挂断摊出来。 */
+    private boolean callActionsOpen = false;
+    private TextView callMore;
+    private boolean callVideo = false;
+    private long callStartAt = 0;
+    private Runnable callTicker;
+    /* 通话条上的字（2026-12-04 三轮）：网页按当前语言折好交来，原生只照抄。
+       没有载荷时回落简体，行为与以前一模一样。 */
+    private String lbAnswer = "接听", lbReject = "拒绝", lbExpand = "展开", lbHangup = "挂断",
+        lbIncoming = "来电", lbCalling = "呼叫中…", lbVoice = "语音", lbVideo = "视频",
+        lbBusy = "通话中先挂断再收起";
+    /* 用户正在这扇小窗里操作（2026-12-04 二轮）：输入框聚焦，或浮窗本身有焦点。
+       别的联系人发来消息时，网页先问这一枚——正用着就不把窗切走（切人会重载
+       网页、丢草稿/光标），那一条改走系统通知。 */
+    private boolean inputFocused;
+    /* 输入框里已经打了字但焦点可能不在（2026-12-04 二轮）：浮窗页 input 事件
+       经 setDraft 回报。有草稿也不切人——切人会重载网页、草稿直接没。 */
+    private boolean draft;
     /* 字幕横条那一句是谁说的（2026-11-30）：网页按最后一条气泡算好交来——
        「我」或群里的成员名；1:1 里 TA 说话时为空，字幕条保持干净不加前缀。 */
     private String speaker = "";
@@ -134,6 +224,26 @@ public final class XzChatFloat {
     /* 监视期点名（2026-11-30）：网页算好一句「X 正在看你 · 刚翻了…」，空串＝没在监视。 */
     private TextView watchLine;
     private String watchText = "";
+    /* 三种陪伴样子（2026-12-05）：watch／breathe／night 共用一个两行正文，
+       文案由网页 floatCompanionOf 算好交来，原生只负责画与轮播。
+       breathe 的短句在本机每 9 秒换一句（网页每 30 秒才同步一次，等它太慢），
+       halo 用极淡的 --text 晕做呼吸，不加第二种色相。 */
+    private TextView compTitle, compMeta;
+    private View compHalo;
+    private ObjectAnimator breatheAnim;
+    private JSONObject watchInfo = new JSONObject();
+    private JSONObject breatheInfo = new JSONObject();
+    private JSONObject nightInfo = new JSONObject();
+    private String[] breatheLines = new String[0];
+    private int breatheIdx = 0;
+    private final Runnable breatheTick = new Runnable() {
+        @Override public void run() {
+            if (root == null || !"breathe".equals(mode) || breatheLines.length == 0) return;
+            breatheIdx = (breatheIdx + 1) % breatheLines.length;
+            if (compTitle != null) compTitle.setText(breatheLines[breatheIdx]);
+            root.postDelayed(this, 9000);
+        }
+    };
     /* 换一位（2026-11-30）：长按头像摊开最近会话，点谁就把小窗切到谁。 */
     private LinearLayout pickBox, pickList;
     private JSONArray recents = new JSONArray();
@@ -201,7 +311,10 @@ public final class XzChatFloat {
         }
     }
 
-    private XzChatFloat(Context c) { ctx = c.getApplicationContext(); }
+    private XzChatFloat(Context c) {
+        ctx = c.getApplicationContext();
+        hostCtx = (c instanceof android.app.Activity) ? c : ctx;
+    }
 
     private static XzChatFloat get(Context c) {
         if (inst == null) inst = new XzChatFloat(c);
@@ -211,6 +324,25 @@ public final class XzChatFloat {
     static boolean canDraw(Context c) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
         try { return Settings.canDrawOverlays(c); } catch (Exception e) { return false; }
+    }
+
+    /** 用户是不是正在这扇小窗里输入（输入框聚焦）。
+        网页切人前会问这一枚：正打字就不换人，改发系统通知（2026-12-04 二轮）。
+        ⚠ 只认 inputFocused，不认 webView.hasFocus()——浮层是 focusable 的，
+        它有没有窗口焦点跟「用户正在打字」不是一回事，后者会把切人全挡掉。 */
+    static boolean isBusy() {
+        XzChatFloat f = inst;
+        return !!(f != null && f.root != null && (f.inputFocused || f.draft));
+    }
+
+    /** 小窗此刻是不是收成了小球（2026-12-05，用户：「缩成圆形的悬浮小框，无法触发后台通知弹窗」）。
+        网页判「系统通知要不要让路」时必须读这一枚：收球是用户在别的应用上点的，
+        那一刻主 WebView 常被冻住，notifyCollapsed 那发 evaluateJavascript 不一定跑得到；
+        JS 里那枚镜像停在 false，通知就一直被当成「小窗已经显示了」而压掉。
+        ⚠ 只认原生字段，不读网页回写——回写可能晚到，也可能根本没到。 */
+    static boolean isCollapsed() {
+        XzChatFloat f = inst;
+        return f != null && f.collapsed;
     }
 
     /** payload: { cid, name, last, lines?, unread?, avatar?, night?, mode?, size?, safeTop? }。 */
@@ -254,8 +386,18 @@ public final class XzChatFloat {
         if (inst != null && m.equals(inst.mode)) inst.remove();
     }
 
+    /** 六档（2026-12-05）：chat／caption／card 之外再加三种陪伴样子。
+        watch＝看着你（监视状态），breathe＝呼吸陪伴，night＝夜间陪着。
+        白名单必须跟网页 XZ.FLOAT_MODES 同一套，否则选了新档原生会悄悄落回 chat。 */
     private static String normMode(String m) {
-        return "card".equals(m) ? "card" : "caption".equals(m) ? "caption" : "chat";
+        if ("card".equals(m) || "caption".equals(m) || "chat".equals(m)) return m;
+        if ("watch".equals(m) || "breathe".equals(m) || "night".equals(m)) return m;
+        return "chat";
+    }
+
+    /** 小卡与三种陪伴样子共用「宽按预设、高按内容」的那条路。 */
+    private static boolean cardLike(String m) {
+        return "card".equals(m) || "watch".equals(m) || "breathe".equals(m) || "night".equals(m);
     }
 
     private boolean apply(JSONObject o) {
@@ -271,8 +413,15 @@ public final class XzChatFloat {
         if (!collapsed && root != null && (!nextMode.equals(mode) || !nextSize.equals(size))) { remove(); keep = null; }
         mode = nextMode;
         size = nextSize;
+        String prevCid = cid;
         cid = o.optString("cid", "");
         night = o.optBoolean("night", false);
+        String prevLock = lockMode;
+        lockMode = o.optString("lock", "full");
+        /* 换人或隐私档被改：URL 里那一份要跟着换，否则页面还停在旧人或旧档。 */
+        if ((!lockMode.equals(prevLock) || (prevCid != null && !prevCid.equals(cid))) && webChat && webView != null) {
+            try { webView.loadUrl(webUrlFor()); } catch (Throwable ignored) {}
+        }
         currentName = o.optString("name", "TA");
         if (currentName.isEmpty()) currentName = "TA";
         currentLast = o.optString("last", "");
@@ -285,10 +434,53 @@ public final class XzChatFloat {
         alpha = (!Double.isNaN(a) && a >= 0.55 && a <= 1.0) ? (float) a : 1f;
         currentBubbles = parseBubbles(o);
         favStickers = parseFavStickers(o);
+        /* 陪伴三档的正文（2026-12-05）：三份对象都可以缺席（别的模式不带），
+           缺席就留空对象——paintCompanion 会写空白而不是抛异常。 */
+        JSONObject wo = o.optJSONObject("watch");
+        JSONObject bo = o.optJSONObject("breathe");
+        JSONObject no = o.optJSONObject("night");
+        watchInfo = wo == null ? new JSONObject() : wo;
+        breatheInfo = bo == null ? new JSONObject() : bo;
+        nightInfo = no == null ? new JSONObject() : no;
+        List<String> bl = parseLines(o.optJSONArray("breatheLines"));
+        breatheLines = bl.toArray(new String[0]);
+        String bline = breatheInfo.optString("line", "");
+        breatheIdx = 0;
+        for (int bi = 0; bi < breatheLines.length; bi++) {
+            if (breatheLines[bi].equals(bline)) { breatheIdx = bi; break; }
+        }
         /* 「换一位」那一列（2026-11-30）：只 id／名字／未读，不带头像。 */
         JSONArray rc = o.optJSONArray("recents");
         recents = rc == null ? new JSONArray() : rc;
         lastSafeTop = o.optInt("safeTop", 0);
+        /* 通话条（2026-12-04，2026-12-08 改）：只认三种通话态，其余（结束/空）一律收掉。
+           摊开的小球不在这里处理（走 paintBall 的球卡）；聊天窗里这条默认只报状态，
+           状态一换就折回「不带按钮」——按钮要点一下才出来。 */
+        String prevCall = callState;
+        JSONObject callObj = o.optJSONObject("call");
+        String nextCall = callObj == null ? "" : callObj.optString("state", "");
+        if (!"incoming".equals(nextCall) && !"calling".equals(nextCall) && !"connected".equals(nextCall)) nextCall = "";
+        callState = nextCall;
+        if (!nextCall.equals(prevCall)) callActionsOpen = false;
+        callVideo = callObj != null && callObj.optBoolean("video", false);
+        callStartAt = callObj == null ? 0 : callObj.optLong("startAt", 0);
+        /* 通话条上的字：网页按语言折好交来；缺键保留上一次（默认简体）。 */
+        JSONObject lbl = o.optJSONObject("callLabels");
+        if (lbl != null) {
+            lbAnswer = lbl.optString("answer", lbAnswer);
+            lbReject = lbl.optString("reject", lbReject);
+            lbExpand = lbl.optString("expand", lbExpand);
+            lbHangup = lbl.optString("hangup", lbHangup);
+            lbIncoming = lbl.optString("incoming", lbIncoming);
+            lbCalling = lbl.optString("calling", lbCalling);
+            lbVoice = lbl.optString("voice", lbVoice);
+            lbVideo = lbl.optString("video", lbVideo);
+            lbBusy = lbl.optString("busy", lbBusy);
+        }
+        /* 小球态遇到来电不再把整扇聊天窗撑开（2026-12-07，用户：「小圆球里显示通话时长，
+           点一下出现挂断/接听」）：球底挂一枚「来电」小片、弹一下把眼睛带过去；
+           点球才摊出接听/拒绝。⚠ 用户主动收起的小球，任何一种状态同步都不该自己撑开。 */
+        if (collapsed && "incoming".equals(callState) && !"incoming".equals(prevCall)) pulseBall();
         /* 新消息轻震：整窗与小球两条路都要提示，所以放在 collapsed 分支之前。 */
         if (o.optBoolean("cue", false)) cueVibrate();
         /* 收成小球时只更新球上的头像/未读，不因为 mode/size 变化把球拆成聊天窗。 */
@@ -297,9 +489,15 @@ public final class XzChatFloat {
             if (pw > 0 && ph > 0) {
                 try { prefs().edit().putString(KEY_CUSTOM + mode, dp(pw) + "," + dp(ph)).apply(); } catch (Exception ignored) {}
             }
+            /* 新消息让小球弹一下（2026-12-05）：球只有角标、读不到内容；系统通知
+               照旧会弹（ballNow 那条），这一下只是把眼睛带到球上。只在这一拍未读
+               真的变多、且球已经在屏上时弹——首次浮出不弹，30 秒刷新也不弹。 */
+            boolean ballWasShown = root != null && root.getParent() != null;
             if (root == null) buildBall(0, 0);
             if (root == null) return false;
             paintBall();
+            if (ballWasShown && unread > lastBallUnread) pulseBall();
+            lastBallUnread = unread;
             root.setAlpha(alpha);
             if (root.getParent() == null) {
                 try { wm.addView(root, lp); } catch (Exception e) { remove(); return false; }
@@ -328,7 +526,24 @@ public final class XzChatFloat {
         }
         if (root == null) build(lastSafeTop);
         if (root == null) return false;
+        /* 输入法焦点（2026-12-04 华为畅享70X）：⚠ 别在这里无条件把窗口改成可聚焦。
+           可聚焦的 TYPE_APPLICATION_OVERLAY 会一直占着输入法：浮窗一摊开，别的应用
+           点输入框就弹不出键盘（收成小球＝窗没了才好）。所以常态一律不可聚焦，
+           只有用户真的点进浮窗输入框（showKbSoft）才临时借焦点，键盘收掉即交还。
+           `if (!inputFocused) baseY` 同一条：打字时窗口已被键盘顶上去了，
+           别把抬高的 y 当成落位，否则 kbListener 会再往上叠一次。 */
+        if (webChat && lp != null) {
+            if (!inputFocused) baseY = lp.y;
+            setKbFocus(inputFocused);
+            if (!kbAttached) {
+                kbAttached = true;
+                try { root.getViewTreeObserver().addOnGlobalLayoutListener(kbListener); } catch (Exception ignored) {}
+            }
+        }
         paint();
+        /* 设置里开了/关了「窗口变小时等比缩小」：网页读同一个 localStorage 键，叫它当场重算
+           （2026-12-16）。浮窗页还没加载完时 evaluate 会被丢，页面 boot 自己还会再跑一次。 */
+        if (webChat) evalWebFit();
         restoreScroll(keep);
         root.setAlpha(alpha);
         if (root.getParent() == null) {
@@ -404,12 +619,13 @@ public final class XzChatFloat {
            浮窗顶部上限会小一倍多，能拖到状态栏/挖孔底下。 */
         minY = dp(Math.max(0, safeTop)) + dp(4);
         if ("card".equals(mode)) buildCard();
+        else if ("watch".equals(mode) || "breathe".equals(mode) || "night".equals(mode)) buildCompanion();
         else if ("chat".equals(mode)) buildChat();
         else buildCaption();
         bindDrag(dragHandle != null ? dragHandle : root);
 
         int x = 0;
-        int y = ("card".equals(mode) ? dp(112) : "chat".equals(mode) ? dp(70) : dp(50)) + minY;
+        int y = (cardLike(mode) ? dp(112) : "chat".equals(mode) ? dp(70) : dp(50)) + minY;
         try {
             String s = prefs().getString(posKey(), "");
             if (s != null && s.contains(",")) {
@@ -420,12 +636,13 @@ public final class XzChatFloat {
         } catch (Exception ignored) {}
         int width;
         int height;
-        if ("card".equals(mode)) {
+        if (cardLike(mode)) {
+            /* 小卡与三种陪伴样子：宽按预设，高按内容（多一行状态，不写死）。 */
             width = dp("small".equals(size) ? 250 : "large".equals(size) ? 326 : 286);
             height = ViewGroup.LayoutParams.WRAP_CONTENT;
         } else if ("chat".equals(mode)) {
-            width = dp("small".equals(size) ? 260 : "large".equals(size) ? 380 : 320);
-            height = dp("small".equals(size) ? 220 : "large".equals(size) ? 380 : 300);
+            width = dp("small".equals(size) ? 280 : "large".equals(size) ? 420 : 340);
+            height = dp("small".equals(size) ? 340 : "large".equals(size) ? 620 : 460);
         } else {
             width = Math.max(dp(220), screenBounds().width() - dp(24));
             height = captionHeight();
@@ -533,8 +750,16 @@ public final class XzChatFloat {
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         badge.setTextColor(Color.WHITE);
         badge.setBackground(pill(0xFF4A4A4A));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        /* 未读角标按内容撑宽：定宽 18dp 装不下两位/99+，Vivo S50 等机型会被裁成半个数字。 */
+        badge.setIncludeFontPadding(false);
+        badge.setSingleLine(true);
+        badge.setPadding(dp(5), dp(1), dp(5), dp(1));
+        badge.setMinWidth(dp(18));
+        badge.setMinHeight(dp(18));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.rightMargin = dp(6);
+        blp.gravity = Gravity.CENTER_VERTICAL;
         badge.setVisibility(View.GONE);
         row.addView(badge, blp);
 
@@ -560,8 +785,589 @@ public final class XzChatFloat {
         root = row;
     }
 
+    /** 三种陪伴样子（2026-12-05，用户：「悬浮框要更多陪伴模式」）：
+        watch＝谁在看着你，breathe＝呼吸陪伴，night＝夜间陪着。
+        形制与小卡同一副比例尺：头像＋两行字＋未读＋×；区别只有正文与头像那圈呼吸。
+        正文全部由网页 floatCompanionOf 算好（title/meta），原生不另写文案。
+        ⚠ 别在这里加第三种色相：深夜与「正在翻看」都只靠纸面、墨色与字重区分。 */
+    private void buildCompanion() {
+        int avatar = dp("small".equals(size) ? 34 : "large".equals(size) ? 44 : 38);
+        int padL = dp("small".equals(size) ? 10 : 12);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(padL, dp(9), dp(8), dp(9));
+
+        /* 头像框里多垫一层 halo：breathe 档用 05→16% 的墨晕做呼吸，
+           其它两档 alpha 常 0（不显示，也不占交互）。 */
+        FrameLayout ava = new FrameLayout(ctx);
+        compHalo = new View(ctx);
+        GradientDrawable hb = new GradientDrawable();
+        hb.setShape(GradientDrawable.OVAL);
+        hb.setColor(night ? 0xFFEDEDED : 0xFF202020);
+        compHalo.setBackground(hb);
+        compHalo.setAlpha(0f);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(avatar + dp(10), avatar + dp(10));
+        hlp.gravity = Gravity.CENTER;
+        ava.addView(compHalo, hlp);
+
+        avatarImg = new ImageView(ctx);
+        avatarImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatarImg.setClipToOutline(true);
+        avatarImg.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        avatarImg.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        avatarImg.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(avatar, avatar);
+        ilp.gravity = Gravity.CENTER;
+        ava.addView(avatarImg, ilp);
+
+        avatarText = new TextView(ctx);
+        avatarText.setGravity(Gravity.CENTER);
+        avatarText.setTextSize(TypedValue.COMPLEX_UNIT_SP, "large".equals(size) ? 18f : 16f);
+        avatarText.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(avatar, avatar);
+        tlp.gravity = Gravity.CENTER;
+        ava.addView(avatarText, tlp);
+
+        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(avatar + dp(8), avatar + dp(8));
+        avlp.rightMargin = dp(8);
+        row.addView(ava, avlp);
+
+        LinearLayout mid = new LinearLayout(ctx);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mlp.rightMargin = dp(4);
+        compTitle = new TextView(ctx);
+        compTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, "large".equals(size) ? 14.5f : 13.5f);
+        compTitle.setSingleLine(true);
+        compTitle.setEllipsize(TextUtils.TruncateAt.END);
+        mid.addView(compTitle);
+        compMeta = new TextView(ctx);
+        compMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, "large".equals(size) ? 12.5f : 11.5f);
+        compMeta.setSingleLine(true);
+        compMeta.setEllipsize(TextUtils.TruncateAt.END);
+        mid.addView(compMeta);
+        row.addView(mid, mlp);
+
+        badge = new TextView(ctx);
+        badge.setGravity(Gravity.CENTER);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        badge.setTextColor(Color.WHITE);
+        badge.setBackground(pill(0xFF4A4A4A));
+        badge.setIncludeFontPadding(false);
+        badge.setSingleLine(true);
+        badge.setPadding(dp(5), dp(1), dp(5), dp(1));
+        badge.setMinWidth(dp(18));
+        badge.setMinHeight(dp(18));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.rightMargin = dp(4);
+        blp.gravity = Gravity.CENTER_VERTICAL;
+        badge.setVisibility(View.GONE);
+        row.addView(badge, blp);
+
+        closeText = new TextView(ctx);
+        closeText.setText("×");
+        closeText.setGravity(Gravity.CENTER);
+        closeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        closeText.setPadding(dp(8), dp(2), dp(3), dp(2));
+        row.addView(closeText);
+
+        grip = new ResizeGrip(ctx, night ? 0x99A8A8A8 : 0x996B6B6B);
+        row.addView(grip, new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT));
+        bindResize(grip);
+        dragHandle = null;
+        root = row;
+    }
+
     /** chat＝最近几句＋输入行；头那一行是拖拽把手，正文可滚，输入与发送不参与拖拽。 */
+    /* ---------- 真聊天页（WebView）----------
+       第二个 WebView 加载 index.html?float=1&cid=…，只画消息列表与输入栏；
+       窗口外壳仍是这里的原生头行、拖动与缩放。网页从同源 IDB/localStorage
+       读档，跨页用 rev/adoptStored 与主页面互相同步。
+       加载失败返回 false，buildChat() 会继续走原来的原生简版，不开天窗。 */
+    /** 小窗窗口高度（物理 px）：与 build() 里预设/自由尺寸同一口径，供矮窗收紧顶栏用。 */
+    private int chatWindowHeightPx() {
+        int h = dp("small".equals(size) ? 340 : "large".equals(size) ? 620 : 460);
+        try {
+            String custom = prefs().getString(KEY_CUSTOM + "chat", "");
+            if (custom != null && custom.contains(",")) {
+                String[] p = custom.split(",");
+                if (p.length >= 2) h = Integer.parseInt(p[1]);
+            }
+        } catch (Exception ignored) {}
+        return h;
+    }
+
+    /** 矮小窗（≤ 380dp 高）把胶囊顶栏收一档：34dp 高、小头像、28dp 按钮（2026-12-16）。 */
+    private boolean compactWebHead() {
+        return chatWindowHeightPx() <= dp(380);
+    }
+
+    private boolean buildChatWeb() {
+        try {
+            int ink = night ? 0xFFEDEDED : 0xFF202020;
+            int ink2 = night ? 0xFFA8A8A8 : 0xFF6B6B6B;
+            boolean compact = compactWebHead();
+            webKbCss = -1;
+            /* 窗口失去焦点（用户切到别的应用/桌面）：当场收键盘并清掉 WebView 焦点，
+               否则这枚浮层会一直占着 IME，别的应用点输入框弹不出键盘（2026-12-04）。 */
+            FrameLayout wrapper = new FrameLayout(ctx) {
+                @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+                    super.onWindowFocusChanged(hasWindowFocus);
+                    /* 等 300ms 再看：个别 ROM 在键盘自己的窗口起来时会先甩一次失焦，
+                       立刻收会把刚请出来的键盘又关掉（iQOO Neo7 的「偶尔不弹」）。
+                       真切到别的应用时，300ms 后这枚窗仍然没有窗口焦点，那时收才准。 */
+                    if (!hasWindowFocus && root != null) {
+                        root.postDelayed(() -> {
+                            if (root != null && !root.hasWindowFocus()) hideKbSoft();
+                        }, 300);
+                    }
+                }
+            };
+            LinearLayout box = new LinearLayout(ctx);
+            box.setOrientation(LinearLayout.VERTICAL);
+            /* 顶上只给这枚悬浮胶囊留位置：网页内容从它下面起，胶囊自己浮在纸面上，
+               不再是一条通栏的「标题栏」（2026-12-07，用户：「顶栏挤、像标题栏」）。 */
+            box.setPadding(0, dp(compact ? 44 : 52), 0, dp(4));
+            webBox = box;
+
+            LinearLayout head = new LinearLayout(ctx);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setMinimumHeight(dp(compact ? 34 : 40));
+            head.setPadding(dp(compact ? 5 : 6), 0, dp(compact ? 3 : 4), 0);
+            int av = dp(compact ? 22 : 26);
+            avatarImg = new ImageView(ctx);
+            avatarImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            avatarImg.setClipToOutline(true);
+            avatarImg.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View view, Outline outline) {
+                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                }
+            });
+            avatarImg.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+            avatarImg.setVisibility(View.GONE);
+            LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(av, av);
+            avlp.rightMargin = dp(8);
+            head.addView(avatarImg, avlp);
+            avatarText = new TextView(ctx);
+            avatarText.setGravity(Gravity.CENTER);
+            avatarText.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 11f : 12f);
+            avatarText.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+            avatarText.setTextColor(ink);
+            head.addView(avatarText, new LinearLayout.LayoutParams(av, av));
+            nameText = new TextView(ctx);
+            nameText.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 13.5f : 14.5f);
+            nameText.setTextColor(ink);
+            nameText.setSingleLine(true);
+            nameText.setEllipsize(TextUtils.TruncateAt.END);
+            try { nameText.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)); } catch (Throwable ignored) {}
+            head.addView(nameText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            chatBadge = new TextView(ctx);
+            chatBadge.setGravity(Gravity.CENTER);
+            chatBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            chatBadge.setTextColor(Color.WHITE);
+            chatBadge.setBackground(pill(night ? 0xFF6A6A6A : 0xFF4A4A4A));
+            chatBadge.setIncludeFontPadding(false);
+            chatBadge.setSingleLine(true);
+            chatBadge.setPadding(dp(5), dp(1), dp(5), dp(1));
+            chatBadge.setMinimumWidth(dp(16));
+            chatBadge.setMinimumHeight(dp(16));
+            chatBadge.setVisibility(View.GONE);
+            LinearLayout.LayoutParams cbl = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cbl.gravity = Gravity.CENTER_VERTICAL;
+            cbl.leftMargin = dp(6);
+            cbl.rightMargin = dp(2);
+            head.addView(chatBadge, cbl);
+            /* 只剩两枚：收起（下折）与「⋯」。
+               换一位 / 打开聊天 / 关闭小窗收进「⋯」——三枚字钮并排正是「像标题栏」的来源。 */
+            minText = new TextView(ctx);
+            minText.setText("▾");
+            minText.setGravity(Gravity.CENTER);
+            minText.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 13.5f : 15f);
+            minText.setTextColor(ink2);
+            minText.setContentDescription("收成小球");
+            minText.setPadding(dp(8), 0, dp(8), 0);
+            head.addView(minText, new LinearLayout.LayoutParams(dp(compact ? 28 : 32), dp(compact ? 28 : 32)));
+            moreText = new TextView(ctx);
+            moreText.setText("⋯");
+            moreText.setGravity(Gravity.CENTER);
+            moreText.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 15f : 17f);
+            moreText.setTextColor(ink2);
+            moreText.setContentDescription("更多");
+            moreText.setPadding(dp(6), 0, dp(6), 0);
+            moreText.setOnClickListener(v -> toggleMenu());
+            head.addView(moreText, new LinearLayout.LayoutParams(dp(compact ? 28 : 32), dp(compact ? 28 : 32)));
+            /* 旧版这三枚还挂在字段上；换成胶囊后它们不在这棵树里，
+               必须清空，否则 bindDrag/旧路径按屏幕坐标还能「点中」已经不在的钮。 */
+            swapText = null;
+            openText = null;
+            closeText = null;
+            /* 名字不做 clickable：点它由头行的 bindDrag 判（hit(nameText)），
+               这样在名字上按住也能拖窗；长按换一位仍留给左边那枚头像。 */
+            nameText.setOnLongClickListener(null);
+            dragHandle = head;
+            headBar = head;
+            paintHead();
+
+            webView = new WebView(hostCtx != null ? hostCtx : ctx);
+            webView.setBackgroundColor(Color.TRANSPARENT);
+            /* 小窗里的长按同样不能起 WebView 自己的选择态（2026-12-09，小米 13 /
+               红米 K80 Pro：「长按气泡没有引用」）：浮窗页也是同一份网页，站内长按
+               菜单挂在 holdPress 上，pointercancel 一来就被掐断。与主 WebView 同一条修法。 */
+            try { XzWebView.tameLongPress(webView); } catch (Throwable ignored) {}
+            /* 小窗里的滚动条也不画（与 MainActivity 同一条，2026-12-03）：
+               CSS 藏的只是网页那层滚动条，WebView 自己的那层要在这里关；
+               小窗只有 240~320 宽，右侧一条灰带尤其挤字。滚动本身不受影响。 */
+            webView.setVerticalScrollBarEnabled(false);
+            webView.setHorizontalScrollBarEnabled(false);
+            WebSettings ws = webView.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setDatabaseEnabled(true);
+            ws.setMediaPlaybackRequiresUserGesture(false);
+            ws.setAllowFileAccess(false);
+            try { ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); } catch (Throwable ignored) {}
+            /* 浮窗页要接着主页面刚写的档：不走 HTTP 缓存，IDB 本身是实时的。 */
+            ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            /* 系统字体放大校准（2026-12-03）：主页面已经量出并落过 textZoom 时，
+               浮窗这个 WebView 跟着用同一个值——否则小窗字比主窗大一圈。 */
+            try {
+                if (XzApp.textZoomPct > 0) ws.setTextZoom(XzApp.textZoomPct);
+            } catch (Throwable ignored) {}
+            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            /* 输入法（2026-12-04，用户：「打开悬浮小框时，手机其他的输入栏就无法打开键盘了，
+               因为无法关闭悬浮小框的键盘和输入中状态」）：
+               ⚠ 别在触摸里无条件 showSoftInput——旧码任何一次点按都会重开键盘，
+               用户在别的应用里再点输入框时，IME 仍被这枚浮窗占着。
+               现在只在浮窗网页回报「真的点进输入框」时请一次（FloatWebBridge.showKb），
+               焦点走了、窗口失去焦点、或点原生头行时都收（hideKbSoft）。 */
+            webView.setFocusable(true);
+            webView.setFocusableInTouchMode(true);
+            webView.addJavascriptInterface(new FloatWebBridge(), "XZFloatNative");
+            webView.setWebChromeClient(new WebChromeClient());
+            webView.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                    return serveAsset(req);
+                }
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                    /* 浮窗里不跳外链：所有页面都在同一个壳里。 */
+                    return true;
+                }
+                @Override public void onReceivedError(WebView v, WebResourceRequest req, android.webkit.WebResourceError err) {
+                    if (req == null || !req.isForMainFrame()) return;
+                    /* 真聊天页起不来：当场退回原生简版，别留一扇白窗。 */
+                    v.post(() -> {
+                        /* 已经收球/关闭（webChat=false）时别再复活：销毁 WebView 自己也会回调这里。 */
+                        if (!webChat) return;
+                        try {
+                            remove();
+                            build(lastSafeTop);
+                            paint();
+                            if (root != null) {
+                                root.setAlpha(alpha);
+                                if (root.getParent() == null) wm.addView(root, lp);
+                            }
+                        } catch (Throwable ignored) {}
+                    });
+                }
+            });
+            webUrl = webUrlFor();
+            webView.loadUrl(webUrl);
+            box.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            wrapper.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            /* 顶部只有一枚悬浮胶囊（2026-12-08）：通话条不再排进这条竖列，
+               它挂成一枚浮条（placeCallBar），多两枚按钮也挤不动聊天内容。 */
+            LinearLayout topStack = new LinearLayout(ctx);
+            topStack.setOrientation(LinearLayout.VERTICAL);
+            topStack.setPadding(dp(compact ? 6 : 8), dp(compact ? 4 : 6), dp(compact ? 6 : 8), 0);
+            webTop = topStack;
+            callBar = buildCallBar();
+            topStack.addView(head, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hlp.gravity = Gravity.TOP;
+            wrapper.addView(topStack, hlp);
+            /* 通话条：浮在顶栏下面（MATCH_PARENT 宽、左右让 8dp），默认 GONE；
+               出现时只盖住消息区顶部一小条，不参与 box 的顶部内距。 */
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.gravity = Gravity.TOP;
+            clp.leftMargin = dp(8);
+            clp.rightMargin = dp(8);
+            clp.topMargin = dp(52);
+            wrapper.addView(callBar, clp);
+            /* 顶栏长高（系统字体放大、换行）时把 WebView 往下让出来，并让通话浮条跟着下移；
+               高度没变时 syncWebTopPad 自己不动，不会来回抖。通话条本身不算进内距。 */
+            topStack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                syncWebTopPad();
+                placeCallBar();
+            });
+
+            /* 换一位（2026-12-03）：真聊天页也要能长按头像/名字切人；
+               选完走 XZ.apkFloatPick(cid)，原生 apply 收到新 cid 会重载网页 URL。 */
+            pickBox = new LinearLayout(ctx);
+            pickBox.setOrientation(LinearLayout.VERTICAL);
+            pickBox.setVisibility(View.GONE);
+            pickBox.setBackground(paper(night ? 0xFF2A2A2A : 0xFFFFFFFF, dp(16)));
+            pickBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+            pickBox.setClickable(true);
+            pickBox.setElevation(dp(12));
+            pickList = new LinearLayout(ctx);
+            pickList.setOrientation(LinearLayout.VERTICAL);
+            /* 群多/联系人多了之后这一列会高过浮窗：包进 ScrollView 才能上下滑（2026-12-15 小米 13）。 */
+            ScrollView pickScroll = new ScrollView(ctx);
+            pickScroll.setFillViewport(true);
+            pickScroll.addView(pickList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            pickBox.addView(pickScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            pickBox.setOnClickListener(v -> { /* 吃掉点击，不漏到下面 */ });
+            wrapper.addView(pickBox, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            View.OnLongClickListener picker = v -> { togglePicker(true); return true; };
+            if (avatarImg != null) {
+                avatarImg.setOnLongClickListener(picker);
+                avatarImg.setOnClickListener(v -> openMainChat());
+            }
+            if (avatarText != null) {
+                avatarText.setLongClickable(true);
+                avatarText.setOnLongClickListener(picker);
+                avatarText.setOnClickListener(v -> openMainChat());
+            }
+            /* ⚠ 名字上不再挂长按：挂了以后它变成 longClickable，会在 DOWN 就吃掉事件，
+               整枚胶囊几乎没地方拖窗。换一位只留头像长按 / ⋯ 菜单两条路。 */
+
+            grip = new ResizeGrip(ctx, night ? 0x59A8A8A8 : 0x596B6B6B);
+            /* 18dp（2026-12-04 三轮）：聊天气泡那一角底下就是发送/语音键，24dp
+               会吃掉边缘的点按；缩小一档仍然拖得到。 */
+            FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(18), dp(18));
+            glp.gravity = Gravity.BOTTOM | Gravity.END;
+            /* 外壳现在按 18dp 圆角裁齐（setClipToOutline）：贴死角上会被切掉，
+               让 5dp 进来，墙角那两笔才画得全。 */
+            glp.rightMargin = dp(5);
+            glp.bottomMargin = dp(5);
+            wrapper.addView(grip, glp);
+            bindResize(grip);
+            root = wrapper;
+            webChat = true;
+            /* 不在这里抢焦点（2026-12-04）：旧码一建好就 requestFocusFromTouch，
+               键盘会在用户没点输入框时自己弹出来，且切到别的应用后仍被这枚窗占着。
+               要点输入框时由网页 focusin → XZFloatNative.showKb 再请。 */
+            return true;
+        } catch (Throwable e) {
+            try { XzLog.mark("浮窗网页模式没起来，回落原生：" + e); } catch (Throwable ignored) {}
+            try { if (webView != null) { webView.destroy(); webView = null; } } catch (Throwable ignored) {}
+            webChat = false;
+            return false;
+        }
+    }
+
+    private String webUrlFor() {
+        return "https://localhost/index.html?float=1&cid=" + Uri.encode(cid == null ? "" : cid)
+            + "&lock=" + Uri.encode(lockMode == null ? "full" : lockMode);
+    }
+
+    /* 资源从 APK 的 assets/public 现取：https://localhost/... 与主界面同源，
+       localStorage/IDB 才接得上主页面那份存档。 */
+    private WebResourceResponse serveAsset(WebResourceRequest req) {
+        try {
+            String path = req.getUrl().getPath();
+            if (path == null || path.isEmpty() || "/".equals(path)) path = "/index.html";
+            if (path.indexOf("..") >= 0) return null;
+            InputStream in = (hostCtx != null ? hostCtx : ctx).getAssets().open("public" + path);
+            String ext = MimeTypeMap.getFileExtensionFromUrl(path);
+            String mime = ext == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (mime == null) {
+                if (path.endsWith(".js")) mime = "application/javascript";
+                else if (path.endsWith(".css")) mime = "text/css";
+                else if (path.endsWith(".json")) mime = "application/json";
+                else if (path.endsWith(".svg")) mime = "image/svg+xml";
+                else if (path.endsWith(".png")) mime = "image/png";
+                else if (path.endsWith(".jpg") || path.endsWith(".jpeg")) mime = "image/jpeg";
+                else mime = "application/octet-stream";
+            }
+            return new WebResourceResponse(mime, "UTF-8", in);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /* 浮窗网页能用的原生动作：都在 UI 线程上跑，别让 JS 线程直接摸 View。 */
+    private final class FloatWebBridge {
+        @JavascriptInterface public void openMain() {
+            if (root != null) root.post(() -> openMainChat());
+        }
+        @JavascriptInterface public void close() {
+            if (root != null) root.post(() -> hide(ctx));
+        }
+        @JavascriptInterface public void collapse() {
+            if (root != null) root.post(() -> collapse());
+        }
+        @JavascriptInterface public void pickImage() {
+            if (root != null) root.post(() ->
+                QuickReplyActivity.openImage(hostCtx != null ? hostCtx : ctx, cid, currentName, currentLast, night));
+        }
+        @JavascriptInterface public void voice() {
+            if (root != null) root.post(() ->
+                QuickReplyActivity.open(hostCtx != null ? hostCtx : ctx, cid, currentName, currentLast, night, true));
+        }
+        /* 读系统剪贴板纯文字（2026-12-02）：浮窗页「+ → 粘贴文字」走这里。
+           浮窗页只挂了 XZFloatNative，网页侧的 navigator.clipboard.readText
+           实测 Permission denied；Android 10+ 只允许前台有焦点的应用读剪贴板，
+           而这一下正好是用户点按钮的时候。读不到（没焦点／剪贴板是图片）回空串，
+           网页侧说「剪贴板里没有文字」，不静默当作空。 */
+        @JavascriptInterface public String pasteText() {
+            try {
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null || !cm.hasPrimaryClip()) return "";
+                ClipData clip = cm.getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0) return "";
+                CharSequence cs = clip.getItemAt(0).coerceToText(ctx);
+                return cs == null ? "" : cs.toString();
+            } catch (Throwable e) {
+                return "";
+            }
+        }
+        /* 输入法（2026-12-04）：只在浮窗网页真正 focusin 到输入框时请一次；
+           焦点走了 / 点非输入区 / 窗口失去焦点都收。旧码在 Activity 里无条件
+           showSoftInput，别的应用再点输入框时键盘被这枚浮窗占着起不来。 */
+        @JavascriptInterface public void showKb() {
+            if (root != null) root.post(() -> showKbSoft());
+        }
+        @JavascriptInterface public void hideKb() {
+            if (root != null) root.post(() -> hideKbSoft());
+        }
+        /* 草稿有无（2026-12-04 二轮）：网页在 input/定时拍里回报。
+           有草稿就别让别人的消息把这扇窗切走。 */
+        @JavascriptInterface public void setDraft(final boolean d) {
+            if (root != null) root.post(() -> { draft = d; });
+        }
+    }
+
+    /** 请键盘：只给浮窗页真正点进输入框时用（网页 focusin → XZFloatNative.showKb）。
+        2026-12-04（华为畅享70X）：先把窗口借成可聚焦——`expand()` 出来的窗是
+        FLAG_NOT_FOCUSABLE 建的，不再等下一次 apply() 才变；等那一下同步的旧口径
+        就是「摊开后点输入框没键盘，换人重载网页后才恢复」。 */
+    private void showKbSoft() {
+        inputFocused = true;
+        setKbFocus(true);
+        requestKbSoft(0);
+    }
+
+    /** 输入法焦点开关（2026-12-04 华为畅享70X / 「I keep two rules」）：
+        常态不可聚焦（不占别的应用的输入法），只在真正打字时临时可聚焦。
+        标志没变就不调 updateViewLayout，免得每次消息同步都抖一下焦点。 */
+    private void setKbFocus(boolean on) {
+        if (lp == null || root == null || wm == null) return;
+        int wantFlags = on
+            ? WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        int wantMode = on
+            ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        if (lp.flags == wantFlags && lp.softInputMode == wantMode) return;
+        lp.flags = wantFlags;
+        lp.softInputMode = wantMode;
+        try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) {}
+    }
+
+    /** 请键盘＋补两拍（2026-12-04，iQOO Neo7 偶尔不弹）：个别 ROM 第一下 showSoftInput
+        会被吞掉（窗口刚拿焦点/输入法还没切过来）；160ms、300ms 后若仍看不见键盘再补。
+        只在输入框仍聚焦时补（用户点了别处/切走了就停）。 */
+    private void requestKbSoft(final int attempt) {
+        try {
+            InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm == null) return;
+            if (webView != null) {
+                webView.requestFocus();
+                imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
+            } else if (input != null) {
+                input.requestFocus();
+                imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        } catch (Throwable ignored) {}
+        if (attempt < 2 && root != null) {
+            root.postDelayed(() -> {
+                if (inputFocused && !kbVisibleSoft()) requestKbSoft(attempt + 1);
+            }, 160 + attempt * 140);
+        }
+    }
+
+    /** 浮层当前能不能看见键盘（可见区底边比屏幕底边高出一截）。 */
+    private boolean kbVisibleSoft() {
+        try {
+            Rect r = new Rect();
+            root.getWindowVisibleDisplayFrame(r);
+            return (screenBounds().bottom - r.bottom) > dp(100);
+        } catch (Throwable e) { return false; }
+    }
+
+    /** 收键盘并清焦点：点原生头行、网页失焦、窗口失去焦点、收起浮窗前都走这里。
+        收完当场把窗口交回「不可聚焦」（2026-12-04 华为畅享70X）——只要还挂着
+        可聚焦的浮层，别的应用点输入框就弹不出键盘。 */
+    private void hideKbSoft() {
+        inputFocused = false;
+        kbShown = false;
+        if (kbLifted && lp != null && root != null && wm != null) {
+            kbLifted = false;
+            lp.y = Math.max(minY, baseY);
+            try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) {}
+        }
+        if (root != null) root.removeCallbacks(kbRelease);
+        try {
+            InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                if (webView != null) {
+                    imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
+                    webView.clearFocus();
+                } else if (input != null) {
+                    imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+                    input.clearFocus();
+                }
+            }
+        } catch (Throwable ignored) {}
+        setKbFocus(false);
+        pushWebKb(0);
+    }
+
+    /** 把「键盘还盖着浮窗底部多少像素」推给浮窗页（CSS px）：viewport.js 的 nativeKb 用它收短 .app，
+        与主页面 MainActivity 的键盘探针同一口径（2026-12-16）。窗口被整扇抬到键盘上方时传 0。 */
+    private void pushWebKb(int coveredPx) {
+        if (!webChat || webView == null) return;
+        int css;
+        try {
+            int cov = Math.max(0, coveredPx);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            if (d <= 0f) d = 1f;
+            css = Math.round(cov / d);
+        } catch (Throwable e) { return; }
+        if (css == webKbCss) return;
+        webKbCss = css;
+        try {
+            webView.evaluateJavascript("window.XZ&&XZ.viewport&&XZ.viewport.nativeKb&&XZ.viewport.nativeKb(" + css + ")", null);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 设置里改了等比缩小 / 同步尺寸后人不在浮窗上：让浮窗页当场重算一遍布局。 */
+    private void evalWebFit() {
+        if (!webChat || webView == null) return;
+        try { webView.evaluateJavascript("window.XZ&&XZ.floatFit&&XZ.floatFit&&XZ.floatFit()", null); } catch (Throwable ignored) {}
+    }
+
     private void buildChat() {
+        /* 系统浮窗里的真聊天页（2026-12-02）：先试 WebView；不成就退回下面这套原生简版。 */
+        if ("chat".equals(mode) && buildChatWeb()) return;
+        webChat = false;
         int paper = night ? 0xFF2A2A2A : 0xFFFFFFFF;
         int ink = night ? 0xFFEDEDED : 0xFF202020;
         int ink2 = night ? 0xFFA8A8A8 : 0xFF6B6B6B;
@@ -570,6 +1376,8 @@ public final class XzChatFloat {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(12), dp(4), dp(12), dp(8));
+        webBox = null;   /* 原生回落路径：通话条直接在 box 流里排，不用调顶部内距 */
+        callBar = buildCallBar();
 
         LinearLayout head = new LinearLayout(ctx);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -641,7 +1449,22 @@ public final class XzChatFloat {
         closeText.setPadding(dp(10), dp(2), dp(2), dp(2));
         head.addView(closeText);
         dragHandle = head;
+        headBar = head;
         box.addView(head, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(callBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        /* 网页版没加载起来时的说明（2026-12-16）：别让人对着简版以为字卡/提问/商场全丢了。
+           右下「+」里补一枚「重试网页」当场重建；「↗」仍可直接回主界面。 */
+        TextView webTip = new TextView(ctx);
+        webTip.setText("网页版没加载起来 · 点「+」→「重试网页」");
+        webTip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        webTip.setTextColor(ink2);
+        webTip.setSingleLine(true);
+        webTip.setEllipsize(TextUtils.TruncateAt.END);
+        webTip.setPadding(dp(4), 0, dp(4), dp(2));
+        box.addView(webTip, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         /* 监视期那一行：只在监视期出现，灰阶小字，不抢正文。 */
@@ -721,6 +1544,10 @@ public final class XzChatFloat {
             boolean ok = XzBridge.sendOp(ctx, cid, XzBridge.OP_POKE, "", 0);
             Toast.makeText(ctx, ok ? "拍了一下" : "已记下，打开序字卡就拍", Toast.LENGTH_SHORT).show();
         }));
+        plusRow.addView(plusChip("重试网页", v -> {
+            plusRow.setVisibility(View.GONE);
+            retryWebChat();
+        }));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         plp.topMargin = dp(4);
@@ -754,7 +1581,17 @@ public final class XzChatFloat {
         input.setHintTextColor(ink2);
         input.setBackground(paper(night ? 0xFF333333 : 0xFFF3F3F3, dp(10)));
         input.setPadding(dp(10), dp(8), dp(10), dp(8));
-        input.setSingleLine(true);
+        /* 2026-12-02：简版输入框改成多行（最多四行）。
+           原来 setSingleLine(true)：单行 EditText 会套 SingleLineTransformationMethod，
+           粘贴带换行的长文字时换行被压成空格／整段挤成一条横滚——用户报的
+           「输入栏无法粘贴有换行的长文字」在这一路也会看到。
+           ⚠ 别退回 setSingleLine(true)。回车仍发：软件键盘那颗「发送」走
+             IME_ACTION_SEND，硬件回车由下面 OnEditorAction 的 enter 分支吃掉。 */
+        input.setSingleLine(false);
+        input.setMaxLines(4);
+        input.setHorizontallyScrolling(false);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         /* 回车即发（2026-11-30）：以前窗口里只有右下角那枚「发送」，
            打一句还要腾出手去点；输入法上那颗「发送/完成」键现在直接发出去，
            发完焦点留在框里接着打（send() 里已 requestFocus）。 */
@@ -796,7 +1633,7 @@ public final class XzChatFloat {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         grip = new ResizeGrip(ctx, night ? 0x99A8A8A8 : 0x996B6B6B);
-        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(24), dp(24));
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(18), dp(18));
         glp.gravity = Gravity.BOTTOM | Gravity.END;
         wrapper.addView(grip, glp);
         bindResize(grip);
@@ -822,6 +1659,20 @@ public final class XzChatFloat {
         if (nameText != null) nameText.setOnLongClickListener(picker);
 
         root = wrapper;
+    }
+
+    /** 原生回落里点「重试网页」：拆掉简版再试一次 WebView 聊天页（2026-12-16）。 */
+    private void retryWebChat() {
+        if (!"chat".equals(mode)) return;
+        try {
+            remove();
+            build(lastSafeTop);
+            paint();
+            if (root != null) {
+                root.setAlpha(alpha);
+                if (root.getParent() == null) wm.addView(root, lp);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void paintChatMessages() {
@@ -1111,15 +1962,21 @@ public final class XzChatFloat {
                 Toast.makeText(ctx, "还没有聊过的人可以切", Toast.LENGTH_SHORT).show();
                 return;
             }
+            /* 打开选择列表先收输入法（2026-12-04）：在小窗里正打字时点「换」，
+               键盘会一直压住列表下半截，得先收一次才看得全。 */
+            hideKbSoft();
             paintPicker();
             pickOpen = true;
             pickBox.setVisibility(View.VISIBLE);
+            /* 通话条压在列表上还挡点击（2026-12-15 小米 13）：开列表时先藏，收起再按通话态回来。 */
+            if (callBar != null) callBar.setVisibility(View.GONE);
             if (plusRow != null) plusRow.setVisibility(View.GONE);
             if (stickerBar != null) stickerBar.setVisibility(View.GONE);
             try { root.setContentDescription("换一位：选择要看的会话"); } catch (Exception ignored) {}
         } else {
             pickOpen = false;
             pickBox.setVisibility(View.GONE);
+            paintCallBar();
         }
     }
 
@@ -1319,23 +2176,76 @@ public final class XzChatFloat {
                         lp.x = startX + dx;
                         lp.y = startY + dy;
                         clampPos();
+                        if (!kbLifted && !inputFocused) baseY = lp.y;
                         try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
-                    if (moved) savePos();
+                    if (moved) { savePos(); baseY = lp.y; }
                     else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                        if (hit(closeText, e)) remove();
-                        else if (hit(minText, e)) collapse();
-                        else if (hit(replyText, e)) openReply();
-                        else if ("chat".equals(mode)) {
-                            if (hit(openText, e) || hit(nameText, e)) openMainChat();
-                            else focusInput();
+                        /* 点原生头行＝离开输入：先把键盘收掉（2026-12-04）。 */
+                        hideKbSoft();
+                        boolean onCall = callState != null && !callState.isEmpty();
+                        if (hit(closeText, e)) {
+                            /* 通话中关掉小窗＝把接听/挂断一起藏了；先挂断再收。 */
+                            if (onCall) toastBusy();
+                            else remove();
                         }
-                        else openReply();
+                        else if (hit(swapText, e)) togglePicker(true);
+                        else if (hit(minText, e)) {
+                            /* 2026-12-07：通话中也能收了——小球自己会挂计时，
+                               点球才摊出接听/拒绝/展开/挂断，不再借「通话中不能收」挡人。 */
+                            collapse();
+                        }
+                        else if (hit(replyText, e)) openReply();
+                        /* 三种陪伴样子（2026-12-05）：点窗＝进聊天；它不挂小输入卡——
+                           陪伴窗的作用是「在旁边」，要说话就回主界面。 */
+                        else if ("watch".equals(mode) || "breathe".equals(mode) || "night".equals(mode)) openMainChat();
+                        else if ("chat".equals(mode)) {
+                            /* 头像/名字轻点＝回整页聊天（长按照头像仍是换一位）；
+                               点胶囊其余空白才落到输入框。 */
+                            if (hit(openText, e) || hit(nameText, e)
+                                || hit(avatarImg, e) || hit(avatarText, e)) openMainChat();
+                            else focusInput();
+                        }                        else openReply();
                     }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    /** 通话条状态文字上的拖动（仍能挪窗）；轻点＝开合那两枚按钮（2026-12-08）。 */
+    private void bindCallDrag(final View handle) {
+        handle.setOnTouchListener((v, e) -> {
+            if (lp == null) return false;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = lp.x; startY = lp.y;
+                    dragging = true; moved = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (!dragging) return false;
+                    int dx = (int) (e.getRawX() - downX);
+                    int dy = (int) (e.getRawY() - downY);
+                    if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) moved = true;
+                    if (moved) {
+                        lp.x = startX + dx;
+                        lp.y = startY + dy;
+                        clampPos();
+                        if (!kbLifted && !inputFocused) baseY = lp.y;
+                        try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    if (moved) { savePos(); baseY = lp.y; }
+                    else if (e.getActionMasked() == MotionEvent.ACTION_UP) toggleCallActions();
                     return true;
                 default:
                     return false;
@@ -1408,6 +2318,10 @@ public final class XzChatFloat {
         }
         if (nameText != null) nameText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(12f, Math.min(20f, wd * .049f)));
         if (lastText != null) lastText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(10.5f, Math.min(16f, wd * .042f)));
+        /* 陪伴样子的两行（2026-12-05）：标题跟着窗口宽走，副行小半档；
+           跟小卡同一把尺，只是多一行。 */
+        if (compTitle != null) compTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(12f, Math.min(19f, wd * .046f)));
+        if (compMeta != null) compMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(10.5f, Math.min(15f, wd * .039f)));
         if (replyText != null) replyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(11f, Math.min(17f, wd * .045f)));
         if (closeText != null) closeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(13f, Math.min(22f, wd * .056f)));
         int pad = Math.round(Math.max(6f, Math.min(16f, wd * .035f)) * density);
@@ -1444,16 +2358,51 @@ public final class XzChatFloat {
 
     /* —— 键盘避让：浮层不参加 Activity resize，自己跟着可见区域挪 —— */
 
+    /* 键盘收掉后的交还（2026-12-04 华为畅享70X）：返回键收键盘不会让网页输入框
+       失焦，焦点/输入法连接还挂在这枚窗上。等半秒确认键盘没再弹回来，就主动
+       hideKbSoft——把窗口交回不可聚焦。用户再点输入框（pointerdown → showKb）
+       随时借回来，不会少一次可打字的入口。 */
+    private final Runnable kbRelease = () -> {
+        if (root != null && inputFocused && !kbVisibleSoft()) hideKbSoft();
+    };
+
     private final ViewTreeObserver.OnGlobalLayoutListener kbListener = () -> {
-        if (lp == null || root == null || input == null) return;
+        if (lp == null || root == null) return;
+        if (!webChat && input == null) return;
         try {
             Rect visible = new Rect();
             root.getWindowVisibleDisplayFrame(visible);
             int keyboard = Math.max(0, screenBounds().bottom - visible.bottom);
-            int y = keyboard > dp(100) ? Math.max(minY, baseY - keyboard) : baseY;
-            if (y != lp.y) {
-                lp.y = y;
-                try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+            boolean up = keyboard > dp(100);
+            if (up) {
+                kbShown = true;
+                if (!kbLifted) { baseY = lp.y; kbLifted = true; }
+                int y = Math.max(minY, baseY - keyboard);
+                if (y != lp.y) {
+                    lp.y = y;
+                    try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+                }
+            } else if (kbLifted) {
+                /* 只有键盘真抬过窗才还原 y；平时别拿旧 baseY 覆写（拖动后的上下乱跳就是它）。 */
+                kbLifted = false;
+                int y = Math.max(minY, baseY);
+                if (y != lp.y) {
+                    lp.y = y;
+                    try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+                }
+            }
+            if (!up && inputFocused && kbShown) {
+                root.removeCallbacks(kbRelease);
+                root.postDelayed(kbRelease, 500);
+            }
+            /* 浮窗页（WebView）的键盘高度上报（2026-12-16）：窗被整扇抬到键盘上方时
+               covered=0；窗太高实在放不下（贴顶后底部仍被键盘压住）时把那一截推给网页，
+               由 viewport.js 按 nativeKb 收短 .app，面板/半屏写/输入行才不被键盘挡住。 */
+            if (webChat) {
+                int rh = root.getHeight() > 0 ? root.getHeight()
+                    : (lp.height > 0 ? lp.height : defaultHeight());
+                int covered = up ? Math.max(0, lp.y + rh - visible.bottom) : 0;
+                pushWebKb(covered);
             }
         } catch (Exception ignored) {}
     };
@@ -1462,6 +2411,7 @@ public final class XzChatFloat {
         if (input == null || lp == null || kbAttached) return;
         kbAttached = true;
         baseY = lp.y;
+        kbLifted = false;
         try {
             lp.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
             lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
@@ -1483,15 +2433,16 @@ public final class XzChatFloat {
         try {
             lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
-            lp.y = baseY;
+            if (kbLifted) { lp.y = Math.max(minY, baseY); kbLifted = false; }
             clampPos();
             wm.updateViewLayout(root, lp);
         } catch (Exception ignored) {}
     }
 
     private int defaultHeight() {
-        if ("chat".equals(mode)) return dp("small".equals(size) ? 220 : "large".equals(size) ? 380 : 300);
-        return "caption".equals(mode) ? captionHeight() : dp(60);
+        if ("chat".equals(mode)) return dp("small".equals(size) ? 340 : "large".equals(size) ? 620 : 460);
+        if (cardLike(mode)) return dp("card".equals(mode) ? 60 : 84);
+        return captionHeight();
     }
 
     /** 当前窗口可用范围：分屏/旋转取 WindowMetrics，旧系统回落到真实显示尺寸。 */
@@ -1508,14 +2459,17 @@ public final class XzChatFloat {
     }
 
     private int clampWidth(int w) {
-        int min = dp("card".equals(mode) ? 220 : "chat".equals(mode) ? 240 : 160);
+        /* 2026-12-16：浮窗页按窗口宽整页等比缩小了，聊天窗最小宽从 280 放到 240
+           （与 js/app.js floatSizeClamp 同步）；其它模式不动。 */
+        int min = dp(cardLike(mode) ? 220 : "chat".equals(mode) ? 240 : 160);
         int max = Math.max(min, screenBounds().width() - dp(12));
         return Math.max(min, Math.min(max, w));
     }
 
     private int clampHeight(int h) {
-        if (h == ViewGroup.LayoutParams.WRAP_CONTENT && "card".equals(mode)) return h;
-        int min = dp("card".equals(mode) ? 52 : "chat".equals(mode) ? 180 : 30);
+        if (h == ViewGroup.LayoutParams.WRAP_CONTENT && cardLike(mode)) return h;
+        /* 同上：聊天窗最小高 320 → 280（面板/半屏写已按可见高封顶）。 */
+        int min = dp(cardLike(mode) ? 52 : "chat".equals(mode) ? 280 : 30);
         int max = Math.max(min, screenBounds().height() - dp(24));
         return Math.max(min, Math.min(max, h));
     }
@@ -1568,22 +2522,101 @@ public final class XzChatFloat {
         ballBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         ballBadge.setTextColor(Color.WHITE);
         ballBadge.setBackground(pill(night ? 0xFF6A6A6A : 0xFF4A4A4A));
-        ballBadge.setPadding(dp(4), 0, dp(4), 0);
+        /* 小球角标跟着文字撑宽（15 / 99+ 不再被 18dp 定宽裁掉半个数字）。 */
+        ballBadge.setIncludeFontPadding(false);
+        ballBadge.setSingleLine(true);
+        ballBadge.setPadding(dp(5), dp(1), dp(5), dp(1));
+        ballBadge.setMinWidth(dp(18));
+        ballBadge.setMinHeight(dp(18));
         ballBadge.setVisibility(View.GONE);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP | Gravity.END);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         blp.topMargin = dp(1);
         blp.rightMargin = dp(1);
         b.addView(ballBadge, blp);
+        /* 通话计时小片：贴在小球下沿（2026-12-07）。来电写「来电」、呼叫中写「呼叫中」，
+           接通后每秒走 mm:ss；整片压头像底部，不把球撑大。 */
+        ballCallChip = new TextView(ctx);
+        ballCallChip.setGravity(Gravity.CENTER);
+        ballCallChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        ballCallChip.setTextColor(Color.WHITE);
+        ballCallChip.setBackground(pill(0xCC1F1F1F));
+        ballCallChip.setPadding(dp(5), 0, dp(5), 0);
+        ballCallChip.setVisibility(View.GONE);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(15), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        clp.bottomMargin = dp(2);
+        b.addView(ballCallChip, clp);
+        /* 点球摊开的那张小卡：头像 + 名字 + 状态/计时 + 两枚动作。
+           无通话时不建（不占布局），有通话且点开才显示。 */
+        ballCallCard = new LinearLayout(ctx);
+        ballCallCard.setOrientation(LinearLayout.HORIZONTAL);
+        ballCallCard.setGravity(Gravity.CENTER_VERTICAL);
+        ballCallCard.setPadding(dp(7), 0, dp(6), 0);
+        ballCallCard.setVisibility(View.GONE);
+        FrameLayout ava = new FrameLayout(ctx);
+        ballCardAvaTxt = new TextView(ctx);
+        ballCardAvaTxt.setGravity(Gravity.CENTER);
+        ballCardAvaTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        ballCardAvaTxt.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        ava.addView(ballCardAvaTxt, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ballCardAvaImg = new ImageView(ctx);
+        ballCardAvaImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ballCardAvaImg.setClipToOutline(true);
+        ballCardAvaImg.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        ballCardAvaImg.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        ballCardAvaImg.setVisibility(View.GONE);
+        ava.addView(ballCardAvaImg, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        alp.rightMargin = dp(7);
+        ballCallCard.addView(ava, alp);
+        LinearLayout mid = new LinearLayout(ctx);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        ballCallName = new TextView(ctx);
+        ballCallName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        ballCallName.setSingleLine(true);
+        ballCallName.setEllipsize(TextUtils.TruncateAt.END);
+        ballCallTime = new TextView(ctx);
+        ballCallTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        ballCallTime.setSingleLine(true);
+        mid.addView(ballCallName);
+        mid.addView(ballCallTime);
+        ballCallCard.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ballCallPri = ballCallBtn(ballCallCard, false);
+        ballCallSec = ballCallBtn(ballCallCard, true);
+        /* 两枚动作自己也能点（读屏能落到它们上）；父层那套 hit() 仍留着兜底——
+           子 View 可点时事件在它那儿就收了，不会与父层重复结算。 */
+        ballCallPri.setOnClickListener(v -> {
+            if (!ballCallOpen) return;
+            if ("incoming".equals(callState)) sendCallBar("answer");
+            else openChatFromBall();
+        });
+        ballCallSec.setOnClickListener(v -> {
+            if (!ballCallOpen) return;
+            sendCallBar("incoming".equals(callState) ? "reject" : "hangup");
+        });
+        b.addView(ballCallCard, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         int size = dp(56);
         int x = sx, y = sy;
-        try {
-            String ps = prefs().getString("pos_ball", "");
-            if (ps != null && ps.contains(",")) {
-                String[] q = ps.split(",");
-                x = Integer.parseInt(q[0]);
-                y = Integer.parseInt(q[1]);
-            }
-        } catch (Exception ignored) {}
+        /* 从聊天窗收起时按聊天窗的位置落球；只有没有来处（初次挂球）才读上次的 pos_ball，
+           避免球总跳回很久以前那一格（2026-12-15：收起后悬浮球不在原来位置）。 */
+        if (sx == 0 && sy == 0) {
+            try {
+                String ps = prefs().getString("pos_ball", "");
+                if (ps != null && ps.contains(",")) {
+                    String[] q = ps.split(",");
+                    x = Integer.parseInt(q[0]);
+                    y = Integer.parseInt(q[1]);
+                }
+            } catch (Exception ignored) {}
+        }
         lp = new WindowManager.LayoutParams(size, size,
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -1613,6 +2646,8 @@ public final class XzChatFloat {
                         lp.x = ballStartX + dx;
                         lp.y = ballStartY + dy;
                         clampBallPos();
+                        /* 小卡摊着时拖走：收回小球就落在这里，别弹回摊开前那一格。 */
+                        if (ballCallOpen) ballXBeforeOpen = lp.x;
                         try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
                     }
                     return true;
@@ -1620,7 +2655,24 @@ public final class XzChatFloat {
                 case MotionEvent.ACTION_CANCEL:
                     ballDragging = false;
                     if (ballMoved) saveBallPos();
-                    else if (e.getActionMasked() == MotionEvent.ACTION_UP) expand();
+                    else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                        boolean call = callState != null && !callState.isEmpty();
+                        if (ballCallOpen) {
+                            /* 小卡摊着：两枚动作归它们，点空白收回小球。 */
+                            if (hit(ballCallPri, e)) {
+                                if ("incoming".equals(callState)) sendCallBar("answer");
+                                else openChatFromBall();
+                            } else if (hit(ballCallSec, e)) {
+                                sendCallBar("incoming".equals(callState) ? "reject" : "hangup");
+                            } else {
+                                closeBallCallCard();
+                            }
+                        } else if (call) {
+                            openBallCallCard();
+                        } else {
+                            expand();
+                        }
+                    }
                     return true;
                 default:
                     return false;
@@ -1641,57 +2693,365 @@ public final class XzChatFloat {
         try { prefs().edit().putString("pos_ball", lp.x + "," + lp.y).apply(); } catch (Exception ignored) {}
     }
 
+    /** 小球来新消息时弹一下（2026-12-05）：球只有角标、读不到内容，这一下把眼睛带过去；
+        系统通知照旧由 notify.js 弹。⚠ 不改 lp 宽高，只动 scale，球的位置与吸附都不动。 */
+    private void pulseBall() {
+        if (root == null) return;
+        try {
+            root.animate().scaleX(1.14f).scaleY(1.14f).setDuration(150)
+                .withEndAction(() -> {
+                    if (root != null) root.animate().scaleX(1f).scaleY(1f).setDuration(220).start();
+                }).start();
+        } catch (Throwable ignored) {}
+    }
+
     private void paintBall() {
         if (root == null) return;
         if (avatarData != null && !avatarData.isEmpty()) applyAvatar(avatarData);
         int ink = night ? 0xFFEDEDED : 0xFF202020;
-        root.setBackground(ballBg());
+        boolean call = callState != null && !callState.isEmpty();
+        /* 通话结束（或重载后没有通话）时，把摊开的小卡收回小球宽度。 */
+        if (!call && ballCallOpen) resetBallCallWidth();
+        boolean open = call && ballCallOpen;
+        if (open) {
+            GradientDrawable d = paper(night ? 0xFF2D2D2D : 0xFFFFFFFF, dp(16));
+            d.setStroke(dp(1), night ? 0x24FFFFFF : 0x12000000);
+            root.setBackground(d);
+        } else {
+            root.setBackground(ballBg());
+        }
+        /* ⚠ 首字那块「字球」在 buildBall 里比头像后 add，画在它上面（背景还是不透明的圆），
+           只要有头像就必须藏起来——2026-12-08 改成只看 open，结果真头像被字球整个盖住，
+           球里只剩一个首字（用户：「圆球不显示联系人的头像了」）。 */
+        boolean hasAva = avatarBmp != null;
         if (ballTxt != null) {
             ballTxt.setText(currentName.isEmpty() ? "T" : currentName.substring(0, 1));
             ballTxt.setTextColor(ink);
             ballTxt.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+            ballTxt.setVisibility(open || hasAva ? View.GONE : View.VISIBLE);
         }
         if (ballImg != null && ballTxt != null) {
-            if (avatarBmp != null) {
+            if (hasAva) {
                 ballImg.setImageBitmap(avatarBmp);
-                ballImg.setVisibility(View.VISIBLE);
-                ballTxt.setVisibility(View.GONE);
+                ballImg.setVisibility(open ? View.GONE : View.VISIBLE);
             } else {
                 ballImg.setVisibility(View.GONE);
-                ballTxt.setVisibility(View.VISIBLE);
             }
         }
         if (ballBadge != null) {
-            ballBadge.setVisibility(unread > 0 ? View.VISIBLE : View.GONE);
+            boolean show = !open && unread > 0;
+            ballBadge.setVisibility(show ? View.VISIBLE : View.GONE);
             ballBadge.setText(unread > 99 ? "99+" : String.valueOf(unread));
         }
+        if (ballCallChip != null) {
+            boolean show = call && !open;
+            ballCallChip.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) {
+                ballCallChip.setText(ballCallShort());
+                ballCallChip.setBackground(pill(night ? 0xCCEDEDED : 0xCC1F1F1F));
+                ballCallChip.setTextColor(night ? 0xFF1F1F1F : Color.WHITE);
+            }
+        }
+        if (ballCallCard != null) ballCallCard.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (open) paintBallCallCard();
+        if (call && "connected".equals(callState)) startBallTicker();
+        else stopBallTicker();
         root.setAlpha(alpha);
-        root.setContentDescription("聊天小窗已收起" + (unread > 0 ? "，有 " + unread + " 条未读" : "") + "，点按展开");
+        if (open) {
+            root.setContentDescription("通话小卡，可接听、拒绝、展开或挂断");
+        } else if (call) {
+            root.setContentDescription("聊天小窗已收起，" + ballCallShort() + "，点按显通话按钮");
+        } else {
+            root.setContentDescription("聊天小窗已收起" + (unread > 0 ? "，有 " + unread + " 条未读" : "") + "，点按展开");
+        }
+    }
+
+    /** 球里那一小片字：来电／呼叫中／mm:ss。 */
+    private String ballCallShort() {
+        if ("incoming".equals(callState)) return lbIncoming;
+        if ("calling".equals(callState)) return lbCalling;
+        return callClock();
+    }
+
+    private String callClock() {
+        long ms = callStartAt > 0 ? System.currentTimeMillis() - callStartAt : 0;
+        long s = Math.max(0, ms / 1000);
+        return (s / 60) + ":" + String.format(Locale.ROOT, "%02d", s % 60);
+    }
+
+    private void paintBallCallCard() {
+        if (ballCallName != null) {
+            ballCallName.setText(currentName);
+            ballCallName.setTextColor(night ? 0xFFEDEDED : 0xFF202020);
+        }
+        if (ballCallTime != null) {
+            String t;
+            if ("incoming".equals(callState)) t = callVideo ? lbVideo + lbIncoming : lbIncoming;
+            else if ("calling".equals(callState)) t = lbCalling;
+            else t = (callVideo ? lbVideo : lbVoice) + " · " + callClock();
+            ballCallTime.setText(t);
+            ballCallTime.setTextColor(night ? 0xFFA8A8A8 : 0xFF6B6B6B);
+        }
+        if (ballCardAvaTxt != null) {
+            ballCardAvaTxt.setText(currentName.isEmpty() ? "T" : currentName.substring(0, 1));
+            ballCardAvaTxt.setTextColor(night ? 0xFFEDEDED : 0xFF202020);
+            ballCardAvaTxt.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        }
+        if (ballCardAvaImg != null && ballCardAvaTxt != null) {
+            if (avatarBmp != null) {
+                ballCardAvaImg.setImageBitmap(avatarBmp);
+                ballCardAvaImg.setVisibility(View.VISIBLE);
+                ballCardAvaTxt.setVisibility(View.GONE);
+            } else {
+                ballCardAvaImg.setVisibility(View.GONE);
+                ballCardAvaTxt.setVisibility(View.VISIBLE);
+            }
+        }
+        boolean incoming = "incoming".equals(callState);
+        if (ballCallPri != null) {
+            ballCallPri.setText(incoming ? lbAnswer : lbExpand);
+            paintCallBtn(ballCallPri, false);
+        }
+        if (ballCallSec != null) {
+            ballCallSec.setText(incoming ? lbReject : lbHangup);
+            paintCallBtn(ballCallSec, true);
+        }
+    }
+
+    /** 点球摊开：宽度从 56 长到 216（带两枚动作），贴着原位置长——
+        靠右缘时改成向左长，收回去再回到原来那一格。 */
+    private void openBallCallCard() {
+        if (lp == null || wm == null || root == null || ballCallOpen) return;
+        ballCallOpen = true;
+        ballXBeforeOpen = lp.x;
+        int newW = dp(216);
+        int sw = screenBounds().width();
+        if (lp.x + newW > sw) lp.x = Math.max(0, sw - newW);
+        lp.width = newW;
+        lp.height = dp(56);
+        paintBall();
+        try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+    }
+
+    /* 通话中（非来电那一档）点小球主按钮：回到聊天小窗，而不是 App 里的整页通话。
+       ⚠ 别改回 sendCallBar("expand")：它走 XzFloatView.sendAction → 拉 MainActivity 到前台，
+       onResume 把两套浮窗一起收掉，用户点完看到的是整页通话、聊天小窗再也回不来
+       （2026-12-08 用户：「apk 打着电话的悬浮小框，无法进入聊天小窗」）。
+       先收回摊开的小卡：lp.width 还停在 216、lp.x 也是向左长出去那一格，
+       直接把聊天树放回去会落成一条窄窗。 */
+    private void openChatFromBall() {
+        closeBallCallCard();
+        expand();
+    }
+
+    private void closeBallCallCard() {
+        if (!ballCallOpen) return;
+        resetBallCallWidth();
+        paintBall();
+    }
+
+    /** 只把窗口宽度收回球、不重画内容（paintBall 在通话结束时也会走这一步）。 */
+    private void resetBallCallWidth() {
+        ballCallOpen = false;
+        if (lp != null) {
+            lp.width = dp(56);
+            if (ballXBeforeOpen >= 0) lp.x = ballXBeforeOpen;
+            clampBallPos();
+            try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+        }
+        ballXBeforeOpen = -1;
+    }
+
+    private void startBallTicker() {
+        if (ballTicker != null || root == null) return;
+        ballTicker = new Runnable() {
+            @Override public void run() {
+                if (root == null || !"connected".equals(callState)) return;
+                if (ballCallChip != null && ballCallChip.getVisibility() == View.VISIBLE) {
+                    ballCallChip.setText(callClock());
+                }
+                if (ballCallTime != null && ballCallOpen) {
+                    ballCallTime.setText((callVideo ? lbVideo : lbVoice) + " · " + callClock());
+                }
+                if (root != null) root.postDelayed(this, 1000);
+            }
+        };
+        root.post(ballTicker);
+    }
+
+    private void stopBallTicker() {
+        if (ballTicker != null && root != null) {
+            try { root.removeCallbacks(ballTicker); } catch (Exception ignored) {}
+        }
+        ballTicker = null;
     }
 
     private void collapse() {
         if (collapsed || lp == null) return;
         savePos();
-        int sx = lp.x, sy = lp.y;
+        /* 球落在聊天窗的水平中线上（而不是那份旧的 pos_ball）：收起后球就在你刚看的窗这一格。 */
+        int bw = dp(56);
+        int cw = root != null && root.getWidth() > 0 ? root.getWidth() : Math.max(lp.width, dp(280));
+        int sx = lp.x + Math.max(0, (cw - bw) / 2);
+        int sy = lp.y;
         collapsed = true;
-        remove();
+        /* 网页聊天树只摘窗、不销毁（2026-12-08）：摊开时放回同一棵树，不重新 loadUrl。
+           原生那几档（字幕/小卡/陪伴）重建很便宜，仍走 remove()。 */
+        if (!keepChatTree()) remove();
         buildBall(sx, sy);
         if (root == null) return;
         saveBallPos();
         paintBall();
+        /* 收球这一拍把未读数记成基线：只有之后真的变多才弹一下（2026-12-05）。 */
+        lastBallUnread = unread;
         try { if (root.getParent() == null) wm.addView(root, lp); } catch (Exception e) { remove(); }
+        notifyCollapsed(true);
+    }
+
+    /** 收球时把真聊天页留活：从窗口摘下来，等摊开再放回去。
+       返回 false 表示没留下（原生档、没建起来、或树已经坏了）——调用方照旧 remove()。 */
+    private boolean keepChatTree() {
+        if (!webChat || webView == null || root == null || lp == null) return false;
+        /* 键盘与焦点得还回去：树还在内存里，但屏幕上没有它，不能继续占着输入法。
+           菜单挂在树上、语音跟着窗走——收球这一拍都收掉（原来 remove() 顺手做了这些）。 */
+        hideKbSoft();
+        hideMenu();
+        stopVoice();
+        keptRoot = root;
+        keptLp = new WindowManager.LayoutParams();
+        keptLp.copyFrom(lp);
+        keptMode = mode == null ? "" : mode;
+        keptSize = size == null ? "" : size;
+        try { if (root.getParent() != null) wm.removeView(root); } catch (Exception ignored) {}
+        root = null;
+        dragHandle = null;
+        return true;
+    }
+
+    /** 摊开时取回上一次留着的树；模式/尺寸变了（或 WebView 已经不在了）就丢掉重建。
+       成功时把窗口参数（lp）换回聊天窗那一份，并把树交给调用方（此时 root 还是小球）。 */
+    private View takeKeptChatTree() {
+        View k = keptRoot;
+        if (k == null) return null;
+        WindowManager.LayoutParams klp = keptLp;
+        String km = keptMode, ks = keptSize;
+        keptRoot = null; keptLp = null; keptMode = ""; keptSize = "";
+        if (webView == null || klp == null
+            || !km.equals(mode == null ? "" : mode) || !ks.equals(size == null ? "" : size)) {
+            disposeKeptTree(k, klp);
+            return null;
+        }
+        lp = klp;
+        return k;
+    }
+
+    /** 丢掉没再用的那棵树（含 WebView）：真关闭、或收球期间改过模式/尺寸时走这里。 */
+    private void disposeKeptTree(View k, WindowManager.LayoutParams klp) {
+        if (k != null) {
+            try { if (k.getParent() != null && wm != null) wm.removeView(k); } catch (Exception ignored) {}
+        }
+        if (webView != null) {
+            final WebView w = webView;
+            try {
+                w.evaluateJavascript(
+                    "try{if(window.XZ&&XZ.savePending&&XZ.savePending())XZ.flush()}catch(e){}", null);
+            } catch (Throwable ignored) {}
+            try { w.stopLoading(); } catch (Throwable ignored) {}
+            try { w.postDelayed(w::destroy, 120); } catch (Throwable ignored) {}
+            webView = null;
+        }
+        webChat = false;
+        keptRoot = null;
+        keptLp = null;
+        keptMode = "";
+        keptSize = "";
+    }
+
+    /** 摊开时把小球那颗树摘掉（字段清空，与 remove() 里球那一段同一副口径）。 */
+    private void dropBallOnly() {
+        stopBallTicker();
+        hideMenu();
+        if (root != null) {
+            try { if (root.getParent() != null && wm != null) wm.removeView(root); } catch (Exception ignored) {}
+        }
+        root = null;
+        dragHandle = null;
+        ballRoot = null;
+        ballImg = null;
+        ballTxt = null;
+        ballBadge = null;
+        ballCallCard = null;
+        ballCallChip = null;
+        ballCallName = null;
+        ballCallTime = null;
+        ballCallPri = null;
+        ballCallSec = null;
+        ballCardAvaTxt = null;
+        ballCardAvaImg = null;
+        ballCallOpen = false;
+        ballXBeforeOpen = -1;
+        menuBox = null;
+        menuScrim = null;
     }
 
     private void expand() {
         if (!collapsed) return;
         saveBallPos();
         collapsed = false;
+        /* 上一次收球留下的那棵树：放回去就完了——不 reload、不白屏（2026-12-08）。 */
+        View kept = takeKeptChatTree();
+        if (kept != null) {
+            dropBallOnly();
+            root = kept;
+            /* 树从窗口摘走再放回：头行的拖动听挂在 View 上还在，但 dragHandle 字段被清空过，
+               重新绑一次确保收球展开后还能拖窗（2026-12-15 Moto G100）。 */
+            if (headBar != null) {
+                dragHandle = headBar;
+                bindDrag(headBar);
+            }
+            paint();
+            /* 新增的消息在网页那半边自己滚；原生这一份仍按旧口径落在最新一句。 */
+            scrollToBottom();
+            root.setAlpha(alpha);
+            if (lp != null) {
+                baseY = lp.y;
+                /* 树离开过窗口，ViewTreeObserver 可能已经换了一个：重新挂键盘监听。 */
+                kbAttached = true;
+                try { root.getViewTreeObserver().addOnGlobalLayoutListener(kbListener); } catch (Exception ignored) {}
+            }
+            try { if (root.getParent() == null) wm.addView(root, lp); } catch (Exception e) { remove(); }
+            notifyCollapsed(false);
+            return;
+        }
         remove();
         build(lastSafeTop);
         if (root == null) return;
         paint();
+        /* 展开即落在最新一句（2026-12-01）：ScrollView 是新建的，不滚就停在顶上，
+           用户看到的是最近 30 条里最旧的；而且下一拍 captureScroll 会把「在顶上」
+           当成用户自己的锚点，新消息也不滚。展开这一拍必须主动到底。 */
+        scrollToBottom();
         root.setAlpha(alpha);
+        /* 从球摊回来的这一拍就把键盘避让挂上（2026-12-04 华为畅享70X）：
+           旧口径要等下一次 apply() 才挂，摊开立刻点输入框时键盘起来了、
+           窗却不上移，输入行被键盘盖住。baseY 这里记的是落位。 */
+        if (webChat && lp != null) {
+            baseY = lp.y;
+            if (!kbAttached) {
+                kbAttached = true;
+                try { root.getViewTreeObserver().addOnGlobalLayoutListener(kbListener); } catch (Exception ignored) {}
+            }
+        }
         try { if (root.getParent() == null) wm.addView(root, lp); } catch (Exception e) { remove(); }
+        notifyCollapsed(false);
+    }
+
+    /** 收/展状态回报给主页面（2026-12-04 二轮）：小球只有角标，系统通知不该让路。 */
+    private static void notifyCollapsed(boolean on) {
+        try {
+            MainActivity.evalFloatJs("try{if(window.XZ&&XZ.apkFloatCollapsed)XZ.apkFloatCollapsed("
+                + (on ? "true" : "false") + ")}catch(e){}");
+        } catch (Throwable ignored) {}
     }
 
     private void playBubbleVoice(FloatBubble b) {
@@ -1802,6 +3162,19 @@ public final class XzChatFloat {
 
     /** 点名字／↗：把 MainActivity 拉到前台，带 cid 走现有通知唤回那条路。 */
     private void openMainChat() {
+        /* 回主界面前把浮窗里最后 400ms 的草稿冲掉（2026-12-04）：
+           网页的草稿是 400ms 防抖，直接拉 Activity 会丢最后几个字。 */
+        if (webChat && webView != null) {
+            try {
+                webView.evaluateJavascript(
+                    "try{if(window.XZ&&XZ.cxDraftFlush)XZ.cxDraftFlush()}catch(e){}", null);
+            } catch (Throwable ignored) {}
+            if (root != null) { root.postDelayed(this::openMainChatNow, 60); return; }
+        }
+        openMainChatNow();
+    }
+
+    private void openMainChatNow() {
         try {
             Intent i = new Intent(ctx, MainActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -1819,9 +3192,13 @@ public final class XzChatFloat {
         if ("chat".equals(mode)) {
             int ink = night ? 0xFFEDEDED : 0xFF202020;
             if (root != null) {
-                root.setBackground(paper(night ? 0xFF2A2A2A : 0xFFFFFFFF, dp(16)));
+                /* 外壳底色跟浮窗页同一个纸色（--bg），四角自己裁齐：
+                   以前外壳是纯白、网页是 #f8f9f8，四周留一圈白边，像在框里贴了一张纸。 */
+                root.setBackground(paper(night ? 0xFF262626 : (webChat ? 0xFFF8F9F8 : 0xFFFFFFFF), dp(18)));
                 root.setElevation(dp(6));
+                root.setClipToOutline(true);
             }
+            paintHead();
             if (nameText != null) {
                 nameText.setText(currentName);
                 nameText.setTextColor(ink);
@@ -1836,14 +3213,17 @@ public final class XzChatFloat {
                 avatarText.setTextColor(ink);
             }
             applyAvatar(avatarData);
-            paintQuote();
-            paintChatMessages();
+            if (!webChat) {
+                paintQuote();
+                paintChatMessages();
+            }
             if (watchLine != null) {
                 watchLine.setVisibility(watchText == null || watchText.isEmpty() ? View.GONE : View.VISIBLE);
                 watchLine.setText(watchText == null ? "" : watchText);
             }
-            paintStickers();
-            if (pickOpen) paintPicker();
+            if (!webChat) paintStickers();
+            if (!webChat && pickOpen) paintPicker();
+            paintCallBar();
             if (root != null) root.setContentDescription("聊天小窗，左右气泡，长按引用，拖上面一行换位置，拖右下角调大小");
             return;
         }
@@ -1872,6 +3252,10 @@ public final class XzChatFloat {
             if (grip != null) { grip.setColor(0x99FFFFFF); grip.invalidate(); }
             return;
         }
+        if ("watch".equals(mode) || "breathe".equals(mode) || "night".equals(mode)) {
+            paintCompanion();
+            return;
+        }
         int paperColor = night ? 0xFF2A2A2A : 0xFFFFFFFF;
         int ink = night ? 0xFFEDEDED : 0xFF202020;
         int ink2 = night ? 0xFFA8A8A8 : 0xFF6B6B6B;
@@ -1898,6 +3282,435 @@ public final class XzChatFloat {
         }
         if (grip != null) { grip.setColor(night ? 0x99A8A8A8 : 0x996B6B6B); grip.invalidate(); }
         root.setContentDescription("聊天小窗，拖右下角调大小，点按回话");
+    }
+
+    /* ---------- 三种陪伴样子（2026-12-05）----------
+       与小卡共用 paper/ink，不加新色相；正文只有两行：
+         watch   第一行「X 正在翻看／X 全天在看／没人开着监视」，第二行剩几分钟＋最近看到什么；
+         breathe 第一行按钟点轮播的短句（本机 9 秒一换），第二行最后一句或「点一下」；
+         night   第一行「陪你熬着／夜里见」，第二行今天用了多久。
+        tap 由 bindDrag 交给 openMainChat——陪伴窗不抢回话，点开才进聊天。 */
+    private void paintCompanion() {
+        int paperColor = night ? 0xFF2A2A2A : 0xFFFFFFFF;
+        int ink = night ? 0xFFEDEDED : 0xFF202020;
+        int ink2 = night ? 0xFFA8A8A8 : 0xFF6B6B6B;
+        root.setBackground(paper(paperColor, dp(16)));
+        root.setElevation(dp(6));
+        String title = "", meta = "";
+        if ("watch".equals(mode)) {
+            title = watchInfo.optString("title", "看着你");
+            meta = watchInfo.optString("meta", "");
+        } else if ("breathe".equals(mode)) {
+            title = (breatheLines.length > 0 && breatheIdx >= 0 && breatheIdx < breatheLines.length)
+                ? breatheLines[breatheIdx] : breatheInfo.optString("line", "我在");
+            meta = breatheInfo.optString("sub", "");
+        } else {
+            title = nightInfo.optString("title", "夜间陪你");
+            meta = nightInfo.optString("meta", "");
+        }
+        if (compTitle != null) {
+            compTitle.setText(title);
+            compTitle.setTextColor(ink);
+        }
+        if (compMeta != null) {
+            compMeta.setText(meta);
+            compMeta.setTextColor(ink2);
+        }
+        if (avatarText != null) {
+            avatarText.setText(currentName.isEmpty() ? "T" : currentName.substring(0, 1));
+            avatarText.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+            avatarText.setTextColor(ink);
+        }
+        applyAvatar(avatarData);
+        if (badge != null) {
+            badge.setVisibility(unread > 0 ? View.VISIBLE : View.GONE);
+            badge.setText(unread > 99 ? "99+" : String.valueOf(unread));
+            badge.setBackgroundColor(night ? 0xFF9A9A9A : 0xFF4A4A4A);
+        }
+        if (grip != null) { grip.setColor(night ? 0x99A8A8A8 : 0x996B6B6B); grip.invalidate(); }
+        if ("breathe".equals(mode)) startBreatheHalo(); else stopBreatheHalo();
+        root.setContentDescription("陪伴小窗 · " + title + (meta.isEmpty() ? "" : "，" + meta)
+            + "，点按打开聊天，拖右下角调大小");
+    }
+
+    private void startBreatheHalo() {
+        if (compHalo == null) return;
+        if (breatheAnim == null) {
+            breatheAnim = ObjectAnimator.ofFloat(compHalo, "alpha", 0.05f, 0.16f);
+            breatheAnim.setDuration(1900);
+            breatheAnim.setRepeatMode(ObjectAnimator.REVERSE);
+            breatheAnim.setRepeatCount(ObjectAnimator.INFINITE);
+        }
+        if (!breatheAnim.isStarted()) { try { breatheAnim.start(); } catch (Throwable ignored) {} }
+        if (root != null && breatheLines.length > 0) {
+            root.removeCallbacks(breatheTick);
+            root.postDelayed(breatheTick, 9000);
+        }
+    }
+
+    private void stopBreatheHalo() {
+        if (breatheAnim != null) {
+            try { breatheAnim.cancel(); } catch (Throwable ignored) {}
+            breatheAnim = null;
+        }
+        if (compHalo != null) compHalo.setAlpha(0f);
+        if (root != null) root.removeCallbacks(breatheTick);
+    }
+
+    /* ---------- 通话条（2026-12-04，与通话小窗合并成一个窗）----------
+       一条 34dp 的横条：小圆点 + 状态/计时 + 两枚小按钮。
+       颜色跟纸面同一套（白/深灰），主要为三点：
+         · 不抢聊天正文的视线，也不新增色相；
+         · 来电（incoming）强制摊开，接听/拒绝必须一眼能按到；
+         · 按钮只把动作送回 MainActivity.dispatchFloatAction → XZ.callFloatAction，
+           判定与账本仍由网页那一份收口。 */
+    private LinearLayout buildCallBar() {
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10), 0, dp(6), 0);
+        bar.setVisibility(View.GONE);
+        bar.setMinimumHeight(dp(26));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(night ? 0xFF2D2D2D : 0xFFFFFFFF);
+        bg.setStroke(dp(1), night ? 0x24FFFFFF : 0x12000000);
+        bar.setBackground(bg);
+        bar.setElevation(dp(4));
+        /* 条子空白处点一下也开合按钮（按钮自己会吃掉那一片的点击）。 */
+        bar.setOnClickListener(v -> toggleCallActions());
+
+        FrameLayout ava = new FrameLayout(ctx);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        alp.rightMargin = dp(6);
+        bar.addView(ava, alp);
+        /* 头行一直露着（头像/名字都在上面），通话条里不再重复一枚头像；状态一行就够。 */
+        ava.setVisibility(View.GONE);
+        callAvaTxt = new TextView(ctx);
+        callAvaTxt.setGravity(Gravity.CENTER);
+        callAvaTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        callAvaTxt.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        ava.addView(callAvaTxt, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        callAvaImg = new ImageView(ctx);
+        callAvaImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        callAvaImg.setClipToOutline(true);
+        callAvaImg.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        callAvaImg.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        callAvaImg.setVisibility(View.GONE);
+        ava.addView(callAvaImg, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        callText = new TextView(ctx);
+        callText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        callText.setTextColor(night ? 0xFFEDEDED : 0xFF202020);
+        callText.setSingleLine(true);
+        callText.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(callText, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        /* 通话时头行收起，拖动改由状态文字接管（按钮那两枚仍点得动）。 */
+        bindCallDrag(callText);
+
+        callPriText = callBarBtn(bar, false);
+        callSecText = callBarBtn(bar, true);
+        callPriText.setOnClickListener(v -> sendCallBar(callPriAction));
+        callSecText.setOnClickListener(v -> sendCallBar(callSecAction));
+        paintCallBtn(callPriText, false);
+        paintCallBtn(callSecText, true);
+        /* 默认收着：条子只有一行状态＋▾，点一下才露出这两枚。 */
+        callPriText.setVisibility(View.GONE);
+        callSecText.setVisibility(View.GONE);
+        /* 条尾那枚小折角：▾＝点开按钮，▴＝收起。按钮默认不摆，条子只有一行高。 */
+        callMore = new TextView(ctx);
+        callMore.setText("▾");
+        callMore.setGravity(Gravity.CENTER);
+        callMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        callMore.setTextColor(night ? 0xFFA8A8A8 : 0xFF6B6B6B);
+        callMore.setPadding(dp(5), 0, dp(2), 0);
+        callMore.setOnClickListener(v -> toggleCallActions());
+        bar.addView(callMore, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return bar;
+    }
+
+    /* 通话条按钮（2026-12-04 二轮）：接听/拒绝/挂断先在后台主 WebView 里就地判定，
+       不把用户拽进 App；主 WebView 不在（进程被杀/主界面没起来）才退回 Intent 那条老路。
+       「展开」不是就地动作，仍走 Intent 把 App 拉到前台。
+       ⚠ 别把所有按钮都改成只调 callAction：主界面 JS 真被冻结时，挂断会等到
+       用户下次打开 App 才落账——退回 Intent 是那条兜底。 */
+    private void sendCallBar(String action) {
+        hideKbSoft();
+        if ("expand".equals(action)) { XzFloatView.sendAction(ctx, "expand"); return; }
+        boolean done = false;
+        try { done = XzBridge.callAction(ctx, cid, action); } catch (Throwable ignored) {}
+        if (!done) XzFloatView.sendAction(ctx, action);
+    }
+
+    /** 小球摊开后的两枚动作：比顶部通话条那两枚再小一档，但要跟它同一套纸面。 */
+    private TextView ballCallBtn(LinearLayout parent, boolean secondary) {
+        TextView t = new TextView(ctx);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (secondary) p.leftMargin = dp(5);
+        t.setLayoutParams(p);
+        t.setMinWidth(dp(40));
+        t.setMinHeight(dp(26));
+        t.setPadding(dp(7), 0, dp(7), 0);
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(13));
+        t.setBackground(d);
+        parent.addView(t);
+        return t;
+    }
+
+    private TextView callBarBtn(LinearLayout parent, boolean secondary) {        TextView t = new TextView(ctx);
+        /* 大字库/系统字号放大时不再把「接听/拒绝」裁掉：宽高都按内容长，38×26 是最小档。 */
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.leftMargin = dp(6);
+        t.setLayoutParams(p);
+        t.setMinWidth(dp(38));
+        t.setMinHeight(dp(26));
+        t.setPadding(dp(8), 0, dp(8), 0);
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(13));
+        t.setBackground(d);
+        parent.addView(t);
+        return t;
+    }
+
+    private void paintCallBtn(TextView t, boolean secondary) {
+        if (t == null) return;
+        GradientDrawable d = (GradientDrawable) t.getBackground();
+        if (d == null) return;
+        if (secondary) {
+            d.setColor(Color.TRANSPARENT);
+            d.setStroke(dp(1), night ? 0xFF5A5A5A : 0xFFCFCFCF);
+            t.setTextColor(night ? 0xFFE0E0E0 : 0xFF333333);
+        } else {
+            d.setColor(night ? 0xFFE8E8E8 : 0xFF1F1F1F);
+            d.setStroke(dp(1), night ? 0xFFE8E8E8 : 0xFF1F1F1F);
+            t.setTextColor(night ? 0xFF222222 : 0xFFFFFFFF);
+        }
+    }
+
+    private void paintCallTheme() {
+        if (callBar != null) {
+            GradientDrawable bg = (GradientDrawable) callBar.getBackground();
+            if (bg != null) {
+                bg.setColor(night ? 0xFF2D2D2D : 0xFFFFFFFF);
+                bg.setStroke(dp(1), night ? 0x24FFFFFF : 0x12000000);
+            }
+        }
+        if (callText != null) callText.setTextColor(night ? 0xFFEDEDED : 0xFF202020);
+        if (callMore != null) callMore.setTextColor(night ? 0xFFA8A8A8 : 0xFF6B6B6B);
+    }
+
+    /** 按当前通话态画/收这一条（2026-12-08 改）：
+        默认只报一行状态（来电 / 呼叫中 / 3:24）＋一枚 ▾，**不摆按钮、也不排进顶栏**；
+        它浮在消息上方，所以多两枚按钮也不会把聊天内容挤下去。
+        点条子（或 ▾）才摊出「接听/拒绝」或「展开/挂断」，再点收起。 */
+    private void paintCallBar() {
+        boolean on = "chat".equals(mode) && callState != null && !callState.isEmpty() && !pickOpen;
+        if (callBar != null) callBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        placeCallBar();
+        if (!on) { stopCallTicker(); return; }
+        paintCallTheme();
+        if (callAvaTxt != null) {
+            callAvaTxt.setText(currentName.isEmpty() ? "T" : currentName.substring(0, 1));
+            callAvaTxt.setTextColor(night ? 0xFFEDEDED : 0xFF202020);
+            callAvaTxt.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        }
+        if (callAvaImg != null && callAvaTxt != null) {
+            if (avatarBmp != null) {
+                callAvaImg.setImageBitmap(avatarBmp);
+                callAvaImg.setVisibility(View.VISIBLE);
+                callAvaTxt.setVisibility(View.GONE);
+            } else {
+                callAvaImg.setVisibility(View.GONE);
+                callAvaTxt.setVisibility(View.VISIBLE);
+            }
+        }
+        boolean incoming = "incoming".equals(callState);
+        if (incoming) {
+            callText.setText(callVideo ? lbVideo + lbIncoming : lbIncoming);
+            callPriText.setText(lbAnswer); callPriAction = "answer";
+            callSecText.setText(lbReject); callSecAction = "reject";
+            stopCallTicker();
+        } else if ("calling".equals(callState)) {
+            callText.setText((callVideo ? lbVideo + " · " : "") + lbCalling);
+            callPriText.setText(lbExpand); callPriAction = "expand";
+            callSecText.setText(lbHangup); callSecAction = "hangup";
+            stopCallTicker();
+        } else {
+            callPriText.setText(lbExpand); callPriAction = "expand";
+            callSecText.setText(lbHangup); callSecAction = "hangup";
+            startCallTicker();
+        }
+        boolean open = callActionsOpen;
+        if (callPriText != null) callPriText.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (callSecText != null) callSecText.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (callMore != null) {
+            callMore.setText(open ? "▴" : "▾");
+            callMore.setVisibility(View.VISIBLE);
+        }
+        if (callBar != null) callBar.setMinimumHeight(dp(open ? 34 : 26));
+        paintCallBtn(callPriText, false);
+        paintCallBtn(callSecText, true);
+    }
+
+    /** 点条子/▾：就地开合按钮。状态一换 apply() 会把它折回默认（callActionsOpen=false）。 */
+    private void toggleCallActions() {
+        callActionsOpen = !callActionsOpen;
+        paintCallBar();
+    }
+
+    /** 通话条浮在顶栏下面（不是顶栏排版流的一部分）；顶栏长高时跟着下移。 */
+    private void placeCallBar() {
+        if (callBar == null) return;
+        ViewGroup.LayoutParams raw = callBar.getLayoutParams();
+        if (!(raw instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) raw;
+        int top = (webTop != null && webTop.getHeight() > 0 ? webTop.getHeight() : dp(46)) + dp(6);
+        p.topMargin = top;
+        p.leftMargin = dp(8);
+        p.rightMargin = dp(8);
+        p.gravity = Gravity.TOP;
+        callBar.setLayoutParams(p);
+    }
+
+    /** WebView 顶部内距＝顶栏（胶囊）的实际高度＋2dp。通话条浮在上面，不算进来。 */
+    private void syncWebTopPad() {
+        if (webBox == null || webTop == null) return;
+        int h = webTop.getHeight();
+        if (h <= 0) return;
+        int top = h + dp(2);
+        if (webBox.getPaddingTop() != top) webBox.setPadding(0, top, 0, dp(4));
+    }
+
+    /* ---------- 悬浮胶囊顶栏（2026-12-07）----------
+       用户：「顶栏挤、像标题栏」。旧版把「换 / − / ↗ / ×」四枚字钮并排通栏摆着，
+       读起来就是浏览器标题栏。现在：
+         · 头像 + 名字 + 未读，收在一枚浮在纸面上的胶囊里（左右各让 8dp、有淡描边与轻影）；
+         · 场上只留「▾ 收起」与「⋯ 更多」两枚；
+         · 换一位 / 打开聊天 / 关闭小窗 收进「⋯」，点空白就收。 */
+    private void paintHead() {
+        if (headBar == null) return;
+        GradientDrawable d = paper(night ? 0xFF2D2D2D : 0xFFFFFFFF, dp(20));
+        d.setStroke(dp(1), night ? 0x24FFFFFF : 0x12000000);
+        headBar.setBackground(d);
+        headBar.setElevation(dp(4));
+        int ink = night ? 0xFFEDEDED : 0xFF202020;
+        int ink2 = night ? 0xFFA8A8A8 : 0xFF6B6B6B;
+        if (nameText != null) nameText.setTextColor(ink);
+        if (minText != null) minText.setTextColor(ink2);
+        if (moreText != null) moreText.setTextColor(ink2);
+        if (avatarText != null) {
+            avatarText.setTextColor(ink);
+            avatarText.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
+        }
+        if (chatBadge != null) chatBadge.setBackground(pill(night ? 0xFF6A6A6A : 0xFF4A4A4A));
+    }
+
+    private void toggleMenu() {
+        if (menuBox != null && menuBox.getParent() != null) hideMenu();
+        else showMenu();
+    }
+
+    private void hideMenu() {
+        try {
+            ViewGroup g = (root instanceof ViewGroup) ? (ViewGroup) root : null;
+            if (g != null) {
+                if (menuScrim != null) g.removeView(menuScrim);
+                if (menuBox != null) g.removeView(menuBox);
+            }
+        } catch (Throwable ignored) {}
+        menuScrim = null;
+        menuBox = null;
+    }
+
+    private void showMenu() {
+        if (!(root instanceof ViewGroup)) return;
+        hideMenu();
+        final ViewGroup host = (ViewGroup) root;
+        menuScrim = new View(ctx);
+        menuScrim.setBackgroundColor(0x1A000000);
+        menuScrim.setOnClickListener(v -> hideMenu());
+        host.addView(menuScrim, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable d = paper(night ? 0xFF2D2D2D : 0xFFFFFFFF, dp(14));
+        d.setStroke(dp(1), night ? 0x24FFFFFF : 0x12000000);
+        box.setBackground(d);
+        box.setElevation(dp(10));
+        box.setPadding(dp(4), dp(4), dp(4), dp(4));
+        final String[] labels = { "换一位", "打开聊天", "关闭小窗" };
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            TextView row = new TextView(ctx);
+            row.setText(labels[i]);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            row.setTextColor(i == labels.length - 1
+                ? (night ? 0xFFD0D0D0 : 0xFF4A4A4A) : (night ? 0xFFEDEDED : 0xFF202020));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), 0, dp(12), 0);
+            row.setOnClickListener(v -> {
+                hideMenu();
+                if (idx == 0) togglePicker(true);
+                else if (idx == 1) openMainChat();
+                else {
+                    /* 通话中关小窗会把接听/挂断一起藏掉（与旧版头行那颗 × 同一口径）。 */
+                    if (callState != null && !callState.isEmpty()) toastBusy();
+                    else remove();
+                }
+            });
+            box.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        menuBox = box;
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+            dp(150), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        mlp.topMargin = (headBar != null && headBar.getHeight() > 0 ? headBar.getHeight() : dp(40))
+            + dp(12);
+        mlp.rightMargin = dp(8);
+        host.addView(box, mlp);
+    }
+
+    /** 通话中想收窗/收球时的一句提示（字由网页按语言交来）。 */
+    private void toastBusy() {
+        try { Toast.makeText(ctx, lbBusy, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+    }
+
+    private void startCallTicker() {
+        stopCallTicker();
+        if (callText == null) return;
+        callTicker = new Runnable() {
+            @Override public void run() {
+                if (callText == null || !"connected".equals(callState)) return;
+                long ms = callStartAt > 0 ? System.currentTimeMillis() - callStartAt : 0;
+                long s = Math.max(0, ms / 1000);
+                String txt = (callVideo ? lbVideo : lbVoice) + " · "
+                        + (s / 60) + ":" + String.format(Locale.ROOT, "%02d", s % 60);
+                if (!txt.equals(callText.getText().toString())) callText.setText(txt);
+                if (callText != null) callText.postDelayed(this, 1000);
+            }
+        };
+        callText.post(callTicker);
+    }
+
+    private void stopCallTicker() {
+        if (callTicker != null && callText != null) callText.removeCallbacks(callTicker);
+        callTicker = null;
     }
 
     private void applyAvatar(String data) {
@@ -1929,7 +3742,7 @@ public final class XzChatFloat {
         try {
             /* 松手吸附：chat/card 靠左三分之一就贴左、靠右三分之二就贴右。
                caption 是整条屏宽，不吸附。 */
-            if ("chat".equals(mode) || "card".equals(mode)) {
+            if ("chat".equals(mode) || cardLike(mode)) {
                 int w = root != null && root.getWidth() > 0 ? root.getWidth() : lp.width;
                 int maxX = Math.max(0, screenBounds().width() - w);
                 if (lp.x < maxX / 3) lp.x = 0;
@@ -1943,6 +3756,28 @@ public final class XzChatFloat {
     }
 
     private void remove() {
+        /* 收球时留活的那棵树（2026-12-08）：真关闭/换模式时一起清掉——窗口外的 WebView
+           会继续跑网页的钟、也占着内存，不能就这么丢掉引用。 */
+        if (keptRoot != null || keptLp != null) disposeKeptTree(keptRoot, keptLp);
+        stopCallTicker();
+        stopBallTicker();
+        hideMenu();
+        stopBreatheHalo();
+        hideKbSoft();
+        draft = false;
+        if (webView != null) {
+            final WebView w = webView;
+            /* 收起/切回 App 时浮窗 WebView 会被销毁：先把 120ms 防抖里那句冲掉，
+               再晚 300ms destroy，别让「发完立刻回 App」丢掉最后一条。 */
+            try {
+                w.evaluateJavascript(
+                    "try{if(window.XZ&&XZ.savePending&&XZ.savePending())XZ.flush()}catch(e){}", null);
+            } catch (Throwable ignored) {}
+            try { w.stopLoading(); } catch (Throwable ignored) {}
+            try { w.postDelayed(w::destroy, 300); } catch (Throwable ignored) {}
+            webView = null;
+        }
+        webChat = false;
         if (root != null) {
             try { root.getViewTreeObserver().removeOnGlobalLayoutListener(kbListener); } catch (Exception ignored) {}
             try { if (root.getParent() != null) wm.removeView(root); } catch (Exception ignored) {}
@@ -1954,13 +3789,18 @@ public final class XzChatFloat {
         nameText = null;
         lastText = null;
         badge = null;
+        compTitle = null;
+        compMeta = null;
+        compHalo = null;
         captionText = null;
         captionDot = null;
         replyText = null;
         closeText = null;
         openText = null;
         minText = null;
+        moreText = null;
         plusText = null;
+        swapText = null;
         plusRow = null;
         if (seenTask != null && root != null) { try { root.removeCallbacks(seenTask); } catch (Exception ignored) {} }
         seenTask = null;
@@ -1970,6 +3810,18 @@ public final class XzChatFloat {
         ballImg = null;
         ballTxt = null;
         ballBadge = null;
+        ballCallCard = null;
+        ballCallChip = null;
+        ballCallName = null;
+        ballCallTime = null;
+        ballCallPri = null;
+        ballCallSec = null;
+        ballCardAvaTxt = null;
+        ballCardAvaImg = null;
+        ballCallOpen = false;
+        ballXBeforeOpen = -1;
+        menuBox = null;
+        menuScrim = null;
         chatBadge = null;
         typingView = null;
         quoteText = null;
@@ -1989,8 +3841,22 @@ public final class XzChatFloat {
         input = null;
         scroll = null;
         grip = null;
+        callBar = null;
+        webBox = null;
+        webTop = null;
+        headBar = null;
+        callText = null;
+        callAvaImg = null;
+        callAvaTxt = null;
+        callPriText = null;
+        callSecText = null;
         kbAttached = false;
-        avatarData = "";
+        kbShown = false;
+        /* avatarData 故意不清（2026-12-01）：它和 currentName/currentBubbles 一样是
+           「这一位的状态」，不是 View 状态。清掉的话，collapse/expand 那两步
+           remove() → paint()/paintBall() 会拿空串 applyAvatar，把 avatarBmp 也打成
+           null——小球和聊天窗的头像就「莫名其妙」变成了首字占位，直到下一条
+           消息同步才恢复。每次 apply() 都会用载荷里的 avatar 覆盖，不存在旧档残留。 */
     }
 
     private SharedPreferences prefs() {
@@ -2017,12 +3883,13 @@ public final class XzChatFloat {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             paint.setColor(color);
-            float cx = getWidth() * .58f;
-            float cy = getHeight() * .58f;
-            for (int i = 0; i < 3; i++) {
-                float o = i * dp(4);
-                canvas.drawLine(cx - dp(7) + o, cy + dp(7), cx + dp(7), cy - dp(7) + o, paint);
-            }
+            /* 2026-12-07：三道斜线读起来像浏览器右下角的缩放纹；
+               改成墙角的两笔短线，只在需要掰大小时给个暗示。 */
+            float r = getWidth() - dp(4);
+            float b = getHeight() - dp(4);
+            float len = dp(9);
+            canvas.drawLine(r - len, b, r, b, paint);
+            canvas.drawLine(r, b - len, r, b, paint);
         }
 
         private int dp(float v) {

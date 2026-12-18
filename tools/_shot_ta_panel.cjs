@@ -45,7 +45,7 @@ function getJSON(p){ return new Promise((res,rej)=>{ http.get({host:'127.0.0.1',
       fs.writeFileSync(out,Buffer.from(s.result.data,'base64'));
       console.log('截图 →', out);
     };
-    // 1. 顶部：页头说明 + 页签 + 汇总 + 跳到… + 预设
+    // 1. 顶部：组别胶囊
     await shot('top');
     // 2. 滚到聊天组，展开一行「多字卡拼句」
     await ev(`(()=>{const sec=document.querySelector('.pcard[data-ta-group="0"]');sec.scrollIntoView();return 1})()`);
@@ -53,24 +53,15 @@ function getJSON(p){ return new Promise((res,rej)=>{ http.get({host:'127.0.0.1',
     await ev(`(()=>{const r=document.querySelector('.ta-row[data-ta="mc"]');const k=r.querySelector('.ta-k');k&&k.click();return 1})()`);
     await sleep(200);
     await shot('chat_group_open');
-    // 3. 更多行为折叠节：收起 → 展开
-    await ev(`(()=>{const h=document.querySelector('.pc-more-hd');h&&h.scrollIntoView({block:'center'});return 1})()`);
-    await sleep(200);
-    await shot('more_folded');
-    await ev(`(()=>{const h=document.querySelector('.pc-more-hd');h&&h.click();return 1})()`);
-    await sleep(200);
-    await shot('more_open');
-    // 4. 展开全部细调（点「展开全部」），滚到中段看密度
-    await ev(`(()=>{document.querySelector('#pcQuick [data-fold]').click();return 1})()`);
+    // 3. 切到「信箱」组看密度（2026-12-02 加组别胶囊后四张卡只显示一张；
+    //    页顶的汇总/预设/展开全部已撤，组内行直接摊出来）
+    await ev(`(()=>{var b=document.querySelector('#pcGroups [data-tg="1"]');if(b)b.click();return 1})()`);
     await sleep(250);
     await ev(`(()=>{const sec=document.querySelector('.pcard[data-ta-group="1"]');sec.scrollIntoView();return 1})()`);
     await sleep(200);
     await shot('mail_group_open');
-    // 4. 跳到…抽屉展开（预设现在住这里；「模式」页签 2026-12-01 已退场）
-    await ev(`(()=>{document.querySelector('#pcQuick .pc-quick-more').click();return 1})()`);
-    await sleep(200);
-    await shot('quick_open');
-    // 5. 整页全长截图（行为页全展开）
+    // 4. 抽屉已撤（2026-12-01）：「跳到…」连跳钮一起退场，预设常显在工具行
+    // 5. 整页全长截图（当前组全展开）
     await sleep(250);
     const s5 = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
     fs.writeFileSync(path.join(ROOT,'_shots','_ta_full.png'),Buffer.from(s5.result.data,'base64'));

@@ -133,8 +133,17 @@ function skipped(name, why) { skip++; console.log('  SKIP  ' + name + (why ? '  
       ok(label + '：聚焦不改盒子', pre.w === info.w && pre.h === info.h,
         pre.w + 'x' + pre.h + ' → ' + info.w + 'x' + info.h);
       ok(label + '：第二字落在光标处', st.v === want, 'got=' + JSON.stringify(st.v) + ' want=' + JSON.stringify(want));
-      ok(label + '：聚焦框宽高不变', st.w === info.w && st.h === info.h,
-        info.w + 'x' + info.h + ' → ' + st.w + 'x' + st.h + (st.aux && st.aux.line1 > 0 ? ' before=' + JSON.stringify(info.aux) + ' after=' + JSON.stringify(st.aux) : ''));
+      /* 聊天输入有字时会露出「↵ / 写长文」两枚工具钮（v288 起固定一行 28px）：
+         盒子让出的宽应正好等于工具钮的宽——临时摘掉工具钮，宽必须回到空框那一档。
+         其余输入框仍守「聚焦/打字不改盒子」。 */
+      if (label === '聊天输入') {
+        const w0 = await ev(`(function(){var s=document.createElement('style');s.id='caHideTools';s.textContent='.composer-row .cx-tool{display:none!important}';document.head.appendChild(s);var el=document.querySelector('#cxInput');var w=+el.getBoundingClientRect().width.toFixed(1);s.remove();return w;})()`);
+        ok(label + '：有字时让出的宽＝工具钮宽（摘掉工具钮即复原）', Math.abs(w0 - info.w) <= 1, 'w0=' + w0 + ' 空框=' + info.w);
+        ok(label + '：有字时固定一行 28px', st.h === 28, 'h=' + st.h);
+      } else {
+        ok(label + '：聚焦框宽高不变', st.w === info.w && st.h === info.h,
+          info.w + 'x' + info.h + ' → ' + st.w + 'x' + st.h + (st.aux && st.aux.line1 > 0 ? ' before=' + JSON.stringify(info.aux) + ' after=' + JSON.stringify(st.aux) : ''));
+      }
       ok(label + '：模拟甩光标确实发生', st.throws >= 1, 'throws=' + st.throws);
       await goHome();
     }
@@ -162,11 +171,21 @@ function skipped(name, why) { skip++; console.log('  SKIP  ' + name + (why ? '  
       setTimeout(function(){ var s=document.querySelector('[data-act="wm-search"]'); if(s) s.click(); }, 400);
       return 1; })()`, 'abcd', ['X', 'Y']);
 
-    /* --- 状态字卡库搜索 --- */
-    await probe('状态字卡库搜索', '#stgSearch', `(function(){ XZ.openCardLib('status'); return 1; })()`, 'abcd', ['X', 'Y']);
+    /* --- 状态字卡库搜索（2026-12-04 起搜索收进放大镜，先点开） --- */
+    await probe('状态字卡库搜索', '#stgSearch', `(function(){
+      XZ.openCardLib('status');
+      var b = document.querySelector('#stgSearchBtn');
+      if (b) b.click();
+      return 1;
+    })()`, 'abcd', ['X', 'Y']);
 
-    /* --- 日程字卡库搜索 --- */
-    await probe('日程字卡库搜索', '#dlSearch', `(function(){ XZ.openDlLib(); return 1; })()`, 'abcd', ['X', 'Y']);
+    /* --- 日程字卡库搜索（同上） --- */
+    await probe('日程字卡库搜索', '#dlSearch', `(function(){
+      XZ.openDlLib();
+      var b = document.querySelector('#dlSearchBtn');
+      if (b) b.click();
+      return 1;
+    })()`, 'abcd', ['X', 'Y']);
 
     /* --- 字卡库搜索 --- */
     await probe('字卡库搜索', '#libSearchInput', `(function(){ XZ.go('cards');

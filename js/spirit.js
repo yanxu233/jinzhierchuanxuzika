@@ -97,16 +97,23 @@
     '你身上带了别人的气味，它凑近闻了很久，然后把脸埋进你怀里蹭。',
     '你对着手机笑，它走过来，一屁股坐在屏幕和你之间。',
     '你叫了别人的名字，它耳朵动了一下，转身去舔爪子，舔得很用力。',
-    '它把你随手放下的东西一件一件扒到自己窝里，堆成一堆。',
+    '你伸手去拿什么，它先把爪子按在你手背上，不放。',
     '有别的精神体靠近你，它不叫，只挤到中间，把你整个挡住。',
-    '它趴在你常坐的位置上，你来了也不挪。'
+    '它趴在你常坐的位置上，你来了，它只抬眼看一下，又趴回去。'
   ];
-  var PLAY = [
-    '你把手机放下，它伸爪把手机推远一点，然后看着你。',
-    '你摸它两下就停，它用头顶你的手，顶到你继续摸为止。',
-    '它扑你的脚踝，扑到一半收住爪子，改成用肉垫拍了一下。',
-    '它把一件小东西放在你键盘上，坐在旁边等你发现。',
-    '你伸手逗它，它躲开，绕一圈又回到你手边，再躲一次。'
+  /* 心事（原「互 动」，2026-12-03 用户：「虚拟精神体的功能我只是想看联系人的
+     内心和情绪方面的表达」＋圈出「它把一件小东西放在你键盘上」那一条说文案莫名）。
+     旧池写的是「扑脚踝／推手机／叼东西」这类纯可爱动作，落在说不出口的那句话
+     之外；这一池按同一条判据重写：每一个动作都要让读者读出「它在想什么」，
+     但页面仍然一个字都不替它说。⚠ 别把「小东西／键盘」这类道具动作加回来。 */
+  var HEART = [
+    '它趴在你手边，眼睛没从你身上移开；你一看它，它就把脸转向别处。',
+    '你说话的时候它不看你，你一停下来，它才把耳朵慢慢转过来。',
+    '它把下巴搁在前爪上，尾巴尖一下一下敲着地板，没停。',
+    '它明明趴在离你很远的地方，你一动，它就先抬起头。',
+    '它背对着你，尾巴却朝着你这边，隔一会儿扫一下。',
+    '它把你碰过的那只手闻了又闻，闻完把鼻尖贴在自己爪背上。',
+    '它半眯着眼打盹，你一起身，它立刻睁眼，看清是你，又慢慢闭上。'
   ];
   var EMOTION = [
     '你回来晚了，它没过来；你坐下以后，它才贴着你的脚踝卧下。',
@@ -157,11 +164,11 @@
       ],
       territory: [
         '它横过尾巴挡在你和门之间，你抬脚，它就把尾巴再挪过来一点。',
-        '它霸住你的键盘，你伸手赶，它只用爪子按住那只手。'
+        '你半天没抬头，它就用鼻尖一下一下顶你的手腕。'
       ],
-      play: [
-        '它追自己的尾巴，追着追着停下来，看你有没有在看。',
-        '它把笔叼走放到门口，蹲在那里守着，等你来拿。'
+      heart: [
+        '它用尾巴把你们之间那段地板慢慢扫了一遍，扫完在你脚边盘起来。',
+        '它抬头看你，喉咙里滚出一声很轻的呼噜，又自己咽回去。'
       ],
       emotion: [
         '它背对着你，尾巴一下一下拍地板；你叫它，它只动耳朵。'
@@ -193,11 +200,11 @@
       ],
       territory: [
         '它挡在你和门口，两只前爪扒住门缝，你怎么叫也不挪。',
-        '你伸手拿它的草球，它立刻用头顶住你的手心，死活不给。'
+        '你伸手要收回，它立刻用头顶住你的手心，不让你收。'
       ],
-      play: [
-        '它蹦到你脚边，又突然定住，只有鼻尖还在一耸一耸。',
-        '它把你放在地上的草叶一根根拖回窝里，拖完还守在那堆旁边。'
+      heart: [
+        '它在你脚边坐下，耳朵朝你转了半圈，又慢慢放回去。',
+        '它用后脚在地上轻轻跺了一下，见你没看它，就低头去啃爪子。'
       ],
       emotion: [
         '它背对着你，后脚一下一下蹬地；你叫它，它只把耳朵压下去。',
@@ -230,11 +237,11 @@
       ],
       territory: [
         '它用大尾巴扫过你和门之间的空位，自己往中间一坐。',
-        '它把你落在椅上的外套拖到自己身下，压着不让你拿。'
+        '它钻进你搭在椅上的外套里卧下，只露一截尾巴。'
       ],
-      play: [
-        '它绕着你走了一圈，尾巴扫过你的裤脚，又回到你面前蹲下。',
-        '它把一件小东西叼到你脚边，退后一步等你捡。'
+      heart: [
+        '它把大尾巴往你那边推了推，自己却把头转向另一边。',
+        '它凑近闻你的袖口，闻完没走，就在原地趴下来。'
       ],
       emotion: [
         '它把脸埋进蓬松的尾巴里，只露一截鼻尖，你伸手它才慢慢抬头。',
@@ -264,8 +271,8 @@
   var CATS = [
     { k: 'manifest', n: '显 现', pool: MANIFEST },
     { k: 'link', n: '联 动', pool: LINK },
-    { k: 'territory', n: '领 地', pool: TERRITORY },
-    { k: 'play', n: '互 动', pool: PLAY },
+    { k: 'territory', n: '在 意', pool: TERRITORY },
+    { k: 'heart', n: '心 事', pool: HEART },
     { k: 'emotion', n: '情 绪', pool: EMOTION },
     { k: 'separation', n: '离 合', pool: SEPARATION },
     { k: 'mutual', n: '双 向', pool: MUTUAL }
@@ -328,8 +335,12 @@
      所以不再摆七枚语境钮让人点——那会把观察变成点菜，还画成一格一格的表格。
      现在每次显现从下面四类里随机带出两条（显/联动/双向是固定三行，不再重复抽）：
      抽到哪两类、各是哪一句，全走 XZ.pick（均匀 + recent 不连重）。
-     页面不自己翻池，改「出现什么」只改这里。 */
-  var CTX_KEYS = ['territory', 'play', 'emotion', 'separation'];
+     页面不自己翻池，改「出现什么」只改这里。
+     ⚠ 四类只留「内心／情绪」这一侧（2026-12-03 用户：「只是想看联系人的
+       内心和情绪方面的表达」）——「在 意」「心 事」「情 绪」「离 合」都是
+       身体动作，但每一句都要能读出它在想什么；别再加「玩什么／拿什么」那类
+       只负责可爱的类别。 */
+  var CTX_KEYS = ['territory', 'heart', 'emotion', 'separation'];
   var CTX_PER_SCENE = 2;
 
   /* 实体化程度 → 一句人话（页面与历史共用，别在两处各写一档阈值） */
@@ -450,7 +461,7 @@
      症状越重（越久没来）越偏「离合／情绪」，刚有过往来越偏「互动／联动」。 */
   function biasOf(st) {
     var w = {
-      cat: { manifest: 1, link: 1, territory: 1, play: 1, emotion: 1, separation: 1 },
+      cat: { manifest: 1, link: 1, territory: 1, heart: 1, emotion: 1, separation: 1 },
       mood: { calm: 1, happy: 1, shy: 1, 'miss-you': 1 },
       solid: 0, signal: 0
     };
@@ -465,7 +476,7 @@
       mul('separation', 2); mul('emotion', 1.5);
       w.solid -= 0.1; w.signal -= 1; mood('calm', 1.8);
     } else if (st.gapH < 2) {
-      mul('link', 1.9); mul('play', 1.6);
+      mul('link', 1.9); mul('heart', 1.6);
       w.solid += 0.08; w.signal += 1; mood('happy', 1.8);
     }
     if (st.lastFrom === 'ta' && st.unread > 0) {
@@ -473,12 +484,12 @@
       w.solid += 0.04; mood('shy', 2.2);
     }
     if (st.todayN >= 20) {
-      mul('play', 1.8); mul('link', 1.4);
+      mul('heart', 1.8); mul('link', 1.4);
       w.solid += 0.08; w.signal += 1; mood('happy', 1.6);
     }
-    if (st.night) { w.solid -= 0.08; mul('play', 0.55); mood('calm', 1.5); }
+    if (st.night) { w.solid -= 0.08; mul('heart', 0.55); mood('calm', 1.5); }
     if (st.hasGift || st.hasLetter) {
-      mul('play', 1.7); mul('link', 1.4);
+      mul('heart', 1.7); mul('link', 1.4);
       w.solid += 0.08; w.signal += 1; mood('happy', 1.7);
     }
     if (st.hasCall) { mul('link', 1.6); w.solid += 0.05; mood('happy', 1.3); }
@@ -551,13 +562,17 @@
     var counts = {}, top = '', topN = 0, seenDay = {};
     var nameToK = {};
     CATS.forEach(function (c) { nameToK[c.n] = c.k; });
+    /* 老档里的类别名还在（2026-12-03 改名之前的历史是日志，不重写）：
+       「互 动」并进「心 事」、「领 地」并进「在 意」，只用于算「最常出现哪一类」。 */
+    var ALIAS_K = { play: 'heart' }, ALIAS_N = { '互 动': 'heart', '领 地': 'territory' };
     list.forEach(function (h) {
       var dk = dayKeyOf(h.t);
       if (seenDay[dk]) return;      /* 一天只算最新那一场 */
       seenDay[dk] = 1;
       (h.lines || []).forEach(function (r) {
         if (!r || !r.n) return;
-        var k = r.k || nameToK[r.n];
+        var k = r.k || nameToK[r.n] || ALIAS_N[r.n];
+        if (ALIAS_K[k]) k = ALIAS_K[k];
         if (CTX_KEYS.indexOf(k) < 0) return;
         counts[r.n] = (counts[r.n] || 0) + 1;
         if (counts[r.n] > topN) { topN = counts[r.n]; top = r.n; }
@@ -718,6 +733,15 @@
       var c = XZ.Spirit.cfgMe(cid);
       return c.name || ('我的' + spName(c.species));
     },
+    /* 我这一只是不是「设过」的（2026-12-06，用户：「这里显示我自己的精神体好像不合适」）：
+       只有设定面板/换形真写过 r[id].me 才算；没写过就是一只默认灰猫，
+       页面要能把它标成「还没设」，别把默认样子当成用户设过的自己。 */
+    meSet: function (cid) {
+      var id = cid || XZ.contactId();
+      var r = root();
+      var d = r[id] && typeof r[id] === 'object' ? r[id].me : null;
+      return !!(d && typeof d === 'object');
+    },
 
     /* ---------- 形态：设定 + 开场换形 ---------- */
     species: function (cid) { return XZ.Spirit.cfg(cid).species; },
@@ -759,6 +783,7 @@
     /* 一条呈现：key 是类别名（manifest/link/…）或 'all'；species 决定特征动作。 */
     line: function (key, species) {
       var sp = species || XZ.Spirit.species();
+      if (key === 'play') key = 'heart';   /* 旧类别名留一条路（量具/老调用方） */
       var pool = key === 'all' ? CATS : (BY_K[key] ? [BY_K[key]] : [BY_K.manifest]);
       var item = XZ.Spirit.pick('cat', pool);
       return item ? { k: item.k, n: item.n, text: XZ.Spirit.pick('line:' + item.k + ':' + sp, behaviorPool(item.k, sp)) } : null;
@@ -1115,11 +1140,17 @@
       var txA = 100 - 145 * sa;
       var tyA = mode === 'same' ? 240 - 224 * sa : 10 - artTop[spValid(A.species) ? A.species : 'cat'] * sa;
       var txB = 210 - 145 * sb, tyB = (mode === 'same' ? 240 : 228) - 224 * sb;
+      /* 谁是谁（2026-12-05）：揉一揉精神体要知道手底下这只属于谁。
+         体型切到「我大」时 A 是我的，别把称呼揉反。 */
+      var whoA = mode === 'me' ? 'me' : 'ta';
+      var whoB = mode === 'me' ? 'ta' : 'me';
+      /* 内层 .sp-squish 是揉捏的受力层：外层 g 的 transform 管落位，内层再叠
+         压扁/回弹——两套 transform 必须分节点，写在同一枚上会互相覆盖。 */
       return '<svg class="sp-cat-svg" viewBox="0 0 300 260" aria-hidden="true">' +
-        '<g data-sp="' + (spValid(A.species) ? A.species : 'cat') + '" data-mood="' + Am.k + '" transform="translate(' + r1(txA) + ',' + r1(tyA) + ') scale(' + sa + ')">' +
-        bodySVG(A, Am, 'spMistA') + '</g>' +
-        '<g data-sp="' + (spValid(B.species) ? B.species : 'cat') + '" data-mood="' + Bm.k + '" transform="translate(' + r1(txB) + ',' + r1(tyB) + ') scale(' + sb + ')">' +
-        bodySVG(B, Bm, 'spMistB') + '</g>' +
+        '<g data-sp="' + (spValid(A.species) ? A.species : 'cat') + '" data-mood="' + Am.k + '" data-who="' + whoA + '" transform="translate(' + r1(txA) + ',' + r1(tyA) + ') scale(' + sa + ')">' +
+        '<g class="sp-squish">' + bodySVG(A, Am, 'spMistA') + '</g></g>' +
+        '<g data-sp="' + (spValid(B.species) ? B.species : 'cat') + '" data-mood="' + Bm.k + '" data-who="' + whoB + '" transform="translate(' + r1(txB) + ',' + r1(tyB) + ') scale(' + sb + ')">' +
+        '<g class="sp-squish">' + bodySVG(B, Bm, 'spMistB') + '</g></g>' +
         '</svg>';
     }
   };

@@ -211,10 +211,16 @@ function getJSON(p) {
       await ev(`(function(){var el=document.querySelector('.msg[data-mid="${myMid}"] .msg-bubble');if(el)el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,clientX:${r.x},clientY:${r.y},button:0,pointerId:7,isPrimary:true}));})()`);
       await sleep(80);
     }
+    /* 「从别处引用」的出场条件 2026-12-03 改过：以前只在**监视期**（有人正看着）里出现，
+       现在常驻监视（watchAlways）开着的这一位随时都能跨会话引用。所以这里不再钉死
+       「一定没有那一项」，而是先问页面当前状态，再分别守住正／反向两条。 */
+    const xq = await ev(`!!(XZ.watchAlways && XZ.watchAlways(XZ.contactId()))`);
+    const myExpect = xq ? ['复制', '引用', '从别处引用', '多选', '撤回'] : ['复制', '引用', '多选', '撤回'];
     let its = await menuItems();
     ok('菜单出现', Array.isArray(its), JSON.stringify(its));
-    ok('项＝复制/引用/多选/撤回（无删除）', JSON.stringify(its) === JSON.stringify(['复制', '引用', '多选', '撤回']), JSON.stringify(its));
-    ok('监视期外没有「从别处引用」（反向）', !its || its.indexOf('从别处引用') < 0, JSON.stringify(its));
+    ok('项＝复制/引用/(从别处引用)/多选/撤回（无删除）', JSON.stringify(its) === JSON.stringify(myExpect), JSON.stringify(its) + ' xq=' + xq);
+    ok('「从别处引用」跟着常驻监视走（正／反向对照）',
+      xq ? (its || []).indexOf('从别处引用') >= 0 : (its || []).indexOf('从别处引用') < 0, JSON.stringify(its));
     ok('反向：删除默认关着时不出现', !its || its.indexOf('删除') < 0, JSON.stringify(its));
 
     console.log('\n[2] TA 的消息没有「撤回」；图片消息没有「复制」（反向对照）');
@@ -222,13 +228,15 @@ function getJSON(p) {
     const taMid = M.ta;
     await longPress(`.msg[data-mid="${taMid}"] .msg-bubble`, 650);
     its = await menuItems();
-    ok('TA 文本消息项＝复制/引用/多选', JSON.stringify(its) === JSON.stringify(['复制', '引用', '多选']), JSON.stringify(its));
+    ok('TA 文本消息项＝复制/引用/(从别处引用)/多选',
+      JSON.stringify(its) === JSON.stringify(xq ? ['复制', '引用', '从别处引用', '多选'] : ['复制', '引用', '多选']), JSON.stringify(its));
     ok('反向：TA 的消息没有撤回', !its || its.indexOf('撤回') < 0, JSON.stringify(its));
     await closeMenuByOutside();
     const imgMid = M.img;
     await longPress(`.msg[data-mid="${imgMid}"] .msg-bubble`, 650);
     its = await menuItems();
-    ok('图片消息项＝引用/多选', JSON.stringify(its) === JSON.stringify(['引用', '多选']), JSON.stringify(its));
+    ok('图片消息项＝引用/(从别处引用)/多选',
+      JSON.stringify(its) === JSON.stringify(xq ? ['引用', '从别处引用', '多选'] : ['引用', '多选']), JSON.stringify(its));
     ok('反向：图片消息没有复制', !its || its.indexOf('复制') < 0, JSON.stringify(its));
     await closeMenuByOutside();
     ok('点外面菜单收起', await menuGone());
@@ -237,7 +245,7 @@ function getJSON(p) {
     await rightClick(`.msg[data-mid="${myMid}"] .msg-bubble`);
     await sleep(120);
     its = await menuItems();
-    ok('右键也出菜单', Array.isArray(its) && its.length === 4, JSON.stringify(its));
+    ok('右键也出菜单', Array.isArray(its) && its.length === myExpect.length, JSON.stringify(its));
     await closeMenuByOutside();
 
     console.log('\n[4] 引用：引用条 + 发送带 m.quote；✕ 取消后不带（反向）');

@@ -19,6 +19,11 @@ public class XzApp extends Application {
     /** 连续「没走到 onResume」的启动次数；MainActivity 用它决定要不要跳过保活服务。 */
     static volatile int badBoots = 0;
 
+    /** 网页校准后的 textZoom（百分比）；-1＝还没校过，浮窗 WebView 不要动（2026-12-03）。
+        手机「字体大小」会被 WebView 乘进网页，主页面用探针量出倍率后经
+        XZAndroid.setWebTextZoom 写回这里，浮窗页（另一个 WebView）跟着用同一个值。 */
+    static volatile int textZoomPct = -1;
+
     @Override
     public void onCreate() {
         super.onCreate();

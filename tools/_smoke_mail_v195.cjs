@@ -423,7 +423,17 @@ const deliverSrc = coreSrc.slice(coreSrc.indexOf('XZ.mailDeliver ='), coreSrc.in
     /* ========== ⑧ 存不下提示接线 ========== */
     console.log('\n[8] 存不下提示');
     ok('core 派 xz:store-full', /xz:store-full/.test(coreSrc));
-    ok('app 全局接住并给导出路径', /xz:store-full/.test(appSrc) && /导出数据/.test(appSrc));
+    /* 2026-12-02 用户口径：那句 toast「这台机器存不下了…」撤了（用户看不懂），
+       真相挪进「查看存储 → 整份存档」那行小字。两件事都要守：
+       ① app 不再弹这条；② 面板里说得清（写不进去了 + 导出数据那条路）。 */
+    /* 先剥注释再看（这轮撤掉的文案正写在注释里，不剥就假红）。 */
+    var appCode = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    ok('app 不再弹「存不下了」那条 toast',
+      !/这台机器存不下了/.test(appCode) && !/这台机器快存满了/.test(appCode) &&
+      !/addEventListener\(\s*['"]xz:store-full['"]/.test(appCode) &&
+      !/addEventListener\(\s*['"]xz:store-near['"]/.test(appCode));
+    ok('真相挪进查看存储：整份存档那行说实话',
+      /svSaveTip/.test(appSrc) && /写不进去了/.test(appSrc) && /导出数据/.test(appSrc));
     ok('反向 · 哨兵不是空转', !/xz:store-full/.test(coreSrc.replace(/xz:store-full/g, 'xz:none')));
     ok('CSS v195 段在（只加不删）', /v195/.test(cssSrc) && /v194/.test(cssSrc));
 

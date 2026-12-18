@@ -9,6 +9,8 @@
       照拍一拍面板同款 chips：点哪组看哪组，点卡直接当消息发出。
    3. 反向对照：点「专属」不许被弹回「公用」——
       旧 pickStickerTab 从公用开始扫，专属缺当前类就弹回去（顺手修）。
+   4. 2026-12-05：颜文字/emoji 只有一组时也要摆组名 chip（旧版 many 判据整排消失）。
+      反向对照＝一组都没有的类不摆、多组时点哪组看哪组仍成立。
    =========================================================== */
 'use strict';
 
@@ -42,8 +44,20 @@ function ok(name, cond, extra) {
   else { fail++; console.log('  FAIL  ' + name + (extra ? '  ' + extra : '')); }
 }
 
+const SRC = fs.readFileSync(path.join(ROOT, 'js/view-chuanxun.js'), 'utf8');
+const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
+
 (async () => {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
+  console.log('\n=== 源码检查 ===');
+  const srcCode = SRC.replace(/\/\*[\s\S]*?\*\//g, '');
+  ok('有组就摆 chips（单组也在）', /var haveGroups = groups\.length > 0;[\s\S]{0,80}var groupChips = haveGroups \?/.test(srcCode));
+  ok('chips 整排也按有组判据', /var chips = \(canFav \|\| haveGroups\)/.test(srcCode));
+  ok('旧「多组才摆」判据已退场', !/var groupChips = many \?/.test(srcCode) && !/var chips = \(canFav \|\| many\)/.test(srcCode));
+  const stkCode = SRC_STK.replace(/\/\*[\s\S]*?\*\//g, '');
+  ok('面板浏览口径不再用 TA 的 groupUsable 挡组',
+    /if \(includeOff\) \{[\s\S]{0,420}if \(scope === 'own' && \(g\.contactId \|\| ''\) !== id\) return;[\s\S]{0,60}\} else if \(!XZ\.groupUsableFor\(g, id\)\) return;/.test(stkCode));
+  ok('取数仍带 off 标记给面板提示', /off: !!g\.off,/.test(stkCode));
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
   const errors = [];
@@ -165,7 +179,7 @@ function ok(name, cond, extra) {
     await ev(`(function(){var i=document.querySelector('#cxInput');i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
 
     /* -- 造局面（2026-11-20 出厂即空库：g-face / g-thing 不再出厂自带，得自建）。
-          补 颜文字/emoji 各一组（都只一组，配后面「单组不摆 chips」的断言）、
+          补 颜文字/emoji 各一组（都只一组，配后面「单组也摆组名」的断言）、
           两组公用「表情包」（模拟导入的 561 张），「图片」类**故意留空** -- */
     await ev(`(function(){
       function mk1(name, cat, tag, n){
@@ -190,6 +204,55 @@ function ok(name, cond, extra) {
     await openStk();
     ok('面板开着', await ev(`!document.querySelector('#stkPanel').hidden`));
 
+    /* 顶栏窄屏回归（G100 393px 报文字越界）：逐项量盒子，不靠截图猜。
+       模式钮、管理、收起与三本书全是不可收缩件，任何一项越过卡片边或
+       互相重叠都算红；四种宽度 × 三档模式 × 我的/公用都过一遍。 */
+    async function headerFits(label) {
+      const m = await ev(`(function(){
+        var p=document.querySelector('#stkPanel'); if(!p || p.hidden || !p.querySelector('.stk-hd')) return null;
+        var h=p.querySelector('.stk-hd');
+        var pr=p.getBoundingClientRect(),hr=h.getBoundingClientRect();
+        var bk=p.querySelector('.stk-side .stk-books');
+        return {card:[pr.left,pr.right],wrap:getComputedStyle(h).flexWrap,
+          scroll:h.scrollWidth,client:h.clientWidth,
+          items:Array.from(h.children).map(function(b){var r=b.getBoundingClientRect();
+            return [b.textContent.trim(),r.left,r.right,r.top,r.bottom];}),
+          books: bk ? {text:bk.textContent.trim(), left:bk.getBoundingClientRect().left, right:bk.getBoundingClientRect().right,
+            scroll:bk.scrollWidth, client:bk.clientWidth} : null};
+      })()`);
+      if (!m) { ok(label + ' 面板开着', false); return; }
+      const base = m.items.map(b => b[0]);
+      ok(label + ' 所有顶栏按钮都还在', ['发送后关闭', '发送后保持', '表情包', '自动 · 切换', '插入 · 切换', '直发 · 切换', '管理', '返回', '收起'].filter(t => base.indexOf(t) >= 0).length >= 4);
+      const inside = m.items.filter(b => b[2] > b[1]).every(b => b[1] >= m.card[0] - 1 && b[2] <= m.card[1] + 1);
+      const ordered = m.items.filter(b => b[2] > b[1]).every((b, i, a) => !i || (b[1] >= a[i - 1][2] - 1 && b[4] > a[i - 1][3] && b[3] < a[i - 1][4]));
+      ok(label + ' 顶栏文字不出卡', inside, JSON.stringify(m));
+      ok(label + ' 顶栏不重叠、不换行', m.wrap === 'nowrap' && ordered);
+      ok(label + ' 顶栏不横向溢出', m.scroll <= m.client + 2, m.scroll + '/' + m.client);
+      ok(label + ' 书页签仍在（挪进右侧主区）', m.books && m.books.text === '大众公用专属我的' && m.books.left >= m.card[0] - 1 && m.books.right <= m.card[1] + 1 && m.books.scroll <= m.books.client + 2, JSON.stringify(m.books));
+    }
+    for (const width of [320, 360, 393, 430]) {
+      errors.length = 0;
+      await send('Emulation.setDeviceMetricsOverride', { width, height: VH, deviceScaleFactor: 1, mobile: false });
+      await sleep(150);
+      await ev(`XZ.stkSendModeSet('auto');var p=document.querySelector('#stkPanel');if(p.hidden)document.querySelector('.cx-sticker[data-act="sticker"]').click();true`);
+      await sleep(150);
+      await headerFits(width + 'px 自动');
+      for (const mode of ['insert', 'direct']) {
+        await ev(`XZ.stkSendModeSet('${mode}');document.querySelector('#stkPanel .stk-mode').click();true`);
+        await sleep(100);
+        await headerFits(width + 'px ' + mode);
+      }
+      await ev(`XZ.stkSendModeSet('auto');document.querySelector('#stkPanel .stk-mode').click();true`);
+      await ev(`(function(){var b=Array.from(document.querySelectorAll('#stkPanel .stk-books button')).find(function(x){return x.textContent==='我的'});b.click();return true;})()`);
+      await sleep(200);
+      await headerFits(width + 'px 我的');
+      await ev(`(function(){var b=Array.from(document.querySelectorAll('#stkPanel .stk-books button')).find(function(x){return x.textContent==='公用'});b.click();return true;})()`);
+      await sleep(200);
+      await headerFits(width + 'px 公用');
+    }
+    await ev(`XZ.stkSendModeSet('auto');true`);
+    await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
+
     /* 1. 空类不摆页签：公用没有图片类，「图片」不得出现 */
     const c1 = await catsTxt();
     ok('页签里没有空着的「图片」类', c1.indexOf('图片') < 0, c1);
@@ -211,14 +274,95 @@ function ok(name, cond, extra) {
     ok('点「柴犬」chip 切组，正文换成柴犬的卡',
       p2.indexOf('doge-a') >= 0 && p2.indexOf('doge-b') >= 0 && p2.indexOf('cat-lu-1') < 0, p2);
 
-    /* 3. 单组类不摆**分组** chips（颜文字只有出厂一组）
-       （2026-11-18 起这一排里还住着【喜欢】【想收到】两个架子，所以只数分组那几枚：data-g） */
-    await ev(`(function(){var b=Array.from(document.querySelectorAll('#stkPanel .stk-cats button')).find(function(x){return x.textContent.indexOf('颜文字')===0;}); b.click(); return true;})()`);
+    /* 3. 单组类也摆**分组** chips（2026-12-05：颜文字/emoji 只有一组时看不到分组）
+       这一排还住着【喜欢】【想收到】两个架子，所以只数分组那几枚：data-g。 */
+    const clickCat = (name) => ev(`(function(){var b=Array.from(document.querySelectorAll('#stkPanel .stk-cats button')).find(function(x){return x.textContent.indexOf(${JSON.stringify(name)})===0;}); if(b) b.click(); return !!b;})()`);
+    const gChips = () => ev(`Array.from(document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]')).map(function(b){return b.textContent;}).join(' | ')`);
+    await clickCat('颜文字');
     await sleep(250);
-    ok('颜文字只有一组 → 不摆分组 chips',
-      await ev(`document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]').length`) === 0);
+    ok('颜文字只有一组仍摆组名与张数', /小表情/.test(await gChips()) && /6/.test(await gChips()), await gChips());
+    ok('单组 chip 点亮正在看的这一组',
+      await ev(`document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g].on').length`) === 1);
+
+    /* 3b. 反向对照：多组时照旧两组可切（不是把旧功能改没了） */
+    await ev(`(function(){var g=XZ.newGroup({name:'备用颜文字',category:'颜文字',scope:'public'});XZ.addCards(g.id,['备用-1']);XZ.touch();return true;})()`);
+    await clickCat('颜文字');
+    await sleep(250);
+    ok('多组时两组 chips 都在', (await ev(`document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]').length`)) === 2, await gChips());
+    await ev(`(function(){var b=Array.from(document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]')).find(function(x){return x.textContent.indexOf('备用颜文字')>=0;}); if(b) b.click(); return !!b;})()`);
+    await sleep(250);
+    ok('点第二组切正文（老功能不回退）',
+      (await textsTxt()).indexOf('备用-1') >= 0 && (await textsTxt()).indexOf('( ˘ ω ˘ )测试1') < 0, (await textsTxt()).slice(0, 40));
+
+    /* 3c. 反向对照：删回一组，组名仍在（旧判据这里会让整排消失） */
+    await ev(`(function(){var g=XZ.groups().filter(function(x){return x.name==='备用颜文字';})[0]; if(g) XZ.delGroup(g.id); XZ.touch(); return true;})()`);
+    await clickCat('颜文字');
+    await sleep(250);
+    ok('删回一组后组名 chip 仍在（旧实现会整排消失）',
+      /小表情/.test(await gChips()) && (await ev(`document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]').length`)) === 1, await gChips());
+
+    /* 3d. emoji 那一类同样看得见组名 */
+    await clickCat('emoji');
+    await sleep(250);
+    ok('emoji 只有一组也摆组名与张数', /物件/.test(await gChips()) && /8/.test(await gChips()), await gChips());
+    ok('emoji 正文仍是 thing 格', await ev(`document.querySelectorAll('#stkPanel .stk-body .stk.thing[data-t]').length`) > 0);
+
+    /* 3e. 反向对照：一本书里一组都没有时不摆分组 chip（空态另有指引）。
+       图片类被量具故意留空、连页签都不摆，所以用空的「专属」书来验证。 */
+    await ev(`(function(){var b=document.querySelector('#stkPanel .stk-books [data-book="own"]'); if(b) b.click(); return !!b;})()`);
+    await sleep(250);
+    ok('没有组的书不摆分组 chips（不是无脑补一枚）',
+      (await ev(`document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]').length`)) === 0);
+
+    await ev(`(function(){var b=document.querySelector('#stkPanel .stk-books [data-book="public"]'); if(b) b.click(); return !!b;})()`);
+    await sleep(250);
+    await clickCat('颜文字');
+    await sleep(250);
     const t3 = await textsTxt();
     ok('颜文字正文照旧（data-t 文本卡）', t3.length > 0 && await ev(`document.querySelectorAll('#stkPanel .stk-body .stk:not(.thing)').length`) > 0, t3.slice(0, 40));
+
+    /* 3f. 字卡库里停用 / 给这位禁用 / 总闸关掉的组，面板仍要看得见
+       （2026-12-05 用户：「字卡库里原本就有分组」；pokeGroupsFor 同款口径）。
+       反向对照：TA 的取词池（stickerGroups）仍然不认这些组。 */
+    await ev(`(function(){
+      var g = XZ.newGroup({ name: '停用颜文字', category: '颜文字', scope: 'public' });
+      XZ.addCards(g.id, ['停用-1', '停用-2']);
+      XZ.setGroup(g.id, { off: true });
+      XZ.setGroupOffFor(g.id, XZ.contactId(), true);
+      XZ.touch();
+      return true;
+    })()`);
+    ok('停用+禁用的组不进 TA 取词池（反向对照）',
+      await ev(`!XZ.stickerGroups().some(function(g){return g.n==='停用颜文字';})`));
+    ok('停用+禁用的组仍进面板浏览池',
+      await ev(`XZ.stickerGroupsAll().some(function(g){return g.n==='停用颜文字' && g.off;})`));
+    await clickCat('颜文字');
+    await sleep(250);
+    ok('停用组在面板上摆出 chip 并标明已停用', await ev(`(function(){
+      var b = Array.from(document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]')).find(function(x){return x.textContent.indexOf('停用颜文字')>=0;});
+      return !!b && /停用/.test(b.getAttribute('title') || '');
+    })()`));
+    await ev(`(function(){var b=Array.from(document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]')).find(function(x){return x.textContent.indexOf('停用颜文字')>=0;}); if(b) b.click(); return !!b;})()`);
+    await sleep(250);
+    ok('点停用组照旧能翻出它的卡', (await textsTxt()).indexOf('停用-1') >= 0, (await textsTxt()).slice(0, 40));
+
+    /* 总闸关掉也不该让「我发」的那一本消失；测完立刻恢复，免得污染后面几节 */
+    await ev(`XZ.setSrc('pub', false); true`);
+    await clickCat('颜文字');
+    await sleep(250);
+    ok('取卡总闸关着，面板分组 chip 仍在', /停用颜文字/.test(await gChips()), await gChips());
+    ok('取卡总闸关着，TA 取词池确实空了（反向对照）',
+      await ev(`XZ.stickerGroups().filter(function(g){return g.scope==='public';}).length === 0`));
+    await ev(`(function(){
+      XZ.setSrc('pub', true);
+      var g = XZ.groups().filter(function(x){return x.name==='停用颜文字';})[0];
+      if (g) XZ.delGroup(g.id);
+      return true;
+    })()`);
+    await clickCat('颜文字');
+    await sleep(250);
+    ok('清理后回到一组（单/双组口径不串）',
+      (await ev(`document.querySelectorAll('#stkPanel .stk-gchips .pk-chip[data-g]').length`)) === 1, await gChips());
 
     /* 4. 点卡直接发（不是填输入栏）：点一张颜文字，消息应该当场进聊天 */
     const msgBefore = await ev(`(XZ.chat(XZ.contactId()).msgs || []).length`);

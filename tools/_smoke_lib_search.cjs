@@ -193,7 +193,16 @@ function ok(name, cond, extra) {
     const cleared = await ev(`({ v: document.querySelector('#libSearchInput').value, cats: !!document.querySelector('#libCats') })`);
     ok('清空 × 回组列表', cleared.v === '' && cleared.cats === true, JSON.stringify(cleared));
 
-    console.log('\n=== B. 安卓 IME 路径（compositionend 修丁）===');
+    console.log('\n=== B. 安卓 IME 路径（2026-12-03 荣耀 gt90 再修）===');
+    /* 静态反向对照：旧的 composing 闸门写法若还在，真机第一次搜索照样落空 */
+    const vcSrc = fs.readFileSync(path.join(ROOT, 'js/view-cards.js'), 'utf8');
+    const searchBlock = vcSrc.slice(vcSrc.indexOf('function onSearchInput'),
+      vcSrc.indexOf("searchInput.addEventListener('keydown'"));
+    ok('静态：组词分支直接认最新值、旧 composing 闸门已拆',
+      /if \(e && e\.isComposing\) \{ commitSearch\(\);/.test(searchBlock) &&
+      searchBlock.indexOf('e.isComposing);') < 0 &&
+      (searchBlock.indexOf('}, 80);') > 0 || /setTimeout\(commitIfConnected, 80\);/.test(searchBlock)) &&
+      /verifySearchSoon\(\)/.test(searchBlock), 'block=' + searchBlock.length);
     /* B1: 终态 input 带 isComposing=true（有些安卓输入法终态仍标 composing）
        —— 不跑（防甩光标口径不变），st.q 不动。 */
     await clickAt('[data-act="search"]');
@@ -233,10 +242,47 @@ function ok(name, cond, extra) {
     await sleep(150);
     await send('Input.imeSetComposition', { text: '好梦', selectionStart: 2, selectionEnd: 2 });
     await sleep(300);
-    const composingState = await ev(`({ kc: window.__kc.slice(-3), rowN: document.querySelectorAll('#libBody .lib-row').length, v: document.querySelector('#libSearchInput').value })`);
-    const sawComposing = composingState.kc.some(k => k.id === 'libSearchInput' && k.composing === true);
-    ok('IME 组词中 isComposing=true（被 composing 闸住）', sawComposing && composingState.v === '好梦', JSON.stringify(composingState.kc));
-    /* 组词中结果可能不刷新（闸住）——这正是口径；落定后必须刷新 */
+    const composingState = await ev(`({
+      kc: window.__kc.slice(-3),
+      rowN: document.querySelectorAll('#libBody .lib-row').length,
+      rowText: Array.prototype.map.call(document.querySelectorAll('#libBody .lib-row'), function (r) { return r.textContent; }),
+      v: document.querySelector('#libSearchInput').value
+    })`);
+    const usedComposeGate = composingState.kc.some(k => k.id === 'libSearchInput' && k.composing === true);
+    ok('IME 组词中直接认最新值、不再被 composing 闸住（真机第一次就出结果）',
+      composingState.v === '好梦' && !usedComposeGate && composingState.rowN >= 1 &&
+      /做个好梦/.test(composingState.rowText.join('')), JSON.stringify(composingState));
+    /* 组词中就该出结果——这正是本轮修的「第一次搜不出」 */
+
+    /* B1b（2026-12-04 iQOO Neo7）：组词值先是一串拼音，随后 value 落成中文，
+       但**不派 compositionend、也不再派 input**（部分 ROM 的终态被吞）。
+       300/800ms 的补验要按当时的 value 再提交一次，不能停在拼音上。 */
+    await ev(`(function(){
+      var i = document.querySelector('#libSearchInput');
+      i.value = '';
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      return 1;
+    })()`);
+    await sleep(250);
+    await ev(`(function(){
+      var i = document.querySelector('#libSearchInput');
+      var e = new Event('input', { bubbles: true });
+      Object.defineProperty(e, 'isComposing', { value: true });
+      i.value = 'haomeng';
+      i.dispatchEvent(e);
+      /* 拼音过了，值落成中文——但没有 end / input */
+      i.value = '好梦';
+      return 1;
+    })()`);
+    await sleep(950);
+    const iqooState = await ev(`({
+      rowN: document.querySelectorAll('#libBody .lib-row').length,
+      rowText: Array.prototype.map.call(document.querySelectorAll('#libBody .lib-row'), function (r) { return r.textContent; }),
+      v: document.querySelector('#libSearchInput').value
+    })`);
+    ok('终态值没派 end 的那一拍：300/800ms 补验仍能按真值搜出',
+      iqooState.v === '好梦' && iqooState.rowN >= 1 && /做个好梦/.test(iqooState.rowText.join('')),
+      JSON.stringify(iqooState));
 
     /* B2: 落定。真 IME 会派 compositionend（部分机型不再补 input）——
        手动只派 compositionend，不派 input，验证修丁。 */
@@ -251,6 +297,23 @@ function ok(name, cond, extra) {
     const committed = await ev(snap);
     ok('只派 compositionend（不派 input）→ 结果刷新', committed.rowN >= 1 && /做个好梦/.test(committed.rowText.join('')), 'rowN=' + committed.rowN + ' rows=' + JSON.stringify(committed.rowText));
     ok('落定后清空 × 显形', await ev(`!document.querySelector('#libSearchClear').hidden`) === true);
+
+    /* B4: 真机最刁时序——compositionend 派发当场 value 还是中间态，
+       过了几毫秒平台才落最终串，且不补发 input。80ms 兜底必须认到。 */
+    await ev(`(function(){
+      var i = document.querySelector('#libSearchInput');
+      i.value = '好梦';
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      i.value = '好';   /* end 当场仍是组词中间态 */
+      i.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '好梦' }));
+      setTimeout(function () { if (document.activeElement === i) i.value = '好梦'; }, 8);
+      return true;
+    })()`);
+    await sleep(320);
+    const late = await ev(snap);
+    ok('end 时 value 没落定、之后才补上 → 延迟兜底仍搜到',
+      late.value === '好梦' && late.rowN >= 1 && /做个好梦/.test(late.rowText.join('')),
+      'v=' + late.value + ' rowN=' + late.rowN + ' rows=' + JSON.stringify(late.rowText));
 
     /* B3: Esc 清空 */
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

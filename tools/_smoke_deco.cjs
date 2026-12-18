@@ -178,14 +178,15 @@ function getJSON(p) {
       noDecoTab && noDecoTab.no === true, 'tabs=' + (noDecoTab && noDecoTab.n));
     await ev(`location.hash = '#/home'`);
     await sleep(500);
-    /* 顶部栏最左那枚按钮打开的页面：抽屉。2026-11-28 起装扮并进「外观」当第四枚页签，
-       抽屉里不再有独立的 deco 行——入口改成 外观 → 装扮。 */
+    /* 顶部栏最左那枚按钮打开的页面：抽屉。2026-11-28 起装扮并进「美化设置」（原「外观」）
+       当页签，抽屉里不再有独立的 deco 行——入口改成 美化设置 → 装扮。
+       2026-12-01 用户口径：「外观功能改名为美化设置」。 */
     await ev(`document.querySelector('.cx-fab[data-act="menu"]').click()`);
     await sleep(400);
     const inDrawer = await ev(`(function(){ var b = document.querySelector('.drawer-item[data-k="appearance"]');
-      return { row: !!b && b.textContent.indexOf('外观') >= 0,
+      return { row: !!b && b.textContent.indexOf('美化设置') >= 0,
                gone: !document.querySelector('.drawer-item[data-k="deco"]') }; })()`);
-    ok('C5b 抽屉里只剩「外观」一枚（反向：deco 那行已收）',
+    ok('C5b 抽屉里只剩「美化设置」一枚（反向：deco 那行已收）',
       inDrawer && inDrawer.row === true && inDrawer.gone === true, JSON.stringify(inDrawer));
     await ev(`document.querySelector('.drawer-item[data-k="appearance"]').click()`);
     await sleep(380);

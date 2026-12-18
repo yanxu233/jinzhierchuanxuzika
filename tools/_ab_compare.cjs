@@ -23,7 +23,7 @@ const OLD_CSS = `
 html{--f-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif !important;}
 .lt-paper,.gp-hero,.bx-hero,.dl-card,.lt-title{box-shadow:var(--shadow-2) !important;}
 .lib-list::before,.gp-chap::before,.bx-shop::before,.bx-zone::before{background:var(--tint) !important;}
-.seg button.on,.lib-tab.on,.stk-books button.on,.pk-chip.on,.lib-catpick button.on,.cd-chips button.on,.gift-cats button.on,.pf-span.sel,.ds-day.sel{box-shadow:var(--shadow-1),inset 0 0 0 1px var(--ice) !important;}
+.seg button.on,.lib-tab.on,.stk-books button.on,.pk-chip.on,.lib-catpick button.on,.cd-chips button.on,.gift-cats button.on,.pf-span.sel{box-shadow:var(--shadow-1),inset 0 0 0 1px var(--ice) !important;}
 `;
 
 const PAGES = [

@@ -242,10 +242,25 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     console.log('\n[4] 随机语境：每场两条、全现场抽、四类都抽得到');
     var ctxK = await ev(`(function(){var s=XZ.Spirit.scene('c0');return {k:s.ctx.map(function(c){return c.k;}),n:s.ctx.map(function(c){return c.n;})};})()`);
     pass(ctxK && ctxK.k.length === 2 && ctxK.k[0] !== ctxK.k[1] &&
-      ctxK.k.every(function (k) { return ['territory', 'play', 'emotion', 'separation'].indexOf(k) >= 0; }),
+      ctxK.k.every(function (k) { return ['territory', 'heart', 'emotion', 'separation'].indexOf(k) >= 0; }),
       '一场两条语境、类别不重、只来自四类 → ' + JSON.stringify(ctxK && ctxK.k));
     var ctxSeen = await ev(`(function(){var s={};for(var i=0;i<80;i++){XZ.Spirit.scene('c0').ctx.forEach(function(c){s[c.k]=1;});}return Object.keys(s).sort().join(',');})()`);
-    pass(ctxSeen === 'emotion,play,separation,territory', '四类语境都抽得到 → ' + ctxSeen);
+    pass(ctxSeen === 'emotion,heart,separation,territory', '四类语境都抽得到 → ' + ctxSeen);
+    /* 2026-12-03：用户圈出「它把一件小东西放在你键盘上」——观察记录只留内心/情绪。
+       守两件事：类别名换成「在 意 / 心 事」，四类池里不再出现道具或纯可爱动作。 */
+    pass(await ev(`(function(){var m={};XZ.Spirit.CATS.forEach(function(c){m[c.k]=c.n;});
+      return m.territory==='在 意'&&m.heart==='心 事'&&!m.play;})()`),
+      '四类语境名：在 意 / 心 事（旧「互 动」「领 地」已不在）');
+    var copyBad = await ev(`(function(){var bad=[];
+      var forbid=/键盘|小东西|推远一点|扑你的脚踝|追自己的尾巴|草叶|叼走|叼到你脚边/;
+      ['territory','heart','emotion','separation'].forEach(function(k){
+        ['cat','rabbit','fox'].forEach(function(sp){
+          for(var i=0;i<40;i++){var t=XZ.Spirit.line(k,sp).text;if(forbid.test(t))bad.push(k+'/'+sp+' → '+t);}
+        });
+      });return bad.slice(0,3);})()`);
+    pass(Array.isArray(copyBad) && copyBad.length === 0,
+      '四类语境没有道具/纯可爱动作（键盘、小东西、叼走…）' +
+      (copyBad && copyBad.length ? ' → ' + JSON.stringify(copyBad) : ''));
     pass(await ev(`(function(){var s=XZ.Spirit.scene('c0',{forceSeparation:true});return s.ctx[0].k==='separation';})()`),
       '太久没来那一场：先带一条「离 合」（forceSeparation）');
     var read0 = await ev(`document.querySelector('#spRead').innerHTML`);
@@ -313,9 +328,9 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     pass(await ev(`XZ.Spirit.mutual().indexOf('小雪') >= 0 && XZ.Spirit.mutual().indexOf('团子') >= 0`), '双向互动文案带上两位的名字');
     var behaviorBad = await ev(`(function(){
       var marks={
-        cat:{link:/绕上你的手腕/,territory:/横过尾巴/,play:/追自己的尾巴/,emotion:/尾巴一下一下拍地板/,separation:/尾巴搭在箱扣/},
-        rabbit:{link:/竖起耳朵/,territory:/前爪扒住门缝/,play:/草叶/,emotion:/后脚一下一下蹬地/,separation:/后脚在原地蹬/},
-        fox:{link:/蓬松的尾巴/,territory:/大尾巴扫过/,play:/尾巴扫过你的裤脚/,emotion:/脸埋进蓬松/,separation:/咬住你的衣摆/}
+        cat:{link:/绕上你的手腕/,territory:/横过尾巴/,heart:/那段地板|很轻的呼噜/,emotion:/尾巴一下一下拍地板/,separation:/尾巴搭在箱扣/},
+        rabbit:{link:/竖起耳朵/,territory:/前爪扒住门缝/,heart:/耳朵朝你转了半圈|后脚在地上轻轻跺/,emotion:/后脚一下一下蹬地/,separation:/后脚在原地蹬/},
+        fox:{link:/蓬松的尾巴/,territory:/大尾巴扫过/,heart:/大尾巴往你那边推|闻你的袖口/,emotion:/脸埋进蓬松/,separation:/咬住你的衣摆/}
       },bad=[];
       Object.keys(marks).forEach(function(sp){
         Object.keys(marks[sp]).forEach(function(k){
@@ -327,8 +342,8 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     })()`);
     pass(Array.isArray(behaviorBad) && behaviorBad.length === 0,
       '猫兔狐五类行为都有各自动作文案' + (behaviorBad && behaviorBad.length ? ' → ' + JSON.stringify(behaviorBad) : ''));
-    pass(await ev(`(function(){var bad=false;for(var i=0;i<80;i++)['link','territory','play','emotion','separation'].forEach(function(k){var t=XZ.Spirit.line(k,'rabbit').text;if(/绕上你的手腕|追自己的尾巴|尾巴一下一下拍地板|大尾巴|蓬松|叼走/.test(t))bad=true;});return !bad;})()`),
-      '兔子不会抽到卷长尾、追尾、叼笔等猫狐动作');
+    pass(await ev(`(function(){var bad=false;for(var i=0;i<80;i++)['link','territory','heart','emotion','separation'].forEach(function(k){var t=XZ.Spirit.line(k,'rabbit').text;if(/绕上你的手腕|那段地板|尾巴一下一下拍地板|大尾巴|蓬松|叼走/.test(t))bad=true;});return !bad;})()`),
+      '兔子不会抽到卷长尾、扫地板、大尾巴等猫狐动作');
     var sceneSpeciesBad = await ev(`(function(){
       var marks={
         cat:{link:/绕上你的手腕|颈侧卧下|前爪搭/,me:/猫身边|猫的耳朵|猫的爪子/,mutual:/尾巴搭在|尾尖|用爪子按住/},

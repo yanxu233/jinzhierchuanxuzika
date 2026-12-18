@@ -146,7 +146,9 @@ function getJSON(p) {
       var r = el.getBoundingClientRect();
       var x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
       var hit = document.elementFromPoint(x, y);
-      return { x: x, y: y, ok: !!(hit && (hit === el || el.contains(hit))) };
+      return { x: x, y: y, ok: !!(hit && (hit === el || el.contains(hit))),
+        r: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+        hit: hit ? (hit.tagName + '.' + (typeof hit.className === 'string' ? hit.className : '')) : null };
     })()`);
     const clickAt = async (p) => {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
@@ -276,6 +278,10 @@ function getJSON(p) {
 
     /* 点开折叠钮（真鼠标：elementFromPoint 先验没被盖住）——钉到这一条的行上 */
     const sel2 = '.msg[data-mid="' + (recalled ? recalled.id : '') + '"] [data-card-recall]';
+    /* 公告卡/开屏节点在无头里不会自己退（真机点掉或动画退场）——真点前先撤掉，
+       否则 .hello-ft 会盖住气泡底部的折叠钮（2026-12-04 审计）。 */
+    await ev(`(function(){var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);var b=document.getElementById('boot');if(b){b.classList.add('boot--out');if(b.parentNode)b.parentNode.removeChild(b);}return 1})()`);
+    await sleep(180);
     const pt = await hitPoint(sel2);
     ok('折叠钮真能点到（没被盖住）', !!pt && pt.ok, pt && JSON.stringify(pt));
     if (pt && pt.ok) {
@@ -295,12 +301,13 @@ function getJSON(p) {
         peek && JSON.stringify(peek.rows));
       ok('按钮标了 aria-expanded=true', !!peek && peek.expanded === 'true', peek && peek.expanded);
       const pt2 = await hitPoint(sel2);
+      if (!pt2) console.log('DBG', JSON.stringify(await ev(`(function(){return {n:document.querySelectorAll('[data-card-recall]').length, mids:[].map.call(document.querySelectorAll('.msg[data-mid]'),function(e){return e.getAttribute('data-mid');}).slice(-6), view:document.body.dataset.view, hash:location.hash, peek:document.querySelectorAll('.cr-peek').length};})()`)));
       if (pt2 && pt2.ok) {
         await clickAt(pt2);
         await sleep(250);
         const gone = await ev(`!document.querySelector('.msg.cr-peek')`);
         ok('再点收起：清单没了', gone === true);
-      } else ok('再点收起：清单没了', false, '按钮找不到了');
+      } else ok('再点收起：清单没了', false, '按钮找不到了 ' + JSON.stringify(pt2));
     } else {
       ok('点开：插入撤件清单 .cr-peek', false, '跳过了（按钮点不到）');
       ok('清单逐张「（已撤回）原文」、张数对得上', false, '跳过了');

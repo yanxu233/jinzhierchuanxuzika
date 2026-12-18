@@ -34,6 +34,13 @@ function getJSON(port, p) { return new Promise((res, rej) => http.get({ host: '1
     await ev(`if(XZ.splash)XZ.splash.hide();var x=document.querySelector('.hello-x');if(x)x.click();1`);
     for (let i = 0; i < 80 && !await ev(`(()=>{const b=document.querySelector('.boot');return !b||b.classList.contains('boot--out')})()`); i++) await sleep(100);
     await sleep(800);
+    /* 公告卡是开屏退场之后才创建的（0.3.266 起「不点不关」）：固定时点去点会扑空，
+       卡盖住页面中段，后面打在「下雨」格上的真点全落在 .hello-note 上静默丢掉
+       （2026-12-01 实锤：rain point 的 hit 是 hello-note）。照 _smoke_drawer_tidy
+       的口径：轮询等它出现再收掉，只动量具，不碰应用代码。 */
+    for (let i = 0; i < 30 && !await ev(`!!document.querySelector('.hello')`); i++) await sleep(100);
+    await ev(`(function(){var b=document.getElementById('boot');if(b&&b.parentNode)b.parentNode.removeChild(b);var ok=document.querySelector('.hello-ok');if(ok)try{ok.click()}catch(e){}var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);return 1;})()`);
+    await sleep(200);
     /* 真时钟过 23 点：新档会按 ask 档弹夜间免打扰问询，.confirm 盖住所有点击点。
        这一支量的是天气按钮，先按「先不用」关掉它。 */
     await ev(`(()=>{for(var i=0;i<8;i++){var c=document.querySelector('.confirm');if(!c)break;var bs=[].slice.call(c.querySelectorAll('button'));var b=bs.filter(function(x){return /先不用|别再问我|不用了/.test(x.textContent);})[0]||bs[bs.length-1];if(!b)break;b.click();}return 1;})()`);
@@ -44,7 +51,7 @@ function getJSON(port, p) { return new Promise((res, rej) => http.get({ host: '1
     const menuPoint = await click('.cx-fab[data-act="menu"]');
     console.log('menu point', menuPoint);
     ok('真点击打开抽屉', await ev(`!!document.querySelector('.drawer-ov')`));
-    const weatherPoint = await click('.dw-tool[data-k="weather"]', true);
+    const weatherPoint = await click('.dw-wxg-sim', true);
     console.log('weather point', weatherPoint);
     ok('真触摸打开天气面板', await ev(`!!document.querySelector('.sheet') && document.querySelector('.sheet').textContent.indexOf('安安静静')>=0`), await ev(`document.querySelector('.sheet')&&document.querySelector('.sheet').className`));
     const rainPoint = await click('#wxGrid button[data-wx="rain"]', true);
@@ -78,6 +85,16 @@ function getJSON(port, p) { return new Promise((res, rej) => http.get({ host: '1
     ok('雨后有水珠', await ev(`!!document.querySelector('.atmo .atmo-drops')`));
     await ev(`XZ.weather.setWeather('clear')`); await sleep(350);
     ok('晴天只有淡光', await ev(`!!document.querySelector('.atmo .atmo-warm') && !document.querySelector('.atmo .rainfall')`));
+    /* 雪色两档（2026-12-01）：白＝html[data-snowcolor] 挂上、雪花染白；冰蓝＝回默认。
+       雪花颜色读的是 .flake 的 computed background-color（白天＝rgb(247,248,249)）。 */
+    await ev(`XZ.weather.setWeather('snow')`); await sleep(350);
+    await ev(`XZ.weather.setSnowColor('white')`); await sleep(200);
+    ok('雪色白：属性挂上', await ev(`document.documentElement.dataset.snowcolor==='white'`));
+    ok('雪色白：雪花染白', await ev(`(document.querySelector('.atmo .flake')?getComputedStyle(document.querySelector('.atmo .flake')).backgroundColor:'')==='rgb(247, 248, 249)'`), await ev(`document.querySelector('.atmo .flake')?getComputedStyle(document.querySelector('.atmo .flake')).backgroundColor:'no-flake'`));
+    ok('雪色白：写入存档', await ev(`JSON.parse(localStorage.getItem('xuzika-v1')).settings.snowColor==='white'`));
+    await ev(`XZ.weather.setSnowColor('ice')`); await sleep(200);
+    ok('雪色冰蓝：属性摘下', await ev(`!document.documentElement.hasAttribute('data-snowcolor')`));
+    ok('雪色冰蓝：雪花染回冰蓝', await ev(`(document.querySelector('.atmo .flake')?getComputedStyle(document.querySelector('.atmo .flake')).backgroundColor:'')==='rgb(138, 167, 189)'`), await ev(`document.querySelector('.atmo .flake')?getComputedStyle(document.querySelector('.atmo .flake')).backgroundColor:'no-flake'`));
     ok('无 JS 异常', errors.length === 0, errors.join(' | '));
     console.log(`RESULT ${pass} pass / ${fail} fail`);
     process.exitCode = fail ? 1 : 0;

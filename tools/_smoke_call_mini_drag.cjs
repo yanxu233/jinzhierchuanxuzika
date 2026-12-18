@@ -1,15 +1,14 @@
 /* ===========================================================
-   _smoke_call_mini_drag.cjs — 通话浮标小卡：放大 / 贴顶 / 压住话筒就收起话筒
-   2026-12-01（用户：「通话小框太小了无法盖住顶部栏的通话矢量图，
-                     而且无法自由拖动位置，无法移动到顶」）
+   _smoke_call_mini_drag.cjs — 通话浮标小卡：放大 / 贴顶 / 压住话筒也不藏话筒
+   2026-12-02（用户：小卡挪到右上角，通话图标会消失，挪开又出现）
    跑法：node tools/_smoke_call_mini_drag.cjs（自起 8781，CDP 需 Chrome）
 
    量四层：
-     A. 静态：上沿夹到 0（不再吃 cxSafeTop）／markCovered 三个落点／CSS v236 尺寸与 .is-covered；
+     A. 静态：上沿夹到 0（不再吃 cxSafeTop）／旧 is-covered 链已撤／v270 保留可见；
      B. 尺寸：折叠态比旧版 79×40 大（≥ 84×44），能整颗盖住 39px 的话筒；
      C. 拖动：拖到最上沿 → top === 0（旧版停在安全区 +8）；
-     D. 盖住话筒：小卡压住那枚钮时它挂 .is-covered、visibility:hidden，
-        命中测试落在小卡上；拖开 → 话筒回来；点「展开」回全屏 → 类名清掉；
+     D. 盖住话筒：压住时话筒仍可见、没有 .is-covered；拖开 → 仍可见；
+        点「展开」回全屏 → 小卡摘掉且话筒仍在；
      E. 默认位置（刚收成小卡）不动话筒；零异常。
    =========================================================== */
 'use strict';
@@ -59,15 +58,13 @@ function getJSON(p) {
     /m\.style\.top = Math\.max\(0, Math\.min\(host\.height - m\.offsetHeight - 8, parseFloat\(m\.style\.top\)/.test(cxJs) &&
     /lastY = Math\.max\(0, Math\.min\(hostH - mH - 8, oy \+ dy\)\)/.test(cxJs) &&
     !/Math\.max\(cxSafeTop\(\) \+ 8/.test(cxJs));
-  ok('A2 压住话筒的判定与清理都在（markCovered / clearCovered / 重挂顶栏时补认）',
-    /function markCovered\(\)/.test(cxJs) && /classList\.toggle\('is-covered', hit\)/.test(cxJs) &&
-    /XZ\.callMiniMark = markCovered/.test(cxJs) && /function clearCovered\(\)/.test(cxJs) &&
-    /if \(XZ\.callMiniMark\) XZ\.callMiniMark\(\)/.test(cxJs));
-  ok('A3 松手、翻面、落位都补一次判定',
-    /saveMiniPos\(\);\s*\n\s*markCovered\(\);/.test(cxJs) &&
-    (cxJs.match(/markCovered\(\);/g) || []).length >= 4);
-  ok('A4 CSS v236：放大一档＋被盖住的话筒收起',
-    /v236 · 通话小卡/.test(css) && /\.cx-fab\.is-covered\{visibility:hidden\}/.test(css) &&
+  ok('A2 旧的「压住就藏」链已撤掉',
+    !/markCovered|clearCovered|callMiniMark/.test(cxJs) && !/is-covered/.test(cxJs));
+  ok('A3 落位、翻面、松手都只处理位置，不再认通话钮',
+    !/callFabEl|markCovered|clearCovered/.test(cxJs.slice(cxJs.indexOf('function placeMini'), cxJs.indexOf('function bindMini'))) &&
+    (cxJs.match(/markCovered\(\);/g) || []).length === 0);
+  ok('A4 CSS v236 尺寸保留，v270 明确导航钮可见',
+    /v236 · 通话小卡/.test(css) && /\.cx-fab\.is-covered\{visibility:visible\}/.test(css) &&
     /\.call-mini \.cm-name\{font-size:13px;max-width:58px\}/.test(css) &&
     /\.call-mini \.cm-ava,\.call-mini \.cm-hang\{width:28px;height:28px\}/.test(css));
 
@@ -188,24 +185,24 @@ function getJSON(p) {
     ok('C1 上沿贴到 0（旧版停在安全区 +8）', r1.t === 0, 'top=' + r1.t);
     ok('C2 存的位置也落在 0', (await ev(`(function(){try{return JSON.parse(localStorage.getItem('xuzika-call-mini')).top}catch(e){return -1}})()`)) === 0);
 
-    console.log('  -- D. 压住话筒就收起话筒 --');
+    console.log('  -- D. 压住话筒也不隐藏 --');
     const frect = await ev(`(function(){var b=document.querySelector('.cx-fab[data-act="call"]').getBoundingClientRect();return {l:b.left,t:b.top,r:b.right,b:b.bottom}})()`);
     const overlap = r1.l < frect.r && r1.r > frect.l && r1.t < frect.b && r1.b > frect.t;
     ok('D0 这一下确实压住话筒（否则下面几条不成立）', overlap, JSON.stringify({ mini: r1, fab: frect }));
-    ok('D1 话筒挂 .is-covered 且不可见', (await ev(fabState)) === 'covered|hidden', await ev(fabState));
-    ok('D2 命中测试落在小卡上（整颗被盖住）', /call-mini/.test(await ev(`(function(){
+    ok('D1 压住时话筒仍可见、没有 .is-covered', (await ev(fabState)) === 'visible|visible', await ev(fabState));
+    ok('D2 小卡确实在命中测试最上层，话筒不再凭空消失', /call-mini/.test(await ev(`(function(){
       var f=document.querySelector('.cx-fab[data-act="call"]').getBoundingClientRect();
       var e=document.elementFromPoint(f.left+f.width/2,f.top+f.height/2);
       return e?String(e.className||e.tagName):'none';
     })()`)));
 
-    console.log('  -- D3. 拖开 → 话筒回来 --');
+    console.log('  -- D3. 拖开 → 话筒仍可见 --');
     await dragTo(VW - 60, 560);
     ok('D3 拖回下方后话筒恢复可见', (await ev(fabState)) === 'visible|visible', await ev(fabState));
 
     console.log('  -- D4. 展开回全屏 → 类名清掉 --');
     await dragTo(VW - 40, 0);
-    ok('D4 再压一次仍收起', (await ev(fabState)) === 'covered|hidden', await ev(fabState));
+    ok('D4 再压一次仍保持可见', (await ev(fabState)) === 'visible|visible', await ev(fabState));
     /* 小卡是折叠态：点一下摊开，再点「展开」回全屏 */
     const pt = await ev(`(function(){var b=document.querySelector('.call-mini').getBoundingClientRect();return {x:b.left+10,y:b.top+b.height/2}})()`);
     for (const t of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x: pt.x, y: pt.y, button: 'left', clickCount: 1 });
@@ -215,7 +212,7 @@ function getJSON(p) {
     for (const t of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x: pt2.x, y: pt2.y, button: 'left', clickCount: 1 });
     await sleep(350);
     ok('D6 回全屏且小卡摘掉', await ev(`!document.querySelector('.call-mini') && !!document.querySelector('.call-ov') && XZ.callState().view==='full'`));
-    ok('D7 话筒的 .is-covered 清掉了', (await ev(fabState)) === 'visible|visible', await ev(fabState));
+    ok('D7 话筒始终可见、小卡已摘', (await ev(fabState)) === 'visible|visible', await ev(fabState));
 
     await ev(`(function(){var b=document.querySelector('.call-ov [data-act="end"]');if(b)b.click();return 1})()`);
     await until(`!document.querySelector('.call-ov')`, 3000);

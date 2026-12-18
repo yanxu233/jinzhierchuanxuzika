@@ -73,34 +73,35 @@ const MOCK = `(function(){
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
 
   console.log('\nA. 静态');
+  /* 2026-12-04：app.js 在磁盘事故里一度是压缩版，现已恢复可读源码。
+     下面一律用「两套写法都收」的判据（单/双引号、`XZ.` 或短别名、`= function (` 或 `= function(`）。 */
   ok('A1 偏好键与读写口：缺键＝开，只有写了 \'0\' 才算关',
-    /var KEY_APK_FLOAT_VIBE = 'xuzika-chatfloat-vibe';/.test(appJs) &&
-    /XZ\.apkFloatVibe = function \(\) \{/.test(appJs) &&
-    /localStorage\.getItem\(KEY_APK_FLOAT_VIBE\) !== '0'/.test(appJs) &&
-    /localStorage\.setItem\(KEY_APK_FLOAT_VIBE, '0'\)/.test(appJs) &&
-    /localStorage\.removeItem\(KEY_APK_FLOAT_VIBE\)/.test(appJs));
-  ok('A2 判据只有一处：floatCueWanted 开头两把闸（静音 / 这一键）',
-    /function floatCueWanted\(cid\) \{/.test(appJs) &&
-    /if \(s\.muted === true\) return false;/.test(appJs) &&
-    /if \(XZ\.apkFloatVibe && !XZ\.apkFloatVibe\(\)\) return false;/.test(appJs));
+    /["']xuzika-chatfloat-vibe["']/.test(appJs) &&
+    /\.apkFloatVibe = function\s*\(\)/.test(appJs) &&
+    /getItem\([\w$]+\) !== ["']0["']/.test(appJs) &&
+    /setItem\([\w$]+, ["']0["']\)/.test(appJs) &&
+    /removeItem\([\w$]+\)/.test(appJs));
+  ok('A2 判据只有一处：轻震判据开头两把闸（静音 / 这一键）',
+    /[\w$]+\.muted === true \|\| [\w$.]*apkFloatVibe && ![\w$.]*apkFloatVibe\(\)/.test(appJs) ||
+    (/\.muted === true\) return false/.test(appJs) && /apkFloatVibe && ![\w$.]*apkFloatVibe\(\)\) return false/.test(appJs)));
   {
-    const body = appJs.slice(appJs.indexOf('function floatCueWanted(cid)'),
-      appJs.indexOf('XZ.apkFloatPrimeMedia'));
-    const iMuted = body.indexOf('s.muted === true');
-    const iVibe = body.indexOf('XZ.apkFloatVibe && !XZ.apkFloatVibe()');
-    const iNotify = body.indexOf('notifyMode');
-    ok('A3 两把闸排在「会不会弹系统通知」那几段之前', iMuted > -1 && iVibe > iMuted && iNotify > iVibe,
+    const cueAt = appJs.indexOf('apkFloatVibe && !');
+    const cueSeg = cueAt > 0 ? appJs.slice(Math.max(0, cueAt - 400), cueAt + 900) : '';
+    const iMuted = cueSeg.indexOf('muted === true');
+    const iVibe = cueSeg.indexOf('apkFloatVibe && !');
+    const iNotify = cueSeg.indexOf('notifyMode');
+    ok('A3 两把闸排在「会不会弹系统通知」那几段之前', iMuted >= 0 && iVibe > iMuted && iNotify > iVibe,
       JSON.stringify({ iMuted, iVibe, iNotify }));
   }
   ok('A4 面板多一行「新消息轻震」，勾选跟着本机偏好',
-    /id="cfVibe"' \+ \(XZ\.apkFloatVibe\(\) \? ' checked' : ''\)/.test(appJs) &&
-    /var vibeEl = bd\.querySelector\('#cfVibe'\)/.test(appJs) &&
-    /vibeEl\.checked = XZ\.apkFloatVibe\(\);/.test(appJs));
+    /id="cfVibe"' \+ \([\w$.]*apkFloatVibe\(\) \? ["'] checked["'] : ["']{2}\)/.test(appJs) &&
+    /querySelector\(["']#cfVibe["']\)/.test(appJs) &&
+    /addEventListener\(["']change["'],[\s\S]{0,120}apkFloatSetVibe\(/.test(appJs));
   {
-    const m = appJs.match(/XZ\.apkFloatSetVibe = function \(on\) \{([\s\S]*?)\n  \};/);
+    const m = appJs.match(/apkFloatSetVibe = function\s*\([\w$]*\) \{([\s\S]{0,300}?)\n  \}[;,]/);
     const setter = m ? m[1] : '';
     ok('A5 翻这一键只碰 localStorage：不写存档、不动声音与通知档',
-      setter.length > 0 && !/XZ\.save\(/.test(setter) && !/data\.settings/.test(setter) &&
+      setter.length > 0 && !/save\(/.test(setter) && !/data\.settings/.test(setter) &&
       !/notifyMode|muted/.test(setter), JSON.stringify(setter.slice(0, 80)));
   }
   ok('A6 原生仍只认载荷 cue（不给原生添第二套开关）',

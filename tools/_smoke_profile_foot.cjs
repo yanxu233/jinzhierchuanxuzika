@@ -141,7 +141,7 @@ function ok(name, cond, extra) {
 
     /* 2. 六个页签逐一打开，页面文本里都没有那两句 */
     const tabs = await ev(`Array.prototype.map.call(document.querySelectorAll('.pf-tab'), function(b){return b.dataset.k})`);
-    ok('六枚页签都在（2026-11-30 补外卖）',
+    ok('六枚页签都在（2026-11-30 补外卖；2026-12-16 撤掉小屋）',
       JSON.stringify(tabs.slice().sort()) === JSON.stringify(['bank', 'gift', 'letter', 'sched', 'status', 'takeout']),
       JSON.stringify(tabs));
     for (const k of tabs) {
@@ -159,7 +159,7 @@ function ok(name, cond, extra) {
     const ds = await ev(`(function(){var b=document.querySelector('.pf-span[data-s="week"]'); if(b){b.click(); return true} return false})()`);
     ok('日历可切到周档', ds === true);
     await sleep(150);
-    const closed = await ev(`(function(){var b=document.querySelector('#dsDone, .sheet-x, [data-act="close"]'); if(b){b.click(); return true} return false})()`);
+    const closed = await ev(`(function(){var b=document.querySelector('#dsDone') || document.querySelector('.ov .sheet-back') || document.querySelector('.ov .sheet-x') || document.querySelector('.sheet-x'); if(b){b.click(); return true} return false})()`);
     await sleep(250);
     ok('关掉日历后仍无页尾', await ev(`!document.querySelector('#pfFoot') && !document.querySelector('.pf-foot')`), 'closed=' + closed);
 

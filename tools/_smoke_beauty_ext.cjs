@@ -37,7 +37,12 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
   await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable'); await send('Network.setCacheDisabled', { cacheDisabled: true });
   await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 1000, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url: URL + '#/home' }); await sleep(900);
-  await ev(`(async()=>{try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}catch(e){}localStorage.removeItem('xuzika-v1');location.reload();return 1})()`);
+  /* 2026-12-04：开局原来还会 `localStorage.removeItem('xuzika-v1')` 再 reload。
+     那等于**背着应用**把主档删掉、却留着 xuzika-v1-meta 与 IDB 正本——真实刷新不会出现这种
+     残缺状态，而归档那套「空镜像 → 认领 IDB」正好会整份认领、把内存里没落盘的改动洗掉，
+     F「刷新持久」因此恒红（与本轮之前记的既有红同一条）。profile 本来就是新的，不必清档；
+     只留 SW 反注册（防旧壳缓存）。想从干净的装扮档起跑，在 F 前面用 API 清 look 就行。 */
+  await ev(`(async()=>{try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}catch(e){}return 1})()`);
   await sleep(1400);
   for (let i = 0; i < 50; i++) { if (await ev(`typeof XZ==='object'&&!!document.querySelector('#chatList')`)) break; await sleep(100) }
   await ev(`if(XZ.splash&&XZ.splash.hide)XZ.splash.hide()`); await sleep(300);
@@ -151,7 +156,8 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
   ok('删除方案（先确认再删）', (await ev(`XZ.beautySchemes().length`)) < n1, { n1, now: await ev(`XZ.beautySchemes().length`) });
 
   console.log('\n=== F. 刷新持久 ===');
-  await ev(`delete (XZ.data.settings.lookByCid||{})[XZ.contactId()]; XZ.data.settings.look.ext = {fs:19,tstyle:'pill',avShape:'square'}; XZ.flush();`);
+  await ev(`delete (XZ.data.settings.lookByCid||{})[XZ.contactId()]; XZ.data.settings.look.ext = {fs:19,tstyle:'pill',avShape:'square'}; XZ.save(); XZ.flush();`);
+  /* 读回主档（真刷新走的就是这一份）：这里守「写下去的是这份、读回来还是这份」。 */
   await ev(`XZ.load(); XZ.applyLook();`);
   ok('ext 刷新后还在', (await ev(`JSON.stringify(XZ.lookOf(XZ.contactId()).ext)`)).indexOf('"fs":19') >= 0, await ev(`JSON.stringify(XZ.lookOf(XZ.contactId()).ext)`));
   ok('时间样式跟着回来', (await ev(`document.documentElement.getAttribute('data-tstyle')`)) === 'pill', null);
@@ -175,7 +181,7 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
   await ev(`(function(){document.querySelectorAll('#lkGal .lk-gal-i')[1].click();return 1})()`); await sleep(200);
   ok('点第二张＝active 指过去', (await ev(`XZ.lookOf(XZ.contactId()).bg.active`)) === 1, await ev(`XZ.lookOf(XZ.contactId()).bg.active`));
   await sleep(400);
-  ok('壁纸挂到 --cx-img 且 data-cx=user', (await ev(`document.documentElement.getAttribute('data-cx')`)) === 'user' && String(await ev(`getComputedStyle(document.documentElement).getPropertyValue('--cx-img')`)).indexOf('data:image') >= 0,
+  ok('壁纸挂到 --cx-img 且 data-cx=user', (await ev(`document.documentElement.getAttribute('data-cx')`)) === 'user' && /(data:image|blob:)/.test(String(await ev(`getComputedStyle(document.documentElement).getPropertyValue('--cx-img')`))),
     { cx: await ev(`document.documentElement.getAttribute('data-cx')`) });
   await ev(`(function(){document.querySelectorAll('#lkGal .lk-gal-x')[0].click();return 1})()`); await sleep(200);
   ok('删掉第一张后只剩一张、active 收敛', (await ev(`XZ.lookOf(XZ.contactId()).bg.gallery.length`)) === 1 && (await ev(`XZ.lookOf(XZ.contactId()).bg.active`)) === 0,

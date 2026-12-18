@@ -37,8 +37,21 @@
   function topbar() {
     return '<header class="topbar">' +
       '<button class="tb" data-go="home" aria-label="返回聊天">' + XZ.icon.back + '</button>' +
-      '<span class="tb-title">虚拟精神体</span>' +
+      /* 标题＝换一位（2026-12-05 用户：「虚拟精神体……直接在侧边栏打开要可以切换联系人」）：
+         这一页从侧边栏进来时只是一个入口，不是「这一位」的专属页；点标题摊一份单聊名单。
+         长按头像进来时也认这一下（同一页，不另做第二套入口）。
+         ⚠ 小箭头用 SVG（不是文字）：`.tb-title` 的 textContent 仍是「虚拟精神体」，
+           老量具按那句断言，别换成「▾」这种字。 */
+      '<span class="tb-title tb-title-who" role="button" tabindex="0" data-act="who" ' +
+      'aria-label="虚拟精神体 · 换一位联系人" title="换一位联系人看">虚拟精神体' +
+      '<svg class="sp-who-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>' +
+      '</span>' +
       '<div class="tb-acts">' +
+      /* 2026-12-05：揉一揉搬出去成了独立页（#/rua）。这一页只负责看，
+         揉从这枚爪印过去——两页互相认得，但 UI 各是各的。 */
+      '<button class="tb" data-act="rua" type="button" aria-label="去揉一揉" title="去揉一揉">' +
+      (XZ.icon.paw || '') + '</button>' +
       '<button class="tb" data-act="hist" type="button" aria-label="历史记录" title="历史记录">' + XZ.icon.history + '</button>' +
       '<button class="tb" data-act="set" aria-label="设定虚拟精神体" title="设定虚拟精神体">' + XZ.icon.gear + '</button>' +
       '</div></header>';
@@ -88,6 +101,15 @@
       /* 太久没来那一场先带一条「离合」；首次与「再显现一次」同一口径。 */
       var forceSep = false;
 
+      /* 揉一揉的入门提示只出现到第一次真揉为止（本机记，不进存档）。 */
+      var PET_HINT_KEY = 'xz-spirit-pet-hint';
+      function petHintOn() {
+        try { return !localStorage.getItem(PET_HINT_KEY); } catch (e) { return false; }
+      }
+      function petHintDone() {
+        try { localStorage.setItem(PET_HINT_KEY, '1'); } catch (e) {}
+      }
+
       /* 实体化程度：把 solid 画成一句人话，别摆数字 */
       var solidWord = XZ.Spirit.solidWord;
 
@@ -126,17 +148,25 @@
           '</div>' +
           '<div class="sp-cat-wrap" id="spCatWrap">' +
           '<div class="sp-presence" aria-hidden="true"></div>' +
-          XZ.Spirit.pairSVG(cfg, m, cfgMe, mm, scene.size) + '</div>' +
+          XZ.Spirit.pairSVG(cfg, m, cfgMe, mm, scene.size) +
+          /* 揉一揉的入门提示（2026-12-05）：只给第一次来的人看一眼，
+             真揉过一下就写本机旗标，之后不再占版面。 */
+          (petHintOn() ? '<span class="sp-pet-tip" id="spPetTip">按住揉一揉</span>' : '') +
+          '</div>' +
           '<div class="sp-pair">' +
           '<div class="sp-person">' +
           '<span class="sp-person-k">' + XZ.esc(XZ.taWordOf(cid)) + '</span>' +
-          '<h1 class="sp-nm">' + XZ.esc(taName) + '</h1>' +
+          /* 名字＝设定入口（2026-12-05 用户报「无法设置名字」）：侧边栏那行写着「设名字」，
+             人第一反应是点名字，而不是去右上角找齿轮；点这里直接开设定、并落在这一只的页签上。 */
+          '<h1 class="sp-nm"><button class="sp-nm-tap" type="button" data-name="ta" ' +
+          'title="点一下改名字与样子" aria-label="改这一只的名字与样子">' + XZ.esc(taName) + '</button></h1>' +
           '<p class="sp-person-state">' + XZ.esc(XZ.Spirit.speciesName(cfg.species)) + ' · ' +
           XZ.esc(XZ.Spirit.moodName(cfg.species, m)) + ' · ' + XZ.esc(solidWord(m.solid)) + '</p></div>' +
           '<span class="sp-pair-mark" aria-hidden="true">／</span>' +
           '<div class="sp-person sp-person-me">' +
           '<span class="sp-person-k">我</span>' +
-          '<h2 class="sp-nm-me">' + XZ.esc(meName) + '</h2>' +
+          '<h2 class="sp-nm-me"><button class="sp-nm-tap" type="button" data-name="me" ' +
+          'title="点一下改名字与样子" aria-label="改我的这一只的名字与样子">' + XZ.esc(meName) + '</button></h2>' +
           '<p class="sp-person-state">' + XZ.esc(XZ.Spirit.speciesName(cfgMe.species)) + ' · ' +
           XZ.esc(XZ.Spirit.moodName(cfgMe.species, mm)) + ' · ' + XZ.esc(solidWord(mm.solid)) + '</p></div>' +
           '</div>' +
@@ -245,8 +275,10 @@
       }
 
       /* 设定面板：整页壳，顶部两枚页签切「TA 的猫 / 我的猫」，两张表单同一副骨架。
-         毛色/瞳色给预设色卡 + 自由取色；花纹四档；名字一行。 */
-      function openSettings() {
+         毛色/瞳色给预设色卡 + 自由取色；花纹四档；名字一行。
+         first＝先摊哪一只（'me' 从「我的」名字点进来时为 'me'；齿轮进来仍是 TA 那只）。 */
+      function openSettings(first) {
+        var pick = first === 'me' ? 'me' : 'ta';
         function formHTML(tag, cfg, ph) {
           function swatches(list, key, sel) {
             return list.map(function (o) {
@@ -306,12 +338,12 @@
         var body =
           '<div class="sp-set">' +
           '<div class="sp-tabs" id="spSetTabs">' +
-          '<button class="sp-tab sel" type="button" data-t="ta">' +
+          '<button class="sp-tab' + (pick === 'ta' ? ' sel' : '') + '" type="button" data-t="ta">' +
           XZ.esc(XZ.taWordOf(cid)) + ' 的' + XZ.esc(XZ.Spirit.speciesName(cfgTaNow.species)) + '</button>' +
-          '<button class="sp-tab" type="button" data-t="me">我的' + XZ.esc(XZ.Spirit.speciesName(cfgMeNow.species)) + '</button></div>' +
-          '<div class="sp-set-form" id="spFormTa">' +
+          '<button class="sp-tab' + (pick === 'me' ? ' sel' : '') + '" type="button" data-t="me">我的' + XZ.esc(XZ.Spirit.speciesName(cfgMeNow.species)) + '</button></div>' +
+          '<div class="sp-set-form" id="spFormTa"' + (pick === 'me' ? ' hidden' : '') + '>' +
           formHTML('ta', cfgTaNow, XZ.esc(XZ.taWordOf(cid)) + ' 的' + XZ.esc(XZ.Spirit.speciesName(cfgTaNow.species))) + '</div>' +
-          '<div class="sp-set-form" id="spFormMe" hidden>' +
+          '<div class="sp-set-form" id="spFormMe"' + (pick === 'ta' ? ' hidden' : '') + '>' +
           formHTML('me', cfgMeNow, '我的' + XZ.esc(XZ.Spirit.speciesName(cfgMeNow.species))) + '</div>' +
           '<section class="sp-set-card sp-paircard"><div class="sp-card-hd"><span>体 型</span><small>这一对之间的距离</small></div>' +
           '<div class="sp-pats" id="spSizes">' + sizeHTML(cfgTaNow.sizeMode) + '</div>' +
@@ -319,8 +351,10 @@
           '<p class="sp-set-note sp-set-foot">颜色随你定；两只的样子都可能被 TA 忽然换掉。</p>' +
           '</div>';
 
+        /* drafts 提到这一层：面板关掉时 onClose 还要再写一遍名字（有些 WebView 摘节点不派 change）。 */
+        var drafts = null;
         XZ.sheet('虚拟精神体 · 设定', body, function (bd) {
-          var drafts = { ta: XZ.Spirit.cfg(cid), me: XZ.Spirit.cfgMe(cid) };
+          drafts = { ta: XZ.Spirit.cfg(cid), me: XZ.Spirit.cfgMe(cid) };
           function formEl(tag) {
             return bd.querySelector(tag === 'ta' ? '#spFormTa' : '#spFormMe');
           }
@@ -387,7 +421,19 @@
           function bindForm(tag) {
             var f = formEl(tag);
             var nameEl = f.querySelector('#spSetName-' + tag);
-            nameEl.addEventListener('input', function () { drafts[tag].name = this.value; });
+            /* 名字边打边存（2026-12-05 用户报「无法设置名字」）：
+               以前只在 change（失焦）那一刻落账，打完字直接按返回/切页，面板被摘掉时
+               有些 WebView 不派 change——读起来就是「写了名字没留下」。
+               这里每敲一字只把名字这一格写进存档，不重画舞台（每字重画整只猫太费）；
+               颜色/形态仍走 commit，change 再把名字补齐并重画名牌。 */
+            function saveName() {
+              if (tag === 'ta') XZ.Spirit.setCfg(cid, { name: drafts.ta.name });
+              else XZ.Spirit.setCfgMe(cid, { name: drafts.me.name });
+            }
+            nameEl.addEventListener('input', function () {
+              drafts[tag].name = this.value;
+              saveName();
+            });
             /* change 也读一次：自动填充／脚本改值只派 change 不派 input，
                只挂 input 会让这类改动丢掉（量具实抓过）。 */
             nameEl.addEventListener('change', function () {
@@ -478,7 +524,17 @@
           });
           bindForm('ta');
           bindForm('me');
-        }, { full: true });
+        }, {
+          full: true,
+          /* 面板被程序关掉（返回键 / 切页 / 手势）时再把两个名字写一遍：这条路上
+             有的 WebView 不派 change。写的是 drafts，不碰颜色形态（它们点了就存了）。 */
+          onClose: function () {
+            if (!drafts) return;
+            XZ.Spirit.setCfg(cid, { name: drafts.ta.name });
+            XZ.Spirit.setCfgMe(cid, { name: drafts.me.name });
+            if (stageEl && stageEl.isConnected) { paintStage(); paintRead(); }
+          }
+        });
       }
 
       /* 历史记录（2026-11-21 六改，用户口径「右上角要有历史记录」）：
@@ -550,6 +606,34 @@
         }, { full: true });
       }
 
+      /* 换一位（2026-12-05）：侧边栏那一行进来的是「入口」，不是某一位的专属页，
+         所以这一页要能换人——点标题摊一份单聊名单，选谁就切到谁并重开这一页。
+         ⚠ 群不在名单里：群没有单独的一只精神体（mount 也把群挡回聊天页）。 */
+      function openWhoPicker() {
+        var list = XZ.contacts().filter(function (c) { return c.kind !== 'group'; });
+        if (list.length < 2) { XZ.toast('只有这一位联系人'); return; }
+        var rows = list.map(function (c) {
+          return '<button class="sp-who-row' + (c.id === cid ? ' on' : '') + '" type="button" ' +
+            'data-wcid="' + XZ.esc(c.id) + '">' +
+            '<span class="c-ava">' + XZ.faceHTML(c.id) + '</span>' +
+            '<span class="sp-who-nm">' + XZ.esc(c.name) + '</span>' +
+            (c.id === cid ? '<span class="sp-who-cur">当前</span>' : '') +
+            '</button>';
+        }).join('');
+        XZ.sheet('看谁的精神体', '<p class="hint">换一位就切到那一位，看的是他自己的那一只。</p>' +
+          '<div class="sp-who-list">' + rows + '</div>', function (bd) {
+          bd.querySelectorAll('[data-wcid]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var id = b.dataset.wcid;
+              XZ.closeSheet();
+              if (id === cid) return;
+              try { XZ.switchContact(id); } catch (e) {}
+              XZ.go('spirit?cid=' + encodeURIComponent(id));
+            });
+          });
+        });
+      }
+
       /* 进入即落一次「回来留着温度」的时间；太久没来，这一场先带一条「离 合」
          （旧版是在页脚单摆一句，现在并进观察卡的两条随机语境里）。 */
       var cfgNow = XZ.Spirit.cfg(cid);
@@ -575,16 +659,127 @@
       root.querySelector('[data-go]').addEventListener('click', function () {
         XZ.back('home');
       });
-      root.querySelector('[data-act="set"]').addEventListener('click', openSettings);
+      root.querySelector('[data-act="set"]').addEventListener('click', function () { openSettings(); });
       root.querySelector('[data-act="hist"]').addEventListener('click', openHistory);
+      /* 标题＝换一位；键盘（Enter／空格）也开。 */
+      var whoEl = root.querySelector('[data-act="who"]');
+      if (whoEl) {
+        whoEl.addEventListener('click', openWhoPicker);
+        whoEl.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+            e.preventDefault();
+            openWhoPicker();
+          }
+        });
+      }
+      /* 名字点一下＝开设定（并落在这一只的页签上）：侧边栏那行写着「设名字」，
+         人先去点名字，别逼他去右上角找齿轮。 */
+      stageEl.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest ? e.target.closest('[data-name]') : null;
+        if (!b) return;
+        openSettings(b.getAttribute('data-name'));
+      });
+      /* 去「揉一揉」那一页（只揉的独立页）；这一页仍是观察手记。 */
+      var ruaBtn = root.querySelector('[data-act="rua"]');
+      if (ruaBtn) ruaBtn.addEventListener('click', function () {
+        XZ.go('rua?cid=' + encodeURIComponent(cid));
+      });
 
       rollEl.addEventListener('click', reroll);
+
+      /* ---------- 揉一揉精神体（2026-12-05） ----------
+         鼠标/手指按在某一只有 data-who 的动物上来回揉：它被压扁一下、过一会儿回弹，
+         每揉一小段有一记很轻的木叩（像呼噜的节拍），揉够一阵它会出一声——
+         TA 的那只给一句短话，我的那只只报动作。不落消息、不进存档、不改神态：
+         跟踩雪/擦雾那两件解压互动同一口径（用户 2026-12-05：还有没有其他解压小互动）。
+         ⚠ 揉用 pointermove 的累计行程，不用 click：鼠标停住不动不算揉。
+         ⚠ 压扁加在**外层 g** 的 `.is-pet` 上，CSS 只动内层 `.sp-squish`：
+            外层 g 的 transform 是落位（translate/scale），不能拿来做受力形变。
+         ⚠ 手势落在动物上时 preventDefault，别让这一下变成滚页；页面其余地方照旧能滚。 */
+      var pet = { down: false, g: null, x: 0, y: 0, acc: 0, total: 0, snd: 0, offT: 0, quiet: 0 };
+      function petPick(a) { return a[Math.floor(Math.random() * a.length)]; }
+      function petDrop() {
+        if (pet.g) pet.g.classList.remove('is-pet');
+        pet.g = null;
+        pet.down = false;
+      }
+      function petSay(who) {
+        var wrap = stageEl.querySelector('#spCatWrap');
+        if (!wrap) return;
+        var old = wrap.querySelector('.sp-pet-say');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var ta = XZ.taWordOf(cid);
+        var lines = who === 'ta'
+          ? [ta + '：好了，再揉就秃了。', ta + '：…再揉一会儿。', ta + '：手拿开。', ta + '：呼噜。']
+          : ['它翻了个身，把肚子露出来。', '它眯起眼睛，尾巴慢慢扫了一下。', '它把脑袋往你手心里顶。'];
+        var n = document.createElement('span');
+        n.className = 'sp-pet-say';
+        n.textContent = petPick(lines);
+        wrap.appendChild(n);
+        setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 3200);
+      }
+      stageEl.addEventListener('pointerdown', function (e) {
+        var g = e.target && e.target.closest ? e.target.closest('g[data-who]') : null;
+        if (!g) return;
+        e.preventDefault();
+        pet.down = true; pet.g = g;
+        pet.x = e.clientX; pet.y = e.clientY;
+        pet.acc = 0; pet.total = 0;
+        g.classList.add('is-pet');
+        try { stageEl.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      stageEl.addEventListener('pointermove', function (e) {
+        if (!pet.down || !pet.g) return;
+        var dx = e.clientX - pet.x, dy = e.clientY - pet.y;
+        pet.x = e.clientX; pet.y = e.clientY;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        pet.acc += d; pet.total += d;
+        if (d > .5) {
+          pet.g.classList.add('is-pet');
+          if (pet.offT) { clearTimeout(pet.offT); pet.offT = 0; }
+          pet.offT = setTimeout(function () {
+            pet.offT = 0;
+            if (pet.g) pet.g.classList.remove('is-pet');
+          }, 170);
+        }
+        if (pet.total > 8 && petHintOn()) {
+          petHintDone();
+          var tip = stageEl.querySelector('#spPetTip');
+          if (tip && tip.parentNode) tip.parentNode.removeChild(tip);
+        }
+        if (pet.acc >= 26) {
+          pet.acc = 0;
+          if (Date.now() - pet.snd > 175) {
+            pet.snd = Date.now();
+            try { XZ.sound.tapVariant('wood', .18); } catch (err) {}
+          }
+        }
+        /* 揉够一阵（约 420px 行程）出一声，冷却 9 秒，免得一句话刷屏。 */
+        if (pet.total >= 420 && Date.now() - pet.quiet > 9000) {
+          pet.quiet = Date.now();
+          pet.total = 0;
+          petSay(pet.g.getAttribute('data-who'));
+        }
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
+        stageEl.addEventListener(t, function (e) {
+          if (!pet.down) return;
+          pet.down = false;
+          if (pet.offT) { clearTimeout(pet.offT); pet.offT = 0; }
+          var g = pet.g;
+          setTimeout(function () { if (g) g.classList.remove('is-pet'); }, 140);
+          pet.g = null;
+          try { stageEl.releasePointerCapture(e.pointerId); } catch (err) {}
+        });
+      });
 
       /* 不挂 document 级 xz:data：设定在面板里改、改完自己重画，
          神态与互动是内存里的随机场景，刷新才重掷——别让别处的 touch 把它洗掉。
          （历史账走 histAdd 自己 touch，那是另一本账，不参与这里的重画。） */
       return function () {
         if (washTimer) { clearTimeout(washTimer); washTimer = null; }
+        if (pet.offT) { clearTimeout(pet.offT); pet.offT = 0; }
+        petDrop();
         busy = false;
       };
     }

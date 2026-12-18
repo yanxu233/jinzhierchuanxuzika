@@ -68,12 +68,10 @@ body{
      现在跟 --haze-1/--haze-2 走，跟强调色同一支冰蓝（2026-11-17）。
      ⚠ 2026-11-28：顶上那团天光原来 .85 白，整页被它刷成白纸；收到 .5，
      壁纸与底下那两团灰雾才有层次。 */
-  /* 2026-11-29 光源：新增一束 --xzk-beam 斜光（白灰明度、零色相、不加图），
-     天光/地光仍走原来那两团径向渐变；夜里与用户壁纸档在下面各自关掉这束光。 */
+  /* 2026-11-29 光源：--xzk-beam 斜光＋--xzk-sky/--xzk-ground 天光地光。
+     三层都走白灰明度、零色相、不加图；夜里与用户壁纸档在下面统一关掉。 */
   background-image:
     linear-gradient(180deg,var(--veil),var(--veil)),
-    var(--xzk-beam,none),
-    radial-gradient(62% 44% at 16% 4%, rgba(255,255,255,.5), rgba(255,255,255,0) 72%),
     radial-gradient(56% 42% at 86% 12%, var(--haze-1), rgba(255,255,255,0) 74%),
     radial-gradient(64% 46% at 74% 96%, var(--haze-2), rgba(255,255,255,0) 74%),
     var(--bg-img, none);
@@ -87,6 +85,13 @@ body::before{
   content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.16;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.14'/%3E%3C/svg%3E");
   mix-blend-mode:overlay;
+}
+/* 昼间窗光单独一层：滑杆只改透明度，不用重算三组渐变。 */
+body::after{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:var(--xzk-beam,none),var(--xzk-sky,none),var(--xzk-ground,none);
+  background-size:cover;background-position:center;background-repeat:no-repeat;
+  opacity:var(--xzk-light-op,1);
 }
  ::selection{background:var(--accent-soft)}
  /* 输入光标跟全站那一支冰蓝走：不设的话是浏览器默认色，
@@ -121,10 +126,31 @@ a{color:inherit;text-decoration:none;touch-action:manipulation}
 }
 
 /* ===================== 壳 ===================== */
+/* ⚠ 2026-12-03（小米 civi4「进去是大长屏，屏幕适配没正常显示手机端」）：
+   限宽与居中从基础规则挪进下面的 (hover:hover) 桌面档。
+   触屏设备绝不能限 430px——APK 的 WebView 若没按 device-width 布局（或
+   大屏机低 DPR、浏览器开了桌面版），视口会报 980px：限宽一命中就画成
+   居中的窄条、两边大片留白、文字整体缩小，正是用户截图的样子。
+   限宽本来就是「桌上摆一台手机」的桌面隐喻，不是手机自己的形状。 */
 .app{
-  position:relative;z-index:1;width:100%;max-width:430px;margin:0 auto;
-  height:100vh;height:calc(100dvh - var(--xzk-kb,0px));background:transparent;
+  position:relative;z-index:1;width:100%;margin:0;
+  height:100vh;background:transparent;
   overflow:hidden;display:flex;flex-direction:column;
+}
+/* ⚠ 2026-12-04（真我 GT Neo 闪速版 · APK＋网页：聊天页只画上半屏、设置页滑不动）
+   dvh 那档必须放进 @supports 里再跟 --xzk-kb 一起算。
+   老内核（Chrome <108／X5／ROM 自带的旧 WebView）不认识 dvh，但这一条里带
+   var()：解析期不校验，**计算期**才发现单位不认识 → 整条声明作废成 unset，
+   height 回 auto——不会退回上面那条 100vh。于是 .app 变成「按内容撑高」：
+     · 聊天页内容矮 → 只占上半屏，下半屏是画布；
+     · 设置页内容比屏还高 → .vbody 没有溢出量、body 又是 overflow:hidden
+       → 整页滑不动（下面几行永远看不到）。
+   量具 tools/_smoke_app_height_dvh.cjs。⚠ 别把 dvh 写回不带守卫的那一行。 */
+@supports (height:100dvh){
+  .app{height:calc(100dvh - var(--xzk-kb,0px))}
+}
+@media (hover:hover){
+  .app{max-width:430px;margin:0 auto}
 }
 /* ---------- 键盘开着时锁根滚动层（2026-11-28 红米 K80 APK 第四报） ----------
    APK 边到边：键盘只缩 visualViewport、不缩布局视口，html/body 还是整屏高，
@@ -135,7 +161,9 @@ a{color:inherit;text-decoration:none;touch-action:manipulation}
    推不动（WebView 聚焦时的程序性平移另由 viewport.js 的 scroll 归零兜住）。
    键盘一收 data-kb 摘掉，这条自动还原，桌面浏览器量不到键盘、从不命中。 */
 html[data-kb]{overflow:hidden}
-@media (min-width:520px){
+/* ⚠ 触屏宽视口（小米 civi4）不得命中：只认有鼠标的桌面。
+   宽度一个条件不够——APK/浏览器放大后触屏也会报 ≥520px。 */
+@media (min-width:520px) and (hover:hover){
   /* 宽屏上别把 430px 的窄条浮在空白里 —— 露出两侧的底色看着像一条灰带。
      改成「一台设备放在桌上」：外面是桌面，.app 自己是圆角、有边、有影。 */
   body{background-color:var(--bg-2)}
@@ -147,9 +175,13 @@ html[data-kb]{overflow:hidden}
       var(--shadow-app),
       var(--shadow-sm);
     margin-top:18px;margin-bottom:18px;
-    height:calc(100vh - 36px);height:calc(100dvh - 36px - var(--xzk-kb,0px));
+    height:calc(100vh - 36px);
     border:1px solid var(--edge-lit-soft);
     overflow:hidden;
+  }
+  /* 同上：dvh 只给认识它的内核（见 .app 基段那条注释） */
+  @supports (height:100dvh){
+    .app{height:calc(100dvh - 36px - var(--xzk-kb,0px))}
   }
   /* 屏内那层底：设备自己的底色＋一点天光。
      ⚠ 2026-11-28：这层是**不透明**的，body 上那道 --veil 压暗层原本到壳里就断了，
@@ -158,11 +190,13 @@ html[data-kb]{overflow:hidden}
      （压深底色那两轮被用户否了：「太灰了不好看」「太暗沉，还不如原来的好看」）。 */
   .app::before{
     content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
-    background:
-      linear-gradient(180deg,var(--veil),var(--veil)),
-      var(--xzk-beam,none),
-      radial-gradient(120% 60% at 50% -10%, rgba(255,255,255,.55), rgba(255,255,255,0) 70%),
-      var(--bg);
+    background:linear-gradient(180deg,var(--veil),var(--veil)),var(--bg);
+  }
+  .app::after{
+    content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+    background-image:var(--xzk-beam,none),var(--xzk-sky,none),var(--xzk-ground,none);
+    background-size:cover;background-position:center;background-repeat:no-repeat;
+    opacity:var(--xzk-light-op,1);
   }
   html[data-theme="night"] .app::before{
     background:
@@ -178,8 +212,7 @@ html[data-kb]{overflow:hidden}
    窄屏本来 .app 就是透明的，这一条主要补宽屏那套。 */
 /* 斜窗光只在白天、且没上传自己的壁纸时出现：夜里那束白光会把深底刷灰，
    用户壁纸是他的图，不能被我的光盖住——两处都把变量关成 none（比逐条改 background 稳）。 */
-html[data-theme="night"]{--xzk-beam:none}
-html[data-bg="user"]{--xzk-beam:none}
+html[data-theme="night"],html[data-bg="user"]{--xzk-beam:none;--xzk-sky:none;--xzk-ground:none;--xzk-light-op:0!important}
 html[data-bg="user"] .app{background:transparent}
 html[data-bg="user"] .app::before{
   background:radial-gradient(120% 60% at 50% -10%, rgba(255,255,255,.46), rgba(255,255,255,0) 72%);
@@ -195,8 +228,11 @@ html[data-theme="night"][data-bg="user"] .app::before{
 html.xz-fs body{background-color:var(--bg);background-attachment:scroll}
 html.xz-fs .app{
   width:100vw;max-width:none;margin:0;
-  height:100vh;height:calc(100dvh - var(--xzk-kb,0px));
+  height:100vh;
   border:0;border-radius:0;box-shadow:none;
+}
+@supports (height:100dvh){
+  html.xz-fs .app{height:calc(100dvh - var(--xzk-kb,0px))}
 }
 .stage{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1}
 .view{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -427,7 +463,7 @@ html[data-theme="night"] .pbtn:not(.ghost){
 .snd-tones > button:disabled{opacity:.5;cursor:default}
 .snd-tones .pbtn.ghost{min-width:0}
 .snd-tones .snd-file{flex:0 0 100%;font-size:10px;color:var(--text-3);line-height:1.6}
-#sndTapVol{padding:0;height:auto}
+.snd-vol-range{padding:0;height:auto}
 
 .field{display:block;margin-bottom:14px}
 .field > span{display:block;font-family:var(--f-sans);font-size:10px;letter-spacing:.1em;color:var(--text-3);margin-bottom:7px}
@@ -654,6 +690,23 @@ html[data-theme="night"] .pbtn:not(.ghost){
    设置这种纯表单的层不需要边改边看，铺满更省眼。
    只改壳，不动页眉与零件——返回键还在左上角原位。 */
 .ov-full{align-items:stretch}
+/* 2026-12-15（轻合并）：三页签之间原地切换，不重播入场动画（否则整页一动＝屏幕抖动）。
+   只给 opts.quiet 的层；别处打开弹层照旧播 shup/shfull。 */
+.ov.ov-quiet,.ov.ov-quiet .sheet,.ov.ov-quiet .sheet-full{animation:none}
+/* 字卡库那两张整页面板：页眉与字卡库页顶栏同一高度（52px）＋返回键同一落点，
+   顶部三页签「聊天字卡 | 日程 | 状态」在三个页签里纵向位置一字不差。 */
+.ov.lib-sheet .sheet-hd{
+  min-height:calc(52px + var(--xzk-safe-top,0px));
+  padding:calc(10px + var(--xzk-safe-top,0px)) 16px 8px;
+}
+.ov.lib-sheet .sheet-back{top:calc(10px + var(--xzk-safe-top,0px))}
+.ov.lib-sheet .sheet-hd b{font-family:var(--f-sans);font-weight:500;letter-spacing:.06em;text-indent:.06em}
+/* 面板里的三页签钉在顶部：字卡库页的页签本来就不随列表滚，这里对齐同一手感；
+   padding-top:8 补回 .sheet-bd 原来的上内距，页签内容顶在 y=60，与字卡库页一字不差。 */
+.ov.lib-sheet .sheet-bd{padding-top:0}
+.ov.lib-sheet #libUse{
+  position:sticky;top:0;z-index:3;padding-top:8px;background:var(--bg);
+}
 .sheet-full{
   height:100%;max-height:100%;border:0;border-radius:0;
   /* 抽屉那套 --sheet-bg 是 .97：小面积看不出来，铺满整页就有灰字浮上来。
@@ -678,12 +731,24 @@ html[data-theme="night"] .pbtn:not(.ghost){
   display:flex;flex-direction:column;gap:9px;
   margin:2px 0 14px;padding:16px 14px;border-radius:var(--radius-sm);
   border:1px solid var(--edge-hair);overflow:hidden;background-color:var(--bg);
-  background-image:linear-gradient(180deg,var(--veil),var(--veil)),var(--bg-img,none);
+  background-image:
+    linear-gradient(180deg,var(--veil),var(--veil)),
+    radial-gradient(56% 42% at 86% 12%, var(--haze-1), rgba(255,255,255,0) 74%),
+    radial-gradient(64% 46% at 74% 96%, var(--haze-2), rgba(255,255,255,0) 74%),
+    var(--bg-img,none);
   background-size:cover;background-position:center;background-repeat:no-repeat;
 }
+/* 预览与真聊天同一层窗光；内容压在它上面。 */
+.lk-pv::after{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background-image:var(--xzk-beam,none),var(--xzk-sky,none),var(--xzk-ground,none);
+  background-size:cover;background-position:center;background-repeat:no-repeat;
+  opacity:var(--xzk-light-op,1);
+}
+.lk-pv > *{position:relative;z-index:1}
 /* 右上角一枚「预览」，说清这一块是跟着下面变的样子，不是聊天页本身 */
 .lk-pv::before{
-  content:"预览";position:absolute;right:10px;top:8px;
+  content:"预览";position:absolute;right:10px;top:8px;z-index:2;
   font-family:var(--f-sans);font-size:11px;letter-spacing:.1em;color:var(--text-3);opacity:.8;
 }
 .lk-pv .msg{gap:7px}
@@ -1214,6 +1279,8 @@ html[data-theme="night"] .boot-guide .boot-guide-sub{color:#9aa4b0}
 }
 .toast{
   pointer-events:none;max-width:320px;text-align:center;
+  /* ⚠ 2026-12-07 试过灰底（#dcdcdc＋墨字、14px 圆角），用户判「比黑色还丑，
+     还不如黑色」——回退黑底白字。别再按「全站灰所以提示也要灰」改一遍。 */
   background:var(--scrim-toast);color:#fff;
   font-size:12.5px;line-height:1.6;padding:9px 16px;border-radius:999px;
   box-shadow:var(--shadow-float);
@@ -1246,7 +1313,9 @@ html[data-theme="night"] .boot-guide .boot-guide-sub{color:#9aa4b0}
 ::view-transition-old(root){animation:vtout .16s ease both}
 ::view-transition-new(root){animation:vtin .22s cubic-bezier(.22,.8,.3,1) both}
 @keyframes vtout{from{opacity:1}to{opacity:0}}
-@keyframes vtin{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+/* ⚠ 2026-12-08（v408）：入场不再带 translateY（原来是 +7px 落下）。
+   整页一起落，顶栏就跟着「莫名上下动一下」；跳页只做淡入，位移交给体块那两条 nav-*。 */
+@keyframes vtin{from{opacity:0}to{opacity:1}}
 /* 切页快照摘玻璃（2026-11-19）：过渡期间页面被截成快照，backdrop-filter
    采样不到背景层，顶栏圆钮等玻璃件在部分机型上直接渲染成黑色块，
    模糊本身也让快照生成变慢（切页动画显得延迟）。html.xz-vt 由 app.js
@@ -1392,23 +1461,36 @@ body{font-variant-numeric:tabular-nums}
 .lk-prevt{flex:1 1 auto;font-size:12px;color:var(--text-2)}
 
 /* 全站横滑翻页：手指跟手时只移动当前页，松手后接横向 View Transition。 */
-.stage > .view{position:relative;will-change:transform}
+/* ⚠ 2026-12-08（v408）：`will-change:transform` 不再常驻在每一页上——整页长期被
+   提成合成层，滚动时顶栏那几枚 backdrop-filter 要在合成层上重新取样（部分 WebView
+   直接把取不到的样渲成暗块），也白占一份显存。只在真拖动/旧页 ghost 上开。 */
+.stage > .view{position:relative}
 .stage > .view.xz-page-ghost,.view.xz-page-ghost{
   position:absolute!important;inset:0;z-index:4;margin:0;pointer-events:none;
   background:var(--bg);will-change:transform;
+  /* 抽屉那条 v375 的课：ColorOS/Mali 在 transform＋半透明叠层交叉时会把层来回翻面。 */
+  -webkit-backface-visibility:hidden;backface-visibility:hidden;
 }
-.stage > .view.xz-swiping{transition:none;cursor:grabbing}
-.stage > .view.xz-swiping[data-swipe-dir="back"]{box-shadow:inset 18px 0 28px var(--scrim-soft)}
-.stage > .view.xz-swiping[data-swipe-dir="forward"]{box-shadow:inset -18px 0 28px var(--scrim-soft)}
+.stage > .view.xz-swiping{
+  transition:none;cursor:grabbing;will-change:transform;
+  -webkit-backface-visibility:hidden;backface-visibility:hidden;
+}
+/* ⚠ 拖动时那圈 `inset 18px 0 28px var(--scrim-soft)` 深色内阴影已撤（v408）：
+   18~28px 的 30% 近黑压在整页左右边缘，顶栏那片没有任何内容的留白上最显眼，
+   读作「顶部栏莫名其妙有黑影」。深度提示只留一道 1px 发丝线，不再是一道黑边。 */
+.stage > .view.xz-swiping[data-swipe-dir="back"]{box-shadow:inset 1px 0 0 var(--edge-strong)}
+.stage > .view.xz-swiping[data-swipe-dir="forward"]{box-shadow:inset -1px 0 0 var(--edge-strong)}
 html.xz-swiping,html.xz-swiping *{user-select:none!important;-webkit-user-select:none!important}
 html[data-nav-dir="back"]::view-transition-old(root){animation:nav-back-out .26s cubic-bezier(.22,.8,.3,1) both}
 html[data-nav-dir="back"]::view-transition-new(root){animation:nav-back-in .26s cubic-bezier(.22,.8,.3,1) both}
 html[data-nav-dir="forward"]::view-transition-old(root){animation:nav-forward-out .26s cubic-bezier(.22,.8,.3,1) both}
 html[data-nav-dir="forward"]::view-transition-new(root){animation:nav-forward-in .26s cubic-bezier(.22,.8,.3,1) both}
-@keyframes nav-back-out{from{transform:translateX(var(--xz-swipe-dx,0px));opacity:1}to{transform:translateX(100%);opacity:.96}}
-@keyframes nav-back-in{from{transform:translateX(-22%);opacity:.72}to{transform:translateX(0);opacity:1}}
-@keyframes nav-forward-out{from{transform:translateX(var(--xz-swipe-dx,0px));opacity:1}to{transform:translateX(-100%);opacity:.96}}
-@keyframes nav-forward-in{from{transform:translateX(22%);opacity:.72}to{transform:translateX(0);opacity:1}}
+/* ⚠ 切页这层**不加 opacity**（v408）：整页半透明糊在浅底上就是一层膜
+   （2026-12-03 荣耀 gt90 那条课，横滑那条已经吃过一次）。位移动画本身就够说明方向。 */
+@keyframes nav-back-out{from{transform:translateX(var(--xz-swipe-dx,0px))}to{transform:translateX(100%)}}
+@keyframes nav-back-in{from{transform:translateX(-22%)}to{transform:translateX(0)}}
+@keyframes nav-forward-out{from{transform:translateX(var(--xz-swipe-dx,0px))}to{transform:translateX(-100%)}}
+@keyframes nav-forward-in{from{transform:translateX(22%)}to{transform:translateX(0)}}
 @media (prefers-reduced-motion:reduce){
   html[data-nav-dir]::view-transition-old(root),html[data-nav-dir]::view-transition-new(root){animation:none!important}
   .stage > .view.xz-swiping{box-shadow:none}

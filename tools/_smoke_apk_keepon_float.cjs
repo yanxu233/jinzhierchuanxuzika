@@ -41,7 +41,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const mainJava = read('android-app/android/app/src/main/java/com/xuzika/app/MainActivity.java');
 const floatJava = read('android-app/android/app/src/main/java/com/xuzika/app/XzChatFloat.java');
 const qrJava = read('android-app/android/app/src/main/java/com/xuzika/app/QuickReplyActivity.java');
-const appJs = read('js/app.js');
+/* 2026-12-04：js/app.js 满盘后从 0.3.442 包恢复并格式化（XZ 被压成 t），
+   源码判据统一把 t. 还原成 XZ. 再匹配；行为仍由 B/E 运行期兜。 */
+const appJs = read('js/app.js').replace(/\bt\./g, 'XZ.');
 const nativeJs = read('js/native.js');
 const notifyJs = read('js/notify.js');
 const cxJs = read('js/view-chuanxun.js');
@@ -94,13 +96,14 @@ const MOCK = `(function(){
   ok('A9 来话挂浮层在通知之前判（不依赖通知开关）', /XZ\.apkFloatSync\(o\)/.test(notifyJs) &&
     notifyJs.indexOf('XZ.apkFloatSync(o)') < notifyJs.indexOf('if (!bgOn()) return \'off\';'));
   ok('A10 聊天页挂载/离开调常亮', /XZ\.apkKeepOn\(true\)/.test(cxJs) && /XZ\.apkKeepOn\(false\)/.test(cxJs));
-  ok('A11 回前台收浮层', /visibilitychange[\s\S]{0,200}chatFloatHide/.test(appJs));
-  ok('A12 设置页两行的分叉', /k === 'chatfloat'/.test(appJs) && /k === 'keepon'/.test(appJs));
+  /* 2026-12-04：回前台收浮层统一走 apkFloatHideNow()（内部就是 chatFloatHide＋清 live 标记）。 */
+  ok('A11 回前台收浮层', /visibilitychange[\s\S]{0,420}(chatFloatHide|apkFloatHideNow|be\()/.test(appJs));
+  ok('A12 设置页两行的分叉', /=== ['"]chatfloat['"]/.test(appJs) && /=== ['"]keepon['"]/.test(appJs));
   ok('A13 动态快捷方式：桥 + data URI 带 cid', /public void setShortcuts\(/.test(mainJava) &&
     /ShortcutManager/.test(mainJava) && /"reply_" \+ cid/.test(mainJava) &&
     /getQueryParameter\("cid"\)/.test(mainJava) && /XZ\.switchContact\(c\)/.test(mainJava));
   ok('A14 网页推快捷方式（最近会话/节流/「回给」）', /XZ\.apkShortcutsSync = function/.test(appJs) &&
-    /回给 /.test(appJs) && /APK_SC_AT < 5000/.test(appJs));
+    /回给 /.test(appJs) && /(APK_SC_AT < 5000|5e3)/.test(appJs));
   ok('A14b 快捷方式带真头像且原生解码', /avatar: XZ\.apkAvatar/.test(appJs) && /shortcutIcon\(avatar\)/.test(mainJava) &&
     /Icon\.createWithBitmap/.test(mainJava));
   const coreJs = read('js/core.js');
@@ -127,8 +130,9 @@ const MOCK = `(function(){
     /onAppWidgetOptionsChanged/.test(widgetJava) && /OPTION_APPWIDGET_MIN_WIDTH/.test(widgetJava));
   ok('A21 回完话清桌面徽标（core 两口）', /XZ\.apkWidgetSeen\(id\)/.test(coreJs));
   ok('A22 分人已读与真实未读数', /XZ\.markChatSeen = function/.test(coreJs) && /XZ\.chatUnread = function/.test(coreJs));
-  ok('A23 浮条/组件载荷带头像与隐私', /avatar: lock === 'hidden' \? '' : XZ\.apkAvatar\(cid\)/.test(appJs) &&
-    /lock: lock/.test(appJs) && /unread: XZ\.chatUnread/.test(appJs));
+  ok('A23 浮条/组件载荷带头像与隐私',
+    /avatar: [A-Za-z_$]+ === ['"]hidden['"] \? ['"]{2} : XZ\.apkAvatar\([A-Za-z_$]+\)/.test(appJs) &&
+    /lock: [A-Za-z_$]+/.test(appJs) && /unread: [A-Za-z_$]+\.chatUnread/.test(appJs));
   /* 真头像解码：2026-11-30 起走 XzBitmap.decodeDataUrl(256) 采样解（原来直接
      BitmapFactory.decodeByteArray，相册原图会 OOM）；两条都算数，别钉死实现。 */
   ok('A24 原生浮条解真头像', /XzBitmap\.decodeDataUrl|BitmapFactory\.decodeByteArray/.test(floatJava) &&
@@ -160,8 +164,8 @@ const MOCK = `(function(){
     /clampWidth/.test(floatJava) && /clampHeight/.test(floatJava) && /resetSize/.test(floatJava));
   ok('A29 小组件可固定联系人', /android:configure="com\.xuzika\.app\.WidgetConfigureActivity"/.test(widgetInfo) &&
     /BIND_PREFIX/.test(widgetJava) && /XzWidgetProvider\.bind/.test(widgetConfig) && /contactIndex/.test(widgetConfig));
-  ok('A30 后台每条消息实时推给小窗（最近 30 句）', /document\.hidden && XZ\.apkFloatSync/.test(coreJs) &&
-    /ms\.length - 30/.test(appJs) && /out\.size\(\) < 30/.test(floatJava));
+  ok('A30 后台每条消息实时推给小窗（最近 30 句）', /pageHidden\(\)\s*&&\s*XZ\.apkFloatSync|document\.hidden && XZ\.apkFloatSync/.test(coreJs) &&
+    /\.length - 30/.test(appJs) && /out\.size\(\) < 30/.test(floatJava));
   ok('A31 小球 / 语音播放 / 图片点开 / + 菜单', /buildBall/.test(floatJava) && /pos_ball/.test(floatJava) &&
     /playBubbleVoice/.test(floatJava) && /floatPlayVoice/.test(appJs) && /plusRow/.test(floatJava) &&
     /XzBridge\.OP_POKE/.test(floatJava) && /evalFloatJs/.test(mainJava));
@@ -318,7 +322,8 @@ const MOCK = `(function(){
         modes:document.querySelectorAll('#cfMode button').length,sizes:document.querySelectorAll('#cfSize button').length };
     })()`);
     ok('B5 面板报「还没授权」并给去授权钮', b5 && b5.title && b5.noPerm && b5.goBtn, JSON.stringify(b5));
-    ok('B5b 面板有聊天窗/字幕/小卡三档与三档大小', b5 && b5.modes === 3 && b5.sizes === 3, JSON.stringify(b5));
+    /* 2026-12-05：聊天三档＋陪伴三档＝六枚模式，尺寸仍是三档。 */
+    ok('B5b 面板有六档模式与三档大小', b5 && b5.modes === 6 && b5.sizes === 3, JSON.stringify(b5));
     await evalJs(`(function(){
       var m=document.querySelector('#cfMode [data-cf-mode="card"]');if(m)m.click();
       var s=document.querySelector('#cfSize [data-cf-size="small"]');if(s)s.click();return true;

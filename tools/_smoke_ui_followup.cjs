@@ -55,7 +55,7 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
     await sleep(1000);
     ok('第一步：正在呼叫', String(await ev(`document.querySelector('#ckTryScreen .cs-try-line').textContent`)).indexOf('接通') > -1);
     await sleep(900);
-    ok('第二步：通话中按增频档写字', /每 \d+~\d+ 秒/.test(String(await ev(`document.querySelector('#ckTryScreen .cs-try-line').textContent`))));
+    ok('第二步：通话中按增频档写字', (function (s) { return /每 \d+~\d+ 秒/.test(s) || /各挑各的|话痨|不紧不慢|安静/.test(s); })(String(await ev(`document.querySelector('#ckTryScreen .cs-try-line').textContent`))));
     await sleep(950);
     ok('走完回到初始', String(await ev(`document.querySelector('#ckTryBtn').textContent`)) === '走一遍');
     ok('只画不拨号（没有真通话层）', await ev(`!document.querySelector('.call-ov')`));

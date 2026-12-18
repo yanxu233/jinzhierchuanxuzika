@@ -144,6 +144,73 @@ function main() {
   } else {
     if (changelogMatch[2] !== versionMatch[2]) fail('首条更新记录与 XZ.VERSION 不一致');
     if (changelogMatch[4] !== dateMatch[2]) fail('首条更新记录与 XZ.VERSION_DATE 不一致');
+    /* 线上版本探测文件必须与这一版同号：写旧了每次打开都提示更新，
+       写新了永远不提示。构建时 dist 那份会从 js/version.js 重出。 */
+    let vj = null;
+    try { vj = JSON.parse(read('version.json')); }
+    catch (e) { fail('version.json 读不出来或不是合法 JSON'); }
+    if (vj) {
+      if (String(vj.ver || '') !== versionMatch[2]) {
+        fail(`version.json 的 ver（${vj.ver || '空'}）与 XZ.VERSION（${versionMatch[2]}）不一致`);
+      }
+      if (String(vj.date || '') !== dateMatch[2]) {
+        fail(`version.json 的 date（${vj.date || '空'}）与 XZ.VERSION_DATE（${dateMatch[2]}）不一致`);
+      }
+    }
+  }
+
+  /* 公告摘要（js/changelog-head.js）是生成物：必须与 changelog 首条逐字一致，
+     否则开屏公告会一直报旧版本。漂了当场判红，重跑 gen-changelog-head 即可。 */
+  try {
+    const headSrc = read('js/changelog-head.js');
+    const sandboxLog = { window: {} }, sandboxHead = { window: {} };
+    vm.runInNewContext(changelogSrc, sandboxLog, { filename: 'js/changelog.js' });
+    vm.runInNewContext(headSrc, sandboxHead, { filename: 'js/changelog-head.js' });
+    const arr = sandboxLog.window.XZ && sandboxLog.window.XZ.CHANGELOG;
+    const head = sandboxHead.window.XZ && sandboxHead.window.XZ.CHANGELOG_HEAD;
+    if (!Array.isArray(arr) || !arr.length || !head) {
+      fail('js/changelog-head.js 缺失或没有 XZ.CHANGELOG_HEAD');
+    } else {
+      const first = arr[0] || {}, day = first.d || '';
+      const itemCat = (t) => {
+        const s = String(t == null ? '' : t).trim();
+        const head = s.split(/[：:]/)[0];
+        if (/新增|新添|添加/.test(head)) return 'new';
+        if (/^(修|顺修|修好|修复|修掉|修完)/.test(s)) return 'fix';
+        if (/修复|修好|修掉|顺修|解决/.test(head)) return 'fix';
+        if (/修复|修好|修掉|顺修/.test(s)) return 'fix';
+        if (/新增|新添|补上|补全/.test(s)) return 'new';
+        if (/^(加上|加入|多出)/.test(s)) return 'new';
+        return 'improve';
+      };
+      const today = [];
+      const seen = Object.create(null);
+      let dayVersions = 0, dayCount = 0;
+      for (const entry of arr) {
+        if (!entry || !day || entry.d !== day) continue;
+        const its = Array.isArray(entry.items) ? entry.items : [];
+        if (!its.length) continue;
+        const key = [entry.v || '', entry.name || '', its.join('\u0001')].join('\u0002');
+        if (seen[key]) continue;
+        seen[key] = 1;
+        dayVersions++;
+        dayCount += its.length;
+        today.push({
+          v: entry.v || '',
+          name: entry.name || '',
+          items: its.map((t) => ({ t: String(t), cat: itemCat(t) }))
+        });
+      }
+      const want = {
+        v: first.v || '', d: day, name: first.name || '',
+        items: first.items || [], dayVersions, dayCount, today
+      };
+      if (JSON.stringify(head) !== JSON.stringify(want)) {
+        fail('js/changelog-head.js 与 changelog 首条不同步：重跑 node tools/gen-changelog-head.cjs');
+      }
+    }
+  } catch (error) {
+    fail('js/changelog-head.js 校验失败：' + error.message);
   }
 
   const jsFiles = fs.readdirSync(path.join(ROOT, 'js')).filter((file) => file.endsWith('.js')).sort().map((file) => 'js/' + file);

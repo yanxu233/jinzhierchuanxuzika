@@ -98,9 +98,14 @@ const getJSON = p => new Promise((res, rej) => {
     };
     const P = () => ev('XZ.sound.ambient.probe()');
     const openPanel = async () => {
-      await ev(`XZ.openDrawer(); document.querySelector('.dw-tool[data-k="weather"]').click()`);
+      await ev(`XZ.openDrawer(); document.querySelector('.dw-wxg-sim').click()`);
       for (let i = 0; i < 40; i++) {
-        if (await ev(`!!document.querySelector('#wxGrid')`)) { await sleep(120); return; }
+        if (await ev(`!!document.querySelector('#wxGrid')`)) {
+          /* v450 面板分了天气/背景音两页签：这一支点控件都靠 JS click，先切到背景音页，
+             频谱画布才有真实宽度可画（toDataURL 判据）。 */
+          await ev(`(function(){var t=document.querySelector('.wx-tab[data-wxtab="sound"]');if(t)t.click();return 1})()`);
+          await sleep(160); return;
+        }
         await sleep(100);
       }
       throw new Error('天气面板没开起来');
@@ -129,23 +134,23 @@ const getJSON = p => new Promise((res, rej) => {
     await ev(`XZ.weather.setWeather('none')`);
     await sleep(300);
 
-    /* 1. 出厂值：开关开、音量 30；天气为停时不出声。 */
+    /* 1. 出厂值：开关开、音量 20（2026-12-11 用户「天气默认音量太大」，30→20）；天气为停时不出声。 */
     let p = await P();
     ok('出厂默认开启', p && p.on === true, JSON.stringify(p));
-    ok('出厂音量 30', p && p.vol === 30);
+    ok('出厂音量 20', p && p.vol === 20);
     ok('统一听感默认关闭', p && p.norm === false);
     ok('停时不发声', p && p.active === false && p.weather === 'none');
 
     /* 2. 存档落了 settings.wxNoise，且随 settings 整桶走。 */
     const saved = await ev(`JSON.parse(localStorage.getItem('xuzika-v1') || '{}').settings || {}`);
-    ok('开关与音量进存档', saved && saved.wxNoise && saved.wxNoise.on === true && saved.wxNoise.vol === 30,
+    ok('开关与音量进存档', saved && saved.wxNoise && saved.wxNoise.on === true && saved.wxNoise.vol === 20,
       JSON.stringify(saved && saved.wxNoise));
 
     /* 3. 真从抽屉那枚天气钮进面板，控件默认值与引擎一致。 */
     await openPanel();
     ok('面板开关默认开着', await ev(`document.querySelector('#wxNoiseOn').checked === true`));
     ok('统一听感开关默认关闭', await ev(`document.querySelector('#wxNormOn').checked === false`));
-    ok('面板音量默认 30', await ev(`document.querySelector('#wxNoiseVol').value === '30'`));
+    ok('面板音量默认 20', await ev(`document.querySelector('#wxNoiseVol').value === '20'`));
     ok('音量可扩展到 200 并支持手输', await ev(`document.querySelector('#wxNoiseVol').max === '200' &&
       !!document.querySelector('#wxNoiseVolNum') && document.querySelector('#wxNoiseVolNum').max === '200'`));
     ok('真实输出可视化已接入', await ev(`!!document.querySelector('#wxWave') &&
@@ -246,7 +251,7 @@ const getJSON = p => new Promise((res, rej) => {
     await sleep(1600);
     p = await P();
     ok('静音时背景音让路', p && p.muted === true && p.active === false && p.master < 0.02, JSON.stringify(p));
-    ok('静音不改自动播放开关', p && p.on === true && p.vol === 30);
+    ok('静音不改自动播放开关', p && p.on === true && p.vol === 20);
     ok('静音状态行提示让路', (await ev(`document.querySelector('#wxNoiseSt').textContent`)).indexOf('静音中') >= 0);
     await ev(`XZ.sound.setMuted(false)`);
     await sleep(1100);

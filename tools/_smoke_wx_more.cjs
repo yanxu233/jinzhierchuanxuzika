@@ -1,34 +1,32 @@
 /* ===========================================================
-   _smoke_wx_more.cjs — 天气格「更多」入口（2026-12-01）
-   用户口径：「天气功能里 ui 无法点击查看全部然后切换，只能向右滑动，
-   这样用户会不知道还有这些天气」。
-   修法照礼物屋分类条（.gf-more）那套：横滚右端 sticky 钉一枚虚线
-   「更多 7」，点开四列铺满全 11 档；选一档自动收起并把选中格滚进视野；
-   打开面板时当前档不在首屏也先滚进视野。
+   _smoke_wx_more.cjs — 天气格：十一档全部摊开（2026-12-07 重写）
+   用户口径：「侧边栏打开天气功能页面的 UI 还是杂乱」。上一版把十一档收进
+   横滑一行，右端 sticky 钉一枚「更多 7」，真机上第 4 格被那枚虚线钮压住一半。
+   现在改回 4×3 全摊开：不横滑、不藏、不压。
 
-   量这些：
-   0. 折叠态：#wxMore 在、文字「更多 7」、aria-expanded=false；
-      grid 仍 nowrap 横滚；子项＝11 格 .wx-cell ＋ 它自己＝12。
-   1. sticky 可见：更多钮右缘贴 grid 右缘、左缘在视野内（不被滚出去）。
-   2. 点「更多」→ is-expanded；aria-expanded=true、文字「收起」；
-      computed flex-wrap=wrap；横向无溢出；更多钮与格子同宽（3×4 铺满）。
-   3. 展开态选「晴天」→ 天气落盘、自动收起、文字回「更多 7」。
-   4. 收起后选中的 clear 格滚进视野（left≥grid 左、right≤grid 右）。
-   5. 再点「更多」展开、再点「收起」收回（来回 toggle 都通）。
-   6. 折叠态点首屏格「下雨」照常切档，不受更多钮影响。
-   7. 关掉重开：当前档 clear 不在首屏四格，打开后被滚进视野。
-   8. 全程零 console 异常。
-   SHOT=1 时出 _shots/_wx_more_{fold,open}.png。
+   这一支量这些（名字保留，因为 AGENTS/回归清单按文件名点将）：
+   0. 源码：不再有 #wxMore / wxExpanded；winter.css 的 v140 把 .wx-grid 改回换行。
+   1. 面板开着：11 格 / 11 枚 data-wx，没有 #wxMore；
+      grid computed flex-wrap=wrap、overflowX 不是 auto/scroll，
+      scrollWidth <= clientWidth（横向无溢出）。
+   2. 11 格全整枚落在 grid 框内（没有被裁掉、没有压在框外）。
+   3. 排成 4/4/3 三行；末行居中（第一格左缘不在 grid 左缘）。
+   4. 点「晴天」照常落档、选中态跟着换。
+   5. 关掉重开：当前档 afterrain 仍在视野里且亮着。
+   6. 320 窄屏：仍无横向溢出，11 格都在框内，格子之间互不重叠。
+   7. 全程零 console 异常。
 
-   用法：NODE_PATH=…node_modules node tools/_smoke_wx_more.cjs
+   用法：node tools/_smoke_wx_more.cjs （SHOT=1 出两张图）
    =========================================================== */
 'use strict';
 const fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
+/* 静态判据永远读源码；XZ_SERVE=dist 只换服务目录（与仓里其它量具同一口径）。 */
+const SERVE = process.env.XZ_SERVE === 'dist' ? path.join(ROOT, 'dist') : ROOT;
 const PORT = 8849, BASE = 'http://127.0.0.1:' + PORT + '/index.html';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const PROFILE = path.join(os.tmpdir(), 'xz-wxmore-' + Date.now());
+const PROFILE = path.join(os.tmpdir(), 'xz-wxgrid-' + Date.now());
 const SHOT = !!process.env.SHOT;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -39,7 +37,15 @@ function chk(name, ok, got) {
 }
 
 (async () => {
-  const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
+  /* 源码口径：横滑＋「更多」那套已经退场，别让谁又写回来 */
+  const appSrc = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'css/winter.css'), 'utf8');
+  chk('源码：app.js 里不再有 #wxMore', !/id="wxMore"/.test(appSrc));
+  chk('源码：不再有 wxExpanded', !/wxExpanded/.test(appSrc));
+  const v140 = cssSrc.slice(cssSrc.indexOf('v140 · 天气面板'));
+  chk('源码：v140 把 .wx-grid 改回换行', v140.length > 0 && /\.wx-grid\{[\s\S]*?flex-wrap:wrap/.test(v140));
+
+  const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: SERVE, stdio: 'ignore' });
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--disable-extensions', '--no-proxy-server',
     '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
     '--user-data-dir=' + PROFILE, '--window-size=430,920', 'about:blank'], { stdio: 'ignore' });
@@ -94,8 +100,7 @@ function chk(name, ok, got) {
       if (await ev('!!(window.XZ && document.getElementById("chatList"))')) break;
       await sleep(200);
     }
-    /* 开屏与招呼层先退场，别挡后面的几何读数。
-       ⚠ hide() 受 minMs 约束不是立刻退：实测约 3 秒才 .boot--out，等够再点招呼层。 */
+    /* 开屏与招呼层先退场，别挡后面的几何读数。 */
     await ev('(function(){if(window.XZ&&XZ.splash&&XZ.splash.hide)XZ.splash.hide();return true})()');
     await sleep(3600);
     await ev('(function(){var x=document.querySelector(".hello-x");if(x)x.click();return true})()');
@@ -103,106 +108,84 @@ function chk(name, ok, got) {
 
     const readGrid = `(function(){
       var g=document.getElementById('wxGrid'); if(!g) return null;
-      var more=document.getElementById('wxMore'); if(!more) return null;
-      var gr=g.getBoundingClientRect(), mr=more.getBoundingClientRect();
+      var gr=g.getBoundingClientRect();
       var cs=getComputedStyle(g);
+      var cells=[].slice.call(g.querySelectorAll('.wx-cell'));
+      var boxes=cells.map(function(c){
+        var r=c.getBoundingClientRect(), b=c.querySelector('button[data-wx]');
+        return {k:b?b.getAttribute('data-wx'):'',l:Math.round(r.left),r:Math.round(r.right),t:Math.round(r.top),b:Math.round(r.bottom)};
+      });
+      var rows={};boxes.forEach(function(b){rows[b.t]=(rows[b.t]||0)+1;});
       return {
-        cells: g.querySelectorAll('.wx-cell').length,
+        cells: cells.length,
         wxBtns: g.querySelectorAll('button[data-wx]').length,
-        moreText: more.textContent,
-        aria: more.getAttribute('aria-expanded'),
+        more: !!document.getElementById('wxMore'),
         wrap: cs.flexWrap, ovx: cs.overflowX,
-        expanded: g.classList.contains('is-expanded'),
-        sticky: getComputedStyle(more).position,
-        moreRight: Math.round(mr.right), moreLeft: Math.round(mr.left),
-        gridRight: Math.round(gr.right), gridLeft: Math.round(gr.left),
         overX: g.scrollWidth - g.clientWidth,
-        moreW: Math.round(mr.width)
+        gl: Math.round(gr.left), gr: Math.round(gr.right),
+        boxes: boxes,
+        rowCounts: Object.keys(rows).sort(function(a,b){return a-b;}).map(function(k){return rows[k];})
       };
-    })()`;
-    const cellVisible = (k) => `(function(){
-      var b=document.querySelector('#wxGrid button[data-wx="${k}"]'); var g=document.getElementById('wxGrid');
-      if(!b||!g) return null;
-      var br=b.getBoundingClientRect(), gr=g.getBoundingClientRect();
-      return {left: Math.round(br.left), right: Math.round(br.right), gl: Math.round(gr.left), grR: Math.round(gr.right)};
     })()`;
 
     /* —— 打开天气面板 —— */
     await ev('XZ.openWeather(); true');
     await sleep(400);
     let s = await ev(readGrid);
-    chk('面板开着，更多钮在', !!s && s.cells === 11, s);
+    chk('面板开着，11 格天气都在', !!s && s.cells === 11 && s.wxBtns === 11, s && { cells: s.cells, wx: s.wxBtns });
+    chk('不再有「更多」按钮', !!s && s.more === false, s && s.more);
+    chk('grid 是换行布局（不再横滑）', !!s && s.wrap === 'wrap' && s.ovx !== 'auto' && s.ovx !== 'scroll', s && { wrap: s.wrap, ovx: s.ovx });
+    chk('横向无溢出（scrollWidth 不超出 clientWidth）', !!s && s.overX <= 0, s && s.overX);
+    chk('11 格都整枚落在 grid 框内', !!s && s.boxes.every(b => b.l >= s.gl - 1 && b.r <= s.gr + 1), s && s.boxes);
+    chk('排成 4/4/3 三行', !!s && s.rowCounts.join('/') === '4/4/3', s && s.rowCounts);
+    const firstInLastRow = s && s.boxes[s.boxes.length - 3];
+    chk('末行居中（第一格左缘离 grid 左缘有一段）', !!firstInLastRow && firstInLastRow.l > s.gl + 4, firstInLastRow && { l: firstInLastRow.l, gl: s.gl });
+    await shot('_wx_grid_open.png');
 
-    /* 0. 折叠态基础 */
-    chk('折叠：11 格天气 + 更多钮 = 12 个子项', s.cells === 11 && s.wxBtns === 11, s);
-    chk('折叠：文字「更多 7」', s.moreText === '更多 7', s.moreText);
-    chk('折叠：aria-expanded=false', s.aria === 'false', s.aria);
-    chk('折叠：grid 仍 nowrap 横滚', s.wrap === 'nowrap' && s.overX > 0, { wrap: s.wrap, overX: s.overX });
-    chk('折叠：更多钮是 sticky', s.sticky === 'sticky', s.sticky);
-
-    /* 1. sticky 右缘可见 */
-    chk('更多钮右缘贴 grid 右缘（永远看得见）', Math.abs(s.moreRight - s.gridRight) <= 8, s);
-    chk('更多钮整枚在视野内', s.moreLeft > s.gridLeft - 2 && s.moreRight <= s.gridRight + 2, s);
-    await shot('_wx_more_fold.png');
-
-    /* 2. 展开 */
-    await ev('document.getElementById("wxMore").click(); true');
-    await sleep(250);
-    s = await ev(readGrid);
-    chk('展开：is-expanded 挂上', s.expanded === true, s);
-    chk('展开：aria-expanded=true', s.aria === 'true', s.aria);
-    chk('展开：文字「收起」', s.moreText === '收起', s.moreText);
-    chk('展开：flex-wrap 换行', s.wrap === 'wrap', s.wrap);
-    chk('展开：横向无溢出（11 格＋它自己正好 3×4）', s.overX <= 0, s.overX);
-    chk('展开：更多钮与格子同宽', s.moreW >= 60, s.moreW);
-    await shot('_wx_more_open.png');
-    const docX0 = await ev('document.documentElement.scrollLeft + document.body.scrollLeft');
-    chk('展开时整页没被横向滚', docX0 === 0, docX0);
-
-    /* 3. 展开态选「晴天」→ 自动收起 */
+    /* 点「晴天」落档 */
     await ev('document.querySelector(\'#wxGrid button[data-wx="clear"]\').click(); true');
     await sleep(250);
-    s = await ev(readGrid);
-    const wxNow = await ev('XZ.season.weather()');
-    chk('晴天落档', wxNow === 'clear', wxNow);
-    chk('选档后自动收起', s.expanded === false && s.moreText === '更多 7' && s.aria === 'false', s);
+    chk('点「晴天」落档', (await ev('XZ.season.weather()')) === 'clear', await ev('XZ.season.weather()'));
+    chk('选中态跟着换', await ev('document.querySelector(\'#wxGrid button[data-wx="clear"]\').classList.contains("on") && document.querySelectorAll(\'#wxGrid button[data-wx].on\').length === 1'));
+    chk('aria-pressed 与选中态同步（读屏知道现在哪一档）', await ev(`(function(){
+      var bs=[].slice.call(document.querySelectorAll('#wxGrid button[data-wx]'));
+      var on=bs.filter(function(b){return b.getAttribute('aria-pressed')==='true'});
+      var grid=document.getElementById('wxGrid');
+      return bs.length===11 && on.length===1 && on[0].getAttribute('data-wx')==='clear' &&
+        grid.getAttribute('role')==='group';
+    })()`));
 
-    /* 4. 收起后选中的 clear 格滚进视野 */
-    const c = await ev(cellVisible('clear'));
-    chk('clear 格滚进视野（右缘≤grid 右、左缘≥grid 左）',
-      c && c.left >= c.gl - 1 && c.right <= c.grR + 1, c);
-    const docX1 = await ev('document.documentElement.scrollLeft + document.body.scrollLeft');
-    chk('滚格进视野没把整页拖横（scrollIntoView 之戒）', docX1 === 0, docX1);
-
-    /* 5. 来回 toggle */
-    await ev('document.getElementById("wxMore").click(); true');
-    await sleep(200);
-    let s2 = await ev(readGrid);
-    chk('再点「更多」展开', s2.expanded === true, s2);
-    await ev('document.getElementById("wxMore").click(); true');
-    await sleep(200);
-    s2 = await ev(readGrid);
-    chk('再点「收起」收回', s2.expanded === false && s2.moreText === '更多 7', s2);
-
-    /* 6. 折叠态点首屏格照常切档 */
-    await ev('document.querySelector(\'#wxGrid button[data-wx="rain"]\').click(); true');
-    await sleep(250);
-    chk('折叠态点「下雨」照常切档', (await ev('XZ.season.weather()')) === 'rain', await ev('XZ.season.weather()'));
-
-    /* 7. 关掉重开：当前档 rain 不在首屏四格（rain 是第 2 格，在首屏；
-       换成 clear 再重开才有「滚进视野」可量） */
-    await ev('XZ.season.setWeather("clear"); true');
+    /* 关掉重开：当前档仍在视野 */
+    await ev('XZ.season.setWeather("afterrain"); true');
     await ev('XZ.closeSheet(); true');
     await sleep(300);
     await ev('XZ.openWeather(); true');
     await sleep(400);
-    const c2 = await ev(cellVisible('clear'));
-    chk('重开面板：当前档 clear 被滚进视野',
-      c2 && c2.left >= c2.gl - 1 && c2.right <= c2.grR + 1, c2);
-    const docX2 = await ev('document.documentElement.scrollLeft + document.body.scrollLeft');
-    chk('重开滚档也没把整页拖横', docX2 === 0, docX2);
+    const vis = await ev(`(function(){
+      var b=document.querySelector('#wxGrid button[data-wx="afterrain"]');var g=document.getElementById('wxGrid');
+      if(!b||!g)return null;var br=b.getBoundingClientRect(),gr=g.getBoundingClientRect();
+      return {on:b.classList.contains('on'),inside:br.left>=gr.left-1&&br.right<=gr.right+1,top:br.top>=0&&br.bottom<=innerHeight};
+    })()`);
+    chk('重开面板：afterrain 亮着且在视野内', !!vis && vis.on === true && vis.inside === true, vis);
 
-    /* 8. 异常 */
+    /* 320 窄屏 */
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: true });
+    await sleep(450);
+    s = await ev(readGrid);
+    chk('320：11 格都还在', !!s && s.cells === 11, s && s.cells);
+    chk('320：仍无横向溢出', !!s && s.overX <= 0, s && s.overX);
+    chk('320：11 格都在 grid 框内', !!s && s.boxes.every(b => b.l >= s.gl - 1 && b.r <= s.gr + 1), s && s.boxes);
+    let overlap = false;
+    if (s) {
+      for (let i = 0; i < s.boxes.length; i++) for (let j = i + 1; j < s.boxes.length; j++) {
+        const a = s.boxes[i], b = s.boxes[j];
+        if (a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1) overlap = true;
+      }
+    }
+    chk('320：格子之间互不重叠', !overlap, s && s.boxes);
+    chk('320：仍是 4/4/3 三行', !!s && s.rowCounts.join('/') === '4/4/3', s && s.rowCounts);
+    await shot('_wx_grid_320.png');
+
     chk('全程零 console 异常', consoleErrors.length === 0, consoleErrors.slice(0, 4));
 
     console.log('\n' + pass + ' 通过 / ' + fail + ' 失败');

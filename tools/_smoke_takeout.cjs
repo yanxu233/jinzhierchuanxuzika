@@ -174,7 +174,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         segOn:p.querySelector('[data-wmto].on')?p.querySelector('[data-wmto].on').getAttribute('data-wmto'):'',
         shops:p.querySelectorAll('[data-wmshop]').length,
         items:p.querySelectorAll('.wm-item').length,
-        art:!!p.querySelector('.wm-emoji svg'),
+        art:(function(){var e=p.querySelector('.wm-item .wm-emoji');return !!e && (((e.textContent||'').trim().length>0) || !!e.querySelector('svg'));})(),
         motif:p.querySelector('.wm-shop-hd')?p.querySelector('.wm-shop-hd').getAttribute('data-motif'):'',
         motifIcon:!!p.querySelector('.wm-shop-ico svg'),
         watermark:!!p.querySelector('.wm-shop-watermark svg'),
@@ -190,11 +190,11 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('出厂落在给 TA 点', p1.segOn === 'ta');
     ok('二十家店', p1.shops === 20, 'shops=' + p1.shops);
     ok('菜单十道', p1.items === 10, 'items=' + p1.items);
-    ok('菜品已换成统一 SVG 插画', p1.art === true);
+    ok('菜品图按 emoji 口径渲染（无 emoji 才回落 SVG）', p1.art === true);
     ok('店头有店型线稿与暗纹', !!p1.motif && p1.motifIcon && p1.watermark, p1.motif);
     ok('适用菜品有规格入口', p1.spec === true);
     ok('搜索入口在、平时不占输入行', p1.search === true && p1.searchClosed === true);
-    ok('余额行在', p1.balance === true);
+    ok('外卖面板不摆余额行', p1.balance === false, JSON.stringify(p1.balance));
     ok('空车时下单钮 disabled', p1.placeDisabled === true, String(p1.sum));
     const toneInfo = await ev(`(function(){
       var keys=Object.keys(XZ.TAKEOUT_SHOP_TONE||{}), vals={};
@@ -333,6 +333,94 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     await ev(`document.querySelector('#takeoutPanel [data-act="wm-search"]').click()`);
     await sleep(120);
     ok('取消搜索回到原店菜单', await ev(`!!document.querySelector('#takeoutPanel .wm-menu')&&!document.querySelector('#takeoutPanel #wmQ')`));
+
+    console.log('\n[2d] 长按一行直接加菜（2026-12-01）');
+    /* 真触摸输入：合成长按，跟手指按住一样（松手补 click、按住后滑动这两条才测得到） */
+    const touchPt = async (sel) => ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;
+      e.scrollIntoView({block:'center'});
+      /* 点落在行的左四分之一（emoji／菜名那一带）：行中心可能正好压着「规格」钮，
+         而规格钮是要让开长按的（真人也按菜名，不会按那枚小钮）。 */
+      var r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width*.25,r.top+r.height/2);
+      return {x:r.left+r.width*.25,y:r.top+r.height/2,
+        hit:!!(h||{}).closest?.(${JSON.stringify(sel)}),cls:h&&String(h.className||'').slice(0,80)};})()`);
+    /* 开屏公告卡是开屏退场之后才建出来的（本体是 .hello-card，盖住页面中段）：
+       轮询等它出现再点掉，否则触摸会落在 .hello-note 上静默丢掉。 */
+    const dismissHello = async () => {
+      for (let i = 0; i < 25; i++) {
+        const had = await ev(`(function(){var x=document.querySelector('.hello-x');if(x){x.click();return 1;}return 0;})()`);
+        if (had) { await sleep(400); return; }
+        await sleep(200);
+      }
+    };
+    const holdRow = async (sel, ms, dx) => {
+      await dismissHello();
+      const pt = await touchPt(sel);
+      if (!pt) return null;
+      await sleep(130);
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pt.x, y: pt.y }] });
+      if (dx) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: pt.x + dx, y: pt.y }] });
+      await sleep(ms);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(180);
+      await ev(`document.querySelectorAll('.toast-stack,.hello').forEach(function(e){e.remove()})`);
+      return pt;
+    };
+    const wmQty = () => ev(`(function(){var p=document.querySelector('#takeoutPanel');
+      return {rows:[].map.call(p.querySelectorAll('.wm-menu .wm-item'),function(r){
+          var b=r.querySelector('.wm-step b');return b?b.textContent:'0';}).slice(0,4),
+        sum:(p.querySelector('.wm-sum')||{}).textContent||''};})()`);
+    const wmClear = async () => {
+      const has = await ev(`!!document.querySelector('#takeoutPanel [data-act="wm-clear"]')`);
+      if (has) await ev(`document.querySelector('#takeoutPanel [data-act="wm-clear"]').click()`);
+      await sleep(150);
+    };
+
+    await dismissHello();
+    await wmClear();
+    const lpA = await holdRow('#takeoutPanel .wm-menu .wm-item', 640, 0);
+    ok('长按那一行真的被接住（命中测试）', !!lpA && lpA.hit === true, JSON.stringify(lpA));
+    const lp1 = await wmQty();
+    ok('长按直接加一份、合计 1 件（松手补的 click 不多算）',
+      lp1.rows[0] === '1' && lp1.sum.indexOf('共 1 件') >= 0, JSON.stringify(lp1));
+
+    const tapB = await realClick('#takeoutPanel .wm-menu .wm-item:nth-child(2)');
+    const lp2 = await wmQty();
+    ok('长按之后短点另一行照旧加一份', tapB.ok === true && tapB.hit === true &&
+      lp2.rows[0] === '1' && lp2.rows[1] === '1' && lp2.sum.indexOf('共 2 件') >= 0, JSON.stringify(lp2));
+
+    await holdRow('#takeoutPanel .wm-menu .wm-item', 640, 0);
+    const lp3 = await wmQty();
+    ok('长按已经在车里的那一行＝整行拿掉', lp3.rows[0] === '0' && lp3.rows[1] === '1' &&
+      lp3.sum.indexOf('共 1 件') >= 0, JSON.stringify(lp3));
+
+    await holdRow('#takeoutPanel .wm-menu .wm-item', 640, 60);
+    const lp4 = await wmQty();
+    ok('按住后滑动 >12px：不接管成长按（反向）', lp4.rows[0] === '0' && lp4.sum.indexOf('共 1 件') >= 0,
+      JSON.stringify(lp4));
+
+    /* 搜索结果行是跨店的：长按也要能加，且搜索不收起 */
+    await wmClear();
+    await ev(`document.querySelector('#takeoutPanel [data-act="wm-search"]').click()`);
+    await sleep(160);
+    await ev(`(function(){var q=document.querySelector('#takeoutPanel #wmQ');
+      q.value='面';q.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+    await sleep(260);
+    const srId = await ev(`(function(){var r=document.querySelector('#takeoutPanel [data-wmshopid]');
+      return r?{sid:r.getAttribute('data-wmshopid'),iid:r.getAttribute('data-wmitem')}:null;})()`);
+    await holdRow('#takeoutPanel [data-wmshopid]', 640, 0);
+    const lp5 = await ev(`(function(){
+      var p=document.querySelector('#takeoutPanel');
+      var cart=JSON.parse(localStorage.getItem('xuzika-waimai-cart')||'{}');
+      var sid=${JSON.stringify(srId&&srId.sid)}, iid=${JSON.stringify(srId&&srId.iid)};
+      return {keep:!!p.querySelector('#wmQ'), n:p.querySelectorAll('[data-wmshopid]').length,
+        qty:cart[sid]&&cart[sid][iid], shop:(p.querySelector('.wm-shop-hd b')||{}).textContent||''};})()`);
+    ok('搜索结果长按也能加进那家店的车，且搜索不收起',
+      !!srId && lp5.keep === true && lp5.n >= 1 && lp5.qty === 1,
+      JSON.stringify(lp5) + ' sr=' + JSON.stringify(srId));
+    await ev(`document.querySelector('#takeoutPanel [data-act="wm-search"]').click()`);
+    await sleep(140);
+    await wmClear();
+
 
     console.log('\n[2b] 店分类 / 招牌 / 购物车明细（真点＋反向对照）');
     const cats = await ev(`(function(){var p=document.querySelector('#takeoutPanel');
@@ -495,7 +583,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         card:!!document.querySelector('.msg.takeout .wm-card'),
         st:document.querySelector('.wm-card .wm-st')?document.querySelector('.wm-card .wm-st').textContent:'',
         noSeal:!document.querySelector('.wm-card .wm-seal'),
-        cardArt:!!document.querySelector('.wm-card .wm-card-art svg'),
+        cardArt:(function(){var e=document.querySelector('.wm-card .wm-card-art');return !!e && (((e.textContent||'').trim().length>0) || !!e.querySelector('svg'));})(),
         cardSpec:document.querySelector('.wm-card .wm-item-spec')?document.querySelector('.wm-card .wm-item-spec').textContent:'',
         cardPrice:document.querySelector('.wm-card .wm-row .wm-pr')?document.querySelector('.wm-card .wm-row .wm-pr').textContent:'',
         firstItem:m.takeout&&m.takeout.items&&m.takeout.items[0],
@@ -509,7 +597,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('余额按合计扣', wallet0 - order1.wallet === cartFen, wallet0 + '→' + order1.wallet + ' 扣 ' + cartFen);
     ok('面板收起、钮熄灯', order1.panelHidden === true && order1.segOn === false);
     ok('聊天里出小票卡', order1.card === true);
-    ok('小票卡带菜品插画', order1.cardArt === true);
+    ok('小票卡带菜品图（emoji / SVG 兜底）', order1.cardArt === true);
     ok('菜品规格随订单与聊天卡保存', order1.tk && order1.tk.items[0].spec.indexOf('中辣') >= 0 && order1.cardSpec.indexOf('中辣') >= 0, order1.cardSpec);
     ok('订单保存加价前后单价', order1.firstItem && order1.firstItem.baseFen === 2800 && order1.firstItem.extra === 1200 && order1.firstItem.fen === 4000, JSON.stringify(order1.firstItem));
     ok('聊天小票按加价后金额显示', order1.cardPrice.indexOf('80 元') >= 0, order1.cardPrice);
@@ -689,6 +777,10 @@ const getJSON = (p, port) => new Promise((res, rej) => {
       var card=document.querySelector('.msg.takeout .wm-card');
       var body=q('.rp-body'), rows=p.querySelectorAll('.wm-item');
       var br=body?body.getBoundingClientRect():null;
+      /* 0.3.418 起面板与商场同高（48vh），打开时视口停在店头；先把菜单滚到
+         身体上沿，再量「一屏两道菜」——这是面板高度的质量线，不回 64vh。 */
+      if(body&&rows[0]&&br) body.scrollTop += Math.round(rows[0].getBoundingClientRect().top - br.top) - 2;
+      br = body?body.getBoundingClientRect():null;
       var r2=rows[1]?rows[1].getBoundingClientRect():null;
       return {
         titleFont:cs(q('.stk-t')).fontFamily, titleColor:cs(q('.stk-t')).color,
@@ -699,6 +791,10 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         shopChipSoft:shop?shop.style.getPropertyValue('--shop-soft'):'',
         catBg:cs(q('.wm-cats button.on')).backgroundColor,
         incBg:cs(inc).backgroundColor, incFg:cs(inc).color,
+        /* 2026-12-02 v285：实心块从 --text 换成 --ink-fill（用户「不喜欢太黑的」），
+           判据跟着改成「等于 --ink-fill」，别再写死 rgb(42,42,42)。 */
+        inkFill:(function(){var e=document.createElement('span');e.style.background='var(--ink-fill)';
+          document.body.appendChild(e);var c=getComputedStyle(e).backgroundColor;e.remove();return c})(),
         shopMeta:q('.wm-shop-meta')?q('.wm-shop-meta').textContent:'',
         shopInk:q('.wm-shop-hd')?q('.wm-shop-hd').style.getPropertyValue('--shop-ink'):'',
         shopIconBg:cs(q('.wm-shop-ico')).backgroundColor,
@@ -713,6 +809,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         cardInk:card?card.style.getPropertyValue('--shop-ink'):'',
         cardTexture:card?cs(card).backgroundImage:'',
         thumbBorder:cs(q('.wm-item .wm-emoji')).borderTopWidth,
+        thumbBg:cs(q('.wm-item .wm-emoji')).backgroundImage,
         rowLine:cs(rows[0]).borderBottomWidth,
         cardRadius:card?cs(card).borderTopLeftRadius:'',
         bag:!!(card&&card.querySelector('.wm-a-bag svg')),
@@ -729,9 +826,9 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('店 chips 选中＝店铺品牌浅底＋品牌墨色',
       !!shape.shopChipInk && !!shape.shopChipSoft && shape.shopBg !== shape.catBg && lum(shape.shopBg) > lum(shape.shopFg),
       shape.shopBg + ' / ' + shape.shopFg + ' / ' + shape.shopChipInk);
-    ok('加号＝实心墨底',
-      shape.incBg === shape.titleColor && lum(shape.incBg) < lum(shape.incFg),
-      shape.incBg + ' / ' + shape.incFg);
+    ok('加号＝实心墨底（--ink-fill，比正文墨浅一档）',
+      shape.incBg === shape.inkFill && lum(shape.incBg) < lum(shape.incFg),
+      shape.incBg + ' / ' + shape.incFg + ' / token ' + shape.inkFill);
     ok('菜单行不再画发丝线', parseFloat(shape.rowLine) === 0, shape.rowLine);
     ok('店头有类别与均价摘要', shape.shopMeta.indexOf('· 均价') > 0, shape.shopMeta);
     ok('店头与聊天卡使用同一店铺品牌色', !!shape.shopInk && shape.shopInk === shape.cardInk, shape.shopInk + ' / ' + shape.cardInk);
@@ -740,12 +837,16 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('店头与聊天卡沿用同一店型暗纹', !!shape.motif && shape.motif === shape.cardMotif && shape.watermark && shape.cardWatermark, shape.motif);
     ok('店名走衬线暖纸标题', /serif|Song|宋/.test(shape.shopNameFont), shape.shopNameFont);
     ok('面板与小票都带细纸纹', /repeating-linear-gradient/.test(shape.panelTexture) && /repeating-linear-gradient/.test(shape.cardTexture));
-    ok('菜品缩略图有浅纸盘描边', parseFloat(shape.thumbBorder) >= .5, shape.thumbBorder);
+    /* 2026-12-08：缩略图不再描边（用户「有黑线圈」）。原来是「浅纸盘描边」，
+       现在判据反过来：不描边 + 暖米色渐变底（白底上红油/葱绿全被吃掉）。 */
+    ok('菜品缩略图不描边，改暖米色底',
+      parseFloat(shape.thumbBorder) === 0 && /linear-gradient/.test(shape.thumbBg),
+      shape.thumbBorder + ' / ' + String(shape.thumbBg).slice(0, 64));
     ok('小票卡＝圆角纸袋 18px', shape.cardRadius === '18px', shape.cardRadius);
     ok('纸袋图标与卡身结构在', shape.bag && shape.body);
     ok('小票卡头不再画整通栏线', parseFloat(shape.hdLine) === 0, shape.hdLine);
     ok('纸袋签状态＝中性胶囊', shape.stRadius === '999px', shape.stRadius);
-    ok('面板一屏看得见两道菜', shape.rowsVisible && shape.nRows >= 2,
+    ok('面板一屏看得见两道菜（滚到菜单后）', shape.rowsVisible && shape.nRows >= 2,
       'visible=' + shape.rowsVisible + ' rows=' + shape.nRows);
 
     /* 反向对照：把各零件按回 v98 旧形制，对应断言必须测得出差别。 */
@@ -769,9 +870,18 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('反向：卡头加回整通栏线测得出', parseFloat(revHd) >= .5, revHd);
     await unRev();
 
-    await revCss('#takeoutPanel .wm-item{min-height:110px!important}');
+    /* 反向：把缩略图那圈框加回去，「不描边」这条必须落红（否则判据检不出）。 */
+    await revCss('#takeoutPanel .wm-item .wm-emoji{border:1px solid red!important}');
+    const revThumb = await ev(`getComputedStyle(document.querySelector('#takeoutPanel .wm-item .wm-emoji')).borderTopWidth`);
+    ok('反向：缩略图加回描边测得出', parseFloat(revThumb) >= .5, revThumb);
+    await unRev();
+
+    await revCss('#takeoutPanel .wm-item{min-height:170px!important}');
     const revRows = await ev(`(function(){var b=document.querySelector('#takeoutPanel .rp-body'),
-      rs=b.querySelectorAll('.wm-item'),br=b.getBoundingClientRect(),r=rs[1]&&rs[1].getBoundingClientRect();
+      rs=b.querySelectorAll('.wm-item'),br=b.getBoundingClientRect();
+      /* 与正向同一量法：先把菜单顶到身体上沿，再看第二行是否出屏。 */
+      if(rs[0]) b.scrollTop += Math.round(rs[0].getBoundingClientRect().top-br.top)-2;
+      br=b.getBoundingClientRect(); var r=rs[1]&&rs[1].getBoundingClientRect();
       return r?r.bottom<=br.bottom+1:false})()`);
     ok('反向：行高撑大后第二道菜掉出屏', !revRows, String(revRows));
     await unRev();
@@ -788,6 +898,8 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         rows:rows.some(function(r){return r.scrollWidth>r.clientWidth+1}),n:rows.length}})()`);
     ok('360 窄屏面板不横向溢出', narrow.panel <= 1 && narrow.header <= 1, JSON.stringify(narrow));
     ok('窄屏搜索结果行不撑框', narrow.rows === false && narrow.n >= 2, JSON.stringify(narrow));
+    await ev(`document.querySelectorAll('.toast-stack,.hello,.confirm').forEach(function(e){e.remove()})`);
+    await sleep(150);
     const narrowHit = await realClick('#takeoutPanel [data-wmshopid]');
     ok('窄屏第一条搜索结果真点能命中', narrowHit.hit === true, JSON.stringify(narrowHit));
     await ev(`document.querySelector('#takeoutPanel [data-act="wm-close"]').click()`);

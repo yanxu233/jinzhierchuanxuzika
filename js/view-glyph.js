@@ -26,7 +26,7 @@
   /* 标题带上这一位的名字：册子按人各一本，进谁的聊天页打开就是谁的
      （跟抽屉里那枚放大镜同一套范围口径，2026-11-20 晚）。 */
   function glyphTitle() {
-    return '抽字符 · ' + XZ.contactName();
+    return ((XZ.isGroup && XZ.isGroup()) ? '群聊字符' : '抽字符') + ' · ' + XZ.contactName();
   }
 
   function topbar(title) {
@@ -58,8 +58,9 @@
     if (n && !mine) who = XZ.taWord();
     else if (n && !ta) who = '我';
     return '<span class="' + cls + '" data-id="' + XZ.esc(id) + '">' +
-      '<span class="em">' + XZ.glyphEmblemHTML(o, 19) + '</span>' +
+      '<span class="em">' + XZ.glyphEmblemHTML(o, 30) + '</span>' +
       '<span class="w">' + XZ.esc(XZ.glyphName(o)) + '</span>' +
+      '<span class="zh">' + XZ.esc(o.zh || '') + '</span>' +
       (t !== 'norm' ? '<i class="star">' + (t === 'flash' ? '✦✦' : '✦') + '</i>' : '') +
       (n > 1 ? '<i class="n">×' + n + '</i>' : '') +
       (who ? '<em class="who">' + XZ.esc(who) + '</em>' : '') +
@@ -69,6 +70,9 @@
   /* ---------- 集邮册本体：塞进 host（整页的滚动区／联系人页的 #pfPane 都行） ----------
      返回卸载函数（摘掉 xz:data、清掉洗牌钟）。同一时刻只该挂一份。 */
   XZ.glyphPane = function (host) {
+    /* 这一页可能挂在群聊上：群聊有自己一本热闹池，文案跟着分。
+       每次现取而不是挂页时定死——页开着时从抽屉切人也要跟着换。 */
+    function inGroup() { return !!(XZ.isGroup && XZ.isGroup()); }
     /* 追加，不覆盖：整页壳里顶栏已经在了，联系人页的 #pfPane 由调用方先清空 */
     var scroll = document.createElement('div');
     scroll.className = 'gp-scroll';
@@ -92,6 +96,16 @@
 
     var busy = false, washTimer = null, onlyGot = false, onlyRare = false;
 
+    /* 同一段 HTML 不重写节点（2026-12-01）：集邮册一屏五百多个节点，
+       以前任何一发 xz:data（TA 来消息、30 秒那拍、抽屉里改个字符）都整本重写，
+       手机上是肉眼可见的一闪。内容没变就一个节点都不碰；真变了才换。 */
+    function setHTML(el, html) {
+      if (el.__h === html) return false;
+      el.__h = html;
+      el.innerHTML = html;
+      return true;
+    }
+
     function paintHero() {
       var g = XZ.glyphRoot();
       /* 2026-11-19 用户直派：那排 7px accent 蓝点（额度点）删掉——
@@ -112,10 +126,15 @@
           '<span class="note">' + (l.dup ? '册子里已经有了，叠了一枚重复。' : '一枚新的，记进册子里了。') + '</span>' +
           '</div>';
       } else {
-        big = '<div class="gp-big"><span class="hint">字池里躺着 ' + XZ.glyphPoolSize() +
-          ' 枚字符，每一枚都有自己的图案与寓意。<br>抽中哪枚全凭运气——你和 TA 抽到的，都点亮同一本册。</span></div>';
+        /* 群聊另有一本池（热闹/接话那一套），单聊照旧是情侣那本——文案跟着分。 */
+        var isG = inGroup();
+        big = '<div class="gp-big"><span class="hint">' +
+          (isG ? '群聊字池' : '字池') + '里躺着 ' + XZ.glyphPoolSize() +
+          ' 枚字符，每一枚都有自己的图案与寓意。<br>' +
+          (isG ? '群里谁抽到的，都点亮这一本册。' : '抽中哪枚全凭运气——你和 TA 抽到的，都点亮同一本册。') +
+          '</span></div>';
       }
-      heroEl.innerHTML = luck + big;
+      setHTML(heroEl, luck + big);
       /* 额度用尽的按钮：文案说清「零点再来」并置灰；仍可点——量具会直接
          把 left 改回 1 再点同一枚钮，真 disabled 会吃掉那次点击。 */
       var draw = host.querySelector('#gpDraw');
@@ -130,8 +149,8 @@
 
     function paintStats() {
       var s = XZ.glyphStatsOf();
-      statsEl.innerHTML = '<span>收集 ' + s.got + '/' + s.total + '</span>' +
-        '<span>稀有 ' + s.rare + '</span><span>闪光 ' + s.flash + '</span>';
+      setHTML(statsEl, '<span>收集 ' + s.got + '/' + s.total + '</span>' +
+        '<span>稀有 ' + s.rare + '</span><span>闪光 ' + s.flash + '</span>');
     }
 
     function paintBook() {
@@ -142,7 +161,8 @@
         if (onlyRare && XZ.glyphTierOf(id) === 'norm') return false;
         return true;
       };
-      bookEl.innerHTML = XZ.GLYPHS.map(function (c) {
+      /* 按当前这一位选池：单聊情侣册，群聊热闹册，绝不串。 */
+      var html = XZ.glyphBooksOf().map(function (c) {
         var ids = (c.list || []).map(function (o) { return o.w; });
         var got = 0;
         ids.forEach(function (id) { if (g.mine[id] || g.ta[id]) got++; });
@@ -154,6 +174,7 @@
           '<div class="gp-grid">' + shown.map(function (id) { return tile(id, g); }).join('') + '</div>' +
           '</div>';
       }).join('');
+      setHTML(bookEl, html);
     }
 
     function paintTa() {
@@ -167,18 +188,23 @@
         if (g.log[i].who === 'ta') { hit = g.log[i]; break; }
       }
       if (!hit) {
-        taEl.innerHTML = XZ.esc(XZ.ta('TA 还没路过字池。他每隔一阵会自己抽一枚字符，抽中就落进聊天。')) + quota;
+        setHTML(taEl, XZ.esc(XZ.ta(inGroup()
+          ? '还没人路过群聊字池。大家每隔一阵会自己抽一枚，抽中就落进群里。'
+          : 'TA 还没路过字池。他每隔一阵会自己抽一枚字符，抽中就落进聊天。')) + quota);
         return;
       }
       var o = XZ.glyphOf(hit.id) || {};
-      taEl.innerHTML = XZ.esc(XZ.ta('TA 最近抽中「' + XZ.glyphName(o) + ' · ' + o.zh + '」')) +
-        '<time>' + XZ.dayLabel(hit.t) + ' · ' + XZ.hm(hit.t) + '</time>' + quota;
+      setHTML(taEl, XZ.esc(XZ.ta(inGroup()
+        ? '群里最近抽中「' + XZ.glyphName(o) + ' · ' + o.zh + '」'
+        : 'TA 最近抽中「' + XZ.glyphName(o) + ' · ' + o.zh + '」')) +
+        '<time>' + XZ.dayLabel(hit.t) + ' · ' + XZ.hm(hit.t) + '</time>' + quota);
     }
 
     function paintAll() { paintHero(); paintStats(); paintBook(); paintTa(); }
 
     host.querySelector('#gpDraw').addEventListener('click', function () {
       if (busy) return;
+      if (XZ.careGuard && !XZ.careGuard('glyph')) return;
       var g = XZ.glyphRoot();
       var drawCid = XZ.contactId();
       if (g.left <= 0) {

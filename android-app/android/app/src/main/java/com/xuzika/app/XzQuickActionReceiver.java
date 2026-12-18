@@ -33,17 +33,41 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
 
     private static final String TAG = "XzQuickAction";
     private static final String ACTION_WAKE = "com.xuzika.app.WAKE";
+    /* 2026-12-04：两条内部闹钟——心跳（不管有没有事件都每 15 分钟醒一次）与
+       「进程被收走后补一枪」。只在 app 内部由 PendingIntent 触发，不接外部广播。 */
+    private static final String ACTION_TICK = "com.xuzika.app.TICK";
+    private static final String ACTION_REVIVE = "com.xuzika.app.REVIVE";
     private static final String WAKE_PREFS = "xzk_wake";
     private static final String WAKE_PAYLOAD = "payload";
     private static final String EXTRA_KIND = "xzk_kind";
     private static final int WAKE_CODE = 730001;
+    private static final int TICK_CODE = 730002;
+    private static final int REVIVE_CODE = 730003;
+    /** 心跳间隔：Doze 下 setExactAndAllowWhileIdle 每 9 分钟才放行一次，15 分钟留余量。 */
+    static final long HEARTBEAT_MS = 15 * 60 * 1000L;
+    /** 被任务列表划掉 / 服务被收掉之后，隔多久补一枪（太快会和 ROM 的收尾撞车）。 */
+    private static final long REVIVE_DELAY_MS = 3000L;
 
     @Override
     public void onReceive(Context ctx, Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
-        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) { reschedule(ctx); keepAliveProbe(ctx); return; }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) { reschedule(ctx); keepAliveProbe(ctx); ensureHeartbeat(ctx); return; }
+        /* 2026-12-04：装新包（MY_PACKAGE_REPLACED）与改时间/时区都会让原来排的
+           RTC 闹钟失效；系统还会把刚更新的应用置成 stopped，直到用户手动打开。
+           这三条不接，更新一次就「后台静默失联」——正是频繁出包时最容易踩的坑。 */
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                || Intent.ACTION_TIME_CHANGED.equals(action)
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+            XzLog.trace("系统事件重建闹钟 " + action);
+            reschedule(ctx);
+            keepAliveProbe(ctx);
+            ensureHeartbeat(ctx);
+            return;
+        }
         if (ACTION_WAKE.equals(action)) { fireWake(ctx, intent); return; }
+        if (ACTION_TICK.equals(action)) { fireTick(ctx); return; }
+        if (ACTION_REVIVE.equals(action)) { fireRevive(ctx); return; }
         String op = intent.getStringExtra(XzNotifier.EXTRA_OP);
         String cid = intent.getStringExtra(XzNotifier.EXTRA_CID);
         int nid = intent.getIntExtra(XzNotifier.EXTRA_NID, 0);
@@ -214,7 +238,114 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
             XzNotifier.showWake(ctx, cid == null ? "" : cid, title, body);
         }
         keepAliveProbe(ctx);
+        ensureHeartbeat(ctx);
         wakePrefs(ctx).edit().remove(WAKE_PAYLOAD).apply();
+    }
+
+    /* ---------------- 心跳与自愈（2026-12-04） ----------------
+       事件闹钟只看前后十分钟：下一件事在半小时后，等于这期间「没有钟」，进程一被
+       回收就断联到用户自己点开。心跳不管有没有事件都每 15 分钟醒一次——拿一小段
+       WakeLock 让网页跑一拍（生成到期的话、重排下一件事），再把下一拍排上。
+       这是 QQ/微信那类「一直在」的底座；仍然不搞双进程互拉、不搞自启动黑科技。 */
+    static void ensureHeartbeat(Context ctx) {
+        try {
+            if (!XzKeepAliveService.isWanted(ctx)) return;
+            armAt(ctx, ACTION_TICK, TICK_CODE, System.currentTimeMillis() + HEARTBEAT_MS);
+        } catch (Exception ignored) {}
+    }
+
+    /** 用户关掉保活时把两条内部闹钟一起撤掉，别留着空转。 */
+    static void cancelHeartbeat(Context ctx) {
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            am.cancel(PendingIntent.getBroadcast(ctx, TICK_CODE,
+                new Intent(ctx, XzQuickActionReceiver.class).setAction(ACTION_TICK), wakeFlags()));
+            am.cancel(PendingIntent.getBroadcast(ctx, REVIVE_CODE,
+                new Intent(ctx, XzQuickActionReceiver.class).setAction(ACTION_REVIVE), wakeFlags()));
+        } catch (Exception ignored) {}
+    }
+
+    private static void fireTick(Context ctx) {
+        XzLog.trace("tick.fired webIn=" + XzBridge.hasWeb() + " keep=" + XzKeepAliveService.running);
+        /* 落一格「上次心跳」给设置页/诊断看（2026-12-04）：用户报「后台收不到」时，
+           这一格停在几十分钟前就说明闹钟被 ROM 压了，不用再猜。 */
+        try { wakePrefs(ctx).edit().putLong("lastTick", System.currentTimeMillis()).apply(); } catch (Throwable ignored) {}
+        /* 屏幕灭着时 CPU 会睡：网页那一拍（读档、掷签、落通知）必须有一段短锁，
+           否则 evaluateJavascript 还没回来 CPU 就歇了。15 秒后主动放，超时也自释放。 */
+        android.os.PowerManager.WakeLock wl = null;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "xuzika:heartbeat");
+                wl.acquire(20000);
+            }
+        } catch (Throwable ignored) {}
+        try { XzBridge.wake(ctx, "tick", ""); } catch (Throwable ignored) {}
+        keepAliveProbe(ctx);
+        ensureHeartbeat(ctx);
+        releaseSoon(wl);
+    }
+
+    /** 设置页「打一拍」：当场走一遍心跳的同一条路（不是另造一套），便于真机验证。 */
+    static void tickNow(Context ctx) {
+        XzLog.trace("tick.manual");
+        fireTick(ctx);
+    }
+
+    /** 上次心跳的时刻（0＝从没跳过）。设置页与信息诊断读。 */
+    static long lastTick(Context ctx) {
+        try { return wakePrefs(ctx).getLong("lastTick", 0L); } catch (Throwable e) { return 0L; }
+    }
+
+    /** 上次自愈的时刻（0＝从没补过）。 */
+    static long lastRevive(Context ctx) {
+        try { return wakePrefs(ctx).getLong("lastRevive", 0L); } catch (Throwable e) { return 0L; }
+    }
+
+    private static void releaseSoon(final android.os.PowerManager.WakeLock wl) {
+        if (wl == null) return;
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                try { if (wl.isHeld()) wl.release(); } catch (Throwable ignored) {}
+            }, 15000);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 任务列表划掉 / 服务被收掉：3 秒后补一枪探活。能起前台服务的条件与心跳一致
+        （Android 12+ 要悬浮窗这条豁免）；起不来也不强拉，wanted 留着，回前台再接手。 */
+    static void armRevive(Context ctx, String why) {
+        try {
+            if (!XzKeepAliveService.isWanted(ctx)) return;
+            XzLog.trace("revive.armed (" + why + ")");
+            armAt(ctx, ACTION_REVIVE, REVIVE_CODE, System.currentTimeMillis() + REVIVE_DELAY_MS);
+        } catch (Exception ignored) {}
+    }
+
+    private static void fireRevive(Context ctx) {
+        XzLog.trace("revive.fired webIn=" + XzBridge.hasWeb() + " keep=" + XzKeepAliveService.running);
+        try { wakePrefs(ctx).edit().putLong("lastRevive", System.currentTimeMillis()).apply(); } catch (Throwable ignored) {}
+        keepAliveProbe(ctx);
+        ensureHeartbeat(ctx);
+    }
+
+    /** 两种内部闹钟共用的排法：能精确就精确，没授权就退 allowWhileIdle。 */
+    private static void armAt(Context ctx, String action, int code, long at) {
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            Intent i = new Intent(ctx, XzQuickActionReceiver.class);
+            i.setAction(action);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, code, i, wakeFlags());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+        } catch (Exception e) { Log.w(TAG, "armAt: " + e.getMessage()); }
     }
 
     /* 闹钟/开机都发生在后台，正常不能起前台服务；只有用户已授予悬浮窗权限

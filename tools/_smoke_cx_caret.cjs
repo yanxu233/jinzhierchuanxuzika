@@ -67,8 +67,19 @@ function ok(name, cond, extra) {
     const typeText = async (t) => { for (const ch of t) { await send('Input.insertText', { text: ch }); await sleep(90); } };
     const read = () => ev(`(function(){
       var i=document.querySelector('#cxInput'); var r=i.getBoundingClientRect();
+      /* 2026-12-04：有字才露的工具钮（「↵」/「写长文」）会占走输入框的宽，
+         量具原来拿「两态等宽」判，撞上这个口径必红。这里把那一组量的宽一并带出去，
+         判据改成「输入框 + 工具钮 = 原来那条宽」（见 [1]）。 */
+      var tw = 0, cb = document.querySelectorAll('.composer-row .cx-tool');
+      for (var k = 0; k < cb.length; k++) {
+        var br = cb[k].getBoundingClientRect();
+        if (br.width > 0) tw += br.width + 6;   /* 6px＝.composer-row 的 gap */
+      }
+      var row = document.querySelector('.composer-row');
       return { v:i.value, ss:i.selectionStart, se:i.selectionEnd,
         w:+r.width.toFixed(1), h:+r.height.toFixed(1), l:Math.round(r.left), t:Math.round(r.top),
+        tools:Math.round(tw * 10) / 10,
+        rowH:+row.getBoundingClientRect().height.toFixed(1),
         focus:document.activeElement===i,
         hasText:!!document.querySelector('.composer-row.has-text'),
         sendOn:!!document.querySelector('#cxSend.on') };
@@ -125,14 +136,29 @@ function ok(name, cond, extra) {
       return 1;
     })()`);
 
-    console.log('\n[1] 打字：聚焦输入框两态宽高恒定（v158）');
+    console.log('\n[1] 打字：底栏不跳、输入框钉死一行高（2026-12-03 定稿口径）');
     await ev(`(function(){var i=document.querySelector('#cxInput'); i.focus(); i.value=''; i.setSelectionRange(0,0); return 1;})()`);
     let r0 = await read();
     await typeText('abcd');
     let r1 = await read();
-    ok('打四个字宽度不变', r0.w === r1.w, 'before=' + r0.w + ' after=' + r1.w);
-    ok('打四个字高度不变', r0.h === r1.h, 'before=' + r0.h + ' after=' + r1.h);
+    /* 老口径是「聚焦框两态宽高完全相等」（v158）。2026-12-03 起两件事变了：
+       ① 有字才露「↵／写长文」两枚工具钮（占走输入框的宽，这是有意的）；
+       ② 输入框固定一行高 28px（框内滚，永不长高）。
+       所以这里守三条：底栏本身高度不变、输入框就是 28、宽度只让给那组工具钮。 */
+    ok('输入行高度不变（底栏不跳）', r0.rowH === r1.rowH, 'before=' + r0.rowH + ' after=' + r1.rowH);
+    ok('输入框钉在一行高 28px', r1.h === 28, 'h=' + r1.h);
+    ok('宽度只让给有字才露的工具钮', Math.abs((r1.w + r1.tools) - r0.w) <= 1,
+      'before=' + r0.w + ' after=' + r1.w + ' tools=' + r1.tools);
     ok('发送键亮起（input 回调在跑）', r1.hasText && r1.sendOn, 'hasText=' + r1.hasText + ' sendOn=' + r1.sendOn);
+    /* 长文也不许把框撑高（「换行把页面拉长」的病根）：三行字仍钉在 28。 */
+    const longBox = await ev(`(function(){
+      var i=document.querySelector('#cxInput');
+      i.value='第一行\\n第二行\\n第三行';
+      i.dispatchEvent(new Event('input',{bubbles:true}));
+      var r=i.getBoundingClientRect();
+      return { h:+r.height.toFixed(1), sh:i.scrollHeight };
+    })()`);
+    ok('三行字仍钉在 28（框内滚，不长高）', longBox && longBox.h === 28, JSON.stringify(longBox));
 
     console.log('\n[2] 点输入框本体：不再二次 focus()，光标停在点的位置');
     await ev(`(function(){var i=document.querySelector('#cxInput'); i.value='Hello world'; i.setSelectionRange(11,11); return 1;})()`);

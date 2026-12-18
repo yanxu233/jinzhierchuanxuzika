@@ -143,7 +143,10 @@ function ok(name, cond, extra) {
     ok('源码收口 cxNavSetHidden / applyNavMode / openBarMenu 都在',
       /XZ\.cxNavSetHidden\s*=/.test(src) && /function\s+applyNavMode\(/.test(src) && /function\s+openBarMenu\(/.test(src));
     ok('判据只认 \'0\'＝常驻（无钥匙必须收起）', /getItem\(XZ\.CX_NAV_HIDE_KEY\)\s*!==\s*'0'/.test(src));
-    ok('弹出行最左图片走老插入流程', /bindNavAct\('pic',\s*function\s*\(\)\s*\{\s*hidePanels\(\);\s*sendImage\(\)/.test(src));
+    /* 2026-12-02 起这个 handler 前面多了一段浮窗页分支（交原生相册），
+       所以判据不能要求 hidePanels 紧跟函数开头——只要求同一个 handler 里落到
+       hidePanels() → sendImage() 这条老插入流程。 */
+    ok('弹出行最左图片走老插入流程', /bindNavAct\('pic',\s*function\s*\(\)\s*\{[\s\S]{0,600}?hidePanels\(\);\s*sendImage\(\)/.test(src));
     ok('收纳态「+」文案改成更多功能（不再报插入图片）',
       await ev(`(function(){var b=document.querySelector('[data-act="image"]');
         return b.title === '更多功能' && b.getAttribute('aria-label') === '更多功能'})()`));
@@ -159,6 +162,9 @@ function ok(name, cond, extra) {
     ok('出厂常驻行是收起的（computed）', shape.navDisp === 'none', shape.navDisp);
     ok('弹出行默认也收起', shape.popDisp === 'none', shape.popDisp);
     ok('常驻行五枚顺序不变', JSON.stringify(shape.acts) === JSON.stringify(['cards', 'gift', 'takeout', 'rp', 'ask']), shape.acts.join(','));
+    /* 2026-12-02 曾在这里多一枚常驻的「粘贴文字」（data-act="paste"，不参与排序）；
+       2026-12-03 按用户口径撤掉（粘贴走系统长按条与全站长按菜单两条真路），
+       弹出行回到出厂六枚＝图片＋原五枚。 */
     ok('弹出行六枚＝图片＋原五枚', JSON.stringify(shape.popActs) === JSON.stringify(['pic', 'cards', 'gift', 'takeout', 'rp', 'ask']), shape.popActs.join(','));
     ok('最左是图片矢量（I.pic 的山形＋太阳）', /<circle cx="8\.6" cy="10" r="1\.5"/.test(shape.picHtml));
     /* 聊天页底栏热区早从 44 抬到 48（muse-views.css 的 .cx .cx-nav button::after），
@@ -176,9 +182,11 @@ function ok(name, cond, extra) {
         labels:[].map.call(m.querySelectorAll('.mm-i span'),function(s){return s.textContent}),
         fixed:getComputedStyle(m).position,bottom:+r.bottom.toFixed(1),navTop:+c.top.toFixed(1)}})()`);
     ok('长按浮出底栏菜单', !!m1);
-    ok('出厂收起态菜单＝恢复常驻显示 / 调整面板高度',
-      !!m1 && JSON.stringify(m1.items) === JSON.stringify(['show', 'height']), m1 && m1.items.join(','));
-    ok('文案对得上', !!m1 && m1.labels.join('|') === '恢复常驻显示|调整面板高度', m1 && m1.labels.join('|'));
+    /* 2026-11-29 起菜单是三枚（多了一枚「调整按钮」→ #/barbtn 路由页），
+       这里照现码量：恢复常驻显示 / 调整按钮 / 调整面板高度。 */
+    ok('出厂收起态菜单＝恢复常驻显示 / 调整按钮 / 调整面板高度',
+      !!m1 && JSON.stringify(m1.items) === JSON.stringify(['show', 'layout', 'height']), m1 && m1.items.join(','));
+    ok('文案对得上', !!m1 && m1.labels.join('|') === '恢复常驻显示|调整按钮|调整面板高度', m1 && m1.labels.join('|'));
     ok('菜单固定定位在底栏上方', !!m1 && m1.fixed === 'fixed' && m1.bottom <= m1.navTop + 2, m1 && m1.bottom + '/' + m1.navTop);
     const tHeight = await tap('[data-bm="height"]');
     ok('高度档真点命中', tHeight.ok && tHeight.hit);
@@ -206,7 +214,8 @@ function ok(name, cond, extra) {
     const m2 = await ev(`(function(){var m=document.querySelector('.cx-barmenu');if(!m)return null;
       return {items:[].map.call(m.querySelectorAll('.mm-i'),function(b){return b.dataset.bm}),
         labels:[].map.call(m.querySelectorAll('.mm-i span'),function(s){return s.textContent})}})()`);
-    ok('常驻态菜单换成「隐藏这一行」', !!m2 && JSON.stringify(m2.items) === JSON.stringify(['hide', 'height']) && m2.labels[0] === '隐藏这一行', m2 && m2.labels.join('|'));
+    ok('常驻态菜单换成「隐藏这一行」', !!m2 && JSON.stringify(m2.items) === JSON.stringify(['hide', 'layout', 'height']) &&
+      m2.labels[0] === '隐藏这一行' && m2.labels[1] === '调整按钮', m2 && m2.labels.join('|'));
     const tHide = await tap('[data-bm="hide"]');
     ok('「隐藏这一行」真点命中', tHide.ok && tHide.hit);
     const hid = await ev(`(function(){var nav=document.querySelector('.cx-nav:not(.cx-nav-pop)'),pop=document.querySelector('#cxNavPop');
@@ -247,7 +256,8 @@ function ok(name, cond, extra) {
     const m3 = await ev(`(function(){var m=document.querySelector('.cx-barmenu');if(!m)return null;
       return {items:[].map.call(m.querySelectorAll('.mm-i'),function(b){return b.dataset.bm}),
         labels:[].map.call(m.querySelectorAll('.mm-i span'),function(s){return s.textContent})}})()`);
-    ok('收纳态菜单换成「恢复常驻显示」', !!m3 && JSON.stringify(m3.items) === JSON.stringify(['show', 'height']) && m3.labels[0] === '恢复常驻显示', m3 && m3.labels.join('|'));
+    ok('收纳态菜单换成「恢复常驻显示」', !!m3 && JSON.stringify(m3.items) === JSON.stringify(['show', 'layout', 'height']) &&
+      m3.labels[0] === '恢复常驻显示' && m3.labels[1] === '调整按钮', m3 && m3.labels.join('|'));
     const tShow2 = await tap('[data-bm="show"]');
     ok('「恢复常驻显示」真点命中', tShow2.ok && tShow2.hit);
     const restored = await ev(`(function(){var nav=document.querySelector('.cx-nav:not(.cx-nav-pop)'),pop=document.querySelector('#cxNavPop');

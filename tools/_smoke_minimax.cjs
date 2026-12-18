@@ -155,13 +155,149 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     await sleep(100);
     pass(await ev(`!!document.querySelector('.ov [id="mmKey"]') && !!document.querySelector('.ov [id="mmOn"]')`), 'MiniMax 面板有 Key 与总开关');
     pass(await ev(`!!document.querySelector('.ov [id="mmModels"]') && !!document.querySelector('.ov [id="mmVoice"]')`), '模型 chips 与音色框在');
+    pass(await ev(`!!document.querySelector('.ov [id="mmChatModel"]')`), '对话模型输入框在');
+    await ev(`(function(){var i=document.querySelector('#mmChatModel');i.value='MiniMax-M2';i.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
+    pass(await ev(`XZ.MiniMax.cfg().chatModel === 'MiniMax-M2'`), '对话模型接住并落账');
+    const mmChatRow = await ev(`(function(){
+      var i=document.querySelector('#mmChatModel'), r=i.getBoundingClientRect();
+      var sheet=document.querySelector('.ov .sheet-bd') || document.querySelector('.ov .sheet') || document.body;
+      var sr=sheet.getBoundingClientRect();
+      return { w:r.width, right:r.right, lim:Math.min(innerWidth, sr.right) };
+    })()`);
+    pass(mmChatRow.w > 80 && mmChatRow.right <= mmChatRow.lim + 1, '430 宽：对话模型输入框在面板内不溢出', JSON.stringify(mmChatRow));
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: true });
+    await sleep(150);
+    const mmChat320 = await ev(`(function(){
+      var i=document.querySelector('#mmChatModel'), r=i.getBoundingClientRect();
+      var row=i.closest('.row').getBoundingClientRect();
+      return { w:r.width, right:Math.max(r.right,row.right), lim:innerWidth };
+    })()`);
+    pass(mmChat320.w > 60 && mmChat320.right <= mmChat320.lim + 1, '320 窄屏：对话模型输入行不溢出', JSON.stringify(mmChat320));
+    await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 900, deviceScaleFactor: 2, mobile: true });
+    await sleep(100);
     pass(await ev(`!!document.querySelector('.ov [id="mmCheck"]') && !!document.querySelector('.ov [id="mmTest"]')`), '检测与试听按钮在');
     await ev(`XZ.closeSheet(); 1`);
     await ev(`XZ.openTaPanel(); 1`);
     await sleep(100);
+    /* 2026-12-02：回复设置加了组别胶囊，朗读音色在「界面与其他」组，默认只显示「聊天」。
+       2026-12-16：中间又插了「小玩意」组，组号不再写死——按这一行所在的 section
+       找对应 capsule 再点，否则行是 hidden＝宽高全 0，三条排布判据会假红。 */
+    await ev(`(function(){var r=document.querySelector('.ta-row[data-ta="mmvoice"]');var s=r&&r.closest('section[id^="taGroup"]');var b=s&&document.querySelector('#pcGroups [aria-controls="'+s.id+'"]');if(b)b.click();return 1})()`);
+    await sleep(120);
     pass(await ev(`!!document.querySelector('.ta-row[data-ta="mmvoice"]')`), '回复设置里有「朗读音色」行');
     pass(await ev(`!!document.querySelector('#mmRowVoice')`), '那一行有 voice_id 输入框');
+    await ev(`(function(){var r=document.querySelector('.ta-row[data-ta="mmvoice"]');r.classList.add('open');r.querySelector('.ta-body').hidden=false;return 1})()`);
+    const voiceLayout = await ev(`(function(){
+      var row=document.querySelector('.mm-voice-row'), k=row.querySelector('.k'), i=row.querySelector('.input');
+      var rr=row.getBoundingClientRect(), kr=k.getBoundingClientRect(), ir=i.getBoundingClientRect();
+      return {rw:rr.width,kw:kr.width,kh:kr.height,iw:ir.width,wrap:getComputedStyle(k).whiteSpace};
+    })()`);
+    pass(voiceLayout.kw >= 90 && voiceLayout.kh <= 50, '393px 窄屏：音色标签不竖排，保留一行标题＋说明', JSON.stringify(voiceLayout));
+    pass(voiceLayout.iw >= 140 && voiceLayout.wrap === 'nowrap', '输入框仍有可用宽度，标签不逐字断行');
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: true });
+    const tinyLayout = await ev(`(function(){var r=document.querySelector('.mm-voice-row'),k=r.querySelector('.k').getBoundingClientRect(),i=r.querySelector('.input').getBoundingClientRect(),b=r.getBoundingClientRect();return {kw:k.width,kh:k.height,iw:i.width,over:i.right>b.right+1}})()`);
+    pass(tinyLayout.kw >= 90 && tinyLayout.kh <= 50 && tinyLayout.iw > 0 && !tinyLayout.over, '320px 窄屏：标签仍横排，输入框收缩且不溢出', JSON.stringify(tinyLayout));
+    pass(await ev(`(function(){var i=document.querySelector('#mmRowVoice');i.value='voice_tiny';i.dispatchEvent(new Event('change',{bubbles:true}));return XZ.MiniMax.voiceFor(XZ.contactId())==='voice_tiny'})()`), '排布修正后音色绑定照旧写入');
     await ev(`XZ.closeSheet(); 1`);
+
+    console.log('\n[7] 对话 API：chat() 复用 Key/地址，回正文，换模型兜底');
+    pass(await ev(`typeof XZ.MiniMax.chat === 'function' && XZ.MiniMax.chatUsable() === true`), 'XZ.MiniMax.chat 已挂上且和语音共用开关/Key');
+    pass(await ev(`XZ.MiniMax.chatEndpoint('https://api.minimaxi.com') === 'https://api.minimaxi.com/v1/text/chatcompletion_v2' && XZ.MiniMax.chatEndpoint('https://api.minimaxi.com/v1') === 'https://api.minimaxi.com/v1/text/chatcompletion_v2'`), '接口地址自动补 /v1/text/chatcompletion_v2');
+    const chatOk = await ev(`(async function(){
+      var orig = window.fetch, got = null;
+      XZ.MiniMax.set({chatModel:'MiniMax-M2'});
+      window.fetch = function(url, opt){
+        got = { url: String(url), method: opt && opt.method, auth: opt && opt.headers && opt.headers.Authorization, body: JSON.parse((opt && opt.body) || '{}') };
+        return Promise.resolve({ ok:true, status:200, text:function(){ return Promise.resolve(JSON.stringify({ base_resp:{status_code:0}, choices:[{message:{role:'assistant', content:'  你好呀，今晚想聊点什么？ '}}] })); } });
+      };
+      try {
+        var mock = await XZ.MiniMax.chat([{role:'system',content:'你是主播'},{role:'user',content:'聊聊天'}], {maxTokens:200, temperature:0.8});
+        return { mock: mock, got: got };
+      } finally { window.fetch = orig; }
+    })()`);
+    pass(chatOk.mock === '你好呀，今晚想聊点什么？' &&
+      chatOk.got.url === 'https://api.minimaxi.com/v1/text/chatcompletion_v2' &&
+      chatOk.got.method === 'POST' && chatOk.got.auth === 'Bearer sk-test' &&
+      chatOk.got.body.model === 'MiniMax-M2' && chatOk.got.body.messages.length === 2 &&
+      chatOk.got.body.max_tokens === 200, 'chat() 发到 MiniMax 文本接口、带 Key/模型/消息并取出正文', JSON.stringify(chatOk));
+    const chatFallback = await ev(`(async function(){
+      var orig = window.fetch, n = 0, hosts = [];
+      XZ.MiniMax.set({chatModel:''});
+      window.fetch = function(url){
+        n++; hosts.push(String(url));
+        return Promise.resolve().then(function(){
+          if (n === 1) return { ok:false, status:400, text:function(){ return Promise.resolve(JSON.stringify({ base_resp:{status_code:1004, status_msg:'invalid model'} })); } };
+          return { ok:true, status:200, text:function(){ return Promise.resolve(JSON.stringify({ choices:[{message:{content:'换了个模型也行'}}] })); } };
+        });
+      };
+      try { var t = await XZ.MiniMax.chat([{role:'user',content:'你好'}]); return { t:t, n:n, hosts:hosts }; }
+      finally { window.fetch = orig; XZ.MiniMax.set({chatModel:'MiniMax-M2'}); }
+    })()`);
+    pass(chatFallback.t === '换了个模型也行' && chatFallback.n >= 2, '默认模型不在时换下一个模型再试', JSON.stringify(chatFallback));
+    const chatAuth = await ev(`(async function(){
+      var orig = window.fetch, n = 0;
+      window.fetch = function(){ n++; return Promise.resolve({ ok:false, status:401, text:function(){ return Promise.resolve(JSON.stringify({ base_resp:{status_code:1004, status_msg:'invalid api key'} })); } }); };
+      try { var msg = ''; try { await XZ.MiniMax.chat([{role:'user',content:'你好'}]); } catch(e){ msg = String((e && e.message) || e); } return { n:n, msg:msg }; }
+      finally { window.fetch = orig; }
+    })()`);
+    pass(chatAuth.n === 1 && chatAuth.msg.length > 0, 'Key 不对时只试一次、把错误交出来', JSON.stringify(chatAuth));
+    const chatOff = await ev(`(async function(){
+      XZ.MiniMax.set({on:false});
+      var msg = ''; try { await XZ.MiniMax.chat([{role:'user',content:'你好'}]); } catch(e){ msg = String((e && e.message) || e); }
+      XZ.MiniMax.set({on:true});
+      return msg;
+    })()`);
+    pass(/还没开启/.test(chatOff), '总闸关掉时对话也不发请求', chatOff);
+    const chatEmpty = await ev(`(async function(){
+      var orig = window.fetch, n = 0;
+      XZ.MiniMax.set({chatModel:''});
+      window.fetch = function(){
+        n++;
+        return Promise.resolve().then(function(){
+          if (n === 1) return { ok:true, status:200, text:function(){ return Promise.resolve(JSON.stringify({ base_resp:{status_code:0}, choices:[{message:{content:'   '}}] })); } };
+          return { ok:true, status:200, text:function(){ return Promise.resolve(JSON.stringify({ choices:[{message:{content:'换成非推理模型回了'}}] })); } };
+        });
+      };
+      try { var t = await XZ.MiniMax.chat([{role:'user',content:'你好'}], {maxTokens:500}); return { t:t, n:n }; }
+      finally { window.fetch = orig; XZ.MiniMax.set({chatModel:'MiniMax-M2'}); }
+    })()`);
+    pass(chatEmpty.t === '换成非推理模型回了' && chatEmpty.n >= 2, '空正文也当失败换下一个模型再试', JSON.stringify(chatEmpty));
+    const chatAbort = await ev(`(async function(){
+      var orig = window.fetch, n = 0;
+      XZ.MiniMax.set({chatModel:'MiniMax-M2'});
+      window.fetch = function(url, opt){
+        n++;
+        return new Promise(function(res, rej){
+          if (opt && opt.signal) opt.signal.addEventListener('abort', function(){ var e = new Error('Aborted'); e.name = 'AbortError'; rej(e); });
+          else rej(new Error('no signal'));
+        });
+      };
+      try {
+        var ac = new AbortController();
+        var p = XZ.MiniMax.chat([{role:'user',content:'你好'}], { signal: ac.signal, timeoutMs: 5000 });
+        setTimeout(function(){ ac.abort(); }, 30);
+        var msg = '', cancelled = false;
+        try { await p; } catch(e){ msg = String((e && e.message) || e); cancelled = !!(e && e.cancelled); }
+        return { n:n, msg:msg, cancelled:cancelled };
+      } finally { window.fetch = orig; }
+    })()`);
+    pass(chatAbort.n === 1 && chatAbort.cancelled && /取消/.test(chatAbort.msg), '外部取消会中止当前请求、不换域名重试', JSON.stringify(chatAbort));
+    const chatTimeout = await ev(`(async function(){
+      var orig = window.fetch, n = 0;
+      XZ.MiniMax.set({chatModel:'MiniMax-M2'});
+      window.fetch = function(url, opt){
+        n++;
+        return new Promise(function(res, rej){
+          if (opt && opt.signal) opt.signal.addEventListener('abort', function(){ var e = new Error('Aborted'); e.name = 'AbortError'; rej(e); });
+        });
+      };
+      try {
+        var t0 = Date.now(), msg = '', aborted = false;
+        try { await XZ.MiniMax.chat([{role:'user',content:'你好'}], { timeoutMs: 120 }); } catch(e){ msg = String((e && e.message) || e); aborted = !!(e && (e.timeout || e.aborted)); }
+        return { n:n, msg:msg, ms:Date.now() - t0, timeout: /等太久/.test(msg) };
+      } finally { window.fetch = orig; }
+    })()`);
+    pass(chatTimeout.n === 1 && chatTimeout.timeout && chatTimeout.ms < 3000, '总超时到点即停、不再拖多个域名');
 
     console.log('\n控制台异常：' + errs.length);
     if (errs.length) errs.slice(0, 5).forEach(e => console.log('  ! ' + e.slice(0, 200)));

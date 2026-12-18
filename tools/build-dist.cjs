@@ -1,6 +1,7 @@
 /* 序字卡 · 部署产物构建（tools/build-dist.cjs）
    把源码 minify 后收进 dist/，文件名与相对路径一律不变 ——
-   index.html 的 ?v=、sw.js 的 SHELL 照旧有效，源码仓照旧「不用构建」。
+   index.html 的 ?v= 会被改盖一枚**本次构建专属**的戳（见 stampDistAssets），
+   sw.js 的 SHELL 照旧有效，源码仓照旧「不用构建」。
    只有部署（deploy.yml）和本地预览上线效果时才跑这一步。
 
    用法：node tools/build-dist.cjs [--sourcemap]
@@ -18,7 +19,7 @@ const OUT = path.join(ROOT, 'dist');
 /* 与 deploy.yml 的白名单同一套：源码加新目录时这里要跟着加 */
 const COPY_DIRS = ['assets'];
 const COPY_FILES = [
-  'index.html', 'manifest.json', 'sw.js', '.nojekyll',
+  'index.html', 'manifest.json', 'sw.js', '.nojekyll', 'version.json',
   'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png'
 ];
 
@@ -28,6 +29,11 @@ const ASSET_SKIP = new Set([
   'pen.jpg', 'wax.jpg', 'card.jpg', 'fiber.jpg',
   'cards.jpg', 'letters.jpg', 'hours.jpg', 'cassette.jpg'
 ]);
+/* 素材的「原图/半成品」目录一并跳过（2026-12-08）：assets/winter/_src/
+   是压缩前的 Pexels 原片，源码里零引用，但 copyTree 会整棵拷进 dist/www——
+   实测 231KB 白进 APK。这类目录只作源码仓留档。
+   ⚠ 真要引用就会在 collectRefs 里出现、checkRefs 当场判红（不会静默缺图）。 */
+const ASSET_SKIP_DIRS = new Set(['_src']);
 
 async function minifyInto(rel, loader) {
   const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -109,6 +115,20 @@ function copyTree(src, dst, filter) {
   }
 }
 
+function writeVersionJson() {
+  const src = fs.readFileSync(path.join(ROOT, 'js/version.js'), 'utf8');
+  const vm = src.match(/\bXZ\.VERSION\s*=\s*(['"])(.*?)\1/);
+  const dm = src.match(/\bXZ\.VERSION_DATE\s*=\s*(['"])(.*?)\1/);
+  if (!vm) throw new Error('js/version.js 里找不到 XZ.VERSION');
+  fs.writeFileSync(path.join(OUT, 'version.json'),
+    JSON.stringify({ ver: vm[2], date: dm ? dm[2] : '' }) + '\n');
+}
+
+/* 资源版本戳：实现收在 tools/asset-stamp.cjs（网页构建与 APK 构建共用一份）。
+   dist 的 index.html / sw.js 盖一枚每次构建都不同的秒级时间戳，
+   别退回「?v= 只跟产品号走」——那正是荣耀 50「字卡库无法显示」那条路。 */
+const { stampDistAssets, assertDistVersion } = require('./asset-stamp.cjs');
+
 async function main() {
   try {
     fs.rmSync(OUT, { recursive: true, force: true });
@@ -140,14 +160,30 @@ async function main() {
   for (const f of COPY_FILES) {
     if (fs.existsSync(path.join(ROOT, f))) fs.copyFileSync(path.join(ROOT, f), path.join(OUT, f));
   }
+  /* 第三方浏览器组件保留原文件与许可证；JS minify 只遍历 js/ 顶层，不会误动 vendor。 */
   for (const d of COPY_DIRS) {
-    copyTree(path.join(ROOT, d), path.join(OUT, d), (src) => !ASSET_SKIP.has(path.basename(src)));
+    copyTree(path.join(ROOT, d), path.join(OUT, d), (src) => {
+      const base = path.basename(src);
+      if (ASSET_SKIP_DIRS.has(base)) return false;
+      return !ASSET_SKIP.has(base);
+    });
   }
+  copyTree(path.join(ROOT, 'js', 'vendor'), path.join(OUT, 'js', 'vendor'));
+
+  /* 线上版本探测文件（js/update-check.js 拉它）：
+     产品号只认 js/version.js，这里重出一份 —— 免得 dist/version.json
+     与这一版对不上。对上了＝永远不会提示更新；写旧了＝每次打开都提示。 */
+  writeVersionJson();
+
+  /* 资源戳：每一次构建换一枚（源码的 ?v= 不动），保证同一天连着发版也不会
+     把「新文件」塞进「旧 URL」。实现在 tools/asset-stamp.cjs。 */
+  const stamped = stampDistAssets(OUT);
 
   /* 静态闸门：每份 minify 出来的 JS 必须过 node 语法检查，
      有一个不过就整批作废（dist 删掉），别让线上吃半个文件。 */
-  for (const f of fs.readdirSync(path.join(OUT, 'js'))) {
-    const full = path.join(OUT, 'js', f);
+  for (const f of fs.readdirSync(path.join(OUT, 'js'), { withFileTypes: true })) {
+    if (!f.isFile() || !f.name.endsWith('.js')) continue;
+    const full = path.join(OUT, 'js', f.name);
     try { new Function(fs.readFileSync(full, 'utf8')); }
     catch (e) { fs.rmSync(OUT, { recursive: true, force: true }); throw new Error('语法检查没过：js/' + f + ' — ' + e.message); }
   }
@@ -155,10 +191,14 @@ async function main() {
   /* 第二道闸门：引用完整 + 大小写逐段一致（见上）。 */
   const nRefs = checkRefs();
 
+  /* 第三道闸门：资源戳自洽（index.html 里唯一，且与 sw.js 的 VER 同号）。 */
+  assertDistVersion('build-dist', OUT);
+
   const total = fs.statSync(OUT, { throwIfNoEntry: false });
   console.log('dist/ 已生成：' + n + ' 份文本 minify，raw ' +
     Math.round(rawText / 1024) + 'K → ' + Math.round(minText / 1024) + 'K（- ' +
     Math.round((1 - minText / rawText) * 100) + '%）；引用完整性 ' + nRefs + ' 条全过；' +
+    '资源戳 v=' + stamped.stamp + '（index.html ' + stamped.count + ' 处 ＋ sw.js VER）；' +
     (total ? '产物 ' + Math.round(getDirSize(OUT) / 1024 / 1024 * 10) / 10 + 'MB' : ''));
 }
 

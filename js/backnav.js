@@ -23,6 +23,12 @@
   function step() {
     var top = XZ.topLayer && XZ.topLayer();
     if (top && typeof top.close === 'function') return top.close;
+    /* 问卷设计面板也是就地面板（#surveyPanel，铺满视口），但它比出题面板更上层：
+       先认它。⚠ 漏了这一条，系统返回会把「问卷还开着」当成已到聊天桌面——
+       第一下只提示、第二下把应用缩后台，读起来就是「点开问卷回不去」
+       （2026-12-08 用户报）。 */
+    var sp = document.querySelector('#surveyPanel');
+    if (sp && !sp.hidden && XZ.Survey && typeof XZ.Survey.close === 'function') return XZ.Survey.close;
     var p = document.querySelector('#askPanel');
     if (p && !p.hidden && XZ.Ask && typeof XZ.Ask.close === 'function') return XZ.Ask.close;
     /* 页内层（2026-11-28）：组详情这类「视图内 state」不是路由也不在 layerStack，
@@ -33,7 +39,13 @@
       if (inner) return inner;
     }
     var page = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
-    if (page && page !== 'home' && page !== 'chuanxun') return function () { XZ.back('home'); };
+    if (page && page !== 'home' && page !== 'chuanxun') {
+      /* 子页知道自己该退到哪儿（#/watch/contact → 监视，不是聊天）：
+         问 app.js 要兜底页名，别一律退 home——从监视点进某一位再按返回，
+         落到聊天页等于把整间旅馆丢了。 */
+      var fb = (XZ.pageBackFallback ? XZ.pageBackFallback(page) : '') || 'home';
+      return function () { XZ.back(fb); };
+    }
     return null;
   }
 

@@ -239,11 +239,11 @@ function getJSON(p) {
         b.querySelector('.cb-sub').textContent==='不念 TA 的话';
     })()`));
     await ev(`document.querySelector('.call-ov [data-act="taudio"]').click()`);   /* 开回来 */
-    ok('胶囊亮着、写「通话增频」＋「TA 会主动多说几句」', await ev(`(function(){
+    ok('胶囊亮着、写「高频通话」＋「TA 会连说几句整卡」', await ev(`(function(){
       var m=document.querySelector('.call-ov .call-mode');
       return m.classList.contains('is-on') && m.getAttribute('aria-pressed')==='true' &&
-        m.querySelector('.cm-t1').textContent==='通话增频' &&
-        m.querySelector('.cm-t2').textContent.indexOf('多说几句') >= 0;
+        m.querySelector('.cm-t1').textContent==='高频通话' &&
+        m.querySelector('.cm-t2').textContent.indexOf('连说几句整卡') >= 0;
     })()`));
 
     /* ===================== M2. 就地切档：只写这一位 ===================== */
@@ -254,10 +254,10 @@ function getJSON(p) {
     const after = await ev(`JSON.stringify({ a: XZ.callCfg(window.__cidA).chatMode, g: XZ.callCfg().chatMode, own: XZ.callOwn(window.__cidA), b: XZ.callCfg(window.__cidB).chatMode })`);
     ok('按一下＝这一位 decor，顺手开单独账；全局与小乙照旧 boost',
       after === '{"a":"decor","g":"boost","own":true,"b":"boost"}', after);
-    ok('胶囊翻面：不亮、写「正常聊天」＋「不加电话增频」', await ev(`(function(){
+    ok('胶囊翻面：不亮、写「正常聊」＋「不加电话增频」', await ev(`(function(){
       var m=document.querySelector('.call-ov .call-mode');
       return !m.classList.contains('is-on') && m.getAttribute('aria-pressed')==='false' &&
-        m.querySelector('.cm-t1').textContent==='正常聊天' &&
+        m.querySelector('.cm-t1').textContent==='正常聊' &&
         m.querySelector('.cm-t2').textContent.indexOf('不加电话增频') >= 0;
     })()`));
     await hangup();
@@ -281,10 +281,10 @@ function getJSON(p) {
       var r = (XZ.data.calls || [])[XZ.data.calls.length - 1];
       return (r.lines || []).length === 0;
     })()`));
-    /* 点回增频：胶囊先给一拍 5~12 秒的短间隔，12 秒内必须开口 */
+    /* 点回说话档：三态循环 decor→normal（普通档，也说话、只是限字），胶囊先给一拍 5~12 秒的短间隔，12 秒内必须开口 */
     await ev(`document.querySelector('.call-ov .call-mode').click()`);
-    ok('点回增频：这一位回到 boost（全局照旧）', await ev(`XZ.callCfg(window.__cidA).chatMode==='boost' && XZ.callCfg().chatMode==='boost'`));
-    ok('切回增频后 12 秒内 ≥1 句（不用等一个完整周期）', await until(`(function(){
+    ok('点回说话档：这一位回到 normal（全局照旧 boost）', await ev(`XZ.callCfg(window.__cidA).chatMode==='normal' && XZ.callCfg().chatMode==='boost'`));
+    ok('切回说话档后 12 秒内 ≥1 句（不用等一个完整周期）', await until(`(function(){
       var ms = XZ.data.chats[window.__cidA].msgs;
       return ms.filter(function(m){return m.from==='ta' && m.t>window.__t2;}).length >= 1;
     })()`, 13000));
@@ -300,9 +300,9 @@ function getJSON(p) {
     ok('视频通话开出', await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000));
     await ev(`document.querySelector('.call-ov [data-act="min"]').click()`);
     ok('收进半屏舞台', await until(`!!document.querySelector('#cxVstage.on')`, 3000));
-    ok('舞台上也有胶囊，且亮着（跟这一位的 boost 一致）', await ev(`(function(){
+    ok('舞台上也有胶囊，且亮着（跟这一位的 normal 一致）', await ev(`(function(){
       var m=document.querySelector('#cxVstage .cvs-mode');
-      return !!m && m.classList.contains('is-on') && m.querySelector('.cm-t1').textContent==='通话增频';
+      return !!m && m.classList.contains('is-on') && m.querySelector('.cm-t1').textContent==='普通通话';
     })()`));
     ok('半屏舞台不显示说明字：小字与胶囊说明行都收起（不挤压屏幕）', await ev(`(function(){
       var s=document.querySelector('#cxVstage');
@@ -312,20 +312,52 @@ function getJSON(p) {
       var t2=s.querySelector('.call-mode .cm-t2');
       return !!t2 && getComputedStyle(t2).display==='none';
     })()`));
-    ok('全屏页那四行小字照旧显示（只收半屏）', await ev(`(function(){
+    ok('全屏页说明字也收起（只留图标＋名字，节点仍在）', await ev(`(function(){
       var subs=document.querySelectorAll('.call-ov .cb-sub');
-      if (subs.length!==4) return false;
-      for (var i=0;i<subs.length;i++){ if (getComputedStyle(subs[i]).display==='none') return false; }
+      if (subs.length!==5) return false;
+      for (var i=0;i<subs.length;i++){
+        if (getComputedStyle(subs[i]).display!=='none') return false;
+        if (!subs[i].textContent) return false;
+      }
       return true;
     })()`));
     await ev(`document.querySelector('#cxVstage .cvs-mode').click()`);
-    ok('在舞台上点它：这一位变 decor，全屏页那枚一起翻', await ev(`(function(){
+    ok('在舞台上点它：这一位变 boost，全屏页那枚一起翻', await ev(`(function(){
       var a=document.querySelector('.call-ov .call-mode');
-      return XZ.callCfg(window.__cidA).chatMode==='decor' && !a.classList.contains('is-on') &&
-        a.querySelector('.cm-t1').textContent==='正常聊天';
+      return XZ.callCfg(window.__cidA).chatMode==='boost' && a.classList.contains('is-on') &&
+        a.querySelector('.cm-t1').textContent==='高频通话';
     })()`));
     await ev(`document.querySelector('#cxVstage [data-act="end"]').click()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
+
+    /* ===================== M4b. 小框也服从切档（2026-12-01 用户实报） =====================
+       用户：「通话切换…没有实际应用，联系人一直在发消息频率过高」。
+       病根是视频小框那条独立的 miniTalkTick 只按 talkEnable 放行、不看 chatMode——
+       切到「正常聊天」反倒比「安静档增频」还密。撤掉后：decor 小框 0 句，boost 小框照常说。 */
+    console.log('  -- M4b. 悬浮小框：decor 一句不说、boost 照常说 --');
+    await ev(`XZ.callOwnSet(window.__cidA, true)`);
+    await ev(`XZ.callSet({ chatMode: 'decor', boostStyle: 'custom', boostMin: 1, boostMax: 1,
+                 boostProb: 100, talkEnable: true, talkMin: 1, talkMax: 1 }, window.__cidA)`);
+    await ev(`XZ.data.activeChat = window.__cidA; XZ.openCall('video')`);
+    ok('视频通话开出（收小框前）', await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000));
+    await ev(`document.querySelector('.call-ov [data-act="min"]').click()`);
+    await until(`!!document.querySelector('#cxVstage.on')`, 3000);
+    await ev(`document.querySelector('#cxVstage .cvs-minibtn').click()`);
+    ok('收成悬浮小框', await until(`!!document.querySelector('.call-mini') && (XZ.callState()||{}).view === 'mini'`, 3000));
+    await ev(`window.__mt0 = Date.now()`);
+    await sleep(3000);
+    ok('正常聊天档：小框 3 秒 0 句（talkEnable/talkMin=1 也压住）', await ev(`(function(){
+      var ms = XZ.data.chats[window.__cidA].msgs;
+      return !ms.some(function(m){ return m.from === 'ta' && m.t >= window.__mt0; });
+    })()`));
+    await ev(`document.querySelector('.call-ov .call-mode').click()`);
+    ok('收起态也能用胶囊切回说话档 normal（只写这一位）', await ev(`XZ.callCfg(window.__cidA).chatMode === 'normal'`));
+    ok('普通档：小框 14 秒内开口（切档先给一拍 5~12 秒的短间隔）', await until(`(function(){
+      var ms = XZ.data.chats[window.__cidA].msgs;
+      return ms.some(function(m){ return m.from === 'ta' && m.t >= window.__mt0; });
+    })()`, 14000));
+    await ev(`document.querySelector('.call-mini .cm-hang').click()`);
+    await until(`!document.querySelector('.call-ov') && !document.querySelector('.call-mini')`, 3000);
 
     /* ===================== M5. 群通话不摆胶囊 ===================== */
     console.log('  -- M5. 群通话不摆胶囊（增频对群空转） --');

@@ -175,10 +175,10 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
     const paper = await ev(`(function(){
       var p=document.querySelector('.lt-scroll > .lt-paper'),s=getComputedStyle(p);
       var hd=getComputedStyle(p.querySelector('.lt-hd'));
-      return {radius:s.borderTopLeftRadius,img:s.backgroundImage,bt:hd.borderTopWidth,bb:hd.borderBottomWidth};
+      return {radius:s.borderTopLeftRadius,img:s.backgroundImage,blur:s.backdropFilter||s.webkitBackdropFilter,bt:hd.borderTopWidth,bb:hd.borderBottomWidth};
     })()`);
-    ok('稿纸方角（4px，不是胶囊）', parseFloat(paper.radius)===4, 'r='+paper.radius);
-    ok('稿纸有订口竖线渐变', /linear-gradient/.test(paper.img), paper.img.slice(0,60));
+    ok('稿纸玻璃卡圆角 20px（不再是方角纸）', parseFloat(paper.radius) === 20, 'r='+paper.radius);
+    ok('稿纸是玻璃渐变面（同时带 backdrop blur）', /linear-gradient/.test(paper.img) && /blur/.test(paper.blur || ''), paper.img.slice(0,60));
     /* DPR=2 下 1px 发丝 computed＝0.666667px，别按 1 全等（记忆里的坑） */
     ok('抬头双线（上发丝＋下发丝）', parseFloat(paper.bt)>0.5 && parseFloat(paper.bb)>0.5, JSON.stringify({bt:paper.bt,bb:paper.bb}));
     /* 反向：摘掉 v222 段（把订口背景按回纯色）必须量不到竖线 */
@@ -197,7 +197,7 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       var t=document.querySelector('#letterTxt'),s=getComputedStyle(t);
       return {img:s.backgroundImage,pos:s.backgroundPosition,lh:s.lineHeight,fs:s.fontSize};
     })()`);
-    ok('横格还在（repeating-linear-gradient）', /repeating-linear-gradient/.test(lines.img), lines.img.slice(0,70));
+    ok('横格已撤（玻璃卡不再铺稿纸横线）', lines.img === 'none', lines.img.slice(0,70));
     ok('行高仍是 30.75px（血泪周期）', parseFloat(lines.lh)===30.75, 'lh='+lines.lh);
     ok('横格偏移仍是 14px', /14px/.test(lines.pos), 'pos='+lines.pos);
     /* 反向：把周期改成 31.75 必须抓到 */
@@ -216,7 +216,7 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       var s=getComputedStyle(document.querySelector('.lt-scroll > .lt-paper .lt-sign'),'::before');
       return {w:s.width,h:s.height,content:s.content};
     })()`);
-    ok('署名上方一道 72px 签名线', parseFloat(sign.w)===72 && parseFloat(sign.h)===1, JSON.stringify(sign));
+    ok('落款签名线已撤（::before 退场）', sign.content === 'none', JSON.stringify(sign));
 
     /* ========== D 列表信笺卡 ========== */
     console.log('\n[D] 列表信笺卡');
@@ -225,11 +225,11 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       var su=unread?getComputedStyle(unread,'::before'):null, sr=read?getComputedStyle(read,'::before'):null;
       var env=unread?unread.querySelector('.env'):null, er=env?env.getBoundingClientRect():null;
       var hm=document.querySelector('.lt-boxhd .t'), hmb=getComputedStyle(hm,'::before');
-      return {uW:su&&su.width,uBg:su&&su.backgroundColor,rBg:sr&&sr.backgroundColor,
+      return {uW:su&&su.width,uContent:su&&su.content,rContent:sr&&sr.content,uBg:su&&su.backgroundColor,rBg:sr&&sr.backgroundColor,
         envW:er&&Math.round(er.width),hdW:hmb.width,hdH:hmb.height};
     })()`);
-    ok('列表每行左侧装订线 3px', parseFloat(row.uW)===3, 'w='+row.uW);
-    ok('未读装订线比已读深', row.uBg !== row.rBg, JSON.stringify({u:row.uBg,r:row.rBg}));
+    ok('列表不再有左侧装订线（::before 退场）', row.uContent === 'none' && row.rContent === 'none', JSON.stringify({u:row.uContent,r:row.rContent}));
+    /* 未读/已读现在只靠标题字色与信封颜色分，不再画装订线 */
     ok('信封图标放大到 24px', row.envW===24, 'env='+row.envW);
     ok('信箱题名前一枚 12×2 墨标', parseFloat(row.hdW)===12 && parseFloat(row.hdH)===2, JSON.stringify({w:row.hdW,h:row.hdH}));
 
@@ -257,11 +257,11 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       var paper=document.querySelector('.letter-full.lt-read'),s=paper?getComputedStyle(paper):null;
       var sign=paper?paper.querySelector('.lf-sign'):null;
       var sg=sign?getComputedStyle(sign,'::before'):null;
-      return {has:!!paper,img:s?s.backgroundImage:'',radius:s?s.borderTopLeftRadius:'',
+      return {has:!!paper,img:s?s.backgroundImage:'',blur:s?s.backdropFilter||s.webkitBackdropFilter:'',radius:s?s.borderTopLeftRadius:'',
         signW:sg?sg.width:'none',waxTag:(paper&&paper.querySelector('.wax'))?paper.querySelector('.wax').tagName:''};
     })()`);
-    ok('读信纸没有订口竖线渐变', read.has && !/linear-gradient/.test(read.img), read.img.slice(0,50));
-    ok('读信纸不吃方角 v222', parseFloat(read.radius)!==4, 'r='+read.radius);
+    ok('读信纸同为玻璃卡（渐变玻璃 + blur）', read.has && /linear-gradient/.test(read.img) && /blur/.test(read.blur), read.img.slice(0,50));
+    ok('读信纸不吃旧方角（圆角玻璃卡）', parseFloat(read.radius) !== 4, 'r='+read.radius);
     /* 不存在的伪元素 width 返回 auto，不是 0 也不是 none */
     ok('读信落款没有签名线（作用域外）', isNaN(parseFloat(read.signW)), 'signW='+read.signW);
     ok('读信蜡印仍是 SPAN', read.waxTag==='SPAN');

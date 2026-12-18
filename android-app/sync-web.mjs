@@ -18,6 +18,13 @@ if (!existsSync(indexHtml)) {
   console.error('[sync-web] 找不到 ' + indexHtml + '，先在仓库根跑 node tools/build-dist.cjs');
   process.exit(1);
 }
+/* 资源戳自洽闸门（2026-12-04）：dist 的 index.html ?v= 必须唯一、且与 sw.js
+   的 VER 同号。APK 这条链以前没有盖戳那一步，装出来的包会带着复用过的 URL，
+   「新模块 + 旧 core.js」那族错配（字卡库报 t.drawerCfg is not a function）
+   就是这么进手机的。这里过不去就别打包。 */
+const { createRequire } = await import('node:module');
+const { assertDistVersion } = createRequire(import.meta.url)('../tools/asset-stamp.cjs');
+const assetV = assertDistVersion('sync-web', dist);
 for (const f of [
   path.join(nm, 'core', 'dist', 'capacitor.js'),
   path.join(nm, 'local-notifications', 'dist', 'plugin.js')
@@ -57,4 +64,4 @@ if (!html.includes('js/vendor/capacitor.js')) {
 
 const buf = await readFile(htmlPath);
 console.log('[sync-web] www/index.html ' + Math.round(buf.length / 1024) + 'KB sha256=' +
-  createHash('sha256').update(buf).digest('hex').slice(0, 12));
+  createHash('sha256').update(buf).digest('hex').slice(0, 12) + ' 资源戳 v=' + assetV);

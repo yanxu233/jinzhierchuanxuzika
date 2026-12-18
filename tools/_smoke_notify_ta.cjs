@@ -58,7 +58,8 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
     /if \(!body\) return;/.test(coreJs));
 
   ok('A2 日程自动更新：落完那一句就提示',
-    /var dlm = XZ\.push\('ta', XZ\.ta\('更新了一条日程——/.test(coreJs) &&
+    /var sayTxt = cur\.whole[\s\S]{0,160}'更新了一条日程——/.test(coreJs) &&
+    /var dlm = XZ\.push\('ta', XZ\.ta\(sayTxt, c\), \{ kind: 'dl' \}, c\);/.test(coreJs) &&
     /XZ\.notifyTa\(c, dlm\);/.test(coreJs));
 
   ok('A3 礼物回礼：1.5~4 秒后落的那句也提示',

@@ -234,8 +234,8 @@ function ok(name, cond, extra) {
     /* ---- [C] 「我的」书 ---- */
     console.log('\n=== [C] 第三本书「我的」 ===');
     await openStk();
-    ok('顶栏三本书：公用 / 专属 / 我的',
-      await ev(`Array.from(document.querySelectorAll('#stkPanel .stk-books button')).map(function(b){return b.textContent;}).join(',')`) === '公用,专属,我的');
+    ok('顶栏四本书：大众 / 公用 / 专属 / 我的',
+      await ev(`Array.from(document.querySelectorAll('#stkPanel .stk-books button')).map(function(b){return b.textContent;}).join(',')`) === '大众,公用,专属,我的');
     await clickBook('我的');
     ok('点「我的」停在我的（空书不弹回）',
       await ev(`(function(){var b=document.querySelector('#stkPanel .stk-books button.on');return b?b.textContent:'';})()`) === '我的');

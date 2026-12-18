@@ -507,14 +507,16 @@
       }
 
       /* 打开一封：排版在 core 的 XZ.openLetterSheet 一处（聊天里「TA 当面摊开」
-         与这里共用同一份信纸），这一页只负责「这一位」相关的后续 */
-      function openLetter(id) {
+         与这里共用同一份信纸），这一页只负责「这一位」相关的后续。
+         backTo（可选）：这封信是从别页跳过来看的，信纸左上角返回回那一页。 */
+      function openLetter(id, backTo) {
         var l = XZ.letterById(id);
         if (!l) {
           XZ.toast('它可能已经被删掉了。');
           return;
         }
         XZ.openLetterSheet(l, {
+          backTo: backTo || '',
           onRead: function () {
             paintChips();
             paint();
@@ -583,9 +585,9 @@
           img.loading = 'lazy';
           img.decoding = 'async';
           var ref = img.getAttribute('data-ref');
-          if (/^(data:|https?:)/i.test(ref)) { img.src = ref; return; }
-          if (ref.indexOf(XZ.IDB_PREFIX) === 0 && XZ.media && XZ.media.url) {
-            XZ.media.url(ref.slice(XZ.IDB_PREFIX.length)).then(function (u) { if (u) img.src = u; }).catch(function () {});
+          if (/^(data:|https?:)/i.test(ref)) { img.src = ref; if (XZ.media && XZ.media.armImg) XZ.media.armImg(img); return; }
+          if (ref.indexOf(XZ.IDB_PREFIX) === 0 && XZ.media && XZ.media.src) {
+            XZ.media.src(ref.slice(XZ.IDB_PREFIX.length)).then(function (u) { if (u) { img.src = u; if (XZ.media.armImg) XZ.media.armImg(img); } }).catch(function () {});
           }
         });
         box.querySelectorAll('[data-rm]').forEach(function (b) {
@@ -632,9 +634,9 @@
               img.loading = 'lazy';
               img.decoding = 'async';
               var ref = img.getAttribute('data-ref');
-              if (/^(data:|https?:)/i.test(ref)) { img.src = ref; return; }
-              if (ref.indexOf(XZ.IDB_PREFIX) === 0 && XZ.media && XZ.media.url) {
-                XZ.media.url(ref.slice(XZ.IDB_PREFIX.length)).then(function (u) { if (u) img.src = u; }).catch(function () {});
+              if (/^(data:|https?:)/i.test(ref)) { img.src = ref; if (XZ.media && XZ.media.armImg) XZ.media.armImg(img); return; }
+              if (ref.indexOf(XZ.IDB_PREFIX) === 0 && XZ.media && XZ.media.src) {
+                XZ.media.src(ref.slice(XZ.IDB_PREFIX.length)).then(function (u) { if (u) { img.src = u; if (XZ.media.armImg) XZ.media.armImg(img); } }).catch(function () {});
               }
             });
             b.querySelectorAll('[data-i]').forEach(function (btn) {
@@ -1020,8 +1022,10 @@
       }
       if (XZ.pendingLetter) {
         var pid = XZ.pendingLetter;
+        var pback = XZ.pendingLetterBack || '';
         XZ.pendingLetter = '';
-        setTimeout(function () { openLetter(pid); }, 60);
+        XZ.pendingLetterBack = '';
+        setTimeout(function () { openLetter(pid, pback); }, 60);
       }
 
       /* 切走这一页前把草稿落妥（切功能页／点头像去联系人页都算） */

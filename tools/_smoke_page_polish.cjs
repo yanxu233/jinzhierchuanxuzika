@@ -78,23 +78,18 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     await ev(`document.querySelector('.topbar .tb[data-go]').click()`); await sleep(700);
     ok('返回落回 #/records', (await ev(`XZ.view`)) === 'records', await ev(`XZ.view + ' ' + location.hash`));
 
-    console.log('\n[3] #/appearance 六页签');
+    console.log('\n[3] #/appearance 九页签（2026-12-01 起叫「美化设置」，多「主页」；2026-12-03 多「屏幕」；2026-12-16 多「字体」）');
     await ev(`location.hash = '#/appearance'`); await sleep(900);
     ok('视图＝appearance', (await ev(`XZ.view`)) === 'appearance', await ev(`XZ.view`));
-    ok('六枚页签', (await ev(`document.querySelectorAll('#apTabs [data-tk]').length`)) === 6,
+    ok('九枚页签', (await ev(`document.querySelectorAll('#apTabs [data-tk]').length`)) === 9,
       await ev(`[].map.call(document.querySelectorAll('#apTabs [data-tk]'),function(e){return e.dataset.tk}).join(',')`));
     ok('默认落在聊天页（有气泡控件）', await ev(`!!document.querySelector('.pane-host #lkTabs, .pane-host [data-lk], .pane-host .lk-bub')`));
-    /* v171：外观页跳组行按当前页签的可见节标题现生成，挂在 #paneBd 之外，切页签不丢 */
+    /* 2026-12-03 用户口径：「删掉跳转的功能，设计成顶部可以选择 tag 分类」——
+       外观页的长页跳组（#apQuick / 「跳到…」）整段撤场，反向对照钉住它不再回来。 */
     await sleep(250);
-    const apQuick = JSON.parse(await ev(`JSON.stringify((function(){
-      var q=document.querySelector('#apQuick');
-      if(!q) return {missing:true};
-      return { hidden:q.hidden, n:q.querySelectorAll('[data-jump]').length,
-        names:[].map.call(q.querySelectorAll('[data-jump]'),function(b){return b.textContent.trim();}) };
-    })())`));
-    ok('外观页跳组行在、按当前页签生成节标题', !apQuick.missing && apQuick.hidden === false && apQuick.n > 0, JSON.stringify(apQuick));
+    ok('反向对照：外观页不再有「跳到…」跳组', await ev(`!document.querySelector('#apQuick') && !document.querySelector('.ap-quick-more') && !document.querySelector('.pane-tabs ~ .pc-quick')`));
     await shot('_appearance_route_chat');
-    for (const tk of ['page', 'site', 'scheme', 'banner', 'deco']) {
+    for (const tk of ['page', 'dev', 'profile', 'site', 'font', 'scheme', 'banner', 'deco']) {
       await ev(`document.querySelector('#apTabs [data-tk="${tk}"]').click()`); await sleep(600);
       const t = await ev(`(document.querySelector('.pane-host .sheet-bd')||{}).textContent`);
       ok('页签 ' + tk + ' 有内容', typeof t === 'string' && t.length > 12, (t || '').slice(0, 24));
@@ -111,18 +106,8 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
       };
     })()`);
     console.log('  diag page →', JSON.stringify(diag));
-    const apQuick2 = JSON.parse(await ev(`JSON.stringify((function(){
-      var q=document.querySelector('#apQuick');
-      return { n:q?q.querySelectorAll('[data-jump]').length:0,
-        names:q?[].map.call(q.querySelectorAll('[data-jump]'),function(b){return b.textContent.trim();}):[] };
-    })())`));
-    ok('切页签后跳组钮跟着换（不是写死的一排）', apQuick2.n > 0 &&
-      JSON.stringify(apQuick2.names) !== JSON.stringify(apQuick.names), JSON.stringify(apQuick2));
-    const apJump = await ev(`(function(){
-      var b=document.querySelector('#apQuick [data-jump="0"]'); if(!b) return {skip:true};
-      b.click(); return { flashed: !!document.querySelector('#paneBd .sec-flash') };
-    })()`);
-    ok('点跳组钮：目标节闪一下', apJump.skip || apJump.flashed === true, JSON.stringify(apJump));
+    /* 2026-12-03：跳组撤场后，「页面」这一格也照旧只有自己的节，不再有 data-jump 钮。 */
+    ok('反向对照：切到「页面」也没有跳组钮', await ev(`!document.querySelector('#paneBd [data-jump], #apQuick')`));
     await sleep(1100);
     await ev(`document.querySelector('#apTabs [data-tk="site"]').click()`); await sleep(600);
     await shot('_appearance_route_site');
@@ -166,15 +151,20 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     await ev(`location.hash = '#/glyph'`); await sleep(1200);
     ok('抽字符主按钮也是 .cta', await ev(`!!document.querySelector('#gpDraw.cta')`));
 
-    console.log('\n[6] 回复设置：预设选中环不是近黑');
+    console.log('\n[6] 回复设置：页顶只留组别胶囊');
     await ev(`location.hash = '#/home'`); await sleep(600);
     await ev(`XZ.openTaPanel()`); await sleep(600);
-    const ring = await ev(`(function(){
-      var on=document.querySelector('.pc-preset.on'); if(!on) return null;
-      var bd=getComputedStyle(on).borderColor;
-      return { on:(on.textContent||'').slice(0,4), border:bd };
+    const taTop = await ev(`(function(){
+      return {
+        sum: !!document.querySelector('#pcSum'),
+        quick: !!document.querySelector('#pcQuick'),
+        presets: document.querySelectorAll('.pc-preset').length,
+        fold: document.querySelectorAll('[data-fold]').length,
+        groups: document.querySelectorAll('#pcGroups [data-tg]').length
+      };
     })()`);
-    ok('选中那枚预设的环是 --edge-strong（不是 var(--text) 近黑）', !!ring && ring.border !== 'rgb(32, 32, 32)', JSON.stringify(ring));
+    ok('页顶没有汇总/预设/展开全部', !taTop.sum && !taTop.quick && taTop.presets === 0 && taTop.fold === 0, JSON.stringify(taTop));
+    ok('组别胶囊五枚在（聊天/信箱/主动/小玩意/其他）', taTop.groups === 5, JSON.stringify(taTop));
     ok('行尾 › 收轻（opacity < 0.8）', await ev(`(function(){var g=document.querySelector('.ta-row .ta-go');return g?parseFloat(getComputedStyle(g).opacity)<0.8:false})()`));
     await ev(`XZ.closeSheet()`); await sleep(250);
 
@@ -187,7 +177,7 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
       return { n:ts.length, vis:vis.length, labels:vis.map(function(b){return b.textContent.trim()}).join('/') };
     })()`);
     ok('六枚页签都露出文字（日程/状态/信件/存款/礼物/外卖）',
-      !!tabText && tabText.vis === tabText.n && tabText.vis >= 6, JSON.stringify(tabText));
+      !!tabText && tabText.vis === tabText.n && tabText.vis >= 6 && tabText.labels.indexOf('小屋') < 0, JSON.stringify(tabText));
 
     console.log('\n[4b] 空态');
     const cardsEmpty = await ev(`(function(){
@@ -197,7 +187,8 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     const libBg = await ev(`(function(){
       var l=document.querySelector('.lib-list'); if(!l) return null;
       var cs=getComputedStyle(l);
-      return { stamped:l.classList.contains('stamped'), bg:cs.backgroundColor, hasEmpty:!!l.querySelector('.empty') };
+      /* 空态 2026-12-04 换成 .lib-bempty（分组列表那一格的空态），老的 .empty 仍认。 */
+      return { stamped:l.classList.contains('stamped'), bg:cs.backgroundColor, hasEmpty:!!l.querySelector('.empty, .lib-bempty') };
     })()`);
     ok('空字卡库不再铺整张纸（.lib-list 背景透明）',
       !!libBg && libBg.stamped === false && libBg.bg === 'rgba(0, 0, 0, 0)' && libBg.hasEmpty, JSON.stringify(libBg));
@@ -213,7 +204,7 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     await ev(`location.hash = '#/settings'`); await sleep(800);
     await ev(`XZ.openDrawer()`); await sleep(320);
     await ev(`document.querySelector('.drawer-item[data-k="appearance"]').click()`); await sleep(900);
-    ok('侧边栏 → 外观 = #/appearance（不是弹层）',
+    ok('侧边栏 → 美化设置 = #/appearance（不是弹层）',
       (await ev(`XZ.view`)) === 'appearance' && (await ev(`!document.querySelector('.ov')`)), await ev(`XZ.view`));
 
     await ev(`location.hash = '#/settings'`); await sleep(800);

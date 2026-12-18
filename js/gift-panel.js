@@ -35,8 +35,14 @@
        pick = {gid:份数}，同款可多份（上限 99），买入时一次算总价、一次扣余额。 */
     var gf = {
       cat: XZ.GIFT_CATS[0], id: null, q: '', expanded: false,
-      page: 'list', batch: false, pick: {}, wish: '', formId: '', formDraft: null
+      page: 'list', batch: false, pick: {}, wish: '', formId: '', formDraft: null,
+      detailFrom: 'list'
     };
+    /* 「现在正合适」货架的 UI 态（不进存档）：等待中／拒绝态／这次是谁抽的。
+       冷却与抽到的件都在 XZ.data.giftNow（core 那本账），这里只记这一屏怎么画。 */
+    var gfNowBusy = false, gfNowMode = 'ta', gfNowRefuse = false, gfNowTimer = 0;
+    /* 冷却倒计时的轻钟（2026-12-08）：到点自刷一次，别让面板开着的人盯着不动的数字。 */
+    var gfCoolStop = null;
     function pageBtnHTML() {
       /* 2026-12-01：原先是「全屏查看」四个字、零样式的系统按钮（灰底黑边方框）。改走公共那枚图标钮。 */
       return opts.page ? '' : XZ.hdExpandHTML('gf-page', '摊成整页逛商场');
@@ -230,11 +236,134 @@
        没词就按当前类——商场默认还是「进了就是来挑的」，搜索是临时的找法。
        出厂货＋我加的都算（XZ.allGifts），别让自定义件搜不到。 */
     function giftHits() {
+      /* 「现在正合适」不是分类：这一屏只认那本抽到的账，搜索词与当前类都不参与。 */
+      if (gf.page === 'now') return XZ.giftNowGoods ? XZ.giftNowGoods(XZ.contactId()) : [];
       var q = (gf.q || '').trim();
       return giftAll.filter(function (g) {
         if (!q) return g.cat === gf.cat;
         return XZ.lang.match((g.name || '') + ' ' + (g.wish || '') + ' ' + (g.cat || '') + ' ' + (g.emoji || ''), q);
       });
+    }
+
+    /* ---------- 现在正合适（2026-12-04） ----------
+       照字卡抽屉那套：tag 只开这一屏，抽不抽由两枚模式钮说了算。
+       我自己抽＝800ms 短拍；请 TA 抽＝3 秒静候＋答应概率；拒绝只落 toast，
+       不抽、不消费冷却。一次 2~10 件、整架覆盖，抽完 10 分钟冷却。
+       账全在 XZ.giftNow*（core），这里只画。 */
+    function nowCoolLeft() {
+      var at = XZ.giftNowAt ? XZ.giftNowAt(XZ.contactId()) : 0;
+      /* 冷却长度走设置（2026-12-08）：0＝无冷却。 */
+      var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : (XZ.GIFT_NOW_COOL || 6e5);
+      return at && ms > 0 ? at + ms - Date.now() : 0;
+    }
+    function nowCoolSay(ms) {
+      var s = Math.ceil(ms / 1000), m = Math.floor(s / 60);
+      s = s % 60;
+      return m > 0 ? m + ' 分 ' + s + ' 秒' : s + ' 秒';
+    }
+    function nowActRow() {
+      var tw = XZ.esc(XZ.taWordOf(XZ.contactId()));
+      return '<div class="stk-wrow gf-nowacts">' +
+        '<button class="stk-go" type="button" data-nowact="me"' +
+        ' title="当场随机抽 2~10 件，整架覆盖上一回">我自己抽一抽</button>' +
+        '<button class="stk-go" type="button" data-nowact="ta"' +
+        ' title="向 TA 申请让 TA 给你挑；TA 可能答应，也可能这次先不答应">请 ' + tw + ' 帮我挑</button>' +
+        '</div>';
+    }
+    function wireNow(box) {
+      if (!box) return;
+      box.querySelectorAll('[data-nowact]').forEach(function (b) {
+        b.addEventListener('click', function () { askNow(b.getAttribute('data-nowact')); });
+      });
+    }
+    function askNow(mode) {
+      if (gfNowBusy || gf.page !== 'now') return;
+      if (nowCoolLeft() > 0) { paintGift(); return; }
+      if (!XZ.giftNowPool || !XZ.giftNowPool().length) { paintGift(); return; }
+      gfNowRefuse = false;
+      gfNowMode = mode === 'me' ? 'me' : 'ta';
+      gfNowBusy = true;
+      paintGift(); /* 等待块：文案随模式走 */
+      gfNowTimer = setTimeout(function () {
+        gfNowTimer = 0;
+        gfNowBusy = false;
+        /* 人走了（回清单／进详情／收起）＝这次不算：不落账、不消费冷却。 */
+        if (!panel || !panel.isConnected || panel.hidden || gf.page !== 'now') return;
+        if (gfNowMode === 'ta') {
+          var pct = Math.max(0, Math.min(100, Math.round(+XZ.GIFT_NOW_OK_PCT || 0)));
+          if (!(Math.random() * 100 < pct)) {
+            gfNowRefuse = true;
+            paintGift();
+            XZ.toast('「' + XZ.contactName() + '」这次没有答应');
+            return;
+          }
+        }
+        XZ.giftNowDraw(XZ.contactId(), gfNowMode);
+        paintGift();
+      }, gfNowMode === 'me' ? 800 : 3000);
+    }
+    function gfNowHTML() {
+      var rec = XZ.giftNowOf ? XZ.giftNowOf(XZ.contactId()) : { ids: [], at: 0, by: '' };
+      var goods = XZ.giftNowGoods ? XZ.giftNowGoods(XZ.contactId()) : [];
+      var left = nowCoolLeft();
+      var scene = XZ.giftNowScene ? XZ.giftNowScene() : '';
+      var name = XZ.esc(XZ.contactName());
+      var tw = XZ.esc(XZ.taWordOf(XZ.contactId()));
+      var cap = '<div class="gf-now-hd"><span class="gf-now-kicker">' + XZ.esc(scene) + '</span>' +
+        '<p>' + (goods.length ? '上次替你挑的这几件，还合意吗' : '这个点，让这一会儿替你挑几件') + '</p></div>';
+      if (gfNowBusy) {
+        return cap + '<div class="stk-wait">' +
+          '<span class="stk-wdots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+          (gfNowMode === 'me'
+            ? '<p>正在随机为你抽取…</p><span>洗一洗，马上就好</span>'
+            : '<p>「' + name + '」正在替你挑…</p><span>静候 3 秒 · ' + tw + ' 这就去货架前看看</span>') +
+          '</div>';
+      }
+      if (gfNowRefuse) {
+        return cap + '<div class="stk-empty stk-refuse">' +
+          '<p>「' + name + '」想了想，这次先没答应。</p>' +
+          '<span>可以再问一次，或者自己抽一抽——点头不点头的分寸在 ' + tw + '。</span>' +
+          '<div class="stk-wrow"><button class="stk-go" type="button" data-nowact="ta">再问一次</button>' +
+          '<button class="stk-go" type="button" data-nowact="me">我自己抽</button></div></div>';
+      }
+      if (goods.length) {
+        var byTxt = rec.by === 'me' ? '我抽的' : XZ.taWordOf(XZ.contactId()) + ' 抽的';
+        var d = rec.at ? new Date(rec.at) : null;
+        return cap + '<div class="gift-grid' + (goods.length === 2 ? ' is-two' : '') + '"></div>' +
+          '<div class="gf-now-foot"><span>上次抽取：' +
+          (d ? (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 ' + XZ.hm(rec.at) : '') +
+          ' · ' + XZ.esc(byTxt) +
+          (left > 0 ? ' · ' + nowCoolSay(left) + '后能再抽' : '') +
+          '</span></div>' +
+          (left > 0 ? '' : nowActRow());
+      }
+      var poolN = XZ.giftNowPool ? XZ.giftNowPool().length : 0;
+      var stale = rec.ids.length && !goods.length;
+      var coolMin = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
+      return cap + '<div class="stk-empty gf-now-empty"><p>' +
+        (stale ? '上次挑的那几件已经不在货架上了。' : '这一架还没抽过。') + '</p><span>' +
+        (poolN
+          ? (left > 0 ? '再等 ' + nowCoolSay(left) + '，就能重新挑一批。' :
+            '自己抽一抽当场就好；请 ' + tw + ' 挑要静候 3 秒，' + tw +
+            ' 可能答应、也可能这次先不答应。一次 2~10 件，' +
+            (coolMin > 0 ? '抽完冷却 ' + coolMin + ' 分钟。' : '冷却已关，抽完可以马上再抽。'))
+          : '商场里还没有能挑的东西。') +
+        '</span>' + (poolN && left <= 0 ? nowActRow() : '') + '</div>';
+    }
+    function gfNowTagHTML() {
+      var rec = XZ.giftNowOf ? XZ.giftNowOf(XZ.contactId()) : { ids: [] };
+      var left = nowCoolLeft();
+      var hint = rec.ids.length ? (left > 0 ? '刚抽过' : '再挑一次') : '2~10 件';
+      return '<div class="gf-nowline"><button class="gf-nowtag" type="button" data-act="gf-now"' +
+        ' title="按现在的季节和时辰，随机挑 2~10 件">' +
+        '<span class="gf-nowdot" aria-hidden="true"></span>现在正合适<em>' + XZ.esc(hint) + '</em></button></div>';
+    }
+    function openNow() {
+      if (gfNowTimer) { clearTimeout(gfNowTimer); gfNowTimer = 0; }
+      gfNowBusy = false; gfNowRefuse = false;
+      gf.page = 'now'; gf.q = ''; gf.expanded = false; gf.id = null;
+      gf.batch = false; gf.pick = {};
+      paintGift();
     }
 
     /* 只重画商品格子——搜索框每敲一个字都走这里，不整块重排面板，
@@ -335,6 +464,7 @@
     }
     function shopListHTML(isStock, count) {
       if (isStock) return gfStockHTML();
+      if (gf.page === 'now') return '<div class="gf-now">' + gfNowHTML() + '</div>';
       return '<div class="shop-filters">' +
         '<div class="gf-search shop-search"><span class="shop-search-ic">' + XZ.icon.search + '</span>' +
         '<input id="gfQ" class="rp-input" type="search" autocomplete="off" placeholder="搜点什么"' +
@@ -342,7 +472,8 @@
         '<button class="gf-clear" type="button" data-act="gf-clear" aria-label="清空搜索"' +
         (gf.q ? '' : ' hidden') + '>×</button></div>' +
         '<div class="gift-cats">' + giftCatChips() + '</div>' +
-        (gf.expanded ? '<div class="gf-catdir">' + giftCatDir() + '</div>' : '') + '</div>' +
+        (gf.expanded ? '<div class="gf-catdir">' + giftCatDir() + '</div>' : '') +
+        gfNowTagHTML() + '</div>' +
         '<div class="gf-gridhd shop-gridhd"><div class="shop-grid-title"><b>' +
         XZ.esc(gf.q ? '搜索结果' : gf.cat) + '</b><span>' + count + ' 件</span></div>' +
         '<span class="gf-gridacts">' +
@@ -354,6 +485,26 @@
         (XZ.myShopGoods().length ? '<em>' + XZ.myShopGoods().length + '</em>' : '') + '</button>' +
         '</span></div><div class="gift-grid"></div>' +
         (count ? '<div class="shop-grid-end">已经看到最后一件了</div>' : '');
+    }
+    /* 「给他看看 / 想让他买」那一行（2026-12-04，用户：「除了购买，还要可以发送到
+       聊天里给联系人看，还要可以发送到聊天里申请让联系人给用户购买」）。
+       放在详情正文末尾，**不并进 .gf-foot**：底部那两枚是「买」（自己留／送出去），
+       这一行是「让他看／让他买」——同一排挨着放，一次误触就花错钱。
+       ⚠ 面板档与整页档共用这一份：两处详情各画一遍，漏一枚就是「有的地方点不到」。 */
+    function wishRowHTML(g, isFoot) {
+      var nm = XZ.esc(XZ.contactName());
+      return '<div class="shop-ask-row' + (isFoot ? ' is-foot' : '') + '">' +
+        '<button type="button" class="shop-ask" data-act="gf-show"' +
+        ' title="只发一张橱窗卡给对方看，不花钱">' +
+        '<span class="sa-t">给 ' + nm + ' 看看</span>' +
+        '<small class="sa-s">只发一张卡，不花钱</small></button>' +
+        /* 求购只给单聊：群里「让谁买」没有唯一的人，按钮不摆（分享照旧）。 */
+        (XZ.isGroup() ? '' :
+          '<button type="button" class="shop-ask" data-act="gf-want"' +
+          ' title="发一张心愿卡，等 TA 应下">' +
+          '<span class="sa-t">让 ' + nm + ' 买给我</span>' +
+          '<small class="sa-s">发一张心愿卡，等他应</small></button>') +
+        '</div>';
     }
     function shopDetailHTML(g, short) {
       return '<div class="rp-body shop-detail-body"><div class="gd-view shop-detail">' +
@@ -369,9 +520,14 @@
         '<input class="rp-input" id="gfWish" type="text" maxlength="20" placeholder="留空就送上面那句"></label>' +
         (short ? '<p class="wm-warn">余额不够，差额会记在账上，这件照送。</p>' : '') +
         '</div></div></div>' +
-        '<div class="gf-foot shop-detail-foot"><div class="shop-foot-meta"><span>送给 ' + XZ.esc(XZ.contactName()) + '</span>' +
+        /* 这两枚钉在正文外面（.rp-body 与底栏之间）：不跟着详情滚，
+           打开就看得到——用户圈图「必须往下滑到底才能看到」就是写在正文末尾造成的。 */
+        wishRowHTML(g, true) +
+        '<div class="gf-foot shop-detail-foot"><div class="shop-foot-meta"><span>这一件</span>' +
         '<small>余额 ' + XZ.rpFen(XZ.rpWallet(XZ.contactId()).my) + '</small></div>' +
-        '<button class="pbtn wide" type="button" data-act="gf-send">送给 ' + XZ.esc(XZ.contactName()) + '</button></div>';
+        '<div class="gf-foot-two">' +
+        '<button class="pbtn ghost" type="button" data-act="gf-keep" title="买下来放进礼物柜，不送给谁">自己留着</button>' +
+        '<button class="pbtn" type="button" data-act="gf-send">送给 ' + XZ.esc(XZ.contactName()) + '</button></div></div>';
     }
 
     /* ---------- 批量托盘（2026-11-29） ----------
@@ -419,7 +575,7 @@
           '<span class="gs-price">' + XZ.rpFen((ln.g.fen || 0) * ln.qty) + '</span>' +
           '</div>';
       }).join('') : '<p class="gf-none">礼物柜还是空的，去商场买几件。</p>';
-      return '<div class="gf-stockhd">买进来还没送的，挑几件一起送。</div>' +
+      return '<div class="gf-stockhd">买进来的都在这里：挑几件一起送，或者自己留着。</div>' +
         '<label class="gf-wishline">写一句一起送' +
         '<input id="gbWish" maxlength="40" placeholder="一起送给你" value="' + XZ.esc(gf.wish || '') + '"></label>' +
         '<div class="gf-stock">' + rows + '</div>' +
@@ -444,6 +600,7 @@
     }
     /* 买入 / 买入并送出：一次算总价、一次扣余额（跟外卖 placeTakeout 同口径）。 */
     function buyGf(sendNow) {
+      if (XZ.careGuard && !XZ.careGuard('shop')) return;
       var lines = gfPickLines(), n = gfPickCount();
       if (!n) { XZ.toast('先点几件，再买入。'); return; }
       var total = gfLinesFen(lines);
@@ -455,10 +612,11 @@
         if (!opts.page) close();
       }
       gf.pick = {}; gf.batch = false; gf.wish = '';
-      if (opts.page && !sendNow) paintGift();
+      if (opts.page && !sendNow) { paintGift(); if (opts.refreshContext) opts.refreshContext(); }
       XZ.touch();
     }
     function sendFromStock() {
+      if (XZ.careGuard && !XZ.careGuard('shop')) return;
       var taken = XZ.giftStockTake(gfPickLines());
       if (!taken.length) { XZ.toast('先挑几件，再送。'); return; }
       sendGiftBox(taken, gfBoxWish(taken));
@@ -466,6 +624,8 @@
     }
     /* 一张礼盒卡：每行一件（同款已合并数量），每行各落一笔记账拿 lid。 */
     function sendGiftBox(lines, wish) {
+      if (XZ.careGuard && !XZ.careGuard('send')) return null;
+      if (XZ.careGuard && !XZ.careGuard('shop')) return null;
       if (!lines || !lines.length) return null;
       var cid = XZ.contactId(), items = [], total = 0;
       lines.forEach(function (ln) {
@@ -495,16 +655,20 @@
       if (gfQTimer) { clearTimeout(gfQTimer); gfQTimer = null; }
       giftCatalog();
       var isStock = gf.page === 'stock';
-      p.classList.toggle('gf-dir-open', !!gf.expanded && !isStock);
+      var isNow = gf.page === 'now';
+      p.classList.toggle('gf-dir-open', !!gf.expanded && !isStock && !isNow);
       p.classList.toggle('gf-stock-open', isStock);
+      p.classList.toggle('gf-now-open', isNow);
       /* 2026-11-29：价位行与余额行已删；「礼物柜」「批量」收进 gridhd 那一行，
          批量托盘做 .rp-body 的兄弟，不把商品格顶出屏外。 */
       var bodyHTML = opts.page ? shopListHTML(isStock, giftHits().length) : (isStock ? gfStockHTML() :
+        isNow ? '<div class="gf-now">' + gfNowHTML() + '</div>' :
         '<div class="gf-search"><input id="gfQ" class="rp-input" type="search" autocomplete="off"' +
         ' placeholder="搜点什么" value="' + XZ.esc(gf.q || '') + '">' +
         '<div class="gf-qhint">比如 围巾、热汤、香包</div></div>' +
         '<div class="gift-cats">' + giftCatChips() + '</div>' +
         (gf.expanded ? '<div class="gf-catdir">' + giftCatDir() + '</div>' : '') +
+        gfNowTagHTML() +
         '<div class="gf-gridhd">' +
         '<button class="gf-stockbtn" type="button" data-act="gf-stock">礼物柜 <em>' +
         XZ.giftStockCount() + '</em></button>' +
@@ -516,10 +680,10 @@
         (XZ.myShopGoods().length ? '<em>已加 ' + XZ.myShopGoods().length + ' 件</em>' : '') +
         '</button></span></div>' +
         '<div class="gift-grid"></div>');
-      if (gf.page !== 'stock') gf.page = 'list';
+      if (gf.page !== 'stock' && gf.page !== 'now') gf.page = 'list';
       p.innerHTML =
-        headerHTML(isStock ? '我的礼物柜' : '商场 · ' + XZ.contactName(),
-          isStock ? 'gf-back' : '', '‹ 商场') +
+        headerHTML(isStock ? '我的礼物柜' : (isNow ? '现在正合适' : '商场 · ' + XZ.contactName()),
+          (isStock || isNow) ? 'gf-back' : '', '‹ 商场') +
         '<div class="rp-body' + (opts.page ? (isStock ? ' shop-stock-body' : ' shop-list-body') : '') + '">' + bodyHTML + '</div>' +
         ((isStock || gf.batch) ? '<div class="gf-batchbar"></div>' : '');
 
@@ -538,10 +702,14 @@
       }
       paintGiftGrid();
       giftCatsIntoView(p);
+      wireNow(p);
 
       var closeBtn = p.querySelector('[data-act="gf-close"]');
       if (closeBtn) closeBtn.addEventListener('click', close);
       wireGiftPage(p);
+      /* 现在正合适：清单里那枚 tag 只开这一屏，抽不抽由屏里两枚模式钮说了算。 */
+      var nowBtn = p.querySelector('[data-act="gf-now"]');
+      if (nowBtn) nowBtn.addEventListener('click', openNow);
       /* 我的商品：同一块面板换页，不摞第二层（用户退回过两层弹层） */
       var mineBtn = p.querySelector('[data-act="gf-mine"]');
       if (mineBtn) mineBtn.addEventListener('click', openMyGoods);
@@ -553,6 +721,8 @@
       });
       var backBtn = p.querySelector('[data-act="gf-back"]');
       if (backBtn) backBtn.addEventListener('click', function () {
+        if (gfNowTimer) { clearTimeout(gfNowTimer); gfNowTimer = 0; }
+        gfNowBusy = false; gfNowRefuse = false;
         gf.page = 'list'; gf.pick = {};
         paintGift();
       });
@@ -614,6 +784,18 @@
           paintGift();
         });
       });
+      /* 冷却到点自刷（2026-12-08）：只有「现在正合适」这一屏需要；离开这一屏、
+         收起面板钟自己收（alive 判），到点重画一次把两枚模式钮长出来。 */
+      if (gfCoolStop) { gfCoolStop(); gfCoolStop = null; }
+      if (isNow && XZ.coolClock && nowCoolLeft() > 0) {
+        gfCoolStop = XZ.coolClock({
+          alive: function () { return !!panel && panel.isConnected && !panel.hidden && gf.page === 'now'; },
+          left: nowCoolLeft,
+          foot: function () { return panel && panel.querySelector('.gf-now-foot span'); },
+          say: nowCoolSay,
+          onZero: paintGift
+        });
+      }
     }
 
     /* ---------- 我加的商品（2026-11-24，照 mochi 心意集市「上传我的商品」） ----------
@@ -633,7 +815,7 @@
         var g = null;
         goods.forEach(function (x) { if (x.id === id) g = x; });
         if (!g || !g.imgRef) return;
-        XZ.shopImgGet(g.imgRef).then(function (src) {
+        XZ.shopImgSrc(g.imgRef).then(function (src) {
           if (!src || !el.isConnected) return;
           var overlay = el.tagName === 'IMG';
           var host = overlay ? el.parentNode : el;
@@ -641,6 +823,7 @@
           img.alt = '';
           img.loading = 'lazy';
           img.decoding = 'async';
+          if (XZ.media && XZ.media.armImg) XZ.media.armImg(img);
           img.addEventListener('load', function () {
             if (!host.isConnected) return;
             host.classList.add('has-img');
@@ -750,12 +933,17 @@
         '<label class="gm-field"><span>图片（可选，不传就用 emoji）</span>' +
         '<span class="gm-img-row" id="gmImgRow"></span>' +
         '<input type="file" id="gmImgFile" accept="image/*" hidden></label>' +
+        '<div class="gm-tpls"><span>起个头</span>' +
+        '<button class="pbtn ghost" type="button" data-gm-tpl="wash">免洗一次碗</button>' +
+        '<button class="pbtn ghost" type="button" data-gm-tpl="song">今晚你点歌</button>' +
+        '<button class="pbtn ghost" type="button" data-gm-tpl="late">迟到免罚券</button>' +
+        '</div>' +
         '<label class="gm-field"><span>名字</span><input class="rp-input" id="gmName" type="text" maxlength="20"' +
         ' placeholder="想送的那件东西" value="' + XZ.esc(edit ? edit.name : '') + '"></label>' +
         '<label class="gm-field"><span>emoji</span><input class="rp-input" id="gmEmoji" type="text" maxlength="8"' +
         ' placeholder="🎁" value="' + XZ.esc(edit ? edit.emoji : '') + '"></label>' +
         '<label class="gm-field"><span>价格（元，填 0 就是只表心意）</span>' +
-        '<input class="rp-input" id="gmFen" type="number" min="0" step="0.01" inputmode="decimal"' +
+        '<input class="rp-input" id="gmFen" type="number" min="0" step="0.01" inputmode="decimal" data-xz-blank-ok' +
         ' value="' + (edit ? XZ.rpFixed(edit.fen) : '') + '" placeholder="0.00"></label>' +
         '<label class="gm-field"><span>放在哪一柜</span><select class="rp-input" id="gmCat">' + cats + '</select></label>' +
         '<label class="gm-field"><span>本来想跟 TA 说</span>' +
@@ -788,6 +976,23 @@
         });
       }
       paintImgRow();
+      /* 2026-12-04：三枚梗模板只预填名字/emoji/价格，不动分类与留言，也不叠新页。
+         走同一块表，保存仍是我加的那本账；名字撞了照旧提示改名字。 */
+      var gmTpls = {
+        wash: { name: '免洗一次碗', emoji: '🍽️', fen: 0 },
+        song: { name: '今晚你点歌', emoji: '🎤', fen: 0 },
+        late: { name: '迟到免罚券', emoji: '⏳', fen: 0 }
+      };
+      Array.prototype.forEach.call(p.querySelectorAll('[data-gm-tpl]'), function (btn) {
+        btn.addEventListener('click', function () {
+          var t = gmTpls[btn.getAttribute('data-gm-tpl')];
+          if (!t) return;
+          p.querySelector('#gmName').value = t.name;
+          p.querySelector('#gmEmoji').value = t.emoji;
+          p.querySelector('#gmFen').value = XZ.rpFixed(t.fen);
+          XZ.toast('起好头了，改成你自己的话');
+        });
+      });
       /* 编辑时把已存的图读出来当预览；用户要是抢先保存也没事，下面会保留旧钥匙。 */
       if (edit && edit.imgRef) XZ.shopImgGet(edit.imgRef).then(function (src) {
         if (src && gmDraft && gmDraft.id === edit.id && !gmDraft.clear) { gmDraft.img = src; paintImgRow(); }
@@ -894,14 +1099,16 @@
        抬头「‹ 回商场」返回＋商品名＋收起；体＝大 emoji/名字/价格/本来那句/留言；
        送出行钉在面板底部（.gf-foot），不跟着体滚。
        返回＝回清单（选中件还亮着），送出＝整个面板收起回聊天。 */
-    function openGiftDetail(g) {
+    function openGiftDetail(g, from) {
       var p = panel;
       if (!p) return;
       /* 余额不足先说一声，仍照送（可透支为负，与 sendGift 同一条口径）。
          借外卖结算页那枚 .wm-warn，别再长第二副提示。 */
       var short = XZ.rpWallet(XZ.contactId()).my < (g.fen || 0);
-      gf.id = g.id; gf.page = 'detail';
-      p.innerHTML = headerHTML(g.name, 'gf-back', '‹ 回商场') + (opts.page ? shopDetailHTML(g, short) :
+      var fromNow = from === 'now' || gf.page === 'now';
+      gf.id = g.id; gf.page = 'detail'; gf.detailFrom = fromNow ? 'now' : 'list';
+      p.innerHTML = headerHTML(g.name, 'gf-back', fromNow ? '‹ 回现在正合适' : '‹ 回商场') +
+        (opts.page ? shopDetailHTML(g, short) :
         '<div class="rp-body"><div class="gd-view">' +
         '<div class="gd-hero">' +
         '<div class="gd-emoji"' + (g.imgRef ? ' data-gfimg="' + XZ.esc(g.id) + '"' : '') + '>' +
@@ -915,17 +1122,78 @@
         '<input class="rp-input" id="gfWish" type="text" maxlength="20" placeholder="留空就送上面那句"></label>' +
         (short ? '<p class="wm-warn">余额不够，差额会记在账上，这件照送。</p>' : '') +
         '</div></div>' +
-        '<div class="gf-foot"><button class="pbtn wide" type="button" data-act="gf-send">送给 ' + XZ.esc(XZ.contactName()) + '</button></div>');
-      p.querySelector('[data-act="gf-back"]').addEventListener('click', function () { gf.page = 'list'; paintGift(); });
+        wishRowHTML(g, true) +
+        '<div class="gf-foot gf-foot-two">' +
+        '<button class="pbtn ghost" type="button" data-act="gf-keep" title="买下来放进礼物柜，不送给谁">自己留着</button>' +
+        '<button class="pbtn" type="button" data-act="gf-send">送给 ' + XZ.esc(XZ.contactName()) + '</button></div>');
+      p.querySelector('[data-act="gf-back"]').addEventListener('click', function () {
+        gf.page = fromNow ? 'now' : 'list';
+        paintGift();
+      });
       var closeBtn = p.querySelector('[data-act="gf-close"]');
       if (closeBtn) closeBtn.addEventListener('click', close);
       wireGiftPage(p);
       p.querySelector('[data-act="gf-send"]').addEventListener('click', function () { sendGift(g, p); });
+      var keepBtn = p.querySelector('[data-act="gf-keep"]');
+      if (keepBtn) keepBtn.addEventListener('click', function () { keepGift(g); });
+      var showBtn = p.querySelector('[data-act="gf-show"]');
+      if (showBtn) showBtn.addEventListener('click', function () { shareGift(g, false, p); });
+      var wantBtn = p.querySelector('[data-act="gf-want"]');
+      if (wantBtn) wantBtn.addEventListener('click', function () { shareGift(g, true, p); });
       hydrateShopImgs(p);
+    }
+
+    /* 给 TA 看看（2026-12-04）：只发一张橱窗卡——不扣钱、不进礼物柜、不动礼物册。
+       留言沿用详情里那枚「写给 TA 的话」，有就带上，没有就空着。
+       ⚠ 先收面板再落消息：贴底落在最终布局上（sendGift 同一条课）；
+         整页档收起会走 XZ.back('home')，所以 cid 与留言都得在 close 之前抓稳。 */
+    function shareGift(g, ask, bd) {
+      if (!g) return;
+      if (XZ.careGuard && !XZ.careGuard('shop')) return;
+      var cid = XZ.contactId();
+      /* 求购一天三次、隔一小时：不是怕 TA 烦，是怕余额被刷成负几十万。
+         超了不藏钮，点了一句话说明（与限额同一条口径）。 */
+      if (ask) {
+        if (!XZ.wishAskLeft(cid)) { XZ.toast('今天已经问过 ' + XZ.WISH_ASK_DAILY + ' 次了，明天再问吧'); return; }
+        var wait = XZ.wishAskWait(cid);
+        if (wait) { XZ.toast('刚问过，过 ' + Math.max(1, Math.ceil(wait / 60000)) + ' 分钟再问'); return; }
+      }
+      var wishIn = bd && bd.querySelector ? bd.querySelector('#gfWish') : panel.querySelector('#gfWish');
+      var note = ((wishIn && wishIn.value) || '').trim();
+      close();
+      var m = XZ.wishSend(cid, {
+        domain: 'shop', items: [XZ.wishGoodItem(g, 1)], ask: ask ? 1 : 0, note: note
+      });
+      if (!m) { XZ.toast('没发出去，再试一次'); return; }
+      if (ask) XZ.wishAskUse(cid);
+      XZ.toast(ask ? '发过去了，等 ' + XZ.taWord() + ' 回' : '发过去了，' + XZ.taWord() + ' 能看到这张橱窗');
+    }
+
+    /* 自己留着（2026-12-01 用户「商场只能给联系人买，无法给自己买」）：
+       买下来放进礼物柜，不落聊天、不惊动 TA。走的就是批量「买入」那条路
+       （XZ.rpWalletAdd('my', -fen, cid) → XZ.giftStockAdd），只是单件不用先进批量。
+       以后想送出去，从礼物柜挑这件照旧能送。 */
+    function keepGift(g) {
+      if (!g) return;
+      var cid = XZ.contactId(), fen = g.fen || 0;
+      XZ.rpWalletAdd('my', -fen, cid);
+      XZ.giftStockAdd([{ g: g, qty: 1 }]);
+      XZ.touch();
+      XZ.toast(fen > 0 ? '买下了，放进了礼物柜' : '收下了，放进了礼物柜');
+      gf.pick = {}; gf.batch = false;
+      if (opts.page) {
+        gf.page = 'list';
+        paintGift();
+        /* 页面档的余额写在纸卡上（面板外面），买完当场改，别等人重进页面 */
+        if (opts.refreshContext) opts.refreshContext();
+      }
+      else close();
     }
 
     /* 送出：留言来自详情页的 #gfWish（不是清单面板）。仍认旧调用（无 bd）＝用默认那句。 */
     function sendGift(g, bd) {
+      if (XZ.careGuard && !XZ.careGuard('send')) return;
+      if (XZ.careGuard && !XZ.careGuard('shop')) return;
       if (!g && bd === undefined) {
         /* 老签名 sendGift()：从清单选中件兜底（兼容任何外部直接调用） */
         XZ.allGifts().forEach(function (x) { if (x.id === gf.id) g = x; });
@@ -965,25 +1233,29 @@
         state: function () {
           return { cat: gf.cat, id: gf.id, q: gf.q, expanded: gf.expanded,
             page: gf.page, batch: gf.batch, pick: Object.assign({}, gf.pick), wish: gf.wish,
-            formId: gf.formId, formDraft: gf.formDraft };
+            formId: gf.formId, formDraft: gf.formDraft, detailFrom: gf.detailFrom || 'list' };
         },
         restore: function (state) {
           if (!state || typeof state !== 'object') return;
           giftCatalog();
           gf.cat = XZ.GIFT_CATS.indexOf(state.cat) >= 0 ? state.cat : XZ.GIFT_CATS[0];
           gf.id = state.id || null; gf.q = String(state.q || ''); gf.expanded = !!state.expanded;
-          gf.page = ['list', 'stock', 'mine', 'form', 'detail'].indexOf(state.page) >= 0 ? state.page : 'list';
+          gf.page = ['list', 'stock', 'mine', 'form', 'detail', 'now'].indexOf(state.page) >= 0 ? state.page : 'list';
           gf.batch = !!state.batch; gf.pick = state.pick && typeof state.pick === 'object' ? Object.assign({}, state.pick) : {};
           gf.wish = String(state.wish || ''); gf.formId = String(state.formId || '');
           gf.formDraft = state.formDraft && typeof state.formDraft === 'object' ? state.formDraft : null;
+          gf.detailFrom = state.detailFrom === 'now' ? 'now' : 'list';
           if (gf.page === 'mine') openMyGoods();
           else if (gf.page === 'form') openGoodForm(gf.formId);
           else if (gf.page === 'detail') {
             var g = giftById.get(gf.id);
-            if (g) openGiftDetail(g); else paintGift();
+            if (g) openGiftDetail(g, gf.detailFrom); else paintGift();
           } else paintGift();
         },
-        destroy: function () { if (gfQTimer) clearTimeout(gfQTimer); }
+        destroy: function () {
+          if (gfQTimer) clearTimeout(gfQTimer);
+          if (gfNowTimer) { clearTimeout(gfNowTimer); gfNowTimer = 0; }
+        }
       };
       return api;
     }

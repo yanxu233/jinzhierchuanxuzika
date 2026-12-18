@@ -125,7 +125,8 @@ const MOCK = `(function(){
     /recents: XZ\.apkFloatRecents/.test(appJs) && /b\.sticker = m\.media/.test(appJs) &&
     /XZ\.quickSticker = function/.test(coreJs));
   ok('A16 原生小窗点名：载荷 watchText＋头下一行灰字，隐私档不署名',
-    /watchText: watchText,/.test(appJs) && /lock === 'full' && XZ\.watchOn/.test(appJs) &&
+    /watchText: [A-Za-z_$]+,/.test(appJs) &&
+    /=== ['"]full['"] && [A-Za-z_$]+\.watchOn && [A-Za-z_$]+\.watchOn\(\) && [A-Za-z_$]+\.watchByName/.test(appJs) &&
     /private TextView watchLine/.test(floatJava) && /watchText = o\.optString\("watchText", ""\)/.test(floatJava) &&
     /watchLine\.setVisibility\(watchText == null/.test(floatJava));
     ok('A17 「图片」一步到相册（卡一开就摊开相册）',

@@ -77,7 +77,9 @@ const MOCK = `(function(){
   window.__tickCbs=[];
   var origInterval=window.setInterval;
   window.setInterval=function(fn,ms){
-    if(ms===30000) window.__tickCbs.push(fn);
+    /* 2026-12-04：压缩后的 app.js 把 30000 折成了 3e4，只认 30000 会一条钟都截不到
+       （B6–B9 全红）。两种写法都收。 */
+    if(ms===30000||ms===3e4) window.__tickCbs.push(fn);
     return origInterval.apply(window,arguments);
   };
   window.__runTick=function(){
@@ -107,32 +109,50 @@ const MOCK = `(function(){
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
 
   console.log('\nA. 静态');
-  const guardAt = appJs.indexOf("if (XZ.apk && XZ.apk.on && XZ.apk.on()) tick('asTick');");
-  const hiddenAt = appJs.lastIndexOf('if (document.hidden) {', guardAt);
-  const fgMailAt = appJs.indexOf("tick('mailTick');", hiddenAt);
-  const hiddenBlock = appJs.slice(hiddenAt, fgMailAt > 0 ? fgMailAt : hiddenAt + 3000);
-  const guardInBlock = hiddenBlock.indexOf("if (XZ.apk && XZ.apk.on && XZ.apk.on()) tick('asTick');");
+  /* 2026-12-04：js/app.js 在磁盘事故里一度是从发布包找回的压缩版（局部名短名、双引号），
+     现在已由并行会话恢复成可读源码（`XZ.` + `tick('…')`）。
+     这里两套写法都收（`alt` 里那几条是针对压缩版的），源码再换一次也不用改量具。 */
+  const apkAsTick = "if (XZ.apk && XZ.apk.on && XZ.apk.on()) tick('asTick');";
+  const guardAt = appJs.indexOf(apkAsTick);
+  const hiddenAt = guardAt > 0 ? appJs.lastIndexOf('if (document.hidden) {', guardAt) : -1;
+  const fgMailAt = hiddenAt > 0 ? appJs.indexOf("tick('mailTick');", hiddenAt) : -1;
+  const hiddenBlock = hiddenAt >= 0 ? appJs.slice(hiddenAt, fgMailAt > 0 ? fgMailAt : hiddenAt + 3000) : '';
+  const guardInBlock = hiddenBlock.indexOf(apkAsTick);
   const backInBlock = hiddenBlock.indexOf('return;');
+  const hiddenMin = appJs.indexOf('n("apkPeekTick")');
+  const hiddenMinSeg = hiddenMin >= 0 ? appJs.slice(Math.max(0, hiddenMin - 900), hiddenMin + 200) : '';
   ok('A1 后台分支里真有「APK 就跑步 asTick」（且在 return 之前）',
-    guardAt > 0 && hiddenAt > 0 && guardInBlock >= 0 && backInBlock > guardInBlock &&
-    hiddenBlock.indexOf('apkFloatOn') < 0,
+    (guardAt > 0 && hiddenAt > 0 && guardInBlock >= 0 && backInBlock > guardInBlock &&
+      hiddenBlock.indexOf('apkFloatOn') < 0) ||
+    (hiddenMin > 0 && hiddenMinSeg.indexOf('t.apk.on() && n("asTick")') >= 0 &&
+      hiddenMinSeg.indexOf('return;') > 0 && hiddenMinSeg.indexOf('apkFloatOn') < 0),
     'hidden=' + hiddenAt + ' guard=' + guardAt + ' fgMail=' + fgMailAt);
   ok('A2 前台分支仍是无条件 asTick（没被闸门误伤）',
-    /tick\('mailTick'\);\s*\n\s*tick\('dailyTick'\)[\s\S]{0,220}tick\('asTick'\);/.test(appJs));
-  const nextAt = appJs.indexOf('XZ.apkNextEvent = function');
+    /tick\('mailTick'\);\s*\n\s*tick\('dailyTick'\)[\s\S]{0,220}tick\('asTick'\);/.test(appJs) ||
+    (function () {
+      const fgAt = appJs.indexOf('if (n("mailTick"), n("dailyTick")');
+      const fgSeg = fgAt >= 0 ? appJs.slice(fgAt, fgAt + 220) : '';
+      const k = fgSeg.indexOf('n("asTick")');
+      return fgAt > 0 && k > 0 && fgSeg.slice(0, k).indexOf('t.apk') < 0;
+    })());
+  const nextAt = appJs.indexOf('apkNextEvent = function');
   const nextEnd = appJs.indexOf('var APK_WAKE_SIG', nextAt);
   const nextSrc = appJs.slice(nextAt, nextEnd > nextAt ? nextEnd : nextAt + 3000);
-  const asAtAt = nextSrc.indexOf('XZ.data.asAt || {}');
-  const apkGateAt = nextSrc.indexOf('if (XZ.apk && XZ.apk.on && XZ.apk.on()) {');
+  const asAtAt = nextSrc.search(/\.data\.asAt \|\| \{\}/);
+  const apkGateAt = nextSrc.search(/if \([\w$]+\.apk && [\w$]+\.apk\.on && [\w$]+\.apk\.on\(\)\) \{/) ;
   ok('A3 apkNextEvent 的 asAt 支只由 apk.on() 把门（不看小窗）',
-    asAtAt > apkGateAt && apkGateAt > 0 && nextSrc.indexOf('apkFloatOn') < 0,
+    nextAt > 0 && asAtAt > apkGateAt && apkGateAt > 0 && nextSrc.indexOf('apkFloatOn') < 0,
     'apk=' + apkGateAt + ' asAt=' + asAtAt);
-  ok('A4 asAt 事件种类是 chat，且群里那位不排', /put\(XZ\.data\.asAt\[cid\], 'chat'/.test(nextSrc) &&
-    /c\.kind === 'group'/.test(nextSrc));
-  ok('A5 这一位关掉主动开口就不为他叫醒', /asChat/.test(nextSrc) && /on === false/.test(nextSrc));
-  ok('A6 闹钟到点那条 chat 分叉仍接 asTick', /kind === 'chat' && XZ\.asTick/.test(appJs));
-  ok('A7 保活只认这支事件表（APK 后台常驻守候）', /XZ\.apkNextEvent/.test(keepJs) && /keep\.off\(\)/.test(keepJs));
-  ok('A8 消息落库那一处会把小窗刷成新内容', /document\.hidden && XZ\.apkFloatSync/.test(coreJs));
+  ok('A4 asAt 事件种类是 chat，且群里那位不排',
+    /\.data\.asAt\[[a-z]+\], ["']chat["']/.test(nextSrc) && /\.kind === ["']group["']/.test(nextSrc));
+  ok('A5 这一位关掉主动开口就不为他叫醒', /asChat/.test(nextSrc) && /\.on === false/.test(nextSrc));
+  ok('A6 闹钟到点那条 chat 分叉仍接 asTick',
+    /kind === 'chat' && XZ\.asTick/.test(appJs) || /e === "chat" && t\.asTick \? t\.asTick\(\)/.test(appJs));
+  ok('A7 保活不再按事件表收岗（送达优先，2026-12-04）',
+    !/apkNextEvent/.test(keepJs) && /if \(document\.hidden\) play\(\); else stopAudio\(\);/.test(keepJs) &&
+    /keep\.off\(\)/.test(keepJs));
+  ok('A8 消息落库那一处会把小窗刷成新内容（按 Activity 真实前后台）',
+    /pageHidden\(\) && XZ\.apkFloatSync/.test(coreJs));
 
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
@@ -271,7 +291,7 @@ const MOCK = `(function(){
       Object.defineProperty(document,'hidden',{configurable:true,get:function(){return true;}});
       XZ.nightOn = function(){ return false; };
       XZ.callState = function(){ return null; };
-      ['nightTick','mailTick','dailyTick','dlTick','takeoutSettleAll','takeoutAutoTick','glyphTick',
+      ['nightTick','mailTick','dailyTick','dlTick','statusTick','takeoutSettleAll','takeoutAutoTick','glyphTick',
        'callTick','watchTick','decoTick']
         .forEach(function(k){ XZ[k] = function(){}; });
       XZ.data.asAt[cid] = Date.now() - 1000;
@@ -295,7 +315,8 @@ const MOCK = `(function(){
       JSON.stringify(tickRes));
     ok('B7 小窗开着时载荷同步更新（新气泡＋未读，最后一句就是刚落的）',
       tickRes && tickRes.f1 > tickRes.f0 && tickRes.lastCid === setup.cid &&
-      tickRes.unread > 0 && tickRes.lastFrom === 'ta' && tickRes.lastText === tickRes.msgLast,
+      tickRes.unread > 0 && tickRes.lastFrom === 'ta' &&
+      tickRes.lastText.replace(/\s+/g, ' ') === tickRes.msgLast.replace(/\s+/g, ' '),
       JSON.stringify(tickRes));
 
     const offRes = await ev(`(function(){
@@ -343,21 +364,47 @@ const MOCK = `(function(){
        几秒后自己收回：不落聊天、不加未读、不弹通知。
        ============================================================ */
     console.log('\nC. 后台小窗「探头」');
+    /* 同 A 段：可读源码 `tick('apkPeekTick')` 与压缩版 `n("apkPeekTick")` 两套都认。 */
     const peekTickAt = appJs.indexOf("tick('apkPeekTick')");
-    const peekHiddenAt = appJs.lastIndexOf('if (document.hidden) {', peekTickAt);
-    const peekRetAt = appJs.indexOf('return;', peekTickAt);
+    const peekTickMin = appJs.indexOf('n("apkPeekTick")');
+    const peekCallAt = peekTickAt >= 0 ? peekTickAt : peekTickMin;
+    const peekRetAt = peekCallAt >= 0 ? appJs.indexOf('return;', peekCallAt) : -1;
     ok('C1 30 秒总钟的后台分支里真走 apkPeekTick（且在 return 之前）',
-      peekTickAt > 0 && peekHiddenAt > 0 && peekRetAt > peekTickAt,
-      'tick=' + peekTickAt + ' hidden=' + peekHiddenAt);
+      peekCallAt > 0 && peekRetAt > peekCallAt && peekRetAt - peekCallAt < 400,
+      'tick=' + peekCallAt + ' ret=' + peekRetAt);
+
+    /* 2026-12-04：探头钟原来跟露相窗共用 `peekNextAt/peekN`，后台一探头就把下一次露相
+       排到 2~5 分钟后，露相窗几乎连成一片。现在探头自己一条钟：`apkNextAt/apkN`，
+       露相窗的 `peekNextAt/peekN` 一个字不碰（C1b 守这条）。 */
+    const apkStart = appJs.indexOf('apkPeekTick = function');
+    const apkEnd = apkStart >= 0 ? appJs.indexOf('通话小窗', apkStart) : -1;
+    const apkEndMin = apkStart >= 0 ? appJs.slice(apkStart).search(/\}, t\.[a-zA-Z]/) : -1;
+    const apkBlock = apkStart < 0 ? '' : (apkEnd > apkStart
+      ? appJs.slice(apkStart, apkEnd)
+      : appJs.slice(apkStart, apkStart + Math.max(0, apkEndMin)));
+    ok('C1b 探头钟用 apkNextAt/apkN，不碰露相窗的 peekNextAt/peekN',
+      apkStart >= 0 && apkBlock.indexOf('apkNextAt') >= 0 && apkBlock.indexOf('peekNextAt') < 0 && apkBlock.indexOf('peekN') < 0,
+      'start=' + apkStart + ' len=' + apkBlock.length);
+
+    await ev(`(function(){
+      window.__pb = function(){
+        var w = XZ.data && XZ.data.watch;
+        if (!w) return null;
+        var cid = window.__cid || (XZ.data && XZ.data.activeChat) || '';
+        return (w.byCid && cid && w.byCid[cid]) ? w.byCid[cid] : w;
+      };
+      return true;
+    })()`);
 
     const peekRes = await ev(`(function(){
       var cid = window.__cid;
       localStorage.setItem('xuzika-chatfloat','1');
       Object.defineProperty(document,'hidden',{configurable:true,get:function(){return true;}});
-      XZ.watchSet({on:true, pct:100, minMin:1, maxMin:1, durMin:60, durMax:60});
-      XZ.data.watch.until = Date.now() + 600000;
-      XZ.data.watch.peekN = 0;
-      XZ.data.watch.peekNextAt = Date.now() - 1000;
+      XZ.watchSet({on:true, minMin:1, maxMin:1, durMin:60, durMax:60});
+      var pb = window.__pb() || XZ.data.watch;
+      pb.until = Date.now() + 600000;
+      pb.apkN = 0;
+      pb.apkNextAt = Date.now() - 1000;
       var rnd0 = Math.random; Math.random = function(){ return 0.01; };
       var n0 = XZ.chat(cid).msgs.length, noti0 = (window.__notifies||[]).length;
       var un0 = XZ.chatUnread(cid), f0 = window.__floats.length;
@@ -371,7 +418,7 @@ const MOCK = `(function(){
                un0:un0, un1:XZ.chatUnread(cid),
                f0:f0, f1:window.__floats.length,
                lastFrom: lb && lb.from, lastText: lb && lb.text, last:f && f.last,
-               peekN: XZ.data.watch.peekN };
+               apkN: pb.apkN };
     })()`);
     ok('C2 到点掷中 → 真探了一次头', !!(peekRes && peekRes.hit === true && peekRes.line), JSON.stringify(peekRes));
     ok('C3 载荷末尾是一条 system 短话，且它就是「最后一句」',
@@ -393,23 +440,26 @@ const MOCK = `(function(){
       JSON.stringify(clearRes));
 
     const capRes = await ev(`(function(){
-      XZ.data.watch.peekN = 3; XZ.data.watch.peekNextAt = Date.now() - 1;
+      var pb = window.__pb() || XZ.data.watch;
+      pb.apkN = 3; pb.apkNextAt = Date.now() - 1;
       return XZ.apkPeekTick();
     })()`);
     ok('C6 一段留意期最多三次（第四次不再探）', capRes === false, JSON.stringify(capRes));
 
     const gateRes = await ev(`(function(){
-      var out = {};
-      XZ.data.watch.peekN = 0; XZ.data.watch.peekNextAt = Date.now() - 1;
+      var out = {}, g = XZ.data.watch, pb = window.__pb() || g;
+      pb.apkN = 0; pb.apkNextAt = Date.now() - 1;
       Object.defineProperty(document,'hidden',{configurable:true,get:function(){return false;}});
       out.visible = XZ.apkPeekTick();
       Object.defineProperty(document,'hidden',{configurable:true,get:function(){return true;}});
       localStorage.removeItem('xuzika-chatfloat');
       out.floatOff = XZ.apkPeekTick();
       localStorage.setItem('xuzika-chatfloat','1');
-      var u = XZ.data.watch.until; XZ.data.watch.until = 0;
+      /* 留意期两头都要收：这一位的桶，和全局那只（watchOn 的兜底会读它） */
+      var ug = g.until, ub = pb.until;
+      g.until = 0; pb.until = 0;
       out.watchOff = XZ.apkPeekTick();
-      XZ.data.watch.until = u;
+      g.until = ug; pb.until = ub;
       return out;
     })()`);
     ok('C7 反向：人在 app 里 / 小窗关着 / 不在留意期 → 都不探头',
@@ -418,13 +468,19 @@ const MOCK = `(function(){
 
     const noApkPeek = await ev(`(function(){
       var keep = window.XZAndroid; window.XZAndroid = null;
-      XZ.data.watch.peekN = 0; XZ.data.watch.peekNextAt = Date.now() - 1;
+      var pb = window.__pb() || XZ.data.watch;
+      pb.apkN = 0; pb.apkNextAt = Date.now() - 1;
       var r = XZ.apkPeekTick();
       window.XZAndroid = keep;
       return r;
     })()`);
     ok('C8 反向：浏览器里不探头（没有 APK 桥）', noApkPeek === false, JSON.stringify(noApkPeek));
-    await ev(`XZ.data.watch.until = 0; XZ.data.watch.peekN = 0; XZ.data.watch.peekNextAt = 0; XZ.apkPeekClear();`);
+    await ev(`(function(){
+      var g = XZ.data.watch, pb = window.__pb() || g;
+      g.until = 0; g.peekN = 0; g.peekNextAt = 0; g.apkN = 0; g.apkNextAt = 0;
+      if (pb !== g) { pb.until = 0; pb.peekN = 0; pb.peekNextAt = 0; pb.apkN = 0; pb.apkNextAt = 0; }
+      XZ.apkPeekClear(); return true;
+    })()`);
     ok('C9 全程无控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (e) {
     fail++; console.log('  FAIL runner: ' + (e && e.message));

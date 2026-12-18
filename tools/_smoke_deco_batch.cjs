@@ -271,7 +271,7 @@ function getJSON(port, p) {
       'before=' + beforeBad + ' after=' + (await ev(`XZ.decoOf('c0').ava.pool.length`)));
 
     console.log('— C 「我 的」头像批量 —');
-    await ev(`document.querySelector('.dk-tab[data-tab="me"]').click()`);
+    /* 2026-12-01：三段一列（没有子页签了），这一段只等重画稳一下 */
     await sleep(250);
     const shapesMe = await ev(`(() => ({ input: !!document.querySelector('#dkMeAvaFile'),
       multi: document.querySelector('#dkMeAvaFile') && document.querySelector('#dkMeAvaFile').multiple,
@@ -289,7 +289,6 @@ function getJSON(port, p) {
     ok('C3 「我 的」昵称也按行批量', gotMeNick, 'n=' + (await ev(`XZ.decoOf('c0').meNick.pool.length`)));
 
     console.log('— C4 背景批量 —');
-    await ev(`document.querySelector('.dk-tab[data-tab="bub"]').click()`);
     await sleep(250);
     const bgShape = await ev(`(() => { const f = document.querySelector('#dkBgFile');
       return { input: !!f, multi: f && f.multiple }; })()`);
@@ -328,7 +327,6 @@ function getJSON(port, p) {
     ok('G4 再存方案后选中项不漂移', gInfo.css === 'b{color:blue}', JSON.stringify(gInfo));
 
     console.log('— H 大池渲染（只建一页） —');
-    await ev(`document.querySelector('.dk-tab[data-tab="ta"]').click()`);
     await sleep(300);
     await ev(`(function(){ var b = XZ.decoOf('c0').ava;
       b.pool = []; for (var i=0;i<1000;i++) b.pool.push('idb:decoava-fake' + i);

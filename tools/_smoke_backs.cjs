@@ -113,9 +113,19 @@ function getJSON(p) {
       await settle();
       return false;
     };
+    /* ⚠ 2026-12-08：夜里 23 点，App 会问一句「要不要开夜间免打扰」——
+       那是一枚 .confirm 盖层，正好盖在聊天页上。真点（mousePressed）会被它吃掉：
+       点汉堡那一下打在盖层上，抽屉根本没开，后面就报「点不到：[data-k="cards"]」。
+       ⚠ 只在夜里这一段时间犯，所以量具平时看着是好的——别当偶发故障放过。
+       量具先把盖层点掉（点「先不用」，不点「开启」），再真点。 */
+    const clearConfirm = async () => {
+      const had = await ev("(function(){var c=document.querySelector('.confirm');if(!c)return 0;var b=c.querySelector('.pbtn.ghost')||c.querySelector('button');if(b)b.click();else c.remove();return 1})()").catch(() => 0);
+      if (had) await sleep(200);
+    };
     /* 真鼠标点：按元素中心发 mousePressed/Released */
     const click = async (sel, opt) => {
       await settle();
+      await clearConfirm();          /* ⚠ 见上面 clearConfirm：夜里那枚盖层会吃掉真点 */
       const r = await ev(`(function(){
         var el = document.querySelector(${JSON.stringify(sel)});
         if (!el) return null;

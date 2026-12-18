@@ -102,7 +102,7 @@ const getJSON = p => new Promise((res, rej) => {
     };
     const P = () => ev('XZ.sound.ambient.probe()');
     const openPanel = async () => {
-      await ev(`XZ.openDrawer(); document.querySelector('.dw-tool[data-k="weather"]').click()`);
+      await ev(`XZ.openDrawer(); document.querySelector('.dw-wxg-sim').click()`);
       for (let i = 0; i < 40; i++) {
         if (await ev(`!!document.querySelector('#wxGrid')`)) { await sleep(120); return; }
         await sleep(100);
@@ -297,7 +297,7 @@ const getJSON = p => new Promise((res, rej) => {
     await sleep(350);
     p = await P();
     ok('随便来一套计数加了', p.surpriseN === surpriseN0 + 1, String(p.surpriseN));
-    ok('随便来一套挑得出合法场景', ['', 'sea', 'stream', 'night', 'cafe', 'fire'].indexOf(p.scene) >= 0, p.scene);
+    ok('随便来一套挑得出合法场景', ['', 'sea', 'stream', 'night', 'cafe', 'fire', 'noise'].indexOf(p.scene) >= 0, p.scene);
     ok('随便来一套不碰开关与音量', p.on === true && p.baseVol === baseVol0,
       JSON.stringify({ on: p.on, v: p.baseVol, v0: baseVol0 }));
     /* 复原，别污染后面的变体落盘断言。 */

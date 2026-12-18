@@ -374,7 +374,7 @@ function ok(name, cond, extra) {
           q.textContent.indexOf(String(XZ.glyphRoot('c0').taLeft)) >= 0 &&
           el.scrollWidth <= el.clientWidth + 1;
       })()`));
-    await ev(`(function(){ XZ.data.glyphs.c0.left = 1; return true; })()`);
+    await ev(`(function(){ var g=XZ.glyphRoot('c0'); g.left=1; g.mine={}; g.ta={}; g.log=[]; XZ.save(); XZ.flush(); return true; })()`);
     await click('#gpDraw');
     ok('v201：洗牌那一秒册子带轻闪标记', await ev(`!!document.querySelector('.gp-book.gp-washing')`));
     await sleep(1400);

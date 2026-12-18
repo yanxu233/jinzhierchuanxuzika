@@ -116,8 +116,10 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
   ok('确认后 TA 底色回随主题', (await ev(`document.documentElement.style.getPropertyValue('--msg-in-bg')`)) === '', await getVar('--msg-in-bg'));
   ok('确认后时间戳/头像形状回默认', (await ev(`document.documentElement.getAttribute('data-tstyle')`)) === 'under' &&
     (await ev(`document.documentElement.getAttribute('data-avshape')`)) === 'circle', null);
-  ok('面板重开、滑杆读数回到「随主题」',
-    (await ev(`document.querySelector('.lk-range[data-rk="fs"] .lk-rv').textContent`)) === '随主题', null);
+  /* 2026-12-03 口径：字号那两行默认档也报数（iQOO Neo7 APK「功能不明显」），
+     所以回到默认后读数是 15px，不再是「随主题」。 */
+  ok('面板重开、字号读数回到默认 15px',
+    (await ev(`document.querySelector('.lk-range[data-rk="fs"] .lk-rv').textContent`)) === '15px', null);
   ok('预览也回到默认 15px', parseFloat(await pvStyle('fontSize')) === 15, await pvStyle('fontSize'));
 
   console.log('\n=== D. 只改这一位：重置＝删掉覆盖，之后仍跟全局 ===');
@@ -136,20 +138,44 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
     parseFloat(await ev(`getComputedStyle(document.querySelector('#chatList .msg-bubble:not(.dots)')).fontSize`)) === 18,
     await ev(`getComputedStyle(document.querySelector('#chatList .msg-bubble:not(.dots)')).fontSize`));
 
-  console.log('\n=== E. 自己调 CSS 不被这一枚带走（反向对照） ===');
+  console.log('\n=== E. 自己调 CSS 与正在用的气泡方案一起还原 ===');
+  /* 2026-12-04 用户：「为什么恢复默认气泡不包括恢复气泡css，很莫名其妙的设计啊」
+     → 这一枚现在也清「自己调」的 CSS/微调/字体，并把正在用的气泡方案退回色板。
+     反向对照：清完之后两条 <style> 都必须是空的；方案池本身不许被删。 */
   const hasCL = await ev(`!!(XZ.CustomLook&&XZ.CustomLook.cfg)`);
   if (hasCL) {
-    await ev(`(function(){var c=XZ.CustomLook.cfg();c.css='.msg-bubble{letter-spacing:1px}';c.on=true;XZ.save();XZ.CustomLook.apply();return 1})()`);
-    const before = await ev(`JSON.stringify(XZ.CustomLook.cfg())`);
+    await ev(`(function(){var c=XZ.CustomLook.cfg();c.css='.msg-bubble{letter-spacing:1px}';c.on=true;c.tw.pad='8px 11px';XZ.save();XZ.CustomLook.apply();return 1})()`);
+    await ev(`(async function(){var cid=XZ.contactId();await XZ.decoBubAdd(cid,'量具方案','.msg-bubble{outline:2px solid red}');var d=XZ.decoOf(cid);d.bub.at=0;XZ.touch();return 1})()`);
+    ok('先种一份自己调 CSS（on + 手写 + 微调）',
+      await ev(`XZ.CustomLook.cfg().on && /letter-spacing/.test(XZ.CustomLook.cfg().css) && XZ.CustomLook.cfg().tw.pad === '8px 11px'`), null);
+    ok('先种一套正在用的气泡 CSS 方案',
+      await ev(`XZ.decoOf(XZ.contactId()).bub.at === 0 && XZ.decoOf(XZ.contactId()).bub.pool.length >= 1`),
+      await ev(`JSON.stringify(XZ.decoOf(XZ.contactId()).bub)`));
+    ok('种下后两条样式都在墙上',
+      await ev(`/letter-spacing/.test((document.getElementById('xzCustomCSS')||{}).textContent||'') && /outline/.test((document.getElementById('xzBubCss')||{}).textContent||'')`),
+      await ev(`JSON.stringify({uc:(document.getElementById('xzCustomCSS')||{}).textContent,bub:(document.getElementById('xzBubCss')||{}).textContent})`));
     await ev(`XZ.openBeautySettings('bub')`); await sleep(400);
     await ev(`document.querySelector('#lkBubReset').click()`); await sleep(250);
     await ev(`(function(){var b=document.querySelector('.confirm [data-r="1"]');if(b)b.click();return 1})()`);
-    await sleep(500);
-    const after = await ev(`JSON.stringify(XZ.CustomLook.cfg())`);
-    ok('恢复默认气泡不碰「自己调」的 CSS', before === after, { before, after });
+    await sleep(600);
+    const cfgAfter = await ev(`XZ.CustomLook.cfg()`);
+    ok('调过「自己调」的 CSS 一起清空（on / css / 微调）',
+      cfgAfter.on === false && cfgAfter.css === '' && !cfgAfter.tw.pad, cfgAfter);
+    ok('自己调那条 <style> 真的空了',
+      await ev(`((document.getElementById('xzCustomCSS')||{}).textContent||'') === ''`),
+      await ev(`(document.getElementById('xzCustomCSS')||{}).textContent`));
+    ok('正在用的气泡方案退回色板（at=-1）',
+      (await ev(`XZ.decoOf(XZ.contactId()).bub.at`)) === -1,
+      await ev(`JSON.stringify(XZ.decoOf(XZ.contactId()).bub)`));
+    ok('气泡方案那条 <style> 跟着空了',
+      await ev(`((document.getElementById('xzBubCss')||{}).textContent||'') === ''`),
+      await ev(`(document.getElementById('xzBubCss')||{}).textContent`));
+    ok('方案库本身还在（不静默删用户存的方案）',
+      (await ev(`XZ.decoOf(XZ.contactId()).bub.pool.length`)) >= 1,
+      await ev(`XZ.decoOf(XZ.contactId()).bub.pool.length`));
     await ev(`XZ.CustomLook.reset()`);
   } else {
-    ok('「自己调」模块在（没有就跳过反向对照）', true, null);
+    ok('「自己调」模块在（没有就跳过这一段）', true, null);
   }
 
   console.log('\n=== F. 收尾与异常 ===');

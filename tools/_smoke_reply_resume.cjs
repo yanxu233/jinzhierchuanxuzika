@@ -159,7 +159,10 @@ function ok(name, cond, extra) {
       i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
       return true;
     })()`);
-    const taTexts = () => ev(`XZ.chat(XZ.contactId()).msgs.filter(function(m){ return m.from === 'ta'; }).map(function(m){ return m.text; })`);
+    /* 只数「回话轮」的气泡：kind:'daily' 是 2026-12-04 新加的「今日留言卡」
+       （每位联系人每天一张、5~10 张卡拼成一句），它走 dailyCardTick，不属这一批续发；
+       写这条量具时还没有它，混进来会把「4 条」判成 5 条（既有红，2026-12-05 修量具）。 */
+    const taTexts = () => ev(`XZ.chat(XZ.contactId()).msgs.filter(function(m){ return m.from === 'ta' && m.kind !== 'daily'; }).map(function(m){ return m.text; })`);
     const recOf = (cid) => ev(`(function(){
       var r = XZ.data.cxReplyAtByCid && XZ.data.cxReplyAtByCid[${JSON.stringify(cid)}];
       return r ? { at: r.at, plan: Array.isArray(r.plan) ? r.plan.slice() : null,
@@ -241,23 +244,39 @@ function ok(name, cond, extra) {
     /* ---------- [6] 单笔落账抛错：整批照样说完 ---------- */
     console.log('\n[6] 单笔落账抛错（通知层）：剩下的不许被带走');
     for (let i = 0; i < 60; i++) { if (!(await ev(`XZ.cxPending()`))) break; await sleep(150); }
+    /* 取基线前先等这批真的安静下来（连续两拍数量不变）：上一轮的气泡链是
+       300~950ms 一笔，只看 pending 会在两轮交接处取到「少一条」的基线。 */
+    {
+      let last = -1, calm = 0;
+      for (let i = 0; i < 60; i++) {
+        const n = (await taTexts()).length;
+        if (n === last) calm++; else calm = 0;
+        last = n;
+        if (calm >= 2 && !(await ev(`XZ.cxPending()`))) break;
+        await sleep(600);
+      }
+    }
     const t6 = await ev(`(function(){
       /* 只让「这一轮的第二笔」在通知处抛一次；第一笔之后立刻触发重载＝最坏时序 */
       window.__origNotifyFor = XZ.notifyFor;
       window.__thrown = 0;
       XZ.notifyFor = function(){ if (window.__thrown === 0) { window.__thrown++; throw new Error('量具注入:通知失败'); } return window.__origNotifyFor.apply(XZ, arguments); };
-      var before = XZ.chat(XZ.contactId()).msgs.filter(function(m){ return m.from === 'ta'; }).length;
+      /* 基线必须与 taTexts 同口径（排除 kind:'daily' 的今日留言卡），
+         否则基线多算一张、差值就少 1（2026-12-05 的 got=3 就是这么来的）。 */
+      var before = XZ.chat(XZ.contactId()).msgs.filter(function(m){ return m.from === 'ta' && m.kind !== 'daily'; }).length;
       return before;
     })()`);
     await sendText('量具-异常那一句');
     let got6 = 0;
-    for (let i = 0; i < 80; i++) {
+    /* 200 拍（每拍 150ms ＋ CDP 往返）＝给 4 条 × 885ms 的气泡链留足余量；
+       本机慢时 80 拍会在第 4 条落地前就数完（2026-12-05 实测 got=3 但随后 dump 到 4 条）。 */
+    for (let i = 0; i < 200; i++) {
       const n = (await taTexts()).length - t6;
       got6 = n;
       if (n >= 4 && !(await ev(`XZ.cxPending()`))) break;
       await sleep(150);
     }
-    ok('通知抛错后整批 4 条照样落完', got6 === 4, 'got=' + got6);
+    ok('通知抛错后整批 4 条照样落完', got6 === 4, 'got=' + got6 + ' t0=' + t6 + ' ' + JSON.stringify(await ev(`XZ.chat(XZ.contactId()).msgs.filter(function(m){return m.from==='ta'&&m.kind!=='daily';}).map(function(m){return m.t+':'+m.text;})`)));
     ok('注入的异常只抛了一次（后续照常走）', (await ev(`window.__thrown`)) === 1);
     await ev(`(function(){ if (window.__origNotifyFor) XZ.notifyFor = window.__origNotifyFor; })()`);
 

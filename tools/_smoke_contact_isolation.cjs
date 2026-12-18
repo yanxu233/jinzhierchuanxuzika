@@ -194,6 +194,119 @@ function ok(name, cond, extra) {
     })()`);
     ok('自家包导入保留专属归属', imp.owner === A, JSON.stringify(imp));
 
+    /* 主动开口：两位各一条钟、各落各本（2026-12-05 用户：「主动发送消息，
+       不同会话独立触发」）。以前量具只单测过一位的钟，人多时没守。 */
+    const asIndep = await ev(`(function(){
+      ['${A}','${B}'].forEach(function(cid){
+        var s=XZ.behaviorOf(cid);
+        var c=XZ.asCfg(cid);c.on=true;c.pct=100;c.minMin=1;c.maxMin=1;c.minN=1;c.maxN=1;c.grpPct=0;
+        XZ.settingPatch(cid,'asChat',c);
+        XZ.settingSet(cid,'askSurveyPct',0);
+        s.askSurveyPct=0;s.askBackPct=0;
+        XZ.permSet && XZ.permSet('asChat',true,cid);
+      });
+      if(XZ.watchSet)XZ.watchSet({on:false});
+      XZ.data.night.mode='off';XZ.data.night.on=false;
+      XZ.data.chats['${A}'].msgs=[];XZ.data.chats['${B}'].msgs=[];
+      XZ.data.asAt['${A}']=Date.now()-1000;XZ.data.asAt['${B}']=Date.now()+3600*1000;
+      var r1=XZ.asTick();
+      var afterA=XZ.chat('${A}').msgs.filter(function(m){return m.from==='ta';}).map(function(m){return m.text;});
+      var afterB=XZ.chat('${B}').msgs.filter(function(m){return m.from==='ta';}).map(function(m){return m.text;});
+      XZ.data.asAt['${A}']=Date.now()+3600*1000;XZ.data.asAt['${B}']=Date.now()-1000;
+      XZ.asTick();
+      var bothA=XZ.chat('${A}').msgs.filter(function(m){return m.from==='ta';}).map(function(m){return m.text;});
+      var bothB=XZ.chat('${B}').msgs.filter(function(m){return m.from==='ta';}).map(function(m){return m.text;});
+      return {r1:r1,afterA:afterA,afterB:afterB,bothA:bothA,bothB:bothB};
+    })()`);
+    ok('只有 A 到点：A 说了、B 一个字不落',
+      asIndep.afterA.length === 1 && asIndep.afterB.length === 0, JSON.stringify(asIndep));
+    ok('B 到点也只落 B 那本，两句各用各的卡池',
+      asIndep.bothA.length === 1 && asIndep.bothB.length === 1 &&
+      /A_/.test(asIndep.bothA[0]) && !/B_/.test(asIndep.bothA[0]) &&
+      /B_/.test(asIndep.bothB[0]) && !/A_/.test(asIndep.bothB[0]), JSON.stringify(asIndep));
+
+    /* 回话链：两位同时在途（2026-12-05 之前是全局单飞，B 要等 A 整轮说完），
+       且 A 到点时人已经切在 B —— A 的回话必须仍用 A 那本卡池。 */
+    const conc = await ev(`(async function(){
+      ['${A}','${B}'].forEach(function(cid){
+        var s=XZ.behaviorOf(cid);
+        s.bubbles=1;s.rnOn=false;s.rnProb=0;s.rcProb=0;s.quoteProb=0;s.pokeProb=0;
+        s.replyMin=cid==='${A}'?6:1;s.replyMax=s.replyMin;
+        s.multiCard={on:false,pct:0,min:2,max:5,rand:false,syms:[' ']};
+        s.asChat=Object.assign({},s.asChat||{},{on:false});
+        s.stickerProb=0;s.imageProb=0;s.voiceProb=0;s.emojiProb=0;s.kaomojiProb=0;s.tsOn=false;
+      });
+      XZ.settingPatch('${A}','multiCard',{on:false});XZ.settingPatch('${B}','multiCard',{on:false});
+      var obm=XZ.bubbleMedia,ots=XZ.tsAttach,og=XZ.giftAutoTry;
+      XZ.bubbleMedia=function(){return null;};XZ.tsAttach=function(){return null;};XZ.giftAutoTry=function(){};
+      XZ.data.chats['${A}'].msgs=[];XZ.data.chats['${B}'].msgs=[];
+      for(var i=0;i<60&&XZ.cxPending();i++)await new Promise(r=>setTimeout(r,100));
+      XZ.switchContact('${A}');
+      var ma=XZ.push('me','TO_A',{},'${A}');XZ.cxReply({cid:'${A}',trigger:ma});
+      XZ.switchContact('${B}');
+      var mb=XZ.push('me','TO_B',{},'${B}');XZ.cxReply({cid:'${B}',trigger:mb});
+      var pendA=XZ.cxPending('${A}'),pendB=XZ.cxPending('${B}');
+      await new Promise(r=>setTimeout(r,3000));
+      function ta(cid){return XZ.chat(cid).msgs.filter(function(m){return m.from==='ta'&&m.kind!=='daily';}).map(function(m){return m.text;});}
+      var bIn3=ta('${B}').length,aIn3=ta('${A}').length;
+      var pendB3=XZ.cxPending('${B}'),pendA3=XZ.cxPending('${A}');
+      await new Promise(r=>setTimeout(r,4500));
+      var aEnd=ta('${A}'),bEnd=ta('${B}');
+      XZ.bubbleMedia=obm;XZ.tsAttach=ots;XZ.giftAutoTry=og;
+      return {pendA:pendA,pendB:pendB,bIn3:bIn3,aIn3:aIn3,aEnd:aEnd,bEnd:bEnd,pendA3:pendA3,pendB3:pendB3,
+        pendAfterA:XZ.cxPending('${A}'),pendAfterB:XZ.cxPending('${B}'),cur:XZ.contactId()};
+    })()`);
+    ok('B 的回话不再排在 A 的在途轮后面（3 秒内 B 已回、A 还在等）',
+      conc.bIn3 >= 1 && conc.aIn3 === 0, JSON.stringify(conc));
+    ok('A 收口后仍用 A 的卡池（人已切在 B 也不串）',
+      conc.aEnd.length >= 1 && /A_/.test(conc.aEnd[0]) && !/B_/.test(conc.aEnd[0]) &&
+      conc.bEnd.length >= 1 && /B_/.test(conc.bEnd[0]) && !/A_/.test(conc.bEnd[0]), JSON.stringify(conc));
+    ok('在途闸按会话分开读（A 还在途时 B 已收口）',
+      conc.pendA === true && conc.pendB3 === false && conc.pendA3 === true && conc.cur === B, JSON.stringify(conc));
+
+    /* 真并行（2026-12-05 用户：「不同会话不可能互相排队，是并行的」）：
+       两位同 2 秒档、各 2 条 —— 两轮同时在途、同时亮三点，气泡时间轴交错，
+       而不是「A 的三条说完才轮到 B」。 */
+    const par = await ev(`(async function(){
+      ['${A}','${B}'].forEach(function(cid){
+        var s=XZ.behaviorOf(cid);
+        s.replyMin=2;s.replyMax=2;s.bubbles=2;s.rnOn=false;s.rnProb=0;s.rcProb=0;s.quoteProb=0;s.pokeProb=0;
+        s.multiCard={on:false,pct:0,min:2,max:5,rand:false,syms:[' ']};
+        s.asChat=Object.assign({},s.asChat||{},{on:false});
+        s.stickerProb=0;s.imageProb=0;s.voiceProb=0;s.emojiProb=0;s.kaomojiProb=0;s.tsOn=false;
+      });
+      XZ.settingPatch('${A}','multiCard',{on:false});XZ.settingPatch('${B}','multiCard',{on:false});
+      var obm=XZ.bubbleMedia,ots=XZ.tsAttach,og=XZ.giftAutoTry,orf=Math.random;
+      XZ.bubbleMedia=function(){return null;};XZ.tsAttach=function(){return null;};XZ.giftAutoTry=function(){};
+      Math.random=function(){return 0.9;};
+      XZ.data.chats['${A}'].msgs=[];XZ.data.chats['${B}'].msgs=[];
+      for(var i=0;i<80&&XZ.cxPending();i++)await new Promise(r=>setTimeout(r,100));
+      var t0=Date.now();
+      function ta(cid){return XZ.chat(cid).msgs.filter(function(m){return m.from==='ta'&&m.kind!=='daily';});}
+      XZ.switchContact('${A}');
+      var ma=XZ.push('me','TO_A',{},'${A}');XZ.cxReply({cid:'${A}',trigger:ma});
+      XZ.switchContact('${B}');
+      var mb=XZ.push('me','TO_B',{},'${B}');XZ.cxReply({cid:'${B}',trigger:mb});
+      await new Promise(r=>setTimeout(r,1000));
+      var typingBoth=!!(XZ.cxTyping('${A}')&&XZ.cxTyping('${B}'));
+      var pendBoth=!!(XZ.cxPending('${A}')&&XZ.cxPending('${B}'));
+      await new Promise(r=>setTimeout(r,3500));
+      var A1=ta('${A}'),B1=ta('${B}');
+      var seq=A1.concat(B1).sort(function(x,y){return x.t-y.t;}).map(function(m){
+        return XZ.chat('${A}').msgs.indexOf(m)>=0?'a':'b';});
+      var gap=A1.length&&B1.length?Math.abs(A1[0].t-B1[0].t):99999;
+      var last=Math.max.apply(null,A1.concat(B1).map(function(m){return m.t;}))-t0;
+      Math.random=orf;XZ.bubbleMedia=obm;XZ.tsAttach=ots;XZ.giftAutoTry=og;
+      return {typingBoth:typingBoth,pendBoth:pendBoth,aN:A1.length,bN:B1.length,gap:gap,last:last,seq:seq,
+        aText:A1.map(function(m){return m.text;}),bText:B1.map(function(m){return m.text;})};
+    })()`);
+    ok('两位同时在途、同时亮「正在输入」', par.typingBoth && par.pendBoth, JSON.stringify(par));
+    ok('两轮首条几乎同时落地（差值 <1 秒，不是排队）', par.gap < 1000 && par.aN >= 1 && par.bN >= 1, JSON.stringify(par));
+    ok('气泡时间轴交错，且整轮没有翻倍变慢', par.aN === 2 && par.bN === 2 &&
+      par.seq.join('').indexOf('abab') >= 0 && par.last < 4500, JSON.stringify(par));
+    ok('并行时也各用各的卡池', /A_/.test(par.aText.join('')) && !/B_/.test(par.aText.join('')) &&
+      /B_/.test(par.bText.join('')) && !/A_/.test(par.bText.join('')), JSON.stringify(par));
+
     const notify = await ev(`(async function(){
       XZ.switchContact('${A}');XZ.data.night.mode='off';XZ.data.night.on=false;
       XZ.data.settings.deskPop=true;XZ.data.settings.deskPopSrc=Object.assign({},XZ.data.settings.deskPopSrc||{},{chat:true,letter:true,ask:true});
@@ -210,15 +323,57 @@ function ok(name, cond, extra) {
     })()`);
     ok('跨会话横幅与点击落点正确', notify.n === 1 && notify.current === B, JSON.stringify(notify));
 
-    const del = await ev(`(function(){
+    const del = await ev(`(async function(){
       XZ.data.letters=XZ.data.letters||[];XZ.data.letters.push({id:'private-letter',cid:'${B}',text:'PRIVATE'});
       XZ.data.gifts=XZ.data.gifts||{};XZ.data.gifts['${B}']=[{id:'private-gift'}];
       XZ.data.glyphs=XZ.data.glyphs||{};XZ.data.glyphs['${B}']={mine:{},ta:{},log:[]};
       XZ.data.settings.byCid=XZ.data.settings.byCid||{};XZ.data.settings.byCid['${B}']={replyMin:3};
+      /* 表情架子（2026-12-08）：B 的两架要跟着人走，A 的不能动。 */
+      XZ.data.stkFav=XZ.data.stkFav||{};
+      XZ.data.stkFav['${A}']={like:[{t:'A_LIKE',cat:'表情包',book:'public'}],want:[]};
+      XZ.data.stkFav['${B}']={like:[{t:'B_LIKE',cat:'表情包',book:'public'}],want:[{t:'B_WANT',cat:'颜文字',book:'public'}]};
+      /* 聊天媒体字节（2026-12-08）：B 那本的图要一起收，A 那本的不能动。 */
+      await XZ.idbSet('img-aaa111', ${JSON.stringify(PNG)});
+      await XZ.idbSet('img-bbb222', ${JSON.stringify(PNG)});
+      XZ.data.chats['${A}'].msgs.push({from:'ta',text:'',kind:'image',imgKind:'image',media:'img-aaa111'});
+      XZ.data.chats['${B}'].msgs.push({from:'ta',text:'',kind:'image',imgKind:'image',media:'img-bbb222'});
+      /* 本机那些按人各记一格的键（2026-12-08）：A 与 B 各灌一组，删 B 后只掉 B 的。 */
+      var keys=['xz-bub-gap-at','xz-paper-gap-at','xz-rua-gap-at','xz-heart-gap-at','xz-fire-gap-at',
+        'xz-heart-msg-at','xz-fire-msg-at','xuzika-cx-draft','xuzika-mail-draft','xz-card-search-auto'];
+      keys.forEach(function(k){localStorage.setItem(k+':${A}','1');localStorage.setItem(k+':${B}','1');});
+      localStorage.setItem('xuzika-cs-recent',JSON.stringify({'${A}':['甲'],'${B}':['乙']}));
+      localStorage.setItem('xz-calm',JSON.stringify({d:'x',n:{'${A}':1,'${B}':2},last:{'${B}':3},fog:{'${B}':{n:1}}}));
+      localStorage.setItem('xz-knock',JSON.stringify({d:'x',n:1,ig:{'${A}':1,'${B}':2}}));
+      localStorage.setItem('xz-together',JSON.stringify({last:{'${A}':1,'${B}':2},skip:{'${B}':3}}));
+      localStorage.setItem('xz-cx-snap','<b>snap</b>');localStorage.setItem('xz-cx-snap-cid','${B}');
       XZ.delContact('${B}');
-      return {letters:XZ.data.letters.some(function(x){return x.cid==='${B}';}),gifts:!!XZ.data.gifts['${B}'],glyphs:!!XZ.data.glyphs['${B}'],settings:!!XZ.data.settings.byCid['${B}']};
+      /* 媒体字节是异步收的（dropMsgMedia 返回 Promise）：等一拍再数。 */
+      await new Promise(function(r){setTimeout(r,900);});
+      var idbKeys=await XZ.idbKeys();
+      var hasKey=function(k){return idbKeys.some(function(o){return String(o&&o.key!=null?o.key:o)===k;});};
+      var remain=keys.filter(function(k){return localStorage.getItem(k+':${B}')!==null;});
+      var keep=keys.filter(function(k){return localStorage.getItem(k+':${A}')===null;});
+      var sr=JSON.parse(localStorage.getItem('xuzika-cs-recent')||'{}');
+      var calm=JSON.parse(localStorage.getItem('xz-calm')||'{}');
+      var knock=JSON.parse(localStorage.getItem('xz-knock')||'{}');
+      var tog=JSON.parse(localStorage.getItem('xz-together')||'{}');
+      return {letters:XZ.data.letters.some(function(x){return x.cid==='${B}';}),gifts:!!XZ.data.gifts['${B}'],glyphs:!!XZ.data.glyphs['${B}'],settings:!!XZ.data.settings.byCid['${B}'],
+        stkA:!!XZ.data.stkFav['${A}'],stkB:!!XZ.data.stkFav['${B}'],
+        mediaA:hasKey('img-aaa111'),mediaB:hasKey('img-bbb222'),
+        remain:remain,keep:keep,srB:!!sr['${B}'],srA:!!sr['${A}'],
+        calmB:calm.n['${B}']!==undefined||calm.last['${B}']!==undefined||!!(calm.fog||{})['${B}'],
+        calmA:calm.n['${A}']===1,knockB:!!(knock.ig||{})['${B}'],knockA:(knock.ig||{})['${A}']===1,
+        togB:!!(tog.last||{})['${B}']||!!(tog.skip||{})['${B}'],togA:(tog.last||{})['${A}']===1,
+        snap:localStorage.getItem('xz-cx-snap')!==null||localStorage.getItem('xz-cx-snap-cid')!==null};
     })()`);
     ok('删除联系人同步清理私人账与设置', !del.letters && !del.gifts && !del.glyphs && !del.settings, JSON.stringify(del));
+    ok('删联系人只清这一位的本机键（间隔/草稿/搜索/日账/预览快照）',
+      del.remain.length === 0 && del.keep.length === 0 && !del.srB && del.srA &&
+      !del.calmB && del.calmA && !del.knockB && del.knockA && !del.togB && del.togA && !del.snap,
+      JSON.stringify(del));
+    ok('删联系人连表情架子与聊天媒体字节一起收（别家的不动）',
+      del.stkA && !del.stkB && del.mediaA && !del.mediaB,
+      JSON.stringify({ stkA: del.stkA, stkB: del.stkB, mediaA: del.mediaA, mediaB: del.mediaB }));
 
     ok('无 JS 异常', errors.length === 0, errors.slice(0, 3).join(' | '));
     console.log(`\n${pass} PASS / ${fail} FAIL`);

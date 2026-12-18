@@ -51,7 +51,7 @@ const MOCK = `(function(){
   window.__ASKED = 0; window.__OPENED = 0;
   window.Capacitor = { isNativePlatform: function(){ return true; } };
   window.capacitorLocalNotifications = { LocalNotifications: {
-    checkPermissions: function(){ return Promise.resolve({ display: 'granted' }); },
+    checkPermissions: function(){ return Promise.resolve({ display: window.__PERM || 'granted' }); },
     requestPermissions: function(){ window.__ASKED++; return Promise.resolve({ display: 'granted' }); },
     schedule: function(){ return Promise.resolve(); },
     addListener: function(){}
@@ -62,17 +62,20 @@ const MOCK = `(function(){
     stop: function(){ return Promise.resolve({}); }
   }; } };
   window.__NI = { enabled: true, global: 4, min: 4 };
+  window.__FOREGROUND = true;
   window.XZAndroid = {
+    isForeground: function(){ return window.__FOREGROUND; },
     getSafeTop: function(){ return 0; },
     isStatusBarShown: function(){ return false; },
     setStatusBarColor: function(){},
     canDrawOverlays: function(){ return true; },
     openOverlaySettings: function(){},
-    notify: function(){},
+    notify: function(){ window.__NOTIFIED = (window.__NOTIFIED || 0) + 1; },
     notifyInfo: function(){ return JSON.stringify(window.__NI); },
     openNotifySettings: function(){ window.__OPENED++; },
     chatFloat: function(){}, chatFloatHide: function(){},
     chatFloatResetSize: function(){}, chatFloatResetPos: function(){},
+    chatFloat: function(p){ (window.__floats = window.__floats || []).push(p); },
     openQuickReply: function(){}, setShortcuts: function(){}, widgetSync: function(){},
     setKeepScreenOn: function(){}, scheduleWake: function(){}, cancelWake: function(){},
     pickRingtone: function(){}, floatPerm: function(){ return true; },
@@ -91,22 +94,24 @@ const MOCK = `(function(){
   ok('A1 存档里有「用户选过没有」这枚标记（出厂 false）',
     /bgNotifySet: false/.test(coreJs) && /bgNotifySet/.test(coreJs));
 
+  /* 2026-12-04：js/app.js 满盘后从 0.3.442 包恢复并格式化（局部名是压缩短名），
+     这几条改成认属性/字符串，不再钉 XZ./单引号/换行。 */
   ok('A2 APK 首启引导在、且只在没选过时动手',
-    (appJs.match(/XZ\.apkNotifyBootstrap = function/g) || []).length === 1 &&
-    /if \(!S \|\| S\.bgNotifySet\) return;/.test(appJs) &&
-    /setTimeout\(function \(\) \{ try \{ XZ\.apkNotifyBootstrap\(\); \} catch \(e\) \{\} \}, 3200\);/.test(appJs));
+    (appJs.match(/apkNotifyBootstrap = function/g) || []).length === 1 &&
+    /bgNotifySet\) return/.test(appJs) &&
+    /setTimeout\([\s\S]{0,120}apkNotifyBootstrap\(\)/.test(appJs) && /3200/.test(appJs));
 
   ok('A3 设置里点过开关就记「选过了」',
-    /S\.bgNotifySet = true;\s*\n\s*if \(!cb\.checked\)/.test(appJs));
+    /bgNotifySet = true/.test(appJs) && /checked/.test(appJs));
 
   ok('A4 自检行与入口都在（APK 才露）',
     /id="stNotifyHealth"/.test(appJs) && /id="stNotifySys"/.test(appJs) &&
-    /nativeNotify \?\s*\n\s*'<div class="row"><span class="k">横幅自检/.test(appJs));
+    /横幅自检/.test(appJs));
 
   ok('A5 自检四态：系统关 / 只震动·静音 / 类别普通 / 正常',
     /系统通知被关掉了/.test(appJs) && /按设置不弹横幅/.test(appJs) &&
     /不会弹横幅/.test(appJs) && /正常：新消息会从屏幕上方弹出来/.test(appJs) &&
-    /info\.min < 4/.test(appJs));
+    /min\s*<\s*4/.test(appJs));
 
   ok('A6 原生桥两口都在（存在才调，老壳空转）',
     /notifyInfo: function \(\)/.test(nativeJs) && /openNotifySettings: function \(\)/.test(nativeJs) &&
@@ -310,6 +315,66 @@ const MOCK = `(function(){
     const vj = JSON.parse(vis);
     ok('B11 从系统设置回来当场重画；面板关了就不再读原生',
       /正常/.test(vj.before) && /系统通知被关掉了/.test(vj.after) && vj.callsAfterClose === 0, vis);
+
+    /* 权限缓存：去系统设置里打开通知再回来，标题要跟着变（2026-12-01 模拟器实测：
+       自检已说「正常」，标题还挂着「未允许」——permCache 只在申请时更新）。 */
+    const ret = await ev(`(async function(){
+      window.__PERM = 'denied';
+      /* 先让缓存真的落到 denied（B11 那次回前台已经把它刷成 granted 了）。 */
+      await XZ.native.perm();
+      XZ.data.settings.bgNotify = true;
+      XZ.closeSheet();
+      XZ.openNotifySettings();
+      var before = (document.querySelector('#stBgNotifyTip') || {}).textContent || '';
+      window.__PERM = 'granted';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise(function(res){ setTimeout(res, 80); });
+      return JSON.stringify({ before: before, after: (document.querySelector('#stBgNotifyTip') || {}).textContent || '' });
+    })()`);
+    const rj = JSON.parse(ret);
+    ok('B12 回前台重读权限：刚在系统设置里打开的通知，标题立刻改口',
+      /未允许/.test(rj.before) && /已允许/.test(rj.after), ret);
+
+    /* 2026-12-04（用户：「apk 悬浮小框里会显示桌面前台弹窗，不该显示」）：
+       小窗已经把这句话摆出来了，系统通知让路；只抑制聊天类消息，小窗关着照旧弹。 */
+    const floatHidden = await ev(`(function(){
+      localStorage.setItem('xuzika-chatfloat','1');
+      XZ.data.settings.bgNotify = true;
+      XZ.data.settings.deskPop = true;
+      XZ.data.activeChat = 'c0';
+      window.__FOREGROUND = false;
+      window.__NOTIFIED = 0;
+      document.hidden = false;
+      XZ.closeSheet();
+      XZ.notify.hide();
+      var before = XZ.chat('c0').msgs.length;
+      XZ.push('ta','小窗后台复现测试');
+      var sent = XZ.notify.send({
+        title: '联系人', body: '小窗后台复现测试', cid: 'c0', src: 'chat'
+      });
+      return JSON.stringify({
+        hidden: document.hidden,
+        view: XZ.view,
+        floats: (window.__floats || []).length,
+        sent: sent,
+        notified: window.__NOTIFIED || 0,
+        msgs: XZ.chat('c0').msgs.length
+      });
+    })()`);
+    const fh = JSON.parse(floatHidden);
+    ok('B13 聊天小窗已显示这条：系统通知让路，不在桌面再弹',
+      fh.hidden === false && fh.view === 'chuanxun' && fh.sent === 'float' && fh.notified === 0, floatHidden);
+    ok('B14 后台那一刻小窗也同步刷新（真实状态按 Activity 判）',
+      fh.floats >= 1, floatHidden);
+    const floatOff = await ev(`(function(){
+      localStorage.removeItem('xuzika-chatfloat');
+      window.__NOTIFIED = 0;
+      XZ.notify.hide();
+      var sent = XZ.notify.send({ title:'联系人', body:'小窗关着照旧弹', cid:'c0', src:'chat' });
+      return JSON.stringify({ sent: sent, notified: window.__NOTIFIED || 0 });
+    })()`);
+    const fo = JSON.parse(floatOff);
+    ok('B15 反向：聊天小窗关着，系统通知照旧弹', fo.sent === 'bg' && fo.notified === 1, floatOff);
 
     ok('C1 无脚本异常', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (e) {

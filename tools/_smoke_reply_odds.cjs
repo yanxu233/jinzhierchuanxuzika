@@ -177,7 +177,7 @@ function getJSON(p) {
       var out = {
         rnOn: g('stRnOn'), rnProb: g('stRnProb'), rnTipOn: g('stRnTipOn'), rnTipProb: g('stRnTipProb'),
         hasStray: !!document.querySelector('#stStrayOn') || !!document.querySelector('#stStrayProb'),
-        quote: g('stQuote'), rc: g('stRc'), rcFix: g('stRcFix'),
+        quote: g('stQuote'), quoteSelf: g('stQuoteSelf'), rc: g('stRc'), rcFix: g('stRcFix'),
         asOn: g('stAsOn'), asPct: g('stAsPct'), asMin: g('stAsMin'), asMax: g('stAsMax'), asNMin: g('stAsNMin'), asNMax: g('stAsNMax')
       };
       XZ.closeSheet();
@@ -186,17 +186,21 @@ function getJSON(p) {
     ok('已读不回 出厂 开·20·换说明语 开·35', panel.rnOn === true && panel.rnProb === '20' && panel.rnTipOn === true && panel.rnTipProb === '35', JSON.stringify(panel));
     ok('「话没说出口」行已随功能删除', panel.hasStray === false);
     ok('引用/撤回/补发 出厂 30·25·35', panel.quote === '30' && panel.rc === '25' && panel.rcFix === '35', 'q=' + panel.quote + ' rc=' + panel.rc + ' fix=' + panel.rcFix);
+    ok('引自己的话 出厂 15（小概率回头接自己刚说的）', panel.quoteSelf === '15', 'quoteSelf=' + panel.quoteSelf);
     ok('主动开口 出厂 开·30·1~10分·1~2条', panel.asOn === true && panel.asPct === '30' && panel.asMin === '1' && panel.asMax === '10' && panel.asNMin === '1' && panel.asNMax === '2', JSON.stringify(panel));
     const bindTest = await ev(`(function(){
       XZ.openReplySettings();
       var q = document.querySelector('#stQuote'), p = document.querySelector('#stAsPct');
+      var qs = document.querySelector('#stQuoteSelf');
       q.value = 77; q.dispatchEvent(new Event('change'));
+      if (qs) { qs.value = 55; qs.dispatchEvent(new Event('change')); }
       p.value = 66; p.dispatchEvent(new Event('change'));
       XZ.closeSheet();
-      return { quoteProb: XZ.behaviorOf(XZ.contactId()).quoteProb, pct: XZ.asCfg().pct };
+      return { quoteProb: XZ.behaviorOf(XZ.contactId()).quoteProb, pct: XZ.asCfg().pct,
+        quoteSelfProb: XZ.behaviorOf(XZ.contactId()).quoteSelfProb };
     })()`);
-    ok('输入框 change → settings 真的变了（quoteProb/asChat.pct）',
-      bindTest.quoteProb === 77 && bindTest.pct === 66, JSON.stringify(bindTest));
+    ok('输入框 change → settings 真的变了（quoteProb/quoteSelfProb/asChat.pct）',
+      bindTest.quoteProb === 77 && bindTest.quoteSelfProb === 55 && bindTest.pct === 66, JSON.stringify(bindTest));
     await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 0; XZ.behaviorOf(XZ.contactId()).asChat.pct = 0; XZ.save(); })()`);
 
     /* 收干随机性：一条回话一条、纯文字（媒体/拍一拍/收纳/拼句全关）、信箱闭嘴，
@@ -205,12 +209,21 @@ function getJSON(p) {
     await ev(`(function(){
       var s = XZ.behaviorOf(XZ.contactId());
       s.pokeProb = 0; s.bubbles = 1;
+      s.cardSearchAutoOn = false; s.cardSearchPct = 0; s.cardSearchCoolMin = 0;
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.stkLikePct = 0; s.stkWantPct = 0;
       s.replyMin = 1; s.replyMax = 1.5;
       s.quoteProb = 0; s.rcProb = 0; s.rcRefix = 0;
       s.rnOn = true; s.rnProb = 0; s.rnTipOn = true; s.rnTipProb = 0;
       s.rpAuto = { pct: 0, daily: 0 };
+      /* 2026-12-04：—段「那几秒里也没有气泡补落」会被 dailyTick 的「今日留言」随机插一条
+         （实测尾部是 ta:daily）；这与已读不回无关，按本段口径先关掉这一位。 */
+      s.dailyMsg = Object.assign({}, s.dailyMsg || {}, { on: false });
+      /* 今日留言卡（dailyCardTick）不看 on、一天只投一张，实测会在这几秒里插一条
+         ta:daily；这一位今天那张在这里先记成已投，量具只看回话闸。 */
+      XZ.dailyEnsure(XZ.contactId());
+      var de = XZ.dailyEntry(new Date().toDateString(), XZ.contactId());
+      if (de) de.cardAt = new Date().toDateString();
       if (s.mail) s.mail.on = false;
       s.multiCard = Object.assign({}, s.multiCard || {}, { on: false });
       XZ.touch(); XZ.flush();
@@ -219,7 +232,7 @@ function getJSON(p) {
 
     /* ============ [2] 引用 quoteProb ============ */
     console.log('\n[2] 引用：TA 回话带上你最近一条话');
-    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 100; XZ.save(); })()`);
+    await ev(`(function(){ XZ.behaviorOf(XZ.contactId()).quoteProb = 100; XZ.behaviorOf(XZ.contactId()).quoteSelfProb = 0; XZ.save(); })()`);
     await ev(`XZ.push('me', '我最近说的这句', null, XZ.contactId()); XZ.cxReply(false);`);
     let qm = await waitFor(async () => {
       const a = (await msgsOf()).filter(m => m.from === 'ta' && m.quote);
@@ -239,10 +252,48 @@ function getJSON(p) {
     await waitTa(before, 6000);
     const noQ = await ev(`(function(){ var a = (XZ.data.chats[XZ.contactId()]||{}).msgs||[]; for (var i=a.length-1;i>=0;i--) if (a[i].from==='ta') return a[i].quote ? 'has' : 'none'; return 'none'; })()`);
     ok('反向 =0：这一条没挂引用', noQ === 'none', noQ);
+    /* 引自己的话（2026-12-11，用户：「联系人应该也有小概率引用自己的消息」）：
+       quoteSelfProb=100 → 这一轮引 TA 自己最近一句，from:'ta'，署名是联系人。 */
+    const selfSrc = await ev(`(function(){ var a=(XZ.data.chats[XZ.contactId()]||{}).msgs||[]; for (var i=a.length-1;i>=0;i--) if (a[i].from==='ta' && a[i].text) return a[i].text; return ''; })()`);
+    ok('先记下 TA 最近一句（引自己的对照原文）', !!selfSrc, JSON.stringify(selfSrc));
+    await ev(`(function(){ var b = XZ.behaviorOf(XZ.contactId()); b.quoteProb = 100; b.quoteSelfProb = 100; XZ.save(); })()`);
+    /* ⚠ 历史里已经有一条引用块（上面那轮引的我）：必须等**新增**的那条，
+       否则 waitFor 会在新回话落地前先抓到旧的那条。 */
+    const quoteN0 = await ev(`(function(){ var a=(XZ.data.chats[XZ.contactId()]||{}).msgs||[]; var n=0; for (var i=0;i<a.length;i++) if (a[i].from==='ta' && a[i].quote) n++; return n; })()`);
+    before = await taN();
+    await ev(`XZ.push('me', '这一轮该引你自己了吧', null, XZ.contactId()); XZ.cxReply(false);`);
+    const qSelf = await waitFor(async () => {
+      const a = (await msgsOf()).filter(m => m.from === 'ta' && m.quote);
+      return a.length > quoteN0 ? a[a.length - 1] : null;
+    }, 6000);
+    ok('quoteSelfProb=100：回话带了引用块', !!qSelf, qSelf && JSON.stringify(qSelf.quote));
+    ok('引的是 TA 自己最近那句（from:ta / 原文）',
+      qSelf && qSelf.quote && qSelf.quote.from === 'ta' && qSelf.quote.text === selfSrc,
+      qSelf && JSON.stringify(qSelf.quote));
+    await sleep(600);
+    /* 屏上署名必须还是这一位（不是「我」）：.msg-quote 抬头读得到联系人名 */
+    const qSelfDom = await ev(`(function(){
+      var els = document.querySelectorAll('.msg-quote'); var el = els[els.length-1];
+      return el ? el.textContent : '';
+    })()`);
+    ok('屏上引用块署的是联系人名（不是我）',
+      typeof qSelfDom === 'string' && qSelfDom.indexOf(await ev(`XZ.contactName()`)) === 0, JSON.stringify(qSelfDom.slice(0, 40)));
+    /* 反向：quoteSelfProb=0 回到「永远引我」——用同一条来源做对照 */
+    await ev(`(function(){ var b = XZ.behaviorOf(XZ.contactId()); b.quoteProb = 100; b.quoteSelfProb = 0; XZ.save(); })()`);
+    before = await taN();
+    await ev(`XZ.push('me', '回到引我的话', null, XZ.contactId()); XZ.cxReply(false);`);
+    const qMine = await waitFor(async () => {
+      const a = (await msgsOf()).filter(m => m.from === 'ta' && m.quote);
+      return a.length && a[a.length - 1].quote && a[a.length - 1].quote.text === '回到引我的话' ? a[a.length - 1] : null;
+    }, 6000);
+    ok('quoteSelfProb=0：又只引我最近那句（from:me）',
+      qMine && qMine.quote.from === 'me', qMine && JSON.stringify(qMine.quote));
     /* 我的正话**全都**被撤回＝没有可引的，这条就不挂引用
        （撤回的那条没有正文；往前找也找不到，就不硬引）。 */
     await ev(`(function(){
-      XZ.behaviorOf(XZ.contactId()).quoteProb = 100; XZ.save();
+      XZ.behaviorOf(XZ.contactId()).quoteProb = 100;
+      XZ.behaviorOf(XZ.contactId()).quoteSelfProb = 0;
+      XZ.save();
       var a = (XZ.data.chats[XZ.contactId()]||{}).msgs||[];
       for (var i = a.length - 1; i >= 0; i--) {
         if (a[i].from === 'me' && !a[i].kind) XZ.revokeMsg(a[i]);
@@ -390,6 +441,44 @@ function getJSON(p) {
       XZ.save();
     })()`);
 
+    /* f3) 2026-12-04 用户截图：前一轮还在等（三点在跳），后一条却落「对方已读不回」——
+       屏幕上就是「已读不回」和「正在输入」同时挂着，读作自相矛盾。
+       造法：前一条排到 12 秒（真会说话、三点亮满），紧跟着发后一条 rn=100；
+       后一条的 5 秒上限到点时，前一轮仍在途，那行不许落，三点照旧在。 */
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 12; s.replyMax = 12; s.rnProb = 0;
+      XZ.save();
+      var m = XZ.push('me', '前一轮还在等', null, XZ.contactId());
+      XZ.cxReply({ cid: XZ.contactId(), trigger: m });
+    })()`);
+    const tContra = await ev(`Date.now()`);
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.rnProb = 100; s.rnTipProb = 0;
+      XZ.save();
+      var m = XZ.push('me', '后一条碰巧不回', null, XZ.contactId());
+      XZ.cxReply({ cid: XZ.contactId(), trigger: m });
+    })()`);
+    await sleep(5600);
+    const contra = await ev(`(function(){
+      var t = ${tContra};
+      var a = XZ.chat(XZ.contactId()).msgs || [];
+      return {
+        line: a.some(function(m){ return m.from === 'system' && m.text === '对方已读不回' && m.t >= t; }),
+        dots: !!document.querySelector('.msg-bubble.dots'),
+        pending: XZ.cxPending()
+      };
+    })()`);
+    ok('正在输入时不落「对方已读不回」（不是自相矛盾的一屏）', contra.line === false, JSON.stringify(contra));
+    ok('那一行没落，三点与在途闸照旧', contra.dots === true && contra.pending === true, JSON.stringify(contra));
+    await ev(`(function(){ XZ.cxReplyDel(XZ.contactId()); XZ.flush(); })()`);
+    await nav();
+    await ev(`(function(){
+      var s = XZ.behaviorOf(XZ.contactId());
+      s.replyMin = 1; s.replyMax = 1; s.rnProb = 0; s.rnTipProb = 0; XZ.save();
+    })()`);
+
     /* h) 到点上限：数字字符串的 2~2 也必须严格等 2 秒，不能拼成 20.99 秒。
        这条同时守「老档字符串」与「上下限相等多送 0.5 秒」两个时间线问题。 */
     await ev(`(function(){
@@ -452,11 +541,15 @@ function getJSON(p) {
       XZ.cxReply(false);
       var r = XZ.data.cxReplyAt;
       var out = r ? { wait:r.at-Date.now(), silent:r.silent } : null;
-      XZ.cxMarkAnswered(XZ.contactId());
+      /* 2026-12-03：题卡作答不再取消真会说话的普通轮，这里不能再用它当清理口；
+         直接摘在途档（下一拍 nav() 把页内那只钟一起带走）。 */
+      XZ.cxReplyDel(XZ.contactId());
+      XZ.flush();
       return out;
     })()`);
     ok('普通回复不被误压到 5 秒：8 秒档仍排在未来', !!normalPlan && normalPlan.wait > 6000 && normalPlan.silent === '',
       JSON.stringify(normalPlan));
+    await nav();   /* 把 h3 那只 8 秒钟和页内在途闸一起清掉，别堵住 h4 */
 
     /* h4) 刷新恢复沿用发送时掷出的 rn，不重掷、也不把 5 秒上限丢掉。 */
     await ev(`(function(){
@@ -479,29 +572,41 @@ function getJSON(p) {
       XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 1; XZ.save();
     })()`);
 
-    /* h5) 连续发送的独立沉默钟也要能刷新恢复：原消息带着 noReplyAt。 */
+    /* h5) 连续发送的独立沉默钟也要能刷新恢复：原消息带着 noReplyAt。
+       ⚠ 2026-12-04：前一轮若是真会说话的普通轮，后一条的「已读不回」会被
+       正在输入吞掉（不许「已读不回 + 三点」同屏，见 f3）；所以这里两轮都走
+       沉默档，专测独立钟——第一条 t0 落行，第二条晚 4 秒发、按自己的 5 秒落
+       （隔开一拍，别让刷新后的补钟恰好撞在一起）。 */
     await ev(`(function(){
       var cid = XZ.contactId(), s = XZ.behaviorOf(cid);
-      s.replyMin = 30; s.replyMax = 30; s.rnProb = 0;
+      s.replyMin = 1; s.replyMax = 40; s.rnProb = 100; s.rnTipProb = 0;
       var first = XZ.push('me', '先让上一轮跑着', null, cid);
       XZ.cxReply({ cid:cid, trigger:first });
-      s.rnProb = 100;
+      XZ.flush();
+    })()`);
+    await sleep(4000);
+    await ev(`(function(){
+      var cid = XZ.contactId();
       var second = XZ.push('me', '这条独立五秒', null, cid);
       XZ.cxReply({ cid:cid, trigger:second });
-      window.__xzLongFirstId = first.id;
       XZ.flush();
     })()`);
     sysBefore = await sysN();
     await nav();
-    const independentLine = await waitFor(async () => (await sysN()) > sysBefore, 6000);
-    ok('连续发送＋刷新：独立已读不回钟仍会补落', independentLine === true);
+    const h5First = await waitFor(async () => (await sysN()) > sysBefore, 6000);
+    ok('连续发送＋刷新：前一条的独立沉默钟先落', h5First === true);
+    ok('连续发送＋刷新：后一条不跟着前一条一起落', (await sysN()) === sysBefore + 1);
+    const h5Second = await waitFor(async () => (await sysN()) >= sysBefore + 2, 5000);
+    ok('连续发送＋刷新：后一条的独立已读不回钟仍会补落', h5Second === true);
     await ev(`(function(){
-      var msgs = XZ.chat(XZ.contactId()).msgs || [];
-      var first = msgs.find(function(m){ return m.text==='先让上一轮跑着'; });
-      if (first) XZ.cxMarkAnswered(XZ.contactId(), first);
+      /* 2026-12-03：h5 那 30 秒的一轮是真会说话的普通轮，题卡作答不再取消它；
+         这里改用「摘在途档 + 刷新」清理（前者免得 h4 的补钟被它堵住）。 */
+      XZ.cxReplyDel(XZ.contactId());
       XZ.behaviorOf(XZ.contactId()).replyMin = 1; XZ.behaviorOf(XZ.contactId()).replyMax = 1;
       XZ.behaviorOf(XZ.contactId()).rnProb = 0; XZ.save();
+      XZ.flush();
     })()`);
+    await nav();
 
     /* g) 问答已经作答：当前普通回复轮必须当场结清，不能随后补「已读不回」。
        先造一个 rn=100 必不回复的局，再让题卡在 1 秒内作答；旧逻辑会等到
@@ -552,10 +657,12 @@ function getJSON(p) {
       XZ.save();
     })()`);
 
-    /* g2) 旧问答晚答：只能结清题卡之前的那一轮，不能误取消随后新消息。 */
+    /* g2) 旧问答晚答：只能结清题卡之前的那一轮，不能误取消随后新消息。
+       2026-12-03 起「结清」只对**已读不回**那一轮成立——真会说话的普通轮
+       不许被题卡答案取消（用户报「发提问卡打断联系人正在回复」）。 */
     const staleAsk = await ev(`(function(){
       var cid = XZ.contactId(), s = XZ.behaviorOf(cid);
-      s.replyMin = 8; s.replyMax = 8; s.rnProb = 0;
+      s.replyMin = 8; s.replyMax = 8; s.rnProb = 100;
       var old = XZ.push('me', '很早以前的问题', { kind:'ask', ask:{
         type:'choice', opts:['A','B'], optImgs:null, imgs:[], pickMax:null,
         status:'answered', pickIdx:0, picksIdx:null, order:null, parts:null,
@@ -572,7 +679,32 @@ function getJSON(p) {
     })()`);
     ok('旧问答晚答：不会取消更新消息的回复轮', staleAsk.before && !staleAsk.changed && staleAsk.after,
       JSON.stringify(staleAsk));
-    ok('当前消息自己的问答答复：仍能正常结清回复轮', staleAsk.cleaned === true);
+    ok('当前消息自己的问答答复：仍能结清「已读不回」那一轮', staleAsk.cleaned === true);
+
+    /* g3) 2026-12-03：题卡答在 TA 正要回话之前落地，不许把这一轮打断。
+       普通轮排期 2s（真会说话），题卡先作答；答完在途轮应仍在，
+       2s 到点 TA 那一句照常落地。 */
+    const realReply = await ev(`(function(){
+      var cid = XZ.contactId(), s = XZ.behaviorOf(cid);
+      s.replyMin = 2; s.replyMax = 2; s.rnProb = 0; s.bubbles = 1;
+      XZ.save();
+      var mine = XZ.push('me', '这条还得回我', null, cid);
+      XZ.cxReply({ cid:cid, trigger:mine });
+      var before = XZ.cxPending();
+      var changed = XZ.cxMarkAnswered(cid, { t: Date.now() });
+      return { before:before, changed:changed, after:XZ.cxPending() };
+    })()`);
+    ok('题卡作答不打断真会说话的普通轮（仍在途）',
+      realReply.before && realReply.changed === false && realReply.after === true,
+      JSON.stringify(realReply));
+    const taBeforeReal = await taN();
+    await sleep(2600);
+    const taAfterReal = await taN();
+    ok('题卡作答后：那一轮到点照常落一条回话', taAfterReal > taBeforeReal,
+      'ta ' + taBeforeReal + '→' + taAfterReal);
+    /* 气泡落地后这一轮还要走完 gap（300~950ms）才 settle，等它自己收口。 */
+    const settledReal = await waitFor(async () => !(await ev(`XZ.cxPending()`)), 2500);
+    ok('题卡作答后：那一轮自己收口（pending 放开）', settledReal === true);
 
     /* i) 刷新恢复：聊天钟与题卡都从档上接回来时，问答作答同样要结清回复轮。
        这是「发题后立刻刷新」的真实路径，不能只在当前页面里有效。 */

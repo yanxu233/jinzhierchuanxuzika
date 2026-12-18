@@ -156,7 +156,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     })()`);
     ok('设置面板有这一行', ui.row === true, JSON.stringify(ui));
     ok('四个参数控件齐', ui.stWmAutoOn && ui.stWmPct && ui.stWmMin && ui.stWmMax && ui.stWmDaily);
-    ok('摘要带概率与间隔', /35%/.test(ui.sum) && /120~360/.test(ui.sum), ui.sum);
+    ok('摘要带概率与每日上限（现行口径，不再重复间隔）', /35%/.test(ui.sum) && /一天最多 1 顿/.test(ui.sum) && !/120~360/.test(ui.sum), ui.sum);
     ok('改概率当场落进判定的那份配置', ui.saved === 77 && ui.restored === 35, ui.saved + '/' + ui.restored);
 
     /* 每次掷签前把钟拨到过点、额度清零、闸全开；不督查后台那只 30 秒的钟。 */
@@ -176,6 +176,9 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         cards:[].filter.call(XZ.chat('c0').msgs,function(m){return m.kind==='takeout'}).length};
     })()`);
 
+    /* 2026-12-04：TA 那一侧多了「只发看看 / 求我买」两条姊妹分支（各一天一次）。
+       这一支量的是「真点一顿」，先把这两条的概率钉成 0。 */
+    await ev(`(function(){XZ.wishTaSet('c0', {share:0, ask:0});return true;})()`);
     console.log('\n[1] 概率、总闸、夜间、过期、额度、路上单');
     await arm(0);
     const r0 = await ev(`XZ.takeoutAutoTick()`);

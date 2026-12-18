@@ -143,7 +143,7 @@
 
   XZ.DECKS = [
     { id: 'tarot', name: '塔罗', sub: '七十八张 · 分正逆' },
-    { id: 'lenormand', name: '雷诺曼', sub: '四十张' }
+    { id: 'lenormand', name: '雷诺曼', sub: '四十张 · 不分正逆' }
   ];
   XZ.DIVINE = { tarot: TAROT, lenormand: LENORMAND };
 

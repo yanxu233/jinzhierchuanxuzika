@@ -173,6 +173,36 @@
   function beads() {
     return frame('手作', '<path d="M40 34c20 70 60 70 80 0" fill="none" stroke="#4a4a4a" stroke-width="3"/><circle cx="48" cy="48" r="7" fill="#e6b8c4"/><circle cx="62" cy="68" r="7" fill="#c7d8d2"/><circle cx="80" cy="78" r="7" fill="#e0c07b"/><circle cx="98" cy="68" r="7" fill="#c7d8d2"/><circle cx="112" cy="48" r="7" fill="#e6b8c4"/>');
   }
+  /* 冰糖葫芦（2026-12-06）：一串五颗山楂裹糖釉，插在竹签上。
+     2026-12-02 v266 后这件只显示 🍡 三个白团子，完全不像糖葫芦；
+     而 defaultArt 里 /糖/ 又会把它画成曲奇。这里给一件真图，按 id 精确命中，
+     不碰其它 500+ 件走 emoji 的出厂策略（用户上传图仍由 hydrateShopImgs 覆盖）。
+     画法守仓规：非对称、低饱和暖红、糖釉用单侧高光＋不规则糖霜点，不用 defs 渐变。 */
+  function tanghulu() {
+    return frame('茶点',
+      /* 竹签：从右上斜插到左下，顶端露出 */
+      '<path d="M104 18 60 100" stroke="#b08d5f" stroke-width="4" stroke-linecap="round"/>' +
+      '<path d="M104 18 60 100" stroke="#d9bd92" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>' +
+      /* 五颗山楂，沿签由大到小；每颗单侧高光＋糖霜点，避免对称双弧读成脸 */
+      '<circle cx="94" cy="34" r="13" fill="#b4443b" stroke="#8f342d" stroke-width="2"/>' +
+      '<path d="M88 28c2-3 5-4 8-3" stroke="#f6d9cf" stroke-width="3.2" fill="none" stroke-linecap="round" opacity=".9"/>' +
+      '<circle cx="99" cy="40" r="1.6" fill="#fff" opacity=".8"/><circle cx="90" cy="39" r="1.1" fill="#fff" opacity=".6"/>' +
+      '<circle cx="85" cy="52" r="13" fill="#bf4a3f" stroke="#8f342d" stroke-width="2"/>' +
+      '<path d="M79 46c2-3 5-4 8-3" stroke="#f6d9cf" stroke-width="3.2" fill="none" stroke-linecap="round" opacity=".9"/>' +
+      '<circle cx="90" cy="58" r="1.6" fill="#fff" opacity=".8"/><circle cx="81" cy="57" r="1.1" fill="#fff" opacity=".6"/>' +
+      '<circle cx="76" cy="70" r="12.5" fill="#b4443b" stroke="#8f342d" stroke-width="2"/>' +
+      '<path d="M70 64c2-3 5-4 8-3" stroke="#f6d9cf" stroke-width="3" fill="none" stroke-linecap="round" opacity=".9"/>' +
+      '<circle cx="81" cy="76" r="1.5" fill="#fff" opacity=".8"/><circle cx="72" cy="75" r="1" fill="#fff" opacity=".6"/>' +
+      '<circle cx="68" cy="86" r="11.5" fill="#bf4a3f" stroke="#8f342d" stroke-width="2"/>' +
+      '<path d="M62 81c2-2.6 4.6-3.6 7.4-2.8" stroke="#f6d9cf" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/>' +
+      '<circle cx="72" cy="91" r="1.4" fill="#fff" opacity=".8"/><circle cx="64" cy="90" r="1" fill="#fff" opacity=".6"/>' +
+      '<circle cx="61" cy="100" r="10" fill="#b4443b" stroke="#8f342d" stroke-width="2"/>' +
+      '<path d="M56 96c1.8-2.4 4.2-3.2 6.6-2.4" stroke="#f6d9cf" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".9"/>' +
+      '<circle cx="64" cy="104" r="1.3" fill="#fff" opacity=".8"/><circle cx="57" cy="103" r=".9" fill="#fff" opacity=".6"/>');
+  }
+  /* 精确指定走真图的展品（其余照旧 emoji 优先）。key 认 g.id，
+     与 XZ.GIFTS 出厂 id 一一对应，不靠名字正则误伤别的甜食。 */
+  var DRAWN = { g_haw: tanghulu };
   function defaultArt(g) {
     var n = String(g && g.name || ''), cat = g && g.cat || '日常';
     if (/手机|平板|相机|拍立得/.test(n)) return phone();
@@ -252,6 +282,13 @@
      外层 .gi-emoji / .gd-emoji / .gm-thumb 管字号；有图时 hydrateShopImgs 会
      把宿主 innerHTML 清空再塞图，这里只负责把字符放进去。 */
   XZ.shopArtHTML = function (g, cls) {
+    /* 2026-12-06（用户：「糖葫芦店的美化还是很丑，没有真的图形」）：
+       g_haw 有一件真插画，优先于 emoji；其余 500+ 件照旧 emoji 优先。
+       用户上传图仍由 gift-panel 的 hydrateShopImgs 最后盖上来。 */
+    var id = g && g.id;
+    if (id && DRAWN[id]) {
+      return '<span class="shop-art shop-art-drawn ' + XZ.esc(cls || '') + '" aria-hidden="true">' + artSVG(g) + '</span>';
+    }
     if (g && g.emoji) return XZ.shopArtEmojiHTML(g, cls);
     return '<span class="shop-art ' + XZ.esc(cls || '') + '" aria-hidden="true">' + artSVG(g) + '</span>';
   };

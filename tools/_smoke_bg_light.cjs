@@ -44,30 +44,55 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
   await ev(`(function(){var b=document.getElementById('boot');if(b)b.remove();return 1})()`);
   const getVar = k => ev(`getComputedStyle(document.documentElement).getPropertyValue('${k}').trim()`);
   const bodyBg = () => ev(`getComputedStyle(document.body).backgroundImage`);
-  const shot = async n => { const s = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); if (s.result && s.result.data) fs.writeFileSync(path.join(OUT, n + '.png'), Buffer.from(s.result.data, 'base64')); };
+  const bodyLightBg = () => ev(`getComputedStyle(document.body,'::after').backgroundImage`);
+  const bodyLightOp = () => ev(`getComputedStyle(document.body,'::after').opacity`);
+  const shot = async n => { const s = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); if (s.result && s.result.data) fs.writeFileSync(path.join(OUT, n + '.png'), Buffer.from(s.result.data, 'base64')); return s.result && s.result.data || ''; };
 
   console.log('\n[1] 白天有斜窗光');
   const beam = await getVar('--xzk-beam');
   ok('--xzk-beam 是 118deg 白光', /118deg/.test(String(beam)) && /255,255,255/.test(String(beam)), String(beam).slice(0, 60));
-  ok('body 背景图引用了斜光层', /linear-gradient\(118deg/.test(String(await bodyBg())), String(await bodyBg()).slice(0, 90));
-  /* 有光 vs 无光的像素差：临时把变量关掉对比截图 */
-  await shot('_bg_light_day');
-  await ev(`document.documentElement.style.setProperty('--xzk-beam','none')`); await sleep(120);
-  await shot('_bg_light_none');
-  await ev(`document.documentElement.style.removeProperty('--xzk-beam')`); await sleep(120);
+  ok('body 窗光层引用斜光', /linear-gradient\(118deg/.test(String(await bodyLightBg())), String(await bodyLightBg()).slice(0, 90));
+  /* 有光 vs 无光的像素差：临时关掉三层光源并停掉天气动画，避免雪花位移污染判据。 */
+  await ev(`(function(){var st=document.createElement('style');st.id='xzBgLightTest';st.textContent='.atmo,.flakes{display:none!important}';document.head.appendChild(st);document.getAnimations().forEach(function(a){try{a.finish()}catch(e){}});return 1})()`);
+  const dayPng = await shot('_bg_light_day');
+  await ev(`document.documentElement.style.setProperty('--xzk-beam','none');document.documentElement.style.setProperty('--xzk-sky','none');document.documentElement.style.setProperty('--xzk-ground','none')`); await sleep(120);
+  const nonePng = await shot('_bg_light_none');
+  await ev(`document.documentElement.style.removeProperty('--xzk-beam');document.documentElement.style.removeProperty('--xzk-sky');document.documentElement.style.removeProperty('--xzk-ground')`); await sleep(120);
+  const lightDiff = await ev(`(async function(){function load(src){return new Promise(function(res,rej){var i=new Image();i.onload=function(){res(i)};i.onerror=rej;i.src=src})}var a=await load('data:image/png;base64,${dayPng}'),b=await load('data:image/png;base64,${nonePng}');var c=document.createElement('canvas');c.width=a.width;c.height=a.height;var x=c.getContext('2d',{willReadFrequently:true});x.drawImage(a,0,0);var da=x.getImageData(0,0,c.width,c.height).data;x.clearRect(0,0,c.width,c.height);x.drawImage(b,0,0);var db=x.getImageData(0,0,c.width,c.height).data;var sum=0,n=0;for(var y=Math.floor(c.height*.15);y<c.height*.85;y+=4){for(var xx=Math.floor(c.width*.05);xx<c.width*.95;xx+=4){var k=(y*c.width+xx)*4;sum+=Math.abs(da[k]-db[k])+Math.abs(da[k+1]-db[k+1])+Math.abs(da[k+2]-db[k+2]);n+=3}}return sum/n})()`);
+  ok('昼间光影产生可见像素差', lightDiff > 2.5, Number(lightDiff).toFixed(2));
+  await ev(`(function(){var st=document.getElementById('xzBgLightTest');if(st)st.remove();return 1})()`);
 
   console.log('\n[2] 夜间自动关掉');
   await ev(`XZ.data.settings.theme='night'; XZ.applyTheme()`); await sleep(250);
-  ok('夜里 --xzk-beam = none', String(await getVar('--xzk-beam')).trim() === 'none', await getVar('--xzk-beam'));
-  ok('夜里 body 不再有斜光层', !/linear-gradient\(118deg/.test(String(await bodyBg())));
+  ok('夜里三层光源都关', (await Promise.all(['--xzk-beam','--xzk-sky','--xzk-ground'].map(async k => String(await getVar(k)).trim() === 'none'))).every(Boolean));
+  ok('夜里窗光层透明度为 0', String(await bodyLightOp()) === '0');
+  ok('夜里 body 不再有斜光层', !/linear-gradient\(118deg/.test(String(await bodyLightBg())));
   await shot('_bg_light_night');
   await ev(`XZ.data.settings.theme='glass'; XZ.applyTheme()`); await sleep(200);
 
   console.log('\n[3] 用户壁纸档自动关掉');
   await ev(`document.documentElement.setAttribute('data-bg','user')`); await sleep(120);
-  ok('壁纸档 --xzk-beam = none', String(await getVar('--xzk-beam')).trim() === 'none', await getVar('--xzk-beam'));
+  ok('壁纸档三层光源都关', (await Promise.all(['--xzk-beam','--xzk-sky','--xzk-ground'].map(async k => String(await getVar(k)).trim() === 'none'))).every(Boolean));
+  ok('壁纸档窗光层透明度为 0', String(await bodyLightOp()) === '0');
   await ev(`document.documentElement.removeAttribute('data-bg')`); await sleep(120);
   ok('撤掉壁纸档斜光回来', /118deg/.test(String(await getVar('--xzk-beam'))), await getVar('--xzk-beam'));
+
+  console.log('\n[4] 光影强度滑杆与预览同步');
+  await ev(`XZ.openBeautySettings('page')`); await sleep(400);
+  ok('页面设置里有光影强度滑杆', await ev(`!!document.querySelector('.lk-range[data-rk="lightPct"] input')`));
+  const pvLight = () => ev(`getComputedStyle(document.querySelector('#lkPv'),'::after').backgroundImage`);
+  const pvLightOp = () => ev(`getComputedStyle(document.querySelector('#lkPv'),'::after').opacity`);
+  ok('预览窗光层与真聊天同源', /linear-gradient\(118deg/.test(String(await pvLight())), String(await pvLight()).slice(0, 90));
+  await ev(`(function(){var i=document.querySelector('.lk-range[data-rk="lightPct"] input');i.value='0';i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()`); await sleep(120);
+  ok('滑到 0 写进 ext.lightPct', (await ev(`XZ.lookOf(XZ.contactId()).ext.lightPct`)) === 0);
+  ok('0 时真聊天窗光关闭', String(await bodyLightOp()) === '0' && String(await getVar('--xzk-light-op')) === '0');
+  ok('0 时预览窗光同步关闭', String(await pvLightOp()) === '0');
+  await ev(`(function(){var i=document.querySelector('.lk-range[data-rk="lightPct"] input');i.value='40';i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()`); await sleep(120);
+  ok('40% 时真聊天与预览都是 0.4', String(await bodyLightOp()) === '0.4' && String(await pvLightOp()) === '0.4');
+  await shot('_bg_light_preview_40');
+  await ev(`document.querySelector('.lk-range[data-rk="lightPct"] .lk-rr').click()`); await sleep(120);
+  ok('↺ 后回出厂 100%', (await ev(`XZ.lookOf(XZ.contactId()).ext.lightPct`)) == null && String(await bodyLightOp()) === '1' && String(await pvLightOp()) === '1');
+  await ev(`XZ.closeSheet()`);
 
   console.log('\n=== 结果 === ' + pass + ' PASS / ' + fail + ' FAIL');
   ws.close(); chrome.kill(); srv.close();

@@ -71,9 +71,10 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
     await until(`!!document.querySelector('.call-ov')`, 3000);
     ok('语音通话层开出来了', await ev(`document.querySelector('.call-ov').dataset.kind === 'voice'`));
     const bgImg = String(await ev(`getComputedStyle(document.querySelector('.call-bg')).backgroundImage`));
-    ok('.call-bg 吃的是新变量（不是旧 --call-pic）', /url\(/.test(bgImg) && bgImg.indexOf('data:image') >= 0, bgImg.slice(0, 40));
+    ok('.call-bg 吃的是新变量（不是旧 --call-pic）', /url\(/.test(bgImg) && /data:image|blob:/.test(bgImg), bgImg.slice(0, 40));
     const op = Number(await ev(`getComputedStyle(document.querySelector('.call-bg')).opacity`));
-    ok('语音档背景亮起来了（出厂是 0）', op > 0.2 && op < 0.5, op);
+    /* 2026-12-02：用户自传的那张不再按「屋里的光」磨成雾（v280），语音档 .62 */
+    ok('语音档背景亮起来了（出厂是 0，自传档 .62）', op > 0.55 && op < 0.7, op);
     await ev(`document.getAnimations().forEach(function(a){try{a.finish()}catch(e){}});return 1`);
     await sleep(400);
     await shot('_callbg_voice');

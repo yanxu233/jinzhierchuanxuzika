@@ -17,9 +17,7 @@ import android.util.Base64;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
-import androidx.core.app.Person;
 import androidx.core.app.RemoteInput;
-import androidx.core.graphics.drawable.IconCompat;
 
 import org.json.JSONObject;
 
@@ -51,6 +49,9 @@ public final class XzNotifier {
     static final String CHANNEL_VIB = "xuzika_messages_vibrate";
     static final String CHANNEL_SILENT = "xuzika_messages_silent";
     static final String EXTRA_CID = "xzk_notif_cid";
+    /* 信件通知的直达键（2026-12-14）：信件正文住在信箱，聊天里不一定有那一行，
+       点通知不能只带 cid 进聊天，要带上这一封的 id 让网页摊开它。 */
+    static final String EXTRA_LETTER = "xzk_notif_letter";
     static final String EXTRA_OP = "xzk_op";
     static final String EXTRA_TEXT = "xzk_text";
     static final String EXTRA_NID = "xzk_nid";
@@ -206,6 +207,8 @@ public final class XzNotifier {
             String mode = o.optString("mode", "all");
             String ringtone = o.optString("ringtone", "");
             String title = o.optString("title", "序字卡");
+            /* 信件通知带这一封的 id（2026-12-14）：点通知直达那封信，不进空聊天。 */
+            String letter = o.optString("letter", "");
             /* 按人分档（2026-11-28）：有 cid 就用这一位自己的渠道（cid+档），
                没 cid 的测试通知才走全局三档。 */
             String channel = channelFor(ctx, mode, cid, title, ringtone);
@@ -222,7 +225,7 @@ public final class XzNotifier {
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    .setContentIntent(openChat(ctx, cid, nid))
+                    .setContentIntent(openChat(ctx, cid, letter, nid))
                     .setVisibility(visibility(o.optString("lock", "full")));
             legacySound(b, mode, ringtone);
 
@@ -247,16 +250,13 @@ public final class XzNotifier {
                         .bigLargeIcon((Bitmap) null)  /* 摊开时让大图铺满，别再压一枚头像 */
                         .setSummaryText(body));
             } else {
-                /* 对话样式（2026-11-28）：文字消息走 MessagingStyle——同一位连发几句
-                   各占一行、锁屏给对话卡、系统按消息条数报未读，跟正经聊天 app 一副通知；
-                   头像直接挂在 Person 上（setKey(cid) 让系统认得这是同一场对话）。
-                   图片消息仍走上面 BigPictureStyle：看图比看行重要，两者不并存。 */
-                Person.Builder pb = new Person.Builder().setName(title).setKey(cid);
-                if (avatar != null) pb.setIcon(IconCompat.createWithBitmap(avatar));
-                NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(
-                        new Person.Builder().setName("我").build());
-                style.addMessage(body, System.currentTimeMillis(), pb.build());
-                b.setStyle(style);
+                /* 2026-12-03：文字消息不再走 MessagingStyle / Person（对话样式）。
+                   部分 ROM 认这套样式为「对话」，会把头像做成系统对话气泡浮在屏幕上，
+                   人已经回到聊天页还压着正文（用户圈图那枚猫头像＋名字牌）。
+                   同一位的几条照旧靠 setGroup 并成一叠、头像照旧走 setLargeIcon、
+                   「回一句 / 拍一拍 / 晚点回」三枚动作照旧；长文本用 BigTextStyle 展开。
+                   ⚠ 别把 MessagingStyle 加回来——气泡是它带来的，不是我们自己的浮窗。 */
+                b.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
             }
 
             /* 通知栏就地回话（2026-11-28）：回一句 / 拍一拍 / 晚点回。
@@ -290,7 +290,7 @@ public final class XzNotifier {
                         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                         .setGroup(group)
                         .setGroupSummary(true)
-                        .setContentIntent(openChat(ctx, cid, summaryId(cid)))
+                        .setContentIntent(openChat(ctx, cid, letter, summaryId(cid)))
                         .setVisibility(visibility(o.optString("lock", "full")));
                 if (avatar != null) summary.setLargeIcon(avatar);
                 if ("name".equals(o.optString("lock", "full"))) {
@@ -530,6 +530,8 @@ public final class XzNotifier {
             p.put("body", o.optString("body", ""));
             p.put("cid", cid);
             p.put("src", o.optString("src", ""));
+            /* 信件的直达键随「晚点回」一起留（2026-12-14）：重发那一条点开仍要进那封信。 */
+            p.put("letter", o.optString("letter", ""));
             p.put("mode", o.optString("mode", "all"));
             prefs(ctx).edit().putString("p_" + cid, p.toString()).apply();
         } catch (Exception ignored) {}
@@ -577,9 +579,15 @@ public final class XzNotifier {
     }
 
     private static PendingIntent openChat(Context ctx, String cid, int requestCode) {
+        return openChat(ctx, cid, "", requestCode);
+    }
+
+    /** letter 非空＝点这一条直达那封信（见 EXTRA_LETTER）；否则照旧进这一位的聊天。 */
+    private static PendingIntent openChat(Context ctx, String cid, String letter, int requestCode) {
         Intent i = new Intent(ctx, MainActivity.class);
         i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (cid != null && !cid.isEmpty()) i.putExtra(EXTRA_CID, cid);
+        if (letter != null && !letter.isEmpty()) i.putExtra(EXTRA_LETTER, letter);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getActivity(ctx, requestCode, i, flags);

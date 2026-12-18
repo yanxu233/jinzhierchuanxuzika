@@ -43,7 +43,12 @@ const MOCK = `(function(){
   window.capacitorLocalNotifications={LocalNotifications:{checkPermissions:function(){return Promise.resolve({display:'granted'})},requestPermissions:function(){return Promise.resolve({display:'granted'})},schedule:function(){return Promise.resolve({})},addListener:function(){}}};
   window.capacitorExports={registerPlugin:function(){return {start:function(){window.__keepStart++;return Promise.resolve({running:true})},stop:function(){window.__keepStop++;return Promise.resolve({running:false})},isRunning:function(){return Promise.resolve({running:false})}}}};
   window.__wake=null;window.__wakeCancel=0;window.__keepStart=0;window.__keepStop=0;window.__fired=0;
-  window.XZAndroid={getSafeTop:function(){return 0},isStatusBarShown:function(){return false},setStatusBarShown:function(){},setStatusBarColor:function(){},scheduleWake:function(j){window.__wake=JSON.parse(j)},cancelWake:function(){window.__wake=null;window.__wakeCancel++},notify:function(){}};
+  window.XZAndroid={getSafeTop:function(){return 0},isStatusBarShown:function(){return false},setStatusBarShown:function(){},setStatusBarColor:function(){},scheduleWake:function(j){window.__wake=JSON.parse(j)},cancelWake:function(){window.__wake=null;window.__wakeCancel++},notify:function(){},
+    keepHealth:function(){return JSON.stringify({batteryIgnoring:false,exactAlarm:false,service:true,wanted:true,oem:'Xiaomi',api:33,lastTick:Date.now()-120000,lastRevive:0})},
+    requestIgnoreBattery:function(){window.__battReq=(window.__battReq||0)+1},
+    openExactAlarmSettings:function(){window.__exactReq=(window.__exactReq||0)+1},
+    openAutoStart:function(){window.__autoReq=(window.__autoReq||0)+1},
+    tickNow:function(){window.__tickReq=(window.__tickReq||0)+1}};
 })();`;
 
 (async () => {
@@ -51,10 +56,41 @@ const MOCK = `(function(){
   console.log('\nA. 静态');
   ok('A1 网页三支与桥', /scheduleWake: function/.test(nativeJs) && /cancelWake: function/.test(nativeJs) &&
     /scheduleWake\(final String payload\)/.test(mainJava) && /cancelWake\(\)/.test(mainJava));
-  ok('A2 最近事件与补跑', /XZ\.apkNextEvent = function/.test(appJs) && /XZ\.apkWakeSync = function/.test(appJs) &&
-    /XZ\.apkWakeFire = function/.test(appJs));
+  /* 2026-12-04：app.js 是发布包找回、esbuild 格式化的那份（`XZ` → 短名 `t`），
+     这里只认属性名。 */
+  ok('A2 最近事件与补跑', /\.apkNextEvent = function/.test(appJs) && /\.apkWakeSync = function/.test(appJs) &&
+    /\.apkWakeFire = function/.test(appJs));
   ok('A3 按需保活在前台合法起服务（带幂等）', /sync: function/.test(keepJs) && /nativeDesired/.test(keepJs) &&
-    /XZ\.native\.keepStart\(\); else XZ\.native\.keepStop\(\)/.test(keepJs) && /XZ\.apkNextEvent/.test(keepJs));
+    /XZ\.native\.keepStart\(\); else XZ\.native\.keepStop\(\)/.test(keepJs));
+  ok('A3b 切后台就播、不再按事件收（送达优先，2026-12-04）',
+    !/apkNextEvent/.test(keepJs) && /if \(document\.hidden\) play\(\); else stopAudio\(\);/.test(keepJs));
+  /* 2026-12-04：全天不断的三条新链路——15 分钟心跳、被收走后自愈、保活体检。 */
+  ok('A8 15 分钟心跳（含短 WakeLock）', /HEARTBEAT_MS = 15 \* 60 \* 1000L/.test(receiverJava) &&
+    /ACTION_TICK/.test(receiverJava) && /ensureHeartbeat/.test(receiverJava) &&
+    /setExactAndAllowWhileIdle/.test(receiverJava) && /PARTIAL_WAKE_LOCK/.test(receiverJava) &&
+    /com\.xuzika\.app\.TICK/.test(manifestXml));
+  ok('A9 被系统收走后自愈', /onTaskRemoved/.test(keepAliveJava) && /armRevive/.test(keepAliveJava) &&
+    /isWanted\(this\)/.test(keepAliveJava) && /ACTION_REVIVE/.test(receiverJava) &&
+    /com\.xuzika\.app\.REVIVE/.test(manifestXml));
+  ok('A10 保活体检三口（白名单/精确闹钟/自启动）', /keepHealth/.test(mainJava) &&
+    /requestIgnoreBattery/.test(mainJava) && /openExactAlarmSettings/.test(mainJava) &&
+    /openAutoStart/.test(mainJava) && /REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/.test(manifestXml) &&
+    /isIgnoringBatteryOptimizations/.test(mainJava) && /canScheduleExactAlarms/.test(mainJava));
+  ok('A11 网页心跳落点与桥', /apkHeartbeatNow/.test(appJs) && /kind === 'tick'/.test(appJs) &&
+    /keepHealth: function/.test(nativeJs) && /requestIgnoreBattery: function/.test(nativeJs) &&
+    /openAutoStart: function/.test(nativeJs));
+  ok('A12 设置页保活体检三行', /stKeepBatt/.test(appJs) && /stKeepAlarm/.test(appJs) &&
+    /stKeepAuto/.test(appJs) && /paintKeepHealth/.test(appJs) && /电池优化/.test(appJs) &&
+    /自启动 \/ 后台运行/.test(appJs));
+  ok('A13 上一拍心跳与「打一拍」', /lastTick/.test(mainJava) && /tickNow/.test(mainJava) &&
+    /lastTick/.test(receiverJava) && /tick.manual/.test(receiverJava) &&
+    /tickNow: function/.test(nativeJs) && /stKeepTick/.test(appJs) &&
+    /上次心跳/.test(appJs));
+  ok('A14 更新/改时间重建 + 亮屏补拍 + 渲染优先级', /ACTION_MY_PACKAGE_REPLACED/.test(receiverJava) &&
+    /MY_PACKAGE_REPLACED/.test(manifestXml) && /TIMEZONE_CHANGED/.test(manifestXml) &&
+    /screenRx/.test(keepAliveJava) && /ACTION_USER_PRESENT/.test(keepAliveJava) &&
+    /setRendererPriorityPolicy/.test(mainJava) && /RENDERER_PRIORITY_IMPORTANT/.test(mainJava) &&
+    /savePending\(\)\) XZ\.flush\(\)/.test(appJs));
   ok('A4 系统闹钟与重启恢复', /setExactAndAllowWhileIdle/.test(receiverJava) && /ACTION_BOOT_COMPLETED/.test(receiverJava) &&
     /RECEIVE_BOOT_COMPLETED/.test(manifestXml) && /com\.xuzika\.app\.WAKE/.test(manifestXml));
   ok('A5 进程死后的兜底提醒', /XzBridge\.wake/.test(receiverJava) && /showWake\(/.test(receiverJava) && /showWake\(/.test(notifierJava));
@@ -62,7 +98,7 @@ const MOCK = `(function(){
     /FOREGROUND_SERVICE_TYPE_SPECIAL_USE/.test(keepAliveJava) && /startIfWanted/.test(keepAliveJava) &&
     /setWanted/.test(keepAliveJava) && /keepAliveProbe/.test(receiverJava));
   ok('A7 原生状态真实回读', /keepSeq/.test(nativeJs) && /XZ\.native\.keepState/.test(keepJs) &&
-    /XZ\.keep\.probe/.test(appJs));
+    /\.keep\.probe/.test(appJs));
 
   const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
@@ -138,6 +174,50 @@ const MOCK = `(function(){
 
     const b4 = await ev(`(function(){window.__fired=0;XZ.cxReplay=function(){window.__fired++};XZ.apkWakeFire('reply','c0');return window.__fired===1})()`);
     ok('B4 到点只跑网页原有回复链', b4 === true);
+
+    /* 2026-12-04：15 分钟心跳醒来的那一拍——三支钟各跑一次（它们自己判到没到点）。 */
+    const b4b = await ev(`(function(){
+      window.__tickC=[0,0,0];
+      var a=XZ.asTick,b=XZ.mailTick,c=XZ.callTick;
+      XZ.asTick=function(){window.__tickC[0]++};
+      XZ.mailTick=function(){window.__tickC[1]++};
+      XZ.callTick=function(){window.__tickC[2]++};
+      XZ.apkWakeFire('tick','');
+      var r=window.__tickC.slice();
+      XZ.asTick=a;XZ.mailTick=b;XZ.callTick=c;
+      return r;
+    })()`);
+    ok('B4b 心跳一拍跑三支钟各一次', JSON.stringify(b4b) === '[1,1,1]', JSON.stringify(b4b));
+
+    /* 保活体检：桥回的三格真要读得出来，三个跳转真要打到原生（不偷偷改设置）。 */
+    const b4c = await ev(`(function(){
+      var h = XZ.native.keepHealth();
+      var a = XZ.native.requestIgnoreBattery(), b = XZ.native.openExactAlarmSettings(), c = XZ.native.openAutoStart(), d = XZ.native.tickNow();
+      return {h:h, a:a, b:b, c:c, d:d, req:[window.__battReq||0, window.__exactReq||0, window.__autoReq||0, window.__tickReq||0]};
+    })()`);
+    ok('B4c 保活体检读写四口', b4c && b4c.h && b4c.h.batteryIgnoring === false &&
+      b4c.h.exactAlarm === false && b4c.h.oem === 'Xiaomi' && b4c.h.lastTick > 0 &&
+      b4c.a === true && b4c.b === true && b4c.c === true && b4c.d === true &&
+      JSON.stringify(b4c.req) === '[1,1,1,1]', JSON.stringify(b4c));
+
+    /* 设置页真画出来：三行在、状态字按原生回的值说人话（不是「正在读」）。
+       sheet 是异步挂的，轮询到它出现为止（固定睡 500ms 会偶发扑空）。 */
+    const openRes = await ev(`(function(){ try { if (!XZ.openNotifySettings) return 'no-fn'; XZ.openNotifySettings(); return 'ok'; } catch(e) { return 'ERR ' + (e && e.message || e); } })()`);
+    let b4d = null;
+    for (let i = 0; i < 12; i++) {
+      b4d = await ev(`(function(){
+        var el = XZ._sheetEl;
+        var q = function(s){ return el && el.querySelector(s); };
+        var b=q('#stKeepBatt'), a=q('#stKeepAlarm'), u=q('#stKeepAuto');
+        var tip=q('#stKeepBattTip'), at=q('#stKeepAlarmTip');
+        return {b:!!b,a:!!a,u:!!u,tip:tip&&tip.textContent,at:at&&at.textContent,
+          el:!!el, inBody:!!(el && document.body.contains(el)), openRes:${JSON.stringify(openRes)}};
+      })()`);
+      if (b4d && b4d.b) break;
+      await sleep(250);
+    }
+    ok('B4d 设置页画出保活体检三行并按真值说话', b4d && b4d.b && b4d.a && b4d.u &&
+      /未放行/.test(b4d.tip || '') && /未授权/.test(b4d.at || ''), JSON.stringify(b4d));
 
     const b5 = await ev(`(function(){
       document.__defineGetter__('hidden',function(){return true});

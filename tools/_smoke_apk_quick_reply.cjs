@@ -58,9 +58,13 @@ const cxJs = read('js/view-chuanxun.js');
   ok('A1 RemoteInput 进 Action', /RemoteInput\.Builder\(KEY_REPLY\)[\s\S]{0,300}addRemoteInput\(ri\)/.test(notifierJava));
   ok('A2 三个动作标题齐', /"回一句"/.test(notifierJava) && /"拍一拍"/.test(notifierJava) && /"晚点回"/.test(notifierJava));
   ok('A3 摘要卡有「全部已读」', /simpleActionSummary\(Context ctx/.test(notifierJava) && /"全部已读"/.test(notifierJava));
-  ok('A3b 文字消息走对话样式', /NotificationCompat\.MessagingStyle/.test(notifierJava) &&
-    /Person\.Builder\(\)\.setName\(title\)\.setKey\(cid\)/.test(notifierJava) &&
-    /IconCompat\.createWithBitmap/.test(notifierJava));
+  /* 2026-12-03 口径反转：文字消息**不再**走 MessagingStyle / Person（部分 ROM 认那套样式
+     为「对话」，会在聊天页上浮一枚头像＋名字牌压住正文，见 AGENTS 那条）。
+     现在走 BigTextStyle；头像仍走 setLargeIcon。反向对照一并守着——加回来必须红。 */
+  ok('A3b 文字消息走大文本样式、不用对话样式', /NotificationCompat\.BigTextStyle/.test(notifierJava) &&
+    !/NotificationCompat\.MessagingStyle/.test(notifierJava) &&
+    !/Person\.Builder\(\)/.test(notifierJava) &&
+    /setLargeIcon/.test(notifierJava));
   ok('A3c 图片消息仍走大图样式', /BigPictureStyle/.test(notifierJava));
   ok('A3d 回执成功后才回收整组', /XzNotifier\.cancelGroup\(ctx, p\.cid\)/.test(bridgeJava) && /只有网页 quickAck/.test(receiverJava));
   ok('A3e 清整组保留「晚点回」快照', /只清成员表[\s\S]{0,80}p_ 快照/.test(notifierJava) &&
@@ -88,7 +92,9 @@ const cxJs = read('js/view-chuanxun.js');
 
   console.log('\nA2. 网页：唯一入口与导出');
   ok('A16 core 有 quickSay/quickPoke', /XZ\.quickSay = function/.test(coreJs) && /XZ\.quickPoke = function/.test(coreJs));
-  ok('A17 降级借 cxReplyAt 补钟（零新字段）', /XZ\.cxReplySet\(id, \{ at: Date\.now\(\) \+ 1200/.test(coreJs));
+  ok('A17 降级借 cxReplyAt 补钟（零新字段，按 replyMin~replyMax 算等待）',
+    /function quickReplyRec\(id\)[\s\S]{0,900}?replyMin[\s\S]{0,500}?replyMax/.test(coreJs) &&
+    /XZ\.cxReplySet\(id, quickReplyRec\(id\)\);/.test(coreJs));
   ok('A18 notify 两口转调 core', /quickSay: function \(cid, text, opId\)/.test(notifyJs) && /quickPoke: function \(cid, opId\)/.test(notifyJs));
   ok('A19 聊天视图导出三口', /XZ\.cxQuickSay = function/.test(cxJs) && /XZ\.cxQuickPoke = function/.test(cxJs) && /XZ\.cxFocusInput = function/.test(cxJs));
   ok('A20 卸载时摘干净', /XZ\.cxQuickSay = null/.test(cxJs) && /XZ\.cxQuickPoke = null/.test(cxJs) && /XZ\.cxFocusInput = null/.test(cxJs));

@@ -174,6 +174,42 @@ function ok(name, cond, extra) {
       (await ev('XZ.pokeSay("ta", "摸了摸你")')) === '小海 摸了摸阿野',
       (await ev('XZ.pokeSay("ta", "摸了摸你")')));
 
+    /* 2b) 发送格式（2026-12-04）：原文 / 加名字 / 自定义模板 / 分组绑定 / 落档 */
+    const pcid = await ev('XZ.contact().id');
+    ok('原文直发：不加主语、不换「你」',
+      (await ev('XZ.pokeSay("me","拍了拍你的头",undefined,"","raw")')) === '拍了拍你的头',
+      (await ev('XZ.pokeSay("me","拍了拍你的头",undefined,"","raw")')));
+    ok('加名字（me）：加主语、把「你」换成对方称呼',
+      (await ev('XZ.pokeSay("me","拍了拍你的头",undefined,"","subj")')) === '阿野 拍了拍小海的头',
+      (await ev('XZ.pokeSay("me","拍了拍你的头",undefined,"","subj")')));
+    ok('加名字（ta）：主语换成对方、把「你」换成我的称呼',
+      (await ev('XZ.pokeSay("ta","拍了拍你的头",undefined,"","subj")')) === '小海 拍了拍阿野的头',
+      (await ev('XZ.pokeSay("ta","拍了拍你的头",undefined,"","subj")')));
+    ok('自定义模板：{拍}{被拍}{动作}（动作里的「你」也按方向换）',
+      (await ev('XZ.pokeSay("me","拍了拍你的头",undefined,"","tpl","{拍} 敲了敲 {被拍}：{动作}")')) === '阿野 敲了敲 小海：拍了拍小海的头',
+      (await ev('XZ.pokeSay("me","拍了拍你的头",undefined,"","tpl","{拍} 敲了敲 {被拍}：{动作}")')));
+    ok('自定义模板（ta）：主语和动作里的「你」都自动换成对方',
+      (await ev('XZ.pokeSay("ta","拍了拍你的头",undefined,"","tpl","{拍} 敲了敲 {被拍}：{动作}")')) === '小海 敲了敲 阿野：拍了拍阿野的头',
+      (await ev('XZ.pokeSay("ta","拍了拍你的头",undefined,"","tpl","{拍} 敲了敲 {被拍}：{动作}")')));
+    ok('截图复现（宝宝/宝贝·加名字）：我拍出去的是「宝宝 把宝贝抱在怀里」，不留「你」',
+      (await ev('(function(){var s=XZ.data.settings; var o={f:s.pokeFmt,t:s.pokeTpl,n:XZ.contactName(),m:XZ.meName()}; XZ.contact().name="宝贝"; XZ.contact().me={name:"宝宝"}; var r=XZ.pokeSay("me","把你抱在怀里",undefined,"","subj"); XZ.contact().name=o.n; XZ.contact().me={name:o.m}; return r;})()')) === '宝宝 把宝贝抱在怀里');
+    ok('反向对照：原文 raw 仍照卡念、不换字',
+      (await ev('XZ.pokeSay("me","把你抱在怀里",undefined,"","raw")')) === '把你抱在怀里');
+    await ev('XZ.pokeFmtSet("raw"); XZ.pokeFmtBind("g-test","subj"); 1');
+    ok('全局默认 raw', (await ev('XZ.pokeFmtCfg("").fmt')) === 'raw');
+    ok('分组绑定优先：g-test＝subj', (await ev('XZ.pokeFmtCfg("g-test").fmt')) === 'subj');
+    await ev('XZ.pokeFmtUnbind("g-test"); 1');
+    ok('解除绑定＝回到全局 raw', (await ev('XZ.pokeFmtCfg("g-test").fmt')) === 'raw');
+    /* 落档：消息带着发送那一刻的格式，气泡与导出都按原文念 */
+    await ev(`(function(){ XZ.push('me','我拍了拍你的头',{kind:'poke',pokeFmt:'raw'},${JSON.stringify(pcid)}); XZ.touch(); return 1; })()`);
+    await sleep(350);
+    ok('气泡按记录里的格式念（原文）',
+      (await ev(`(function(){ var n=document.querySelector('.msg.sys.poke'); return n?n.textContent.trim():''; })()`)) === '我拍了拍你的头',
+      (await ev(`(function(){ var n=document.querySelector('.msg.sys.poke'); return n?n.textContent.trim():''; })()`)));
+    ok('导出/引用同一口径（原文）',
+      (await ev(`XZ.chatMsgLine(${JSON.stringify(pcid)}, {kind:'poke', from:'me', text:'我拍了拍你的头', pokeFmt:'raw'})`)).endsWith('阿野：我拍了拍你的头'));
+    await ev('XZ.pokeFmtSet("std"); 1');
+
     /* 3) chatMsgLine 的撤回/poke 行同步口径（整行带 [时间] 署名： 前缀，查尾段）
        ⚠ 2026-11-19 撤回行改微信口径（view-chuanxun revokeText）：自己撤回的那句
        是「你撤回了一条消息」，不再带名字——量具当年断言的是旧句，漏更了。 */

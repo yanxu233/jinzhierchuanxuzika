@@ -97,10 +97,9 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
       JSON.stringify(await ev(`window.__defErr`)));
     await ev(`XZ.data.settings.look.callbg={key:''};XZ.save();XZ.closeSheet();return 1`);
 
-    console.log('\n[7] 补货横幅点击不再调不存在的方法');
-    const boxSrc = fs.readFileSync(path.join(ROOT, 'js', 'box.js'), 'utf8');
-    ok('box.js 不再直接调 XZ.openChat', boxSrc.indexOf('XZ.openChat(') < 0);
-    ok('改走 XZ.notify.openChat', boxSrc.indexOf('XZ.notify.openChat(c.id)') > 0);
+    /* [7] 补货横幅（2026-11-24 修）：box.js 不再直调 XZ.openChat、改走 XZ.notify.openChat。
+       2026-12-03 起周边/谷子店模块整体撤场（js/box.js 已删，changelog 只留历史）——
+       文件都没了，这条防回退量具也就没了标的，摘掉。 */
 
     console.log('\n[8] 外观「页面」的边看边调入口落 chr 段');
     await ev(`XZ.openBeautySettings('page')`);

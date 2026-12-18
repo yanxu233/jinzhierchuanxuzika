@@ -1,8 +1,7 @@
-/* 开屏图片：批量上传＋每次随机换（2026-11-26 十六改）
-   用户口径：「开屏的图片删掉，要引导用户自己批量上传背景图片，每次打开随机更换」。
+/* 开屏图片模式：批量上传＋每次随机换（2026-12-04 双模式口径）
    这一支验整条路：
-     ① 没传时窗外空窗＋引导，没有图（雪随 2026-11-27 起的随机天气档走，雪系档才有 flakes）；
-     ② 「这台设备 → 开屏图片」那一行在、点得开，标题对；
+     ① 图片模式没传时窗外空窗＋引导，没有图也没有天气；
+     ② 美化设置「屏幕」格里有内嵌相册，标题与跳转钮口径对；
      ③ 一次选两张 → 都压好进 IDB、settings.bootPics 是两条 idb: 引用、相册出两张缩略图；
      ④ 「看一眼开屏」重放 → 窗外用上了其中一张（hasPic=true、ref 在两张里）；
      ⑤ 多张时连着重放几次，抽到的 ref 会变（随机换的判据）；
@@ -72,58 +71,56 @@ function chk(name, ok, got) {
     const bootOn = await ev('!!document.getElementById("boot")');
     chk('开屏层在（.boot 挂上了）', bootOn === true, bootOn);
 
-    /* 2026-11-27：雪只由随机天气档决定，跟有没有照片无关。
-       判据＝flakes()>0 当且仅当 wx() 是雪系档；别再拿「flakes===0」当天花板。 */
-    const SNOWY = ['snow', 'flake', 'sleet'];
-    async function snowMatch(name) {
-      const wx = await ev('XZ.splash.wx()');
-      const n = await ev('XZ.splash.flakes()');
-      const ok = (Number(n) > 0) === (SNOWY.indexOf(wx) >= 0);
-      chk(name, ok, { wx, n });
+    /* 2026-12-04：图片模式只画照片/空窗，不再叠天气。 */
+    await ev('XZ.bootModeSet("image"); XZ.splash.again(); true');
+    await sleep(160);
+    async function noWeather(name) {
+      const r = await ev('(function(){return {mode:XZ.splash.mode(),parts:XZ.splash.parts(),flakes:XZ.splash.flakes()}})()');
+      const ok = r && r.mode === 'image' && r.parts === 0 && r.flakes === 0;
+      chk(name, ok, r);
       return ok;
     }
 
-    /* ① 空态：没照片 → 空窗＋引导，没有图；天气照常抽一档 */
+    /* ① 空态：图片模式没照片 → 空窗＋引导，没有图也没有天气 */
     const p0 = JSON.parse((await ev('JSON.stringify(XZ.splash.pic())')) || '{}');
     chk('没传照片时 ref 是空的', p0.ref === '', p0.ref);
     chk('没传照片时窗外没有图（hasPic=false）', p0.hasPic === false, p0.hasPic);
     chk('没传照片时相册计数是 0', p0.count === 0, p0.count);
-    await snowMatch('空窗的雪与天气档一致（雪系档才有）');
+    await noWeather('图片模式空窗不叠天气');
     const guideVisible = await ev('(function(){var g=document.querySelector("#bootGuide");return !!g && !g.hidden})()');
     chk('空窗那句引导露出来了', guideVisible === true, guideVisible);
 
-    /* ② 设备面板那一行 */
-    await ev('XZ.openDevicePanel(); true');
-    /* v153：设置是路由页（#/settings），行在页面里、不再有 .sheet-bd 壳。 */
+    /* ② 美化设置「屏幕」tag 里内嵌的相册（2026-12-04 用户「不需要有跳转」：
+       相册直接摊在 dev 格里，不再有 data-dev="bootpic" 跳转行；账口同一套
+       settings.bootPics，判据照旧） */
+    await ev('XZ.openBeautySettings("dev"); true');
+    /* 弹层壳：dev 格在 .sheet-bd 里；内嵌相册 id 用 db 前缀（dbGal/dbFile/dbClear）。 */
     for (let i = 0; i < 60; i++) {
-      if (await ev('!!document.querySelector(".dv-row[data-k=\"bootpic\"]")').catch(() => false)) break;
+      if (await ev('!!document.querySelector("#dbGal")').catch(() => false)) break;
       await sleep(120);
     }
     await sleep(200);
-    const rowExists = await ev('!!document.querySelector("[data-k=bootpic].dv-row")');
-    chk('「这台设备」里有开屏图片那一行', rowExists === true, rowExists);
-    const rowName = await ev('(function(){var b=document.querySelector("[data-k=bootpic].dv-row");return b?b.querySelector(".dl").textContent:"";})()');
-    chk('那一行写着「开屏图片」', /开屏图片/.test(String(rowName)), rowName);
-
-    await ev('(function(){var b=document.querySelector("[data-k=bootpic].dv-row");if(b)b.click();return true})()');
-    await sleep(300);
-    const title = await ev('(function(){var b=document.querySelector(".sheet .sheet-hd b");return b?b.textContent:""})()');
-    chk('点开是「开屏图片」这一页', title === '开屏图片', title);
-    const noneTxt = await ev('(function(){var b=document.querySelector(".bpic-none");return b?b.textContent:""})()');
+    const rowExists = await ev('!!document.querySelector("#dbGal") && !!document.querySelector("#dbFile")');
+    chk('美化设置「屏幕」格里有内嵌相册（dbGal/dbFile）', rowExists === true, rowExists);
+    const rowName = await ev('(function(){var ss=document.querySelectorAll(".lk-pane[data-p=dev] .lk-sec");for(var i=0;i<ss.length;i++){if(/^开屏/.test(ss[i].textContent))return ss[i].textContent;}return "";})()');
+    chk('那一节写着「开屏」', /开屏/.test(String(rowName)), rowName);
+    const noJump = await ev('!document.querySelector("[data-dev=bootpic]") && !document.querySelector("[data-dev=screen]")');
+    chk('「去传」「调一下」跳转钮都不在了（内嵌化反向）', noJump === true, noJump);
+    const noneTxt = await ev('(function(){var b=document.querySelector("#dbGal .bpic-none");return b?b.textContent:""})()');
     chk('没传照片时相册写着「还没放照片」', /还没放照片/.test(String(noneTxt)), noneTxt);
-    const hasClear = await ev('!!document.querySelector("#bpClear")');
-    chk('没传照片时不摆「全部清空」', hasClear === false, hasClear);
+    const hasClear = await ev('(function(){var r=document.querySelector("#dbClearRow");return r?!!r.hidden:null})()');
+    chk('没传照片时「清空」行收着', hasClear === true, hasClear);
 
     /* ③ 一次选两张（CDP 直接给 multiple input 塞两个文件） */
     const doc = await send('DOM.getDocument', { depth: -1 });
-    const q = await send('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: '#bpFile' });
-    if (!q.result || !q.result.nodeId) throw new Error('#bpFile 没找到');
+    const q = await send('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: '#dbFile' });
+    if (!q.result || !q.result.nodeId) throw new Error('#dbFile 没找到');
     await send('DOM.setFileInputFiles', { nodeId: q.result.nodeId, files: PICS });
     let refs = [];
     for (let i = 0; i < 60; i++) {
       refs = await ev('(function(){var s=XZ.data&&XZ.data.settings;return (s&&s.bootPics)||[]})()') || [];
       if (refs.length >= 2) break;
-      if (i === 12) await ev('(function(){var f=document.querySelector("#bpFile");if(f)f.dispatchEvent(new Event("change"));return true})()');
+      if (i === 12) await ev('(function(){var f=document.querySelector("#dbFile");if(f)f.dispatchEvent(new Event("change"));return true})()');
       await sleep(200);
     }
     chk('传完 settings.bootPics 是两条 idb: 引用', refs.length === 2 && refs.every(r => /^idb:bootbg-/.test(String(r))), refs);
@@ -134,12 +131,12 @@ function chk(name, ok, got) {
     chk('这两张不会被「查看存储」当成孤儿', !keys.some(k => String(orph).indexOf(k) >= 0), orph);
 
     await sleep(600);
-    const thumbN = await ev('document.querySelectorAll("#bpGal .bpic-i").length');
+    const thumbN = await ev('document.querySelectorAll("#dbGal .bpic-i").length');
     chk('相册里出两张缩略图', thumbN === 2, thumbN);
-    const thumbSrc = await ev('(function(){var i=document.querySelector("#bpGal .bpic-i img");return i?String(i.src).slice(0,12):""})()');
+    const thumbSrc = await ev('(function(){var i=document.querySelector("#dbGal .bpic-i img");return i?String(i.src).slice(0,12):""})()');
     chk('缩略图用的是本机取回的地址', /^(data:|blob:)/.test(thumbSrc), thumbSrc);
-    const clearNow = await ev('!!document.querySelector("#bpClear")');
-    chk('传完就多一枚「全部清空」', clearNow === true, clearNow);
+    const clearNow = await ev('(function(){var r=document.querySelector("#dbClearRow");return r?!r.hidden:null})()');
+    chk('传完就摆出「清空」', clearNow === true, clearNow);
 
     /* ④ 看一眼开屏：重放，窗外用上其中一张 */
     async function replayPick() {
@@ -151,7 +148,20 @@ function chk(name, ok, got) {
     chk('「看一眼开屏」把开屏重放出来了', await ev('!!document.getElementById("boot")'), true);
     chk('重放时窗外用上了相册里的一张（hasPic=true）', r1.hasPic === true, r1);
     chk('重放时 ref 在刚传的两把里', refs.indexOf(r1.ref) >= 0, { ref: r1.ref, refs });
-    await snowMatch('有照片时雪仍与天气档一致');
+    await noWeather('图片模式有照片时也不叠天气');
+    const fx = await ev('(function(){var b=document.getElementById("boot");return {n:XZ.splash.imageFx(),has:b?b.classList.contains("has-photo"):false,anim:b?getComputedStyle(b.querySelector(".boot-out")).animationName:""}})()');
+    chk('图片模式有浮尘/光点氛围层', fx && fx.n > 1, fx);
+    chk('照片模式挂上慢推镜动画', fx && fx.has === true && fx.anim === 'boot-photo-drift', fx);
+
+    /* 混合模式：有照片时 100% 落图片，0% 落天气窗景。 */
+    await ev('XZ.bootModeSet("mix");XZ.bootMixSet(100);XZ.splash.again();true');
+    await sleep(500);
+    chk('混合 100% 且有照片时落图片模式', await ev('XZ.splash.mode()') === 'image');
+    await ev('XZ.bootMixSet(0);XZ.splash.again();true');
+    await sleep(500);
+    chk('混合 0% 时落天气窗景', await ev('XZ.splash.mode()') === 'scene');
+    await ev('XZ.bootModeSet("image");XZ.splash.again();true');
+    await sleep(500);
 
     /* ⑤ 随机更换：连着重放，抽到的 ref 会变（两张各 1/2，连抽 10 次全一样的概率 ~1/512） */
     const seen = {};
@@ -161,13 +171,11 @@ function chk(name, ok, got) {
     }
     chk('多次开屏抽到过不止一张（随机换）', Object.keys(seen).length > 1, Object.keys(seen));
 
-    /* ⑥ 单张删：数组少一条、那张字节没了、另一张还在 */
-    await ev('XZ.openDevicePanel(); true');
+    /* ⑥ 单张删：数组少一条、那张字节没了、另一张还在（内嵌相册直接在格里删） */
+    await ev('XZ.openBeautySettings("dev"); true');
     await sleep(250);
-    await ev('(function(){var b=document.querySelector("[data-k=bootpic].dv-row");if(b)b.click();return true})()');
-    await sleep(300);
     const delKey = keys[0], keepKey = keys[1];
-    await ev('(function(){var d=document.querySelector("#bpGal [data-bdel=\\"0\\"]");if(d)d.click();return true})()');
+    await ev('(function(){var d=document.querySelector("#dbGal [data-ddel=\\"0\\"]");if(d)d.click();return true})()');
     await sleep(400);
     const afterDel = await ev('(function(){var s=XZ.data&&XZ.data.settings;return (s&&s.bootPics)||[]})()') || [];
     chk('单张删后数组剩一条', afterDel.length === 1, afterDel);
@@ -176,21 +184,21 @@ function chk(name, ok, got) {
     const keepBytes = await ev('XZ.idbGet(' + JSON.stringify(keepKey) + ').then(function(v){return v?String(v).length:0})');
     chk('另一张的字节还在', Number(keepBytes) > 2048, keepBytes);
 
-    /* ⑦ 全部清空：数组空、字节都删、回空窗＋引导 */
-    await ev('(function(){var b=document.querySelector("#bpClear");if(b)b.click();return true})()');
+    /* ⑦ 全部清空：数组空、字节都删、回空窗＋引导（内嵌版清空钮行有图才摆） */
+    await ev('(function(){var b=document.querySelector("#dbClear");if(b)b.click();return true})()');
     await sleep(400);
     const afterClear = await ev('(function(){var s=XZ.data&&XZ.data.settings;return (s&&s.bootPics)||[]})()') || [];
-    chk('「全部清空」之后数组空了', afterClear.length === 0, afterClear);
+    chk('「清空」之后数组空了', afterClear.length === 0, afterClear);
     const keptGone = await ev('XZ.idbGet(' + JSON.stringify(keepKey) + ').then(function(v){return v==null||v===""})');
     chk('最后一张的字节也删了', keptGone === true, keptGone);
-    const noneAgain = await ev('(function(){var b=document.querySelector(".bpic-none");return b?b.textContent:""})()');
+    const noneAgain = await ev('(function(){var b=document.querySelector("#dbGal .bpic-none");return b?b.textContent:""})()');
     chk('面板回到「还没放照片」', /还没放照片/.test(String(noneAgain)), noneAgain);
-    const clearGone = await ev('!!document.querySelector("#bpClear")');
-    chk('「全部清空」自己收起来了', clearGone === false, clearGone);
+    const clearGone = await ev('(function(){var r=document.querySelector("#dbClearRow");return r?!!r.hidden:null})()');
+    chk('「清空」行自己收起来了', clearGone === true, clearGone);
 
     const r2 = await replayPick();
     chk('清空后重放回空窗（count=0、hasPic=false）', r2.count === 0 && r2.hasPic === false, r2);
-    await snowMatch('清空后重放的雪与天气档一致');
+    await noWeather('图片模式清空后仍不叠天气');
 
     console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
   } catch (e) {

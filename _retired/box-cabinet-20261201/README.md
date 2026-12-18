@@ -193,6 +193,6 @@ data.cabinet     // 按人各一口柜子（items 是快照，k 是 IDB 裸钥�
 4. CSS 已在 `muse-views.css` 里，不需要动。
 5. 把 `tools/` 里的量具放回 `tools/`，跑 `node tools/_smoke_box.cjs` 等验一遍。
 
-> 具体的「删掉了哪几行」看撤场之前的 git 版本：
-> `git show <撤场提交>^:js/app.js`、`git show <撤场提交>^:js/view-chuanxun.js`。
-> 撤场时没有提交，所以 `HEAD`（01481ef）里仍是完整功能，可直接对照。
+> 具体的「删掉了哪几行」看撤场前的基线提交 **01481ef**：
+> `git show 01481ef:js/app.js`、`git show 01481ef:js/view-chuanxun.js`。
+> 撤场与归档已提交在 **be2e9a5**，现在的 HEAD 里功能已经不在。

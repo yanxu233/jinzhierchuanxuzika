@@ -161,6 +161,10 @@ function ok(name, cond, extra) {
     /* 23:00–01:00 跑量具时夜里免打扰会弹「开启」框，盖在抽屉上把触摸吃掉（环境因素，不是代码问题）。 */
     await ev(`(function(){var b=document.querySelector('.confirm');if(b&&/夜里免打扰/.test(b.textContent)){var off=b.querySelector('[data-r="off"]');if(off)off.click();}return true;})()`);
     await ev(`XZ.openDrawer(); true`); await sleep(280);
+    /* 公告卡（z110）会盖在抽屉（z66）上：抽屉一开就得让位（.hello--yield），
+       否则屏幕中心那一点落在公告正文上，手指怎么滑都推不动抽屉。 */
+    const helloThere = await ev(`!!document.querySelector('.hello')`);
+    ok('公告卡在时抽屉打开，公告卡让位', !helloThere || await ev(`document.querySelector('.hello').classList.contains('hello--yield')`));
     await touch('touchStart', 300, 500);
     for (let x = 275; x >= 170; x -= 25) { await touch('touchMove', x, 500); await sleep(16); }
     const dragX = await ev(`document.querySelector('.drawer').style.transform`);
@@ -174,6 +178,7 @@ function ok(name, cond, extra) {
     ok('关闭时抽屉仍不透明', closeOpacity === '1', closeOpacity);
     await sleep(300);
     ok('抽屉完成关闭', await ev(`!document.querySelector('.drawer-ov')`));
+    ok('抽屉收起后公告卡回到前台（确认这一步没被绕过）', !helloThere || await ev(`!document.querySelector('.hello') || !document.querySelector('.hello').classList.contains('hello--yield')`));
 
     console.log('\nE. 顶栏返回与滑动共用历史');
     await ev(`XZ.back('home'); true`);

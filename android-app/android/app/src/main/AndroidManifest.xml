@@ -69,7 +69,16 @@
                 <action android:name="com.xuzika.app.QUICK_ACTION" />
                 <action android:name="com.xuzika.app.QUICK_ALARM" />
                 <action android:name="com.xuzika.app.WAKE" />
+                <!-- 2026-12-04：15 分钟心跳与「被系统收走后自愈」两条内部闹钟。
+                     只由本 app 的 PendingIntent 触发（exported=false），不接外部广播。 -->
+                <action android:name="com.xuzika.app.TICK" />
+                <action android:name="com.xuzika.app.REVIVE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- 2026-12-04：装新包/改时间/换时区都会让已排的 RTC 闹钟失效。
+                     不重建，更新一次就静默失联到用户手动打开为止。 -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
 
@@ -148,6 +157,10 @@
          （省电模式下可能晚十几分钟才响）。这是特殊权限：13+ 默认关，用户可在
          「闹钟和提醒」里放行；没放行时照旧走不精确那支，不崩不挡功能。 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 电池优化白名单（2026-12-04）：国产 ROM 上 Doze／省电策略一收，前台服务也会被带走。
+         这条权限只用来弹一次系统的「不限制耗电」对话框（ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS）；
+         用户不点就照旧跑，不塞任何隐藏开关。侧载包不涉及 Play 的受限权限审核。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 前台 Service 必需；Android 14+ 还要按类型再声明一条 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

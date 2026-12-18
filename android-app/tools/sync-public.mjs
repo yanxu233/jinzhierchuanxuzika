@@ -33,7 +33,9 @@ function copyTree(srcDir, dstDir) {
    单个 unlink 不触发批量保护。 */
 function pruneExtra(srcDir, dstDir) {
   if (!fs.existsSync(dstDir)) return 0;
-  const src = new Set(fs.readdirSync(srcDir));
+  /* srcDir 可能已经不在（比如 assets/winter/_src 被 build-dist 跳过、www 里删了）：
+     这时按「源是空集」清 public 里的陈旧单文件，别去 readdir 一个不存在的目录。 */
+  const src = new Set(fs.existsSync(srcDir) ? fs.readdirSync(srcDir) : []);
   let n = 0;
   for (const ent of fs.readdirSync(dstDir, { withFileTypes: true })) {
     if (ent.isDirectory()) n += pruneExtra(path.join(srcDir, ent.name), path.join(dstDir, ent.name));

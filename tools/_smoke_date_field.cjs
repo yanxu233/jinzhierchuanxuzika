@@ -116,6 +116,15 @@ function cleanup() { try { fs.rmSync(PROFILE, { recursive: true, force: true });
       if (ready) { await sleep(400); break; }
       await sleep(150);
     }
+    /* 开屏公告卡（hello 一族，2026-12-04 问候卡）是浮层：挂在那儿吃 hit test，
+       真点全打在卡上（与 _smoke_ask_dismiss 同一条坑）。点掉再走。 */
+    await ev(`(function(){
+      var btns=document.querySelectorAll('.hello button, .hello [data-act]');
+      for (var i=0;i<btns.length;i++){ var t=(btns[i].textContent||''); if(/确认进入|进入|知道了|好/.test(t)){ btns[i].click(); return true; } }
+      var h=document.querySelector('.hello-note'); if(h){h.click(); return true;}
+      return false;
+    })()`);
+    await sleep(300);
 
     console.log('\n[1] 组件在 + 出厂无原生日期框');
     pass(await ev(`typeof XZ.dateField === 'function'`), 'XZ.dateField 组件已定义');

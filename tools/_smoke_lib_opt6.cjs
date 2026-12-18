@@ -343,10 +343,16 @@ function ok(name, cond, extra) {
       var h=document.querySelector('#libBody .lib-hint');
       return h ? h.textContent : '';
     })()`);
-    /* 回列表看那行 hint */
-    await ev(`document.querySelector('[data-go]').click()`);
-    await sleep(200);
-    const hint2 = await ev(`(function(){ var h=document.querySelector('#libBody .lib-hint'); return h?h.textContent:''; })()`);
+    /* 「移出」成功后会**退回列表**（源组可能空了，见 onLgAction 的 move 支：
+       st.gid=null + paint）——这一拍可能已经在列表上；只有在组里才点返回。
+       ⚠ 别无条件点 [data-go]：在列表上它走的是 XZ.back('home')，会把页面带走，
+       hint 自然读成空（这条 2026-12-07 红过一次，不是产品缺陷）。 */
+    let hint2 = await ev(`(function(){ var h=document.querySelector('#libBody .lib-hint'); return h?h.textContent:''; })()`);
+    if (!hint2) {
+      await ev(`document.querySelector('[data-go]').click()`);
+      await sleep(200);
+      hint2 = await ev(`(function(){ var h=document.querySelector('#libBody .lib-hint'); return h?h.textContent:''; })()`);
+    }
     ok('不再说「只带得走字带不走图」', hint2.indexOf('只带得走字') < 0, hint2.slice(0, 120));
     ok('改说导出会把字节写进包', /导出字卡/.test(hint2) && /带走/.test(hint2), hint2.slice(0, 120));
     /* 反向对照：导出真能把 idb 换回 data URL */

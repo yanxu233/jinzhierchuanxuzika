@@ -176,7 +176,9 @@ public class QuickReplyActivity extends Activity {
 
     private View build(String name, String last) {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0x66000000);
+        /* 相册/麦克风必须归前台 Activity（Android 11+ 后台限制），这张卡就是小窗发图/语音的
+           原生出口；遮罩压淡一档（0x66→0x33），退出来时背后的悬浮小窗仍看得见（2026-12-16）。 */
+        root.setBackgroundColor(0x33000000);
         root.setOnClickListener(v -> finish());
 
         LinearLayout card = new LinearLayout(this);

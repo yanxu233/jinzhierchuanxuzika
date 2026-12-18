@@ -175,7 +175,7 @@ function getJSON(p) {
     await nav();
 
     const cfg0 = await ev(`(function(){var c=XZ.callCfg(); return [c.answerProb,c.rejectProb,c.missProb,c.busyProb,c.ringMin,c.ringMax,c.noAutoHangup,c.voiceGreetEnable,c.voiceGreetProb,c.voiceGreetMin,c.voiceGreetMax,c.incomingEnable,c.incomingMin,c.incomingMax,c.incomingRingMin,c.incomingRingMax,c.incomingVideoProb,c.talkEnable,c.talkMin,c.talkMax,c.chatMode,c.boostMin,c.boostMax,c.boostProb].join(',');})()`);
-    ok('出厂值二十四格（含通话里的动静四格）', cfg0 === '60,15,15,10,2,5,true,true,60,1,5,true,10,30,8,15,30,true,12,28,boost,20,60,70', cfg0);
+    ok('出厂值二十四格（含通话里的动静四格，出厂档 normal）', cfg0 === '60,15,15,10,2,5,true,true,60,1,5,true,10,30,8,15,30,true,12,28,normal,20,60,70', cfg0);
 
     /* ---------- 种：两本书（主字卡三句 ＋ 语音一句假钥匙）＋ 来电总闸先关 ---------- */
     await ev(`(function(){
@@ -210,9 +210,10 @@ const clamp = await ev(`(function(){
 
     /* ===================== B. 设置面板 ===================== */
     console.log('  -- B. 设置面板 --');
-    await ev(`XZ.openDevicePanel()`);
-    ok('设备目录有「通话设置」行', await until(`!!document.querySelector('[data-k="callset"]')`, 3000));
-    await ev(`document.querySelector('[data-k="callset"]').click()`);
+    /* 2026-12-05：通话设置整行搬进侧边栏「这一位」（用户口径），从抽屉进。 */
+    await ev(`XZ.openDrawer()`);
+    ok('侧边栏「这一位」有「通话设置」行', await until(`!!document.querySelector('.drawer-item[data-k="callvoice"]')`, 3000));
+    await ev(`document.querySelector('.drawer-item[data-k="callvoice"]').click()`);
     ok('面板开出（四档概率都在）', await until(`!!document.querySelector('#ck_answerProb') && !!document.querySelector('#ck_busyProb')`, 3000));
     ok('出厂 60 填在框里', (await ev(`document.querySelector('#ck_answerProb').value`)) === '60');
     /* 改一格：busyProb → 100；整面回真值 */
@@ -426,6 +427,13 @@ const clamp = await ev(`(function(){
       var a=XZ.data.calls||[];
       return !!o && String(o.id)===String(a[a.length-1].id);
     })()`));
+    /* 2026-12-07 用户报「装 APK 时通话被截断，聊天里显示已通话 00:00」：
+       病根是接通那一支只调了 liveWrite()、心跳钟没起——localStorage 里永远停着
+       「刚接通」那一笔，进程被杀后收口把整通算成 0。这里量「心跳真在走」。 */
+    const beat0 = await ev(`(function(){var o=JSON.parse(localStorage.getItem('xuzika-call-live-seen')||'null');var a=XZ.data.calls||[];var r=a[a.length-1];return o?o.at-r.connAt:-1;})()`);
+    await sleep(6200);
+    const beat1 = await ev(`(function(){var o=JSON.parse(localStorage.getItem('xuzika-call-live-seen')||'null');var a=XZ.data.calls||[];var r=a[a.length-1];return o?o.at-r.connAt:-1;})()`);
+    ok('接通后心跳钟真的在走（6 秒后心拍前进 ≥4 秒）', beat1 - beat0 >= 4000, beat0 + ' → ' + beat1);
     const preId = await ev(`(function(){var a=XZ.data.calls||[];return String(a[a.length-1].id);})()`);
     const preLines = await ev(`(function(){var a=XZ.data.calls||[];return (a[a.length-1].lines||[]).length;})()`);
     const preElapsed = await ev(`(function(){var a=XZ.data.calls||[];var r=a[a.length-1];return Date.now()-r.connAt;})()`);
@@ -467,18 +475,49 @@ const clamp = await ev(`(function(){
     await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000);
     await ev(`(function(){
       var a=XZ.data.calls||[];var r=a[a.length-1];
-      /* 手工补一枚「1.2 秒后还活着」的心跳（真机上是 15 秒一拍那枚） */
-      localStorage.setItem('xuzika-call-live-seen', JSON.stringify({ id: r.id, at: r.connAt + 1200 }));
+      /* 手工补一枚「8 秒后还活着」的心跳。⚠ 2026-12-07 起真机/量具里这一页在 pagehide
+         还会自己补发一笔（接通那一支现在挂了心跳钟），所以刷新那一刻的心拍会盖掉它；
+         这一条只量「收口有真值、不是 0:00」，「认真心拍」由 F5b 直接喂账量。 */
+      localStorage.setItem('xuzika-call-live-seen', JSON.stringify({ id: r.id, at: r.connAt + 8000 }));
       return 1;
     })()`);
+    /* 2026-12-07 起 pagehide 会补一笔心拍，刷新与接通太近时真实时长可能只有两三百毫秒；
+       停半秒再刷新，保证「真值」稳稳落在断言的 ≥300ms 区间里。 */
+    await sleep(500);
     await nav();
     ok('没接回（整层不开）', await until(`!document.querySelector('.call-ov')`, 5000));
-    ok('收口成 drop，时长≈心跳读数（≈1.2 秒，不是到刷新那一刻）', await ev(`(function(){
+    ok('收口成 drop，时长是「活到刷新那一刻」的真值（不是 0:00）', await ev(`(function(){
       var a=XZ.data.calls||[];var r=a[a.length-1];
-      return r.outcome==='drop' && r.durationMs>=900 && r.durationMs<=15000;
+      return r.outcome==='drop' && r.durationMs>=300 && r.durationMs<=20000;
     })()`), await ev(`(function(){var a=XZ.data.calls||[];var r=a[a.length-1];return r.outcome+'/'+r.durationMs;})()`));
+    /* 2026-12-07 用户：「在通话中被清理/闪退，返回聊天后电话被挂断，但聊天界面不显示挂断记录」：
+       收口这一拍要往聊天里补一行，读起来跟正常挂断的结算行同族。 */
+    ok('中断收口在聊天里补了一行（含「通话中断」）', await ev(`(function(){var ms=XZ.chat().msgs;for(var i=ms.length-1;i>=0;i--){var m=ms[i];if(m.from==='system'&&/通话中断/.test(m.text||''))return true;}return false;})()`));
     ok('孤儿标记扫掉了', await ev(`!sessionStorage.getItem('xuzika-call-live')`));
     await ev(`XZ.callSet({ resumeOnReload: true })`);
+
+    console.log('  -- F5b. 「只有刚接通那一笔」的心跳，不许把整通算成 0:00 --');
+    /* 用户实报：装 APK 后聊天写「与 X 的通话 · 0:00（通话中断）」。
+       机理是 liveWrite 在接通那一刻写过一笔 at≈connAt，收口时只差几毫秒也被当成
+       「活到几时」。现在 CALL_SEEN_MIN_MS 拦住它：这种读数一律按「一次心跳都没有」处理。 */
+    await ev(`XZ.callSet({ noAutoHangup: true })`);   /* 别让自动挂断把 30 秒那一笔封顶 */
+    const f5b = await ev(`(function(){
+      var mk = function(delta){
+        var r = XZ.callOpen(XZ.contactId(), 'voice');
+        r.connAt = Date.now() - 60000;            /* 一分钟前接通 */
+        localStorage.setItem('xuzika-call-live-seen', JSON.stringify({ id: r.id, at: r.connAt + delta }));
+        var real = Date.now;
+        Date.now = function(){ return r.connAt + 90000; };   /* 90 秒后进程重建 */
+        try { XZ.callSettleAll(); } finally { Date.now = real; }
+        return r;
+      };
+      var fake = mk(1);        /* 只差 1 毫秒的「假心拍」 */
+      var real = mk(30000);    /* 真心拍：30 秒 */
+      return fake.outcome + '/' + fake.durationMs + '|' + real.outcome + '/' + real.durationMs;
+    })()`);
+    const f5bP = String(f5b).split('|');
+    ok('假心拍（connAt+1ms）不再算成 0:00（按重进站那一刻估）', /^drop\/\d+$/.test(f5bP[0]) && Number(f5bP[0].split('/')[1]) >= 60000, f5bP[0]);
+    ok('真心拍（connAt+30s）就按 30 秒算', f5bP[1] === 'drop/30000', f5bP[1]);
 
     /* ===================== G. 按人各一本 ===================== */
     console.log('  -- G1. 播种与互不串 --');
@@ -548,9 +587,13 @@ const clamp = await ev(`(function(){
     ok('就是语音档', await ev(`document.querySelector('.call-ov').dataset.kind === 'voice'`));
     ok('语音通话页收起钮写「小框」', await ev(`document.querySelector('.call-ov [data-act="min"] .cb-lb').textContent === '小框'`));
     ok('动作排有互切键、没有摄像头钮（摄像头随退场撤了）', await ev(`!!document.querySelector('.call-ov [data-act="vsw"]') && !document.querySelector('.call-ov [data-act="cam"]')`));
+    ok('语音通话没有「实时回复」这枚（只视频有）', await ev(`!document.querySelector('.call-ov [data-act="rt"]')`));
     await ev(`document.querySelector('.call-ov [data-act="end"]').click()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
-    console.log('  -- H2. 视频半屏不掷签，只有悬浮小框才偶尔说一句 --');
+    console.log('  -- H2. 视频：半屏不掷签；「正常聊天」小框也不说；增频档小框照常说 --');
+    /* 2026-12-01 收口：小框那条独立的低频掷签（miniTalkTick）撤了——它不看 chatMode，
+       「正常聊天」档下反倒比「安静档增频」还密。现在通话里只有 boostTick 一处说话。 */
+    await ev(`XZ.callOwnSet(XZ.contactId(), false)`);
     await ev(`XZ.callSet({ chatMode: 'decor', talkEnable: true, talkMin: 1, talkMax: 1 })`);
     await ev(`XZ.openCall()`);
     await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000);
@@ -559,25 +602,39 @@ const clamp = await ev(`(function(){
     await ev(`document.querySelector('.call-ov [data-act="min"]').click()`);
     ok('视频先收成半屏舞台', await until(`!!document.querySelector('#cxVstage.on') && !document.querySelector('.call-mini')`, 2000));
     ok('通话状态明确记为半屏舞台', await ev(`XZ.callState().view === 'stage'`));
-    /* 把随机钉成必中：半屏等过一个小框间隔也不该出现 TA 自发消息。 */
+    /* 把随机钉成必中：半屏等过一拍也不该出现 TA 自发消息。 */
     await ev(`window.__t0 = Date.now(); window.__rnd = Math.random; Math.random = function(){ return 0; };`);
     await sleep(1400);
-    ok('半屏舞台不触发悬浮小框掷签', await ev(`(function(){
+    ok('半屏舞台不自发发消息', await ev(`(function(){
       var ms=XZ.data.chats[XZ.contactId()].msgs;
       return !ms.some(function(m){return m.from==='ta' && m.t>=window.__t0;});
     })()`));
     await ev(`document.querySelector('#cxVstage .cvs-minibtn').click()`);
     ok('半屏再收成悬浮小框', await until(`!!document.querySelector('.call-mini') && !document.querySelector('#cxVstage.on')`, 3000));
     ok('通话状态明确记为悬浮小框', await ev(`XZ.callState().view === 'mini'`));
-    ok('视频悬浮小框掷签：消息进了聊天页', await until(`(function(){
+    /* 「正常聊天」档：小框也不说（talkMin/talkMax=1 秒、随机钉 0，两秒窗里一句都不该有）。 */
+    await sleep(2400);
+    ok('正常聊天档：悬浮小框也不说话', await ev(`(function(){
+      var ms=XZ.data.chats[XZ.contactId()].msgs;
+      return !ms.some(function(m){return m.from==='ta' && m.t>=window.__t0;});
+    })()`));
+    /* 切回说话档：走通话页那枚胶囊（真用户路径，它会按新档重排一拍 5~12 秒的短间隔）。
+       decor→normal（普通档，也说话、只是限字）；先把频率档钉成自定义 1 秒 100%，切过去下一拍就必说。 */
+    await ev(`XZ.callSet({ boostStyle: 'custom', boostMin: 1, boostMax: 1, boostProb: 100 })`);
+    await ev(`document.querySelector('.call-ov .call-mode').click()`);
+    ok('胶囊切回普通档（这一位 normal）', await ev(`XZ.callCfg(XZ.contactId()).chatMode === 'normal'`));
+    ok('普通档：悬浮小框照常开口（消息进了聊天页）', await until(`(function(){
       var ms=XZ.data.chats[XZ.contactId()].msgs;
       return ms.some(function(m){return m.from==='ta' && m.t>=window.__t0;});
-    })()`, 4000));
+    })()`, 15000));
     await ev(`Math.random = window.__rnd`);
     ok('记录页同批留底', await ev(`(function(){var a=XZ.data.calls||[];var r=a[a.length-1];return (r.lines||[]).length>=1;})()`));
     ok('字幕也照出', await ev(`!!document.querySelector('.call-ov .call-line')`));
     await ev(`document.querySelector('.call-mini .cm-hang').click()`);
     await until(`!document.querySelector('.call-ov') && !document.querySelector('#cxVstage.on')`, 3000);
+    /* 胶囊切档会顺手给这一位开单独账——H2 之后清掉，后面的用例仍按全局那本下钩。 */
+    await ev(`XZ.callOwnSet(XZ.contactId(), false)`);
+    await ev(`XZ.callSet({ chatMode: 'decor', boostStyle: 'auto', boostMin: 20, boostMax: 60, boostProb: 70, talkEnable: false })`);
     console.log('  -- H3. 接通问候：语音字卡落成聊天里的语音条 --');
     await ev(`XZ.callSet({ voiceGreetProb: 100, voiceGreetMin: 1, voiceGreetMax: 1 })`);
     await ev(`window.__t0 = Date.now(); XZ.openCall()`);
@@ -920,12 +977,29 @@ const clamp = await ev(`(function(){
       return document.body.dataset.view === 'chuanxun' && !!document.querySelector('#cxVstage.on') &&
         XZ.callState().view === 'stage';
     })()`, 3000));
-    console.log('  -- L1b. 台面四枚真按钮＋增频胶囊（没有「更多」收纳层） --');
-    ok('台面四枚（语音／TA 语音／小框／挂断），都带文字', await ev(`(function(){
+    console.log('  -- L1b. 台面收纳（2026-12-07 用户口径）：胶囊＋五枚钮默认折起，右上折叠钮点开才摊 --');
+    ok('台面五枚（实时回复/语音/TA 语音/小框/挂断），都带文字', await ev(`(function(){
       var ns=document.querySelectorAll('#cxVstage .cvs-acts .call-btn');
-      if (ns.length!==4) return false;
+      if (ns.length!==5) return false;
       for (var i=0;i<ns.length;i++){ var l=ns[i].querySelector('.cb-lb'); if (!l || !l.textContent) return false; }
       return true;
+    })()`));
+    ok('默认收纳：胶囊＋五枚钮都在折叠层里且折着', await ev(`(function(){
+      var p=document.querySelector('#cxVstage .cvs-foldpop');
+      return !!p && p.hidden && !!p.querySelector('.cvs-mode') &&
+        p.querySelectorAll('.cvs-acts .call-btn').length===5 &&
+        getComputedStyle(p).display==='none';
+    })()`));
+    ok('右上折叠钮在（同「展开」那套，aria-expanded=false）', await ev(`(function(){
+      var b=document.querySelector('#cxVstage .cvs-fold');
+      return !!b && b.getAttribute('aria-expanded')==='false';
+    })()`));
+    await ev(`document.querySelector('#cxVstage .cvs-fold').click()`);
+    ok('点折叠钮：胶囊摊开（.cvs-mode 可见、有字）', await ev(`(function(){
+      var p=document.querySelector('#cxVstage .cvs-foldpop');
+      var m=p.querySelector('.cvs-mode');
+      return !p.hidden && getComputedStyle(p).display!=='none' &&
+        m && getComputedStyle(m).display!=='none' && !!m.querySelector('.cm-t1').textContent;
     })()`));
     ok('半屏不要说明字：小字节点还在但收起（不挤屏幕）', await ev(`(function(){
       var ns=document.querySelectorAll('#cxVstage .cvs-acts .call-btn');
@@ -936,11 +1010,8 @@ const clamp = await ev(`(function(){
       }
       return true;
     })()`));
-    ok('增频胶囊常显（.cvs-mode）', await ev(`(function(){
-      var m=document.querySelector('#cxVstage .cvs-mode');
-      return !!m && getComputedStyle(m).display!=='none' && !!m.querySelector('.cm-t1').textContent;
-    })()`));
     ok('「更多」收纳层已撤（没有 .cvs-more / .cvs-morebtn）', await ev(`!document.querySelector('#cxVstage .cvs-more') && !document.querySelector('#cxVstage .cvs-morebtn')`));
+    ok('天气小牌搬进舞台（半屏也显示天气）', await ev(`!!document.querySelector('#cxVstage .cx-wxchip')`));
     console.log('  -- L2. 舞台照聊天页排：消息区从舞台下沿开始（不重叠）--');
     ok('消息区从舞台下沿开始', await ev(`(function(){
       var st=document.querySelector('#cxVstage').getBoundingClientRect();
@@ -1005,12 +1076,12 @@ const clamp = await ev(`(function(){
     await ev(`document.querySelector('.call-mini .cm-hang').click()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
     ok('小卡挂断后小卡摘掉（不只是通话收口）', await ev(`!document.querySelector('.call-mini')`));
-    console.log('  -- L7. 全屏页四枚真按钮＋增频胶囊（静音/免提/更多已撤） --');
+    console.log('  -- L7. 全屏页五枚真按钮＋增频胶囊（静音/免提/更多已撤；「实时回复」只视频有） --');
     await ev(`XZ.openCall('video')`);
     await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000);
-    ok('台面四枚（视频/语音、TA 语音、小框、挂断）', await ev(`(function(){
+    ok('台面五枚（实时回复/语音/TA 语音/小框/挂断）', await ev(`(function(){
       var ns=document.querySelectorAll('.call-ov .call-acts-main .call-btn');
-      if (ns.length!==4) return false;
+      if (ns.length!==5) return false;
       for (var i=0;i<ns.length;i++){ var l=ns[i].querySelector('.cb-lb'); if (!l || !l.textContent) return false; }
       return true;
     })()`));
@@ -1026,6 +1097,21 @@ const clamp = await ev(`(function(){
       var wantOn = XZ.callCfg().chatMode === 'boost';
       return m.classList.contains('is-on') === wantOn &&
         m.getAttribute('aria-pressed') === (wantOn ? 'true' : 'false');
+    })()`));
+    /* -- L7b. 视频「实时回复」开关：默认亮，点一下改成正常回复节奏；语音档没有 -- */
+    ok('视频「实时回复」默认亮', await ev(`(function(){
+      var b=document.querySelector('.call-ov [data-act="rt"]');
+      return !!b && b.classList.contains('on') && b.getAttribute('aria-pressed')==='true';
+    })()`));
+    await ev(`document.querySelector('.call-ov [data-act="rt"]').click()`);
+    ok('点一下翻成关、小字改成「按正常回复节奏」', await ev(`(function(){
+      var b=document.querySelector('.call-ov [data-act="rt"]');
+      return !!b && !b.classList.contains('on') && b.getAttribute('aria-pressed')==='false' &&
+        b.querySelector('.cb-sub').textContent.indexOf('按正常回复节奏')>=0;
+    })()`));
+    ok('关掉时小字说明它是正常节奏', await ev(`(function(){
+      var b=document.querySelector('.call-ov [data-act="rt"]');
+      return !!b && b.querySelector('.cb-lb').textContent==='实时回复';
     })()`));
     await ev(`document.querySelector('.call-ov [data-act="end"]').click()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
@@ -1075,11 +1161,11 @@ const clamp = await ev(`(function(){
        core.js asTick 通话让路闸（reason:'call'）。 */
     console.log('  -- N1. 出厂默认与夹界 --');
     await ev(`XZ.callReset()`);
-    ok('出厂 chatMode=boost、间隔 20~60 秒、掷中 70', await ev(`(function(){var c=XZ.callCfg();return c.chatMode==='boost'&&c.boostMin===20&&c.boostMax===60&&c.boostProb===70;})()`));
-    ok('夹界：min>max 拉平、chatMode 白名单（怪话回 boost）', await ev(`(function(){
-      XZ.callSet({ boostMin: 99, boostMax: 3, chatMode: '怪话' });
+    ok('出厂 chatMode=normal、每句 32 字、间隔 60~150 秒、掷中 50', await ev(`(function(){var c=XZ.callCfg();return c.chatMode==='normal'&&c.callSayMax===32&&c.boostMin===60&&c.boostMax===150&&c.boostProb===50;})()`));
+    ok('夹界：min>max 拉平、chatMode 白名单（怪话回 normal）、字数夹界', await ev(`(function(){
+      XZ.callSet({ boostMin: 99, boostMax: 3, chatMode: '怪话', callSayMax: 99999 });
       var c = XZ.callCfg();
-      return c.boostMax === 99 && c.chatMode === 'boost';
+      return c.boostMax === 99 && c.chatMode === 'normal' && c.callSayMax <= 200;
     })()`));
     await ev(`window.__asNight = XZ.nightOn; XZ.nightOn = function(){ return false; };`);   /* 免打扰真值钉开：量具什么时段跑都不红 */
     /* push 追踪器：N 段里每一句 ta 都记下调用栈前 3 帧——红的时候不用猜是谁说的 */
@@ -1170,15 +1256,20 @@ const clamp = await ev(`(function(){
 
     console.log('  -- N6. 设置面板：通话里的动静 --');
     await ev(`XZ.openCallSettings()`);
-    ok('面板有「通话里的动静」seg（两枚）', await until(`(function(){
+    ok('面板有「通话里的动静」seg（三枚：普通/高频/不加频）', await until(`(function(){
       var s=document.querySelector('#ckChatMode');
-      return !!s && s.querySelectorAll('button').length===2;
+      return !!s && s.querySelectorAll('button').length===3 &&
+        !!s.querySelector('button[data-m="normal"]') &&
+        !!s.querySelector('button[data-m="boost"]') &&
+        !!s.querySelector('button[data-m="decor"]');
     })()`, 3000));
-    ok('增频档显区间两行', await ev(`!!document.querySelector('#ck_boostMin') && !!document.querySelector('#ck_boostProb')`));
-    await ev(`(function(){var b=document.querySelector('#ckChatMode button[data-m="decor"]'); if(b) b.click(); return 1;})()`);
-    ok('切装饰档：区间两行收起、真值落 decor', await ev(`XZ.callCfg().chatMode === 'decor' && !document.querySelector('#ck_boostMin')`));
+    /* 普通档（出厂）：多一枚「每句最多几字」；boostStyle 非 custom 时不显间隔两行 */
+    await ev(`(function(){var b=document.querySelector('#ckChatMode button[data-m="normal"]'); if(b) b.click(); return 1;})()`);
+    ok('普通档：显每句字数格', await ev(`XZ.callCfg().chatMode === 'normal' && !!document.querySelector('#ck_callSayMax')`));
     await ev(`(function(){var b=document.querySelector('#ckChatMode button[data-m="boost"]'); if(b) b.click(); return 1;})()`);
-    ok('切回增频：区间两行回来', await ev(`XZ.callCfg().chatMode === 'boost' && !!document.querySelector('#ck_boostMin')`));
+    ok('切高频档：收起字数格、真值落 boost', await ev(`XZ.callCfg().chatMode === 'boost' && !document.querySelector('#ck_callSayMax')`));
+    await ev(`(function(){var b=document.querySelector('#ckChatMode button[data-m="decor"]'); if(b) b.click(); return 1;})()`);
+    ok('切装饰档：真值落 decor、字数格不显', await ev(`XZ.callCfg().chatMode === 'decor' && !document.querySelector('#ck_callSayMax')`));
     await ev(`(function(){var x=document.querySelector('.sheet .sheet-back, .sheet-full .sheet-back'); if(x) x.click(); return 1;})()`);
     await sleep(300);
 

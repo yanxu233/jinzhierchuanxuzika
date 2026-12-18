@@ -95,6 +95,12 @@ function chk(name, ok, got) {
         days: days.length,
         labels: days.map(function(d){ var t=d.querySelector('.ver-day-hd time'); return t?t.textContent:'(无)'; }),
         counts: days.map(function(d){ return d.querySelectorAll('.ver-entry').length; }),
+        dayN: days.map(function(d){ var s=d.querySelector('.ver-day-n'); return s?s.textContent:''; }),
+        itemsByDay: (function(){
+          var out = {};
+          (XZ.CHANGELOG||[]).forEach(function(e){ var d=e.d||'未注日期'; out[d] = (out[d]||0) + ((e.items||[]).length); });
+          return out;
+        })(),
         total: document.querySelectorAll('.ver-entry').length,
         timeInEntry: document.querySelectorAll('.ver-entry .ver-v time').length,
         logLen: (XZ.CHANGELOG||[]).length,
@@ -115,6 +121,22 @@ function chk(name, ok, got) {
     chk('版内不再重复写日期', m.timeInEntry === 0, m.timeInEntry);
     chk('最新日期在最前', m.firstLabel === m.firstLogDate, { firstLabel: m.firstLabel, firstLogDate: m.firstLogDate });
     chk('多版那天报出「N 版」', m.counts.some(c => c > 5), m.counts);
+    /* 报数（2026-12-04 用户：「版本更新里只写了多少版，没写多少处改动」）：
+       抬头「N 版 · M 处」，M ＝这一天所有版本 items 之和；单版只写「M 处」。
+       判据按 CHANGELOG 现算，不写死数字；反向对照＝只写「N 版」的抬头必须判不出来。 */
+    const cntOk = m.labels.every(function (lb, i) {
+      const want = m.itemsByDay[lb] || 0;
+      if (!want) return true;
+      const got = m.dayN[i] || '';
+      const mItem = /(\d+)\s*处/.exec(got), mVer = /(\d+)\s*版/.exec(got);
+      if (!mItem || Number(mItem[1]) !== want) return false;
+      if (m.counts[i] > 1) return !!mVer && Number(mVer[1]) === m.counts[i];
+      return !mVer;                       /* 单版不写「1 版」 */
+    });
+    chk('每天抬头报「N 版 · M 处」（处数＝当天条目之和）', cntOk,
+      { labels: m.labels, dayN: m.dayN, want: m.itemsByDay });
+    chk('反向对照：只写「N 版」的抬头判不出处数',
+      !/(\d+)\s*处/.test('2026-12-04  81 版') && /(\d+)\s*处/.test('2026-12-04  81 版 · 295 处'));
     chk('没有别站站名', m.banned.length === 0, m.banned);
     chk('旧提示「版本号同时写在抽屉最底下」已删', m.staleHint === false, m.staleHint);
 
@@ -135,6 +157,8 @@ function chk(name, ok, got) {
         firstOpen: first ? !first.classList.contains('is-closed') : null,
         firstEntries: first ? first.querySelectorAll('.ver-entry').length : 0,
         firstTail: first ? first.querySelectorAll('.ver-x').length : 0,
+        tails: days.map(function(d){ return d.querySelectorAll('.ver-x').length; }),
+        counts2: days.map(function(d){ return d.querySelectorAll('.ver-entry').length; }),
         tailShown: tail ? getComputedStyle(tail).display !== 'none' : null,
         closedBodyShown: b2 ? getComputedStyle(b2).display !== 'none' : null,
         firstAria: first ? first.querySelector('[data-ver-toggle]').getAttribute('aria-expanded') : null,
@@ -143,8 +167,13 @@ function chk(name, ok, got) {
     })()`);
     console.log('folds: ' + JSON.stringify(fold0));
     chk('默认只开最新一天', fold0.openDays === 1 && fold0.firstOpen === true, fold0);
-    chk('最新一天先只铺 3 版（其余 .ver-x 收起）',
-      fold0.firstTail === Math.max(0, fold0.firstEntries - 3) && fold0.firstTail > 0 && fold0.tailShown === false, fold0);
+    /* ⚠ 不写死「最新一天有 4 版以上」：2026-12-05 添到 3 版时最新一天本来就没有余量，
+       那一天该有的形状是「没有 .ver-x」。判据改成按每天自己的条数算，
+       再另找一天（>3 版）单独量折叠。 */
+    chk('每天先只铺 3 版（>3 的那天才出 .ver-x 且收起）',
+      fold0.counts2.every(function (c, i) { return fold0.tails[i] === Math.max(0, c - 3); }) &&
+      fold0.counts2.some(function (c, i) { return c > 3 && fold0.tails[i] > 0; }) &&
+      (fold0.firstEntries <= 3 || fold0.tailShown === false), fold0);
     chk('收起那天的正文不占位', fold0.closedBodyShown === false, fold0.closedBodyShown);
     chk('抬头 aria-expanded 与开合一致', fold0.firstAria === 'true', fold0.firstAria);
     chk('总开关初始写「展开全部」', fold0.allLabel === '展开全部', fold0.allLabel);
@@ -182,11 +211,14 @@ function chk(name, ok, got) {
     chk('「收起全部」把每一天都折起', fold2.closedDays === fold2.totalDays && fold2.shownBodies === 0, fold2);
     chk('收起后总开关回到「展开全部」', fold2.allLabel === '展开全部', fold2.allLabel);
 
-    /* 单点一天：先开、天内仍只三版；再点「展开这天的 N 版」才铺满 */
-    await ev(`(function(){ document.querySelector('[data-ver-toggle]').click(); })()`);
+    /* 单点一天：先开、天内仍只三版；再点「展开这天的 N 版」才铺满。
+       ⚠ 找第一个「>3 版」的那天来量：最新一天可能只有两三版（2026-12-05 就是），
+         没有余量时它本来就不该有折叠钮。 */
+    const FOLD_IDX = fold0.counts2.findIndex(function (c) { return c > 3; });
+    await ev(`(function(){ var ds=document.querySelectorAll('.ver-day'); var d=ds[${FOLD_IDX}]; (d.querySelector('[data-ver-toggle]')||d).click(); })()`);
     await sleep(200);
     const fold3 = await ev(`(function(){
-      var d = document.querySelector('.ver-day');
+      var d = document.querySelectorAll('.ver-day')[${FOLD_IDX}];
       var tail = d ? d.querySelector('.ver-x') : null;
       var hd = d ? d.querySelector('[data-ver-toggle]') : null;
       return {
@@ -199,10 +231,10 @@ function chk(name, ok, got) {
     chk('点抬头只开这一天，天内仍是三版', fold3.open === true && fold3.aria === 'true' && fold3.tailShown === false, fold3);
     chk('「展开这天的 N 版」文案带版数', /^展开这天的 \d+ 版$/.test(fold3.moreText), fold3.moreText);
 
-    await ev(`(function(){ document.querySelector('.ver-day [data-ver-more]').click(); })()`);
+    await ev(`(function(){ var d=document.querySelectorAll('.ver-day')[${FOLD_IDX}]; var b=d.querySelector('[data-ver-more]'); if(b) b.click(); })()`);
     await sleep(200);
     const fold4 = await ev(`(function(){
-      var d = document.querySelector('.ver-day');
+      var d = document.querySelectorAll('.ver-day')[${FOLD_IDX}];
       var tails = [].slice.call(d.querySelectorAll('.ver-x'));
       return {
         hiddenTails: tails.filter(function(x){ return getComputedStyle(x).display === 'none'; }).length,
@@ -214,6 +246,40 @@ function chk(name, ok, got) {
       fold4.hiddenTails === 0 && fold4.bodyShown === true, fold4);
     chk('铺满后那枚按钮改成收起口径', /^收起，只看最近 3 版$/.test(fold4.moreText), fold4.moreText);
     await shot('ver_days_fold.png');
+
+    /* v335 换皮：和公告同一套纸卡语言。大号走 sans 500（本机宋体只落 Heavy，
+       21px --f-serif+600 会粘），衬线只给小字版名；列表圆点换细横杠、tag 去胶囊。
+       反向对照：现场把旧样式写回，old 必须翻红，随后还原。 */
+    const skinJudge = `(function(){
+      var no = document.querySelector('.ver-hd .ver-no'),
+          nm = document.querySelector('.ver-name'),
+          li = document.querySelector('.ver-items li'),
+          tag = document.querySelector('.ver-tag'),
+          days = [].slice.call(document.querySelectorAll('.ver-day'));
+      if (!no || !nm || !li || !tag || days.length < 2) return null;
+      var ns = getComputedStyle(no), ms = getComputedStyle(nm), pb = getComputedStyle(li, '::before');
+      return {
+        noSans500: ns.fontFamily.indexOf('sans') >= 0 && ns.fontWeight === '500' && parseFloat(ns.fontSize) >= 18,
+        nameSerif: ms.fontFamily.indexOf('serif') >= 0,
+        dash: pb.content !== 'none' && parseFloat(pb.width) >= 3 && parseFloat(pb.height) <= 1.5,
+        plainTag: getComputedStyle(tag).borderTopWidth === '0px',
+        betweenDays: parseFloat(getComputedStyle(days[1]).borderTopWidth) >= 0.5,
+        old: ns.fontFamily.indexOf('mono') >= 0 || getComputedStyle(li).listStyleType === 'disc'
+      };
+    })`;
+    const skin = await ev(`(${skinJudge})()`);
+    chk('版本面板换皮：大号 sans500＋衬线版名＋细横杠＋发丝线',
+      !!skin && skin.noSans500 && skin.nameSerif && skin.dash && skin.plainTag && skin.betweenDays, skin);
+    const skinNeg = await ev(`(function(){
+      var no = document.querySelector('.ver-hd .ver-no'), li = document.querySelector('.ver-items li');
+      if (!no || !li) return null;
+      var a = no.style.fontFamily, b = li.style.listStyleType;
+      no.style.fontFamily = 'monospace'; li.style.listStyleType = 'disc';
+      var m = (${skinJudge})();
+      no.style.fontFamily = a; li.style.listStyleType = b;
+      return m;
+    })()`);
+    chk('反向对照：旧样式写回后判据翻红', !!skinNeg && skinNeg.old === true, skinNeg);
   } catch (e) {
     fail++;
     console.log('异常：' + (e && e.message));

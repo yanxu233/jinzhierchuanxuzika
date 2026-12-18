@@ -354,12 +354,19 @@ function ok(name, cond, extra) {
       await ev(`!document.querySelector('.drawer-item[data-k="screen"]')`), '');
     await ev(`document.querySelector('.dw-foot .dw-tool[data-k="device"]').click()`);
     await sleep(350);
-    ok('「这台设备」目录里有屏幕适配一行',
-      await ev(`!!document.querySelector('.dv-row[data-k="screen"]')`), '');
-    await ev(`document.querySelector('.dv-row[data-k="screen"]').click()`);
+    ok('反向对照：设置目录里已无屏幕适配行（2026-12-03 移进美化设置）',
+      await ev(`!document.querySelector('.dv-row[data-k="screen"]')`), '');
+    await ev(`XZ.closeSheet(); XZ.openBeautySettings('dev'); true`);
+    await sleep(600);
+    /* 2026-12-04 内嵌化：美化设置「屏幕」格里滑杆直接摊着，不再有跳转行；
+       「去聊天页调」走 sheet 老口（openScreenFit）照旧。
+       2026-12-04 二改（顶栏归一处）：dfTop 挪进「页面」格的顶栏节，dev 格只剩面板高度。 */
+    ok('美化设置「页面」格里顶栏滑杆在、「屏幕」格只剩设备件（跳转行已撤）',
+      await ev(`!!document.querySelector('.lk-pane[data-p="page"] #dfTop') && !document.querySelector('.lk-pane[data-p="dev"] #dfTop') && !document.querySelector('[data-dev="screen"]')`), '');
+    await ev(`XZ.closeSheet(); XZ.openScreenFit(); true`);
     await sleep(400);
     var sfTitle = await ev(`(document.querySelector('.sheet-full .sheet-hd b')||{}).textContent`);
-    ok('点那行开的正是「屏幕适配」整页', sfTitle === '屏幕适配', sfTitle);
+    ok('老口开的正是「屏幕适配」整页', sfTitle === '屏幕适配', sfTitle);
     await sleep(200);
     ok('屏幕适配面板开着', await ev(`!!document.querySelector('.sheet-full')`));
     await ev(`(function(){var b=document.querySelector('#sfTopGo'); if(b) b.click(); return !!b;})()`);

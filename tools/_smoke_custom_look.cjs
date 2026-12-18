@@ -158,21 +158,22 @@ function getJSON(p) {
         pane:!!bd.querySelector('.lk-pane[data-p="user"]'),
         tunes:[...bd.querySelectorAll('[data-uc-tune]')].map(b=>b.dataset.ucTune),
         useRowHidden:!!bd.querySelector('#ucUseRow').hidden }; })()`);
-    ok('B1 五个页签含「自己调」＋五种格子都在＋出厂态不摆「用这套」', b0 && b0.tabs.indexOf('user') >= 0 && b0.pane && b0.tunes.length === 5 && b0.useRowHidden, JSON.stringify(b0));
+    ok('B1 五个页签含「自己调」＋四格微调都在（2026-12-03 起字号归「气泡」页滑杆，不在这页）＋出厂态不摆「用这套」',
+      b0 && b0.tabs.indexOf('user') >= 0 && b0.pane && b0.tunes.length === 4 && b0.tunes.indexOf('fs') < 0 && b0.useRowHidden, JSON.stringify(b0));
 
     const b1 = await ev(`(() => {
       const bd = document.querySelector('.sheet-bd');
-      const box = bd.querySelector('[data-uc-tune="fs"]');
-      box.querySelectorAll('button')[3].click();  // 大 = 17px
+      const box = bd.querySelector('[data-uc-tune="pad"]');
+      box.querySelectorAll('button')[3].click();  // 松 = 15px 19px
       const c = XZ.CustomLook.cfg();
       const tag = document.getElementById('xzCustomCSS');
-      return { fs:c.tw.fs, on:c.on, cls:document.documentElement.classList.contains('xz-uc'),
-        cx:tag.textContent.indexOf('html.xz-uc .cx .msg-bubble{font-size:17px;') >= 0,
-        pv:tag.textContent.indexOf('html.xz-uc .lk-pv .msg-bubble{font-size:17px;') >= 0,
+      return { pad:c.tw.pad, on:c.on, cls:document.documentElement.classList.contains('xz-uc'),
+        cx:tag.textContent.indexOf('html.xz-uc .cx .msg-bubble:where(:not(.askc):not(.svyc):not(.divine):not(.calmc):not(.invitec)){padding:15px 19px;') >= 0,
+        pv:tag.textContent.indexOf('html.xz-uc .lk-pv .msg-bubble:where(:not(.askc):not(.svyc):not(.divine):not(.calmc):not(.invitec)){padding:15px 19px;') >= 0,
         checked:bd.querySelector('#ucOn').checked,
         useRowShown:!bd.querySelector('#ucUseRow').hidden };
     })()`);
-    ok('B2 点格子写白名单值＋「用这套」自动现身并打开＋两条作用域都上墙', b1 && b1.fs === '17px' && b1.on === true && b1.cls === true && b1.cx === true && b1.pv === true && b1.checked === true && b1.useRowShown, JSON.stringify(b1));
+    ok('B2 点格子写白名单值＋「用这套」自动现身并打开＋两条作用域都上墙', b1 && b1.pad === '15px 19px' && b1.on === true && b1.cls === true && b1.cx === true && b1.pv === true && b1.checked === true && b1.useRowShown, JSON.stringify(b1));
 
     const b2 = await ev(`(() => {
       XZ.data.settings.look.custom.tw.fs = 'font-size:999px;color:red';  // 手改脏值
@@ -199,7 +200,7 @@ function getJSON(p) {
       const css = document.getElementById('xzCustomCSS').textContent;
       return { hasRule:css.indexOf('border-radius:2px') >= 0, hasImport:css.indexOf('@import') >= 0,
         count:document.querySelector('#ucCount').textContent,
-        scoped:css.indexOf('html.xz-uc .cx .msg-bubble{border-radius:2px}') >= 0 };
+        scoped:css.indexOf('html.xz-uc .cx .msg-bubble:where(:not(.askc):not(.svyc):not(.divine):not(.calmc):not(.invitec)){border-radius:2px}') >= 0 };
     })()`);
     ok('C1 即时生效＋@import 被剥＋作用域包裹＋字数在变', c1 && c1.hasRule && !c1.hasImport && c1.scoped && /\d+ \/ 40000/.test(c1.count), JSON.stringify(c1));
 

@@ -26,6 +26,39 @@
   var root = document.documentElement;
   var vv = window.visualViewport || null;
   var kb = 0, last = -1, queued = false, nudging = false;
+  /* 重画兜底只留给安卓 WebView（2026-12-04）：
+     下面 kickRepaint 那段是红米 K80 APK「键盘起落之后整页只剩底色」的补丁，
+     挪 body 透明度会逼整棵树重新合成一次。iOS 没有那条病，跟着键盘
+     每 60ms 重合成一遍整页（渐变底＋雪层＋毛玻璃）就是纯掉帧。
+     用户（iPhone 15 Pro Max）「点输入框掉帧」——这一路在 iOS 上关掉。 */
+  var ANDROID = /Android/i.test(String(navigator.userAgent || ''));
+  var layoutCache = 0;   /* 布局视口高（dvh）的缓存：键盘动画里它不变，别每帧量一遍 */
+  /* 「有输入焦点时版面有没有矮掉」用的基准（2026-12-03）。
+     adjustResize 型 ROM（不少安卓 WebView／APK）会把布局视口与
+     visualViewport 一起缩小：底栏本来就被顶到键盘上方，px 恒为 0、
+     data-kb 不挂——v129「打字时收起功能栏」那条让位规则因此失效
+     （用户报：提问面板里敲字时，功能行与输入行还杵在键盘上方）。
+     这里另记一份无焦点时的版面高：键盘把版面压矮 90 以上就当它开着，
+     只写 data-ime 给 CSS 让位用，不参与任何高度补偿。 */
+  var baseH = 0, baseW = 0, lastIme = false;
+  /* 最近一次「编辑中」量到的可视区（2026-12-02，屏幕诊断读它）。
+     键盘收起之后这些读数就没了：焦点期间每一拍记一份，事后也能回答
+     「当时到底量到了多少」——iPhone 上「礼物留言框被键盘盖住」就是靠它定位的。 */
+  var lastFocus = null;
+  /* 原生报上来的键盘高（CSS px，已扣掉内容层吃过的 padding，2026-12-02 荣耀 X50）。
+     荣耀 MagicOS 那批 ROM 既不缩布局视口、visualViewport 也不缩，上面那条差恒为 0
+     （用户：「底部输入框会被键盘遮挡」）：只能由原生 MainActivity 的键盘探针把
+     真高度推下来，这里补上去。 */
+  var nkb = 0;
+  /* ④ 浏览器全屏模式的键盘（2026-12-04 红米 K80 Chrome）：Fullscreen API
+     全屏时安卓 Chrome 弹键盘**不缩任何视口**——布局与 visualViewport 都不动，
+     ①②全量不到差（真机诊断：焦点在框里、vv=783=inner=783、--xzk-kb=0），
+     底栏照旧锚在物理屏底被键盘整个盖住。VirtualKeyboard API（Chrome 94+）
+     在全屏里开 overlaysContent 是行为中性的（键盘本来就盖着），geometrychange
+     会把真实高度报上来——存 vkbH，measure 里照原生那一路原样补。
+     退出全屏立刻关掉并清零，非全屏浏览（vv 照旧缩）行为一字不变。 */
+  var vkb = null, vkbH = 0;
+  try { vkb = navigator.virtualKeyboard || null; } catch (e) { vkb = null; }
   var probe = document.createElement('div');
   probe.id = 'xzkVpProbe';
   probe.setAttribute('aria-hidden', 'true');
@@ -33,8 +66,10 @@
   (document.body || root).appendChild(probe);
 
   function dynamicHeight() {
+    if (layoutCache > 0) return layoutCache;
     var h = probe.getBoundingClientRect().height;
-    return h > 0 ? h : window.innerHeight;
+    layoutCache = h > 0 ? h : (window.innerHeight || 0);
+    return layoutCache;
   }
 
   /* 安卓 WebView 的老毛病（2026-11-26 红米 K80 APK）：键盘弹起／收起之后
@@ -82,15 +117,83 @@
     return tag === 'input' || tag === 'textarea' || tag === 'select';
   }
 
+  function fsActive() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
   function measure() {
     var px = 0;
-    if (vv && editable(document.activeElement)) {
-      var layoutH = dynamicHeight();
-      px = Math.round(layoutH - vv.height - (vv.offsetTop || 0));
+    var active = document.activeElement;
+    var focused = editable(active);
+    var layoutAll = dynamicHeight();
+    var innerAll = window.innerHeight || layoutAll;
+    var shortSide = Math.min(layoutAll, innerAll);
+    /* 无焦点时记基准；宽度一起变了（转屏）不算键盘，别把横竖切换读成键盘。 */
+    if (!focused) { baseH = shortSide; baseW = window.innerWidth || 0; }
+    var imeByLayout = focused && baseH > 0 &&
+      Math.abs((window.innerWidth || 0) - baseW) <= 60 &&
+      (baseH - shortSide) > 90;
+    if (vv && focused) {
+      var layoutH = layoutAll;
+      var inner = innerAll;
+      var vh = Number(vv.height) || layoutH;
+      var off = Number(vv.offsetTop) || 0;
+      /* ① 老口径：可视区下缘到布局视口下缘的那一截（被键盘盖住的）。
+         ② iPhone 独立窗口（加到主屏）：iOS 26 下 100dvh 不跟键盘缩，
+            innerHeight 缩了而 dvh 没缩 —— 这时 ① 恒等于 0（键盘明明弹着，
+            算出来 0，壳不缩，「写给 X 的话」连同页脚被键盘压住）。
+            只有差得明显（>90px）才认它，浏览器工具栏动画、捏合缩放都在几十像素里。
+         ⚠ 两条取最大；别把 ① 换成 dvh−vv.height（没减 offsetTop）——
+           iOS 把页面往上推时那一式会多扣一整屏，壳底下凭空空出一块。 */
+      px = Math.round(layoutH - vh - off);
+      var byInner = Math.round(layoutH - Math.min(layoutH, inner));
+      if (byInner > 90) px = Math.max(px, byInner);
+      /* ③ 原生报的键盘高（荣耀 MagicOS／Nova13 APK：①②都量不到差）。
+         原生报的**已经是「键盘还盖着 WebView 的那一截」**（MainActivity 的
+         coveredByKeyboardPx：内容层 padding 让掉的、ROM 缩窗口让掉的都算过了），
+         所以原样取——别再拿 screen.height 去减「布局已经矮掉的高度」：
+         那一截正是 padding 造成的，减第二遍会把该补的像素抹成 0
+         （2026-12-02 Nova13 APK「打字时底栏被键盘挡住」就是这一条）。
+         ⚠ 但原生数也可能**报大**（2026-12-02 荣耀 500 Pro：键盘实际 372，
+           IME 窗口上方一段透明区被算进去，报到 582）：`.app` 会比键盘上沿
+           再多收一截，稿纸下面空出一条灰的，点它还会把输入法收掉。
+           所以再夹一道上限：visualViewport 真的缩过（比布局矮 90 以上）时，
+           原生数最多补到「布局视口 − 可视区下缘」＝键盘上沿，多出来的不认。
+           ⚠ 只在 vv 明显缩过时才夹：荣耀 X50／Nova13 那批 vv 不缩的 ROM
+             这一条不生效，原生数照旧原样补，否则底栏又回到键盘后面。 */
+      if (nkb > 0) {
+        var nativeApply = nkb;
+        var visBottom = vh + off;
+        if (visBottom > 0 && visBottom < layoutH - 90) {
+          nativeApply = Math.min(nativeApply, Math.max(0, Math.round(layoutH - visBottom)));
+        }
+        px = Math.max(px, nativeApply);
+      }
+      /* ④ 全屏模式里 VirtualKeyboard 报的键盘高（照原生那一路原样取）。
+         守卫只在真全屏里认：overlaysContent 只随 fullscreenchange 开关，
+         退出全屏就清零，几何残留不该在别处生效。末尾的整体上限
+         （键盘最多四分之三屏）对它一样生效。 */
+      if (vkbH > 0 && fsActive()) px = Math.max(px, vkbH);
+      lastFocus = {
+        at: Date.now(), layoutH: Math.round(layoutH), vvH: Math.round(vh),
+        vvTop: Math.round(off), inner: Math.round(inner), pix: Math.round(px),
+        byInner: byInner, nativeKb: nkb, vkb: vkbH,
+        active: (document.activeElement && (document.activeElement.id ||
+          document.activeElement.tagName || '')) + ''
+      };
       /* 输入法候选条 ＋ 浏览器工具栏偶尔也会计入差值；
          键盘最多占四分之三屏，再多就不是键盘了，别把壳压成一条。 */
       if (!isFinite(px)) px = 0;
       px = Math.max(0, Math.min(px, Math.round(layoutH * 0.75)));
+    }
+    /* 「键盘开着」＝需要补偿（px>0）或 ROM 已经把版面缩掉（adjustResize）。
+       后者不写在 data-kb／--xzk-kb 上：那两样只表示「网页还要补多少」，
+       写 0 反而会让根滚动守卫与诊断误判。data-ime 只给让位用的显隐。 */
+    var ime = px > 0 || imeByLayout;
+    if (ime !== lastIme) {
+      lastIme = ime;
+      if (ime) root.setAttribute('data-ime', '1');
+      else root.removeAttribute('data-ime');
     }
     if (px === last) return;   /* 读数没变就不惊动面板，也不必重画 */
     var was = last;
@@ -112,7 +215,39 @@
     }
     if (px > 0) pullRootBack();
     announce();
-    if (was >= 0) kickRepaint();
+    /* 键盘量到新高（或第一次弹起）时，把正在输入的框滚进可见区。
+       键盘是动画弹的，动画中途量到的可见区还偏大；以前每变一次就排三拍
+       （0 / 260 / 620ms），逐帧跟手之后会排出几十枚定时器——改成「停稳后再补」：
+       最后一次变化之后 200ms 滚一次，再过 360ms 再滚一次（总窗口与原来相当）。
+       ⚠ 别退回「每变一拍排三枚」：iOS 上 250ms 里有十几拍。 */
+    if (px > 0 && px !== was) {
+      /* 第一次弹起（0 → >0）当场补一拍：键盘刚起，正在输入的那只框可能就压在
+         键盘后面；之后的逐帧变化不跟着滚（每帧滚一次会把列表拽得一跳一跳），
+         交给 scheduleSettle 在停稳后补两拍。 */
+      if (was <= 0) {
+        ensureVisible();
+        if (XZ.caretAfterLayout) XZ.caretAfterLayout();
+      }
+      scheduleSettle();
+    }
+    if (was >= 0 && ANDROID) kickRepaint();
+  }
+
+  /* 停稳后的补滚＋光标归位（合并同一拍的多次变化） */
+  var settleT = 0, settleT2 = 0;
+  function scheduleSettle() {
+    if (settleT) clearTimeout(settleT);
+    if (settleT2) { clearTimeout(settleT2); settleT2 = 0; }
+    settleT = setTimeout(function () {
+      settleT = 0;
+      ensureVisible();
+      if (XZ.caretAfterLayout) XZ.caretAfterLayout();
+      settleT2 = setTimeout(function () {
+        settleT2 = 0;
+        ensureVisible();
+        if (XZ.caretAfterLayout) XZ.caretAfterLayout();
+      }, 360);
+    }, 200);
   }
 
   function schedule() {
@@ -120,6 +255,94 @@
     queued = true;
     /* 键盘是动画弹起来的，读得太早会量到半高；下一帧再量，resize 会连着来。 */
     requestAnimationFrame(function () { queued = false; measure(); });
+  }
+
+  /* ---------- 键盘动画的跟手（2026-12-02 起；2026-12-04 改成逐帧） ----------
+     用户报「聊天点开键盘时屏幕会剧烈弹跳，顶端瞬间弹出大面积白色又拉回」。
+     录屏逐帧＋量具：键盘那 250ms 的弹起／收起里，iOS 的 visualViewport
+     **只在动画收尾报一次 resize**（中间不报），于是 --xzk-kb 一拍跳到位——
+     弹起时底栏先被键盘压着、再整块跳上来；收起时 .app 还矮着（底下空出
+     一大块白），末了才跳回满高。读着就是「剧烈弹跳」。
+     第一版补的是一枚 60ms 的钟。用户（iPhone 15 Pro Max · 2026-12-04）仍报
+     「输入框和底部有明显分离跳动感」：探针（_scratch/xz_ios_kb_probe.cjs）量到
+     250ms 的动画里壳高只改 **3 次**，底栏与键盘上沿最大差 **177px**——一拍跳
+     80px，手看得很清楚。60ms 对 250ms 的动画只有四拍，根本连不成线。
+     现在改成**逐帧**：有输入焦点时挂 rAF，每帧只读 vv.height / offsetTop，
+     读数没变 measure 自己返回；连读 10 帧（约 160ms）都没变化就收钟。
+     ⚠ 别退回 setInterval(60)：那是掉帧与「分离跳动」的直接来源。
+     ⚠ 也别做成常驻 rAF：停稳就收，新焦点（focusin / pointerdown）再起。
+     ⚠ 也别只靠 resize——iOS 恰恰不按帧报它（安卓 WebView 是报的，两条都在）。
+     ⚠ 起钟不能只挂 focusin：焦点事件是**排在当前任务之后**才派的，量具在
+       同一拍里 focus() 完读 activeElement 已经变了、focusin 却还没到；
+       真机上「点一下输入框」也可能来得比键盘晚。所以在 pointerdown/touchstart
+       这一拍就先起钟（那时 activeElement 还没换，头几拍空转不写值），
+       再靠 focusin 兜一道。 */
+  var kbRaf = 0, kbIdle = 0, kbLive = 0;
+  function trackTick() {
+    kbRaf = 0;
+    if (!kbLive) return;
+    var before = last;
+    measure();
+    if (last === before) {
+      /* 停稳：没焦点时 10 帧就收；焦点还在框里再等 120 帧（约 2 秒）——
+         键盘可能起得慢（iOS 首拍、切输入法），别在它露头之前把钟收了。
+         2 秒之后读数仍不动就收钟，不做常驻 rAF；focusin／pointerdown 会再起。 */
+      var still = editable(document.activeElement);
+      if (++kbIdle >= (still ? 120 : 10) && (still || kb <= 0)) { stopTrack(); return; }
+    } else kbIdle = 0;
+    if (kbLive) kbRaf = requestAnimationFrame(trackTick);
+  }
+  function startTrack() {
+    kbIdle = 0;
+    kbLive = 1;
+    if (!kbRaf) kbRaf = requestAnimationFrame(trackTick);
+  }
+  function stopTrack() {
+    kbLive = 0;
+    kbIdle = 0;
+    if (kbRaf) { cancelAnimationFrame(kbRaf); kbRaf = 0; }
+  }
+
+  /* ---------- 键盘开着时把正在输入的框滚进可见区（2026-12-02） ----------
+     用户（nova14 · APK）：「输入时输入框会被挡住」。
+     安卓边到边下键盘只缩 visualViewport、不缩布局视口，浏览器那条
+     「把聚焦元素滚进视野」因此不会触发；--xzk-kb 只把 .app 收短，
+     页面里自己滚的 .vbody（写信稿纸、字卡库组内搜索、信箱搜索）照旧停在
+     原位，光标那一行就落在键盘后面。
+     这里补一次：从聚焦的输入框往上找第一个真能滚的祖先（overflow auto/scroll
+     且内容超高），把它滚到「框的下缘在可见区下缘之上」；一个可滚祖先都没有
+     说明这一块由 --xzk-kb 的壳高负责（弹层都长在 .app 里），什么都不做。
+     visibleBottom 只有量具会传：真机上取 visualViewport 的下缘。 */
+  function visibleBottomNow() {
+    if (vv) return vv.height + (vv.offsetTop || 0);
+    return window.innerHeight || 0;
+  }
+  function ensureVisible(el, visibleBottom) {
+    el = el || document.activeElement;
+    if (!editable(el)) return false;
+    /* 组词中不挪版面：滚动/重排会把输入法的落点甩到末尾（core 的 isComposing） */
+    if (XZ.isComposing && XZ.isComposing()) return false;
+    var bot = visibleBottom == null ? visibleBottomNow() : visibleBottom;
+    var pad = 10;
+    var r = el.getBoundingClientRect();
+    if (r.bottom + pad <= bot && r.top >= -pad) return false;
+    for (var n = el.parentElement; n && n !== root; n = n.parentElement) {
+      var cs = null;
+      try { cs = getComputedStyle(n); } catch (e) { cs = null; }
+      if (!cs) continue;
+      var oy = cs.overflowY;
+      if (oy !== 'auto' && oy !== 'scroll') continue;
+      if (n.scrollHeight <= n.clientHeight + 1) continue;
+      var nr = n.getBoundingClientRect();
+      /* 这块自己能露出来的下缘＝自身下缘与键盘上缘取小 */
+      var nBot = Math.min(nr.bottom, bot) - pad;
+      var delta = 0;
+      if (r.bottom > nBot) delta = r.bottom - nBot;
+      else if (r.top < nr.top + pad) delta = r.top - (nr.top + pad);
+      if (delta) n.scrollTop += Math.round(delta);
+      return true;
+    }
+    return false;
   }
 
   /* ---------- 根滚动层守卫（2026-11-28 红米 K80 APK 第四报） ----------
@@ -196,18 +419,95 @@
       try {
         /* vv 的 scroll 在键盘动画／滚聊天时一帧好几发，喂给同一个 scheduler
            只会把量测排满；高度变化 resize 一定报，scroll 这条索性不挂。 */
-        vv.addEventListener('resize', schedule);
+        vv.addEventListener('resize', function () {
+          layoutCache = 0;   /* 转屏／浏览器工具栏伸缩时布局高真会变 */
+          schedule();
+        });
       } catch (e) {
-        vv.onresize = schedule;
+        vv.onresize = function () { layoutCache = 0; schedule(); };
       }
-      window.addEventListener('resize', schedule);
-      window.addEventListener('focusin', schedule);
+      window.addEventListener('resize', function () { layoutCache = 0; schedule(); });
+      /* iOS 独立窗口里键盘弹起后页面会被往上推（只有 visualViewport 的 scroll，
+         高度可能不再变）：不挂这一路，measure 就停在「没键盘」那一拍上。
+         schedule 自带一帧去重、measure 读数没变就不写入，连发也不会抖。 */
+      try { vv.addEventListener('scroll', schedule); } catch (e) {}
+      /* 键盘已经开着时再点另一只框（键盘高度不跟着变、measure 量不到差）：
+         这里也得补一次，否则新框同样落在键盘后面。
+         startTrack：iOS 那 250ms 的键盘动画不按帧报 resize，靠逐帧跟手（见上）。 */
+      window.addEventListener('focusin', function () {
+        startTrack();
+        schedule();
+        if (kb > 0) { ensureVisible(); setTimeout(ensureVisible, 120); }
+      });
+      /* 手指按下就起钟：focusin 要等当前任务之后才派，那时键盘可能已经起动画了。
+         目标本身或它所在的那一圈是输入控件才算（点消息、点空白不起钟）。 */
+      function nearEditable(t) {
+        if (!t || t.nodeType !== 1) return false;
+        if (editable(t)) return true;
+        try { return !!(t.closest && t.closest('label,input,textarea,select,[contenteditable]')); } catch (e) { return false; }
+      }
+      ['pointerdown', 'touchstart', 'mousedown'].forEach(function (name) {
+        document.addEventListener(name, function (e) { if (nearEditable(e.target)) startTrack(); }, true);
+      });
       window.addEventListener('focusout', function () { setTimeout(schedule, 0); });
-      window.addEventListener('orientationchange', function () { setTimeout(schedule, 250); });
+      /* 切后台时 rAF 会停摆，回来重开；焦点还在框里就接着跟手。 */
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopTrack();
+        else if (editable(document.activeElement)) startTrack();
+      });
+      window.addEventListener('orientationchange', function () {
+        layoutCache = 0;
+        setTimeout(schedule, 250);
+      });
+      /* ---------- 浏览器全屏模式的键盘（2026-12-04 红米 K80 Chrome）----------
+         全屏（Fullscreen API）时 Chrome 弹键盘不缩任何视口，①②量不到差，
+         底栏被键盘整个盖住。VirtualKeyboard API 在全屏里开 overlaysContent
+         是行为中性的，还能从 geometrychange 拿到真高度。
+         ⚠ overlaysContent 只随 fullscreenchange 开关：进全屏开、退全屏关＋
+           清零——别常开，非全屏下键盘本来会缩 vv，常开会把那条路径整个改掉。
+         ⚠ geometrychange 只在高度真变时 schedule，读数没变不惊动面板。
+         老内核没有 virtualKeyboard 时整段空转，行为与从前一致。 */
+      if (vkb) {
+        function fsVkbSync() {
+          var on = fsActive();
+          try { vkb.overlaysContent = on; } catch (e) {}
+          if (!on && vkbH) vkbH = 0;
+          schedule();
+        }
+        document.addEventListener('fullscreenchange', fsVkbSync);
+        document.addEventListener('webkitfullscreenchange', fsVkbSync);
+        try {
+          vkb.addEventListener('geometrychange', function () {
+            var h = 0;
+            try { h = Math.round(Number(vkb.boundingRect && vkb.boundingRect.height) || 0); } catch (e) { h = 0; }
+            if (!isFinite(h) || h < 0) h = 0;
+            if (h !== vkbH) { vkbH = h; schedule(); }
+          });
+        } catch (e) {}
+      }
     },
+    /* 原生推下来的键盘高（CSS px，0＝收起）。只有 APK 壳的 MainActivity 键盘探针会调：
+       网页这一路量不到差（荣耀 MagicOS 不缩布局视口／visualViewport）时靠它补。
+       浏览器里没人调，nkb 恒为 0，行为与从前一字不差。 */
+    nativeKb: function (px) {
+      px = Math.round(Number(px) || 0);
+      if (!isFinite(px) || px < 0) px = 0;
+      if (px === nkb) return;
+      nkb = px;
+      schedule();
+    },
+    /* 量具钩：原生报的键盘高（CSS px）。 */
+    nativeKbNow: function () { return nkb; },
     /* 量具钩：当前补偿了多少像素（px 数值，不是字符串）。 */
     keyboard: function () { return kb; },
+    /* 量具钩：跟手钟状态（live＝在跑、idle＝连着几帧没变化、last＝上一拍补偿）。 */
+    track: function () { return { live: kbLive, idle: kbIdle, raf: !!kbRaf, last: last }; },
     /* 量具钩：键盘开着时根滚动层被 touchmove 闸拦下的手势数。 */
-    panBlocked: function () { return panBlockedCount; }
+    panBlocked: function () { return panBlockedCount; },
+    /* 量具钩／别处手动补位：把 el（默认当前焦点）滚进可见区。
+       第二参数只在量具里传，真机上按 visualViewport 算。 */
+    ensureVisible: function (el, visibleBottom) { return ensureVisible(el, visibleBottom); },
+    /* 屏幕诊断用：最近一次「有输入焦点」时量到的可视区读数（键盘收起后也读得到）。 */
+    lastFocus: function () { return lastFocus; }
   };
 })();

@@ -8,7 +8,7 @@
       a) TA 抽话的旧口径 XZ.pokeGroups() 一组都不剩（反向对照：
          旧面板用的就是它，总闸一关整块掏空＝用户报的「导入了却不显示」）；
       b) 面板新口径 XZ.pokeGroupsFor() 照样把组都端出来。
-   2. 面板形制（照言字卡）：抬头 公用/专属/我的 三枚页签（2026-11-21 加「我的」）
+   2. 面板形制（照言字卡）：抬头 大众/公用/专属/我的 四枚页签（2026-11-21 加「我的」，2026-12-04 补「大众」）
       ＋ 分组 chips（带张数）＋ 选中组的卡列表（2026-11-20 起两列网格）；
       头一条永远是「只是拍一拍」。
    3. 导入的组出现在 chips 里，点哪组看哪组。
@@ -168,8 +168,8 @@ function ok(name, cond, extra) {
     await ev(`(function(){var a=document.querySelector('.msg.msg-in .mav'); if(a) a.click(); return true;})()`);
     await sleep(300);
     ok('面板开着', await ev(`!document.querySelector('#pokePanel').hidden`));
-    ok('抬头有 公用/专属/我的 三枚页签',
-      await ev(`(function(){var b=document.querySelectorAll('#pokePanel .stk-books button');return b.length===3 && b[0].textContent==='公用' && b[1].textContent==='专属' && b[2].textContent==='我的';})()`));
+    ok('抬头有 大众/公用/专属/我的 四枚页签',
+      await ev(`(function(){var b=document.querySelectorAll('#pokePanel .stk-books button');return b.length===4 && b[0].textContent==='大众' && b[1].textContent==='公用' && b[2].textContent==='专属' && b[3].textContent==='我的';})()`));
     const chipTxt = await ev(`Array.from(document.querySelectorAll('#pokePanel .pk-chip')).map(function(c){return c.textContent;}).join(' | ')`);
     ok('公用书 chips 里有导入组（带张数）',
       /导入拍/.test(chipTxt) && /\d/.test(chipTxt), chipTxt);
@@ -211,6 +211,131 @@ function ok(name, cond, extra) {
     await sleep(250);
     const again = await ev(`(function(){var g=XZ.groups().filter(function(x){return x.name==='宝宝专属';})[0]; return g.cards.length;})()`);
     ok('同一句再存一次不重复入库', again === after, after + ' -> ' + again);
+
+    /* 5b. 念法的归属（2026-12-05 用户口径）：
+       大众/公用/专属这三本书的拍一拍组，念法在**字卡库这一组里**设
+       （组详情那一排＋组设置里同一排）；聊天页面板对这三本只读报一句，
+       另给「去字卡库改」直落那一组。只有「我的」不在库里，四档与「本组绑定」留在面板。 */
+    const srcCards = fs.readFileSync(path.join(ROOT, 'js/view-cards.js'), 'utf8');
+    const srcCx = fs.readFileSync(path.join(ROOT, 'js/view-chuanxun.js'), 'utf8');
+    ok('字卡库：组详情与组设置里都摆「念法」一排',
+      /pkFmtRowHtml\(g, 'lgPkFmt'\)/.test(srcCards) && /pkFmtRowHtml\(g, 'gsPkFmt'\)/.test(srcCards));
+    ok('聊天页面板：库里三本书只读报念法＋去字卡库改',
+      /pk-fmt-ro/.test(srcCx) && /data-act="pk-golib"/.test(srcCx));
+    /* 先在「我的」造一组一张（等会儿回面板用） */
+    const myPokeGid = await ev(`(function(){
+      var g = XZ.myPokeAddGroup('我的手');
+      XZ.myPokeAddCards(g.id, ['碰了碰宝宝的手']);
+      return g.id;
+    })()`);
+    const impGid = await ev(`(function(){var g=XZ.groups().filter(function(x){return x.name==='导入拍';})[0]; return g?g.id:'';})()`);
+    /* 切到公用书：只读行在，四档不在 */
+    await ev(`(function(){var b=Array.from(document.querySelectorAll('#pokePanel .stk-books button')).find(function(x){return x.textContent==='公用';}); b.click(); return true;})()`);
+    await sleep(250);
+    await ev(`(function(){var c=Array.from(document.querySelectorAll('#pokePanel .pk-chip')).find(function(x){return x.textContent.indexOf('导入拍')>=0;}); c.click(); return true;})()`);
+    await sleep(250);
+    ok('库里三本书的面板只报念法，不摆四档',
+      await ev(`(function(){var p=document.querySelector('#pokePanel'); return !!p.querySelector('.pk-fmt-ro') && p.querySelectorAll('.pk-fmt-b').length===0;})()`));
+    ok('只读行写着「跟着默认」并带「去字卡库改」',
+      await ev(`(function(){var p=document.querySelector('#pokePanel'); var s=p.querySelector('.pk-fmt-ro .pk-fmt-st'); var b=p.querySelector('[data-act="pk-golib"]'); return !!s && s.textContent.indexOf('跟着默认')>=0 && !!b;})()`));
+    /* 点「去字卡库改」：面板收，直落这一组详情 */
+    await ev(`(function(){document.querySelector('#pokePanel [data-act="pk-golib"]').click(); return true;})()`);
+    await sleep(750);
+    ok('「去字卡库改」直落这一组详情',
+      await ev(`decodeURIComponent(location.hash).indexOf('scope=public')>=0 && decodeURIComponent(location.hash).indexOf('拍一拍')>=0 && decodeURIComponent(location.hash).indexOf(${JSON.stringify('gid=' + impGid)})>=0 && !!document.querySelector('.lib-pkfmt')`),
+      await ev(`decodeURIComponent(location.hash)`));
+    ok('组详情里有一排「拍一拍的念法」（跟随默认＋四档）',
+      await ev(`(function(){var b=document.querySelectorAll('#lgPkFmt .lib-pkfmt-seg button'); return b.length===5 && b[0].textContent==='跟随默认' && b[4].textContent==='自定义';})()`));
+    ok('没绑时「跟随默认」亮着',
+      await ev(`document.querySelector('#lgPkFmt .lib-pkfmt-seg [data-pkfmt=""]').classList.contains('on')`));
+    await ev(`(function(){document.querySelector('#lgPkFmt .lib-pkfmt-seg [data-pkfmt="raw"]').click(); return true;})()`);
+    await sleep(300);
+    ok('在组里点「原文」就落进设置', (await ev(`XZ.pokeFmtBound(${JSON.stringify(impGid)})`)) === 'raw');
+    ok('状态句改口「这一组单独用原文」',
+      await ev(`document.querySelector('#lgPkFmt .lib-pkfmt-st').textContent.indexOf('原文')>=0`));
+    /* 回列表：行上带念法小标 */
+    await ev(`(function(){document.querySelector('#lgBack').click(); return true;})()`);
+    await sleep(300);
+    ok('组列表行带「原文」小标',
+      await ev(`(function(){var r=document.querySelector('.lib-brow[data-g="${impGid}"]'); var t=r?r.querySelector('.nm .tag'):null; return !!t && t.textContent==='原文';})()`));
+    /* 长按/右键 → 设置 里也有一排（与组详情同一口，改完就地改口） */
+    await ev(`(function(){var r=document.querySelector('.lib-brow[data-g="${impGid}"]'); r.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})); return true;})()`);
+    await sleep(400);
+    await ev(`(function(){var b=document.querySelector('#qkSet'); if(b) b.click(); return true;})()`);
+    await sleep(400);
+    ok('组设置里也有「拍一拍的念法」一排',
+      await ev(`(function(){var s=document.querySelector('.sheet-bd .lib-pkfmt'); return !!s && s.querySelectorAll('.lib-pkfmt-seg [data-pkfmt]').length===5;})()`));
+    await ev(`(function(){document.querySelector('.sheet-bd .lib-pkfmt-seg [data-pkfmt="subj"]').click(); return true;})()`);
+    await sleep(300);
+    ok('组设置里改「加名字」就落账且状态句就地改口',
+      (await ev(`XZ.pokeFmtBound(${JSON.stringify(impGid)})`)) === 'subj' &&
+      (await ev(`document.querySelector('.sheet-bd .lib-pkfmt-st').textContent.indexOf('加名字')>=0`)));
+    await ev(`(function(){document.querySelector('.sheet-bd .lib-pkfmt-seg [data-pkfmt=""]').click(); return true;})()`);
+    await sleep(300);
+    ok('组设置里「跟随默认」解掉这一组的绑定', (await ev(`XZ.pokeFmtBound(${JSON.stringify(impGid)})`)) === '');
+    await ev(`XZ.closeSheet(); 1`);
+    await sleep(300);
+
+    /* 回聊天页，进「我的」书：四档＋本组绑定仍在这里 */
+    await ev(`location.hash='#/home'; 1`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`!!document.querySelector('.view.cx')`).catch(() => false)) break;
+      await sleep(150);
+    }
+    await sleep(450);
+    await ev(`(function(){var a=document.querySelector('.msg.msg-in .mav'); if(a) a.click(); return true;})()`);
+    await sleep(350);
+    ok('回到聊天页：面板还能开', await ev(`!document.querySelector('#pokePanel').hidden`));
+    await ev(`(function(){var b=Array.from(document.querySelectorAll('#pokePanel .stk-books button')).find(function(x){return x.textContent==='我的';}); b.click(); return true;})()`);
+    await sleep(250);
+    await ev(`(function(){var c=Array.from(document.querySelectorAll('#pokePanel .pk-chip')).find(function(x){return x.textContent.indexOf('我的手')>=0;}); if(c)c.click(); return true;})()`);
+    await sleep(250);
+
+    /* 5b. 发送效果（2026-12-04，2026-12-05 起只留在「我的」）：四档、预览跟着变、
+       能绑到本组、模板可存、发送落档 */
+    ok('「我的」书底部有「发送效果」四档',
+      await ev(`Array.from(document.querySelectorAll('#pokePanel .pk-fmt-b')).map(function(b){return b.dataset.fmt;}).join(',') === 'std,raw,subj,tpl'`));
+    const prevStd = await ev(`(function(){var r=document.querySelector('#pokePanel .pk-list .pk-i[data-a]:not([data-a=""]) .pk-line');return r?r.textContent.trim():'';})()`);
+    await ev(`(function(){document.querySelector('#pokePanel .pk-fmt-b[data-fmt="raw"]').click(); return true;})()`);
+    await sleep(220);
+    const prevRaw = await ev(`(function(){var r=document.querySelector('#pokePanel .pk-list .pk-i[data-a]:not([data-a=""]) .pk-line');return r?r.textContent.trim():'';})()`);
+    ok('切「原文」后预览去掉主语（不再转换）',
+      prevStd !== prevRaw && prevRaw.indexOf('我') !== 0, prevStd + ' -> ' + prevRaw);
+    ok('「原文」档亮起',
+      await ev(`document.querySelector('#pokePanel .pk-fmt-b[data-fmt="raw"]').classList.contains('on')`));
+    /* 绑到当前组：状态行写明；解除回跟随默认 */
+    await ev(`(function(){var b=document.querySelector('#pokePanel [data-act="pk-bind"]'); if(b) b.click(); return true;})()`);
+    await sleep(220);
+    const bindTxt = await ev(`(function(){var e=document.querySelector('#pokePanel .pk-fmt-st');return e?e.textContent:'';})()`);
+    ok('绑定到本组后状态行写明「单独用原文」', bindTxt.indexOf('原文') >= 0, bindTxt);
+    ok('组绑定真的落进设置', (await ev(`XZ.pokeFmtCfg(${JSON.stringify(myPokeGid)}).fmt`)) === 'raw');
+    await ev(`(function(){var b=document.querySelector('#pokePanel [data-act="pk-unbind"]'); if(b) b.click(); return true;})()`);
+    await sleep(220);
+    ok('恢复默认后状态行回到跟随默认',
+      (await ev(`(function(){var e=document.querySelector('#pokePanel .pk-fmt-st');return e?e.textContent:'';})()`)) === '跟随默认');
+    /* 自定义模板：输入框只在自定义档露 */
+    await ev(`(function(){document.querySelector('#pokePanel .pk-fmt-b[data-fmt="tpl"]').click(); return true;})()`);
+    await sleep(220);
+    ok('「自定义」档露出模板输入框', await ev(`!document.querySelector('#pokePanel .pk-fmt-tpl').hidden`));
+    await ev(`(function(){var i=document.querySelector('#pkTpl'); i.value='{拍} 敲了敲 {被拍}：{动作}'; i.dispatchEvent(new Event('change',{bubbles:true})); return true;})()`);
+    await sleep(220);
+    ok('模板写进存档', (await ev(`XZ.data.settings.pokeTpl`)) === '{拍} 敲了敲 {被拍}：{动作}');
+    /* 落一条真消息：选「原文」并绑定，再点卡——格式记在消息上、气泡按原文念 */
+    await ev(`(function(){document.querySelector('#pokePanel .pk-fmt-b[data-fmt="raw"]').click(); return true;})()`);
+    await sleep(200);
+    await ev(`(function(){var b=document.querySelector('#pokePanel [data-act="pk-bind"]'); if(b) b.click(); return true;})()`);
+    await sleep(200);
+    await ev(`(function(){var c=document.querySelector('#pokePanel .pk-list .pk-i[data-a]:not([data-a=""])'); c.click(); return true;})()`);
+    await sleep(450);
+    const sent = await ev(`(function(){var a=XZ.chat().msgs.slice().reverse().find(function(m){return m && m.kind==='poke';});return a?{fmt:a.pokeFmt,text:a.text}:null;})()`);
+    ok('点卡发出的拍一拍记下「原文」格式', !!sent && sent.fmt === 'raw', JSON.stringify(sent));
+    ok('气泡按原文念（不加主语）',
+      await ev(`(function(){var n=document.querySelector('.msg.sys.poke');return !!n && n.textContent.trim()==='碰了碰宝宝的手';})()`));
+    /* 发完那一拍面板会收；后面的空态段还要用面板，按原路（点头像）再开一次 */
+    await ev(`(function(){var a=document.querySelector('.msg.msg-in .mav'); if(a) a.click(); return true;})()`);
+    await sleep(300);
+    /* 收尾：全局回标准、解掉本组绑定，别影响后面的空态段 */
+    await ev(`(function(){XZ.pokeFmtSet('std',null); XZ.myPokeGroups().forEach(function(g){XZ.pokeFmtUnbind(g.id);}); return true;})()`);
 
     /* 6. TA 抽话的口径没有被放宽：总闸全关抽不出动作 */
     const pickOff = await ev(`XZ.pokePick()`);

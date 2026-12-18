@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
@@ -124,6 +126,9 @@ public class XzKeepAliveService extends Service {
     static void stop(Context ctx) {
         XzLog.trace("keepAliveService.stop（网页侧收的）");
         running = false;
+        /* 用户主动关掉：两条内部闹钟一起撤，别留着空转（心跳醒来见 wanted=false 也会自己停，
+           但先撤干净更省电）。 */
+        XzQuickActionReceiver.cancelHeartbeat(ctx);
         ctx.stopService(new Intent(ctx, XzKeepAliveService.class));
     }
 
@@ -162,13 +167,35 @@ public class XzKeepAliveService extends Service {
         running = true;
         createChannel(this);
         startForegroundCompat(buildNotification());
+        /* 心跳从这里武装（2026-12-04）：服务只要起来过，15 分钟一拍就自己续上；
+           进程之后被收走也不影响——闹钟在系统里，下一拍会把探活重新跑一遍。 */
+        try { XzQuickActionReceiver.ensureHeartbeat(this); } catch (Throwable ignored) {}
+        /* 亮屏/解锁补一拍（2026-12-04）：被 ROM 压住的心跳，用户拿起手机那一刻
+           先把过点的话补上，不用再等下一拍 15 分钟。WebView 不在就什么都不做。 */
+        try {
+            screenRx = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    try {
+                        XzLog.trace("screen.on " + (i == null ? "" : i.getAction()));
+                        if (XzBridge.hasWeb()) XzBridge.wake(XzKeepAliveService.this, "tick", "");
+                    } catch (Throwable ignored) {}
+                }
+            };
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_USER_PRESENT);
+            registerReceiver(screenRx, f);
+        } catch (Throwable e) { XzLog.trace("screenRx 挂载失败: " + e); }
     }
+
+    private BroadcastReceiver screenRx = null;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         running = true;
         createChannel(this);
         startForegroundCompat(buildNotification());
+        try { XzQuickActionReceiver.ensureHeartbeat(this); } catch (Throwable ignored) {}
         return START_STICKY;   // 系统资源紧张杀掉后，有条件时自己起来
     }
 
@@ -197,7 +224,22 @@ public class XzKeepAliveService extends Service {
            只有这一行没有 stop 行＝被系统拿走的（诊断后台保活用）。 */
         XzLog.trace("keepAliveService.onDestroy");
         running = false;
+        try { if (screenRx != null) unregisterReceiver(screenRx); } catch (Throwable ignored) {}
+        screenRx = null;
+        /* 用户没关（wanted 还是 true）＝这次是被系统收掉的：3 秒后补一枪，
+           能重新拉起就继续守，拉不起来也有心跳那条链兜着。 */
+        try { if (isWanted(this)) XzQuickActionReceiver.armRevive(this, "service.onDestroy"); }
+        catch (Throwable ignored) {}
         super.onDestroy();
+    }
+
+    /* 用户从最近任务里划掉：国产 ROM 上 START_STICKY 不一定兑现，
+       这里主动排一枪自愈闹钟（不搞互相拉起，只补自己这一下）。 */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        XzLog.trace("keepAliveService.onTaskRemoved");
+        try { XzQuickActionReceiver.armRevive(this, "taskRemoved"); } catch (Throwable ignored) {}
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override

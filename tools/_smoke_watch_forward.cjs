@@ -204,49 +204,55 @@ function getJSON(p) {
     };
 
     /* ============================================================
-       [0] 监视钟：到点掷中开一段、到点结束（pct 钉 100，确定）
+       [0] 监视钟：到点就开一段、到点结束（没有概率闸）
        ============================================================ */
     console.log('\n[0] 监视钟：开一段 / 结束再排期');
-    await ev(`XZ.watchSet({on:true, pct:100, minMin:1, maxMin:1, durMin:1, durMax:1}); XZ.data.watch.until = 0; XZ.data.watchNextAt = Date.now() - 500;`);
+    await ev(`XZ.watchSet({on:true, minMin:1, maxMin:1, durMin:1, durMax:1}); XZ.data.watch.until = 0; XZ.data.watchNextAt = Date.now() - 500;`);
     const tOn = await ev(`XZ.watchTick()`);
-    ok('到点 100% 开一段', !!(tOn && tOn.on === true && tOn.reason === 'start') && await ev(`XZ.watchOn()`), JSON.stringify(tOn));
+    ok('到点直接开一段', !!(tOn && tOn.on === true && tOn.reason === 'start') && await ev(`XZ.watchOn()`), JSON.stringify(tOn));
     await ev(`XZ.data.watch.until = Date.now() - 1;`);
     const tEnd = await ev(`XZ.watchTick()`);
-    ok('到点结束并排下一次点检', !!(tEnd && tEnd.reason === 'end') && await ev(`!XZ.watchOn() && XZ.data.watchNextAt > Date.now()`), JSON.stringify(tEnd));
-    await ev(`XZ.watchSet({on:true, pct:25, minMin:30, maxMin:120, durMin:5, durMax:15})`);
+    ok('到点结束并排下一次露相', !!(tEnd && tEnd.reason === 'end') && await ev(`!XZ.watchOn() && XZ.data.watchNextAt > Date.now()`), JSON.stringify(tEnd));
+    await ev(`XZ.watchSet({on:true, minMin:30, maxMin:120, durMin:5, durMax:15})`);
 
     /* ============================================================
        [1] 回复设置里的「被监视状态」行
        ============================================================ */
-    console.log('\n[1] 设置行：开关 / 参数只写全局，不写这一位');
+    console.log('\n[1] 设置行：总开关 + 去监视页');
     await ev(`XZ.openReplySettings()`);
     await until(`!!document.querySelector('.ta-row[data-ta="watch"]')`, 5000);
-    ok('「被监视状态」行在', await ev(`!!document.querySelector('.ta-row[data-ta="watch"]')`));
+    ok('「监视」行在', await ev(`!!document.querySelector('.ta-row[data-ta="watch"]')`));
     const sum0 = await ev(`(function(){var e=document.querySelector('.ta-row[data-ta="watch"] .ta-sum');return e?e.textContent.trim():'';})()`);
-    ok('行有状态摘要', !!sum0 && sum0.length > 3, sum0);
+    ok('行有全局摘要', /位|监视/.test(sum0), sum0);
     await ev(`document.querySelector('.ta-row[data-ta="watch"] .ta-k').click()`);
     ok('参数区展开', await ev(`!document.querySelector('.ta-row[data-ta="watch"] .ta-body').hidden`));
-    const dv = await ev(`['stWatchPct','stWatchMin','stWatchMax','stWatchDurMin','stWatchDurMax','stWatchQuote','stWatchLeak'].map(function(id){var e=document.querySelector('#'+id);return e?+e.value:null;})`);
-    ok('出厂参数 25 / 30~120 / 5~15 / 40 / 25', JSON.stringify(dv) === '[25,30,120,5,15,40,25]', JSON.stringify(dv));
-    await ev(`(function(){var i=document.querySelector('#stWatchPct');i.value=55;i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    ok('概率写进全局 settings.watch', await ev(`XZ.watchCfg().pct === 55`));
+    ok('有去监视页的入口', await ev(`!!document.querySelector('#stWatchGo')`));
+    await ev(`document.querySelector('#stWatchGo').click()`);
+    await until(`!!document.querySelector('.wv-page')`, 6000);
+    ok('监视页打开', await ev(`!!document.querySelector('.wv-page')`));
+    ok('页上有联系人开关', await ev(`document.querySelectorAll('.wv-person').length >= 1`));
+    await ev(`XZ.go('home')`);
+    await until(`!!document.querySelector('#chatList')`, 8000);
+    await ev(`XZ.openReplySettings()`);
+    await until(`!!document.querySelector('.ta-row[data-ta="watch"]')`, 5000);
     ok('没有写进这一位的 byCid（反向）', await ev(`!(XZ.data.settings.byCid[XZ.contactId()] || {}).watch`));
     await ev(`(function(){var i=document.querySelector('.ta-row[data-ta="watch"] .ta-sw');i.checked=false;i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     ok('关掉：全局 on=false', await ev(`XZ.watchCfg().on === false`));
     ok('关掉：监视期与下次点检一并清空', await ev(`!(XZ.data.watch.until > 0) && !(XZ.data.watchNextAt > 0)`));
-    /* 「现在试一次」：不用等点检，按当前时长立刻开一段 */
-    await ev(`XZ.watchSet({on:true, pct:25, durMin:1, durMax:1}); document.querySelector('#stWatchTry').click()`);
+    await ev(`XZ.watchSet({on:true, durMin:1, durMax:1}); XZ.watchStartNow();`);
     await sleep(180);
-    ok('「现在试一次」立刻进入监视', await ev(`XZ.watchOn() && XZ.data.watch.until > Date.now() + 30000`));
+    ok('现在翻看一次立刻生效', await ev(`XZ.watchOn() && XZ.data.watch.until > Date.now() + 30000`));
     ok('监视期 body 状态类挂上', await ev(`document.body.classList.contains('xz-watch-on')`));
     await ev(`XZ.openDrawer()`);
     await sleep(300);
-    ok('抽屉齿轮上有监视状态点', await ev(`!!document.querySelector('.dw-tool[data-k="device"].has-watch')`));
-    ok('齿轮点真的画出来（不被 content:none 收掉）', await ev(`(function(){var g=document.querySelector('.dw-tool[data-k="device"]');var cs=getComputedStyle(g,'::before');return cs.content !== 'none' && parseFloat(cs.width) > 0;})()`));
+    ok('抽屉齿轮不再挂监视点（2026-12-03 晚撤场，用户圈图：设置右上角那个点删掉）',
+      await ev(`!document.querySelector('.dw-tool[data-k="device"].has-watch')`));
+    ok('齿轮 ::before 不画点（反向对照在 _smoke_watch_dot_gone 第 3b 节）',
+      await ev(`(function(){var g=document.querySelector('.dw-tool[data-k="device"]');if(!g)return false;var cs=getComputedStyle(g,'::before');return cs.content === 'none' || !(parseFloat(cs.width) > 0);})()`));
     await ev(`XZ.closeDrawer()`);
     await sleep(200);
     await ev(`XZ.data.watch.until = 0; XZ.watchTick()`);
-    await ev(`XZ.watchSet({on:true, pct:25, durMin:5, durMax:15})`);
+    await ev(`XZ.watchSet({on:true, durMin:5, durMax:15})`);
     await ev(`XZ.closeSheet()`);
     await sleep(220);
 
@@ -289,7 +295,7 @@ function getJSON(p) {
     /* ============================================================
        [3] 监视期露标 + 说明层
        ============================================================ */
-    console.log('\n[3] 监视期左上角露标；点开是说明层；结束自己收起');
+    console.log('\n[3] 露相窗露标；点开是说明层；露相结束就收起');
     await ev(`XZ.data.watch.until = Date.now() + 600000; XZ.touch();`);
     await until(`!document.querySelector('#cxWatch').hidden`, 4000);
     ok('监视期露「被监视」小标', await ev(`!document.querySelector('#cxWatch').hidden`));
@@ -297,8 +303,8 @@ function getJSON(p) {
     ok('title 带剩余分钟', /还剩/.test(await ev(`document.querySelector('#cxWatch').title`)) && /分钟/.test(await ev(`document.querySelector('#cxWatch').title`)), await ev(`document.querySelector('#cxWatch').title`));
     await ev(`document.querySelector('#cxWatch').click()`);
     await until(`!!document.querySelector('.sheet .watch-info')`, 4000);
-    ok('说明层说清不同会话会串', await ev(`document.querySelector('.watch-info').textContent.indexOf('别处') >= 0`));
-    ok('说明层带当前状态', await ev(`document.querySelector('.watch-info .watch-state b').textContent.indexOf('还剩') >= 0`));
+    ok('说明层说清常驻范围与群聊例外', await ev(`(function(){var t=document.querySelector('.watch-info').textContent;return t.indexOf('全部单聊')>=0 && t.indexOf('群聊不参与')>=0;})()`));
+    ok('说明层带当前状态', await ev(`(function(){var e=document.querySelector('.watch-info .watch-sum span');return !!e && (e.textContent.indexOf('正在翻看')>=0 || e.textContent.indexOf('在看')>=0);})()`));
     await sleep(320);
     await shot('_watch_info.png');
     await ev(`XZ.closeSheet()`);
@@ -308,9 +314,9 @@ function getJSON(p) {
     await sleep(120);
     ok('隐藏顶栏时「被监视」标仍在', await ev(`(function(){var e=document.querySelector('#cxWatch');return !!e && !e.hidden && e.getBoundingClientRect().height>0;})()`));
     await ev(`document.querySelector('.cx-hero').classList.remove('cx-hero--hide')`);
-    await ev(`XZ.data.watch.until = 0; XZ.touch();`);
-    await until(`document.querySelector('#cxWatch').hidden`, 4000);
-    ok('监视结束标自己收起', await ev(`document.querySelector('#cxWatch').hidden`));
+    await ev(`(function(){XZ.data.watch.until=0;XZ.data.watchNextAt=0;var b=XZ.data.watch.byCid&&XZ.data.watch.byCid[XZ.contactId()];if(b){b.until=0;b.peekNextAt=0;}XZ.touch();})()`);
+    await sleep(420);
+    ok('露相结束标收起（不再常驻）', await ev(`document.querySelector('#cxWatch').hidden`));
 
     /* ============================================================
        [4] 跨会话引用：长按 → 从别处引用 → 发送落 xcid
@@ -340,11 +346,13 @@ function getJSON(p) {
     /* ============================================================
        [5] 自动跨会话引用 helper
        ============================================================ */
-    console.log('\n[5] 自动跨会话引用：监视期取到别处的话；期外不串');
+    console.log('\n[5] 自动跨会话引用：全天监视取到别处的话；收回后不串');
     const auto = await ev(`(function(){var q=XZ.watchLeakQuote(${JSON.stringify(ids.c0)}, ${JSON.stringify(ids.c1)});return q?{xcid:q.xcid,text:q.text}:null;})()`);
     ok('监视期自动引用取到别处的话', !!(auto && auto.xcid === ids.c1 && !!auto.text), JSON.stringify(auto));
-    await ev(`XZ.data.watch.until = 0; XZ.touch();`);
-    ok('监视期外不串（反向）', await ev(`XZ.watchLeakQuote(${JSON.stringify(ids.c0)}) === null`));
+    /* 2026-12-06：引用/转来不再挑露相窗——反向改成「收回这一位的监视之后才不串」。 */
+    await ev(`XZ.watchOnSet(${JSON.stringify(ids.c0)}, false); XZ.touch()`);
+    ok('收回监视后不串（反向）', await ev(`XZ.watchLeakQuote(${JSON.stringify(ids.c0)}) === null`));
+    await ev(`XZ.watchOnSet(${JSON.stringify(ids.c0)}, true); XZ.data.watch.until = 0; XZ.touch()`);
 
     /* ============================================================
        [5b] 回话链真的挂上跨会话引用（不是只有 helper）
@@ -360,6 +368,10 @@ function getJSON(p) {
       XZ.settingPatch(${JSON.stringify(ids.c0)}, 'multiCard', { on: false });
       XZ.watchSet({ quotePct: 100, leakPct: 0 });
       XZ.data.watch.until = Date.now() + 600000;
+      var wb = XZ.data.watch.byCid[${JSON.stringify(ids.c0)}];
+      if (wb) wb.lastLeakAt = 0;
+      /* 自动引用现在全天都可能，但量具环境（webdriver）里不掷：这一节要量回话链，临时按回 false */
+      try { Object.defineProperty(navigator, 'webdriver', { configurable: true, value: false }); } catch (e) {}
       XZ.save();
       XZ.touch();
     })()`);
@@ -370,6 +382,7 @@ function getJSON(p) {
       if (got) break;
       await sleep(200);
     }
+    await ev(`(function(){try{delete navigator.webdriver}catch(e){}return 1;})()`);
     ok('TA 回话带别处的引用（回话链）', !!(got && got.xcid === ids.c1 && !!got.text), JSON.stringify(got));
     ok('气泡画跨会话来源行', !!(got && await ev(`!!document.querySelector('.msg[data-mid="${got.id}"] .msg-quote.xchat .qx-src')`)));
     await ev(`(function(){var bo=XZ.behaviorOf(${JSON.stringify(ids.c0)});bo.replyMin=600;bo.replyMax=600;XZ.save();XZ.data.watch.until=0;XZ.touch();})()`);
@@ -391,9 +404,71 @@ function getJSON(p) {
     await until(`!!document.querySelector('.msg[data-mid="${lk.id}"] .fwd-card.leak')`, 4000);
     const lcard = await ev(`(function(){var e=document.querySelector('.msg[data-mid="${lk.id}"] .fwd-card');return e?e.textContent.replace(/\\s+/g,' ').trim():'';})()`);
     ok('卡片写「转来」与来源', lcard.indexOf('转来') >= 0 && lcard.indexOf('来自与') >= 0, lcard.slice(0, 90));
-    ok('3 分钟冷却：立刻再来不落（反向）', await ev(`XZ.watchMaybeLeak(${JSON.stringify(ids.c0)}) === null`));
+    ok('冷却中：立刻再来不落（反向）', await ev(`XZ.watchMaybeLeak(${JSON.stringify(ids.c0)}) === null`));
     const lkBoth = await ev(`(function(){var m=XZ.watchMaybeLeak(${JSON.stringify(ids.c0)}, true, ${JSON.stringify(ids.c1)});XZ.touch();return m?{froms:(m.fwd.items||[]).map(function(x){return (x.m&&x.m.from)||'';})}:null;})()`);
     ok('转来卡同时含我和对方的话（不挑说话人）', !!(lkBoth && lkBoth.froms.indexOf('me') >= 0 && lkBoth.froms.indexOf('ta') >= 0), JSON.stringify(lkBoth));
+
+    /* ============================================================
+       [6b] 全天监视：露相窗外也能转来 + 冷却格（2026-12-06）
+       用户口径：「监视是全天监视」——转发不该只在正在翻看时才发生。
+       ============================================================ */
+    console.log('\n[6b] 全天监视：窗外也能转来；冷却格管节奏');
+    const cool = await ev(`(function(){
+      var cid = ${JSON.stringify(ids.c0)};
+      var out = { def: XZ.watchCfg().leakCoolMin };
+      var b = XZ.data.watch.byCid[cid]; if (!b) b = XZ.data.watch.byCid[cid] = {};
+      b.lastLeakAt = Date.now();
+      out.cooled = XZ.watchLeakReady(cid);
+      XZ.watchSet({ leakCoolMin: 0 });
+      out.open = XZ.watchLeakReady(cid);
+      XZ.watchSet({ leakCoolMin: 10 });
+      return out;
+    })()`);
+    ok('冷却格出厂 10 分钟', !!(cool && cool.def === 10), JSON.stringify(cool));
+    ok('刚转过时冷却挡住（反向）', !!(cool && cool.cooled === false), JSON.stringify(cool));
+    ok('拨到 0 就不限（正向对照）', !!(cool && cool.open === true), JSON.stringify(cool));
+
+    await ev(`(function(){
+      var c0 = ${JSON.stringify(ids.c0)};
+      var g = XZ.addContact({ name: '全天群', kind: 'group', members: [{ id: c0, name: '甲' }] });
+      var grp = XZ.newGroup({ name: '全天话', category: '主字卡', scope: 'public' });
+      XZ.addCards(grp.id, ['嗯，我在', '你说。']);
+      var sb = XZ.behaviorOf(g.id);
+      sb.replyMin = 1; sb.replyMax = 1; sb.bubbles = 1; sb.rnProb = 0; sb.pokeProb = 0; sb.quoteProb = 0;
+      sb.rcProb = 0; sb.stickerProb = 0; sb.imageProb = 0; sb.voiceProb = 0; sb.emojiProb = 0; sb.kaomojiProb = 0;
+      XZ.groupMemberSet(g.id, c0, 'replyMin', 1);
+      XZ.groupMemberSet(g.id, c0, 'replyMax', 1);
+      XZ.groupMemberSet(g.id, c0, 'bubbles', 1);
+      XZ.groupMemberSet(g.id, c0, 'speakPct', 100);
+      var bo = XZ.behaviorOf(c0);
+      bo.replyMin = 1; bo.replyMax = 1; bo.bubbles = 1; bo.quoteProb = 0;
+      XZ.settingPatch(c0, 'multiCard', { on: false });
+      XZ.watchSet({ on: true, quotePct: 0, leakPct: 100, leakCoolMin: 0, minMin: 30, maxMin: 120, durMin: 5, durMax: 15 });
+      XZ.watchOnSet(c0, true);
+      /* 关键：把露相窗关掉（until=0）——只有全天监视开着。 */
+      XZ.data.watch.until = 0;
+      var b = XZ.data.watch.byCid[c0];
+      if (b) { b.until = 0; b.lastLeakAt = 0; }
+      /* 自动转来在量具环境不掷：这一节要量回话链，临时按回 false（量完摘掉） */
+      try { Object.defineProperty(navigator, 'webdriver', { configurable: true, value: false }); } catch (e) {}
+      XZ.touch(); window.__allDayGid = g.id; return g.id;
+    })()`);
+    await ev(`XZ.switchContact(window.__allDayGid); XZ.go('chuanxun')`);
+    await sleep(260);
+    ok('窗外：watchOn 假、watchAlways 真', await ev(`!XZ.watchOn(${JSON.stringify(ids.c0)}) && XZ.watchAlways(${JSON.stringify(ids.c0)})`));
+    await ev(`(function(){var i=document.querySelector('#cxInput');i.value='量具-全天也能转';document.querySelector('#cxSend').click();return 1;})()`);
+    let allDay = null;
+    for (let i = 0; i < 30; i++) {
+      allDay = await ev(`(function(){var a=XZ.chat(window.__allDayGid).msgs||[];for(var j=a.length-1;j>=0;j--)if(a[j]&&a[j].kind==='fwd'&&a[j].from==='ta')return {id:a[j].id,sender:a[j].sender};return null;})()`);
+      if (allDay) break;
+      await sleep(250);
+    }
+    await ev(`(function(){try{delete navigator.webdriver}catch(e){}return 1;})()`);
+    ok('露相窗外真落一张转来卡', !!allDay, JSON.stringify(allDay));
+    ok('卡上署开着监视的那一位', !!(allDay && allDay.sender === ids.c0), JSON.stringify(allDay));
+    /* 回填：别把 leakCoolMin=0 留给后面的冷却反向对照 */
+    await ev(`XZ.watchSet({ leakCoolMin: 10, leakPct: 25, quotePct: 40 }); XZ.data.watch.until = 0; XZ.switchContact(${JSON.stringify(ids.c0)}); XZ.go('chuanxun'); XZ.touch();`);
+    await sleep(280);
 
     /* ============================================================
        [7] 多选跨会话 + 转发
@@ -403,7 +478,7 @@ function getJSON(p) {
     await longPress(`.msg[data-mid="${ids.me}"] .msg-bubble`, 650);
     its = await menuItems();
     ok('平时菜单也有「多选」', its.indexOf('多选') >= 0, JSON.stringify(its));
-    ok('监视期外没有「从别处引用」（反向）', its.indexOf('从别处引用') < 0, JSON.stringify(its));
+    ok('常驻监视下平时也有「从别处引用」', its.indexOf('从别处引用') >= 0, JSON.stringify(its));
     await clickMenu('sel');
     await until(`document.querySelector('.view.cx').classList.contains('sel-mode')`, 4000);
     ok('进多选态：条出现、composer 收起', await ev(`(function(){var b=document.querySelector('#cxSelBar');var c=document.querySelector('.cx .composer');return !!b && !b.hidden && getComputedStyle(c).display === 'none';})()`));
@@ -503,6 +578,77 @@ function getJSON(p) {
     await sleep(220);
 
     /* ============================================================
+       [7b] 转发的「转发卡」：里面的消息要摊平带走（2026-12-09）
+       用户报「图上转发的消息不显示内容」：转来/转发一张本身是聊天记录的卡，
+       旧快照只剩一句「[转发] N 条消息」，点开也是空的。
+       ============================================================ */
+    console.log('\n[7b] 转发一张转发卡：里面的消息摊平；老快照回源展开');
+    const nestedId = await ev(`(function(){
+      var cid = ${JSON.stringify(ids.c0)};
+      var a = XZ.chat(cid).msgs;
+      function find(id){ for (var i=0;i<a.length;i++) if (a[i] && a[i].id===id) return a[i]; return null; }
+      function snap(m){ return {
+        who: m.from==='me' ? (XZ.meName(cid)||'我') : XZ.contactName(cid),
+        text: m.text||'', kind: m.kind||'', t: m.t,
+        m: { id:m.id, from:m.from, t:m.t, text:m.text||'', kind:m.kind||'', __srcCid:cid }
+      }; }
+      var inner = [snap(find(${JSON.stringify(ids.me)})), snap(find(${JSON.stringify(ids.ta)}))];
+      var m = XZ.push('me','',{kind:'fwd', fwd:{items:inner, srcs:[XZ.contactName(cid)], fcid:cid, fname:XZ.contactName(cid), at:Date.now()}}, cid);
+      XZ.touch();
+      return m.id;
+    })()`);
+    ok('播种：c0 里落一张含 2 条原话的转发卡', !!nestedId, String(nestedId));
+    await ev(`XZ.switchContact(${JSON.stringify(ids.c0)}); XZ.go('home'); XZ.touch();`);
+    await sleep(320);
+    await until(`!!document.querySelector('.msg[data-mid="${nestedId}"] .fwd-card')`, 5000);
+    await longPress(`.msg[data-mid="${nestedId}"] .fwd-card`, 650);
+    its = await menuItems();
+    await clickMenu('sel');
+    await until(`document.querySelector('.view.cx').classList.contains('sel-mode')`, 4000);
+    await ev(`document.querySelector('[data-sel="fwd"]').click()`);
+    await until(`!!document.querySelector('.fwd-picks')`, 4000);
+    await ev(`document.querySelector('.fwd-pick[data-fwd="${ids.c1}"]').click()`);
+    await sleep(650);
+    const nestFw = await ev(`(function(){
+      var a = XZ.chat(${JSON.stringify(ids.c1)}).msgs;
+      for (var i=a.length-1;i>=0;i--) if (a[i] && a[i].kind==='fwd' && a[i].from==='me')
+        return { id:a[i].id, n:(a[i].fwd.items||[]).length,
+          texts:(a[i].fwd.items||[]).map(function(x){return x.text||'';}),
+          kinds:(a[i].fwd.items||[]).map(function(x){return x.m ? (x.m.kind||'text') : 'none';}) };
+      return null;
+    })()`);
+    ok('新卡里摊平了里面的 2 条（不是 1 条提要）', !!(nestFw && nestFw.n === 2), JSON.stringify(nestFw));
+    ok('摊平的是原文，不再抄「[转发] N 条消息」', !!nestFw && nestFw.texts.indexOf('今天风大') >= 0 && nestFw.texts.indexOf('把外套穿上') >= 0 &&
+      nestFw.texts.join('').indexOf('[转发]') < 0, JSON.stringify(nestFw && nestFw.texts));
+    await ev(`XZ.switchContact(${JSON.stringify(ids.c1)}); XZ.go('home'); XZ.touch();`);
+    await sleep(360);
+    await until(`!!document.querySelector('.msg[data-mid="${nestFw.id}"] .fwd-card')`, 5000);
+    const nestPrev = await ev(`(function(){var c=document.querySelector('.msg[data-mid="${nestFw.id}"] .fwd-card');return c?c.textContent.replace(/\\s+/g,' ').trim():'';})()`);
+    ok('列表提要卡直接读得到原文', nestPrev.indexOf('今天风大') >= 0 || nestPrev.indexOf('把外套穿上') >= 0, nestPrev.slice(0, 80));
+    await ev(`(function(){var c=document.querySelector('.msg[data-mid="${nestFw.id}"] .fwd-card');if(c)c.click();return 1;})()`);
+    await until(`!!document.querySelector('.fwd-detail')`, 4000);
+    ok('点开也是 2 条原文各一行', await ev(`document.querySelectorAll('.fwd-detail .fwd-detail-row').length === 2 && document.querySelector('.fwd-detail').textContent.indexOf('今天风大')>=0`));
+    await ev(`XZ.closeSheet()`);
+    await sleep(220);
+    /* 老快照：只抄了「[转发] 2 条消息」，靠 it.m.id＋__srcCid 回源展开 */
+    const oldFwId = await ev(`(function(){
+      var c1 = ${JSON.stringify(ids.c1)};
+      var it = { who: XZ.contactName(${JSON.stringify(ids.c0)}), text: '[转发] 2 条消息', kind: 'fwd', t: Date.now(),
+        m: { id: ${JSON.stringify(nestedId)}, from:'me', t: Date.now(), text:'[转发] 2 条消息', kind:'fwd', __srcCid: ${JSON.stringify(ids.c0)} } };
+      var m = XZ.push('me','',{kind:'fwd', fwd:{items:[it], srcs:[XZ.contactName(c1)], fcid:c1, fname:XZ.contactName(c1), at:Date.now()}}, c1);
+      XZ.touch(); return m.id;
+    })()`);
+    await sleep(420);
+    await until(`!!document.querySelector('.msg[data-mid="${oldFwId}"] .fwd-card')`, 5000);
+    const oldPrev = await ev(`(function(){var c=document.querySelector('.msg[data-mid="${oldFwId}"] .fwd-card');return c?c.textContent.replace(/\\s+/g,' ').trim():'';})()`);
+    ok('老快照的提要卡也回源读得到原文', oldPrev.indexOf('今天风大') >= 0 || oldPrev.indexOf('把外套穿上') >= 0, oldPrev.slice(0, 80));
+    await ev(`(function(){var c=document.querySelector('.msg[data-mid="${oldFwId}"] .fwd-card');if(c)c.click();return 1;})()`);
+    await until(`!!document.querySelector('.fwd-detail')`, 4000);
+    ok('老快照点开是 2 条原文（不是一条空提要）', await ev(`document.querySelectorAll('.fwd-detail .fwd-detail-row').length === 2 && document.querySelector('.fwd-detail').textContent.indexOf('今天风大')>=0`));
+    await ev(`XZ.closeSheet()`);
+    await sleep(220);
+
+    /* ============================================================
        [8] 单联系人：监视者点名 + 翻自己的时间纵深（2026-11-30）
        口径：只有一位联系人时跨会话池子恒空，监视期不能空转——
        by 落在这位；取料回落到「同一会话的过去」与「你撤回的那句」。
@@ -524,7 +670,7 @@ function getJSON(p) {
       return { n: XZ.chat(cid).msgs.length };
     })()`);
     ok('播种：一条老话 + 一条撤回 + 13 条新的', !!(seedOne && seedOne.n > 15), JSON.stringify(seedOne));
-    await ev(`XZ.watchSet({on:true, pct:100, minMin:1, maxMin:1, durMin:30, durMax:30, quotePct:100}); XZ.data.watch.until = 0; XZ.data.watchNextAt = Date.now() - 500;`);
+    await ev(`XZ.watchSet({on:true, minMin:1, maxMin:1, durMin:30, durMax:30, quotePct:100}); XZ.data.watch.until = 0; XZ.data.watchNextAt = Date.now() - 500;`);
     const solo = await ev(`XZ.watchTick()`);
     ok('单联系人：监视者落在这一位', !!(solo && solo.reason === 'start') && await ev(`XZ.watchBy() === ${JSON.stringify(ids.c0)}`), JSON.stringify(solo));
     ok('监视者能报到名字', await ev(`!!XZ.watchByName()`), await ev(`XZ.watchByName()`));
@@ -532,6 +678,9 @@ function getJSON(p) {
       var cid = ${JSON.stringify(ids.c0)};
       var out = { recall: 0, old: 0, recent: 0, tagoMax: 0 };
       for (var i = 0; i < 40; i++) {
+        /* 引用现在有 leakCoolMin 冷却：这里在量「池子里有什么」，每轮把钟拨回 0。 */
+        var wb = XZ.data.watch.byCid[cid];
+        if (wb) wb.lastLeakAt = 0;
         var q = XZ.watchLeakQuote(cid);
         if (!q) continue;
         if (q.recall) out.recall++;
@@ -553,12 +702,27 @@ function getJSON(p) {
     })()`);
     await sleep(340);
     ok('气泡上画出「你撤回的那句」来源行', await ev(`[].some.call(document.querySelectorAll('#chatList .qx-src'), function(e){return e.textContent.indexOf('你撤回的那句')>=0;})`));
-    ok('聊天页小标点名「在看」', await ev(`(function(){var e=document.querySelector('#cxWatch .cwx-tx');return !!e && e.textContent.indexOf('在看')>=0;})()`), await ev(`(function(){var e=document.querySelector('#cxWatch .cwx-tx');return e?e.textContent:'';})()`));
-    ok('小标 aria 也点名（正在看）', await ev(`(function(){var e=document.querySelector('#cxWatch');return !!e && /正在看/.test(e.getAttribute('aria-label')||'');})()`));
+    /* 2026-12-16：TA 自己撤回的那句被翻出来引用时，来源行署联系人名，不写「你撤回的」 */
+    const taRecallBubble = await ev(`(function(){
+      var cid = ${JSON.stringify(ids.c0)};
+      var t = XZ.push('ta', 'TA 撤回的那句', null, cid);
+      XZ.revokeMsg(t);
+      var m = XZ.push('ta', '刚翻到你这句', { quote: { from: 'ta', text: 'TA 撤回的那句', recall: true } }, cid);
+      XZ.touch(); return m.id;
+    })()`);
+    await sleep(340);
+    const taRecallSrc = await ev(`(function(){
+      var nm = XZ.contactName(${JSON.stringify(ids.c0)});
+      var e = document.querySelector('.msg[data-mid="${taRecallBubble}"] .qx-src');
+      return { want: nm + '撤回的那句', got: e ? e.textContent : '' };
+    })()`);
+    ok('TA 撤回的那句署联系人名（不写「你撤回的」）', !!(taRecallSrc && taRecallSrc.got === taRecallSrc.want), JSON.stringify(taRecallSrc));
+    ok('聊天页小标点名「正在翻看」', await ev(`(function(){var e=document.querySelector('#cxWatch .cwx-tx');return !!e && e.textContent.indexOf('正在翻看')>=0;})()`), await ev(`(function(){var e=document.querySelector('#cxWatch .cwx-tx');return e?e.textContent:'';})()`));
+    ok('小标 aria 也点名（正在翻看）', await ev(`(function(){var e=document.querySelector('#cxWatch');return !!e && /正在翻看/.test(e.getAttribute('aria-label')||'');})()`));
     await ev(`XZ.openWatchInfo()`);
     await sleep(240);
-    ok('说明层写「它刚看了」', await ev(`(function(){var b=document.querySelector('.watch-info');return !!b && b.textContent.indexOf('它刚看了')>=0;})()`));
-    ok('说明层按单联系人换口径', await ev(`(function(){var b=document.querySelector('.watch-info');return !!b && b.textContent.indexOf('只有一位联系人也不影响')>=0;})()`));
+    ok('说明层写「最近看到」', await ev(`(function(){var b=document.querySelector('.watch-info');return !!b && b.textContent.indexOf('最近看到')>=0;})()`));
+    ok('说明层写清群聊不参与', await ev(`(function(){var b=document.querySelector('.watch-info');return !!b && b.textContent.indexOf('群聊不参与')>=0;})()`));
     await ev(`XZ.closeSheet()`);
     await sleep(200);
     /* 网页小窗（浏览器/PWA 那一支）：眼睛 + 一行「X 正在看你」
@@ -575,7 +739,7 @@ function getJSON(p) {
     await ev(`localStorage.removeItem('xuzika-chatfloat'); XZ.webFloatSync(); XZ.go('home');`);
     await sleep(260);
     /* 还原：contacts 打桩与监视期 */
-    await ev(`XZ.contacts = window.__oc; delete window.__oc; XZ.data.watch.until = 0; XZ.watchSet({on:true, pct:25, minMin:30, maxMin:120, durMin:5, durMax:15, quotePct:40}); XZ.touch();`);
+    await ev(`XZ.contacts = window.__oc; delete window.__oc; XZ.data.watch.until = 0; XZ.watchSet({on:true, minMin:30, maxMin:120, durMin:5, durMax:15, quotePct:40}); XZ.touch();`);
     await sleep(200);
 
     /* ============================================================

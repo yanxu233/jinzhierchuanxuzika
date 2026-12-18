@@ -116,6 +116,24 @@ const ok = (name, cond, extra) => {
     ok('门拆掉了', (await ev("!!document.querySelector('.gate')")) === false);
     ok('通过记录落在 localStorage', (await ev("localStorage.getItem('xz-gate-ok')")) === '1');
     ok('公告卡出了', (await ev("!!document.querySelector('.hello')")) === true);
+    /* 2026-12-03 用户：「3秒公告里缺少写内测的版号」。版号原来只在卡底 .hello-sig，
+       正文超一屏要滚到底才看得见；现在抬头紧跟「公告」放一枚 .hello-ver，
+       一开卡就在视野里（不在滚动区、不被裁、不换行）。 */
+    const verInfo = await ev(`(function(){
+      var v = document.querySelector('.hello-hd .hello-ver');
+      if (!v) return null;
+      var r = v.getBoundingClientRect(), c = document.querySelector('.hello-card').getBoundingClientRect();
+      return { txt: v.textContent, ver: (window.XZ && XZ.VERSION) || '',
+               inBody: !!v.closest('.hello-bd'),
+               inside: r.top >= c.top - 0.6 && r.bottom <= c.bottom + 0.6,
+               inView: r.top >= 0 && r.bottom <= innerHeight,
+               oneLine: v.scrollWidth <= v.clientWidth + 1,
+               hdOneLine: document.querySelector('.hello-hd').getBoundingClientRect().height < 60 };
+    })()`).catch(() => null);
+    ok('公告抬头写内测版号', !!verInfo && verInfo.txt.indexOf('内测版 v') === 0 && verInfo.txt.indexOf(verInfo.ver) >= 0,
+      verInfo && verInfo.txt);
+    ok('版号常驻视野：不在滚动区、不越卡、不被裁', !!verInfo && !verInfo.inBody && verInfo.inside && verInfo.inView, verInfo);
+    ok('版号一行放得下（抬头不撑高）', !!verInfo && verInfo.oneLine && verInfo.hdOneLine, verInfo);
     const txt = await ev("(function(){var c=document.querySelector('.hello-card');return c?c.textContent:''})()");
     ok('公告写 12.01 开始内测', txt.indexOf('12.01 开始内测') >= 0, txt);
     ok('公告写禁止二传', txt.indexOf('禁止任何二传链接') >= 0 && txt.indexOf('APK') >= 0 && txt.indexOf('内测密码') >= 0, txt);
@@ -131,6 +149,219 @@ const ok = (name, cond, extra) => {
     ok('公告写借鉴（默玉/FelixFelicis）', txt.indexOf('@默玉（8012400317）') >= 0 && txt.indexOf('@FelixFelicis（9416318007）') >= 0 && txt.indexOf('帮我决定') >= 0, txt);
     ok('公告写网络已有想法（换头像）', txt.indexOf('设计均由我独立完成') >= 0 && txt.indexOf('换头像') >= 0, txt);
     ok('卡底有「确认进入」钮', (await ev("(function(){var b=document.querySelector('.hello-ok');return !!b&&b.textContent.indexOf('确认进入')>=0})()")) === true);
+    /* 2026-12-04 用户：「公告不显示版本更新的内容还是感觉很突兀」。
+       正文直接摊最新一版的「这次改了什么」，数据取 changelog 那一份；
+       判据带反向对照——喂空壳必须翻红，防止空转。 */
+    for (let i = 0; i < 30 && !(await ev("!!document.querySelector('#helloUpd .hello-upd-more')")); i++) await sleep(200);
+    const upJudge = `(function(b){
+      if (!b) return null;
+      /* 2026-12-08：公告改读预生成的 XZ.CHANGELOG_HEAD（不再拉整本 changelog）。
+         判据优先取 head，取不到才回落到整本（旧产物/降级路径）。 */
+      var head = (window.XZ && XZ.CHANGELOG_HEAD) || null,
+          arr = (window.XZ && XZ.CHANGELOG) || [],
+          e = head || arr.filter(function(x){ return x && x.v === (window.XZ && XZ.VERSION); })[0] || arr[0] || {},
+          t = b.textContent || '';
+      return { tt: t.indexOf('这次改了什么') >= 0,
+               name: !!e.name && t.indexOf(e.name) >= 0,
+               item: (e.items || []).some(function(s){ return t.indexOf(s) >= 0; }),
+               v: !!e.v && t.indexOf('v' + e.v) >= 0,
+               inBody: !!b.closest('.hello-bd'),
+               more: !!b.querySelector('.hello-upd-more'),
+               hit: t.indexOf('这次改了什么') >= 0 || !!b.querySelector('.hello-upd-more') };
+    })`;
+    const up = await ev(`(${upJudge})(document.querySelector('#helloUpd'))`).catch(() => null);
+    ok('公告正文写「这次改了什么」', !!up && up.tt && up.inBody, up);
+    ok('摘要取自 changelog 最新一版（名/条目/版号）', !!up && up.name && up.item && up.v, up);
+    ok('摘要带「看全部版本记录」入口', !!up && up.more, up);
+    const upNeg = await ev(`(function(){var n=document.createElement('div');n.className='hello-upd';n.innerHTML='<p>别的内容</p>';return (${upJudge})(n);})()`);
+    ok('反向对照：摘要判据对空壳翻红', upNeg && upNeg.hit === false, upNeg);
+    /* 2026-12-18 用户：「更新公告没有显示今天的改动啊，和 yanio 的更新公告一样」：
+       本次更新块对齐 yanio 公告——分类标签（全部/新增/优化/修复）按当天全部版本统计，
+       列表默认预览前 4 条可展开当天全部，多版按版本条目分组，摘要写当天共几版几处。
+       判据按 CHANGELOG_HEAD.today 现算，不写死数字；反向对照喂旧壳必须翻红。 */
+    const cntJudge = `(function(b){
+      if (!b) return null;
+      var head = (window.XZ && XZ.CHANGELOG_HEAD) || null,
+          arr = (window.XZ && XZ.CHANGELOG) || [],
+          e = head || arr.filter(function(x){ return x && x.v === (window.XZ && XZ.VERSION); })[0] || arr[0] || {},
+          list = (head && head.today) || [],
+          nv = list.length, ni = 0, c = { all: 0, new: 0, improve: 0, fix: 0 };
+      list.forEach(function(ent){
+        (ent.items || []).forEach(function(it){
+          ni++; c.all++;
+          var cat = it && it.cat;
+          if (c[cat] != null) c[cat]++;
+        });
+      });
+      var vEl = b.querySelector('.hello-upd-v'), sEl = b.querySelector('.hello-upd-sum'),
+          catsEl = b.querySelector('.hello-upd-cats'), fold = b.querySelector('.hello-upd-fold'),
+          items = b.querySelectorAll('.hello-upd-list li[data-cat]'),
+          vers = b.querySelectorAll('.hello-upd-list li.hello-upd-ver');
+      var vt = (vEl && vEl.textContent) || '', st = (sEl && sEl.textContent) || '';
+      var md = String(e.d || '').replace(/^\\d{4}-/, '').replace('-', '.');
+      var catBtns = catsEl ? catsEl.querySelectorAll('[data-upd-cat]') : [];
+      var catOk = !!catsEl && catBtns.length === 4;
+      if (catOk) {
+        for (var i = 0; i < catBtns.length; i++) {
+          var k = catBtns[i].getAttribute('data-upd-cat');
+          var iEl = catBtns[i].querySelector('i');
+          if (!iEl || Number(iEl.textContent) !== (c[k] || 0)) catOk = false;
+        }
+      }
+      var card = b.closest('.hello-card') || b,
+          cr = card.getBoundingClientRect(), vr = vEl ? vEl.getBoundingClientRect() : null;
+      return { nv: nv, ni: ni, counts: c,
+        versionOk: !!e.v && vt.indexOf('v' + e.v) >= 0,
+        sumOk: !!sEl && st.indexOf(md + ' 当天共') >= 0 && st.indexOf(ni + ' 处改动') >= 0
+          && (nv <= 1 || st.indexOf(nv + ' 版') >= 0),
+        catOk: catOk,
+        previewOk: items.length === Math.min(4, ni) && items.length > 0,
+        foldOk: !!fold && !fold.hidden && (fold.textContent || '').indexOf('展开当天') >= 0,
+        versOk: nv <= 1 || vers.length >= 1,
+        fit: !vr || (vr.right <= cr.right - 6 && vr.width > 0) };
+    })`;
+    const cnt = await ev(`(${cntJudge})(document.querySelector('#helloUpd'))`).catch(() => null);
+    ok('抬头版号与当天摘要对得上（按摘要现算）', !!cnt && cnt.versionOk && cnt.sumOk && cnt.fit, cnt);
+    ok('分类标签 4 枚且计数与当天条目一致', !!cnt && cnt.catOk && cnt.ni > 0, cnt);
+    ok('默认只预览前 4 条，折叠钮写「展开当天全部」', !!cnt && cnt.previewOk && cnt.foldOk, cnt);
+    const expanded = await ev(`(function(){
+      var b = document.querySelector('#helloUpd'), head = window.XZ && XZ.CHANGELOG_HEAD;
+      var fold = b.querySelector('.hello-upd-fold'); if (!fold) return null;
+      var ni = 0; ((head && head.today) || []).forEach(function(e){ ni += (e.items || []).length; });
+      fold.click();
+      var openLen = b.querySelectorAll('.hello-upd-list li[data-cat]').length;
+      var openTxt = fold.textContent || '';
+      var vers = b.querySelectorAll('.hello-upd-list li.hello-upd-ver').length;
+      fold.click();
+      var closedLen = b.querySelectorAll('.hello-upd-list li[data-cat]').length;
+      return { ni: ni, openLen: openLen, closedLen: closedLen, openTxt: openTxt, vers: vers,
+        ok: openLen === ni && /收起/.test(openTxt) && closedLen === Math.min(4, ni) && vers >= 1 };
+    })()`).catch(() => null);
+    ok('点展开显示当天全部条目、多版带版本分组，再点收起', !!expanded && expanded.ok, expanded);
+    const catFilter = await ev(`(function(){
+      var b = document.querySelector('#helloUpd'), head = window.XZ && XZ.CHANGELOG_HEAD;
+      var fix = 0; ((head && head.today) || []).forEach(function(e){
+        (e.items || []).forEach(function(it){ if (it.cat === 'fix') fix++; });
+      });
+      var btn = b.querySelector('[data-upd-cat="fix"]'); if (!btn) return null;
+      btn.click();
+      var items = b.querySelectorAll('.hello-upd-list li[data-cat]');
+      var onlyFix = items.length === fix;
+      for (var i = 0; i < items.length && onlyFix; i++) {
+        if (items[i].getAttribute('data-cat') !== 'fix') onlyFix = false;
+      }
+      btn.click();
+      var all = b.querySelector('[data-upd-cat="all"]'); if (all) all.click();
+      return { fix: fix, shown: items.length, onlyFix: onlyFix,
+        pressed: btn.getAttribute('aria-pressed') };
+    })()`).catch(() => null);
+    ok('切「修复」分类只列修复条目、计数对得上', !!catFilter && catFilter.fix >= 0 && catFilter.onlyFix, catFilter);
+    const cntNeg = await ev(`(function(){
+      var n = document.createElement('div'); n.className = 'hello-upd';
+      n.innerHTML = '<div class="hello-upd-hd"><span class="hello-upd-v">v9.9.9</span></div>';
+      return (${cntJudge})(n);
+    })()`);
+    const cntOld = await ev(`(function(){
+      var n = document.createElement('div'); n.className = 'hello-upd';
+      n.innerHTML = '<div class="hello-upd-hd"><span class="hello-upd-v">v9.9.9</span></div>' +
+        '<p class="hello-upd-sum">本版 3 处改动</p>';
+      return (${cntJudge})(n);
+    })()`);
+    ok('反向对照：没分类 / 仍只报本版的旧摘要判据翻红',
+      !!cntNeg && cntNeg.sumOk === false && cntNeg.catOk === false && cntNeg.previewOk === false &&
+      !!cntOld && cntOld.sumOk === false && cntOld.catOk === false, { neg: cntNeg, old: cntOld });
+    /* v334 用户圈图：「圈起来的虚线和标其实还是很丑」——抬头 › 与摘要虚线／›
+       全撤，入口改细分隔线＋线性箭头。判据带反向对照，喂回旧样式必须翻红。 */
+    const decoJudge = `(function(v,m){
+      if (!v || !m) return null;
+      var va = getComputedStyle(v, '::after').content || 'none', ms = getComputedStyle(m),
+          svg = m.querySelector('svg.hello-upd-arrow');
+      return { noChevron: va === 'none' && (m.textContent || '').indexOf('›') < 0,
+               noUnderline: getComputedStyle(v).textDecorationLine === 'none' && ms.textDecorationLine === 'none',
+               hairline: (Number.parseFloat(ms.borderTopWidth) || 0) >= 0.5,
+               linear: !!svg && svg.querySelectorAll('path').length === 1 && svg.getAttribute('stroke-width') === '1.3',
+               old: va !== 'none' || (m.textContent || '').indexOf('›') >= 0 || ms.textDecorationLine !== 'none' };
+    })`;
+    const deco = await ev(`(${decoJudge})(document.querySelector('.hello-ver'), document.querySelector('.hello-upd-more'))`).catch(() => null);
+    ok('抬头版号无 › 字形、无下划线', !!deco && deco.noChevron && deco.noUnderline, deco);
+    ok('摘要入口：细分隔线＋线性箭头，无虚线无 ›', !!deco && deco.hairline && deco.linear, deco);
+    const decoNeg = await ev(`(function(){
+      var v = document.createElement('button'); v.className = 'hello-ver';
+      var m = document.createElement('button'); m.className = 'hello-upd-more';
+      m.textContent = '看全部版本记录 ›'; m.style.textDecoration = 'underline dotted';
+      return (${decoJudge})(v, m);
+    })()`);
+    ok('反向对照：旧装饰样式判据翻红', !!decoNeg && decoNeg.old === true, decoNeg);
+    /* v336 首屏收束：话术贴按钮、致谢默认折、提示按 gap 出没；三条判据都带反向对照。 */
+    const agreeJudge = `(function(a){ return !!a && !!a.closest('.hello-ft') && !a.closest('.hello-bd') && (a.textContent||'').indexOf('即视为你确认已年满 18 周岁') >= 0; })`;
+    ok('确认话术贴在「确认进入」按钮旁',
+      (await ev(`(${agreeJudge})(document.querySelector('.hello-agree'))`)) === true);
+    ok('反向对照：话术离开卡底过不了判据',
+      (await ev(`(${agreeJudge})((function(){var x=document.createElement('p');x.textContent='即视为你确认已年满 18 周岁';return x})())`)) === false);
+    /* 2026-12-04 用户「致谢被省略缩起来不合理」→ 拆掉折叠、四段直接摊开（CSS v341）。
+       判据反转：正文里不许再出现 details/hello-more，四个小节标题全在 .hello-ack 里可见。 */
+    const ackJudge = `(function(bd){
+      if (!bd || bd.querySelector('details, .hello-more')) return false;
+      var ack = bd.querySelector('.hello-ack');
+      if (!ack || getComputedStyle(ack).display === 'none') return false;
+      var need = ['作者', '灵感', '借鉴', '网络已有想法'], seen = 0;
+      var sts = ack.querySelectorAll('.hello-sec .hello-st');
+      for (var i = 0; i < sts.length; i++) if (need.indexOf(sts[i].textContent) >= 0) seen++;
+      return seen === 4;
+    })`;
+    ok('致谢四段直接摊开在正文（不再折叠）',
+      (await ev(`(${ackJudge})(document.querySelector('.hello-bd'))`)) === true);
+    ok('反向对照：混进折叠包装判据翻红',
+      (await ev(`(${ackJudge})((function(){
+        var bd=document.createElement('div');
+        bd.innerHTML='<div class="hello-ack"><div class="hello-sec"><h3 class="hello-st">作者</h3></div><div class="hello-sec"><h3 class="hello-st">灵感</h3></div><div class="hello-sec"><h3 class="hello-st">借鉴</h3></div><div class="hello-sec"><h3 class="hello-st">网络已有想法</h3></div></div><details><summary>x</summary></details>';
+        return bd;
+      })())`)) === false);
+    const helloScroll = await ev(`(function(){
+      var bd = document.querySelector('.hello-bd'), hint = document.querySelector('.hello-scrollhint');
+      if (!bd || !hint) return null;
+      var pad = document.createElement('div'); pad.style.height = '600px';
+      bd.appendChild(pad);
+      bd.scrollTop = 0; bd.dispatchEvent(new Event('scroll'));
+      var top = !hint.classList.contains('is-hidden');
+      bd.scrollTop = bd.scrollHeight - bd.clientHeight; bd.dispatchEvent(new Event('scroll'));
+      var end = hint.classList.contains('is-hidden');
+      bd.scrollTop = 0; bd.dispatchEvent(new Event('scroll'));
+      var back = !hint.classList.contains('is-hidden');
+      bd.removeChild(pad); bd.dispatchEvent(new Event('scroll'));
+      return { top: top, end: end, back: back,
+               text: (hint.textContent||'').indexOf('下面还有内容') >= 0,
+               noPointer: getComputedStyle(hint).pointerEvents === 'none' };
+    })()`);
+    ok('提示随偏差量出没：未读完可见、到底隐去、回顶再现',
+      !!helloScroll && helloScroll.top && helloScroll.end && helloScroll.back, helloScroll);
+    ok('滚动提示是纯文字且不挡手',
+      !!helloScroll && helloScroll.text && helloScroll.noPointer, helloScroll);
+    /* 2026-12-04 用户：「公告无法点击查看【版本更新】的内容」。
+       版号是一枚按钮：点开「版本更新」；面板没收之前公告卡让开（z 110 的卡压不住
+       .app 里的弹层，只能先藏），关掉面板再原样回来。 */
+    ok('版号是一枚按钮', (await ev("(function(){var b=document.querySelector('.hello-hd .hello-ver');return !!b&&b.tagName==='BUTTON'})()")) === true);
+    await ev("(function(){var b=document.querySelector('.hello-hd .hello-ver');if(b)b.click();return 1})()");
+    await sleep(1800);
+    const verTitle = await ev("(function(){var b=document.querySelector('.ov .sheet-hd b');return b?b.textContent:''})()");
+    ok('点版号开出「版本更新」', verTitle === '版本更新', verTitle);
+    ok('面板开着时公告卡让开', (await ev("(function(){var h=document.querySelector('.hello');return !!h&&getComputedStyle(h).visibility==='hidden'})()")) === true);
+    if (SHOT) await shot('_gate_hello_ver.png');
+    await ev("(function(){var b=document.querySelector('.ov .sheet-back');if(b)b.click();return 1})()");
+    await sleep(700);
+    ok('关掉版本更新后公告卡回来', (await ev("(function(){var h=document.querySelector('.hello');return !!h&&getComputedStyle(h).visibility==='visible'})()")) === true);
+    /* 摘要里的「看全部版本记录」与抬头版号同一出口；让位要淡出淡回，不是硬闪。 */
+    const upStyle = `(function(){var h=document.querySelector('.hello');if(!h)return null;var s=getComputedStyle(h);return {v:s.visibility,o:Number(s.opacity)}})`;
+    await ev("(function(){var b=document.querySelector('#helloUpd .hello-upd-more');if(b)b.click();return 1})()");
+    await sleep(1800);
+    ok('点摘要入口也开「版本更新」', (await ev("(function(){var b=document.querySelector('.ov .sheet-hd b');return b?b.textContent:''})()")) === '版本更新');
+    const yielded = await ev(`(${upStyle})()`);
+    ok('开面板时公告淡让（hidden + opacity 0）', !!yielded && yielded.v === 'hidden' && yielded.o === 0, yielded);
+    if (SHOT) await shot('_gate_hello_update.png');
+    await ev("(function(){var b=document.querySelector('.ov .sheet-back');if(b)b.click();return 1})()");
+    await sleep(700);
+    const restored = await ev(`(${upStyle})()`);
+    ok('关面板后公告淡回（visible + opacity 1）', !!restored && restored.v === 'visible' && restored.o === 1, restored);
     if (SHOT) await shot('_gate_hello.png');
     await sleep(4200);
     ok('公告卡不再 3 秒自关（不点不关）', (await ev("!!document.querySelector('.hello')")) === true);

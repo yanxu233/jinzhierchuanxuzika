@@ -166,8 +166,8 @@ function ok(name, cond, extra) {
     /* 3. 开面板：兜底直接落在有货的「我的」书 */
     await openPoke();
     ok('面板开着', await ev(`!document.querySelector('#pokePanel').hidden`));
-    ok('抬头有 公用/专属/我的 三枚页签',
-      await ev(`(function(){var b=document.querySelectorAll('#pokePanel .stk-books button');return b.length===3 && b[2].textContent==='我的';})()`));
+    ok('抬头有 公用/大众/专属/我的 四枚页签',
+      await ev(`(function(){var b=document.querySelectorAll('#pokePanel .stk-books button');return b.length===4 && b[3].textContent==='我的';})()`));
     ok('开面板落在「我的」这本书（兜底挑有货的）',
       await ev(`(function(){var b=document.querySelector('#pokePanel .stk-books button[data-book="mine"]');return !!b && b.classList.contains('on');})()`));
     ok('「我的」是当前书时右上才有「管理」钮（公用/专属不摆）',

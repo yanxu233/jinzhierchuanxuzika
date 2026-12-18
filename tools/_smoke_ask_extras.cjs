@@ -364,11 +364,11 @@ function getJSON(p) {
         if (!img) return { none: true };
         return { src: String(img.getAttribute('src') || '').slice(0, 12), key: img.getAttribute('data-media') };
       })()`);
-      if (hyd && hyd.src === 'data:image/s') break;
+      if (hyd && /^(data:image|blob:)/.test(hyd.src || '')) break;
       await sleep(100);
     }
     ok('只有钥匙的配图也会被取回填上（hydrateMedia）',
-      hydrated && hyd.key === 'img-smoke-idb' && hyd.src === 'data:image/s', JSON.stringify(hyd));
+      hydrated && hyd.key === 'img-smoke-idb' && /^(data:image|blob:)/.test(hyd.src || ''), JSON.stringify(hyd));
 
     /* ---------- 7. 纯图选项也能被勾到 ---------- */
     console.log('\n[7] judge 走 optCount：纯图那一项也在抽签池里');

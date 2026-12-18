@@ -1,11 +1,7 @@
-/* 开屏随机天气（2026-11-27）：壁纸之外再随机抽一档天气动画
-   用户口径：「开屏除了随机壁纸，还需要随机出现天气动画」。三条拍板口径：
-     ① 十档＝侧栏天气面板那十档（rain/sleet/snow/flake/fog/glow/storm/wind/afterrain/clear，无 none）；
-     ② 空窗也播——没传照片也有天气，引导文字仍盖在上头可点；
-     ③ 独立随机、不落盘——重写 XZ.splash.wx() 读当前档，settings.weather / data-weather 全程不变。
+/* 开屏天气窗景（2026-12-04 双模式口径）
    这一支验：
-     ① 冷启动 wx() 落在十档内且不是 none，零件真的画到玻璃 canvas 上（空窗也有非透明像素）；
-     ② 引导文字仍在天气层之上（elementFromPoint 命中引导），点得到；
+     ① scene 模式冷启动 wx() 落在用户十类天气内，零件真的画到玻璃 canvas 上；
+     ② 窗景模式不显示图片上传引导，开屏层标记当前天气；
      ③ again(type) 强制档：storm 雨丝数、snow 雪数、fog 纱带、wind 风线、clear 光斑各自对上；
      ④ 不带参 again() 多次能掷出不止一档（随机换的判据）；
      ⑤ 整场不动 settings.weather / data-weather / XZ.weather.current()；
@@ -19,7 +15,7 @@ const ROOT = path.resolve(__dirname, '..');
 const PORT = 8847, BASE = 'http://127.0.0.1:' + PORT + '/index.html';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const PROFILE = path.join(os.tmpdir(), 'xz-bootwx-' + Date.now());
-const WX = ['rain', 'sleet', 'snow', 'flake', 'fog', 'glow', 'storm', 'wind', 'afterrain', 'clear'];
+const WX = ['clear', 'cloudy', 'rain', 'storm', 'snow', 'sunset', 'night', 'fog', 'afterrain', 'spring'];
 const SNOWY = ['snow', 'flake', 'sleet'];
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -77,6 +73,8 @@ function chk(name, ok, got) {
       await sleep(200);
     }
     chk('开屏层与天气钩子都在', await ev('!!(window.XZ && XZ.splash && typeof XZ.splash.wx === "function" && document.getElementById("boot"))') === true);
+    await ev('XZ.bootModeSet("scene"); XZ.splash.again(); true');
+    await sleep(160);
 
     /* 玻璃 canvas 上非透明像素数：证明天气真的画上去了（不是只掷了个档名） */
     const glassPixels = `((function(){var c=document.querySelector('.boot-glass');if(!c)return -1;
@@ -92,11 +90,9 @@ function chk(name, ok, got) {
     chk('这台干净机器没传壁纸（空窗档）', p0.count === 0 && p0.hasPic === false, p0);
     chk('空窗玻璃 canvas 上有天气像素', (await ev(glassPixels)) > 0, await ev(glassPixels));
     const guideVisible = await ev('(function(){var g=document.querySelector("#bootGuide");return !!g && !g.hidden})()');
-    chk('空窗那句引导仍露出来', guideVisible === true, guideVisible);
-    const guideHit = await ev(`(function(){var g=document.querySelector("#bootGuide");if(!g)return '';
-      var r=g.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-      return e&&(e===g||g.contains(e))?'guide':'blocked';})()`);
-    chk('天气层不挡引导（elementFromPoint 命中引导）', guideHit === 'guide', guideHit);
+    chk('天气窗景模式不显示图片上传引导', guideVisible === false, guideVisible);
+    const sceneLabel = await ev('(function(){var b=document.getElementById("boot");return b?b.getAttribute("data-boot-scene"):""})()');
+    chk('窗景模式在开屏层标记当前天气', WX.indexOf(sceneLabel) >= 0, sceneLabel);
 
     /* 设备天气设置的初值：整场都该保持这个数 */
     const wx0 = await ev('(function(){var s=XZ.data&&XZ.data.settings;return JSON.stringify({w:s&&s.weather,season:s&&s.season,dom:document.documentElement.getAttribute("data-weather"),cur:XZ.weather&&XZ.weather.current?XZ.weather.current():null})})()');
@@ -108,7 +104,8 @@ function chk(name, ok, got) {
       return {
         wx: await ev('XZ.splash.wx()'),
         parts: Number(await ev('XZ.splash.parts()')),
-        flakes: Number(await ev('XZ.splash.flakes()'))
+        flakes: Number(await ev('XZ.splash.flakes()')),
+        motion: Number(await ev('XZ.splash.motion()'))
       };
     }
     const storm = await replay('storm');
@@ -136,8 +133,8 @@ function chk(name, ok, got) {
     for (let i = 0; i < 12; i++) {
       const r = await replay();
       if (WX.indexOf(r.wx) >= 0) seen[r.wx] = 1;
-      /* 雪系档的「零件」在 flakes() 里，parts() 是 0——两处加起来才算有天气。 */
-      if (r.parts <= 0 && r.flakes <= 0) { fail++; console.log('  ✗ 第 ' + i + ' 次重放没有天气零件'); }
+      /* 云、星、花瓣与水珠不计入旧 parts()，统一看 motion()。 */
+      if (r.motion <= 0) { fail++; console.log('  ✗ 第 ' + i + ' 次重放没有天气零件'); }
     }
     chk('多次开屏掷出不止一档（随机换）', Object.keys(seen).length > 1, Object.keys(seen));
     chk('这些档都不是「停」', Object.keys(seen).every(k => k !== 'none'), Object.keys(seen));

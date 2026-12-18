@@ -15,6 +15,9 @@ const ASSET_SKIP = new Set([
   'pen.jpg', 'wax.jpg', 'card.jpg', 'fiber.jpg',
   'cards.jpg', 'letters.jpg', 'hours.jpg', 'cassette.jpg'
 ]);
+/* 与 tools/build-dist.cjs 的 ASSET_SKIP_DIRS 同一口径（2026-12-08）：
+   assets/winter/_src 是压缩前的原片，源码零引用，别带进 APK。 */
+const ASSET_SKIP_DIRS = new Set(['_src']);
 const COPY_FILES = [
   'index.html', 'manifest.json', 'sw.js', '.nojekyll',
   'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png'
@@ -50,7 +53,11 @@ function copyTree(srcDir, dstDir, filter) {
   }
 }
 copyTree(path.join(root, 'assets'), path.join(dist, 'assets'),
-  (src) => !ASSET_SKIP.has(path.basename(src)));
+  (src) => {
+    const base = path.basename(src);
+    if (ASSET_SKIP_DIRS.has(base)) return false;
+    return !ASSET_SKIP.has(base);
+  });
 
 /* 每份 minify 出来的 JS 先过语法闸门再让打包继续 */
 for (const f of fs.readdirSync(path.join(dist, 'js'))) {
@@ -60,3 +67,23 @@ for (const f of fs.readdirSync(path.join(dist, 'js'))) {
   catch (e) { throw new Error('语法检查没过：js/' + f + ' — ' + e.message); }
 }
 console.log('[sync-dist] ' + n + ' 份文本已覆盖进 dist/（未删任何文件）');
+
+/* 产品号只认 js/version.js —— 这里重出一份 dist/version.json。
+   ⚠ 原来是照抄根目录那份（COPY_FILES 里也没收它），抬号后 dist 会停在旧号，
+   GitHub Pages 的「发现新版本」就会一直报旧版本。别改成纯拷贝。 */
+const vm = /XZ\.VERSION\s*=\s*'([^']+)'/.exec(fs.readFileSync(path.join(root, 'js', 'version.js'), 'utf8'));
+const dm = /XZ\.VERSION_DATE\s*=\s*'([^']+)'/.exec(fs.readFileSync(path.join(root, 'js', 'version.js'), 'utf8'));
+if (!vm) throw new Error('js/version.js 里读不到 XZ.VERSION');
+fs.writeFileSync(path.join(dist, 'version.json'),
+  JSON.stringify({ ver: vm[1], date: dm ? dm[1] : '' }, null, 0) + '\n');
+console.log('[sync-dist] dist/version.json = ' + vm[1]);
+
+/* 资源戳（2026-12-04）：这一条以前只有网页那条构建有，APK 这条复刻的半套
+   逻辑漏掉了 —— 打出来的包同样发着「同一天复用同一串 ?v=」的产物，
+   装上后字卡库那类「新模块 + 旧 core.js」的错配一样会来。
+   现在两处共用 tools/asset-stamp.cjs 同一份实现，别再各写一套。 */
+const { createRequire } = await import('node:module');
+const { stampDistAssets, assertDistVersion } = createRequire(import.meta.url)('../../tools/asset-stamp.cjs');
+const stamped = stampDistAssets(dist);
+assertDistVersion('sync-dist', dist);
+console.log('[sync-dist] 资源戳 v=' + stamped.stamp + '（index.html ' + stamped.count + ' 处 ＋ sw.js VER）');

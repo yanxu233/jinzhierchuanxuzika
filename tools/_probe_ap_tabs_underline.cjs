@@ -58,18 +58,29 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     ok('外观页页签条不带 seg 类', await ev(`!document.querySelector('#apTabs').classList.contains('seg')`));
     ok('页签条带 sheet-tabs', await ev(`document.querySelector('#apTabs').classList.contains('sheet-tabs')`));
 
-    console.log('\n[2] 选中态是下划线不是白胶囊');
+    console.log('\n[2] 选中态是下划线不是白胶囊（2026-12-04 v335：圆角短墨线，切换有过渡）');
     const st = await ev(`(function(){
       var b = document.querySelector('#apTabs button.on');
       if (!b) return null;
       var cs = getComputedStyle(b);
+      var af = getComputedStyle(b, '::after');
       return { bg: cs.backgroundColor, bsh: cs.boxShadow, bbw: cs.borderBottomWidth, bbc: cs.borderBottomColor,
-               radius: cs.borderRadius, cls: b.className };
+               radius: cs.borderRadius, cls: b.className,
+               afH: af.height, afW: af.width, afBg: af.backgroundColor, afR: af.borderRadius, afOp: af.opacity };
     })()`);
     ok('选中钮存在', !!st && !!st.cls, st && st.cls);
     ok('选中钮无白底', !!st && (st.bg === 'rgba(0, 0, 0, 0)'), st && st.bg);
     ok('选中钮无浮起影', !!st && st.bsh === 'none', st && st.bsh);
-    ok('选中钮有墨线', !!st && st.bbw === '2px' && st.bbc !== 'rgba(0, 0, 0, 0)', st && (st.bbw + ' ' + st.bbc));
+    ok('旧 2px 直角黑线退场（占位透明，不再通黑压线）',
+      !!st && st.bbw === '2px' && st.bbc === 'rgba(0, 0, 0, 0)', st && (st.bbw + ' ' + st.bbc));
+    /* 2026-12-04 二改（用户圈图「还是黑线啊，没有任何区别」）：v337 首版 ::after 是
+       left:0;right:0 全宽——静止时跟旧直线没差别，旧判据没钉宽度混过去了。
+       现在补：必须是 ≤24px 的定宽短墨线。 */
+    const afWpx = st ? parseFloat(st.afW) : NaN;
+    ok('选中线是 ::after 圆角短墨线（2.5px、圆角、实色、≤24px 短线）',
+      !!st && st.afH === '2.5px' && st.afBg !== 'rgba(0, 0, 0, 0)' && st.afR === '2px' && st.afOp === '1'
+        && isFinite(afWpx) && afWpx <= 24,
+      st && (st.afH + ' ' + st.afW + ' ' + st.afBg + ' ' + st.afR + ' op=' + st.afOp));
     const bar = await ev(`(function(){
       var el = document.querySelector('#apTabs');
       var cs = getComputedStyle(el);
@@ -82,11 +93,15 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     const st2 = await ev(`(function(){
       var b = document.querySelector('#apTabs button.on');
       var cs = getComputedStyle(b);
-      return { bg: cs.backgroundColor, bsh: cs.boxShadow, bbw: cs.borderBottomWidth, tk: b.getAttribute('data-tk') };
+      var af = getComputedStyle(b, '::after');
+      return { bg: cs.backgroundColor, bsh: cs.boxShadow, tk: b.getAttribute('data-tk'),
+               afH: af.height, afW: af.width, afOp: af.opacity };
     })()`);
     ok('页面页签选中无白底', !!st2 && st2.bg === 'rgba(0, 0, 0, 0)', st2 && st2.bg);
     ok('页面页签选中无浮起影', !!st2 && st2.bsh === 'none', st2 && st2.bsh);
-    ok('页面页签选中保留墨线', !!st2 && st2.bbw === '2px', st2 && st2.bbw);
+    ok('页面页签选中线跟过去（::after 短线亮着、≤24px）',
+      !!st2 && st2.afH === '2.5px' && st2.afOp === '1' && isFinite(parseFloat(st2.afW)) && parseFloat(st2.afW) <= 24,
+      st2 && (st2.afH + ' ' + st2.afW + ' op=' + st2.afOp));
     await shot('ap_tabs_underline');
 
     console.log('\n' + pass + ' pass, ' + fail + ' fail');

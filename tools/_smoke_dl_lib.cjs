@@ -119,6 +119,7 @@ function ok(name, cond, extra) {
       const got = await ev(`(function(){
         var t = document.querySelector('#dlNew'); if (!t) return false;
         t.value = ${JSON.stringify(text)};
+        t.dispatchEvent(new Event('input', { bubbles: true }));
         document.querySelector('#dlbAdd').click();
         return true;
       })()`);
@@ -127,12 +128,29 @@ function ok(name, cond, extra) {
     };
     const searchFor = async (text) => {
       await ev(`(function(){
+        var row = document.querySelector('#dlSearchRow');
+        if (row && row.hidden) {
+          var b = document.querySelector('#dlSearchBtn');
+          if (b) b.click();
+        }
+        return true;
+      })()`);
+      await sleep(160);
+      await ev(`(function(){
         var i = document.querySelector('#dlSearch'); if (!i) return false;
         i.value = ${JSON.stringify(text)};
         i.dispatchEvent(new Event('input', { bubbles: true }));
         return true;
       })()`);
       await sleep(200);
+    };
+    const searchClear = async () => {
+      await ev(`(function(){
+        var b = document.querySelector('#dlSearchCancel');
+        if (b) b.click();
+        return true;
+      })()`);
+      await sleep(180);
     };
     await send('Runtime.enable');
     await send('Page.enable');
@@ -178,54 +196,129 @@ function ok(name, cond, extra) {
       await ev(`XZ.data.dlCustom === undefined && !!XZ.data.dlLib && XZ.data.dlLib.v === 1`));
     await ev(`XZ.openDrawer()`);
     await sleep(250);
-    ok('抽屉里只剩一行「日程与状态」（旧的两行已并掉）',
+    ok('抽屉里只剩一行「字卡库」（日程与状态已并入，旧两行不再各摆）',
       await ev(`(function(){
-        var b = document.querySelector('.drawer-item[data-k="cardlib"]');
-        return !!b && b.textContent.indexOf('日程与状态') >= 0 &&
+        var b = document.querySelector('.drawer-item[data-k="cards"]');
+        return !!b && b.textContent.indexOf('字卡库') >= 0 &&
+          !document.querySelector('.drawer-item[data-k="cardlib"]') &&
           !document.querySelector('.drawer-item[data-k="dllib"]') &&
           !document.querySelector('.drawer-item[data-k="statuslib"]');
       })()`));
-    await click('.drawer-item[data-k="cardlib"]');
-    await sleep(300);
-    ok('点开是整页壳（.sheet-full），不是半截抽屉',
+    await click('.drawer-item[data-k="cards"]');
+    await sleep(420);
+    ok('点开落到字卡库页（#/cards），顶部四页签「聊天字卡 | 日程 | 状态 | 小玩意」，默认聊天字卡',
+      await ev(`(function(){
+        var t = document.querySelector('#libUsePage');
+        return !!document.querySelector('.view.lib') && !!t &&
+          t.querySelectorAll('[data-u]').length === 4 &&
+          t.querySelector('[data-u="chat"]').classList.contains('on') &&
+          !t.querySelector('[data-u="dl"]').classList.contains('on') &&
+          !t.querySelector('[data-u="st"]').classList.contains('on') &&
+          !t.querySelector('[data-u="toy"]').classList.contains('on');
+      })()`));
+    ok('字卡库页底「使用说明」默认折叠；点开可见全文，再点收起',
+      await ev(`(function(){
+        var d = document.querySelector('.lib-help');
+        if (!d) return false;
+        var closed = !d.open, txt = d.querySelector('.lib-hint').textContent;
+        d.querySelector('summary').click();
+        var opened = d.open && d.querySelector('.lib-hint').offsetHeight > 0;
+        d.querySelector('summary').click();
+        return closed && txt.indexOf('跟着抽屉走') >= 0 && opened && !d.open;
+      })()`));
+    await click('#libUsePage [data-u="dl"]');
+    await sleep(320);
+    ok('点「日程」是整页壳（.sheet-full），不是半截抽屉',
       await ev(`!!document.querySelector('.ov .sheet-full')`));
-    ok('页眉标题写「日程字卡库」',
-      await ev(`(document.querySelector('.ov .sheet-full') || {}).textContent.indexOf('日程字卡库') >= 0`));
-    ok('页内顶部有「用途」两格（日程／状态），默认落日程',
+    ok('页眉标题统一写「字卡库」（与字卡库页同一顶栏，不再重复「日程」）',
+      await ev(`(document.querySelector('.ov.lib-sheet .sheet-hd b') || {}).textContent === '字卡库'`));
+    ok('四页签切换不重播入场动画（ov-quiet；否则整页一动＝屏幕抖动）',
+      await ev(`(function(){
+        var ov=document.querySelector('.ov'), s=document.querySelector('.sheet-full');
+        return !!ov && ov.classList.contains('ov-quiet') && ov.classList.contains('lib-sheet') &&
+          !!s && getComputedStyle(s).animationName === 'none';
+      })()`));
+    ok('四页签纵向位置对齐：字卡库页与面板里的页签按钮顶部相差 ≤1px',
+      await ev(`(function(){
+        var a=document.querySelector('#libUsePage [data-u="chat"]').getBoundingClientRect().top;
+        var b=document.querySelector('#libUse [data-u="dl"]').getBoundingClientRect().top;
+        return Math.abs(a-b) <= 1;
+      })()`));
+    ok('页内顶部有「用途」三格（聊天字卡／日程／状态），默认落日程',
       await ev(`(function(){
         var a = Array.from(document.querySelectorAll('#libUse [data-u]'));
-        return a.length === 2 &&
+        return a.length === 4 &&
           !!document.querySelector('#libUse [data-u="dl"].on') &&
+          !document.querySelector('#libUse [data-u="chat"].on') &&
           !document.querySelector('#libUse [data-u="st"].on') &&
+          !document.querySelector('#libUse [data-u="toy"].on') &&
           !!document.querySelector('#dlKinds');
+      })()`));
+    ok('面板顶部「说明」默认折叠，点开可见全文（首屏让给此刻卡）',
+      await ev(`(function(){
+        var d = document.querySelector('.dlc-leadbox');
+        if (!d) return false;
+        var closed = !d.open, txt = d.querySelector('.dlc-lead').textContent;
+        d.querySelector('summary').click();
+        var opened = d.open && d.querySelector('.dlc-lead').offsetHeight > 0;
+        d.querySelector('summary').click();
+        return closed && txt.indexOf('不会进聊天回话池') >= 0 && opened && !d.open;
+      })()`));
+    ok('「取卡来源」默认收成一行摘要（不带两行开关）；点开展开两行、再点收起',
+      await ev(`(function(){
+        var box = document.querySelector('#dlDrawerBox');
+        if (!box) return false;
+        var sum = box.querySelector('[data-srcsum]'), rows = box.querySelector('.dlc-srcrows');
+        if (!sum || !rows) return false;
+        var closed = rows.hidden && sum.getAttribute('aria-expanded') === 'false';
+        sum.click();
+        var box2 = document.querySelector('#dlDrawerBox');
+        var sum2 = box2.querySelector('[data-srcsum]'), rows2 = box2.querySelector('.dlc-srcrows');
+        var opened = !rows2.hidden && sum2.getAttribute('aria-expanded') === 'true' &&
+          box2.querySelectorAll('[data-d]').length === 2;
+        sum2.click();
+        var box3 = document.querySelector('#dlDrawerBox');
+        var sum3 = box3.querySelector('[data-srcsum]'), rows3 = box3.querySelector('.dlc-srcrows');
+        return closed && opened && rows3.hidden && sum3.getAttribute('aria-expanded') === 'false';
       })()`));
     /* 同一个入口里切过去再切回来：两册的面板与存档都还在原位 */
     await click('#libUse [data-u="st"]');
     await sleep(320);
-    ok('切「状态」：页眉与正文换成状态册',
+    ok('切「状态」：页眉与正文换成状态册（仍不重播动画、页签位置不动）',
       await ev(`(function(){
-        var t = (document.querySelector('.ov .sheet-full') || {}).textContent || '';
-        return t.indexOf('状态字卡库') >= 0 && !!document.querySelector('#stgSrc') && !document.querySelector('#dlKinds');
+        var s = document.querySelector('.ov .sheet-full');
+        var t = (s || {}).textContent || '';
+        return t.indexOf('字卡库') >= 0 && !!document.querySelector('#stgSrc') && !document.querySelector('#dlKinds') &&
+          getComputedStyle(s).animationName === 'none' &&
+          document.querySelector('.ov').classList.contains('ov-quiet');
       })()`));
     await click('#libUse [data-u="dl"]');
     await sleep(320);
     ok('切回「日程」：分类页签与面板原样回来',
       await ev(`!!document.querySelector('#dlKinds') && !document.querySelector('#stgSrc')`));
+    /* 从面板点「聊天字卡」回字卡库页（2026-12-15 三页签往返） */
+    await click('#libUse [data-u="chat"]');
+    await sleep(480);
+    ok('点「聊天字卡」：面板收起，回到字卡库页且聊天字卡选中',
+      await ev(`!document.querySelector('.ov .sheet-full') && !!document.querySelector('.view.lib') &&
+        !!document.querySelector('#libUsePage [data-u="chat"].on')`));
+    await ev(`XZ.openDlLib()`);
+    await sleep(400);
     const tabs = await ev(`(function(){
       var g = function(sel){ return Array.from(document.querySelectorAll(sel)).map(function(b){ return b.textContent.trim(); }); };
       return {
         kinds: g('#dlKinds button'),
         srcs: g('#dlSrc button'),
-        books: g('#dlBooks button'),
+        books: g('#dlBooksRow button'),
         onKind: (document.querySelector('#dlKinds button.on') || {}).getAttribute && document.querySelector('#dlKinds button.on').getAttribute('data-k'),
         onSrc: (document.querySelector('#dlSrc button.on') || {}).getAttribute && document.querySelector('#dlSrc button.on').getAttribute('data-s'),
-        onBook: (document.querySelector('#dlBooks button.on') || {}).getAttribute && document.querySelector('#dlBooks button.on').getAttribute('data-b')
+        onBook: (document.querySelector('#dlBooksRow button.on') || {}).getAttribute && document.querySelector('#dlBooksRow button.on').getAttribute('data-b')
       };
     })()`);
-    ok('三层标签在位：分类 3／来源 2／归属 2',
-      tabs.kinds.length === 3 && tabs.srcs.length === 2 && tabs.books.length === 2 &&
+    ok('三层标签在位：分类 4（含图片）／来源 2／归属 2',
+      tabs.kinds.length === 4 && tabs.srcs.length === 2 && tabs.books.length === 2 &&
       tabs.kinds.join('|').indexOf('在哪里') >= 0 && tabs.kinds.join('|').indexOf('在做什么') >= 0 &&
-      tabs.kinds.join('|').indexOf('想对你说') >= 0 &&
+      tabs.kinds.join('|').indexOf('想对你说') >= 0 && tabs.kinds.join('|').indexOf('图片') >= 0 &&
       tabs.srcs.join('|').indexOf('系统预设') >= 0 && tabs.srcs.join('|').indexOf('我的添加') >= 0 &&
       tabs.books.join('|').indexOf('公用') >= 0 && tabs.books.join('|').indexOf('专属') >= 0,
       JSON.stringify(tabs));
@@ -234,7 +327,7 @@ function ok(name, cond, extra) {
     ok('分类页签带可用张数（＝三路合并池）',
       await ev(`(function(){
         var a = Array.from(document.querySelectorAll('#dlKinds button'));
-        return a.length === 3 && a.every(function(b){
+        return a.length === 4 && a.every(function(b){
           var n = Number((b.querySelector('i') || {}).textContent);
           return n === XZ.dlPoolOf(b.getAttribute('data-k'), 'c0').length;
         });
@@ -246,26 +339,23 @@ function ok(name, cond, extra) {
       })()`));
 
     /* -- 2. 系统预设只读，逐句开关＋总闸 -- */
-    ok('系统预设按当前分类整册摊开，每句配一枚开关',
+    ok('系统预设按当前分类整册摊开，每句都有圆点开关',
       await ev(`(function(){
-        var rows = document.querySelectorAll('#dlPane .dl-syslist .pf-lib-row');
-        var sws = document.querySelectorAll('#dlPane .dl-syslist input[data-pi]');
+        var rows = document.querySelectorAll('#dlPane .dlc-prow');
         return rows.length === XZ.DL_DEF.place.length &&
-          rows.length === sws.length &&
           rows[0].textContent.indexOf(XZ.DL_DEF.place[0]) >= 0 &&
-          !!document.querySelector('#dlPresetUse') &&
-          document.querySelector('#dlPane .dm-sec').textContent.indexOf('公用') >= 0;
+          !!document.querySelector('#dlKindAll');
       })()`));
-    await click('#dlPane .dl-syslist input[data-pi]');
+    await click('#dlPane .dlc-prow');
     ok('逐句开关关掉后落 dlPreset.off，再开回来就摘掉',
       await ev(`(function(){
         var card = XZ.DL_DEF.place[0];
         var off1 = (XZ.dlPreset().off.place || []).indexOf(card) >= 0;
-        document.querySelector('#dlPane .dl-syslist input[data-pi]').click();
+        document.querySelector('#dlPane .dlc-prow').click();
         var off2 = (XZ.dlPreset().off.place || []).indexOf(card) < 0;
         return off1 && off2;
       })()`));
-    await click('#dlPresetUse');
+    await ev(`XZ.dlPresetSet(false)`);
     ok('总闸关掉后 dlGen 不再抽系统预设',
       await ev(`(function(){
         if (XZ.dlPreset().use !== false) return false;
@@ -275,7 +365,7 @@ function ok(name, cond, extra) {
         }
         return true;
       })()`));
-    await click('#dlPresetUse');
+    await ev(`XZ.dlPresetSet(true)`);
 
     /* -- 2b. 本类全关/全开 ＋ 空池提示 ＋ 换一条拦截 -- */
     const placeTotal = await ev(`XZ.DL_DEF.place.length`);
@@ -287,14 +377,14 @@ function ok(name, cond, extra) {
         pool: XZ.dlPoolOf('place','c0').length,
         warn: !document.querySelector('#dlWarn').hidden,
         warnText: document.querySelector('#dlWarn').textContent,
-        label: b ? b.textContent : '',
+        on: b ? b.classList.contains('on') : null,
         kindCount: Number((document.querySelector('#dlKinds [data-k="place"] i') || {}).textContent)
       };
     })()`);
     ok('本类全关：这一类全关、分类张数归 0、空池提示露面',
       allOff.off === placeTotal && allOff.pool === 0 && allOff.kindCount === 0 &&
       allOff.warn && allOff.warnText.indexOf('现在抽不出日程') >= 0 &&
-      allOff.label.indexOf('本类全开') >= 0, JSON.stringify(allOff));
+      allOff.on === false, JSON.stringify(allOff));
     const rollGuard = await ev(`(function(){
       var n0 = XZ.dlLogOf('c0').length;
       document.querySelector('#dlbRoll').click();
@@ -302,10 +392,11 @@ function ok(name, cond, extra) {
     })()`);
     ok('空池时「换一条」不生成空日程', rollGuard.same === true, JSON.stringify(rollGuard));
     await click('#dlKindAll');
-    ok('本类全开：池子、张数和提示都回来',
+    ok('本类全开：池子、张数、提示和总闸都回来',
       await ev(`XZ.dlPoolOf('place','c0').length === XZ.DL_DEF.place.length &&
         Number((document.querySelector('#dlKinds [data-k="place"] i') || {}).textContent) === XZ.DL_DEF.place.length &&
-        document.querySelector('#dlWarn').hidden`));
+        document.querySelector('#dlWarn').hidden &&
+        document.querySelector('#dlKindAll').classList.contains('on')`));
 
     /* -- 2c. 空池提示里的两枚动作真的能点 -- */
     await click('#dlKindAll');
@@ -319,7 +410,7 @@ function ok(name, cond, extra) {
     await sleep(200);
     const addFocus = await ev(`(function(){
       var s = document.querySelector('#dlSrc button.on');
-      var b = document.querySelector('#dlBooks button.on');
+      var b = document.querySelector('#dlBooksRow button.on');
       return { src: s && s.getAttribute('data-s'), book: b && b.getAttribute('data-b'),
         active: document.activeElement ? document.activeElement.id : '' };
     })()`);
@@ -336,7 +427,7 @@ function ok(name, cond, extra) {
     await click('#dlKinds [data-k="action"]');
     ok('切分类后系统预设换成「在做什么」',
       await ev(`(function(){
-        var rows = document.querySelectorAll('#dlPane .dl-syslist .pf-lib-row');
+        var rows = document.querySelectorAll('#dlPane .dlc-prow');
         return rows.length === XZ.DL_DEF.action.length &&
           rows[0].textContent.indexOf(XZ.DL_DEF.action[0]) >= 0;
       })()`));
@@ -346,7 +437,7 @@ function ok(name, cond, extra) {
     await click('#dlSrc [data-s="mine"]');
     ok('切「我的添加」默认落专属书，分组区与添加框在位',
       await ev(`(function(){
-        var on = document.querySelector('#dlBooks button.on');
+        var on = document.querySelector('#dlBooksRow button.on');
         return !!on && on.getAttribute('data-b') === 'own' &&
           !!document.querySelector('#dlGroups') && !!document.querySelector('#dlNew') &&
           !!document.querySelector('#dlbAdd');
@@ -364,12 +455,12 @@ function ok(name, cond, extra) {
       await ev(`(function(){
         var g = XZ.dlGroups('own','place','c0')[0];
         return !!g && g.name === '常用' && g.cards.length === 2 &&
-          document.querySelectorAll('#dlPane .dl-chip').length === 2;
+          document.querySelectorAll('#dlPane .dlc-erow').length === 2;
       })()`));
-    ok('自添卡把分类张数一起抬上去',
+    ok('自添卡把当前这本的分类张数一起抬上去',
       await ev(`(function(){
         var n = Number((document.querySelector('#dlKinds [data-k="place"] i') || {}).textContent);
-        return n === XZ.DL_DEF.place.length + 2 && n === XZ.dlPoolOf('place','c0').length;
+        return n === 2 && n === XZ.dlCards('own','place','c0').length;
       })()`));
 
     /* -- 5. 三类各自落账 -- */
@@ -398,19 +489,19 @@ function ok(name, cond, extra) {
     /* -- 6b. 搜卡：系统预设与我的添加各搜一次，点结果跳组并闪一下 -- */
     await click('#dlKinds [data-k="place"]');
     await click('#dlSrc [data-s="sys"]');
-    await searchFor('在窗边');
+    await searchFor('在窗边晒到太阳');
     const sysSearch = await ev(`(function(){
-      var rows = document.querySelectorAll('#dlResults .dl-srow');
+      var rows = document.querySelectorAll('#dlResults .dlc-rrow');
       return { paneHidden: document.querySelector('#dlPane').hidden,
         n: rows.length,
-        tag: rows[0] ? rows[0].querySelector('.dl-stag').textContent : '',
+        tag: rows[0] ? rows[0].querySelector('.dlc-rtag').textContent : '',
         mark: rows[0] ? !!rows[0].querySelector('mark.lib-hit') : false,
         input: document.querySelector('#dlSearch').value };
     })()`);
     ok('搜卡：系统预设命中，命中字标出、带「系统」标签',
       sysSearch.paneHidden && sysSearch.n === 1 && sysSearch.tag.indexOf('系统') >= 0 &&
-      sysSearch.mark && sysSearch.input === '在窗边', JSON.stringify(sysSearch));
-    await click('#dlResults .dl-srow');
+      sysSearch.mark && sysSearch.input === '在窗边晒到太阳', JSON.stringify(sysSearch));
+    await click('#dlResults .dlc-rrow');
     await sleep(120);
     const sysJump = await ev(`(function(){
       var s = document.querySelector('#dlSrc button.on');
@@ -418,33 +509,33 @@ function ok(name, cond, extra) {
         pane: !document.querySelector('#dlPane').hidden,
         results: document.querySelector('#dlResults').hidden,
         input: document.querySelector('#dlSearch').value,
-        flash: !!document.querySelector('#dlPane .pf-lib-row.lib-flash') };
+        flash: !!document.querySelector('#dlPane .lib-flash') };
     })()`);
     ok('点系统结果回到系统预设并闪一下',
       sysJump.src === 'sys' && sysJump.pane && sysJump.results && sysJump.input === '' && sysJump.flash,
       JSON.stringify(sysJump));
 
     await click('#dlSrc [data-s="mine"]');
-    await click('#dlBooks [data-b="own"]');
+    await click('#dlBooksRow [data-b="own"]');
     await searchFor('在另一间');
     const mineSearch = await ev(`(function(){
-      var rows = document.querySelectorAll('#dlResults .dl-srow');
+      var rows = document.querySelectorAll('#dlResults .dlc-rrow');
       return { n: rows.length,
-        tag: rows[0] ? rows[0].querySelector('.dl-stag').textContent : '',
+        tag: rows[0] ? rows[0].querySelector('.dlc-rtag').textContent : '',
         mark: rows[0] ? !!rows[0].querySelector('mark.lib-hit') : false };
     })()`);
     ok('搜卡：我的添加命中，带「专属 · 组名」标签',
       mineSearch.n === 1 && mineSearch.tag.indexOf('专属') >= 0 &&
       mineSearch.tag.indexOf('常用') >= 0 && mineSearch.mark, JSON.stringify(mineSearch));
-    await click('#dlResults .dl-srow');
+    await click('#dlResults .dlc-rrow');
     await sleep(120);
     const mineJump = await ev(`(function(){
       var s = document.querySelector('#dlSrc button.on');
-      var g = document.querySelector('#dlGroups .pk-chip.on');
+      var g = document.querySelector('#dlGroups .dlc-gchip.on');
       return { src: s && s.getAttribute('data-s'),
         group: g ? g.textContent : '',
         pane: !document.querySelector('#dlPane').hidden,
-        flash: !!document.querySelector('#dlPane .dl-chip.lib-flash') };
+        flash: !!document.querySelector('#dlPane .dlc-erow.lib-flash') };
     })()`);
     ok('点我的添加结果跳到那一组并闪一下',
       mineJump.src === 'mine' && mineJump.group.indexOf('常用') >= 0 &&
@@ -453,23 +544,23 @@ function ok(name, cond, extra) {
     await searchFor('zzz这句不存在');
     ok('搜不到有话，不把正常面板弄丢',
       await ev(`(function(){
-        var e = document.querySelector('#dlResults .dm-empty');
+        var e = document.querySelector('#dlResults .dlc-sempty');
         return !!e && e.textContent.indexOf('没有找到') >= 0 &&
           document.querySelector('#dlPane').hidden;
       })()`));
-    await searchFor('');
-    ok('清空搜索回到正常面板',
+    await searchClear();
+    ok('取消搜索回到正常面板',
       await ev(`!document.querySelector('#dlPane').hidden && document.querySelector('#dlResults').hidden`));
 
     /* -- 7. 公用书 -- */
     await click('#dlKinds [data-k="place"]');
-    await click('#dlBooks [data-b="pub"]');
+    await click('#dlBooksRow [data-b="pub"]');
     ok('切到公用书：独立分组、空态指路',
       await ev(`(function(){
-        var on = document.querySelector('#dlBooks button.on');
+        var on = document.querySelector('#dlBooksRow button.on');
         return !!on && on.getAttribute('data-b') === 'pub' &&
           XZ.dlGroups('pub','place','c0').length === 0 &&
-          !document.querySelector('#dlPane .dl-chip');
+          !document.querySelector('#dlPane .dlc-erow');
       })()`));
     await addLines('在任何联系人的地方');
     ok('公用卡落 pub 书',
@@ -486,7 +577,7 @@ function ok(name, cond, extra) {
       pubSeen.c0 && pubSeen.cX, JSON.stringify(pubSeen));
 
     /* -- 8. 建组 / 改名 / 添卡 / 删组 -- */
-    await click('#dlBooks [data-b="own"]');
+    await click('#dlBooksRow [data-b="own"]');
     await click('#dlNewGrp');
     await ev(`(function(){
       var n = document.querySelector('#dlGroupName');
@@ -523,7 +614,7 @@ function ok(name, cond, extra) {
     await sleep(200);
     await addLines('原来那一句');
     const editOpen = await ev(`(function(){
-      var b = document.querySelector('#dlPane .dl-chip-t');
+      var b = document.querySelector('#dlPane .dlc-etx');
       if (!b) return null;
       b.click();
       var inp = document.querySelector('#dlChipIn');
@@ -553,15 +644,16 @@ function ok(name, cond, extra) {
         XZ.dlCustom('c0','place').indexOf('改好的一句') < 0`));
 
     /* -- 9. 单删一张 -- */
+    const delBefore = await ev(`XZ.dlCustom('c0','place').length`);
+    await ev(`document.querySelector('#dlPane .dlc-edel[data-i]').click()`);
+    await sleep(120);
+    await click('.confirm [data-r="1"]');
+    await sleep(200);
     const delOne = await ev(`(function(){
-      var b = document.querySelector('#dlPane .dl-chip-del');
-      if (!b) return null;
-      var before = XZ.dlCustom('c0','place').length;
-      b.click();
-      return { before: before, after: XZ.dlCustom('c0','place').length,
+      return { before: ${delBefore}, after: XZ.dlCustom('c0','place').length,
         gone: XZ.dlCustom('c0','place').indexOf('在验收小屋里') < 0 };
     })()`);
-    ok('点 × 单删一张，账里跟着少一条',
+    ok('点 × 单删一张，确认后账里跟着少一条',
       delOne && delOne.after === delOne.before - 1 && delOne.gone, JSON.stringify(delOne));
 
     /* -- 10. 硬隔离 -- */
@@ -607,7 +699,7 @@ function ok(name, cond, extra) {
     await sleep(300);
     await click('#dlKinds [data-k="action"]');
     await click('#dlSrc [data-s="mine"]');
-    await click('#dlBooks [data-b="own"]');
+    await click('#dlBooksRow [data-b="own"]');
     await click('#dlNewGrp');
     await ev(`(function(){
       var n = document.querySelector('#dlGroupName');
@@ -624,8 +716,8 @@ function ok(name, cond, extra) {
     const viewAfter = await ev(`(function(){
       var k = document.querySelector('#dlKinds button.on');
       var s = document.querySelector('#dlSrc button.on');
-      var b = document.querySelector('#dlBooks button.on');
-      var g = document.querySelector('#dlGroups .pk-chip.on');
+      var b = document.querySelector('#dlBooksRow button.on');
+      var g = document.querySelector('#dlGroups .dlc-gchip.on');
       return { kind: k && k.getAttribute('data-k'), src: s && s.getAttribute('data-s'),
         book: b && b.getAttribute('data-b'), group: g ? g.textContent : '' };
     })()`);

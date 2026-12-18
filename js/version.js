@@ -9,8 +9,8 @@
   'use strict';
   var XZ = window.XZ = window.XZ || {};
 
-  XZ.VERSION = '0.3.295';
-  XZ.VERSION_DATE = '2026-12-01';
+  XZ.VERSION = '0.3.627';
+  XZ.VERSION_DATE = '2026-12-18';
   /* 开发测试中：抽屉「版本更新」那行副标题、版本面板正文、诊断页共用这一句。
      （聊天页公告卡 2026-12-01 起改写成内测规矩，不再取它——别照旧注释去找。） */
   XZ.VERSION_STAGE = '开发测试中';

@@ -192,6 +192,14 @@ const MOCK = `(function(){
     }
     const b3 = await evalJs("XZ.contact('c0').notifyMode==='vibrate'");
     ok('B3 刷新后这一位的档还在', b3 === true);
+    /* 重载之后等首页真的挂完再开面板（同 B1 那条注释）：路由初次落位会调
+       XZ.closeSheet()，太早叫出来的面板会被它当场摘掉——B4/B5 一直红就是这个时机，
+       不是铃声功能坏了（2026-12-04 量到：只把这里的等待从 350ms 拉到 1500ms 就全绿）。 */
+    let settle = false;
+    for (let i = 0; i < 60 && !settle; i++) {
+      settle = await evalJs("!!document.querySelector('#chatList')");
+      if (!settle) await sleep(150);
+    }
     await evalJs("(function(){var n=document.querySelector('.confirm [data-r=\"off\"]');if(n)n.click();XZ.openNotifySettings();return true})()");
     await sleep(350);
     const ringPick = await evalJs(`(function(){var b=document.querySelector('[data-ring-cid="c0"]');if(b)b.click();return window.__ring||null})()`);

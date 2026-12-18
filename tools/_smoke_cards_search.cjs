@@ -120,7 +120,7 @@ function ok(name, cond, extra) {
     await search('晚安册');
     ok('组名也能搜', await ev(`document.querySelectorAll('.lib-search-row').length===0&&document.querySelectorAll('.lib-list .lib-row').length===1`));
     await search('不存在的词');
-    ok('空结果有明确提示', await ev(`/这一本里没有|两本书里都没有/.test(document.querySelector('#libBody').textContent)`));
+    ok('空结果有明确提示', await ev(`/这一本里没有|两本书里都没有|三本书里都没有/.test(document.querySelector('#libBody').textContent)`));
     const mainId = await ev(`window.__searchIds.main`);
     const resultSel = '.lib-search-row[data-g="' + mainId + '"][data-i="1"]';
     await search('下雨');
@@ -138,7 +138,7 @@ function ok(name, cond, extra) {
     await click('#libSearchClear');
     ok('清空后回普通分组列表', await ev(`document.querySelector('#libSearchInput').value===''&&!!document.querySelector('#libCats')`));
     await search('<晚安>');
-    ok('搜索内容经过转义', await ev(`!document.querySelector('#libBody mark')&&/这一本里没有|两本书里都没有/.test(document.querySelector('#libBody').textContent)`));
+    ok('搜索内容经过转义', await ev(`!document.querySelector('#libBody mark')&&/这一本里没有|两本书里都没有|三本书里都没有/.test(document.querySelector('#libBody').textContent)`));
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sleep(100);

@@ -28,15 +28,15 @@
          「外观 → 页 → 底色亮度 / 墨纱浓度」，写 settings.look.ext.bgLum / veilPct。
          夜间档在下面单独覆盖，不受这两个滑杆影响。 */
   --bg:#f8f9f8;
-  --bg-2:#eceeed;
+  --bg-2:#f1f1f2;
   --veil:rgba(28,30,32,.02);
 
   --card:rgba(255,255,255,.70);
   --card-2:rgba(255,255,255,.52);
 
   /* 冬天的纸：雪白，不透。写字的那几件用它装。 */
-  --paper:rgba(255,255,255,.96);
-  --paper-2:rgba(253,253,253,.97);
+  --paper:rgba(255,255,255,.76);
+  --paper-2:rgba(253,253,253,.52);
   --paper-grain:.035;
 
   /* 墨：中性墨。纯黑太硬，纯暖黑又不对季。
@@ -60,22 +60,22 @@
      深蓝只给字与图标；大面用淡冰蓝底。 */
   --accent:#4d4d4d;
   --on-accent:#ffffff;
-  --accent-soft:rgba(77,77,77,.08);
-  --tint:#e5e5e5;              /* 选中/按钮的淡底：中性雪灰，不是淡冰蓝 */
+  --accent-soft:rgba(32,32,32,.05);
+  --tint:#f4f4f5;              /* 选中/按钮的淡底：与抽屉选中行同一档浅灰（2026-12-18） */
   --accent-2:#4f4f4f;          /* 标签/编号：中性深灰，靠深浅跟正文分层 */
 
   /* 冬天的雾层：雪地反出来的光，但**不带蓝**（蓝味留给冰蓝那一支）。 */
   --haze-1:rgba(188,188,188,.24);
   --haze-2:rgba(180,180,180,.16);
 
-  --msg-out-bg:#e7e9e8;
+  --msg-out-bg:#f4f4f5;
   --msg-out-ink:#292929;
   --msg-in-bg:rgba(255,255,255,.90);
   --msg-in-ink:#2a2a2a;
   --field-bg:rgba(255,255,255,.72);
   --fg-bg:#fafafa;              /* 前台横幅实底，不透底下的字 */
   /* 开关：中性灰轨道 ＋ 白钮芯（跟常温同一套，不带色相）。 */
-  --sw-off:#dde1e1;
+  --sw-off:#e8e8ea;
   --sw-on:#acacac;
   --sw-knob:#ffffff;
   --sheet-bg:rgba(248,248,248,.97);
@@ -112,8 +112,8 @@ html[data-theme="night"][data-season="winter"]{
   --card-2:rgba(236,236,236,.05);
 
   /* 雪夜的纸：深色纸面配浅字（浅纸配浅字＝白纸白字）。 */
-  --paper:rgba(46,46,46,.92);
-  --paper-2:rgba(38,38,38,.96);
+  --paper:rgba(46,46,46,.72);
+  --paper-2:rgba(38,38,38,.54);
   --paper-grain:.04;
   /* 不透明的一档实色：头像圆牌、顶栏浮钮、名字胶囊。 */
   --solid:#2e2e2e;
@@ -162,6 +162,21 @@ html[data-theme="night"][data-season="winter"]{
   --snow-dot:rgba(255,255,255,.85);
 }
 
+/* ---------- 雪色两档（2026-12-01）----------
+   天气里的雪花可以挑颜色：冰蓝（默认）或白。只换 --snow/--snow-dot，
+   形状、节奏、件数一概不动（.flake 的 drop-shadow 本来就是给白当边的）。
+   ⚠ 这两条必须放在上面昼/夜两个冬季块**之后**，且昼档也要用 :root 起头——
+   白天那块是 :root[data-season="winter"]（0,2,0），html[data-snowcolor] 只有
+   (0,1,1)，压不过它；:root[data-snowcolor] 同为 (0,2,0)，靠源顺序取胜。 */
+:root[data-snowcolor="white"]{
+  --snow:#f7f8f9;          /* 雪：白（浅灰纸上靠那道极淡的影当轮廓） */
+  --snow-dot:rgba(255,255,255,.9);
+}
+html[data-theme="night"][data-snowcolor="white"]{
+  --snow:#eef0f2;          /* 雪夜的白：亮一档才看得见 */
+  --snow-dot:rgba(255,255,255,.85);
+}
+
 /* ---------- 底光 ----------
    冬天的光：最上是天光，底下是雪地反光。
    ⚠ 2026-11-28：原来 .92/.58 两团白光把冬天整页刷成白纸，壁纸显不出来；
@@ -170,9 +185,6 @@ html[data-theme="night"][data-season="winter"]{
 html[data-season="winter"] body{
   background-image:
     linear-gradient(180deg,var(--veil),var(--veil)),
-    var(--xzk-beam,none),
-    radial-gradient(118% 62% at 50% -10%, rgba(255,255,255,.55), rgba(255,255,255,0) 66%),
-    radial-gradient(92% 42% at 50% 108%, var(--haze-1), rgba(255,255,255,0) 72%),
     radial-gradient(62% 30% at 12% 14%, rgba(255,255,255,.3), rgba(255,255,255,0) 72%),
     var(--bg-img, none);
 }
@@ -321,7 +333,12 @@ html[data-theme="night"] .flakes{opacity:.6}
 .atmo{
   position:absolute;inset:0;z-index:0;overflow:hidden;
   pointer-events:none;
+  /* v468 · 换档交叉淡入淡出：opacity 默认 1，静止时 transition 不触发，零副作用。
+     退场层加 .atmo--leaving、进场层加 .atmo--enter（各把 opacity 拉到 0），
+     摘类后靠这条过渡回到 1——两套粒子叠着换，不再「先拆后建」闪一下。 */
+  transition:opacity .3s ease;
 }
+.atmo--leaving,.atmo--enter{opacity:0}
 
 /* ---------- 雨（2026-11-21）----------
    云在上，雨丝在下。颜色只借 --ice 这一支，浓度压得很低——
@@ -670,7 +687,7 @@ html[data-skin="snow"] .view.cx .vbody.chat-scroll{position:relative;z-index:1}
      统一改色会把图气泡的白纸底换成用户的气泡色（图会发灰）。
      :is() 而不是 :where()——要的正是比基类高一档的权重。
    color-mix 不支持的浏览器会整条作废，退回原来那种实底——不炸，只是没有这层霜。 */
-html[data-skin="snow"] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list)){
+html[data-skin="snow"]:not([data-bub-css="1"]):not([data-user-css="1"]) .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   position:relative;
   /* 半透＝用户滑杆（--bub-op）× 主题的霜系数（--snow-bub-k，没动滑杆时 .84）：
      一动滑杆 k 变 1，透明度就完全回到那句滑杆上，100% 就是完全不透。 */
@@ -690,20 +707,25 @@ html[data-skin="snow"] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.s
   -webkit-backdrop-filter:blur(12px) saturate(1.06);
   backdrop-filter:blur(12px) saturate(1.06);
 }
-html[data-skin="snow"] .msg.msg-out .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list)){
+html[data-skin="snow"]:not([data-bub-css="1"]):not([data-user-css="1"]) .msg.msg-out .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   background:color-mix(in srgb, var(--msg-out-bg, #e9e9e9) calc(var(--bub-op, 100%) * var(--snow-bub-k, .80)), transparent);
 }
 /* 夜里的白边要退到「一层霜」那么淡：.14 的环在深底上读作一道描边卡片，
    不是玻璃——参考图夜里气泡边是化开的，只有一点点亮。 */
-html[data-theme="night"][data-skin="snow"] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list)){
+html[data-theme="night"][data-skin="snow"]:not([data-bub-css="1"]):not([data-user-css="1"]) .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   background-image:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 56%);
   box-shadow:
     inset 0 0 0 1px rgba(255,255,255,.09),
     inset 0 1px 0 rgba(255,255,255,.07),
     0 3px 18px rgba(0,0,0,.30);
 }
-/* 离屏气泡不再采样背景；进入视口前后由 IntersectionObserver 接回霜玻璃。 */
-.cx.xz-bubble-fx .msg-bubble.xz-far:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list)){
+/* 离屏气泡不再采样背景；进入视口前后由 IntersectionObserver 接回霜玻璃。
+   ⚠ 2026-12-16：选择器要压过上面那条基础霜玻璃——基础规则是
+   html[data-skin]:not():not() + .msg-bubble:is()，权重 (0,5,1)；
+   这里少了 html[data-skin="snow"] 只有 (0,5,0)，被盖掉后离屏气泡仍在
+   每帧采样背景模糊（低端安卓滚动掉帧）。补上 html[data-skin="snow"]
+   到 (0,7,1)，只在雪天生效、且仍排在基础规则后面。 */
+html[data-skin="snow"] .cx.xz-bubble-fx .msg-bubble.xz-far:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   -webkit-backdrop-filter:none;backdrop-filter:none;
 }
 /* ⚠ 气泡角上那枚小雪花 2026-11-22 按用户口径**整条退场**（原话「帮我把默认气泡上的雪花删掉」）。
@@ -1074,16 +1096,18 @@ html[data-theme="night"] .wx-sky[data-wx="clear"] .wx-warm{
   0%{opacity:.9;transform:translate(var(--px,0px),var(--py,0px)) scale(.35)}
   100%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) scale(1.9)}
 }
-/* 雪光白天：雪地上那圈返光被碰了一下（比雪花那圈大、更淡） */
+/* 雪光白天：雪地上那圈返光被碰了一下（比雪花那圈大、更淡）
+   2026-12-07：用户报「踩下去没有任何变化」——1px／.55 在白纸上几乎看不见，
+   加粗到 1.5px、浓一档到 .72（仍是只描线，不糊白块）。 */
 .atmo .atmo-field{
   width:var(--w,46px);height:var(--w,46px);
   margin:calc(var(--w,46px) / -2) 0 0 calc(var(--w,46px) / -2);
-  border-radius:50%;border:1px solid var(--snow);opacity:.55;
+  border-radius:50%;border:1.5px solid var(--snow);opacity:.72;
   transform:translate(var(--px,0px),var(--py,0px)) scale(.3);
   animation:atmo-field .7s var(--ease-out) forwards;
 }
 @keyframes atmo-field{
-  0%{opacity:.55;transform:translate(var(--px,0px),var(--py,0px)) scale(.3)}
+  0%{opacity:.72;transform:translate(var(--px,0px),var(--py,0px)) scale(.3)}
   100%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) scale(1.7)}
 }
 /* 雪光夜里：月晕脉冲一次（大而软的圆光，不是线） */
@@ -1246,3 +1270,374 @@ html[data-theme="night"] .wx-sky[data-wx="clear"] .wx-warm{
 @media (hover:hover){.wx-grid .wx-more:hover{color:var(--text-2)}}
 .wx-grid.is-expanded{flex-wrap:wrap}
 .wx-grid.is-expanded .wx-more{flex:0 0 calc((100% - 24px) / 4);position:static;color:var(--text-2)}
+
+/* ===================== v138 · 雪花颜色行不再被胶囊挤成一字一行（2026-12-02） =====================
+   用户（iPhone 17 · iOS 26.2 · Safari）：「设置里天气的详情页面，左侧文字排版变成了一字一行」。
+   量具 `_smoke_wx_color_row.cjs` 在 Chromium 320/360/393/402/430 五档都复现：
+   `.row` 默认 nowrap，右边 #wxColorPicks 挂着 .wx-scene-picks{width:100%}，
+   flex 一收缩就把左侧 `.k` 压到 **0 宽**（13 行、279.7px 高）——整句「冰蓝是雪的光…」逐字竖排。
+   同一页的「在哪儿」行（v132 的 .wx-scene-row）早就有 wrap 兜住，这行漏了。
+   照同一副：允许换行，标签先占满一行，两枚胶囊落到下一行左对齐（与「在哪儿」一致）。
+   ⚠ 别去撤 .wx-scene-picks 的 width:100%——.wx-scene-row / 这行都靠它换行；
+   ⚠ 别把 .k 改回 flex:1（basis 0）——那还是会跟 100% 宽的胶囊抢同一行。 */
+.row.wx-color-row{flex-wrap:wrap}
+.row.wx-color-row .k{flex:1 1 auto;min-width:0}
+
+/* ===================== v139 · TA 也在雪里（2026-12-05） =====================
+   一起踩雪／踩水花（js/calm.js）：你踩中的那一圈还是 v133／v134 的那枚，这里只添 TA 的两样——
+     · TA 那一脚（.atmo-pop.atmo-ta）：比你那圈大一圈、更实——一朵软雾加一圈线；
+       雨天是一摊更扁更大的水花（高度压到 .46）。落在哪一层由 winter.js 的 taPop 定。
+     · 精神体的爪印（.atmo-paw）：一枚 <b> 画一只。猫／狐＝一个掌垫＋四枚趾点（梅花印），
+       兔＝并排两粒长印。出现时像踩下去（先压大一点再回正），停一会儿再淡走；
+       节点 7 秒后由 winter.js 摘掉，这里的动画 6.4 秒走完。
+   颜色只用现成令牌：雪里的爪印是 --ice 压出来的一点影，雨里是 --text-3 的湿印
+   （--paw 一枚变量切），浓淡靠 keyframes 里的 opacity，不另调色。
+   ⚠ 落点用 --px／--py 传进来；每个关键帧自己写 transform（含这两个变量）——
+     v134 那条课：基类一写 transform，子类就被盖掉。
+   ⚠ 爪印不出字、不摆头像：精神体是动物，只留脚印。 */
+.atmo .atmo-pop.atmo-ta{
+  width:var(--w,66px);height:var(--w,66px);
+  margin:calc(var(--w,66px) / -2) 0 0 calc(var(--w,66px) / -2);
+  border-radius:50%;
+  transform:translate(var(--px,0px),var(--py,0px)) scale(.26);
+  animation:atmo-ta .9s var(--ease-out) forwards;
+}
+.atmo .atmo-pop.atmo-ta-snow{
+  border:1px solid var(--snow);
+  background:radial-gradient(circle,rgba(255,255,255,.58),rgba(255,255,255,0) 62%);
+}
+.atmo .atmo-pop.atmo-ta-wet{
+  height:calc(var(--w,60px) * .46);
+  margin-top:calc(var(--w,60px) * -.23);
+  border:1px solid var(--ice);
+  background:radial-gradient(circle,rgba(255,255,255,.30),rgba(255,255,255,0) 60%);
+}
+@keyframes atmo-ta{
+  0%{opacity:.95;transform:translate(var(--px,0px),var(--py,0px)) scale(.26)}
+  55%{opacity:.62}
+  100%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) scale(1)}
+}
+/* 踩到一块：同一处再炸第二圈——线更淡、走得更快，像两个人踩在了同一颗上 */
+.atmo .atmo-pop.atmo-ta.is-same::after{
+  content:"";position:absolute;inset:-28%;border-radius:50%;
+  border:1px solid var(--snow);
+  animation:atmo-ta-same .8s var(--ease-out) forwards;
+}
+.atmo .atmo-pop.atmo-ta-wet.is-same::after{border-color:var(--ice)}
+@keyframes atmo-ta-same{
+  0%{opacity:.85;transform:scale(.5)}
+  100%{opacity:0;transform:scale(1.3)}
+}
+/* 爪印 */
+.atmo .atmo-paw{
+  --paw:var(--ice);
+  position:absolute;left:0;top:0;width:20px;height:20px;margin:-10px 0 0 -10px;
+  pointer-events:none;opacity:0;
+  transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(.4);
+  animation:atmo-paw 6.4s var(--ease-out) forwards;
+}
+.atmo .atmo-paw.is-wet{--paw:var(--text-3)}
+/* 猫／狐：掌垫在下（横椭圆），四枚趾点在上排成弧 */
+.atmo .atmo-paw.is-cat{
+  background:
+    radial-gradient(ellipse 6px 4.6px at 50% 68%,var(--paw) 0 86%,transparent 100%),
+    radial-gradient(circle 2.3px at 24% 46%,var(--paw) 0 84%,transparent 100%),
+    radial-gradient(circle 2.3px at 41% 27%,var(--paw) 0 84%,transparent 100%),
+    radial-gradient(circle 2.3px at 60% 27%,var(--paw) 0 84%,transparent 100%),
+    radial-gradient(circle 2.3px at 77% 46%,var(--paw) 0 84%,transparent 100%);
+}
+/* 兔：并排两粒长印（后脚落地是两条） */
+.atmo .atmo-paw.is-rabbit{
+  width:14px;height:16px;margin:-8px 0 0 -7px;
+  background:
+    radial-gradient(ellipse 3px 5px at 31% 50%,var(--paw) 0 84%,transparent 100%),
+    radial-gradient(ellipse 3px 5px at 69% 50%,var(--paw) 0 84%,transparent 100%);
+}
+@keyframes atmo-paw{
+  0%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(.4)}
+  12%{opacity:.68;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(1.08)}
+  22%{opacity:.58;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(1)}
+  70%{opacity:.5}
+  100%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(1)}
+}
+
+/* ===================== v140 · 天气面板：十一档摊开＋空态＋少一层空卡（2026-12-07） =====================
+   用户：「侧边栏打开的天气功能页面 UI 还是杂乱」。上一版把十一档收进横滑一行，
+   右端 sticky 钉一枚「更多 7」，真机上第 4 格被那枚虚线钮压住一半——是这一页最花的
+   一处；另外停着天气时预览是一整块空框、雪花颜色在晴天也占一张卡。
+   这一节只做三件事：
+   ① 十一档 4×3 全摊开（末行居中），不横滑、不藏、不压；
+   ② 停档预览摆一句「窗外很安静」，窗还是那个窗（JS 在 paint 里写）；
+   ③ 雪花颜色只在雪类天气出现（JS 管 hidden），卡本身收紧。
+   ⚠ 全部走灰阶令牌，不加色相；不要再给 .wx-grid 加 overflow-x。 */
+.wx-grid{
+  display:flex;flex-wrap:wrap;justify-content:center;
+  gap:8px;
+  margin:0 0 16px;padding:0;
+  overflow:visible;scroll-snap-type:none;
+}
+.wx-grid > .wx-cell{flex:0 0 calc((100% - 24px) / 4)}
+/* 选中档：中性填底＋深一档的边，不再靠一枚小勾或加粗字去猜 */
+.wx-grid button[data-wx].on{
+  background:var(--tint);
+  border-color:var(--text-3);
+  box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-line);
+}
+/* 每格那枚 ♪ 收轻一档：它是「试听」的辅件，不该跟天气名抢第一眼 */
+.wx-grid .wx-hear{
+  right:4px;top:4px;width:19px;height:19px;
+  font-size:10.5px;opacity:.55;background:var(--card-2);
+}
+.wx-grid .wx-hear:hover{opacity:1}
+.wx-grid > .wx-cell:hover .wx-hear,
+.wx-grid > .wx-cell > button[data-wx].on + .wx-hear{opacity:1}
+
+/* 停档的空窗：一句很轻的字，两边各一道发丝短线 */
+.wx-pv-idle{
+  position:absolute;inset:0;
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.18em;
+  color:var(--text-4);
+}
+.wx-pv-idle::before,.wx-pv-idle::after{
+  content:"";width:18px;height:1px;background:var(--edge-line);opacity:.75;
+}
+
+/* 雪花颜色卡：只在雪类天气出现（hidden 由 paint 管），卡内更紧一格 */
+.wx-color-card{margin-bottom:16px;padding-bottom:0}
+.wx-color-card .wx-color-row{padding:12px 0}
+
+/* v140 补：窄屏上「随便来一套」跟标题同排（右对齐），不跟胶囊抢第二行 */
+.wx-scene-row .wx-surprise-btn{align-self:center;margin:0 0 0 8px}
+/* 320/360 那档：一格只有 64~72px，标题 3~4 字时右上角那枚 ♪ 会压到字上。
+   窄屏只给当前档留 ♪（辅件仍在 DOM 里，量具与键盘都够得着），其余格子干净。 */
+@media (max-width:380px){
+  .wx-grid .wx-hear{display:none}
+  .wx-grid > .wx-cell > button[data-wx].on + .wx-hear{display:grid}
+}
+
+
+/* ===================== v141 · 你自己踩在雪地上的脚印（2026-12-07） =====================
+   用户：「我踩雪，聊天屏幕上并没有任何变化啊」＋「没有踩雪的痕迹和动画」。
+   v134 那圈 atmo-field 只是「碰了一下」的即时涟漪（.7s、1px）；踩雪还该有**痕迹**。
+   winter.js 的 stepMark 每一步落两样：
+     · .atmo-print：一步两只脚印（一前一后），先压大一点再回正，6 秒左右慢慢淡走——
+       连踩几下就是一串，看得出「刚才走过这儿」。
+     · .atmo-kick：鞋跟落下去扬起的一小团雪末，0.72 秒散开。
+   颜色不借 --snow：雪花颜色可以挑成纯白（data-snowcolor="white"），白印子落在
+   白纸上等于没有。白天走一层灰蓝，夜里换更亮的一档（深底上才读得出）。
+   ⚠ 坐标用 --px/--py 传进来；--rot 是左右脚交替的微旋（一正一负）。
+     每个 keyframe 自己写 transform（含这两个变量）——基类一写就被盖掉（v134 那条课）。
+   ⚠ 印子不写字、不出任何文字：它就是一个人走过雪地留下的东西。
+   ⚠ 减少动画（prefers-reduced-motion）里保留印子本身（它是「痕迹」，不是动效），
+     只把扬起雪末那一下去掉。 */
+/* 一步＝两只脚印（一前一后）：落单的一只像标点，两只才读得出「走过」。
+   每只是一枚压进雪里的椭圆凹痕：上缘一道白（被挤起来的雪），下缘一点点影。
+   这一套与打雪仗那页的 .sf-foot 同一副样子（那页你跑动时身后也留这个），
+   只是踩一脚要留得久一点（6.2s，跑动那页 1.7s），才叫「痕迹」。
+   ⚠ 不借 --snow：雪花色可以挑成纯白，白印子落在白纸上等于没有。 */
+.atmo .atmo-print{
+  position:absolute;left:0;top:0;width:0;height:0;
+  pointer-events:none;opacity:0;
+  transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg));
+  animation:atmo-print 6.2s var(--ease-out) forwards;
+}
+.atmo .atmo-print i{
+  position:absolute;left:0;top:0;width:12px;height:16px;margin:-8px 0 0 -6px;
+  border-radius:50% 50% 46% 46%;
+  background:rgba(114,140,168,.46);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.55);
+}
+html[data-theme="night"] .atmo .atmo-print i{
+  background:rgba(206,219,234,.42);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.16);
+}
+.atmo .atmo-print i:first-child{transform:translate(-7px,-9px) rotate(-13deg)}
+.atmo .atmo-print i:last-child{transform:translate(7px,9px) rotate(13deg)}
+@keyframes atmo-print{
+  0%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(1.45)}
+  7%{opacity:.74;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(.94)}
+  16%{opacity:.66;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(1)}
+  70%{opacity:.5}
+  100%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) rotate(var(--rot,0deg)) scale(1)}
+}
+/* 鞋跟落下扬起的一小团雪末：往上飘一点再散掉 */
+.atmo .atmo-kick{
+  position:absolute;left:0;top:0;width:34px;height:24px;margin:-12px 0 0 -17px;
+  pointer-events:none;opacity:0;
+  background:
+    radial-gradient(circle 3.2px at 28% 72%,rgba(255,255,255,.85),rgba(255,255,255,0) 72%),
+    radial-gradient(circle 2.6px at 62% 56%,rgba(255,255,255,.72),rgba(255,255,255,0) 72%),
+    radial-gradient(circle 2px at 47% 88%,rgba(255,255,255,.62),rgba(255,255,255,0) 72%);
+  transform:translate(var(--px,0px),var(--py,0px)) scale(.5);
+  animation:atmo-kick .72s var(--ease-out) forwards;
+}
+@keyframes atmo-kick{
+  0%{opacity:0;transform:translate(var(--px,0px),var(--py,0px)) scale(.5)}
+  22%{opacity:.92}
+  100%{opacity:0;transform:translate(calc(var(--px,0px) - 5px),calc(var(--py,0px) - 15px)) scale(1.45)}
+}
+html[data-theme="night"] .atmo-kick{
+  background:
+    radial-gradient(circle 3.2px at 28% 72%,rgba(255,255,255,.62),rgba(255,255,255,0) 72%),
+    radial-gradient(circle 2.6px at 62% 56%,rgba(255,255,255,.5),rgba(255,255,255,0) 72%),
+    radial-gradient(circle 2px at 47% 88%,rgba(255,255,255,.44),rgba(255,255,255,0) 72%);
+}
+@media (prefers-reduced-motion:reduce){
+  .atmo .atmo-kick{display:none}
+  .atmo .atmo-print{animation-duration:6.2s !important}
+}
+
+/* ===================== v443 · 不明显的浅灰底（2026-12-15 三改；2026-12-18 灰阶统一） =====================
+   与 themes.css 末尾 v443 同口径（winter.css 最后加载、冬季默认开）。
+   2026-12-18：全站灰阶统一到抽屉选中行那一档 #f4f4f5（--tint / --msg-out-bg），
+   --bg-2 #f1f1f2、--sw-off #e8e8ea、--accent-soft rgba(32,32,32,.05)；夜间不覆盖。 */
+:root[data-season="winter"]{
+  --bg:#f4f3f5;
+  --bg-2:#f1f1f2;
+  --tint:#f4f4f5;
+  --msg-out-bg:#f4f4f5;
+  --sw-off:#e8e8ea;
+  --accent-soft:rgba(32,32,32,.05);
+  --drawer-bg:#f6f5f7;
+  --card:rgba(255,255,255,.72);
+  --card-2:rgba(255,255,255,.52);
+  --sheet-bg:rgba(250,250,250,.97);
+  --edge-hair:rgba(32,32,32,.08);
+}
+
+/* ===================== v450 · 天气面板重新设计：两页签＋精简天气格（2026-12-16） =====================
+   用户：「这个功能里打开的ui太杂了，也需要重新设计」。上一版 11 格天气＋雪花卡＋背景音
+   一整摊首屏要滚 1038px，像设置表。现在：
+   ① 顶部两枚页签（天气 / 背景音），每页只摆自己那一摊；
+   ② 天气页：小窗 → 当前档一行说明 → 4 列紧凑天气格（说明收进当前档那行，格内只留名字＋♪）
+      → 雪类才露的紧凑雪花颜色条；首屏一屏放完不用滚；
+   ③ 背景音页：状态行提到卡头、来源（场景＋音色）与播放（开关/音量/生火）各收进一块软底小盒，
+      细节照旧折叠；所有旧 id/class 一个没删，量具照旧点得到。 */
+.wx-tabs{
+  position:sticky;top:0;z-index:6;
+  display:grid;grid-template-columns:1fr 1fr;gap:4px;
+  margin:0 -2px 12px;padding:4px;
+  border-radius:999px;background:var(--tint);
+  box-shadow:0 0 0 3px var(--sheet-bg);
+}
+.wx-tab{
+  appearance:none;border:0;background:transparent;cursor:pointer;
+  height:34px;border-radius:999px;
+  font-family:var(--f-sans);font-size:12.5px;font-weight:500;letter-spacing:.08em;
+  color:var(--text-3);line-height:1;
+  transition:background .18s var(--ease-out),color .18s var(--ease-out),box-shadow .18s var(--ease-out);
+}
+.wx-tab:active{transform:scale(.98)}
+.wx-tab.on{background:var(--card);color:var(--text);box-shadow:var(--shadow-1)}
+.wx-pane[hidden]{display:none}
+.wx-lead{font-size:11px;line-height:1.7;color:var(--text-4);margin:0 0 10px}
+.wx-foot{font-size:10.5px;line-height:1.7;color:var(--text-4);margin:2px 0 0}
+
+/* 天气页：小窗＋当前档说明＋紧凑格 */
+.wx-pane-weather .wx-pv{height:126px;margin:0 0 10px;border-radius:16px;box-shadow:var(--shadow-1)}
+.wx-curline{display:flex;align-items:baseline;gap:8px;padding:0 4px 10px;min-height:22px}
+.wx-curline b{font-family:var(--f-sans);font-size:14px;font-weight:600;letter-spacing:.08em;color:var(--text)}
+.wx-curline span{font-family:var(--f-sans);font-size:10.5px;letter-spacing:.04em;color:var(--text-4)}
+.wx-curline span:empty{display:none}
+.wx-pane-weather .wx-grid{margin:0 0 12px}
+.wx-pane-weather .wx-grid button[data-wx]{
+  min-height:42px;padding:9px 4px;border-radius:13px;justify-content:center;gap:0;
+}
+.wx-pane-weather .wx-grid button b{font-size:12.5px;letter-spacing:.05em}
+.wx-pane-weather .wx-grid button small{display:none}
+.wx-pane-weather .wx-grid .wx-hear{
+  width:17px;height:17px;right:3px;top:3px;padding:0;
+  border-color:transparent;background:transparent;font-size:9.5px;opacity:.4;
+}
+.wx-pane-weather .wx-grid > .wx-cell:hover .wx-hear,
+.wx-pane-weather .wx-grid > .wx-cell > button[data-wx].on + .wx-hear{opacity:1}
+@media (max-width:380px){
+  .wx-pane-weather .wx-grid .wx-hear{display:none}
+}
+/* 雪花颜色：只在雪类天气出现；收成一条轻条，不再自成一张大卡 */
+.pcard.wx-color-card{
+  margin:0 0 12px;padding:0 14px;border-radius:14px;
+  background:var(--card-2);box-shadow:none;
+}
+.pcard.wx-color-card .wx-color-row{padding:9px 0;gap:2px 10px}
+.pcard.wx-color-card .wx-color-row .k{font-size:12px;color:var(--text-2);letter-spacing:.04em}
+.pcard.wx-color-card .wx-color-row .k small{display:none}
+.pcard.wx-color-card .wx-color-row .wx-scene-picks{gap:6px;margin-top:2px}
+
+/* 背景音页：卡头＋软底分组 */
+.wx-noise{padding:0 14px 4px;border-radius:16px}
+.wx-noise .pcard-hd{align-items:center;padding:13px 0 4px}
+.wx-detail-btn{
+  border:1px solid var(--edge-line);border-radius:999px;background:var(--card-2);
+  min-height:26px;padding:0 10px;font-size:10px;color:var(--text-3);
+}
+.wx-detail-btn:active{transform:scale(.97)}
+.wx-noise .wx-noise-st{padding:0 0 10px;font-size:11px;line-height:1.5;color:var(--text-3)}
+.wx-sbox{
+  margin:0 0 10px;padding:0 12px;
+  border-radius:14px;border:1px solid var(--edge-hair);background:var(--card-2);
+}
+.wx-sbox .row{padding:10px 0;gap:10px}
+.wx-sbox .row:last-child{padding-bottom:11px}
+.wx-sbox .row .k{font-size:12.5px;line-height:1.45}
+.wx-sbox .row .k small{font-size:9.5px;line-height:1.55;margin-top:2px;color:var(--text-4)}
+.wx-sbox .row > .sw{flex:0 0 auto}
+.wx-sbox .wx-scene-row{row-gap:6px}
+.wx-sbox .wx-scene-row .wx-surprise-btn{min-height:28px;padding:0 10px;font-size:10.5px}
+.wx-sbox .wx-scene-row .wx-scene-picks{gap:6px;margin-top:2px}
+.wx-sbox .wx-scene-row .wx-scene-pick{
+  flex:1 1 calc(25% - 5px);min-width:0;min-height:32px;padding:0 4px;
+  text-align:center;font-size:11px;
+}
+.wx-sbox .wx-var-row{row-gap:6px}
+.wx-sbox .wx-var-row .wx-var-picks{gap:6px;margin-top:2px}
+.wx-sbox .wx-var-row .wx-var-pick{
+  flex:1 1 0;min-width:0;min-height:30px;padding:0 6px;
+  text-align:center;font-size:11px;
+}
+.wx-sbox .wx-vol-row{flex-wrap:wrap;row-gap:8px}
+.wx-sbox .wx-vol-row .k{flex:1 1 150px;min-width:140px}
+.wx-sbox .wx-vol{flex:1 1 160px;min-width:0;max-width:230px}
+.wx-sbox .wx-vol .num{flex:1;min-width:0}
+/* 音量行右侧已有精确数字框，滑杆旁那枚只读百分比收起来（textContent 仍在，量具照读） */
+.wx-sbox .wx-vol .num #wxNoiseVolVal{display:none}
+.wx-detail{border-top:1px solid var(--edge-hair);margin-top:2px;padding-top:2px}
+.wx-detail .row{padding:10px 0;gap:10px}
+.wx-detail .row .k{font-size:12.5px;line-height:1.45}
+.wx-detail .row .k small{font-size:9.5px;margin-top:2px;color:var(--text-4)}
+.wx-detail .wx-visual{border-top:1px solid var(--edge-hair)}
+.wx-detail .hint{padding:0 0 10px}
+
+/* ===================== v462 · 天气/场景音量分开（2026-12-18） =====================
+   用户：「模拟天气功能无法单独调整天气的音量了」「昵称下方只显示背景音名称，不显示天气名称；
+   不该叫背景音，应该叫场景——一个是天气，一个是场景」。面板里天气音量与场景音量各一条：
+   天气音量在天气页，场景音量在场景页（没选场景时置灰）。滑杆旁只读百分比照旧收起。 */
+.wx-sbox.wx-vol-sbox{margin:0 0 10px}
+.wx-sbox.wx-vol-sbox .row{padding:10px 0 11px}
+.wx-scene-vol-row.is-off{opacity:.55}
+.wx-sbox .wx-vol .num #wxSceneVolVal{display:none}
+.wx-sbox .wx-vol input[disabled]{opacity:.6}
+
+/* ===================== v468 · 自动模式三态 · 换档交叉淡入淡出（2026-12-18） =====================
+   用户要「真实天气联动 / 昼夜联动」，又不能两个自动源同时写 settings.weather 打架：
+   面板顶部单列一行三态——手动（出厂）/ 窗外的天 / 昼夜，互斥。
+   ⚠ .wx-auto-row 准 .wx-scene-row 的 wrap 口径：标签先占一行、胶囊落到下一行左对齐，
+     320px 窄屏三枚也能容下（各 flex:1 1 0，不写死 min-width）。 */
+.wx-auto-card{margin:0 0 10px;padding:0 12px}
+.wx-auto-card .row{padding:10px 0;gap:10px}
+.wx-auto-row{flex-wrap:wrap;row-gap:7px}
+.wx-auto-row .k{flex:1 1 auto;min-width:0}
+.wx-auto-row .k small{display:block;margin-top:2px;font-size:9.5px;line-height:1.5;color:var(--text-4)}
+.wx-auto-picks{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.wx-auto-pick{
+  flex:1 1 0;min-width:0;min-height:32px;padding:0 6px;
+  border-radius:999px;border:1px solid var(--edge-line);background:var(--card-2);
+  color:var(--text-3);font-family:var(--f-sans);font-size:11px;font-weight:500;line-height:1;cursor:pointer;
+  transition:background .18s ease,border-color .18s ease,color .18s ease;
+}
+.wx-auto-pick:hover{background:var(--tint)}
+.wx-auto-pick:active{transform:scale(.97)}
+.wx-auto-pick.on{background:var(--tint);border-color:var(--edge-strong);color:var(--text)}
+.wx-auto-pick:focus-visible{outline:2px solid var(--text-3);outline-offset:2px}
+html[data-theme="night"] .wx-auto-pick.on{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4);color:#fff}

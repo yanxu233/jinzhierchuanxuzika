@@ -7,9 +7,10 @@
        拍一拍钮已从底栏撤下；字卡抽屉里那枚（cd-poke）也删了（2026-11-18 用户），
        拍一拍面板改从「点 TA 头像」进，功能没丢（能打开、还有「只是拍一拍」）。
    2. 面板形制（2026-11-21 礼帖）：抬头「红包 · 名字」＋「写一张红包」／
-      我发·TA发／金额是一个大输入框（#rpAmt，没有 #rpCustom）／中文大写跟着写／
-      六枚常用数＋抽一个／留言＋从字卡库挑一句／余额小字／「寄出」；
-      封面搬去设置背面（正面没有上传行）。
+      2026-12-04 起只有「我发」这一路（「我发 / TA 发」两枚页签撤掉，抬头写「给「X」的红包」）／
+      金额是一个大输入框（#rpAmt，没有 #rpCustom）／中文大写跟着写／
+      六枚常用数＋抽一个／留言一条书写线（2026-12-04 起不再有「从字卡库挑一句」）／
+      余额小字／「寄出」；封面搬去设置背面（正面没有上传行）。
    3. 我发红包：点 5.2 元 ＋留言 → 发送 → 面板收起、my 扣 520 分、
       聊天多一张 .rp-card（data-side=out、待领取、留言在卡上）。
    4. TA 处置（XZ.rpRespond，钉住 Math.random）：
@@ -22,7 +23,8 @@
    7. 过期：ts 落后 25h 的待领卡，重进聊天页（mount 跑 XZ.rpSweep）
       → expired、退款。【反向对照】没过期（刚发的）重进后仍是待领取。
    8. 申请余额 sheet：申请 10 元 → my +1000 分。
-   9. 设置背面：概率/每日上限落进 settings.rpAuto（XZ.rpAutoCfg 读得回）。
+   9. 设置背面：概率/每日上限落进 settings.rpAuto（XZ.rpAutoCfg 读得回）；
+      TA 的封面两格（随机封面 / 默认素纸）互相对齐，落盘只存 coverPct（2026-12-04）。
    10. TA 自动红包（XZ.rpAutoTry，钉概率=100）：
        调一次 → ~2s 内 TA 的红包卡落地、ta 扣款、当日计数 +1；
        【反向对照】pct=0 时调它 → 一条都不落。
@@ -147,6 +149,9 @@ function ok(name, cond, extra) {
 
     console.log('\n=== 红包（mochi 设计：面板 / 卡片 / 账本 / 自动红包） ===');
     await nav();
+    /* 23 点后本地钟会触发「夜里免打扰」确认框，挡掉长按退回那两拍——测试里先把这档关掉。 */
+    await ev(`XZ.nightSetMode && XZ.nightSetMode('off'); var b=document.querySelector('.confirm [data-r="off"]'); if(b) b.click(); var c=document.querySelector('.confirm'); if(c&&c.parentNode) c.parentNode.removeChild(c); 1`);
+    await sleep(120);
 
     /* ---- 1. 入口：替换与保留 ---- */
     ok('底栏第三枚现在是红包（data-act="rp"，带信封 svg）',
@@ -162,8 +167,6 @@ function ok(name, cond, extra) {
     await sleep(200);
 
     /* ---- 2. 红包面板形制（2026-11-21 礼帖重排） ---- */
-    /* 字卡库出厂是空的：先自建一组主字卡，「从字卡库挑一句」才有得挑（别让空池把这条测成假绿）。 */
-    await ev(`(function(){var g=XZ.newGroup({category:'主字卡',scope:'public',name:'量具主字卡'});if(g)XZ.addCards(g.id,'这是量具写的一句');return true;})()`);
     await ev(`document.querySelector('.cx-nav [data-act="rp"]').click()`);
     await sleep(300);
     ok('红包面板开着', await ev(`!document.querySelector('#rpPanel').hidden`));
@@ -173,8 +176,8 @@ function ok(name, cond, extra) {
       await ev(`(function(){var b=document.querySelector('#rpPanel .rp-balance');return !!b && b.textContent.indexOf('余额 ')===0 && b.textContent.indexOf('的余额 ')>=0 && b.textContent.indexOf(' · 点这里申请')>=0 && b.textContent.indexOf('元')>=0 && b.textContent.indexOf('心意币')<0;})()`));
     ok('全站文案不再出现「心意币」',
       await ev(`document.body.textContent.indexOf('心意币')<0`));
-    ok('我发/TA发 两枚页签（默认我发）',
-      await ev(`(function(){var b=document.querySelectorAll('#rpPanel [data-rpside]');return b.length===2 && b[0].classList.contains('on');})()`));
+    ok('「我发 / TA 发」两枚页签已撤（2026-12-04 用户：这一页只写我发的帖）',
+      await ev(`(function(){var p=document.querySelector('#rpPanel');var t=p.querySelector('#rpTo');return !p.querySelector('[data-rpside]') && t.textContent.indexOf('给「')===0 && t.textContent.indexOf('以「')<0;})()`));
     ok('六枚常用数（5.2 元 … 5200 元，一排小字）',
       await ev(`document.querySelectorAll('#rpPanel .rp-amt[data-rpfen]').length===6`));
     ok('抽一个／留言／发送 都在（金额不再是「预览 + 自定义」两套）',
@@ -190,14 +193,50 @@ function ok(name, cond, extra) {
       await ev(`document.querySelector('#rpSendAmt').textContent.indexOf('52.00')>=0`));
     ok('【反向对照】空金额不写大写，只给一句提示',
       await ev(`(function(){var i=document.querySelector('#rpAmt');i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));var u=document.querySelector('#rpUpper');return u.classList.contains('hint') && u.textContent.indexOf('写个数')>=0;})()`));
-    /* 从字卡库挑一句：点开列出池子里的卡，点一行填进留言。 */
-    await ev(`document.querySelector('#rpPanel [data-act="rp-lib"]').click()`);
-    await sleep(200);
-    ok('从字卡库挑一句：列出池子里的卡（读到量具自建的那句）',
-      await ev(`(function(){var b=document.querySelector('#rpLib');return !b.hidden && b.textContent.indexOf('这是量具写的一句')>=0;})()`));
-    await ev(`(function(){var r=document.querySelector('#rpLib .rp-librow');if(r)r.click();return true;})()`);
-    ok('点一行＝填进留言那行',
-      await ev(`document.querySelector('#rpWish').value==='这是量具写的一句'`));
+    /* 2026-12-04 用户圈图：「从字卡库挑一句」整行删掉（画蛇添足）。反向断言。 */
+    ok('【反向】留言下不再有「从字卡库挑一句」那行（连 #rpLib 与计数一起撤）',
+      await ev(`(function(){var p=document.querySelector('#rpPanel');return !p.querySelector('[data-act="rp-lib"]') && !p.querySelector('#rpLib') && !p.querySelector('#rpLibN') && !p.querySelector('.rp-wishacts') && p.textContent.indexOf('从字卡库挑一句')<0 && p.textContent.indexOf('字卡库还是空的')<0;})()`));
+    ok('留言那条书写线还在，占位只说「写一句心意」',
+      await ev(`(function(){var w=document.querySelector('#rpWish');return !!w && w.placeholder==='写一句心意';})()`));
+    /* 留言字数（2026-12-04）：写着给 N/40，满 40 变色，空着 hidden 不占位。 */
+    ok('留言字数：写着给 N/40、满 40 变色、清空后收起',
+      await ev(`(function(){
+        var w=document.querySelector('#rpWish'), n=document.querySelector('#rpWishN');
+        if(!n) return false;
+        w.value='今天也想你'; w.dispatchEvent(new Event('input',{bubbles:true}));
+        var a=!n.hidden && n.textContent==='5/40' && !n.classList.contains('is-full');
+        w.value=new Array(41).join('字'); w.dispatchEvent(new Event('input',{bubbles:true}));
+        var b=n.textContent==='40/40' && n.classList.contains('is-full');
+        w.value=''; w.dispatchEvent(new Event('input',{bubbles:true}));
+        return a && b && n.hidden && n.textContent==='';
+      })()`));
+    /* 抽一个（2026-12-04 用户）：要跟「联系人发红包」完全一样，就是全幅随机——
+       不是只挑有意味的数，也不能只抽到 200 元以内。 */
+    ok('抽一个＝全幅随机（1 分~5.2 万元，且不只有六枚常用数）',
+      await ev(`(function(){
+        var sp=[520,1314,5200,52000,131400,520000], other=0, min=1e12, max=0, okv=true;
+        for(var i=0;i<40;i++){
+          document.querySelector('#rpPanel .rp-amt.rand').click();
+          var f=Math.round(parseFloat(document.querySelector('#rpAmt').value)*100);
+          if(!(f>=1 && f<=5200000)) okv=false;
+          if(f<min)min=f; if(f>max)max=f;
+          if(sp.indexOf(f)<0) other++;
+        }
+        return okv && other>0 && max>20000;
+      })()`));
+    ok('抽中的数正好是六枚之一时，那一枚跟着点亮（别的档不亮）',
+      await ev(`(function(){
+        var arr=[].slice.call(document.querySelectorAll('#rpPanel .rp-picks .rp-amt[data-rpfen]'));
+        for(var i=0;i<40;i++){
+          document.querySelector('#rpPanel .rp-amt.rand').click();
+          var f=Math.round(parseFloat(document.querySelector('#rpAmt').value)*100);
+          var m=arr.filter(function(x){return Number(x.dataset.rpfen)===f;})[0];
+          var sels=arr.filter(function(x){return x.classList.contains('sel');});
+          if(m){ if(sels.length!==1 || sels[0]!==m) return false; }
+          else if(sels.length) return false;
+        }
+        return true;
+      })()`));
     /* 封面 2026-11-21 从正面搬去「设置」背面：正面不许再出现上传行。 */
     ok('封面已搬走：正面没有上传/删封面行',
       await ev(`(function(){var p=document.querySelector('#rpPanel');return !p.querySelector('[data-act="rp-cover-up"]') && !p.querySelector('[data-cover-prev]');})()`));
@@ -352,11 +391,25 @@ function ok(name, cond, extra) {
     await sleep(300);
     ok('背面两枚旋钮在（概率 / 每日上限）',
       await ev(`!!document.querySelector('#rpAutoPct') && !!document.querySelector('#rpAutoDaily')`));
+    /* 2026-12-04 用户：「设置联系人随机使用红包封面图片的概率，和默认素白红包的概率」——
+       两格互相对齐（改一格另一格写补数），落盘只存「用封面」这一格。 */
+    ok('TA 的封面概率两格在（随机封面 / 默认素纸）',
+      await ev(`!!document.querySelector('#rpCovPct') && !!document.querySelector('#rpPaperPct')`));
+    ok('两格出生就是补数（默认 100 / 0）',
+      await ev(`(function(){var a=document.querySelector('#rpCovPct'),b=document.querySelector('#rpPaperPct');return +a.value + +b.value === 100;})()`));
+    await ev(`(function(){var a=document.querySelector('#rpCovPct');a.value='30';a.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+    ok('改用封面 30 → 素纸那格自动写 70',
+      await ev(`document.querySelector('#rpPaperPct').value==='70'`),
+      await ev(`document.querySelector('#rpPaperPct').value`));
+    await ev(`(function(){var b=document.querySelector('#rpPaperPct');b.value='10';b.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+    ok('改素纸 10 → 随机封面那格自动写 90（两向都对齐）',
+      await ev(`document.querySelector('#rpCovPct').value==='90'`),
+      await ev(`document.querySelector('#rpCovPct').value`));
     await ev(`(function(){document.querySelector('#rpAutoPct').value='7';document.querySelector('#rpAutoDaily').value='3';return true;})()`);
     await ev(`(function(){document.querySelector('[data-act="rp-set-save"]').click();return true;})()`);
     await sleep(300);
     const cfg = await ev(`JSON.stringify(XZ.rpAutoCfg())`);
-    ok('设置落盘：pct=7 / daily=3', cfg.indexOf('7') >= 0 && JSON.parse(cfg).daily === 3, cfg);
+    ok('设置落盘：pct=7 / daily=3 / coverPct=90', cfg.indexOf('7') >= 0 && JSON.parse(cfg).daily === 3 && JSON.parse(cfg).coverPct === 90, cfg);
 
     /* ---- 10. TA 自动红包（钉概率=100；含反向对照） ---- */
     await ev(`(function(){XZ.rpAutoCfg().pct=100;XZ.rpAutoCfg().daily=9;XZ.touch();return true;})()`);

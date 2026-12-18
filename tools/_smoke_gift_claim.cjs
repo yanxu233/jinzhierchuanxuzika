@@ -152,6 +152,8 @@ function getJSON(p) {
        第二次 nav 是整页重载，装早了会把包装连同 window 一起冲掉。 */
     await ev(`(function(){window.__toasts=[];var _t=XZ.toast;XZ.toast=function(s){window.__toasts.push(String(s));return _t.apply(this,arguments);};return true;})()`);
     await ev(`XZ.behaviorOf(XZ.contactId()).pokeProb = 0; XZ.touch()`);
+    /* 2026-12-06：预设话术那两段（[2]/[4]）要把「收礼后留言用字卡」的概率钉成 0，
+       否则 stubRand(0) 会让每一句都走字卡分支，预设断言全落空。字卡那段自己抬到 100。 */
     await sleep(200);
 
     console.log('\n[0] 商品库静态：>=180 件、id 无重、17 类每类有货、旧回礼池兼容 9 件');
@@ -172,6 +174,26 @@ function getJSON(p) {
        NEW10.every(function(c){return (cat.by[c] || 0) >= 16;}), JSON.stringify(cat.by));
     ok('旧回礼池仍保留 9 件（兼容，不再自动触发）', cat.back === 9, 'back=' + cat.back);
     ok('预设话术池 GIFT_THX 在且非空', await ev(`Array.isArray(XZ.GIFT_THX) && XZ.GIFT_THX.length >= 6`) === true);
+    /* 2026-12-06：TA 送我 → 我收下，他说的是**送礼方**的话，不能再用道谢池。 */
+    ok('送礼方话术池 GIFT_GIVE_SAY 在且与道谢池不重句',
+      await ev(`(function(){var a=XZ.GIFT_GIVE_SAY||[];return Array.isArray(a)&&a.length>=6&&a.every(function(s){return XZ.GIFT_THX.indexOf(s)<0;});})()`) === true);
+    /* 2026-12-06：收礼后的留言可以按概率走字卡，拼法与正常聊天同一套。 */
+    const coreSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'core.js'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'css', 'muse-views.css'), 'utf8');
+    ok('卡上留言的 white-space 规则在（v388 段，写在基础 .gift-rep 之后）',
+      cssSrc.indexOf('.gift-rep{white-space:pre-wrap}') > cssSrc.indexOf('.gift-rep{margin:0;font-family:var(--f-fang)'));
+    ok('字卡留言走正常回话那套（cardsPerBubble + joinCards）',
+      /XZ\.giftCardText = function/.test(coreSrc) &&
+      /XZ\.cardsPerBubble\(cid\)/.test(coreSrc) &&
+      /joinCards\(parts, false, cid\)/.test(coreSrc));
+    ok('cardPct 进夹取、出厂 40',
+      /cardPct: isFinite\(cardPct\) \? Math\.max\(0, Math\.min\(100, cardPct\)\) : 40/.test(coreSrc));
+    ok('设置面板有「收礼后留言用字卡」一格并接线',
+      /id="stGiftCardPct"/.test(appSrc) && /stGiftCardPct: \{ k: 'cardPct'/.test(appSrc));
+    ok('出厂 cardPct=40、可真改', await ev(`(function(){var a=XZ.giftAutoCfg();return a.cardPct;})()`) === 40);
+    /* 预设话术那几段（[2]/[4]）要把字卡概率钉成 0，否则 stubRand(0) 全走字卡分支。 */
+    await ev(`XZ.giftAutoCfg().cardPct = 0; XZ.save()`);
 
     console.log('\n[1] 礼物屋真路径送出 → 卡 pend＋待TA领取；末尾追加不整表重画');
     await ev(`document.querySelector('[data-act="gift"]').click()`);
@@ -290,10 +312,61 @@ function getJSON(p) {
         ledger:e?e.replies.map(function(r){return r.who+':'+r.text;}):null,
         domReps:el?el.querySelectorAll('.gift-rep').length:0};
     })()`);
-    ok('1.2~2s 后卡上补了一句（rand=0 必中）', s4b.reps.length === 1 && s4b.reps[0] === '收下啦，我很喜欢。', JSON.stringify(s4b.reps));
-    ok('同一句也落进册子那件', s4b.ledger && s4b.ledger.length === 1 && s4b.ledger[0] === 'ta:收下啦，我很喜欢。');
+    ok('1.2~2s 后卡上补了一句（rand=0 必中，送礼方第 0 句）', s4b.reps.length === 1 && s4b.reps[0] === '合手就好，我还怕挑错了。', JSON.stringify(s4b.reps));
+    ok('补的这句不是道谢池（不再说「我收下了」）', s4b.reps.length === 1 && (await ev(`XZ.GIFT_THX.indexOf(${JSON.stringify(s4b.reps[0])}) < 0`)) === true);
+    ok('同一句也落进册子那件', s4b.ledger && s4b.ledger.length === 1 && s4b.ledger[0] === 'ta:合手就好，我还怕挑错了。');
     ok('DOM 上画了 .gift-rep 行', s4b.domReps === 1);
+    /* 2026-12-07：卡上留言要跟聊天气泡同一套 white-space，换行不被折成空格。 */
+    ok('卡上留言保留换行（pre-wrap，与 .msg-bubble 同一口径）',
+      await ev(`(function(){var el=document.querySelector('.gift-card[data-gift=${JSON.stringify(backMid)}] .gift-rep');
+        return !!el && getComputedStyle(el).whiteSpace === 'pre-wrap';})()`) === true);
     await restoreRand();
+
+    console.log('\n[4b] 收礼后的留言按概率走字卡：张数与拼接跟正常聊天同一套（两向都量）');
+    /* 出厂字卡库是空的（2026-11-20 口径），量具得自己灌一组主字卡，否则池空只能回落预设。
+       量完原样恢复。 */
+    const gsOld = await ev(`JSON.stringify(XZ.data.groups||[])`);
+    await ev(`(function(){
+      var gs=XZ.data.groups=XZ.data.groups||[];
+      gs.push({id:'g_gift_card_probe', name:'量具主卡', category:'主字卡', scope:'public', contactId:'',
+        cards:['今天降温了你多穿点','窗开了一条缝留给你','我把今天折起来夹在书里了']});
+      XZ.touch(); return true;
+    })()`);
+    /* 先把多字卡钉成「必中 2 张、空格拼」：字卡那句就必须是两张主字卡拼出来的，
+       而不是一张裸卡。 */
+    const mcOld = await ev(`JSON.stringify(XZ.multiCfg())`);
+    await ev(`(function(){
+      XZ.settingPatch(XZ.contactId(),'multiCard',{on:true,pct:100,min:2,max:2,rand:false,syms:[' ']});
+      XZ.giftAutoCfg().cardPct = 100; XZ.save(); return true;
+    })()`);
+    await stubRand(0);
+    const cardLine = await ev(`(function(){
+      var cid=XZ.contactId();
+      var pool=XZ.pool('main',cid);
+      function shaped(s){
+        return !!s && s.indexOf(' ')>0 &&
+          pool.some(function(p){return s.indexOf(p)===0;}) &&
+          pool.some(function(p){return s.length>p.length && s.indexOf(p,s.length-p.length)>=0;});
+      }
+      var sayIn=XZ.giftSay(cid,'in'), sayOut=XZ.giftSay(cid);
+      return {inSay:sayIn, outSay:sayOut, inOk:shaped(sayIn), outOk:shaped(sayOut),
+        dbg:{pct:XZ.giftAutoCfg().cardPct, pool:pool.length, card:XZ.giftCardText(cid)},
+        inHit:XZ.GIFT_GIVE_SAY.indexOf(sayIn)>=0||XZ.GIFT_THX.indexOf(sayIn)>=0,
+        outHit:XZ.GIFT_THX.indexOf(sayOut)>=0||XZ.GIFT_GIVE_SAY.indexOf(sayOut)>=0};
+    })()`);
+    ok('cardPct=100 → TA 送的那张走字卡（两张主字卡拼成）', cardLine.inOk === true && cardLine.inHit === false, JSON.stringify(cardLine).slice(0, 180));
+    ok('cardPct=100 → 我送的那张也走字卡（两向同一套）', cardLine.outOk === true && cardLine.outHit === false, JSON.stringify(cardLine).slice(0, 180));
+    /* 没掷中时各自回落自己的预设池（1% 对 0.5＝不中）。 */
+    await ev(`XZ.giftAutoCfg().cardPct = 1; XZ.save()`);
+    await stubRand(0.5);
+    const cardMiss = await ev(`(function(){var cid=XZ.contactId();
+      return {inSay:XZ.giftSay(cid,'in'), outSay:XZ.giftSay(cid)};})()`);
+    ok('没掷中 → 回落到送礼方预设池', await ev(`XZ.GIFT_GIVE_SAY.indexOf(${JSON.stringify(cardMiss.inSay)}) >= 0`) === true, cardMiss.inSay);
+    ok('没掷中 → 回落到道谢预设池', await ev(`XZ.GIFT_THX.indexOf(${JSON.stringify(cardMiss.outSay)}) >= 0`) === true, cardMiss.outSay);
+    await restoreRand();
+    await ev(`(function(){XZ.settingPatch(XZ.contactId(),'multiCard',JSON.parse(${JSON.stringify(mcOld)}));
+      XZ.data.groups = JSON.parse(${JSON.stringify(gsOld)});
+      XZ.giftAutoCfg().cardPct = 0; XZ.touch(); XZ.save(); return true;})()`);
 
     console.log('\n[5] 反向：rand=0.99 领了不补；再点已领卡不重复动作');
     const mid5 = await ev(`(function(){
@@ -356,7 +429,12 @@ function getJSON(p) {
     ok('提醒那句跟着称呼走（等待 TA 领取）', s7a.toasts.some(function (t) { return t === '等待 ' + 'TA' + ' 领取' || t.indexOf('领取') > 0; }), JSON.stringify(s7a.toasts));
     await longPress(`.msg[data-mid="${myPend}"] .gift-card`, 650);
     const its7 = await menuItems();
-    ok('礼物卡长按仍出消息菜单（复制/引用/撤回）', Array.isArray(its7) && its7.join() === '复制,引用,撤回', JSON.stringify(its7));
+    /* 菜单项跟着「常驻监视」走（2026-12-03）：开着的那一位能跨会话引用，
+       长按菜单里就会多一枚「从别处引用」，别把清单钉死成四项。 */
+    const xq7 = await ev(`!!(XZ.watchAlways && XZ.watchAlways(XZ.contactId()))`);
+    ok('礼物卡长按仍出消息菜单（复制/引用/(从别处引用)/多选/撤回）',
+      Array.isArray(its7) && its7.join() === (xq7 ? '复制,引用,从别处引用,多选,撤回' : '复制,引用,多选,撤回'),
+      JSON.stringify(its7));
     ok('不是红包那枚退回确认（菜单不是 confirm）', await ev(`!document.querySelector('.xz-confirm, .sheet-confirm')`) === true);
     await closeMenuByOutside();
 
@@ -369,6 +447,10 @@ function getJSON(p) {
     ok('权限关 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
     await ev(`XZ.permSet('giftAuto',true);XZ.giftAutoCfg().daily=1;XZ.save()`);
     const autoBefore = await ev(`(function(){var cid=XZ.contactId();return {msgs:XZ.chat(cid).msgs.length,inGifts:XZ.giftsOf(cid).filter(function(e){return e.side==='in';}).length,ta:XZ.rpWallet(cid).ta};})()`);
+    /* 2026-12-04：TA 那一侧多了「只发看看 / 求我买」两条姊妹分支，命中概率按人各一天一次。
+       这一段量的是「真送礼」那一支，先把两条姊妹分支的概率钉成 0，别让随机走到那边。 */
+    await ev(`(function(){window.__wSh=XZ.wishTaCfg().share;window.__wAsk=XZ.wishTaCfg().ask;
+      XZ.wishTaSet(XZ.contactId(), {share:0, ask:0});return true;})()`);
     await stubRand(0);
     const autoHit = await ev(`XZ.giftAutoTry(XZ.contactId())`);
     const autoAfterDecision = await ev(`(function(){var cid=XZ.contactId();return {msgs:XZ.chat(cid).msgs.length,inGifts:XZ.giftsOf(cid).filter(function(e){return e.side==='in';}).length,ta:XZ.rpWallet(cid).ta,day:XZ.data.giftAutoDay[cid]};})()`);
@@ -388,6 +470,8 @@ function getJSON(p) {
     ok('夜间免打扰闸 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
     await ev(`(function(){XZ.nightOn=window.__nightOn;delete window.__nightOn;return true;})()`);
     await restoreRand();
+    await ev(`(function(){XZ.wishTaSet(XZ.contactId(), {share:window.__wSh, ask:window.__wAsk});
+      delete window.__wSh;delete window.__wAsk;return true;})()`);
     await ev(`XZ.giftAutoCfg().pct=5;XZ.giftAutoCfg().daily=3;XZ.save()`);
 
     console.log('\n[9] 发消息会独立调用自动送礼，不经过 giftRespond');

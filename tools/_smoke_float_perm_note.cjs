@@ -73,14 +73,16 @@ const MOCK = `(function(){
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
 
   console.log('\nA. 静态');
+  /* 2026-12-04：app.js 是发布包找回的压缩版（`XZ`→`t`）——认属性名与调用形状。 */
   ok('A1 网页有提示口（health / note / watch）',
-    /XZ\.apkFloatHealth = function/.test(appJs) && /XZ\.apkFloatPermNote = function/.test(appJs) &&
-    /XZ\.apkFloatPermWatch = function/.test(appJs));
+    /\.apkFloatHealth = function/.test(appJs) && /\.apkFloatPermNote = function/.test(appJs) &&
+    /\.apkFloatPermWatch = function/.test(appJs));
   ok('A2 三处触发都在：扳开开关 / 回前台 / 开机几拍',
-    /if \(v\) \{ try \{ XZ\.apkFloatPermNote\(true\)/.test(appJs) &&
-    /XZ\.apkFloatPermNote\(false\); \} catch \(e\) \{\}/.test(appJs) &&
-    /XZ\.apkFloatPermWatch\(\)/.test(appJs));
-  ok('A3 提示不抢密码门（门还挂着就让开）', /XZ\.gate && XZ\.gate\.passed && !XZ\.gate\.passed\(\)/.test(appJs));
+    /apkFloatPermNote\(true\)/.test(appJs) &&
+    (appJs.match(/apkFloatPermNote\(false\)/g) || []).length >= 2 &&
+    /apkFloatPermWatch\(\)/.test(appJs));
+  ok('A3 提示不抢密码门（门还挂着就让开）',
+    /\.gate && [\w$]+\.gate\.passed && ![\w$]+\.gate\.passed\(\)/.test(appJs));
   ok('A4 诊断页不再读不存在的 settings.chatFloat',
     !/s\.chatFloat \?/.test(diagJs) && /XZ\.apkFloatOn\(\) \? '开' : '关'/.test(diagJs));
   ok('A5 诊断页写出浮窗权限与安全模式',

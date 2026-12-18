@@ -59,8 +59,10 @@ function getJSON(p) {
   ok('A2 收放态不拆 View、点空白翻面', /paintFold\(\)/.test(nativeJava) &&
     /actsBox\.setVisibility/.test(nativeJava) && /__reveal__/.test(nativeJava) && /__fold__/.test(nativeJava));
   ok('A3 来电强制摊开（接听/拒绝不被藏）', /!"incoming"\.equals\(state\)/.test(nativeJava));
+  /* app.js 2026-12-04 从 0.3.442 包里恢复过一次：XZ 在文件里是短名别名，
+     别钉死 `XZ.` 前缀（认得属性名就够）。 */
   ok('A4 网页把折好的 style 交给桥', /style: \(XZ\.callFloatVisual/.test(cxJs) &&
-    /XZ\.callFloatVisual = function/.test(appJs) && /callFloatSetStyle = function/.test(appJs));
+    /[A-Za-z_$][\w$]*\.callFloatVisual = function/.test(appJs) && /callFloatSetStyle = function/.test(appJs));
   ok('A5 CSS 三档齐（含收起名让位与设置样张）', /call-mini--bubble\.is-folded \.cm-name\{display:none\}/.test(css) &&
     /xf-callmock--deco \.xf-cbtns/.test(css) && /#cflStyle/.test(appJs));
 
@@ -115,11 +117,16 @@ function getJSON(p) {
     const until = async (expr, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 6000)) { if (await ev(expr)) return true; await sleep(180); } return false; };
     /* 真时钟过 23 点会弹夜间免打扰问询（.confirm）盖住后续真点击，先按「先不用」收掉。 */
     const dismissConfirm = async () => {
-      await ev(`(function(){for(var i=0;i<8;i++){var c=document.querySelector('.confirm');if(!c)break;var bs=[].slice.call(c.querySelectorAll('button'));var b=bs.filter(function(x){return /先不用|别再问我|不用了/.test(x.textContent);})[0]||bs[bs.length-1];if(!b)break;b.click();}return 1;})()`);
+      /* 2026-12-04：「找到更早的自动备份」那张确认（并行会话加的）会在这条
+         用例里冒出来；它的两颗钮是「再 想 想 / 查看备份」，旧逻辑取最后一颗
+         ＝查看备份，会把悬浮小窗面板顶掉（n 3→0）。这里优先点「再 想 想」。 */
+      await ev(`(function(){for(var i=0;i<8;i++){var c=document.querySelector('.confirm');if(!c)break;var bs=[].slice.call(c.querySelectorAll('button'));var b=bs.filter(function(x){return /再\\s*想\\s*想|先不用|别再问我|不用了|稍后|取消/.test(x.textContent);})[0]||bs[0];if(!b)break;b.click();}return 1;})()`);
     };
     const tap = async (sel, dx) => {
       await dismissConfirm();
-      const pt = await ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;var r=e.getBoundingClientRect();return {x:r.left+r.width*${dx || 0.5},y:r.top+r.height/2}})()`);
+      /* 悬浮小窗面板 2026-12-04 多了「通话时只浮一个窗」那段说明，通话卡的按钮
+         可能被推到首屏外；真点前先把它滚进视野，否则鼠标坐标落在视口外。 */
+      const pt = await ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;try{e.scrollIntoView({block:'center'});}catch(_){}var r=e.getBoundingClientRect();return {x:r.left+r.width*${dx || 0.5},y:r.top+r.height/2}})()`);
       if (!pt) return false;
       for (const t of ['mousePressed', 'mouseReleased']) {
         await send('Input.dispatchMouseEvent', { type: t, x: pt.x, y: pt.y, button: 'left', clickCount: 1 });

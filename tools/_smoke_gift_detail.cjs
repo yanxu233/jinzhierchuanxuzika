@@ -147,7 +147,7 @@ function getJSON(p) {
         noSheet:!!(document.querySelector('.ov')||document.querySelector('.sheet')),
         back:p.querySelector('[data-act="gf-back"]')?p.querySelector('[data-act="gf-back"]').textContent.trim():'', close:!!p.querySelector('[data-act="gf-close"]'),
         title:p.querySelector('.stk-t')?p.querySelector('.stk-t').textContent:'',
-        emoji:bd?bd.querySelector('.gd-emoji').textContent:'',
+        emoji:bd?(bd.querySelector('.gd-emoji').textContent || (bd.querySelector('.gd-emoji svg')?'[art]':'')):'',
         name:bd?bd.querySelector('.gd-name').textContent:'',
         price:bd?bd.querySelector('.gd-price').textContent:'',
         say:bd?bd.querySelector('.gd-say').textContent:'',
@@ -159,7 +159,7 @@ function getJSON(p) {
     ok('抬头有「‹ 回商场」返回', d1.back === '‹ 回商场', d1.back);
     ok('抬头有「收起」', d1.close === true);
     ok('抬头标题＝商品名', d1.title === d1.wantName, d1.title + ' / ' + d1.wantName);
-    ok('大 emoji 在', !!d1.emoji, d1.emoji);
+    ok('大图在（emoji 或插画）', !!d1.emoji, d1.emoji);
     ok('名字对得上清单第一件', d1.name === d1.wantName, d1.name);
     ok('价格档在', !!d1.price, d1.price);
     ok('「本来想跟你说」＝出厂那句', d1.say === d1.wantSay, d1.say);

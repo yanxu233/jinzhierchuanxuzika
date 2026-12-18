@@ -32,7 +32,10 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
     const getJSON = (p) => new Promise((res, rej) => { http.get({ host: '127.0.0.1', port: devPort, path: p }, (r) => { let s = ''; r.on('data', d => s += d); r.on('end', () => { try { res(JSON.parse(s)); } catch (e) { rej(e); } }); }).on('error', rej); });
     let list = null;
     for (let i = 0; i < 40; i++) { try { list = await getJSON('/json/list'); if (list && list.length) break; } catch (e) { } await sleep(250); }
-    const page = (list || []).find(t => t.type === 'page');
+    /* 2026-12-05：有的机器 Chrome 会带一个 chrome-extension://…/audio.html（type 也是 page），
+       取第一枚 page 会连到扩展页，导航与 evaluate 都不响应。只认 about:blank 或 http。 */
+    const page = (list || []).find(t => t.type === 'page' && t.url === 'about:blank') ||
+      (list || []).find(t => t.type === 'page' && !/^(chrome|devtools|chrome-extension):/.test(t.url));
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
     let id = 0; const waits = new Map();
@@ -50,7 +53,7 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
     for (let i = 0; i < 60; i++) { if ((await ev(`XZ.view`)) === 'appearance') break; await sleep(150); }
 
     console.log('\n[1] 美化页有活预览和边看边调入口');
-    ok('外观页六枚页签', (await ev(`document.querySelectorAll('#apTabs [data-tk]').length`)) === 6);
+    ok('美化设置页九枚页签（2026-12-03 多「屏幕」，2026-12-16 多「字体」）', (await ev(`document.querySelectorAll('#apTabs [data-tk]').length`)) === 9);
     ok('「边看边调」入口在控件上方', await ev(`!!document.querySelector('#lkLive')`));
     ok('聊天页有活预览', await ev(`!!document.querySelector('#lkPv .msg-bubble')`));
     await ev(`document.querySelector('#apTabs [data-tk="page"]').click()`); await sleep(450);
@@ -66,8 +69,8 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
     ok('设置层已收掉', await ev(`!document.querySelector('.ov')`));
     ok('抽屉挂在 body 上', await ev(`document.querySelector('#xzLiveDock') && document.querySelector('#xzLiveDock').parentNode === document.body`));
     ok('抽屉有六段（气泡/栏位/屏幕/主题/横幅/装扮）', (await ev(`document.querySelectorAll('#xzlSec [data-s]').length`)) === 6);
-    ok('各段控件齐（15 根滑杆六枚取色）', (await ev(`document.querySelectorAll('#xzLiveDock input[type=range]').length`)) === 15 &&
-      (await ev(`document.querySelectorAll('#xzLiveDock input[type=color]').length`)) === 6,
+    ok('各段控件齐（16 根滑杆十枚取色）', (await ev(`document.querySelectorAll('#xzLiveDock input[type=range]').length`)) === 16 &&
+      (await ev(`document.querySelectorAll('#xzLiveDock input[type=color]').length`)) === 10,
       JSON.stringify(await ev(`[document.querySelectorAll('#xzLiveDock input[type=range]').length,document.querySelectorAll('#xzLiveDock input[type=color]').length]`)));
 
     console.log('\n[3] 控件改一格，真设置当场跟着变');

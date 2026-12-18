@@ -392,6 +392,20 @@ const variablesGradle = fs.readFileSync(path.join(ROOT,
     const e2top = await top('.call-mini');
     ok('E2e 通话小卡可贴顶（top:0 原样落位，不再让安全区）', e2top === 0, 'got ' + e2top);
     ok('E2e2 安全区变化后小卡仍在可视区内', e2top >= 0 && e2top <= VH - 40, 'got ' + e2top);
+    /* 2026-12-16：全屏浮层/确认框/问卷页的顶部安全区也必须吃 --xzk-safe-top，
+       别再直接写 env(safe-area-inset-top)（APK 沉浸时它恒为 0，会顶进刘海/挖孔）。 */
+    const ovPad = await ev(`(function(){
+      var wrap=document.createElement('div');
+      wrap.innerHTML='<div class="confirm"></div><div class="gate"></div><div class="xz-upd"></div><div class="wf-light-x"></div><div id="surveyPanel" class="svy-full"></div>';
+      document.body.appendChild(wrap);
+      function pt(sel){var e=wrap.querySelector(sel);return e?parseFloat(getComputedStyle(e).paddingTop):null;}
+      var out={confirm:pt('.confirm'),gate:pt('.gate'),upd:pt('.xz-upd'),
+        wfx:parseFloat(getComputedStyle(wrap.querySelector('.wf-light-x')).top),
+        survey:pt('#surveyPanel.svy-full')};
+      wrap.remove();return out;})()`);
+    ok('E2f 全屏浮层顶部安全区吃 --xzk-safe-top',
+      ovPad && ovPad.confirm === 20 + SAFE && ovPad.gate === 16 + SAFE && ovPad.upd === 20 + SAFE &&
+      ovPad.wfx === 12 + SAFE && ovPad.survey === 12 + SAFE, JSON.stringify(ovPad));
     await ev(`(function(){var b=document.querySelector('.cm-hang');if(b)b.click();return true;})()`);
     await sleep(400);
 

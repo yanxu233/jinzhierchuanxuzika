@@ -16,8 +16,8 @@
         '</header>' +
         '<div class="shop-context">' +
         '<span class="shop-context-ava">' + XZ.faceHTML(XZ.contactId()) + '</span>' +
-        '<span class="shop-context-copy"><b>给 ' + XZ.esc(name) + ' 挑一件</b>' +
-        '<small>余额 ' + XZ.rpFen(XZ.rpWallet(XZ.contactId()).my) + '</small></span>' +
+        '<span class="shop-context-copy"><b>挑一件</b>' +
+        '<small>送给 ' + XZ.esc(name) + '，或自己留着 · 余额 ' + XZ.rpFen(XZ.rpWallet(XZ.contactId()).my) + '</small></span>' +
         '</div>' +
         '<div class="shop-scroll vbody"><div class="gift-panel shop-panel" id="giftPanel"></div></div>' +
         '</div>';
@@ -31,7 +31,12 @@
         close: function () { XZ.back('home'); },
         reveal: function () { panel.hidden = false; },
         nav: function () {},
-        bottom: function () {}
+        bottom: function () {},
+        /* 买下（自己留着 / 批量买入）就在这一页，纸卡上的余额要跟着走 */
+        refreshContext: function () {
+          var el = root.querySelector('.shop-context-copy small');
+          if (el) el.textContent = '送给 ' + name + '，或自己留着 · 余额 ' + XZ.rpFen(XZ.rpWallet(XZ.contactId()).my);
+        }
       });
       if (saved) ctl.restore(saved); else ctl.open();
       return function () {

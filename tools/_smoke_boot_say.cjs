@@ -190,14 +190,26 @@ const museCss = read('css/muse.css');
 
       const rawPath = await ev(`(function(){
         /* 先把内存档同步落盘（XZ.flush），再模拟「load 还没跑」：XZ.data 不在时
-           rawCfg 自己读 localStorage 原档，一样能判 */
-        XZ.data.minimax.on = true;
-        XZ.flush();
-        var d = XZ.data; XZ.data = null;
-        var avail = XZ.MiniMax.splashAvail();
-        var p = XZ.MiniMax.voicePool();
-        XZ.data = d;
-        return { avail: avail, pool: p, restored: !!XZ.data && !!XZ.data.minimax };
+           rawCfg 自己读 localStorage 原档，一样能判。
+           ⚠ 2026-12-01 起开局空档有 snapHold 落盘闸（core.js persist）：快照问题
+           未答（最迟 8 秒自解）之前 persist 直接 return，writeBoot 不会跑——
+           在窗口里 flush 会白 flush。这里等闸解除再落，量的是 rawCfg 不是这枚闸。 */
+        return new Promise(function (res) {
+          var n = 0;
+          (function wait() {
+            if (!window.XZ.snapHold || !window.XZ.snapHold() || n++ > 60) { go(); }
+            else { setTimeout(wait, 200); }
+          })();
+          function go() {
+            XZ.data.minimax.on = true;
+            XZ.flush();
+            var d = XZ.data; XZ.data = null;
+            var avail = XZ.MiniMax.splashAvail();
+            var p = XZ.MiniMax.voicePool();
+            XZ.data = d;
+            res({ avail: avail, pool: p, restored: !!XZ.data && !!XZ.data.minimax });
+          }
+        });
       })()`);
       ok('B3 raw 路径：XZ.data 缺席也读得到原档（avail true、池同、档还原）',
         rawPath && rawPath.avail === true &&

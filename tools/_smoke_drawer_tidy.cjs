@@ -1,7 +1,9 @@
 /* 侧边栏收纳量具（tools/_smoke_drawer_tidy.cjs，2026-11-24；2026-11-28 装扮并进外观）
    守两件事：
-   ① 抽屉清单：其他功能 7 行（含搜索聊天记录） / 这一位 2 行（外观、回复设置），老五行（beauty/fgbeauty/sitetheme/stats/calllog）
-      与 deco 都不再各占一处；「外观」「记录与统计」两枚新入口在位。
+   ① 抽屉清单：其他功能 6 行（含搜索聊天记录） / 这一位 5 行（美化设置、回复设置、
+      AI 出题、音效设置、通话设置与 MiniMax 语音），老五行（beauty/fgbeauty/sitetheme/stats/calllog）
+      与 deco 都不再各占一处；「美化设置」「记录与统计」两枚新入口在位；
+      音效设置 2026-12-05 从设备页移进「这一位」；2026-12-15 通话设置与 MiniMax 语音并成一行两页签。
    ② 外观页四页签真点切换：聊天 / 横幅 / 主题 / 装扮，标题统一、内容互斥；
       并带反向对照（pointer-events 关掉后真点必须点不动）。
    用法：node tools/_smoke_drawer_tidy.cjs */
@@ -118,14 +120,84 @@ let PORT = 0;
     await ev(`(function(){var c=document.querySelector('.confirm');if(c){var b=c.querySelector('.pbtn, button');if(b)b.click();else c.remove();}return 1;})()`);
     await sleep(220);
     await ev(`XZ.openDrawer(); 1`); await sleep(280);
-    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,letter,cards,period,cardlib,records,search',
-      '其他功能七行（2026-12-01 用户口径重排：占卜/信箱/字卡库/经期…），末两行是「记录与统计」「搜索聊天记录」');
-    pass(await ev(`(function(){var g=[].filter.call(document.querySelectorAll('.dw-grp'),function(x){var t=x.querySelector('.dw-gt');return t&&t.textContent==='这一位';})[0];return g?[].map.call(g.querySelectorAll('.drawer-item'),function(e){return e.dataset.k;}).join(','):'';})()`) === 'appearance,perm',
-      '这一位两行：外观 → 回复设置（2026-11-28 按用户口径搬到外观下面）');
-    pass(await ev(`!['beauty','fgbeauty','sitetheme','stats','calllog','deco'].some(k=>document.querySelector('.drawer-item[data-k="'+k+'"]'))`),
-      '反向对照：老五行 + deco 都不在抽屉里各占一处');
-
-    console.log('\n[2] 外观页六页签（真点，2026-11-28 二改压成两层）');
+    /* 2026-12-16：「TA 的精神体」与「搜索聊天记录」搬到抽屉顶部右上角两枚小图标钮，
+       不再占列表行；同日加「电台」一行，「其他功能」共六行，常驻块只剩「监视」。 */
+    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,radio,letter,cards,period,records',
+      '其他功能六行（2026-12-16 加电台；搜索聊天记录搬到顶部）');
+    pass(await ev(`(function(){var w=document.querySelector('.dw-watchrow');if(!w)return '';return [].map.call(w.querySelectorAll('.drawer-item'),function(e){return e.dataset.k}).join(',');})()`) === 'watch',
+      '联系人下面的常驻块只剩「监视」（精神体搬到顶部；功能开关在设置）');
+    pass(await ev(`!document.querySelector('.dw-watchrow .drawer-item[data-k="feats"]')`),
+      '侧边栏不再摆「功能开关」（已搬进设置）');
+    pass(await ev(`!!document.querySelector('.dw-watchrow .drawer-item[data-k="watch"]')`), '监视常驻在联系人下面（精简入口也不收）');
+    pass(await ev(`(function(){var q=document.querySelector('.dw-top .dw-quickrow');if(!q)return '';return [].map.call(q.querySelectorAll('.dw-qbtn'),function(e){return e.dataset.k}).join(',');})()`) === 'spirit,search',
+      '顶部右上角两枚图标钮：TA 的精神体 → 搜索聊天记录');
+    pass(await ev(`(function(){var b=document.querySelector('.dw-top .dw-quickrow .dw-brand');if(!b)return '';var n=b.querySelector('b'),v=b.querySelector('small');return (n?n.textContent:'')+'|'+(v?v.textContent:'');})()`) === '序字卡|v'+(await ev(`XZ.VERSION`)),
+      '顶部快捷行最左写着「序字卡」与当前版本号');
+    pass(await ev(`(function(){var br=document.querySelector('.dw-top .dw-quickrow .dw-brand'),sp=document.querySelector('.dw-top .dw-quickrow .dw-qbtn[data-k="spirit"]');if(!br||!sp)return false;var a=br.getBoundingClientRect(),b=sp.getBoundingClientRect();return a.width>0&&Math.abs(a.top+5-b.top-18)<22&&a.right<=b.left+1;})()`),
+      '品牌与版本在左、两枚图标钮在右（同一行）');
+    pass(await ev(`(function(){
+      var top=document.querySelector('.dw-top'), q=top&&top.querySelector('.dw-quickrow');
+      var sp=q&&q.querySelector('.dw-qbtn[data-k="spirit"]'), se=q&&q.querySelector('.dw-qbtn[data-k="search"]');
+      var wx=document.querySelector('.dw-wxrow');
+      if(!q||!sp||!se||!wx) return false;
+      if(top.firstElementChild!==q) return false;
+      var a=sp.getBoundingClientRect(), b=se.getBoundingClientRect(), w=wx.getBoundingClientRect();
+      return Math.abs(a.top-b.top)<=1 && b.left>=a.right-1 && b.right>w.left+20 && a.top<w.top;
+    })()`), '两枚钮在顶卡第一行、并排靠右、在天气小组件上方');
+    pass(await ev(`!document.querySelector('.dw-grp .dw-qbtn[data-k="spirit"]') && !document.querySelector('.dw-grp .dw-qbtn[data-k="search"]')`),
+      '两枚钮不在分组列表里重复摆');
+    pass(await ev(`(function(){var g=[].filter.call(document.querySelectorAll('.dw-grp'),function(x){var t=x.querySelector('.dw-gt');return t&&t.textContent==='这一位';})[0];return g?[].map.call(g.querySelectorAll('.drawer-item'),function(e){return e.dataset.k;}).join(','):'';})()`) === 'appearance,perm,sound,callvoice,askai',
+      '这一位五行：美化设置 → 回复设置 → 音效设置 → 通话设置与 MiniMax 语音 → AI 出题（2026-12-18 AI 出题挪到最末）');
+    pass(await ev(`(function(){var b=document.querySelector('.drawer-item[data-k="appearance"]');return !!b && b.textContent.indexOf('美化设置')>=0 && b.textContent.indexOf('外观')<0;})()`),
+      '抽屉那行写的是「美化设置」（不再写「外观」）');
+    pass(await ev(`!['beauty','fgbeauty','sitetheme','stats','calllog','deco','minimax','callset'].some(k=>document.querySelector('.drawer-item[data-k="'+k+'"]'))`),
+      '反向对照：老五行 + deco + 旧 minimax/callset 行都不在抽屉里各占一处');
+    /* 2026-12-16：顶部搜索钮真点 → 抽屉收、开「搜索聊天记录」整页面板；点完重开继续下一条。 */
+    await ev(`document.querySelector('.dw-qbtn[data-k="search"]').click(); 1`);
+    await sleep(460);
+    const csPanel = await ev(`(function(){var h=document.querySelector('.ov .sheet-hd');
+      return {drawer:!!document.querySelector('.drawer-ov'), title:h?h.textContent.trim():'',
+        input:!!document.querySelector('.ov #csQ'), hasSearch:!!document.querySelector('.ov .cs-q')};})()`);
+    pass(!csPanel.drawer && csPanel.title === '搜索聊天记录' && csPanel.input && csPanel.hasSearch,
+      '点顶部搜索钮：抽屉收、搜索聊天记录面板开出', JSON.stringify(csPanel));
+    await ev(`XZ.closeSheet(); 1`); await sleep(240);
+    await ev(`XZ.openDrawer(); 1`); await sleep(280);
+    /* 音效设置（2026-12-05 从设置页「这台设备」移进「这一位」）：真点这一行，
+       要开出自己那一层（标题对得上、里面真有几行）。 */
+    await ev(`document.querySelector('.drawer-item[data-k="sound"]').click(); 1`);
+    await sleep(460);
+    const sndPanel = await ev(`(function(){var h=document.querySelector('.ov .sheet-hd');
+      return {drawer:!!document.querySelector('.drawer-ov'), title:h?h.textContent.trim():'',
+        cards:document.querySelectorAll('.ov .sheet .pcard-hd').length};})()`);
+    pass(!sndPanel.drawer && sndPanel.title === '音效设置与通话铃声' && sndPanel.cards >= 3,
+      '点「这一位 → 音效设置」：抽屉收、音效面板开出来', JSON.stringify(sndPanel));
+    await ev(`XZ.closeSheet(); 1`); await sleep(240);
+    await ev(`XZ.openDrawer(); 1`); await sleep(280);
+    /* 通话设置＋MiniMax 语音（2026-12-15 合并一行）：真点这一行开合并面板——
+       标题统一、两枚页签「通话设置 / MiniMax 语音」，默认落通话设置（全局/这一位 与「走一遍」都在），
+       点第二枚页签就地换到 MiniMax（Key 与这一位的音色都在），不是两枚空壳。 */
+    await ev(`document.querySelector('.drawer-item[data-k="callvoice"]').click(); 1`);
+    await sleep(460);
+    const callPanel = await ev(`(function(){var h=document.querySelector('.ov .sheet-hd');
+      return {drawer:!!document.querySelector('.drawer-ov'), title:h?h.textContent.trim():'',
+        tabs:[].map.call(document.querySelectorAll('.ov .sheet-tabs [data-tk]'),function(b){return b.dataset.tk;}).join(','),
+        on:(document.querySelector('.ov .sheet-tabs [data-tk].on')||{dataset:{}}).dataset.tk||'',
+        scope:!!document.querySelector('.ov #ckScope'), tryBtn:!!document.querySelector('.ov #ckTryBtn')};})()`);
+    pass(!callPanel.drawer && callPanel.title === '通话设置与 MiniMax 语音' && callPanel.tabs === 'call,voice' &&
+      callPanel.on === 'call' && callPanel.scope && callPanel.tryBtn,
+      '点「这一位 → 通话设置与 MiniMax 语音」：双子页签面板开出，默认落通话设置（全局/这一位 与「走一遍」都在）', JSON.stringify(callPanel));
+    await realClick('.sheet-tabs [data-tk="voice"]'); await sleep(460);
+    const mvPanel = await ev(`(function(){var h=document.querySelector('.ov .sheet-hd');
+      return {title:h?h.textContent.trim():'', on:(document.querySelector('.ov .sheet-tabs [data-tk].on')||{dataset:{}}).dataset.tk||'',
+        key:!!document.querySelector('.ov #mmKey'), voice:!!document.querySelector('.ov #mmVoice'),
+        scopeGone:!document.querySelector('.ov #ckScope')};})()`);
+    pass(mvPanel.title === '通话设置与 MiniMax 语音' && mvPanel.on === 'voice' && mvPanel.key && mvPanel.voice && mvPanel.scopeGone,
+      '切到「MiniMax 语音」页签：Key 与这一位的音色都在，通话那页已换掉', JSON.stringify(mvPanel));
+    await realClick('.sheet-tabs [data-tk="call"]'); await sleep(460);
+    pass(await ev(`!!document.querySelector('.ov #ckScope') && (document.querySelector('.ov .sheet-tabs [data-tk].on')||{dataset:{}}).dataset.tk === 'call'`),
+      '切回「通话设置」页签：通话那页回来');
+    await ev(`XZ.closeSheet(); 1`); await sleep(240);
+    await ev(`XZ.openDrawer(); 1`); await sleep(280);
     /* 开屏层 #boot 有最短停留（雪落完那段），量具跑得比它退场快 ⇒ 真点被它吃掉；
        清档重载后首访问候公告卡（.hello）也盖在抽屉上，真点会打在「知道了」上。
        都先收掉再点（只动量具，不碰应用代码；2026-12-01）。 */
@@ -142,10 +214,10 @@ let PORT = 0;
       await sleep(120);
     }
     await sleep(400);
-    pass(await ev(`((document.querySelector('.tb-title')||{}).textContent || (document.querySelector('.ov .sheet-hd b')||{}).textContent) === '外观'`),
-      '点开「外观」，标题统一');
-    pass(await ev(`[].map.call(document.querySelectorAll('.sheet-tabs [data-tk]'),e=>e.textContent).join('/')`) === '聊天/页面/主题/方案/横幅/装扮权限',
-      '六页签：聊天 / 页面 / 主题 / 方案 / 横幅 / 装扮权限');
+    pass(await ev(`((document.querySelector('.tb-title')||{}).textContent || (document.querySelector('.ov .sheet-hd b')||{}).textContent) === '美化设置'`),
+      '点开「美化设置」，标题统一');
+    pass(await ev(`[].map.call(document.querySelectorAll('.sheet-tabs [data-tk]'),e=>e.textContent).join('/')`) === '聊天/页面/屏幕/主页/横幅/主题/字体/方案/装扮权限',
+      '九页签：聊天 / 页面 / 屏幕 / 主页 / 横幅 · 主题 / 字体 / 方案 / 装扮权限（2026-12-16 字体独立一页）');
     /* ② 两层：点名的页面上不该再有六枚子页签（那三层页签是「分类杂」的直接来源）。 */
     pass(await ev(`!document.querySelector('#lkTabs') && !!document.querySelector('.lk-pane[data-p="bub"]:not([hidden])')`),
       '聊天页上没有第二排子页签，只摊气泡那一块');
@@ -158,7 +230,7 @@ let PORT = 0;
     pass(await ev(`!!document.querySelector('#lkSchName') && !!document.querySelector('[data-a="selfcss"]')`),
       '真点切方案：存方案与「进阶 · 自己调」入口都在');
     await realClick('.sheet-tabs [data-tk="banner"]'); await sleep(260);
-    pass(await ev(`!!document.querySelector('#fgPv') && ((document.querySelector('.tb-title')||{}).textContent || (document.querySelector('.ov .sheet-hd b')||{}).textContent) === '外观'`), '真点切横幅：预览在，标题仍是外观');
+    pass(await ev(`!!document.querySelector('#fgPv') && ((document.querySelector('.tb-title')||{}).textContent || (document.querySelector('.ov .sheet-hd b')||{}).textContent) === '美化设置'`), '真点切横幅：预览在，标题仍是美化设置');
     await realClick('.sheet-tabs [data-tk="site"]'); await sleep(260);
     /* #acClearDefault 只在「有默认主色」时才渲染，判据用必然存在的 #stSnow。 */
     pass(await ev(`!!document.querySelector('#stSnow') && !!document.querySelector('#stTheme') && !document.querySelector('#fgPv')`), '真点切主题：主题控件在、横幅页已收');
@@ -166,24 +238,38 @@ let PORT = 0;
     await realClick('.sheet-tabs [data-tk="deco"]'); await sleep(300);
     pass(await ev(`!!document.querySelector('#dkOn') && !!document.querySelector('#dkAvaPool') && !document.querySelector('#stSnow') && !document.querySelector('#fgPv')`),
       '真点切装扮：总闸与头像池在，主题/横幅控件已收');
-    pass(await ev(`[].map.call(document.querySelectorAll('.sheet-tabs [data-tk]'),e=>e.textContent).join('/')`) === '聊天/页面/主题/方案/横幅/装扮权限',
-      '装扮页上页签条仍是这六枚（tabbedSheet 重挂，不叠第二排）');
-    /* 排版收口（2026-11-28 v151）：扮页面签换成文字下划线、hero 有纸面、
-       「现在用着：」不折行、七档分档不再是一颗巨型药丸。 */
+    pass(await ev(`[].map.call(document.querySelectorAll('.sheet-tabs [data-tk]'),e=>e.textContent).join('/')`) === '聊天/页面/屏幕/主页/横幅/主题/字体/方案/装扮权限',
+      '装扮页上页签条仍是这九枚（tabbedSheet 重挂，不叠第二排）');
+    /* 排版收口：hero 有纸面、「现在用着：」不折行；
+       2026-12-01 起装扮页**不再有子页签**（三段一列，.dk-tab 已撤），改判「一个都没有」。 */
     const tidy = await ev(`(function(){
-      var tab=document.querySelector('#dkWrap .dk-tab'), hero=document.querySelector('#dkWrap > .dk-hero'),
+      var hero=document.querySelector('#dkWrap > .dk-hero'),
           cur=document.querySelector('#dkAvaCur'), rr=document.querySelector('.lk-range .lk-rr');
-      var cs=tab?getComputedStyle(tab):null, hs=hero?getComputedStyle(hero):null;
-      return { tabLine: cs?cs.borderBottomWidth:null, tabBg: cs?cs.backgroundColor:null,
+      var hs=hero?getComputedStyle(hero):null;
+      return { tabs: document.querySelectorAll('#dkWrap .dk-tab').length,
+        tabRow: !!document.querySelector('#dkWrap .dk-tabs'),
         heroBg: hs?hs.backgroundColor:null,
+        heroRadius: hs?hs.borderTopLeftRadius:null,
+        paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(),
+        secs: [].map.call(document.querySelectorAll('#dkWrap .dm-sec'), function(e){return e.textContent.trim()}),
         curH: cur?Math.round(cur.getBoundingClientRect().height):0,
         rrText: rr?rr.textContent.trim():null };
     })()`);
-    pass(!!tidy && tidy.tabLine === '2px' && tidy.tabBg === 'rgba(0, 0, 0, 0)',
-      '装扮子页签走「文字＋下划墨线」，不再是填底胶囊 ' + JSON.stringify(tidy));
-    pass(!!tidy && tidy.heroBg === 'rgba(255, 255, 255, 0.96)',
-      '装扮页总闸那几行有纸面（跟另外三页的 .pcard 同一层） ' + JSON.stringify(tidy && tidy.heroBg));
+    pass(!!tidy && tidy.tabs === 0 && tidy.tabRow === false,
+      '装扮页没有第三层页签（三段一列，.dk-tab 已撤） ' + JSON.stringify(tidy && { tabs: tidy.tabs, row: tidy.tabRow }));
+    pass(!!tidy && tidy.secs.length >= 5,
+      '三段靠节题分段（头像/昵称 × 2 + 气泡/背景都在） ' + JSON.stringify(tidy && tidy.secs));
+    /* 2026-12-18 玻璃卡片：--paper 从 .96 不透纸改成半透玻璃底，装扮页 hero 跟着吃 --paper。 */
+    const _rgba = s => { const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/.exec(String(s || '')); return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null; };
+    const _hbg = tidy && _rgba(tidy.heroBg), _pbg = tidy && _rgba(tidy.paper);
+    pass(!!_hbg && !!_pbg && _hbg.r === _pbg.r && _hbg.g === _pbg.g && _hbg.b === _pbg.b && Math.abs(_hbg.a - _pbg.a) < 0.03 && _hbg.a < 1,
+      '装扮页总闸那几行是半透玻璃纸面（跟 --paper 同一层） ' + JSON.stringify(tidy && { heroBg: tidy.heroBg, paper: tidy.paper, radius: tidy.heroRadius }));
     pass(!!tidy && tidy.curH > 0 && tidy.curH < 34, '「现在用着：」一行放下，不折行 ' + (tidy && tidy.curH));
+    /* 2026-12-01：多出来的「主页」页签打开的就是联系人主页美化面板（与主页右上角笔刷同一张）。 */
+    await realClick('.sheet-tabs [data-tk="profile"]'); await sleep(360);
+    pass(await ev(`!!document.querySelector('#paneBd .pf-lk') && !!document.querySelector('#paneBd [data-pf="hero"]') && !document.querySelector('#paneBd #pfGl')`),
+      '真点切主页：主页美化面板在（头图/底色选单在，名字旁字符已撤）');
+    pass(await ev(`!document.querySelector('#stSnow') && !document.querySelector('#fgPv')`), '主页页签下主题/横幅控件已收');
     /* 七档分档那条在「聊天 → 气泡」页上，先切回去再量（别在装扮页上问它） */
     await realClick('.sheet-tabs [data-tk="chat"]'); await sleep(280);
     await ev(`(function(){var b=document.querySelector('#lkTabs button[data-t="bub"]'); if(b && !b.classList.contains('on')) b.click(); return 1;})()`);
@@ -231,26 +317,43 @@ let PORT = 0;
     const cg = await ev(`(function(){
       var rs=[].slice.call(document.querySelectorAll('.dw-cbook .c-row'));
       var cur=document.querySelector('.dw-cbook .c-row.on');
-      var cm=cur?cur.querySelector('.c-main'):null;
       return {tops:rs.map(function(r){return Math.round(r.getBoundingClientRect().top)}),
-        bg:cm?getComputedStyle(cm).backgroundColor:'',
+        bg:cur?getComputedStyle(cur).backgroundColor:'',
         now:cur?cur.querySelector('.c-now').textContent.trim():'',
         add:!!document.querySelector('.dw-cbook-hd .dw-add'),
         edit:document.querySelectorAll('.dw-cbook .c-edit').length};
     })()`);
     pass(cg.tops.length === 2 && cg.tops[0] < cg.tops[1], '纵向一行一位 ' + cg.tops.join('<'));
-    pass(cg.now === '当前' && cg.bg === 'rgba(77, 77, 77, 0.08)', '当前行中性墨底、不碰色相 ' + JSON.stringify(cg));
+    pass(cg.now === '当前' && cg.bg === 'rgb(244, 244, 245)', '当前行中性墨底、不碰色相（抽屉 --dw-sel 统一选中层） ' + JSON.stringify(cg));
     pass(cg.add && cg.edit === 2, '「＋ 新的」与每行「改」都在');
+    /* 2026-12-03 用户报两处：① 拍一拍的最近一句只写「拍一拍」，没有实际文字；
+       ② 别的联系人来了消息，目录上没有未读数字。两处都还在这份名单上验：
+       朝**非当前**那一位推一条拍一拍 + 两句，回抽屉看副行与徽标。 */
     const otherCid = await ev(`(function(){
       var c=XZ.contactId();
       var all=[].slice.call(document.querySelectorAll('.dw-cbook .c-main'));
       for(var i=0;i<all.length;i++){ if(all[i].dataset.cid!==c) return all[i].dataset.cid; }
       return '';
     })()`);
-    await realClick('.dw-cbook .c-main[data-cid="' + otherCid + '"]'); await sleep(400);
+    await ev('XZ.closeDrawer(); 1'); await sleep(180);
+    await ev(`XZ.push('ta',' 摸了摸你的头',{kind:'poke'},${JSON.stringify(otherCid)}); XZ.touch(); 1`);
+    await sleep(180);
+    await ev('XZ.openDrawer(); 1'); await sleep(320);
+    const dwSub = await ev(`(function(){var r=document.querySelector('.dw-cbook .c-main[data-cid=${JSON.stringify(otherCid)}] .c-sub');return r?r.textContent.trim():'';})()`);
+    pass(dwSub !== '' && dwSub !== '拍一拍' && dwSub.indexOf('摸了摸我的头') >= 0,
+      '拍一拍的副行是实际动作（不再只写「拍一拍」） ' + JSON.stringify(dwSub));
+    await ev(`XZ.push('ta','你好呀',null,${JSON.stringify(otherCid)}); XZ.push('ta','在吗',null,${JSON.stringify(otherCid)}); XZ.touch(); 1`);
+    await sleep(200);
+    const dwUn = await ev(`(function(){var r=document.querySelector('.dw-cbook .c-main[data-cid=${JSON.stringify(otherCid)}] .c-un');return r?r.textContent.trim():'';})()`);
+    pass(dwUn === '3', '非当前那一行有未读数字（拍一拍照算，3 条） ' + JSON.stringify(dwUn));
+    pass(await ev(`!document.querySelector('.dw-cbook .c-row.on .c-un')`), '当前这一行没有未读数字');
+    /* 点副标（.c-sub）而不是整行中心：名字旁的「字」占位（.c-gl）正好压在中心，
+       真点会开字符面板而不是换人。 */
+    await realClick('.dw-cbook .c-main[data-cid="' + otherCid + '"] .c-sub'); await sleep(400);
     pass(await ev(`!document.querySelector('.drawer-ov') && XZ.contactId() === ${JSON.stringify(otherCid)}`), '真点换人：activeChat 跟着走、抽屉收起');
     await ev('XZ.openDrawer(); 1'); await sleep(320);
     pass(await ev(`document.querySelector('.dw-cbook .c-row.on .c-nm').textContent === '第二位'`), '重开后当前标记落到新的一位');
+    pass(await ev(`!document.querySelector('.dw-cbook .c-row.on .c-un')`), '切过去之后未读清零');
     await ev('XZ.closeDrawer(); 1'); await sleep(200);
 
     pass(errs.length === 0, '无 JS 异常');

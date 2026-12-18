@@ -179,9 +179,9 @@ function ok(name, cond, extra) {
     /* ---- 1. 列表：专属组「未绑定」标签在行上 ---- */
     const tag = await ev(`(function(){
       var rs=[].slice.call(document.querySelectorAll('.lib-row'));
-      var r=rs.filter(function(x){var n=x.querySelector('.n');return n&&n.textContent==='点击组A'})[0];
+      var r=rs.filter(function(x){var n=x.querySelector('.n')||x.querySelector('.nm');return n&&n.textContent==='点击组A'})[0];
       if(!r) return null;
-      var t=r.querySelector('.meta .tag');
+      var t=r.querySelector('.meta .tag')||r.querySelector('.tag');
       return t?t.textContent:null;
     })()`);
     ok('专属组行标「未绑定」', tag === '未绑定', 'tag=' + tag);

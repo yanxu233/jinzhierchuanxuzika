@@ -171,8 +171,8 @@ function getJSON(p) {
     console.log('\nA 底栏那枚免打扰钮与整页面板');
     await openDrawer();
     const dndRow = `document.querySelector('.dw-foot .dw-tool[data-k="dnd"]')`;
-    ok('底栏七枚钮、免打扰排在静音后面',
-      await ev(`[].map.call(document.querySelectorAll('.dw-foot .dw-tool'),e=>e.dataset.k).join(',')`) === 'night,fullscreen,mute,dnd,weather,notify,device');
+    ok('底栏六枚钮、免打扰排在静音后面（天气换成消息提醒）',
+      await ev(`[].map.call(document.querySelectorAll('.dw-foot .dw-tool'),e=>e.dataset.k).join(',')`) === 'night,mute,fullscreen,dnd,notify,device');
     ok('列表里不再有这一行（同一个入口不在两处；其他功能首行是占卜）',
       await ev(`!document.querySelector('.dw-grp .drawer-item[data-k="dnd"]')`) &&
       await ev(`document.querySelector('.dw-grp .drawer-item').dataset.k`) === 'divine');

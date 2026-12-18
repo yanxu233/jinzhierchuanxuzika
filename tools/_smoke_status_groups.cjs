@@ -113,12 +113,29 @@ function ok(name, cond, extra) {
     };
     const searchFor = async (text) => {
       await ev(`(function(){
+        var row = document.querySelector('#stgSearchRow');
+        if (row && row.hidden) {
+          var b = document.querySelector('#stgSearchBtn');
+          if (b) b.click();
+        }
+        return true;
+      })()`);
+      await sleep(160);
+      await ev(`(function(){
         var i = document.querySelector('#stgSearch'); if (!i) return false;
         i.value = ${JSON.stringify(text)};
         i.dispatchEvent(new Event('input', { bubbles: true }));
         return true;
       })()`);
       await sleep(200);
+    };
+    const searchClear = async () => {
+      await ev(`(function(){
+        var b = document.querySelector('#stgSearchCancel');
+        if (b) b.click();
+        return true;
+      })()`);
+      await sleep(180);
     };
     await send('Runtime.enable');
     await send('Page.enable');
@@ -184,7 +201,9 @@ function ok(name, cond, extra) {
     ok('预设目录照旧 4 组；池子按原文去重、不重复报句',
       legacy.presets === 4 && legacy.pool.length === legacy.uniq, 'pool=' + legacy.pool.length);
 
-    /* -- 3. 用户删空的档：预设总闸关掉，不塞回出厂 -- */
+    /* -- 3. 状态系统预设自愈（2026-12-15）：旧档删空 / 已迁移但被旧逻辑关掉总闸，
+       载入时若预设一句没开且「我的添加」也没卡，一次性把预设总闸开回、池子回到 20 句，
+       联系人重新抽得到状态；statusRepair2 标志保证只修一次。 -- */
     await ev(`(function(){
       if (XZ.flush) XZ.flush();
       localStorage.removeItem('xuzika-v1');
@@ -196,14 +215,92 @@ function ok(name, cond, extra) {
       return { own: XZ.miscGroups('status').length,
                pool: XZ.miscPool('status').length,
                use: XZ.miscPreset('status').use,
-               presets: XZ.miscPresetGroups('status').length };
+               presets: XZ.miscPresetGroups('status').length,
+               repair: XZ.data.misc.statusRepair2 };
     })()`);
-    ok('自己删空的册子：池子空、预设总闸关、目录仍在（可以再打开）',
-      cleared.own === 0 && cleared.pool === 0 && cleared.use === false && cleared.presets === 4,
+    ok('旧档删空的册子：系统预设自愈回 20 句，联系人能抽（不再永久空白）',
+      cleared.own === 0 && cleared.pool === 20 && cleared.use === true && cleared.presets === 4 && cleared.repair === 1,
       JSON.stringify(cleared));
 
+    await ev(`(function(){
+      if (XZ.flush) XZ.flush();
+      localStorage.removeItem('xuzika-v1');
+      localStorage.setItem('xuzika-v1', JSON.stringify({ ver: 8, misc: {
+        status: [], statusPreset: { use: false, off: {}, names: {} }, presetVer: 1 } }));
+      return true;
+    })()`);
+    await nav();
+    const repaired = await ev(`(function(){
+      return { own: XZ.miscGroups('status').length,
+               pool: XZ.miscPool('status').length,
+               use: XZ.miscPreset('status').use,
+               rolled: XZ.rollStatus(XZ.contactId()) };
+    })()`);
+    ok('已迁移但总闸被旧逻辑关掉的档：一次性自愈回预设并可抽出状态',
+      repaired.own === 0 && repaired.pool === 20 && repaired.use === true && repaired.rolled.length > 0,
+      JSON.stringify(repaired));
+
+    /* 0.3.619 旧旗标已经置 1、但当时被死专属组挡住没真修的坏档：
+       载入时必须再放行一次，否则池子永远 0、点「换一个」抽不出、状态页一直写「今天还没有换过状态」。 */
+    await ev(`(function(){
+      if (XZ.flush) XZ.flush();
+      localStorage.removeItem('xuzika-v1');
+      localStorage.setItem('xuzika-v1', JSON.stringify({ ver: 8, misc: {
+        status: [{ id: 'sg-dead', name: '旧组', cards: ['死卡'], scope: 'own', contactId: 'c_gone' }],
+        statusPreset: { use: false, off: {}, names: {} }, presetVer: 1, statusRepair2: 1 } }));
+      return true;
+    })()`);
+    await nav();
+    const legacyFlag = await ev(`(function(){
+      var rolled = XZ.rollStatus(XZ.contactId());
+      return { pool: XZ.miscPool('status').length,
+               use: XZ.miscPreset('status').use,
+               rolled: rolled,
+               log: XZ.statusLogOf(XZ.contactId()).length,
+               repair3: XZ.data.misc.statusRepair3 };
+    })()`);
+    ok('旧旗标已置位但被死专属组挡住没修：再放行一次，池子回 20、能抽出状态并落历史',
+      legacyFlag.pool === 20 && legacyFlag.use === true && !!legacyFlag.rolled &&
+      legacyFlag.log >= 1 && legacyFlag.repair3 === 1,
+      JSON.stringify(legacyFlag));
+
+    /* 反向对照：新版里用户自己把预设关掉（两个旗标都已在），刷新不能再把预设顶回来。 */
+    await ev(`(function(){
+      if (XZ.flush) XZ.flush();
+      localStorage.removeItem('xuzika-v1');
+      localStorage.setItem('xuzika-v1', JSON.stringify({ ver: 8, misc: {
+        status: [], statusPreset: { use: false, off: {}, names: {} },
+        presetVer: 1, statusRepair2: 1, statusRepair3: 1 } }));
+      return true;
+    })()`);
+    await nav();
+    const userOff = await ev(`(function(){
+      return { pool: XZ.miscPool('status').length, use: XZ.miscPreset('status').use };
+    })()`);
+    ok('用户自己关掉的预设不再被自愈顶回来', userOff.pool === 0 && userOff.use === false, JSON.stringify(userOff));
+
     /* -- 4. 界面：来源 / 归属两层 -- */
-    await ev(`(function(){ localStorage.removeItem('xuzika-v1'); return true; })()`);
+    /* 2026-12-02 起正本在 IDB（xuzika-archive），只摘 localStorage 镜像会让
+       上一节「删空的档」又被认领回来（预设总闸仍是关的，下面的张数/开关全红）。
+       量具要的是「出厂新档」，两处一起清：镜像 + IDB 正本。 */
+    await ev(`(function(){
+      try {
+        localStorage.removeItem('xuzika-v1');
+        localStorage.removeItem('xuzika-v1-meta');
+      } catch (e) {}
+      return new Promise(function (res) {
+        var done = false;
+        function fin() { if (!done) { done = true; res(true); } }
+        try {
+          var r = indexedDB.deleteDatabase('xuzika-archive');
+          r.onsuccess = fin; r.onerror = fin; r.onblocked = fin;
+        } catch (e) { fin(); }
+        setTimeout(fin, 500);
+      });
+    })()`);
+    /* 先落到空白页，让上一页的 IDB 连接断开，删除才会真正完成。 */
+    await send('Page.navigate', { url: 'about:blank' });
+    await sleep(250);
     await nav();
     await ev(`XZ.openMiscLib('status')`);
     await sleep(320);
@@ -211,24 +308,23 @@ function ok(name, cond, extra) {
       await ev(`!!document.querySelector('.ov .sheet-full')`));
     ok('来源两枚（系统预设 / 我的添加）＋ 归属两枚（公用 / 专属）',
       await ev(`document.querySelectorAll('#stgSrc [data-s]').length === 2 &&
-               document.querySelectorAll('#stgBooks [data-b]').length === 2 &&
+               document.querySelectorAll('#stgBooksRow [data-b]').length === 2 &&
                document.querySelector('#stgSrc [data-s="sys"]').classList.contains('on')`));
-    ok('来源/归属页签带可用张数（预设 20／我的 0／两本 0）',
+    ok('来源页签带可用张数（预设 20／我的 0）',
       await ev(`(function(){
         var n = function(sel){ var e = document.querySelector(sel + ' i'); return e ? Number(e.textContent) : NaN; };
-        return n('#stgSrc [data-s="sys"]') === 20 && n('#stgSrc [data-s="mine"]') === 0 &&
-          n('#stgBooks [data-b="pub"]') === 0 && n('#stgBooks [data-b="own"]') === 0;
+        return n('#stgSrc [data-s="sys"]') === 20 && n('#stgSrc [data-s="mine"]') === 0;
       })()`));
     ok('系统预设页：4 组 chips ＋ 当前组 8 句',
-      await ev(`document.querySelectorAll('#stgGroups .pk-chip[data-g]').length === 4 &&
-               document.querySelectorAll('#pfLibList .pf-lib-row').length === 8`));
-    ok('系统预设行是只读的：没有改/删钮，只有开关',
+      await ev(`document.querySelectorAll('#stgGroups .dlc-gchip[data-g]').length === 4 &&
+               document.querySelectorAll('#pfLibList .dlc-prow').length === 8`));
+    ok('系统预设行是只读的：没有改/删钮，只有圆点开关',
       await ev(`document.querySelectorAll('#pfLibList [data-act]').length === 0 &&
-               document.querySelectorAll('#pfLibList input.sw').length === 8 &&
+               document.querySelectorAll('#pfLibList .dlc-prow').length === 8 &&
                !document.querySelector('#pfLibNew')`));
     /* 反向对照 c：塞一枚删除钮进去，「只读」断言必须翻红 */
     const revertRo = await ev(`(function(){
-      var row = document.querySelector('#pfLibList .pf-lib-row');
+      var row = document.querySelector('#pfLibList .dlc-prow');
       var b = document.createElement('button');
       b.setAttribute('data-act', 'del'); b.textContent = 'x';
       row.appendChild(b);
@@ -243,36 +339,26 @@ function ok(name, cond, extra) {
       return t.indexOf('在发呆') >= 0 && t.indexOf('心情不错') < 0 && t.indexOf('准备睡了') < 0;
     })()`);
     ok('别组的句子不在当前组正文里', onlyDoing === true);
-    await ev(`(function(){ document.querySelector('#stgGroups .pk-chip[data-g="sg-mood"]').click(); return true; })()`);
+    await ev(`(function(){ document.querySelector('#stgGroups .dlc-gchip[data-g="sg-mood"]').click(); return true; })()`);
     await sleep(180);
     ok('切到「此刻心情」，正文换成 7 句',
-      await ev(`document.querySelectorAll('#pfLibList .pf-lib-row').length === 7`));
+      await ev(`document.querySelectorAll('#pfLibList .dlc-prow').length === 7`));
 
     /* -- 5. 逐句停用 / 总闸 -- */
-    await ev(`(function(){ document.querySelector('#stgGroups .pk-chip[data-g="sg-doing"]').click(); return true; })()`);
+    await ev(`(function(){ document.querySelector('#stgGroups .dlc-gchip[data-g="sg-doing"]').click(); return true; })()`);
     await sleep(160);
-    await ev(`(function(){
-      var inp = document.querySelector('#pfLibList input[data-pi="0"]');
-      inp.checked = false;
-      inp.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`);
+    await ev(`document.querySelector('#pfLibList .dlc-prow').click()`);
     await sleep(200);
     const off1 = await ev(`(function(){
       var g = XZ.miscPresetGroups('status').filter(function(x){return x.id==='sg-doing';})[0];
       return { off: g.off.slice(), pool: XZ.miscPool('status').length,
-               chip: document.querySelector('#stgGroups .pk-chip.on i').textContent };
+               chip: document.querySelector('#stgGroups .dlc-gchip.on i').textContent };
     })()`);
     ok('逐句关掉「在发呆」：进停用表、池子少一句、chip 报 7',
       off1.off.indexOf('在发呆') >= 0 && off1.pool === 19 && off1.chip === '7', JSON.stringify(off1));
     ok('关掉的那一句在正文里压一档（.off）',
-      await ev(`!!document.querySelector('#pfLibList .pf-lib-row.off')`));
-    await ev(`(function(){
-      var inp = document.querySelector('#pfLibList input[data-pi="0"]');
-      inp.checked = true;
-      inp.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`);
+      await ev(`!!document.querySelector('#pfLibList .dlc-prow.off')`));
+    await ev(`document.querySelector('#pfLibList .dlc-prow').click()`);
     await sleep(200);
     ok('再打开那一句：池子回到 20',
       await ev(`XZ.miscPool('status').length === 20`));
@@ -284,25 +370,29 @@ function ok(name, cond, extra) {
       b.click();
       var g = XZ.miscPresetGroups('status').filter(function(x){ return x.id === 'sg-doing'; })[0];
       return { off: g.off.length, pool: XZ.miscPool('status').length,
-        chip: (document.querySelector('#stgGroups .pk-chip.on i') || {}).textContent,
-        label: (document.querySelector('#stgGrpAll') || {}).textContent };
+        chip: (document.querySelector('#stgGroups .dlc-gchip.on i') || {}).textContent,
+        on: document.querySelector('#stgGrpAll').classList.contains('on'),
+        count: (document.querySelector('#stgGrpAll') || {}).parentNode.textContent };
     })()`);
-    ok('本组全关：8 句全关、池子减 8、chip 报 0、按钮变本组全开',
+    ok('本组全关：8 句全关、池子减 8、chip 报 0、总闸变关',
       grpAll && grpAll.off === 8 && grpAll.pool === 12 && grpAll.chip === '0' &&
-      grpAll.label.indexOf('本组全开') >= 0, JSON.stringify(grpAll));
+      grpAll.on === false, JSON.stringify(grpAll));
     await ev(`document.querySelector('#stgGrpAll').click()`);
     await sleep(180);
-    ok('本组全开：池子回到 20，按钮变回本组全关',
+    ok('本组全开：池子回到 20，总闸变开',
       await ev(`XZ.miscPool('status').length === 20 &&
-        document.querySelector('#stgGrpAll').textContent.indexOf('本组全关') >= 0`));
+        document.querySelector('#stgGrpAll').classList.contains('on')`));
 
+    /* 新 UI 没有全局总闸：直接把数据关掉再重开面板，量空池提示。 */
     await ev(`(function(){
-      var sw = document.querySelector('#stgPresetUse');
-      sw.checked = false;
-      sw.dispatchEvent(new Event('change', { bubbles: true }));
+      XZ.miscPresetSet('status', false);
+      XZ.miscPresetGroups('status').forEach(function(g){ XZ.miscPresetGroupSet('status', g.id, false); });
+      XZ.closeSheet();
       return true;
     })()`);
-    await sleep(200);
+    await sleep(150);
+    await ev(`XZ.openMiscLib('status')`);
+    await sleep(320);
     ok('总闸关掉：预设不参与抽取（池子 0），目录还在',
       await ev(`XZ.miscPool('status').length === 0 && XZ.miscPreset('status').use === false && XZ.miscPresetGroups('status').length === 4`));
     ok('总闸关掉＋我的添加空：空池提示露面',
@@ -326,7 +416,7 @@ function ok(name, cond, extra) {
     await sleep(200);
     const addFocus = await ev(`(function(){
       var s = document.querySelector('#stgSrc button.on');
-      var b = document.querySelector('#stgBooks button.on');
+      var b = document.querySelector('#stgBooksRow button.on');
       return { src: s && s.getAttribute('data-s'), book: b && b.getAttribute('data-b'),
         active: document.activeElement ? document.activeElement.id : '' };
     })()`);
@@ -343,11 +433,13 @@ function ok(name, cond, extra) {
     await ev(`document.querySelector('#stgSrc [data-s="mine"]').click()`);
     await sleep(200);
     ok('我的添加：公用书、空态、有「＋ 新组」',
-      await ev(`document.querySelector('#stgBooks [data-b="pub"]').classList.contains('on') &&
+      await ev(`document.querySelector('#stgBooksRow [data-b="pub"]').classList.contains('on') &&
                document.querySelectorAll('#stgGroups [data-g]').length === 0 &&
                !!document.querySelector('#stgNew')`));
     await ev(`(function(){
-      document.querySelector('#pfLibNew').value = '这句是我自己加的';
+      var ta = document.querySelector('#pfLibNew');
+      ta.value = '这句是我自己加的';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('#pfLibAdd').click();
       return true;
     })()`);
@@ -361,11 +453,10 @@ function ok(name, cond, extra) {
     ok('添一句自动建「常用」、落进公用书、池子加一句',
       mine1.n === 1 && mine1.name === '常用' && mine1.scope === 'public' && mine1.inGroup === true && mine1.pool === 21,
       JSON.stringify(mine1));
-    ok('添一句后来源/归属页签张数跟着涨',
+    ok('添一句后来源页签张数跟着涨',
       await ev(`(function(){
         var n = function(sel){ var e = document.querySelector(sel + ' i'); return e ? Number(e.textContent) : NaN; };
-        return n('#stgSrc [data-s="sys"]') === 20 && n('#stgSrc [data-s="mine"]') === 1 &&
-          n('#stgBooks [data-b="pub"]') === 1 && n('#stgBooks [data-b="own"]') === 0;
+        return n('#stgSrc [data-s="sys"]') === 20 && n('#stgSrc [data-s="mine"]') === 1;
       })()`));
     await ev(`(function(){
       var n = document.querySelector('#stgName');
@@ -378,13 +469,15 @@ function ok(name, cond, extra) {
       await ev(`!!XZ.miscGroups('status')[0] && XZ.miscGroups('status')[0].name === '随手记' &&
                 document.querySelector('#stgGroups').textContent.indexOf('随手记') >= 0`));
 
-    await ev(`document.querySelector('#stgBooks [data-b="own"]').click()`);
+    await ev(`document.querySelector('#stgBooksRow [data-b="own"]').click()`);
     await sleep(200);
     ok('切到专属：另一本书是空的',
-      await ev(`document.querySelector('#stgBooks [data-b="own"]').classList.contains('on') &&
+      await ev(`document.querySelector('#stgBooksRow [data-b="own"]').classList.contains('on') &&
                document.querySelectorAll('#stgGroups [data-g]').length === 0`));
     await ev(`(function(){
-      document.querySelector('#pfLibNew').value = '只能这一位抽到';
+      var ta = document.querySelector('#pfLibNew');
+      ta.value = '只能这一位抽到';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('#pfLibAdd').click();
       return true;
     })()`);
@@ -402,92 +495,91 @@ function ok(name, cond, extra) {
       own1.c0 === true && own1.cx === false && own1.pubOther === true);
     ok('这一位的池子＝预设 20 ＋ 公用 1 ＋ 专属 1',
       own1.pool === 22, 'pool=' + own1.pool);
-    ok('专属添一句：两本张数各 1、我的添加 2',
+    ok('专属添一句：我的添加张数变 2',
       await ev(`(function(){
         var n = function(sel){ var e = document.querySelector(sel + ' i'); return e ? Number(e.textContent) : NaN; };
-        return n('#stgSrc [data-s="mine"]') === 2 &&
-          n('#stgBooks [data-b="pub"]') === 1 && n('#stgBooks [data-b="own"]') === 1;
+        return n('#stgSrc [data-s="mine"]') === 2;
       })()`));
 
     /* -- 6b. 搜卡：当前来源里搜，点结果跳组并闪一下 -- */
     await searchFor('只能这一位');
     const sMine = await ev(`(function(){
-      var rows = document.querySelectorAll('#stgResults .dl-srow');
+      var rows = document.querySelectorAll('#stgResults .dlc-rrow');
       return { paneHidden: document.querySelector('#stgPane').hidden,
         n: rows.length,
-        tag: rows[0] ? rows[0].querySelector('.dl-stag').textContent : '',
+        tag: rows[0] ? rows[0].querySelector('.dlc-rtag').textContent : '',
         mark: rows[0] ? !!rows[0].querySelector('mark.lib-hit') : false };
     })()`);
     ok('搜卡：专属命中，命中字标出、带「专属 · 组名」标签',
       sMine.paneHidden && sMine.n === 1 && sMine.tag.indexOf('专属') >= 0 &&
       sMine.tag.indexOf('常用') >= 0 && sMine.mark, JSON.stringify(sMine));
-    await click('#stgResults .dl-srow');
+    await click('#stgResults .dlc-rrow');
     await sleep(120);
     ok('点专属结果跳到那一组并闪一下',
       await ev(`(function(){
-        var g = document.querySelector('#stgGroups .pk-chip.on');
+        var g = document.querySelector('#stgGroups .dlc-gchip.on');
         return !!g && g.textContent.indexOf('常用') >= 0 &&
           !document.querySelector('#stgPane').hidden &&
-          !!document.querySelector('#stgPane .pf-lib-row.lib-flash');
+          !!document.querySelector('#stgPane .lib-flash');
       })()`));
 
-    await click('#stgBooks [data-b="pub"]');
+    await click('#stgBooksRow [data-b="pub"]');
     await searchFor('这句是我自己');
     const sPub = await ev(`(function(){
-      var rows = document.querySelectorAll('#stgResults .dl-srow');
+      var rows = document.querySelectorAll('#stgResults .dlc-rrow');
       return { n: rows.length,
-        tag: rows[0] ? rows[0].querySelector('.dl-stag').textContent : '',
+        tag: rows[0] ? rows[0].querySelector('.dlc-rtag').textContent : '',
         mark: rows[0] ? !!rows[0].querySelector('mark.lib-hit') : false };
     })()`);
     ok('搜卡：公用命中，带「公用 · 组名」标签',
       sPub.n === 1 && sPub.tag.indexOf('公用') >= 0 && sPub.tag.indexOf('随手记') >= 0 && sPub.mark,
       JSON.stringify(sPub));
-    await click('#stgResults .dl-srow');
+    await click('#stgResults .dlc-rrow');
     await sleep(120);
     ok('点公用结果跳到那一组并闪一下',
       await ev(`(function(){
-        var g = document.querySelector('#stgGroups .pk-chip.on');
+        var g = document.querySelector('#stgGroups .dlc-gchip.on');
         return !!g && g.textContent.indexOf('随手记') >= 0 &&
-          !!document.querySelector('#stgPane .pf-lib-row.lib-flash');
+          !!document.querySelector('#stgPane .lib-flash');
       })()`));
 
     await click('#stgSrc [data-s="sys"]');
     await searchFor('在发呆');
     const sSys = await ev(`(function(){
-      var rows = document.querySelectorAll('#stgResults .dl-srow');
+      var rows = document.querySelectorAll('#stgResults .dlc-rrow');
       return { n: rows.length,
-        tag: rows[0] ? rows[0].querySelector('.dl-stag').textContent : '',
+        tag: rows[0] ? rows[0].querySelector('.dlc-rtag').textContent : '',
         mark: rows[0] ? !!rows[0].querySelector('mark.lib-hit') : false };
     })()`);
     ok('搜卡：系统预设命中，带「系统 · 组名」标签',
       sSys.n === 1 && sSys.tag.indexOf('系统') >= 0 && sSys.tag.indexOf('在做的事') >= 0 && sSys.mark,
       JSON.stringify(sSys));
-    await click('#stgResults .dl-srow');
+    await click('#stgResults .dlc-rrow');
     await sleep(120);
     ok('点系统结果回到预设组并闪一下',
       await ev(`(function(){
         var s = document.querySelector('#stgSrc button.on');
-        var g = document.querySelector('#stgGroups .pk-chip.on');
+        var g = document.querySelector('#stgGroups .dlc-gchip.on');
         return !!s && s.getAttribute('data-s') === 'sys' &&
           !!g && g.textContent.indexOf('在做的事') >= 0 &&
-          !!document.querySelector('#stgPane .pf-lib-row.lib-flash');
+          !!document.querySelector('#stgPane .lib-flash');
       })()`));
 
     await searchFor('zzz这句不存在');
     ok('搜不到有话，不把正常面板弄丢',
       await ev(`(function(){
-        var e = document.querySelector('#stgResults .dm-empty');
+        var e = document.querySelector('#stgResults .dlc-sempty');
         return !!e && e.textContent.indexOf('没有找到') >= 0 &&
           document.querySelector('#stgPane').hidden;
       })()`));
-    await searchFor('');
-    ok('清空搜索回到正常面板',
+    await searchClear();
+    ok('取消搜索回到正常面板',
       await ev(`!document.querySelector('#stgPane').hidden && document.querySelector('#stgResults').hidden`));
     await click('#stgSrc [data-s="mine"]');
-    await click('#stgBooks [data-b="pub"]');
+    await click('#stgBooksRow [data-b="pub"]');
 
     /* -- 7. 删组：公用删掉、专属留着；清干净回到 20 -- */
-    await ev(`document.querySelector('#stgBooks [data-b="pub"]').click()`);
+    await ev(`document.querySelector('#stgBooksRow [data-b="pub"]').click()`);
     await sleep(180);
     await click('#stgDel');
     await click('.confirm [data-r="1"]');
@@ -509,7 +601,7 @@ function ok(name, cond, extra) {
     /* -- 7b. 重开面板回到上次的来源/归属/分组 -- */
     await ev(`document.querySelector('#stgSrc [data-s="sys"]').click()`);
     await sleep(160);
-    await ev(`document.querySelector('#stgGroups .pk-chip[data-g="sg-mood"]').click()`);
+    await ev(`document.querySelector('#stgGroups .dlc-gchip[data-g="sg-mood"]').click()`);
     await sleep(160);
     await ev(`XZ.closeSheet()`);
     await sleep(150);
@@ -517,8 +609,8 @@ function ok(name, cond, extra) {
     await sleep(300);
     const vSys = await ev(`(function(){
       var s = document.querySelector('#stgSrc button.on');
-      var b = document.querySelector('#stgBooks button.on');
-      var g = document.querySelector('#stgGroups .pk-chip.on');
+      var b = document.querySelector('#stgBooksRow button.on');
+      var g = document.querySelector('#stgGroups .dlc-gchip.on');
       return { src: s && s.getAttribute('data-s'), book: b && b.getAttribute('data-b'), group: g ? g.textContent : '' };
     })()`);
     ok('重开回到系统预设的「此刻心情」',
@@ -526,10 +618,12 @@ function ok(name, cond, extra) {
 
     await ev(`document.querySelector('#stgSrc [data-s="mine"]').click()`);
     await sleep(160);
-    await ev(`document.querySelector('#stgBooks [data-b="own"]').click()`);
+    await ev(`document.querySelector('#stgBooksRow [data-b="own"]').click()`);
     await sleep(160);
     await ev(`(function(){
-      document.querySelector('#pfLibNew').value = '记住组用的一句';
+      var ta = document.querySelector('#pfLibNew');
+      ta.value = '记住组用的一句';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('#pfLibAdd').click();
       return true;
     })()`);
@@ -540,8 +634,8 @@ function ok(name, cond, extra) {
     await sleep(300);
     const vMine = await ev(`(function(){
       var s = document.querySelector('#stgSrc button.on');
-      var b = document.querySelector('#stgBooks button.on');
-      var g = document.querySelector('#stgGroups .pk-chip.on');
+      var b = document.querySelector('#stgBooksRow button.on');
+      var g = document.querySelector('#stgGroups .dlc-gchip.on');
       return { src: s && s.getAttribute('data-s'), book: b && b.getAttribute('data-b'), group: g ? g.textContent : '' };
     })()`);
     ok('重开回到我的添加·专属·常用',
@@ -555,7 +649,7 @@ function ok(name, cond, extra) {
     })()`);
     await ev(`document.querySelector('#stgSrc [data-s="sys"]').click()`);
     await sleep(160);
-    await ev(`document.querySelector('#stgGroups .pk-chip[data-g="sg-doing"]').click()`);
+    await ev(`document.querySelector('#stgGroups .dlc-gchip[data-g="sg-doing"]').click()`);
     await sleep(160);
 
     /* -- 8. 换一个仍从全池抽 -- */
@@ -606,7 +700,7 @@ function ok(name, cond, extra) {
     })()`);
     await sleep(160);
     await ev(`(function(){
-      var g = document.querySelector('#stgGroups .pk-chip[data-g="sg-doing"]');
+      var g = document.querySelector('#stgGroups .dlc-gchip[data-g="sg-doing"]');
       if (g && !g.classList.contains('on')) g.click();
       return true;
     })()`);
@@ -615,7 +709,7 @@ function ok(name, cond, extra) {
       var host = document.querySelector('#pfLibList');
       if (!host) return false;
       var d = document.createElement('div');
-      d.className = 'pf-lib-row';
+      d.className = 'dlc-prow';
       d.innerHTML = '<span class="t">心情不错</span>';
       host.appendChild(d);
       var bad = host.textContent.indexOf('心情不错') >= 0;

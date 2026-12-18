@@ -57,6 +57,16 @@ function getJSON(p) {
 
 (async () => {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'css/muse-views.css'), 'utf8');
+  console.log('\n[0] 源码：带正文图片气泡不把引用缩略图撑大');
+  ok('S1 with-txt 的图片规则只吃直接子图（不吃 .msg-quote 里的 .q-thumb）',
+    /\.msg-bubble\.pic\.with-txt > img\{/.test(cssSrc) &&
+    /\.msg-bubble\.pic\.with-txt\.photo > img\{/.test(cssSrc) &&
+    /\.msg-bubble\.pic\.with-txt:not\(\.photo\) > img\{/.test(cssSrc));
+  ok('S2 基础图片规则排除 .q-thumb，缩略图钉死 30px',
+    /\.msg-bubble\.pic\.photo img:not\(\.q-thumb\)/.test(cssSrc) &&
+    /\.msg-bubble \.msg-quote \.q-thumb\{[\s\S]{0,260}?max-width:30px/.test(cssSrc) &&
+    /\.msg-bubble \.msg-quote \.q-thumb\{[\s\S]{0,260}?max-height:30px/.test(cssSrc));
   const errors = [];
   const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
@@ -142,7 +152,7 @@ function getJSON(p) {
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
       s.stkLikePct = 0; s.stkWantPct = 0;
       s.replyMin = 1; s.replyMax = 1.5;
-      s.quoteProb = 100; s.rcProb = 0; s.rcRefix = 0;
+      s.quoteProb = 100; s.quoteSelfProb = 0; s.rcProb = 0; s.rcRefix = 0;
       s.rnOn = true; s.rnProb = 0; s.rnTipOn = true; s.rnTipProb = 0;
       s.strayOn = true; s.strayProb = 0;
       s.asChat = { on:false, pct:0, minMin:1, maxMin:2, minN:1, maxN:1 };
@@ -206,6 +216,48 @@ function getJSON(p) {
       return s && /^(blob:|data:)/.test(s) ? s.slice(0, 24) : '';
     })()`), 4000);
     ok('缩略图 src 变成 blob:/data:（取回成功）', !!hydrated, 'src=' + hydrated);
+
+    /* ============ [3b] 带正文的图消息里引用图片：缩略图仍是 30×30、不溢出气泡 ============ */
+    console.log('\n[3b] 带正文图片气泡（.pic.with-txt）里的引用缩略图不溢出');
+    const wtIds = await ev(`(function(){
+      var cid = XZ.contactId();
+      var key = ${JSON.stringify(pic)};
+      var m1 = XZ.push('me', '难度低', { kind:'image', imgKind:'image', media:key,
+        quote:{ from:'me', text:'[图片]', img:key } }, cid);
+      var m2 = XZ.push('me', '带字表情', { kind:'image', imgKind:'sticker', media:key,
+        quote:{ from:'ta', text:'[图片]', img:key } }, cid);
+      XZ.touch();
+      return [m1 && m1.id, m2 && m2.id];
+    })()`);
+    await sleep(450);
+    const wtDom = await ev(`(function(){
+      return ${JSON.stringify(wtIds)}.map(function(id){
+        var row = document.querySelector('.msg[data-mid="' + id + '"]');
+        if (!row) return { id:id, found:false };
+        var b = row.querySelector('.msg-bubble.pic.with-txt');
+        var q = row.querySelector('.msg-quote.qimg');
+        var im = q ? q.querySelector('img.q-thumb') : null;
+        var big = b ? b.querySelector(':scope > img') : null;
+        if (!b || !q || !im) return { id:id, found:false };
+        var br = b.getBoundingClientRect(), ir = im.getBoundingClientRect(), qr = q.getBoundingClientRect();
+        var brBig = big ? big.getBoundingClientRect() : null;
+        return { id:id, found:true, bw: ir.width, bh: ir.height,
+          inside: ir.left >= br.left - 0.5 && ir.right <= br.right + 0.5 &&
+                  qr.left >= br.left - 0.5 && qr.right <= br.right + 0.5 &&
+                  ir.top >= br.top - 0.5 && qr.bottom <= br.bottom + 0.5,
+          bigW: brBig ? brBig.width : 0, bubbleW: br.width };
+      });
+    })()`);
+    ok('照片+正文气泡里引用缩略图仍是 30×30 且缩在气泡内',
+      wtDom && wtDom[0] && wtDom[0].found && Math.abs(wtDom[0].bw - 30) < 1 && Math.abs(wtDom[0].bh - 30) < 1 && wtDom[0].inside,
+      JSON.stringify(wtDom && wtDom[0]));
+    ok('表情包+正文气泡里引用缩略图仍是 30×30 且缩在气泡内',
+      wtDom && wtDom[1] && wtDom[1].found && Math.abs(wtDom[1].bw - 30) < 1 && Math.abs(wtDom[1].bh - 30) < 1 && wtDom[1].inside,
+      JSON.stringify(wtDom && wtDom[1]));
+    ok('本体图没被带坏（照片档吃满内容宽，表情档约 110）',
+      wtDom && wtDom[0] && wtDom[0].bigW > 60 && wtDom[0].bigW <= wtDom[0].bubbleW &&
+      wtDom[1] && Math.abs(wtDom[1].bigW - 110) < 1,
+      JSON.stringify(wtDom && wtDom.map(function(x){ return x && { bigW:x.bigW, bubbleW:x.bubbleW }; })));
 
     /* ============ [4] 长按菜单引用图（反向对照的另一条路径） ============ */
     console.log('\n[4] 长按菜单引用图：pendingQuote/m.quote 带钥匙、气泡画缩略图');

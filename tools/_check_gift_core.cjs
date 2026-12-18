@@ -5,6 +5,10 @@
 const fs = require('fs');
 const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'core.js'), 'utf8');
+const panelSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'gift-panel.js'), 'utf8');
+const SCENE = ['g_scene_umbrella2', 'g_scene_pocketsugar', 'g_scene_sundried', 'g_scene_snooze',
+  'g_scene_ticketinbook', 'g_scene_lastwalk', 'g_scene_whofirstsleep', 'g_scene_halfcookie',
+  'g_scene_watermelonheart', 'g_scene_doodle'];
 const OLD = ['睡眠', '照顾', '书房', '花草', '运动'];
 const NEW = ['穿戴', '香气', '洗护', '数码', '手作'];
 const BAN = ['宠物', '母婴', '婴儿', '宝宝', '尿布', '奶瓶', '奶嘴', '孕妇', '辅食', '童车'];
@@ -24,7 +28,9 @@ function audit(text) {
   const icons = (text.match(/XZ\.GIFT_CAT_ICON = \{([\s\S]*?)\};/) || [])[1] || '';
   const checks = [];
   const ok = (n, c, extra) => checks.push({ n, c: !!c, extra });
-  ok('商品总数 ≥ 566', rows.length >= 566, '共 ' + rows.length + ' 件');
+  ok('商品总数 ≥ 576', rows.length >= 576, '共 ' + rows.length + ' 件');
+  ok('12-04 微场景 10 件齐', SCENE.every(id => ids.includes(id)),
+    SCENE.filter(id => !ids.includes(id)).join(',') || '10/10');
   ok('id 无重复', dup.length === 0, dup.length ? dup.join(',') : 'unique=' + new Set(ids).size);
   ok('名字无重复（2026-11-24 七组同名去重）', dupNames.length === 0,
     dupNames.length ? '重名：' + [...new Set(dupNames)].join('、') : 'unique=' + new Set(names).size);
@@ -51,6 +57,11 @@ function audit(text) {
   ok('搜「枕」有结果', hit('枕').length > 0);
   ok('搜「杯」有结果', hit('杯').length > 0);
   ok('搜「围巾」有结果', hit('围巾').length > 0);
+  const TPL = ['wash', 'song', 'late'];
+  ok('我的商品三枚梗模板齐（只预填名字/emoji/价格）',
+    panelSrc.indexOf('class="gm-tpls"') >= 0 &&
+    TPL.every(t => panelSrc.indexOf('data-gm-tpl="' + t + '"') >= 0),
+    TPL.filter(t => panelSrc.indexOf('data-gm-tpl="' + t + '"') < 0).join(',') || '3/3');
   return checks;
 }
 

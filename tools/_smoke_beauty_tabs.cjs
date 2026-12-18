@@ -44,11 +44,14 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
   console.log('\n=== A. 面板结构 ===');
   await ev(`XZ.openBeautySettings()`); await sleep(350);
   const tabs = await ev(`Array.from(document.querySelectorAll('#lkTabs button')).map(b=>({t:b.dataset.t,n:b.textContent,on:b.classList.contains('on')}))`);
-  ok('六枚 tag 齐全（2026-11-21 聊天美化 v2）', JSON.stringify(tabs.map(t => t.t)) === JSON.stringify(['bub', 'page', 'bg', 'sch', 'user', 'one']), tabs);
-  ok('tag 文案=气泡/页/背景/方案/自己调/这一位', JSON.stringify(tabs.map(t => t.n)) === JSON.stringify(['气泡', '页', '背景', '方案', '自己调', '这一位']), tabs);
+  /* 2026-12-03：页签从六枚变七枚——多了「屏幕」（屏幕适配／底栏按钮／开屏图片从设置搬来），
+     顺序是 气泡／页／背景／屏幕／方案／自己调／这一位。 */
+  /* 2026-12-16 字体独立成页，「字体」插在气泡后面 → 八枚。 */
+  ok('八枚 tag 齐全（含独立「字体」页）', JSON.stringify(tabs.map(t => t.t)) === JSON.stringify(['bub', 'font', 'page', 'bg', 'dev', 'sch', 'user', 'one']), tabs);
+  ok('tag 文案=气泡/字体/页/背景/屏幕/方案/自己调/这一位', JSON.stringify(tabs.map(t => t.n)) === JSON.stringify(['气泡', '字体', '页', '背景', '屏幕', '方案', '自己调', '这一位']), tabs);
   ok('默认落在气泡', tabs.filter(t => t.on).length === 1 && tabs[0].on === true, tabs);
   ok('预览块常驻', await ev(`!!document.querySelector('#lkPv .msg-bubble')`), null);
-  ok('六块 pane 都在 DOM', (await ev(`document.querySelectorAll('.lk-pane').length`)) === 6, null);
+  ok('八块 pane 都在 DOM', (await ev(`document.querySelectorAll('.lk-pane').length`)) === 8, null);
   ok('范围开关两枚（改全部 / 只改这一位）', (await ev(`document.querySelectorAll('#lkScope button[data-scope]').length`)) === 2, null);
   /* v165：选中态靠填底认，不再在丸子外面套一圈方框 */
   ok('选中丸子不再套方框（无内环、边框透明）', await ev(`(function(){
@@ -65,7 +68,8 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  PASS ' + nam
   console.log('\n=== B. 一次只露一块 ===');
   const expect = {
     bub: ['我的气泡', 'TA 的气泡', '字号', '内距', '圆角', '气泡透明度', '位置', '形状'],
-    page: ['顶栏不透明度', '输入栏不透明度', '顶栏底栏材质', '发送键底色', '翻历史淡出顶栏'],
+    /* 「输入栏不透明度」2026-12-03 起叫「底栏不透明度」（同一条滑杆，改的是名字）。 */
+    page: ['顶栏不透明度', '底栏不透明度', '顶栏底栏材质', '发送键底色', '翻历史淡出顶栏'],
     bg: ['添加图片', '铺满方式', '水平位置', '垂直位置', '缩放'],
     sch: ['方案名', '导出当前', '导入方案'],
     one: ['这一位']

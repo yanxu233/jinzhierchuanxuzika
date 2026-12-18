@@ -36,6 +36,15 @@
     return m[src] !== false;
   }
   function perMsgOn() { return S().bgNotifyNoDedup === true; }
+  /* APK 以 Activity 生命周期为准；普通网页仍看 document.hidden。
+     系统悬浮聊天窗在部分 ROM 上会让 WebView 一直以为自己在“可见”状态，
+     后台消息因此被 watching() 当成正在看而吞掉（2026-12-02 真机复现）。 */
+  function pageHidden() {
+    if (XZ.native && typeof XZ.native.isForeground === 'function' && XZ.native.available) {
+      return !XZ.native.isForeground();
+    }
+    return document.hidden;
+  }
   /* 原生 APK 里通知能力由 Capacitor LocalNotifications 提供（不靠 Web Notification API，
      Android WebView 那套本来就不可用）。普通浏览器照旧走 Notification。 */
   function supported() { return (XZ.native && XZ.native.available) || 'Notification' in window; }
@@ -156,10 +165,33 @@
     if (!cid && o.uid && String(o.uid).indexOf('chat:') === 0) cid = String(o.uid).slice(5);
     return cid;
   }
+  /* 浮窗页（index.html?float=1…）：APK 系统小窗里那第二个 WebView。
+     它本身就是「小窗」，不是站内整页——document.hidden 恒为 false（窗正被看着），
+     可它只有 280~420dp 宽，在这里画「桌面前台弹窗」等于用横幅盖住聊天。
+     2026-12-04 用户截图：小窗里冒出一条「那刻夏 / 拨打电话」的白卡。 */
+  function floatMode() { return !!(XZ.floatPage && XZ.floatPage()); }
+  /* 小窗的「正看着」是另一回事：它只画 ?cid= 那一位（core 的 XZ.floatCid）。
+     浮窗页没有 XZ.view（不跑路由），所以这里不能拿 XZ.view 判，否则同一位的
+     消息也会被当成「没在看的别人」→ 走 fg() → 横幅压在小窗上。 */
+  function floatCidOf() {
+    var c = (XZ.floatCid || '');
+    if (!c && typeof XZ.contactId === 'function') c = XZ.contactId() || '';
+    return c;
+  }
   function watching(o) {
     var cid = cidOf(o);
     if (!cid) return false;
+    if (floatMode()) return cid === floatCidOf();
     return XZ.view === 'chuanxun' && typeof XZ.contactId === 'function' && XZ.contactId() === cid;
+  }
+  /* 浮窗页里「这一条该不该弹」——答案与小窗是同一件事：
+     小窗自己画得出来的（同一位会话）就是 in-view；画不出来的（别人、信件、提问）
+     在这么小的窗里也不该压横幅，一律 none（主页面那一份照旧走自己的判断，
+     浮窗页没挂系统通知桥，轮不到它去弹）。
+     返回 '' 表示「不是浮窗页，照旧往下走」。 */
+  function floatVerdict(o) {
+    if (!floatMode()) return '';
+    return watching(o) ? 'in-view' : 'none';
   }
 
   function ensureStack() {
@@ -258,7 +290,7 @@
     var seq = rec.thumbSeq;
     if (rec.thumbKey !== key) im.removeAttribute('src');
     rec.thumbKey = key;
-    var job = (XZ.media && XZ.media.url) ? XZ.media.url(key) : Promise.resolve('');
+    var job = (XZ.media && XZ.media.src) ? XZ.media.src(key) : Promise.resolve('');
     Promise.resolve(job).then(function (u) {
       if (rec.thumbSeq !== seq || !im.parentNode) return;
       if (!u) { drop(); return; }
@@ -268,13 +300,19 @@
     });
   }
 
-  /* opts: { uid, cid, title, body, src, action, views, avatarHTML, med }
+  /* opts: { uid, cid, title, body, src, action, views, avatarHTML, med, force }
      uid  = 来源标识（如 'chat:c0'）：相同 uid 原地更新所在行；
      views = 数组，当前所在页在其中时不弹；
      src   = 'chat' | 'letter'（提问走 send 但不进这排勾）；
-     med   = 媒体载荷（bubbleMedia / mediaReply 的产物），带图时横幅补一枚缩略图。 */
+     med   = 媒体载荷（bubbleMedia / mediaReply 的产物），带图时横幅补一枚缩略图；
+     force = 无视「面板开着先让路」。只给消息提醒页的「测一下」用：那个钮本来就长在
+             整页面板里，不让路的话按下去永远什么都不发生（2026-12-02 iPhone 反馈）。
+             .fg-stack 是 z-index 80，压得住 .ov 的 70；别把这条开给普通消息。 */
   function fg(o) {
     o = o || {};
+    /* 浮窗页一律不画横幅（2026-12-04）：小窗就是这一页，横幅压上去就是
+       「小窗里显示桌面前台弹窗」。message 已经在小窗聊天里露出来了。 */
+    if (floatMode()) return null;
     if (document.hidden) return null;
     var text = clean(o.body);
     if (!text) return null;
@@ -283,7 +321,7 @@
     if (watching(o)) return null;
     var v = (document.body && document.body.dataset.view) || XZ.view || '';
     if (o.views && o.views.indexOf(v) >= 0) return null;
-    if (layerBusy()) return null;
+    if (!o.force && layerBusy()) return null;
 
     var now = Date.now();
     if (!o.uid && text === lastBody && now - lastAt < 5000) return null;
@@ -435,14 +473,34 @@
     var box = ensureToast();
     var el = document.createElement('div');
     el.className = 'toast';
-    el.textContent = t;
+    var kill = function () {
+      el.classList.remove('in');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
+    };
+    /* 可选一枚动作钮（2026-12-03）：字卡库的「撤销」走这里。
+       没有动作时保持原来那条纯文字、不可点的回执。 */
+    if (opts.action && opts.action.label) {
+      el.classList.add('has-act');
+      var tx = document.createElement('span');
+      tx.className = 'toast-tx';
+      tx.textContent = t;
+      var act = document.createElement('button');
+      act.type = 'button';
+      act.className = 'toast-act';
+      act.textContent = opts.action.label;
+      act.addEventListener('click', function () {
+        kill();
+        try { if (typeof opts.action.fn === 'function') opts.action.fn(); } catch (e) {}
+      });
+      el.appendChild(tx);
+      el.appendChild(act);
+    } else {
+      el.textContent = t;
+    }
     box.appendChild(el);
     requestAnimationFrame(function () { el.classList.add('in'); });
     while (box.children.length > 3) box.removeChild(box.firstChild);
-    setTimeout(function () {
-      el.classList.remove('in');
-      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
-    }, opts.ms || 2200);
+    setTimeout(kill, opts.ms || 2200);
     return el;
   }
 
@@ -474,6 +532,9 @@
           body: text,
           cid: cid,
           src: o.src,
+          /* 信件正文不在聊天里（letterMode 默认 page 连指针行都没有）：
+             把这一封的 id 交给原生，点通知直达那封信，别只把人扔进聊天。 */
+          letter: o.letter || '',
           avatar: av,
           image: img,
           mode: pm,
@@ -575,10 +636,26 @@
       if (XZ.apkWidgetSync) {
         try { XZ.apkWidgetSync({ cid: o.cid, last: (o.body && o.body.slice(0, 80)) || '', unread: XZ.chatUnread ? XZ.chatUnread(o.cid) : 1 }); } catch (err) {}
       }
-      if (document.hidden) {
+      /* 浮窗页：这一条不是「后台通知」也不是「前台横幅」——小窗自己就是那块屏
+         （2026-12-04，见 floatVerdict）。 */
+      var fv = floatVerdict(o);
+      if (fv) return fv;
+      if (pageHidden()) {
         /* 聊天小窗（2026-11-28）：APK 里人不在 app 时，把这条挂到系统浮层上；
            浏览器/apkFloatSync 内部都各自兜住，这条不改变 send 的任何返回值。 */
-        if (XZ.apkFloatSync) { try { XZ.apkFloatSync(o); } catch (err) {} }
+        var floatShown = false;
+        if (XZ.apkFloatSync) { try { floatShown = XZ.apkFloatSync(o) !== false; } catch (err) {} }
+        /* 小窗已经把这句摆出来了：系统通知让路（2026-12-04 用户：「apk 悬浮小框里
+           会显示桌面前台弹窗，不该显示」）。只让聊天类消息让路——信件等别的来源
+           照旧；小窗关着、没权限、或人在站内浮窗页时不抑制。
+           2026-12-04 二轮：用户正在小窗里操作时，apkFloatSync 会拒绝切人并返回 false
+           （那条消息没显示出来），这里就不能压——让它照常走系统通知。
+           2026-12-05：收成小球时也不能压——小球只有角标、读不到内容，系统通知
+           必须照弹。这里再认一次原生真状态（ballNow），不只靠 apkFloatLive：
+           收球那一刻主 WebView 常被冻住，镜像回写可能根本没到。 */
+        var ballNow = false;
+        try { ballNow = !!(XZ.native && XZ.native.chatFloatCollapsed && XZ.native.chatFloatCollapsed()); } catch (err) {}
+        if (floatShown && !ballNow && (o.src === 'chat' || !o.src) && XZ.apkFloatLive && XZ.apkFloatLive()) return 'float';
         if (!bgOn()) return 'off';
         if (!srcOn('bg', o.src)) return 'off';
         if (bg(o)) return 'bg';
@@ -603,6 +680,21 @@
     openChat: function (cid) {
       if (cid && XZ.switchContact) XZ.switchContact(cid);
       if (XZ.go) XZ.go('chuanxun');
+    },
+    /* 信件通知的落点（2026-12-14）：正文住在信箱，聊天里不一定有一行指针
+       （letterMode 默认 page），所以点通知不能照 openChat 走。
+       已经在信箱页时直接摊开这一封（XZ.openLetterById 由 view-letter 挂着）；
+       不在就记下待开的那封，路由过去由那页自己接住（与点横幅同一条口径）。 */
+    openLetter: function (id) {
+      id = String(id == null ? '' : id);
+      if (!id) return false;
+      if (XZ.openLetterById) {
+        try { XZ.openLetterById(id); return true; } catch (e) {}
+      }
+      XZ.pendingLetter = id;
+      XZ.pendingLetterBack = (typeof location !== 'undefined' && location.hash) || '#/chuanxun';
+      if (XZ.go) XZ.go('letter');
+      return true;
     },
     /* 小框回话（2026-11-28）：APK 通知栏 / 悬浮小窗经 XzBridge 送到这里。
        真正发消息在 core 的 XZ.quickSay / XZ.quickPoke——这里只做存在兜底，
@@ -648,13 +740,15 @@
         XZ.native.notify({ title: '通知测试', body: '系统通知能弹出来，就长这样。', src: 'chat' });
         return 'bg';
       }
-      if (document.hidden) {
+      if (pageHidden()) {
         if (!bgOn()) return 'bg-off';
         if (!supported() || Notification.permission !== 'granted') return 'bg-noperm';
         return bg({ title: '通知测试', body: '后台通知能弹出来，就长这样。', tag: 'xuzika-test' }) ? 'bg' : 'bg-fail';
       }
       if (!fgOn()) return 'fg-off';
-      var el = fg({ title: '通知测试', body: '前台横幅能弹出来，就长这样。', uid: 'test' });
+      /* force：测一下这个钮就长在消息提醒整页面板里，面板本身算「整页层」——
+         不绕过去，fg 一进门就让路，按下去看着就是没反应（2026-12-02 iPhone 12 反馈）。 */
+      var el = fg({ title: '通知测试', body: '前台横幅能弹出来，就长这样。', uid: 'test', force: true });
       return el ? 'fg' : 'fg-dup';
     }
   };
@@ -663,7 +757,11 @@
      会话级判据并进 fg / send，两者不会互相漏。 */
   XZ.notifyFor = function (view, o) {
     o = o || {};
-    if (document.hidden) {
+    /* 浮窗页同一条口径（2026-12-04）：小窗画得出＝in-view，画不出＝none，
+       绝不落到下面的 fg()。 */
+    var fv = floatVerdict(o);
+    if (fv) return fv;
+    if (pageHidden()) {
       if (!XZ.notify.bgOn()) return 'off';
       if (!XZ.notify.srcOn('bg', o.src)) return 'off';
       if (XZ.notify.bg(o)) return 'bg';

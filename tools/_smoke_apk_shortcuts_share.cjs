@@ -55,8 +55,9 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     /xuzika:\/\/shortcut\?route=letter/.test(shortcutsXml));
   ok('A3 两条文案在 strings', /sc_reply|sc_letter/.test(stringsXml) &&
     /回一句/.test(stringsXml) && /信箱/.test(stringsXml) && !/sc_glyph|sc_divine/.test(stringsXml));
+  /* 2026-12-04：app.js 是发布包找回的压缩版（`XZ`→`t`、引号统一双）——认属性与字符串。 */
   ok('A3b 动态四枚全按人点名（收编重复）', /slice\(0, 4\)/.test(appJs) &&
-    /'回给 ' \+/.test(appJs) && /setShortcuts/.test(mainJava));
+    /["']回给 ["'] \+/.test(appJs) && /setShortcuts/.test(mainJava));
   ok('A4 Manifest 挂 shortcuts 元数据', /android:name="android\.app\.shortcuts"\s+android:resource="@xml\/shortcuts"/.test(manifestXml));
   ok('A5 SEND 文字与图片过滤器', (manifestXml.match(/android.intent.action.SEND/g) || []).length >= 2 &&
     /<data android:mimeType="text\/plain"/.test(manifestXml) && /<data android:mimeType="image\/\*"/.test(manifestXml));
@@ -67,8 +68,8 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   ok('A8 分享载荷读全（文本/图流/选中文本）', /EXTRA_TEXT/.test(mainJava) && /EXTRA_STREAM/.test(mainJava) && /EXTRA_PROCESS_TEXT/.test(mainJava));
   ok('A9 图片读成 dataURL 且限大小', /readImageDataUrl/.test(mainJava) && /6 \* 1024 \* 1024/.test(mainJava));
   ok('A10 回话复用同一条 dispatchJs 重试', /private void dispatchJs\(final String js, final long until\)/.test(mainJava));
-  ok('A11 网页 XZ.shareIn 唯一入口', /XZ\.shareIn = function/.test(appJs));
-  ok('A12 落卡走 addCards、跳字卡库', /XZ\.addCards\(gid, \[text\]\)/.test(appJs) && /XZ\.go\('cards'\)/.test(appJs));
+  ok('A11 网页 shareIn 唯一入口', /\.shareIn = function/.test(appJs));
+  ok('A12 落卡走 addCards、跳字卡库', /\.addCards\(/.test(appJs) && /\.go\(["']cards["']\)/.test(appJs));
 
   console.log('\nA2. 锁屏隐私档');
   const notifierJava = read('android-app/android/app/src/main/java/com/xuzika/app/XzNotifier.java');

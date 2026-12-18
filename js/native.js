@@ -67,12 +67,38 @@
     keepAvailable: isNative && !!KA,
     permCache: function () { return permCache; },
     keepCache: function () { return keepCache; },
+    /* 原生 Activity 的真实前后台。悬浮聊天窗会让部分 WebView 的
+       document.hidden 停在 false，通知不能只看网页那一枚。 */
+    isForeground: function () {
+      try {
+        if (isNative && window.XZAndroid && typeof window.XZAndroid.isForeground === 'function') {
+          return !!window.XZAndroid.isForeground();
+        }
+      } catch (e) {}
+      return typeof document !== 'undefined' && !document.hidden;
+    },
+    /* 屏幕是不是锁着（2026-12-04 三轮）：来电全屏通知只在锁屏时保留；
+       老壳没有这个方法 → false（行为与以前一样，照旧发全屏通知）。 */
+    isLocked: function () {
+      try {
+        if (isNative && window.XZAndroid && typeof window.XZAndroid.isLocked === 'function') {
+          return !!window.XZAndroid.isLocked();
+        }
+      } catch (e) {}
+      return false;
+    },
 
     perm: function () {
       if (!native.available) return 'unsupported';
       try {
         var p = LN.checkPermissions();
-        return Promise.resolve(p).then(function (r) { return mapPerm(r && r.display); }, function () { return 'default'; });
+        return Promise.resolve(p).then(function (r) {
+          var v = mapPerm(r && r.display);
+          /* 顺手刷新同步缓存：用户去系统设置里打开通知再回来，设置页那一行
+             还写着「未允许」就是这里没回写（2026-12-01 模拟器实测）。 */
+          permCache = v;
+          return v;
+        }, function () { return 'default'; });
       } catch (e) { return Promise.resolve('default'); }
     },
     ask: function () {
@@ -102,6 +128,8 @@
       };
       if (typeof o.avatar === 'string' && o.avatar) payload.avatar = o.avatar;
       if (typeof o.image === 'string' && o.image) payload.image = o.image;
+      /* 信件通知的直达键（2026-12-14）：正文住在信箱，聊天里不一定有那一行。 */
+      if (typeof o.letter === 'string' && o.letter) payload.letter = o.letter;
       if (o.mode === 'vibrate' || o.mode === 'silent') payload.mode = o.mode;
       if (o.lock === 'name' || o.lock === 'hidden') payload.lock = o.lock;
       if (typeof o.ringtone === 'string' && o.ringtone) payload.ringtone = o.ringtone;
@@ -118,7 +146,7 @@
             title: payload.title,
             body: body,
             schedule: { at: new Date(Date.now() + 80) },
-            extra: { cid: payload.cid, src: payload.src }
+            extra: { cid: payload.cid, src: payload.src, letter: payload.letter || '' }
           }]
         };
         return Promise.resolve(LN.schedule(req)).then(function () { return true; }, function () { return false; });
@@ -206,6 +234,55 @@
       if (!isNative) return false;
       try { if (window.XZAndroid && window.XZAndroid.cancelWake) { window.XZAndroid.cancelWake(); return true; } }
       catch (e) {}
+      return false;
+    },
+
+    /* 保活体检（2026-12-04）：电池优化白名单 / 精确闹钟 / 自启动。
+       同步读，设置页打开就能画；三个跳转交给原生。 */
+    keepHealth: function () {
+      if (!isNative) return null;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.keepHealth === 'function') {
+          return JSON.parse(window.XZAndroid.keepHealth() || '{}');
+        }
+      } catch (e) {}
+      return null;
+    },
+    requestIgnoreBattery: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.requestIgnoreBattery) {
+          window.XZAndroid.requestIgnoreBattery(); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 设置页「打一拍」：走原生心跳同一条路，不为自检另造一套。 */
+    tickNow: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.tickNow) {
+          window.XZAndroid.tickNow(); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    openExactAlarmSettings: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.openExactAlarmSettings) {
+          window.XZAndroid.openExactAlarmSettings(); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    openAutoStart: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.openAutoStart) {
+          window.XZAndroid.openAutoStart(); return true;
+        }
+      } catch (e) {}
       return false;
     },
 
@@ -309,11 +386,31 @@
       } catch (e) {}
       return false;
     },
+    /* 用户是不是正在小窗里操作（2026-12-04 二轮）：网页切人前问这一枚。
+       老包没有这个方法 → false（行为与以前一样：消息来了就切人）。 */
+    chatFloatBusy: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloatBusy) return !!window.XZAndroid.chatFloatBusy();
+      } catch (e) {}
+      return false;
+    },
+    /* 小窗是不是收成了小球（2026-12-05）：原生真状态。老包没这个方法 → false，
+       网页回落到 JS 镜像（apkFloatCollapsedFlag），行为与以前一样。 */
+    chatFloatCollapsed: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloatCollapsed) return !!window.XZAndroid.chatFloatCollapsed();
+      } catch (e) {}
+      return false;
+    },
     chatFloatResetSize: function (mode) {
       if (!isNative) return false;
       try {
         if (window.XZAndroid && window.XZAndroid.chatFloatResetSize) {
-          window.XZAndroid.chatFloatResetSize(mode === 'card' ? 'card' : mode === 'chat' ? 'chat' : 'caption'); return true;
+          /* 2026-12-05：六档模式原样交给原生 normMode 收口；以前在这里把新档
+             （看着你/呼吸/夜间）压成 caption，清自由尺寸会清错那一本。 */
+          window.XZAndroid.chatFloatResetSize(mode); return true;
         }
       } catch (e) {}
       return false;
@@ -368,6 +465,8 @@
       try {
         LN.addListener('localNotificationActionPerformed', function (ev) {
           var ex = (ev && ev.notification && ev.notification.extra) || {};
+          /* 信件通知：直达那一封（老包只有 extra，走这一条兜底）。 */
+          if (ex.letter && XZ.notify && XZ.notify.openLetter) { XZ.notify.openLetter(ex.letter); return; }
           if (ex.cid && XZ.notify && XZ.notify.openChat) XZ.notify.openChat(ex.cid);
         });
       } catch (e) {}

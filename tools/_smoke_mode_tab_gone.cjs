@@ -90,14 +90,18 @@ function chk(name, ok, got) {
         rows: document.querySelectorAll('.ta-row').length,
         mailSeg: !!document.querySelector('#taMailNotice'),
         mailSegBtns: document.querySelectorAll('#taMailNotice button').length,
+        sum: !!document.querySelector('#pcSum'),
         quick: !!document.querySelector('#pcQuick'),
-        more: document.querySelectorAll('.pc-more-hd').length
+        presets: document.querySelectorAll('.pc-preset').length,
+        fold: document.querySelectorAll('[data-fold]').length,
+        more: document.querySelectorAll('.pc-more-hd').length,
+        groups: document.querySelectorAll('#pcGroups [data-tg]').length
       };
     })()`);
     chk('行为行数 > 20', beh.rows > 20, beh.rows);
     chk('来信提醒四选还在行里', beh.mailSeg && beh.mailSegBtns === 4, beh);
-    chk('跳到…工具行还在', beh.quick, beh);
-    chk('「更多行为」折叠节还在', beh.more > 0, beh.more);
+    chk('页顶汇总/预设/展开全部/更多行为已撤', !beh.sum && !beh.quick && beh.presets === 0 && beh.fold === 0 && beh.more === 0, beh);
+    chk('组别胶囊四枚在', beh.groups === 4, beh);
 
     /* ③ 六件设置的原入口健在（真值读写） */
     const m0 = await ev(`XZ.stkSendMode()`);
@@ -116,7 +120,7 @@ function chk(name, ok, got) {
     await ev(`XZ.callSet({ chatMode: 'decor' })`);
     const c1 = await ev(`XZ.callCfg().chatMode`);
     await ev(`XZ.callSet({ chatMode: ${JSON.stringify(c0)} })`);
-    chk('通话里的动静：callSet 读写生效', c0 === 'boost' && c1 === 'decor', { c0, c1 });
+    chk('通话里的动静：callSet 读写生效', c0 === 'normal' && c1 === 'decor', { c0, c1 });
 
     /* ④ 行展开照常 */
     await ev(`(function(){ var k=document.querySelector('.ta-row.ta-has .ta-k'); if(k) k.click(); return 1; })()`);
@@ -132,7 +136,7 @@ function chk(name, ok, got) {
     })()`);
     chk('行内 hint 不再提「模式」页签', stale.length === 0, stale);
 
-    /* 出图：关掉「跳到…」折叠态下的面板首屏 */
+    /* 出图：收起展开行后的面板首屏 */
     await ev(`(function(){ var b=document.querySelector('.ta-row.open .ta-k'); if(b) b.click(); return 1; })()`);
     await sleep(150);
     await shot('_ta_no_modes.png');

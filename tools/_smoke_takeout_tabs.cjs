@@ -132,7 +132,10 @@ function serve() {
     console.log('\n[1] 铺账本：我自己点两单、TA 请一单，进联系人主页切到外卖页签');
     const seeded = await ev(`(function(){
       var shopId = (XZ.takeoutShops()[0] || {}).id || '';
-      var now = Date.now();
+      /* 用「当天正午」往后推：凌晨 0~2 点跑时，Date.now()-2h 会落到前一天，
+         记录页按天分组就只剩一单（2026-12-04 审计）。 */
+      var base = new Date(); base.setHours(12, 0, 0, 0);
+      var now = base.getTime();
       XZ.takeoutAdd(null, { id: 'tk-a', by: 'me', placedAt: now - 3600000, shop: '验收面馆', shopId: shopId,
         items: [{ name: '牛肉面', qty: 1 }], fen: 2800, to: 'ta' });
       XZ.takeoutAdd(null, { id: 'tk-b', by: 'me', placedAt: now - 7200000, shop: '验收粥铺', shopId: shopId,

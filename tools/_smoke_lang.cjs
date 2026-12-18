@@ -6,7 +6,7 @@
    1. 出厂简体：settings.lang 缺键＝'s'，屏上原样，XZ.lang.on() === false。
    2. 「这台设备」册里有「语言」一行（.dv-row[data-k="lang"]），点开是整页语言面板，
       两枚 chip（简体 / 繁體），出厂落在简体。
-   3. 切繁體（XZ.lang.set('t')，会刷新）：
+   3. 切繁體（XZ.lang.set('t')，就地转、不刷新）：
       html lang='zh-Hant'、settings.lang='t'、on() === true。
    4. 抽屉/设备册/搜索框 placeholder 全转繁（字卡庫 / 語言 / 屏幕適配 / 搜一句話裡的字…）。
    5. 聊天正文转繁：气泡是「回覆設置在哪？夜間模式怎麼開？」，场景词不转（谷子仍是谷子）。
@@ -128,14 +128,28 @@ function ok(name, cond, extra) {
       throw new Error('导航超时');
     };
     /* 换档会 location.reload：等**新文档**里那个只可能在切换后成立的条件
-       （旧的文档在 unload 前状态相反，不会提前满足）。 */
+       （旧的文档在 unload 前状态相反，不会提前满足）。
+       ⚠ 不再要求 `.view.cx`（2026-12-03）：设置自 v153 起是**路由页** `#/settings`，
+         从这里切语言，reload 之后落回的就是设置页——那一页没有 `.view.cx`，
+         旧判据会把「已经好了」判成「没起来」（一跑必红，跟语言本身无关）。
+         现在只认「新文档里 XZ 与 lang 都在」＋各自那条谓词。 */
     const waitReload = async (pred) => {
       for (let i = 0; i < 120; i++) {
-        const ready = await ev(`(function(){ try { return typeof XZ === 'object' && !!XZ.lang && !!document.querySelector('.view.cx') && (${pred}); } catch (e) { return false; } })()`).catch(() => false);
+        const ready = await ev(`(function(){ try { return typeof XZ === 'object' && !!XZ.lang && (${pred}); } catch (e) { return false; } })()`).catch(() => false);
         if (ready) { await sleep(450); return; }
         await sleep(150);
       }
       throw new Error('重载后页面没起来（' + pred + '）');
+    };
+    /* 简→繁 2026-12-03 起**就地转**，不换文档：只等状态到位（别等 .view.cx，
+       语言面板还开在设置页上）。 */
+    const waitLang = async (pred) => {
+      for (let i = 0; i < 120; i++) {
+        const ready = await ev(`(function(){ try { return typeof XZ === 'object' && !!XZ.lang && (${pred}); } catch (e) { return false; } })()`).catch(() => false);
+        if (ready) { await sleep(350); return; }
+        await sleep(150);
+      }
+      throw new Error('切档后状态没到位（' + pred + '）');
     };
 
     console.log('\n=== 语言（繁體显示层）===');
@@ -150,6 +164,12 @@ function ok(name, cond, extra) {
       raw.chats = { c0: { id:'c0', msgs: [
         { id:'m1', from:'me', text:'回复设置在哪？夜间模式怎么开？谷子', t: Date.now(), date: new Date().toDateString() }
       ] } };
+      /* 一张正文正好是「名称」的卡：英文档里「名称」是工具栏的键（→ Name），
+         正文必须被内容闸挡住（_smoke_lang 12b 段的反向对照就靠这一张）。 */
+      raw.groups = [{ id:'g1', name:'日常', scope:'public', category:'主字卡', cards:[
+        { id:'k1', cat:'主字卡', text:'名称' },
+        { id:'k2', cat:'主字卡', text:'早呀' }
+      ] }];
       localStorage.setItem('xuzika-v1', JSON.stringify(raw));
       return true;
     })()`);
@@ -168,16 +188,20 @@ function ok(name, cond, extra) {
     ok('语言行副标题写「界面文字 · 简体 / 繁體」', String(langSub).indexOf('界面文字') >= 0, JSON.stringify(langSub));
     await ev(`document.querySelector('.dv-row[data-k="lang"]').click()`); await sleep(350);
     const chips = await ev(`[...document.querySelectorAll('#stLang [data-lang]')].map(b => b.dataset.lang + ':' + b.classList.contains('on'))`);
-    ok('语言面板整页壳：两枚 chip', Array.isArray(chips) && chips.length === 2, JSON.stringify(chips));
+    ok('语言面板整页壳：三枚 chip（简/繁/英）', Array.isArray(chips) && chips.length === 3, JSON.stringify(chips));
+    ok('英文 chip 在（2026-12-07 用户口径「切换语言我还想做英文」）',
+      Array.isArray(chips) && chips[2] === 'en:false', JSON.stringify(chips));
     ok('出厂落在「简体中文」', Array.isArray(chips) && chips[0] === 's:true', JSON.stringify(chips));
     ok('面板是整页壳（.sheet-full）', await ev(`!!document.querySelector('.sheet-full #stLang')`));
     await ev(`XZ.closeSheet()`); await sleep(200);
 
-    /* 3. 切繁體（真路径：点 chip → set → reload） */
+    /* 3. 切繁體（真路径：点 chip → set → 就地转，不刷新） */
     await ev(`XZ.openDevicePanel()`); await sleep(280);
     await ev(`document.querySelector('.dv-row[data-k="lang"]').click()`); await sleep(320);
     await ev(`document.querySelector('#stLang [data-lang="t"]').click()`);
-    await waitReload('XZ.lang.on() === true');
+    await waitLang('XZ.lang.on() === true');
+    ok('就地切完 panel 的 chip 跟着亮（不刷新）',
+      (await ev(`(document.querySelector('#stLang [data-lang="t"]') || {}).className`)) === 'on');
     ok('切繁體后 html lang === zh-Hant', (await ev(`document.documentElement.lang`)) === 'zh-Hant');
     ok('settings.lang === t 存下来了', (await ev(`XZ.lang.get()`)) === 't');
     ok('XZ.lang.on() === true', (await ev(`XZ.lang.on()`)) === true);
@@ -192,9 +216,15 @@ function ok(name, cond, extra) {
     await ev(`XZ.openDevicePanel()`); await sleep(320);
     const dvTxt = await ev(`document.querySelector('.dv-list').textContent`);
     /* 「安裝到桌面」那行 2026-11-22 已按用户口径撤掉（浏览器菜单本来就能装），
-       量具跟着改：这一册只认留下的十行，反向对照那行确实不在。 */
-    ok('设备册文案转繁（語言 / 屏幕適配）',
-      String(dvTxt).indexOf('語言') >= 0 && String(dvTxt).indexOf('屏幕適配') >= 0,
+       量具跟着改：这一册只认留下的十行，反向对照那行确实不在。
+       2026-12-03 又搬走三行（屏幕適配／底欄按鈕／開屏圖片 → 美化設置的「屏幕」页签）：
+       所以这条转繁只认「語言」与「這臺設備」两组里还在的那几行，
+       屏幕適配改到**反向对照**里守（这一册里不该再有它）。 */
+    ok('设备册文案转繁（語言 / 這臺設備）',
+      String(dvTxt).indexOf('語言') >= 0 && String(dvTxt).indexOf('這臺設備') >= 0,
+      String(dvTxt).slice(0, 80));
+    ok('屏幕適配已搬去美化設置，设备册里不再有它（反向对照）',
+      String(dvTxt).indexOf('屏幕適配') < 0 && String(dvTxt).indexOf('屏幕适配') < 0,
       String(dvTxt).slice(0, 80));
     ok('设备册没有已撤的安裝到桌面行（反向对照）',
       String(dvTxt).indexOf('安裝到桌面') < 0, String(dvTxt).slice(0, 80));
@@ -289,6 +319,124 @@ function ok(name, cond, extra) {
     await nav();
     ok('老档（无 settings.lang）加载后不炸、按简体算',
       (await ev(`XZ.lang.get()`)) === 's' && (await ev(`document.querySelector('#chatScroll .msg-bubble').textContent`)) === '回复设置在哪？夜间模式怎么开？谷子');
+
+    /* 12. 英文外壳档（2026-12-07）——
+       只翻壳：抽屉/设备册/页面标题/字卡库页头；聊天与字卡内容一个字都不许动。 */
+    ok('英文档词表本身：整串「设置」→ Settings', (await ev(`XZ.lang.conv('设置')`)) === '设置'); /* 还没切，先证明简体档不动 */
+    await ev(`XZ.lang.set('en')`);
+    await waitReload(`XZ.lang.get() === 'en'`);
+    ok('切 English 后 html lang === en', (await ev(`document.documentElement.lang`)) === 'en');
+    ok('XZ.lang.en() === true 且 on() === false',
+      (await ev(`XZ.lang.en()`)) === true && (await ev(`XZ.lang.on()`)) === false);
+    ok('英文档：conv 整串换（设置 → Settings）', (await ev(`XZ.lang.conv('设置')`)) === 'Settings');
+    ok('英文档：句子不翻（内容闸）', (await ev(`XZ.lang.conv('我把设置调好了')`)) === '我把设置调好了');
+    await ev(`XZ.openDrawer()`); await sleep(320);
+    const enDrawer = await ev(`document.querySelector('.drawer').textContent`);
+    ok('抽屉转英文（Card library / Letters）',
+      String(enDrawer).indexOf('Card library') >= 0 && String(enDrawer).indexOf('Letters') >= 0,
+      String(enDrawer).slice(0, 80));
+    /* ⚠ 判到**行本身**，别整张抽屉找「字卡库」：抽屉里还有一处空态说明
+       「字卡库空着，点这里去添几句」（内容，不在词表里，照旧留在中文）。 */
+    const enCardsRow = await ev(`(document.querySelector('.drawer-item[data-k="cards"] .dl') || {}).textContent || ''`);
+    const enLetterRow = await ev(`(document.querySelector('.drawer-item[data-k="letter"] .dl') || {}).textContent || ''`);
+    ok('抽屉里「字卡库」那一行换成 Card library（反向对照行名）',
+      String(enCardsRow).indexOf('Card library') === 0 && String(enCardsRow).indexOf('字卡库') < 0, JSON.stringify(enCardsRow));
+    ok('抽屉里「信箱」那一行换成 Letters（反向对照行名）',
+      String(enLetterRow).indexOf('Letters') === 0 && String(enLetterRow).indexOf('信箱') < 0, JSON.stringify(enLetterRow));
+    await ev(`XZ.closeDrawer()`); await sleep(150);
+    await ev(`XZ.go('home')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`!!document.querySelector('#chatScroll .msg-bubble')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(300);
+    ok('英文档：聊天正文一个字不动（内容不翻）',
+      (await ev(`document.querySelector('#chatScroll .msg-bubble').textContent`)) === '回复设置在哪？夜间模式怎么开？谷子');
+    ok('英文档：data 依旧简体原文',
+      (await ev(`XZ.chat('c0').msgs[0].text`)) === '回复设置在哪？夜间模式怎么开？谷子');
+    await ev(`XZ.openDevicePanel()`); await sleep(340);
+    const enDv = await ev(`document.querySelector('.dv-list').textContent`);
+    ok('设备册转英文（Language / This device）',
+      String(enDv).indexOf('Language') >= 0 && String(enDv).indexOf('This device') >= 0, String(enDv).slice(0, 80));
+    await ev(`XZ.closeSheet()`); await sleep(150);
+    await ev(`XZ.go('cards')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`!!document.querySelector('#libBook')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(320);
+    /* 字卡库头部去重（2026-12-07）：眉标（#libEyebrow，曾写死 CARDS）整条撤了，
+       书名只写名字，张数/组数只在三本册子上报一次。 */
+    const enBook = await ev(`(document.querySelector('#libBook') || {}).textContent || ''`);
+    const enTabsTxt = await ev(`(document.querySelector('#libTabs') || {}).textContent || ''`);
+    ok('英文档：书名只写名字（Public，不再复读张数）', /^Public$/.test(String(enBook)), JSON.stringify(enBook));
+    ok('英文档：页签里仍报读数（cards / group）', /cards/.test(String(enTabsTxt)) && /group/.test(String(enTabsTxt)), JSON.stringify(enTabsTxt).slice(0, 80));
+    ok('字卡库头部不再有眉标（#libEyebrow 已撤）',
+      (await ev(`!document.querySelector('#libEyebrow')`)) === true);
+
+    /* 12b. 字卡库工具栏与分类胶囊（2026-12-08）：这类短标签进词表；
+        但**卡片正文与组名不进**——下面用一张正文写着「名称」的卡做反向对照。 */
+    /* 「排序」是那一行的 .k 标签，不是按钮——两边一起拼（只读 [data-lsort] 会漏掉它）。 */
+    const sortTxt = await ev(`(function(){
+      var k=document.querySelector('.lib-sortrow .k');
+      var bs=[].slice.call(document.querySelectorAll('[data-lsort]')).map(function(b){return b.textContent;});
+      return [k?k.textContent:''].concat(bs).join('|');
+    })()`);
+    ok('工具栏转英文（Sort/Default/Name/Cards）', sortTxt === 'Sort|Default|Name|Cards', JSON.stringify(sortTxt));
+    ok('「＋ 新建分组」转英文',
+      (await ev(`(document.querySelector('#libNew')||{}).textContent||''`)).indexOf('+ New group') === 0,
+      JSON.stringify(await ev(`(document.querySelector('#libNew')||{}).textContent||''`)));
+    const catTxt = await ev(`[...document.querySelectorAll('#libCats button')].map(b=>b.textContent.trim()).join('|')`);
+    ok('分类胶囊整排转英文（不含 emoji 那一枚）',
+      /Stickers/.test(String(catTxt)) && /Voice/.test(String(catTxt)) && /Main/.test(String(catTxt)), JSON.stringify(catTxt));
+    /* 打开第一组，读卡片正文：正文是内容，一个字都不许被「名称/图片」这类词换掉 */
+    await ev(`(function(){ var r=document.querySelector('.lib-brow'); if(r) r.click(); })()`);
+    for (let i = 0; i < 50; i++) {
+      if (await ev(`!!document.querySelector('.lib-card .tx')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(350);
+    const cardTxts = await ev(`[...document.querySelectorAll('.lib-card .tx')].map(x=>x.textContent)`);
+    ok('卡片正文不翻（正文写着「名称」也原样）',
+      Array.isArray(cardTxts) && cardTxts.indexOf('名称') >= 0, JSON.stringify(cardTxts));
+    ok('卡片正文里的普通句子原样（早呀）',
+      Array.isArray(cardTxts) && cardTxts.indexOf('早呀') >= 0, JSON.stringify(cardTxts));
+
+    /* 12c. 占卜页（2026-12-09）：设置那几行与牌副名是壳，牌名/牌意仍是内容 */
+    await ev(`XZ.go('divine')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`!!document.querySelector('#dvSetup')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(320);
+    const dvLb = await ev(`[...document.querySelectorAll('.dv-setup .dv-lb')].map(x=>x.textContent.trim()).join('|')`);
+    ok('占卜设置行转英文（Deck / Who draws / Cards）',
+      dvLb === 'Deck|Who draws|Cards', JSON.stringify(dvLb));
+    const dvDecks = await ev(`[...document.querySelectorAll('#dvDecks button')].map(x=>x.textContent.trim()).join('|')`);
+    ok('牌副名转英文（Tarot / Lenormand）', dvDecks === 'Tarot|Lenormand', JSON.stringify(dvDecks));
+    ok('问句提示转英文（placeholder）',
+      /^What do you want to ask/.test(String(await ev(`(document.querySelector('#dvAsk')||{}).placeholder||''`))),
+      String(await ev(`(document.querySelector('#dvAsk')||{}).placeholder||''`)));
+    ok('占卜主按钮与牌副副标也跟着翻（Start draw / 78 cards）',
+      (await ev(`(document.querySelector('#dvStart')||{}).textContent||''`)) === 'Start draw' &&
+      /78 cards/.test(await ev(`(document.querySelector('#dvDecks .dv-deck-opt small')||{}).textContent||''`)));
+
+    /* 13. 反向对照：切回简体，壳回到中文、书名回到「公用字卡」 */
+    await ev(`XZ.lang.set('s')`);
+    await waitReload(`XZ.lang.get() === 's'`);
+    ok('【反向对照】切回简体后 html lang === zh-CN', (await ev(`document.documentElement.lang`)) === 'zh-CN');
+    await ev(`XZ.openDrawer()`); await sleep(220);
+    ok('【反向对照】抽屉回到「字卡库」',
+      (await ev(`document.querySelector('.drawer').textContent`)).indexOf('字卡库') >= 0);
+    await ev(`XZ.closeDrawer()`); await sleep(120);
+    await ev(`XZ.go('cards')`);
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`!!document.querySelector('#libBook')`).catch(() => false)) break;
+      await sleep(120);
+    }
+    await sleep(300);
+    const zhBook = await ev(`(document.querySelector('#libBook') || {}).textContent || ''`);
+    ok('【反向对照】简体档书名回到「公用字卡」且不带读数', /^公用字卡$/.test(String(zhBook)), JSON.stringify(zhBook));
 
     ok('全程无控制台异常', errors.length === 0, errors.join(' | ').slice(0, 200));
 

@@ -3,12 +3,12 @@
    跑法：node tools/_probe_device_panel.cjs   （需 8766 已起 http.server）
 
    看四件事：
-     A 抽屉：两组（其他功能 / 这一位），「这一位」两行（外观 · 回复设置，后者 2026-11-28 按
-       用户口径搬到外观下面），底栏七枚图标钮、末枚 data-k=device（不再是 perm）；
-     B 点齿轮 → 「设置」页＝侧边栏式的全部功能目录：三组（功能 6 行／这一位 5 行／
-       这台设备 11 行），设备那十一行的 data-k 与旧版一字不差（回复设置仍叫 ta）；
+     A 抽屉：两组（其他功能 / 这一位），「这一位」五行（美化设置 · 回复设置 ·
+       AI 出题 · 音效设置 · 通话设置与 MiniMax 语音，后两行 2026-12-15 合并），底栏七枚图标钮、末枚 data-k=device（不再是 perm）；
+     B 点齿轮 → 「设置」页＝侧边栏式的全部功能目录：只剩悬浮小窗 / 这台设备两组，
+       设备行的 data-k 与旧版一字不差（回复设置仍叫 ta；MiniMax／音效／通话 2026-12-05 移去「这一位」）；
        每行副标题都有字，版本那行报的是当前版本；
-     C 点「音效设置」→ 那一层打开（标题「音效设置」），返回键回得去；
+     C 侧边栏「这一位」点「音效设置」→ 那一层打开（标题「音效设置」；2026-12-05 从设备页移来）；
      D 屏幕适配从这一页进（设备组里那一行）；抽屉里没有第二处入口。
    顺带截三张图到 _shots/_dv_*.png，肉眼对一遍排布。
    =========================================================== */
@@ -65,7 +65,10 @@ function getJSON(p) {
       try { list = await getJSON('/json/list'); if (list && list.length) break; } catch (e) {}
       await sleep(250);
     }
-    const page = (list || []).find(t => t.type === 'page');
+    /* ⚠ 有些机器上 Chrome 会带一个 chrome-extension://…/audio.html（type 也是 page）：
+       取第一枚 page 会连到扩展页，导航与 evaluate 都静默不响应。只认 about:blank 或 http。 */
+    const page = (list || []).find(t => t.type === 'page' && t.url === 'about:blank') ||
+      (list || []).find(t => t.type === 'page' && !/^(chrome|devtools|chrome-extension):/.test(t.url));
     if (!page) throw new Error('找不到页面目标');
 
     ws = new WebSocket(page.webSocketDebuggerUrl, { perMessageDeflate: false });
@@ -123,15 +126,16 @@ function getJSON(p) {
     await shot('_dv_drawer.png');
     ok('抽屉只剩两组', await ev(`document.querySelectorAll('.dw-grp').length`) === 2,
       await ev(`[].map.call(document.querySelectorAll('.dw-gt'),e=>e.textContent).join(' / ')`));
-    ok('「这一位」两行（外观 · 回复设置——2026-11-28 按用户口径搬到外观下面）',
-      await ev(`(function(){var g=[].filter.call(document.querySelectorAll('.dw-grp'),function(x){var t=x.querySelector('.dw-gt');return t&&t.textContent==='这一位';})[0];return g?[].map.call(g.querySelectorAll('.drawer-item'),function(e){return e.dataset.k;}).join(','):'';})()`) === 'appearance,perm');
+    ok('「这一位」五行（美化设置 · 回复设置 · 音效设置 · 通话设置与 MiniMax 语音 · AI 出题——2026-12-18 AI 出题挪到最末）',
+      await ev(`(function(){var g=[].filter.call(document.querySelectorAll('.dw-grp'),function(x){var t=x.querySelector('.dw-gt');return t&&t.textContent==='这一位';})[0];return g?[].map.call(g.querySelectorAll('.drawer-item'),function(e){return e.dataset.k;}).join(','):'';})()`) === 'appearance,perm,sound,callvoice,askai');
     ok('反向对照：老三行 beauty/fgbeauty/sitetheme 已并进外观，deco 那行也收了',
       await ev(`['beauty','fgbeauty','sitetheme','deco'].every(function(k){return !document.querySelector('.drawer-item[data-k="'+k+'"]');})`));
     ok('抽屉里没有「这台设备」组', await ev(`![].some.call(document.querySelectorAll('.dw-gt'),e=>e.textContent==='这台设备')`));
     ok('抽屉里没有「设置」那一格', await ev(`![].some.call(document.querySelectorAll('.dw-gt'),e=>e.textContent==='设置')`));
-    ok('抽屉里没有音效设置那一行了', await ev(`!document.querySelector('.drawer-item[data-k="sound"]')`));
+    ok('音效设置与通话设置行已在抽屉「这一位」里（设备页不再各摆一处）',
+      await ev(`!!document.querySelector('.drawer-item[data-k="sound"]') && !!document.querySelector('.drawer-item[data-k="callvoice"]')`));
     ok('抽屉里没有屏幕适配那一行了', await ev(`!document.querySelector('.drawer-item[data-k="screen"]')`));
-    ok('底栏七枚钮（免打扰、天气 2026-11-21 都进来了）', await ev(`document.querySelectorAll('.dw-foot .dw-tool').length`) === 7);
+    ok('底栏六枚钮（天气换成消息提醒，2026-12-15）', await ev(`document.querySelectorAll('.dw-foot .dw-tool').length`) === 6);
     ok('最右那枚＝这台设备（齿轮）', await ev(`!!document.querySelector('.dw-tool[data-k="device"]')`));
     ok('反向对照：齿轮不再挂 perm', await ev(`!document.querySelector('.dw-tool[data-k="perm"]')`));
 
@@ -183,14 +187,25 @@ function getJSON(p) {
     ok('悬浮小窗组＝聊天小窗 / 通话小窗，且设备组里不再有这两行',
       floatKeys.join(',') === 'chatfloat,callfloat' && devKeys.indexOf('chatfloat') < 0 && devKeys.indexOf('callfloat') < 0,
       'float=' + floatKeys.join(','));
-    /* v270：notify／dnd 两行撤掉（侧边栏底栏本来就有这两枚），钉「不在」；weather 用户没点名，仍在。 */
-    ok('反向对照：设置页不再有消息提醒 / 夜间免打扰行',
+    /* v270：notify／dnd 两行撤掉（侧边栏底栏本来就有这两枚），钉「不在」；weather 用户没点名，仍在。
+       2026-12-03：屏幕适配／开屏图片从「设置」组撤走（用户圈图移进美化设置），钉「不在」；
+       底栏按钮本就在路由 wire 分叉里，数据 k 不再有目录行。 */
+    ok('消息提醒行已挪回底栏、设置目录不摆第二条；夜间免打扰行仍不在',
       await ev(`!document.querySelector('#dvList .dv-row[data-k="notify"]') && !document.querySelector('#dvList .dv-row[data-k="dnd"]')`));
-    const devHas = ['sound', 'callset', 'minimax', 'weather', 'screen', 'bootpic', 'lang', 'storage', 'version', 'export', 'import']
+    ok('反向对照：设置页不再有屏幕适配 / 开屏图片 / 底栏按钮行',
+      await ev(`!document.querySelector('#dvList .dv-row[data-k="screen"]') && !document.querySelector('#dvList .dv-row[data-k="bootpic"]') && !document.querySelector('#dvList .dv-row[data-k="barbtn"]')`));
+    const devHas = ['lang', 'storage', 'version', 'export', 'import']
       .every(function (k) { return devKeys.indexOf(k) >= 0; });
-    const devOrder = ['sound', 'minimax', 'weather', 'screen', 'bootpic', 'lang', 'storage', 'version', 'export', 'import']
+    const devOrder = ['lang', 'storage', 'version', 'export', 'import']
       .map(function (k) { return devKeys.indexOf(k); });
-    ok('设备组全在，且 weather 落在 minimax 与 screen 之间',
+    /* 2026-12-05：MiniMax 语音整行搬进侧边栏「这一位」（用户口径），设备组不再摆第二处
+       （抽屉那半由上面 A 段「这一位」三行那一条钉住）。 */
+    ok('反向对照：MiniMax 语音已不在设备组',
+      devKeys.indexOf('minimax') < 0, devKeys.join(','));
+    /* 2026-12-05 同口径：音效设置／通话设置也搬进「这一位」了，设备组不再各留一行。 */
+    ok('反向对照：音效设置 / 通话设置已不在设备组',
+      devKeys.indexOf('sound') < 0 && devKeys.indexOf('callset') < 0, devKeys.join(','));
+    ok('设备组全在，顺序照旧（weather 已撤行）',
       devHas && devOrder.every(function (v, i) { return i === 0 || v > devOrder[i - 1]; }) && devKeys.indexOf('ta') < 0,
       devKeys.join(','));
     ok('至少十行（设备组；并行会话可再加）', (await ev(`document.querySelectorAll('.dv-row').length`)) >= 10,
@@ -236,10 +251,11 @@ function getJSON(p) {
       !!ttlF && /Sans|Heiti|PingFang|system-ui/i.test(ttlF.fam) && ttlF.w === '500', JSON.stringify(ttlF));
 
     console.log('\nB3 子面板 / 子路由返回都落回设置页（v153 的真因）');
-    await ev(`document.querySelector('.dv-row[data-k="sound"]').click()`);
-    await sleep(380);
-    ok('音效设置那层开着', (await ev(`(document.querySelector('.sheet-full .sheet-hd b')||{}).textContent`)) === '音效设置',
-      await ev(`(document.querySelector('.sheet .sheet-hd b')||{}).textContent`));
+    /* 2026-12-05：音效设置那一行已搬去侧边栏「这一位」——从抽屉进，返回仍要落回**设置页**
+       （抽屉从哪一页都开得出来，关掉子面板照旧回原页）。 */
+    await ev(`XZ.openDrawer()`); await sleep(320);
+    await ev(`document.querySelector('.drawer-item[data-k="sound"]').click()`);
+    await sleep(460);
     await ev(`document.querySelector('.sheet-back').click()`);
     await sleep(460);
     ok('返回落回设置页（不是聊天页）',
@@ -263,10 +279,11 @@ function getJSON(p) {
     ok('点顶栏返回键也落回设置页', (await ev(`XZ.view`)) === 'settings',
       await ev(`XZ.view + ' ' + location.hash`));
 
-    console.log('\nC 音效设置那一层');
-    await ev(`document.querySelector('.dv-row[data-k="sound"]').click()`);
-    await sleep(320);
-    ok('打开音效设置', (await ev(`(document.querySelector('.sheet .sheet-hd b')||{}).textContent`)) === '音效设置');
+    console.log('\nC 音效设置那一层（2026-12-05 起入口在侧边栏「这一位」）');
+    await ev(`XZ.openDrawer()`); await sleep(320);
+    await ev(`document.querySelector('.drawer-item[data-k="sound"]').click()`);
+    await sleep(420);
+    ok('打开音效设置', (await ev(`(document.querySelector('.sheet .sheet-hd b')||{}).textContent`)) === '音效设置与通话铃声');
     /* 音效设置 2026-11-21 入 v80 面板骨架：节＝一张 .pcard 卡，节题 .pcard-hd（旧 .sec-hd 退役） */
     ok('音效三节都在', await ev(`document.querySelectorAll('.sheet .pcard-hd').length`) >= 3,
       await ev(`document.querySelectorAll('.sheet .pcard-hd').length`));
@@ -282,7 +299,7 @@ function getJSON(p) {
     /* 2026-11-28 用户口径：「侧边栏把【回复设置】移动到【外观】下面」——
        抽屉里这一行回来了（data-k="perm"），不是「设置」那一格。 */
     ok('抽屉「这一位」里有回复设置一行（排在外观下面）',
-      await ev(`(function(){var g=[].filter.call(document.querySelectorAll('.dw-grp'),function(x){var t=x.querySelector('.dw-gt');return t&&t.textContent==='这一位';})[0];return g?[].map.call(g.querySelectorAll('.drawer-item'),function(e){return e.dataset.k;}).join(','):'';})()`) === 'appearance,perm');
+      await ev(`(function(){var g=[].filter.call(document.querySelectorAll('.dw-grp'),function(x){var t=x.querySelector('.dw-gt');return t&&t.textContent==='这一位';})[0];return g?[].map.call(g.querySelectorAll('.drawer-item'),function(e){return e.dataset.k;}).join(','):'';})()`) === 'appearance,perm,sound,callvoice,askai');
     /* 那行真点得开（抽屉收、整页起），关掉落回**设置页**。 */
     await ev(`document.querySelector('.drawer-item[data-k="perm"]').click()`);
     /* v157：抽屉那行也走 #/ta 路由（不再是弹层）。 */
@@ -298,14 +315,19 @@ function getJSON(p) {
     ok('从回复设置返回落回设置页', (await ev(`XZ.view`)) === 'settings' && (await ev(`!!document.querySelector('.dv-list')`)) === true,
       await ev(`XZ.view`));
 
-    await ev(`document.querySelector('.dv-row[data-k="screen"]').click()`);
+    /* 2026-12-03：屏幕适配一行从「设置 → 这台设备」移进「美化设置 → 页」末尾那节，
+       从美化设置点开；整页壳关掉落回聊天页（美化层被整页壳顶掉）。 */
+    await ev(`XZ.openBeautySettings('dev'); true`);
+    await sleep(500);
+    await ev(`document.querySelector('[data-dev="screen"]').click()`);
     await sleep(420);
     ok('打开的是「屏幕适配」整页', (await ev(`(document.querySelector('.sheet-full .sheet-hd b')||{}).textContent`)) === '屏幕适配');
     ok('两根滑杆＋隐藏开关都在',
       await ev(`!!document.querySelector('#sfTop') && !!document.querySelector('#sfPan') && !!document.querySelector('#sfHide')`));
     await ev(`XZ.closeSheet()`);
     await sleep(280);
-    ok('关掉屏幕适配也回设置页', (await ev(`XZ.view`)) === 'settings', await ev(`XZ.view + ' ' + location.hash`));
+    /* 这一段是在设置页（路由）上开的：整页壳关掉落回设置页，不是聊天页。 */
+    ok('关掉屏幕适配落回设置页', (await ev(`XZ.view`)) === 'settings', await ev(`XZ.view + ' ' + location.hash`));
 
     /* v161：回复设置／外观那几行随「这一位」整组从设置页退场；
        回复设置仍从侧边栏那一行（perm）进 #/ta——上面 D 段已经真点过。 */
@@ -313,7 +335,7 @@ function getJSON(p) {
     ok('反向对照：设置页不再有外观那一行', await ev(`!document.querySelector('.dv-row[data-k="appearance"]')`));
 
     /* v270：notify／dnd 两行从目录撤掉（侧边栏底栏本来就有这两枚），面板仍从侧边栏那两口开；
-       weather 用户没点名，仍在目录里，照旧点得开。 */
+       2026-12-03 weather 按同一口径撤行：侧边栏那枚云雨钮照旧开得出整张天气面板。 */
     for (var t of ['notify', 'dnd']) {
       await ev(`XZ.` + (t === 'notify' ? 'openNotifySettings' : 'openNightPanel') + `()`);
       await sleep(460);
@@ -323,10 +345,11 @@ function getJSON(p) {
       await sleep(260);
       ok(t + ' 关掉仍回设置页', (await ev(`XZ.view`)) === 'settings', await ev(`XZ.view`));
     }
-    await ev(`document.querySelector('.dv-row[data-k="weather"]').click()`);
+    ok('反向对照：设置页不再有天气行', await ev(`!document.querySelector('.dv-row[data-k="weather"]')`));
+    await ev(`XZ.openWeather()`);
     await sleep(460);
     var ttl = await ev(`(document.querySelector('.sheet .sheet-hd b')||{}).textContent`);
-    ok('目录里的 weather 点得开（标题非空）', !!ttl, ttl);
+    ok('侧边栏口的 weather 面板开得开（标题非空）', !!ttl, ttl);
     await ev(`XZ.closeSheet()`);
     await sleep(260);
     ok('weather 关掉仍回设置页', (await ev(`XZ.view`)) === 'settings', await ev(`XZ.view`));
@@ -339,8 +362,9 @@ function getJSON(p) {
     ok('聊天小窗那行开的是整页「悬浮小窗」',
       (await ev(`(document.querySelector('.sheet-full .sheet-hd b')||{}).textContent`)) === '悬浮小窗',
       await ev(`(document.querySelector('.sheet .sheet-hd b')||{}).textContent`));
-    ok('三种模式都在（聊天窗 / 字幕 / 小卡）',
-      (await ev(`document.querySelectorAll('#cfMode button').length`)) === 3);
+    /* 2026-12-05：三档聊天样子之外多了三种陪伴样子（看着你 / 呼吸 / 夜间），共六枚。 */
+    ok('六种模式都在（聊天窗 / 字幕 / 小卡 / 看着你 / 呼吸 / 夜间）',
+      (await ev(`document.querySelectorAll('#cfMode button').length`)) === 6);
     ok('三档大小都在', (await ev(`document.querySelectorAll('#cfSize button').length`)) === 3);
     ok('透明度 / 出现时机 / 位置复位都在',
       await ev(`!!document.querySelector('#cfAlpha') && document.querySelectorAll('#cfWhen button').length===2 && !!document.querySelector('#cfPosReset')`));
