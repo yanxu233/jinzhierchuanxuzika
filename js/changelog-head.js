@@ -10,7 +10,7 @@
   var XZ = window.XZ = window.XZ || {};
 
   XZ.CHANGELOG_HEAD = {
-    "v": "0.3.627",
+    "v": "0.4.00",
     "d": "2026-12-18",
     "name": "表情包面板照 yanio 重排 · 大 emoji 与发送后关闭",
     "items": [
@@ -22,7 +22,7 @@
     "dayCount": 111,
     "today": [
       {
-        "v": "0.3.627",
+        "v": "0.4.00",
         "name": "表情包面板照 yanio 重排 · 大 emoji 与发送后关闭",
         "items": [
           {
