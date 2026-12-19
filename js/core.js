@@ -1800,10 +1800,6 @@
       d.rev = revOf(raw);
       d.savedAt = savedAtOf(raw);
     }
-    /* 旧档里已经是「卸载」状态的功能（settings.feats[id] === false）：
-       2026-12-15 起卸载要真删数据并清按人权限，补跑一次（幂等）——不然升级前
-       收起的商场/信件等数据还在，面板写着「已卸载 · 数据已清」却是假的。 */
-    featSanitizeLoaded(d);
     /* 小玩意出厂频率下调（2026-12-16 用户：「撒爱心、纸飞机、吹泡泡、放烟花、揉精神体
        频率都过高了」）：老档的 settings 会把当年出厂值原样存下来，光改 defaults()
        救不到已有存档。这里一次性把「还停在旧出厂值」的九格（含 byCid 里复制过去的）
@@ -3391,19 +3387,19 @@
      ⚠ cards 走 lib（字卡库），不是底栏的 cards；spirit/rua 共用 spirit。 */
   var FEAT_ROUTE = {
     divine: 'divine',
-    cards: 'lib',
     letter: 'letter',
     period: 'period',
     records: 'records', 'records/calls': 'records',
     spirit: 'spirit', rua: 'spirit',
-    shop: 'gift', takeout: 'takeout'
+    shop: 'gift', takeout: 'takeout',
+    radio: 'radio'
   };
   XZ.featRouteOf = function (raw) { return FEAT_ROUTE[raw] || ''; };
-  /* 读一枚功能：缺键＝开；只有明确写 false 才算「已卸载」（导入档里一个字符串不算）。
+  /* 读一枚功能：缺键＝开；只有明确写 false 才算「已关闭」（导入档里一个字符串不算）。
      per:true 的几枚带 cid 时再读这一位的例外；不带 cid 只看全局（CSS/属性那一路
      与老调用都不该被「当前是谁」带着变）。
-     ⚠ 整台设备上写 false 现在代表**真的卸载**（2026-12-15）：入口与深链全关、
-     按人例外一并清掉、这项功能的本机数据也删掉（见 featSet 里的 featUninstallData）。 */
+     ⚠ 整台设备上写 false＝**关闭**（2026-12-19 重做）：这个功能对用户与联系人一起关掉，
+     入口、深链、TA 的自动动作全停；数据与按人设置原样保留，打开就原样回来。 */
   XZ.featOn = function (id, cid) {
     var m = FEAT_MAP[id];
     if (!m) return true;
@@ -3416,18 +3412,18 @@
     if (pf && typeof pf === 'object' && !Array.isArray(pf) && pf[id] === false) return false;
     return true;
   };
-  /* 这项功能在这台设备上装着没有（不管按人例外）。监视与联系人权限只认装着的那几枚，
-     已卸载的功能连「能用」列表都不该出现（2026-12-15）。 */
+  /* 这项功能在这台设备上开着没有（不管按人例外）。监视与联系人权限只认开着的那几枚，
+     已关闭的功能连「能用」列表都不该出现。 */
   XZ.featInstalled = function (id) {
     return !!FEAT_MAP[id] && XZ.featOn(id);
   };
-  /* 系统权限（XZ.PERMS）是否还成立：它挂在某个功能上、而那个功能已卸载时，
+  /* 系统权限（XZ.PERMS）是否还成立：它挂在某个功能上、而那个功能已关闭时，
      这条权限也不存在了（监视的「能做」与置灰提示都按它滤）。 */
   XZ.permAvailable = function (permId) {
     var gate = PERM_FEAT[permId];
     return !gate || XZ.featOn(gate);
   };
-  /* 为什么收着：''＝开着，device＝这台设备收着，person＝只对这位收着。
+  /* 为什么关着：''＝开着，device＝这台设备关着，person＝只对这位关着。
      「这一位的权限」页与回复设置的置灰句都从这里取，别各自猜。 */
   XZ.featOffReason = function (id, cid) {
     var m = FEAT_MAP[id];
@@ -3436,110 +3432,9 @@
     if (m.per && cid && !XZ.featOn(id, cid)) return 'person';
     return '';
   };
-  /* 卸载时顺手清掉这项功能的本机数据（2026-12-15，用户：「把功能开关设计成真的可以
-     卸载功能」「已卸载的功能，联系人也没有使用权限了」）。只动这项功能专属的桶；
-     字卡/聊天正文/K 线这些别的功能还在用的数据一个字不碰。删完重新装回来是出厂空白。 */
-  function featClearPersonFeats(id, target) {
-    var data = target || XZ.data;
-    var by = data && data.settings && data.settings.byCid;
-    if (!by || typeof by !== 'object') return;
-    Object.keys(by).forEach(function (cid) {
-      var o = by[cid];
-      if (!o || !o.feats || typeof o.feats !== 'object') return;
-      delete o.feats[id];
-      if (!Object.keys(o.feats).length) delete o.feats;
-    });
-  }
-  function featUninstallData(id, target) {
-    var d = target || XZ.data;
-    if (!d) return;
-    var S = d.settings || (d.settings = {});
-    function fresh(k) {
-      try { return JSON.parse(JSON.stringify(defaults()[k])); } catch (e) { return d[k]; }
-    }
-    switch (id) {
-      case 'gift':
-        delete d.gifts;
-        d.myShopGoods = fresh('myShopGoods');
-        d.giftStock = {}; d.giftRecentCats = fresh('giftRecentCats');
-        d.giftNow = {}; d.giftAutoDay = {};
-        delete S.giftAutoCfg;
-        break;
-      case 'takeout':
-        d.takeout = {}; d.takeoutAuto = fresh('takeoutAuto');
-        d.takeoutNow = {}; d.myTakeoutGoods = fresh('myTakeoutGoods');
-        delete S.takeoutAutoCfg;
-        break;
-      case 'rp':
-        d.rpDay = fresh('rpDay');
-        break;
-      case 'ask':
-        d.askHistGroups = {};
-        delete S.askBank;
-        break;
-      case 'sticker':
-        d.stkFav = {}; d.myStk = fresh('myStk');
-        break;
-      case 'sched':
-        d.dlLib = fresh('dlLib'); d.dlPreset = fresh('dlPreset'); d.dlDrawers = fresh('dlDrawers');
-        break;
-      case 'status':
-        d.misc = fresh('misc'); d.miscDrawers = fresh('miscDrawers');
-        break;
-      case 'letter':
-        d.letters = []; d.mailAt = {}; d.mailNextAt = 0; d.mailReplyAt = 0; d.mailReplyCid = '';
-        d.mailReplyAtByCid = {}; d.mailReplyToByCid = {};
-        break;
-      case 'bank':
-        S.rpWalletByCid = {};
-        break;
-      case 'lib':
-        d.groups = []; d.cardSrc = {}; d.libDrawers = {};
-        break;
-      case 'period':
-        d.period = fresh('period');
-        break;
-      case 'cardlib':
-        d.dlLib = fresh('dlLib'); d.dlPreset = fresh('dlPreset'); d.dlDrawers = fresh('dlDrawers');
-        d.misc = fresh('misc'); d.miscDrawers = fresh('miscDrawers');
-        d.toy = fresh('toy'); d.toyPreset = fresh('toyPreset');
-        break;
-      case 'records':
-        d.calls = [];
-        break;
-      case 'spirit':
-        d.spirit = {};
-        break;
-      case 'minimax':
-        d.minimax = fresh('minimax');
-        break;
-      case 'askai':
-        d.askAI = {};
-        break;
-      case 'callset':
-        d.callAt = 0; d.callSettingsBy = {}; d.callBoostBy = {};
-        delete S.call;
-        break;
-      case 'sound':
-        delete S.sounds;
-        break;
-    }
-  }
-  /* 载入时把「已卸载」功能的残留数据与按人例外补清一遍（旧档升级用，幂等）。 */
-  function featSanitizeLoaded(d) {
-    if (!d || !d.settings) return;
-    var f = d.settings.feats;
-    if (!f || typeof f !== 'object' || Array.isArray(f)) return;
-    XZ.FEATS.forEach(function (m) {
-      if (f[m.id] === false) {
-        featClearPersonFeats(m.id, d);
-        featUninstallData(m.id, d);
-      }
-    });
-  }
-  /* 写一枚功能：整台设备打开＝装回来（删掉 false 键，回到出厂）；整台设备关掉＝**卸载**
-     （落 false ＋ 清按人例外 ＋ 清这项功能的本机数据）。per:true 带 cid 时只写这一位的
-     例外，而且只有这台设备还装着时才允许写——已卸载的功能不能给某一位单独开权限。 */
+  /* 写一枚功能（一个纯开关）：整台设备打开＝删掉 false 键恢复可用；整台设备关掉＝落 false，
+     功能对用户与联系人一起停用。**不删数据、不清按人设置**——再打开原样回来。
+     per:true 带 cid 时只写这一位的例外，而且只有这台设备还开着时才允许写。 */
   XZ.featSet = function (id, on, cid) {
     var m = FEAT_MAP[id];
     if (!m) return false;
@@ -3555,13 +3450,7 @@
     f = owner.feats;
     if (!f || typeof f !== 'object' || Array.isArray(f)) f = owner.feats = {};
     if (on) delete f[id];
-    else {
-      f[id] = false;
-      if (!(m.per && cid)) {
-        featClearPersonFeats(id);
-        featUninstallData(id);
-      }
-    }
+    else f[id] = false;
     if (on && !Object.keys(f).length) delete owner.feats;
     XZ.featsApply();
     XZ.touch();
@@ -4940,9 +4829,10 @@
      信件、牌面、输入框里有的是用户自己写的字，一个字都不许换。 */
   var TA_ORIG = (typeof WeakMap === 'function') ? new WeakMap() : null;
   var TA_SKIP = [
-    /* ① 正文：聊天记录、字卡卡面、信件、牌面、抽屉里那些卡 */
+    /* ① 正文：聊天记录、字卡卡面、信件、牌面、抽屉里那些卡、纸飞机纸条（主字卡原文） */
     '.msg', '.msg-bubble', '.askc', '.cd-card', '.cd-body', '#libBody',
     '.lt-paper', '.mail-row', '.letter-full', '.pk-i',
+    '.pt-note-tx', '.pt-note-card-tx',
     /* ② 名字槽与「用户写的/库里的话」——名字可能就叫「他」，预览里那行是**消息原文** */
     '.cx-name', '.c-nm', '.c-sub', '.pf-nm', '.pf-daily', '.pf-state',
     '.wtxt', '.lt-hd .to', '.lt-sign',
@@ -6310,6 +6200,7 @@
        这一枚管的是「我能不能挑它发出去」——
        停用的组卡还在库里，就还能翻出来发；别的联系人的专属组不给我看。 */
   XZ.libGroups = function (cid) {
+    if (XZ.featOn && !XZ.featOn('lib')) return [];
     var id = cid || XZ.contactId();
     return XZ.groups().filter(function (g) {
       if (!g || g.category !== '主字卡') return false;
@@ -6327,6 +6218,8 @@
      第三参 chat（2026-11-28 绑群配套）：这句话落在哪本会话——绑给群的专属按它判。 */
   XZ.pool = function (arg, cid, chat) {
     var out = [];
+    /* 功能开关：字卡库整枚关掉＝这一池一张都抽不到（用户与 TA 一起停）。 */
+    if (XZ.featOn && !XZ.featOn('lib')) return out;
     var byGroup = arg && typeof arg === 'object' ? arg.group : '';
     var inDrawer = XZ.drawerFilter(cid);
     XZ.groups().forEach(function (g) {
@@ -6349,6 +6242,7 @@
      返回 [{ card, group }]，停用卡、私有册子与抽屉/组闸的规矩跟 XZ.pool 一致。 */
   XZ.poolAt = function (cid, chat) {
     var out = [];
+    if (XZ.featOn && !XZ.featOn('lib')) return out;
     var who = cid || XZ.contactId();
     var inDrawer = XZ.drawerFilter(who);
     XZ.groups().forEach(function (g) {
@@ -6379,6 +6273,7 @@
   /* 主字卡池按书分组：过滤口径与 XZ.pool('main', cid, chat) 逐条一致。 */
   function poolMainByBook(cid, chat) {
     var out = { mass: [], public: [], own: [] };
+    if (XZ.featOn && !XZ.featOn('lib')) return out;
     var inDrawer = XZ.drawerFilter(cid);
     XZ.groups().forEach(function (g) {
       if (!XZ.groupUsableFor(g, cid, chat)) return;
@@ -6563,6 +6458,9 @@
      pickCatAt（2026-11-18）多带两枚：这张是从哪一本书（公用/专属）、哪个组抽出来的。
      表情收纳要凭这两枚把 TA 用过的卡归回原架子——只给一个字符串就不知道它属于谁。 */
   XZ.pickCatAt = function (cat, cid, chat) {
+    if (XZ.featOn && !XZ.featOn('lib')) return null;
+    if (XZ.featOn && cat === '表情包' && !XZ.featOn('sticker')) return null;
+    if (XZ.featOn && cat === '语音' && !XZ.featOn('mic')) return null;
     var who = cid || XZ.contactId();
     var pool = [];
     var inDrawer = XZ.drawerFilter(who);
@@ -6617,13 +6515,15 @@
       return { card: p.card, book: p.book };
     }
     var k, t;
-    if (hit('stickerProb', 10, 'mediaWhole') && (k = mediaOf('表情包')))
+    var stkOn = !XZ.featOn || XZ.featOn('sticker');
+    var micOn = !XZ.featOn || XZ.featOn('mic');
+    if (stkOn && hit('stickerProb', 10, 'mediaWhole') && (k = mediaOf('表情包')))
       return { text: '', extra: { kind: 'image', imgKind: 'sticker', media: k.key }, label: '[表情包]',
         cat: '表情包', card: k.card, book: k.book };
     if (hit('imageProb', 5, 'mediaWhole') && (k = mediaOf('图片')))
       return { text: '', extra: { kind: 'image', imgKind: 'image', media: k.key }, label: '[图片]',
         cat: '图片', card: k.card, book: k.book };
-    if (hit('voiceProb', 5, 'mediaWhole') && (k = mediaOf('语音'))) {
+    if (micOn && hit('voiceProb', 5, 'mediaWhole') && (k = mediaOf('语音'))) {
       /* 真时长优先（2026-11-30）：库里录的时候记了秒数就用它，
          老档/导入没记的才现掷一个展示值——不再让真语音配假秒数。 */
       var vd = XZ.voiceDurOf(k.card) || (1 + Math.floor(Math.random() * 9));
@@ -6659,13 +6559,15 @@
       return { card: p.card, book: p.book };
     }
     var k, t;
-    if ((k = mediaOf('表情包')))
+    var stkOn2 = !XZ.featOn || XZ.featOn('sticker');
+    var micOn2 = !XZ.featOn || XZ.featOn('mic');
+    if (stkOn2 && (k = mediaOf('表情包')))
       return { text: '', extra: { kind: 'image', imgKind: 'sticker', media: k.key }, label: '[表情包]',
         cat: '表情包', card: k.card, book: k.book };
     if ((k = mediaOf('图片')))
       return { text: '', extra: { kind: 'image', imgKind: 'image', media: k.key }, label: '[图片]',
         cat: '图片', card: k.card, book: k.book };
-    if ((k = mediaOf('语音')))
+    if (micOn2 && (k = mediaOf('语音')))
       return { text: '', extra: { kind: 'voice', media: k.key, dur: 1 + Math.floor(Math.random() * 9) }, label: '[语音]',
         cat: '语音', card: k.card, book: k.book };
     if ((t = textOf('emoji')))
@@ -6709,6 +6611,7 @@
      池子只认 `idb:` 钥匙（跟 mediaOf 同一条课：内联 data: 的大图不进消息）。
      返回 null＝这条不带图；返回 { extra, label, cat, picks } 供回话链拼装与表情收纳。 */
   XZ.tsAttach = function (cid, text) {
+    if (XZ.featOn && !XZ.featOn('lib')) return null;
     var s = XZ.settingsOf(cid);
     /* tsOn 与权限中心的「附带图片」是同一枚键，只看这一枚。
        别再叠 mediaWhole（「整条换成图或语音」）：那是并列的另一枚开关，
@@ -6825,6 +6728,7 @@
      · 落 wantDrawAt[类别]＝现在，冷却从这一刻起算（两种模式共用一本钟）。
      返回 { ok, n } 或 { ok:false, why:'empty' }（池子空，抽不了）。 */
   XZ.stkWantDraw = function (cid, cat, who) {
+    if (XZ.featOn && (!XZ.featOn('sticker') || !XZ.featOn('lib'))) return { ok: false, why: 'feat' };
     var id = cid || XZ.contactId();
     if (XZ.STK_FAV_CATS.indexOf(cat) < 0) return { ok: false, why: 'cat' };
     var by = who === 'me' ? 'me' : 'ta';
@@ -6913,6 +6817,7 @@
      改成面板里点一下、TA 随机抽一屉（XZ.stkWantDraw），老设置键 stkWantPct 由此作废，
      档里留着也不认。判定只此一处，返回是否收进去了，调用方只当通知。 */
   XZ.stkFavCollect = function (cid, med) {
+    if (XZ.featOn && !XZ.featOn('sticker')) return '';
     if (!XZ.permOn('stkFav', cid)) return '';
     if (!med || typeof med !== 'object') return '';
     if (XZ.STK_FAV_CATS.indexOf(med.cat) < 0) return '';
@@ -7835,6 +7740,8 @@
      动作条放进常驻底栏（opts.foot）——信纸铺满一屏，按钮不跟着信滚走。 */
   XZ.openLetterSheet = function (m, opts) {
     if (!m || typeof XZ.sheet !== 'function') return;
+    var lfCid = XZ.letterCid ? XZ.letterCid(m) : XZ.contactId();
+    if (XZ.featGuard ? !XZ.featGuard('letter', lfCid) : (XZ.featOn && !XZ.featOn('letter', lfCid))) return;
     opts = opts || {};
     /* 信已经摊开在眼前＝信箱那几条横幅全收掉（言字卡进信箱/读信收横幅同口径） */
     if (XZ.notify && XZ.notify.dismissSrc) XZ.notify.dismissSrc('letter');
@@ -7930,9 +7837,11 @@
 
   /* 每封未读信只掷一次；命中后延迟重查页面，避免进页与来信各掷一次。 */
   XZ.maybePushLetter = function (cid, delay) {
-    var c = XZ.mailCfg();
-    if (!c.pushOn || c.pushPct <= 0) return false;
     var who = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('letter', who)) return false;
+    if (XZ.permOn && !XZ.permOn('mailPush', who)) return false;
+    var c = XZ.mailCfg(who);
+    if (!c.pushOn || c.pushPct <= 0) return false;
     var m = XZ.letterBook(who).filter(function (l) {
       return l && l.from === 'ta' && !l.read;
     })[0];
@@ -8027,6 +7936,7 @@
     opts = opts || {};
     var isReply = kind === 'reply';
     var who = opts.cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('letter', who)) return null;
     var l = {
       id: XZ.uid('l'),
       from: 'ta',
@@ -8133,6 +8043,7 @@
       var who = list[i].id;
       /* 群不写信（2026-11-21）：来信按人各一本，群里没有「他」给谁落笔。 */
       if (list[i].kind === 'group') continue;
+      if (XZ.featOn && !XZ.featOn('letter', who)) continue;
       var c = XZ.mailCfg(who);
       var at = XZ.data.mailAt[who];
       if (typeof at !== 'number' || !isFinite(at) || at <= 0) {
@@ -8197,6 +8108,7 @@
       var target = r.cid;
       XZ.mailReplyDel(target);
       dirty = true;
+      if (XZ.featOn && !XZ.featOn('letter', target)) return;
       var rb = XZ.planLetter(target);
       if (rb) {
         /* 回的是排期那一封，不是回信到达时又新寄出的另一封；老档没有 target 时回落最近一封。 */
@@ -8220,6 +8132,7 @@
      它是给人看样子的（机制本身没变），所以盖 test、不进今日计数。 */
   XZ.mailTest = function (kind, cid) {
     var who = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('letter', who)) return null;
     var text = kind === 'reply' ? XZ.planLetter(who) : XZ.letterBody(who);
     if (!text) return null;
     return XZ.mailDeliver(text, kind === 'reply' ? 'reply' : 'proactive',
@@ -9892,6 +9805,7 @@
   XZ.dailyPoolByBook = function (cid) {
     cid = cid || XZ.contactId();
     var out = { mass: [], public: [], own: [] };
+    if (XZ.featOn && (!XZ.featOn('status', cid) || !XZ.featOn('lib'))) return out;
     var inDrawer = XZ.drawerFilter(cid);
     XZ.groups().forEach(function (g) {
       if (!g || !DAILY_CATS[g.category]) return;
@@ -10025,6 +9939,7 @@
     cid = cid || XZ.contactId();
     /* 群聊没有今日留言（2026-12-05）：群不是一个会话的联系人对象，回不了、也不排钟。 */
     if (XZ.isGroup && XZ.isGroup(cid)) return { ok: false, why: 'group' };
+    if (XZ.featOn && (!XZ.featOn('status', cid) || !XZ.featOn('lib'))) return { ok: false, why: 'feat' };
     var e = XZ.dailyEntry(new Date().toDateString(), cid);
     if (e.mine) return { ok: false, why: 'done' };
     e.mine = String(text || '').trim();
@@ -10073,6 +9988,7 @@
       if (!c || !c.id) return;
       /* 群聊不投今日留言卡（2026-12-05）：群不是一位联系人，没有「今日那句」这回事。 */
       if (XZ.isGroup && XZ.isGroup(c.id)) return;
+      if (XZ.featOn && (!XZ.featOn('status', c.id) || !XZ.featOn('lib'))) return;
       XZ.dailyEnsure(c.id);
       var e = XZ.dailyEntry(today, c.id);
       if (!e.text) return;
@@ -10101,6 +10017,7 @@
     cids.forEach(function (cid) {
       /* 群聊不递今日留言（2026-12-05）：老档里落在群名下的账也一并跳过。 */
       if (XZ.isGroup && XZ.isGroup(cid)) return;
+      if (XZ.featOn && (!XZ.featOn('status', cid) || !XZ.featOn('lib'))) return;
       var cfg = XZ.dailyCfg(cid);
       (byCid[cid] || []).forEach(function (e) {
         if (!e || e.taDone || !e.taAt) return;
@@ -10899,6 +10816,7 @@
   XZ.miscPoolByBook = function (kind, cid) {
     kind = kind || 'status';
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('cardlib')) return [];
     var out = [], seen = {};
     function put(c, book) { if (seen[c]) return; seen[c] = 1; out.push({ card: c, book: book }); }
     var p = XZ.miscPreset(kind);
@@ -11218,6 +11136,7 @@
   XZ.toyPool = function (kind, cid) {
     kind = toyKind(kind);
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('cardlib')) return [];
     var out = [], seen = {};
     function put(s) {
       var t = typeof s === 'string' ? s.trim() : '';
@@ -11330,6 +11249,7 @@
   /* 调完间隔/概率让钟立刻照新间隔重排（改配置的输入框 change 里叫）。 */
   XZ.statusAutoReschedule = function (cid) {
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('status', cid)) return;
     statusSetNextAt(cid, Date.now() + statusGapMs(cid));
     XZ.touch();
   };
@@ -11340,6 +11260,7 @@
   XZ.rollStatus = function (cid, opts) {
     var c = XZ.contact(cid);
     if (!c) return '';
+    if (XZ.featOn && (!XZ.featOn('status', c.id) || !XZ.featOn('cardlib'))) return c.status || '';
     /* 群聊不是一位联系人：不给群抽状态，也不往状态历史里落群的账。 */
     if (c.kind === 'group' || (XZ.isGroup && XZ.isGroup(c.id))) return '';
     var next = XZ.pickMisc('status', null, c.id);
@@ -11374,6 +11295,7 @@
     (list || []).forEach(function (c) {
       if (!c || !c.id) return;
       if (c.kind === 'group' || (XZ.isGroup && XZ.isGroup(c.id))) return;
+      if (XZ.featOn && (!XZ.featOn('status', c.id) || !XZ.featOn('cardlib'))) return;
       if (!XZ.permOn('statusAuto', c.id)) return;
       var pool = XZ.miscPool('status', c.id);
       if (!c.status) {
@@ -11423,6 +11345,7 @@
   XZ.myStatusPost = function (cid, text) {
     var c = cid || XZ.contactId();
     if (XZ.isGroup && XZ.isGroup(c)) return null;
+    if (XZ.featOn && !XZ.featOn('status', c)) return null;
     var s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!s) return null;
     var m = XZ.data.misc || (XZ.data.misc = {});
@@ -11435,6 +11358,7 @@
   };
   XZ.myStatusDel = function (cid, id) {
     var c = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('status', c)) return false;
     var m = XZ.data.misc || {};
     if (!Array.isArray(m.statusLog)) return false;
     for (var i = 0; i < m.statusLog.length; i++) {
@@ -11648,6 +11572,7 @@
   /* 改完间隔/概率立刻照新区间重排当前这一位的下一次日程更新。 */
   XZ.dlAutoReschedule = function (cid) {
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('sched', cid)) return;
     var d = XZ.data.dailylife || {};
     var cur = d[cid] && d[cid].cur;
     if (cur) cur.nextAt = Date.now() + dlGapMs(cid);
@@ -11757,6 +11682,7 @@
      系统预设＝大众（出厂那本），公用书→公用，专属书→专属。 */
   function dlPoolByBook(kind, cid) {
     var out = [], seen = {};
+    if (XZ.featOn && !XZ.featOn('cardlib')) return [];
     function put(s, book) { if (!s || seen[s]) return; seen[s] = 1; out.push({ card: s, book: book }); }
     var p = XZ.dlPreset();
     if (p.use !== false) {
@@ -12085,6 +12011,7 @@
     return mine ? mine.slice().reverse() : [];
   };
   XZ.dlMinePost = function (cid, o) {
+    if (XZ.featOn && !XZ.featOn('sched', cid || XZ.contactId())) return null;
     var mine = dlMineBucket(cid);
     if (!mine) return null;
     o = o || {};
@@ -12104,6 +12031,7 @@
     return e;
   };
   XZ.dlMineDel = function (cid, id) {
+    if (XZ.featOn && !XZ.featOn('sched', cid || XZ.contactId())) return false;
     var mine = dlMineBucket(cid);
     if (!mine) return false;
     for (var i = 0; i < mine.length; i++) {
@@ -12160,6 +12088,10 @@
   XZ.dlRefresh = function (cid, say) {
     var c = cid || XZ.contactId();
     if (XZ.isGroup && XZ.isGroup(c)) return { place: '', action: '', msg: '', t: 0, nextAt: 0 };
+    if (XZ.featOn && (!XZ.featOn('sched', c) || !XZ.featOn('cardlib'))) {
+      var dv = XZ.data && XZ.data.dailylife && XZ.data.dailylife[c];
+      return (dv && dv.cur) || { place: '', action: '', msg: '', t: 0, nextAt: 0 };
+    }
     var d = XZ.data.dailylife || (XZ.data.dailylife = {});
     if (!d[c] || typeof d[c] !== 'object') d[c] = { cur: null, log: [] };
     if (!Array.isArray(d[c].log)) d[c].log = [];
@@ -12221,6 +12153,7 @@
     var d = XZ.data.dailylife || {};
     Object.keys(d).forEach(function (cid) {
       if (XZ.isGroup && XZ.isGroup(cid)) return;
+      if (XZ.featOn && (!XZ.featOn('sched', cid) || !XZ.featOn('cardlib'))) return;
       if (!XZ.permOn('dlAuto', cid)) return;
       var cur = d[cid] && d[cid].cur;
       if (!cur || !cur.nextAt || Date.now() < cur.nextAt) return;
@@ -12373,6 +12306,7 @@
      所以 cid 是参数不是现场取）。这里只负责收下与按概率回一句；
      TA 主动送礼物是另一条独立行为，见 XZ.giftAutoTry，绝不在这里回赠。 */
   XZ.giftRespond = function (cid, mid) {
+    if (XZ.featOn && !XZ.featOn('gift', cid || XZ.contactId())) return null;
     var c = XZ.chat(cid);
     var m = (c.msgs || []).filter(function (x) { return x && x.id === mid; })[0];
     if (!m || (m.kind !== 'gift' && m.kind !== 'giftbox') || m.from !== 'me') return null;
@@ -12393,6 +12327,7 @@
      ⚠ 这里是 TA 送、我收，他补的是**送礼方**的话（giftSayOn 第三参 'in'）；
        写成「收下啦，我很喜欢」就成了他说自己收下（2026-12-06 用户报的毛病）。 */
   XZ.giftClaim = function (cid, mid) {
+    if (XZ.featOn && !XZ.featOn('gift', cid || XZ.contactId())) return false;
     var c = XZ.chat(cid);
     var m = (c.msgs || []).filter(function (x) { return x && x.id === mid; })[0];
     if (!m || (m.kind !== 'gift' && m.kind !== 'giftbox') || m.from !== 'ta') return false;
@@ -12437,6 +12372,7 @@
   ];
   XZ.giftRefuse = function (cid, mid) {
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('gift', cid)) return null;
     var c = XZ.chat(cid);
     var m = (c.msgs || []).filter(function (x) { return x && x.id === mid; })[0];
     if (!m || m.from !== 'ta') return null;
@@ -12590,6 +12526,8 @@
   /* 落一张卡。opts.by='ta' ＝ TA 发的心愿卡（不惊动回复链）。 */
   XZ.wishSend = function (cid, raw, opts) {
     opts = opts || {};
+    var wantDomain = raw && raw.domain === 'takeout' ? 'takeout' : 'gift';
+    if (XZ.featOn && !XZ.featOn(wantDomain)) return null;
     var w = XZ.wishBuild(raw);
     if (!w) return null;
     cid = cid || XZ.contactId();
@@ -12772,6 +12710,7 @@
     (c.msgs || []).forEach(function (x) { if (x && x.id === mid) m = x; });
     var w = XZ.wishOf(m);
     if (!w || !w.ask || m.from !== 'ta') return false;
+    if (XZ.featOn && !XZ.featOn(w.domain === 'takeout' ? 'takeout' : 'gift')) return false;
     if (w.status !== 'open' && w.status !== 'declined') return false;
     var it = (w.items && w.items[0]) || {};
     if (w.domain === 'takeout') {
@@ -12808,6 +12747,7 @@
     (c.msgs || []).forEach(function (x) { if (x && x.id === mid) m = x; });
     var w = XZ.wishOf(m);
     if (!w || !w.ask || m.from !== 'ta' || w.status !== 'open') return false;
+    if (XZ.featOn && !XZ.featOn(w.domain === 'takeout' ? 'takeout' : 'gift')) return false;
     w.status = 'declined';
     w.doneAt = Date.now();
     /* 我拒的是「这次」，不是「这件」：卡上「买给他」还在，想改主意随时点。 */
@@ -15515,6 +15455,7 @@
      送达另走 notifyFor 推一条：XZ.push 本身不发通知（通知都是调用点自己发的），
      外卖原先只落小票卡，挂后台或停在别的会话就完全没动静。 */
   XZ.takeoutSettle = function (cid) {
+    if (XZ.featOn && !XZ.featOn('takeout')) return false;
     var c = cid || XZ.contactId();
     var all = XZ.data.takeout;
     var list = (all && Array.isArray(all[c])) ? all[c] : [];
@@ -15880,6 +15821,7 @@
       outcome: '', startAt: Date.now(), connAt: 0, endAt: 0, durationMs: 0, lines: []
     };
     if (typeof member === 'string' && member.trim()) rec.member = member.trim();
+    if (XZ.featOn && !XZ.featOn('records')) { rec.unlogged = 1; return rec; }
     var arr = XZ.calls();
     arr.push(rec);
     if (arr.length > XZ.CALLS_MAX) arr.splice(0, arr.length - XZ.CALLS_MAX);
@@ -16273,6 +16215,7 @@
      口径照 XZ.pickCatAt（停用的组抽不到、私有册子不进、专属只给这一位）；
      要「一手 n 张不重样」＝整池收齐再洗，不能一张一张掷。 */
   XZ.callGreetPool = function (cid, n) {
+    if (XZ.featOn && !XZ.featOn('lib')) return [];
     var who = cid || XZ.contactId();
     n = Math.max(1, Math.round(Number(n) || 1));
     var voice = [];
@@ -16286,7 +16229,7 @@
       });
     });
     var out = [], i, j, t;
-    if (voice.length) {
+    if (voice.length && (!XZ.featOn || XZ.featOn('mic'))) {
       for (i = voice.length - 1; i > 0; i--) { j = Math.floor(Math.random() * (i + 1)); t = voice[i]; voice[i] = voice[j]; voice[j] = t; }
       voice.slice(0, n).forEach(function (k) {
         out.push({ voice: true, media: k, text: '', dur: 1 + Math.floor(Math.random() * 9) });
@@ -16301,6 +16244,10 @@
      不用 setTimeout——刷新/切后台钟死了账还在。到点触发在 view-chuanxun 的 XZ.callTick
      （30 秒一拍的心跳里调），这里只管写钟。 */
   XZ.callSchedule = function (cid) {
+    if (XZ.featOn && !XZ.featOn('callset')) {
+      if (XZ.data) XZ.data.callAt = 0;
+      return 0;
+    }
     var c = XZ.callCfg(cid || undefined);
     var lo = Math.max(0.05, c.incomingMin), hi = Math.max(lo, c.incomingMax);
     XZ.data.callAt = Date.now() + (lo + Math.random() * (hi - lo)) * 60000;
@@ -16424,7 +16371,7 @@
      老字节仍兼容保留）存的是原生 File、pllyr: 是纯文本、rp-cover 空串是删除标记，
      都不是 data:image/audio 开头，自然不会被转换。要拿原生 Blob 的读取方传 raw=true。 */
   function dataUrlToBlob(s) {
-    if (typeof s !== 'string' || !/^data:(image|audio)\//i.test(s)) return null;
+    if (typeof s !== 'string' || !/^data:(image|audio|font)\//i.test(s)) return null;
     var comma = s.indexOf(',');
     if (comma < 0) return null;
     var head = s.slice(0, comma), body = s.slice(comma + 1);
@@ -16443,6 +16390,14 @@
       return new Blob([arr], { type: mime });
     } catch (e) { return null; }   /* 转不动就原样存，别把这张图弄丢 */
   }
+  /* 把 Uint8Array 编成 base64（分块拼，别用 apply 把整个大文件摊进参数栈）。 */
+  function bytesToBase64(u8) {
+    var s = '', CH = 0x8000, i;
+    for (i = 0; i < u8.length; i += CH) {
+      s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    }
+    return btoa(s);
+  }
   function blobToDataUrl(b, done) {
     var fin = false, timer = 0;
     function end(s) {
@@ -16451,18 +16406,91 @@
       if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
       done(s);
     }
-    try {
-      var fr = new FileReader();
-      /* 个别安卓 WebView（小米 17T Pro 等新系统）从 IDB 读出的 Blob 在
-         FileReader.readAsDataURL 上会失败或一直不回调：给一个超时，
-         转不出来就把原生 Blob 交回调用方（media.url 会退成 objectURL，图照旧看得见）。 */
-      timer = setTimeout(function () { try { fr.abort(); } catch (e) {} end(''); }, 1600);
-      fr.onload = function () { end(String(fr.result || '')); };
-      fr.onerror = function () { end(''); };
-      fr.onabort = function () { end(''); };
-      fr.readAsDataURL(b);
-    } catch (e) { end(''); }
+    function viaFR() {
+      try {
+        var fr = new FileReader();
+        /* 个别安卓 WebView（小米 17T Pro 等新系统）从 IDB 读出的 Blob 在
+           FileReader.readAsDataURL 上会失败或一直不回调：给一个超时，
+           转不出来就把原生 Blob 交回调用方（media.url 会退成 objectURL，图照旧看得见）。 */
+        timer = setTimeout(function () { try { fr.abort(); } catch (e) {} end(''); }, 1600);
+        fr.onload = function () { end(String(fr.result || '')); };
+        fr.onerror = function () { end(''); };
+        fr.onabort = function () { end(''); };
+        fr.readAsDataURL(b);
+      } catch (e) { end(''); }
+    }
+    /* 2026-12-19（摩托罗拉 G100 传字体卡住）：个别 WebView 的 FileReader
+       对用户选的文件/本机 Blob 会失败或挂死；有 Blob.arrayBuffer 就走字节
+       直读再 base64，FileReader 只作旧环境兜底。 */
+    if (b && typeof b.arrayBuffer === 'function') {
+      timer = setTimeout(function () { end(''); }, 8000);
+      Promise.resolve(b.arrayBuffer()).then(function (buf) {
+        if (fin) return;
+        try {
+          end('data:' + ((b && b.type) || 'application/octet-stream') + ';base64,' +
+            bytesToBase64(new Uint8Array(buf)));
+        } catch (e) { end(''); }
+      }, function () {
+        if (fin) return;
+        if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
+        viaFR();
+      });
+      return;
+    }
+    viaFR();
   }
+  /* 读用户选中的文本文件：优先 Blob.text() / arrayBuffer()+TextDecoder，
+     避开个别安卓 WebView 会失败或一直不回调的 FileReader.readAsText
+     （2026-12-19 摩托罗拉 G100 传字体 CSS 没反应 / 卡住）；FileReader 只作兜底并带超时。 */
+  XZ.readTextFile = function (file) {
+    if (!file) return Promise.resolve('');
+    function decode(u8) {
+      if (typeof TextDecoder !== 'undefined') {
+        try { return new TextDecoder('utf-8').decode(u8); } catch (e) {}
+      }
+      var s = '';
+      for (var i = 0; i < u8.length; i += 0x8000) {
+        s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      }
+      try { return decodeURIComponent(escape(s)); } catch (e2) { return s; }
+    }
+    function viaAB() {
+      if (typeof file.arrayBuffer !== 'function') return Promise.reject(new Error('no arrayBuffer'));
+      return Promise.resolve(file.arrayBuffer()).then(function (buf) {
+        return decode(new Uint8Array(buf));
+      });
+    }
+    function viaFR() {
+      return new Promise(function (res, rej) {
+        var r;
+        try { r = new FileReader(); } catch (e) { rej(e); return; }
+        var fin = false;
+        var timer = setTimeout(function () {
+          if (fin) return; fin = true;
+          try { r.abort(); } catch (e) {}
+          rej(new Error('timeout'));
+        }, 8000);
+        r.onload = function () { if (fin) return; fin = true; clearTimeout(timer); res(String(r.result || '')); };
+        r.onerror = function () { if (fin) return; fin = true; clearTimeout(timer); rej(r.error || new Error('read error')); };
+        r.onabort = function () { if (fin) return; fin = true; clearTimeout(timer); rej(new Error('abort')); };
+        try { r.readAsText(file, 'utf-8'); } catch (e) { clearTimeout(timer); rej(e); }
+      });
+    }
+    function withTimeout(p, ms) {
+      return new Promise(function (res, rej) {
+        var done = false;
+        var t = setTimeout(function () { if (!done) { done = true; rej(new Error('timeout')); } }, ms);
+        p.then(function (v) { if (!done) { done = true; clearTimeout(t); res(v); } },
+               function (e) { if (!done) { done = true; clearTimeout(t); rej(e); } });
+      });
+    }
+    var first = (typeof file.text === 'function')
+      ? withTimeout(Promise.resolve(file.text()), 5000)
+      : withTimeout(viaAB(), 5000);
+    return first.catch(function () {
+      return withTimeout(viaAB(), 5000).catch(viaFR);
+    });
+  };
   XZ.idbSet = function (k, v) {
     var store = dataUrlToBlob(v) || v;
     return db().then(function (d) {
@@ -16611,7 +16639,7 @@
         q.onsuccess = function () {
           var v = q.result;
           if (!raw && v && typeof Blob !== 'undefined' && v instanceof Blob &&
-              /^data:(image|audio)\//i.test('data:' + (v.type || ''))) {
+              /^data:(image|audio|font)\//i.test('data:' + (v.type || ''))) {
             blobToDataUrl(v, function (s) {
               /* 转成 dataURL 失败（或超时）时把原生 Blob 交回去——媒体显示那条
                  线（media.url）会拿它做 objectURL，总比返回空值让图整个消失好。 */

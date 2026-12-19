@@ -79,6 +79,7 @@
 
   XZ.ViewLetter = {
     mount: function (root) {
+      if (XZ.featOn && !XZ.featOn('letter')) { if (XZ.toast) XZ.toast('「信件」已关闭 · 去 设置 → 功能开关 打开'); location.hash = '#/home'; return; }
       /* 进信箱页＝信箱的内容已经看得见，信箱那几条横幅当场收起（言字卡同口径） */
       if (XZ.notify && XZ.notify.dismissSrc) XZ.notify.dismissSrc('letter');
       var composeTo = '';        // 稿纸此刻写给谁（页题与寄出的 cid 都认它）
@@ -94,7 +95,7 @@
       var replyTo = '';          // 稿纸正在回哪一封（空＝新写一封）
 
       /* 群不写信（2026-11-21）：来信按人各一本，群里没有「他」给谁落笔——chips 里不摆。 */
-      function singles() { return XZ.contacts().filter(function (c) { return c && c.kind !== 'group'; }); }
+      function singles() { return XZ.contacts().filter(function (c) { return c && c.kind !== 'group' && (!XZ.featOn || XZ.featOn('letter', c.id)); }); }
       function nameOf(cid) { return XZ.contactName(cid); }
       /* 这一位那本（新→旧）；「全部」＝所有人混在一起按时间排 */
       function bookOf(who) {
@@ -797,9 +798,13 @@
       function importMail(input) {
         var f = input && input.files && input.files[0];
         if (!f) return;
-        var fr = new FileReader();
-        fr.onload = function () {
-          var r = XZ.mailImportBundle(String(fr.result || ''));
+        (XZ.readTextFile ? XZ.readTextFile(f) : new Promise(function (res, rej) {
+          var fr = new FileReader();
+          fr.onload = function () { res(String(fr.result || '')); };
+          fr.onerror = function () { rej(fr.error || new Error('read')); };
+          fr.readAsText(f);
+        })).then(function (raw) {
+          var r = XZ.mailImportBundle(String(raw || ''));
           input.value = '';
           if (r.bad) { XZ.toast('这不是序字卡的信箱文件。'); return; }
           XZ.toast('并进来 ' + r.added + ' 封' + (r.skipped ? '，跳过 ' + r.skipped + ' 封重复的' : '') + '。');
@@ -810,9 +815,7 @@
             if (r.media) XZ.toast('信里的 ' + r.media + ' 张图也带回来了。');
             else if (r.missing) XZ.toast('有 ' + r.missing + ' 张图没在这份文件里，那几张会是空的。');
           });
-        };
-        fr.onerror = function () { input.value = ''; XZ.toast('文件打不开，再试一次。'); };
-        fr.readAsText(f);
+        }).catch(function () { input.value = ''; XZ.toast('文件打不开，再试一次。'); });
       }
 
       root.innerHTML =

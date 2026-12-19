@@ -591,3 +591,40 @@ html[data-theme="night"]{
   --sheet-bg:rgba(250,250,250,.97);
   --edge-hair:rgba(32,32,32,.08);
 }
+
+
+/* ===================== v475 · 现代透明玻璃材质刻度（2026-12-19） =====================
+   用户：「还有什么地方ui可以优化 现在的风格是现代风透明玻璃」→「做」。
+   环境底光（--amb-a/--amb-b）、玻璃模糊/高光/阴影、抽屉与半屏弹层的玻璃底。
+   新变量全部另起名字，不改前面 v443 / 灰阶 / 对比度量具盯着的旧值。 */
+:root{
+  --amb-a:rgba(140,172,201,.28);
+  --amb-b:rgba(204,186,162,.22);
+  --amb-c:rgba(255,255,255,.50);
+  --glass-blur-1:blur(20px) saturate(175%);
+  --glass-blur-2:blur(28px) saturate(190%);
+  --glass-sheen:linear-gradient(145deg, rgba(255,255,255,.74), rgba(255,255,255,0) 54%);
+  --glass-edge-1:rgba(255,255,255,.82);
+  --glass-hi:inset 0 1px 0 rgba(255,255,255,.86);
+  --glass-shadow-1:0 8px 22px rgba(32,32,32,.07);
+  --glass-shadow-2:0 18px 46px rgba(32,32,32,.13);
+  --drawer-glass:rgba(248,248,250,.82);
+  --sheet-glass:rgba(250,250,252,.90);
+  --sw-track-hi:inset 0 1px 2px rgba(32,32,32,.10), inset 0 -1px 0 rgba(255,255,255,.55);
+  --range-track:rgba(32,32,32,.10);
+}
+html[data-theme="night"]{
+  --amb-a:rgba(96,130,160,.16);
+  --amb-b:rgba(132,118,98,.12);
+  --amb-c:rgba(255,255,255,.035);
+  --glass-sheen:linear-gradient(145deg, rgba(255,255,255,.17), rgba(255,255,255,0) 56%);
+  --glass-edge-1:rgba(255,255,255,.17);
+  --glass-hi:inset 0 1px 0 rgba(255,255,255,.12);
+  --glass-shadow-1:0 8px 22px rgba(0,0,0,.36);
+  --glass-shadow-2:0 18px 46px rgba(0,0,0,.54);
+  --drawer-glass:rgba(34,34,36,.88);
+  --sheet-glass:rgba(31,31,33,.94);
+  --sw-track-hi:inset 0 1px 2px rgba(0,0,0,.38), inset 0 -1px 0 rgba(255,255,255,.08);
+  --range-track:rgba(255,255,255,.12);
+}
+html[data-bg="user"]{--amb-a:transparent;--amb-b:transparent}

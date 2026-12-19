@@ -172,6 +172,7 @@
     if (!layer) return false;
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return false;
+    if (XZ.featOn && !XZ.featOn('spirit', cid)) return false;
     if (!force && !on(cid)) return false;
     noteAt(cid);
     var ly = layer;

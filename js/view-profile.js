@@ -721,6 +721,7 @@
      文案照 2026-11-19 的口径：留言场景不用「寄」字，按钮＝「回 一 句」。 */
   XZ.openDailyMsg = function (cid) {
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('status', cid)) { if (XZ.toast) XZ.toast('「状态」已关闭 · 去 设置 → 功能开关 打开'); return; }
     /* 群聊没有每日留言（2026-12-15 入口直挡）：别开出一张空面板再等人回一句才报错。 */
     if (XZ.isGroup && XZ.isGroup(cid)) {
       if (XZ.toast) XZ.toast('群聊没有每日留言。');
@@ -813,6 +814,7 @@
      原来那张「三栏卡 ＋ 刷 新」撤了（参考图上没有这么一张，而且它跟今天第一条是同一份内容）；
      刷新收成节标题右端一枚小圆钮，**只在看「今天」时露面**——它只往今天的账上添一条。 */
   function paneSched(root, cid, view) {
+    if (XZ.featOn && !XZ.featOn('sched', cid)) return;
     var tw = XZ.taWordOf(cid);
     var side = view.dlSide === 'me' ? 'me' : 'ta';
     var pickImg = '';
@@ -1076,6 +1078,7 @@
      ⚠ 每日留言不再占这一页（用户 2026-11-20「移动到切换日期的功能里」）——
        它在日历面板里，跟着选中的那一天一起看。 */
   function paneStatus(root, cid, view) {
+    if (XZ.featOn && !XZ.featOn('status', cid)) return;
     var tw = XZ.taWordOf(cid);
     var side = view.stSide === 'me' ? 'me' : 'ta';
     root.innerHTML =
@@ -1300,6 +1303,7 @@
   /* 存款：我 + 这位联系人两本余额 + 这本聊天里的红包流水。
      账本按人一本（settings.rpWalletByCid[cid]，单位分）。 */
   function paneBank(root, cid, view) {
+    if (XZ.featOn && !XZ.featOn('bank', cid)) return;
     root.innerHTML =
       '<button class="tf-backtoday" id="bkV" type="button" style="display:none"></button>' +
       '<div class="bank-hero">' +
@@ -1802,6 +1806,7 @@
     if (done) { try { done(); } catch (e) {} }
   }
   XZ.cdQOpen = function (cid, onSend, onDone) {
+    if (XZ.featOn && !XZ.featOn('cards')) return;
     var el = cdqEnsure();
     cdq.cid = cid || XZ.contactId();
     cdq.onSend = onSend;
@@ -1823,6 +1828,7 @@
   };
 
   function paneCards(root, cid) {
+    if (XZ.featOn && !XZ.featOn('cards')) return;
     /* 冷却倒计时（2026-12-08）：面板开着不动时脚注每秒往下走，到点重画一次
        把两枚模式钮长出来。token 防「关了又开」留下两只钟抢着写同一个根节点。 */
     var coolStop = null;

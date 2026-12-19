@@ -215,6 +215,7 @@
       openGiftDetail(hit);
     }
     function toggleGift() {
+      if (XZ.featGuard && !XZ.featGuard('gift')) return;
       var p = panel;
       if (!p) return;
       if (!p.hidden) { close(); return; }
@@ -600,6 +601,7 @@
     }
     /* 买入 / 买入并送出：一次算总价、一次扣余额（跟外卖 placeTakeout 同口径）。 */
     function buyGf(sendNow) {
+      if (XZ.featGuard && !XZ.featGuard('gift')) return;
       if (XZ.careGuard && !XZ.careGuard('shop')) return;
       var lines = gfPickLines(), n = gfPickCount();
       if (!n) { XZ.toast('先点几件，再买入。'); return; }
@@ -616,6 +618,7 @@
       XZ.touch();
     }
     function sendFromStock() {
+      if (XZ.featGuard && !XZ.featGuard('gift')) return;
       if (XZ.careGuard && !XZ.careGuard('shop')) return;
       var taken = XZ.giftStockTake(gfPickLines());
       if (!taken.length) { XZ.toast('先挑几件，再送。'); return; }
@@ -624,6 +627,7 @@
     }
     /* 一张礼盒卡：每行一件（同款已合并数量），每行各落一笔记账拿 lid。 */
     function sendGiftBox(lines, wish) {
+      if (XZ.featGuard && !XZ.featGuard('gift')) return null;
       if (XZ.careGuard && !XZ.careGuard('send')) return null;
       if (XZ.careGuard && !XZ.careGuard('shop')) return null;
       if (!lines || !lines.length) return null;
@@ -906,10 +910,13 @@
         var f = imp.files && imp.files[0];
         imp.value = '';
         if (!f) return;
-        var fr = new FileReader();
-        fr.onload = function () { importMyGoods(String(fr.result || '')); };
-        fr.onerror = function () { XZ.toast('文件没读出来，再选一次'); };
-        fr.readAsText(f, 'utf-8');
+        (XZ.readTextFile ? XZ.readTextFile(f) : new Promise(function (res, rej) {
+          var fr = new FileReader();
+          fr.onload = function () { res(String(fr.result || '')); };
+          fr.onerror = function () { rej(fr.error || new Error('read')); };
+          fr.readAsText(f, 'utf-8');
+        })).then(function (raw) { importMyGoods(String(raw || '')); })
+          .catch(function () { XZ.toast('文件没读出来，再选一次'); });
       });
       hydrateShopImgs(p);
     }
@@ -1149,6 +1156,7 @@
          整页档收起会走 XZ.back('home')，所以 cid 与留言都得在 close 之前抓稳。 */
     function shareGift(g, ask, bd) {
       if (!g) return;
+      if (XZ.featGuard && !XZ.featGuard('gift')) return;
       if (XZ.careGuard && !XZ.careGuard('shop')) return;
       var cid = XZ.contactId();
       /* 求购一天三次、隔一小时：不是怕 TA 烦，是怕余额被刷成负几十万。
@@ -1175,6 +1183,7 @@
        以后想送出去，从礼物柜挑这件照旧能送。 */
     function keepGift(g) {
       if (!g) return;
+      if (XZ.featGuard && !XZ.featGuard('gift')) return;
       var cid = XZ.contactId(), fen = g.fen || 0;
       XZ.rpWalletAdd('my', -fen, cid);
       XZ.giftStockAdd([{ g: g, qty: 1 }]);
@@ -1192,6 +1201,7 @@
 
     /* 送出：留言来自详情页的 #gfWish（不是清单面板）。仍认旧调用（无 bd）＝用默认那句。 */
     function sendGift(g, bd) {
+      if (XZ.featGuard && !XZ.featGuard('gift')) return;
       if (XZ.careGuard && !XZ.careGuard('send')) return;
       if (XZ.careGuard && !XZ.careGuard('shop')) return;
       if (!g && bd === undefined) {

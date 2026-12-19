@@ -325,10 +325,17 @@
     'TA 的精神体': 'TA\'s spirit',
     '看它、设名字 · 也能揉一揉': 'Watch it, name it, pet it',
     '功能开关': 'Features',
-    '真的卸载不需要的功能 · 删数据与权限': 'Really uninstall unused features · removes data and permissions',
+    '关掉不需要的功能 · 你和 TA 都停用': 'Turn off unused features · off for you and TA alike',
     '卸载': 'Uninstall',
     '装回': 'Reinstall',
     '全部装回': 'Reinstall all',
+    '关闭': 'Turn off',
+    '开启': 'Turn on',
+    '全部开启': 'Turn all on',
+    '已关闭': 'Off',
+    '已关闭 1 项': '1 feature off',
+    '全部开启 · 共 23 项': 'All on · 23 features',
+    '开关关掉＝这项功能对你和 TA 一起停用：底栏、侧边栏、联系人主页与直达链接都打不开，TA 那边跟着它走的自动动作也一起停。数据和按人设置原样保留，想用了再把开关打开就回来。': "Turn a switch off = the feature stops for both you and TA: its entries, deep links, and TA's automatic actions all stop. Your data and per-contact settings stay; turn it back on to restore.",
     '联系人主页': 'Profile',
     '我的': 'Mine',
     '我的日程': 'My schedule',
@@ -406,6 +413,9 @@
     '收藏本句': 'Favorite line',
     '★ 已收藏': '★ Favorited',
     '我 的 收 藏': 'Favorites',
+    '正在播这一单': 'Now playing this list',
+    '正在播你的收藏单': 'Now playing your favorites',
+    'FM · 收藏': 'FM · Favorites',
     '更多设置': 'More settings',
     '收起设置': 'Less',
     '还没有点播，写一句试试。': 'No requests yet — write one.',
@@ -430,7 +440,18 @@
     '重 试': 'Retry',
     '没接通': 'Not connected',
     '聊天记录已清空。': 'Chat cleared.',
-    '已取消等主播回话。': 'Cancelled.'
+    '已取消等主播回话。': 'Cancelled.',
+    /* 电台 AI 生成节目（2026-12-19） */
+    '✦ AI 生成一期节目': '✦ Generate an episode with AI',
+    '换一期': 'New episode',
+    '生成中…（点一下取消）': 'Writing… (tap to cancel)',
+    '开播自动生成 · 开': 'Auto-generate · on',
+    '开播自动生成 · 关': 'Auto-generate · off',
+    '让主播按这台的主题、世界观、人设和你们最近的小事，现写一期节目单。同一台同一天只生成一次，换一期才重新计次。': 'Let the host write an episode from this channel, its worldview, persona and your recent little moments. One per channel per day; tap New episode to regenerate.',
+    '这一台今天已经有一期 AI 节目': 'This channel already has an AI episode today',
+    '主播正在写这一期的节目单，写完会插进上面的节目单直接播。': 'The host is writing this episode — it will play from the list above when done.',
+    '群聊里没有单独的主播，回单聊再让 AI 写节目。': 'No solo host in group chat — switch to a private chat to have AI write one.',
+    '还没接通 MiniMax API：去「这一位 → MiniMax 语音」打开并填 API Key，接通后就能让主播现写一期节目。': 'MiniMax API not connected: open it in this contact → MiniMax Voice and add your API key, then the host can write an episode.'
   };
 
   /* 带数字的壳文案：整串正则 → 英文。$1.. 是原文里的数。
@@ -440,6 +461,7 @@
   XZ.LANG_EN_PAT = [
     [/^睡眠 · (\d+):(\d+)$/, 'Sleep · $1:$2'],
     [/^共 (\d+) 句$/, '$1 lines'],
+    [/^这一台今天已经有一期 AI 节目（(.+)）。点「换一期」会重新生成。$/, 'This channel already has an AI episode today ($1). Tap New episode to regenerate.'],
     [/^已选 (\d+) 条$/, '$1 selected'],
     [/^还有 (\d+) 组 · 显示更多$/, '$1 more groups · show'],
     [/^还有 (\d+) 条 · 显示更多$/, '$1 more · show'],

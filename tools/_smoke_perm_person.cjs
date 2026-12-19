@@ -79,7 +79,7 @@ function serve() {
     /id: 'spirit',[\s\S]{0,120}per: true/.test(core));
   ok('featOn 认 cid', /XZ\.featOn = function \(id, cid\)/.test(core));
   ok('featSet 认 cid 并写 byCid.feats', /XZ\.featSet = function \(id, on, cid\)/.test(core) && /byCid\[cid\]/.test(core));
-  ok('深链表 cards→lib / spirit→spirit', /cards: 'lib'/.test(core) && /spirit: 'spirit'/.test(core));
+  ok('深链表：spirit→spirit；cards 走 lib/cardlib 双闸', /spirit: 'spirit'/.test(core) && /raw === 'cards'/.test(app) && /XZ\.featOn\('lib'\) \|\| XZ\.featOn\('cardlib'\)/.test(app));
   ok('permOn 的闸带 cid', /XZ\.featOn\(gate, cid\)/.test(core));
   ok('抽屉有 DRAWER_FEAT 与过滤', /var DRAWER_FEAT = \{/.test(app) && /drawerFeatOn\(m\.k\)/.test(app));
   ok('抽屉不再单列「这一位的权限」，监视页带联系人权限页签', !/k: 'power'/.test(app) && /data-wtab="people"[^>]*>联系人权限/.test(watch) && /data-wperm=/.test(watch));
@@ -260,7 +260,8 @@ function serve() {
     await ev(`location.hash='#/cards'; 1`);
     await sleep(900);
     ok('#/cards 被弹回聊天页', (await ev(`location.hash.replace(/^#\\/?/,'').split('?')[0]`)) === 'home', await ev(`location.hash`));
-    ok('真卸载：字卡库数据已清（不是只藏入口）', (await ev(`XZ.cardCount()`)) === 0, cardsBefore + ' → ' + (await ev(`XZ.cardCount()`)));
+    ok('关闭不清数据：字卡库张数原样保留（开关不是销毁）', (await ev(`XZ.cardCount()`)) === cardsBefore, cardsBefore + ' → ' + (await ev(`XZ.cardCount()`)));
+    ok('关闭后字卡池与取卡都停（用户/TA 都拿不到）', await ev(`XZ.pool('main').length===0 && XZ.pick('main')==='' && XZ.poolAt(${JSON.stringify(ids.a)}).length===0`));
     await ev(`(function(){ XZ.featSet('lib', true); XZ.featSet('cardlib', true); XZ.featSet('divine', true); XZ.touch(); })()`);
 
     console.log('\n[E] 异常');

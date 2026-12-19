@@ -126,7 +126,7 @@ function getJSON(p) {
       })()`);
       pass(open.flag && open.drawer, '真点开出抽屉，状态位同步置上');
       pass(open.fabBlur === 'none', '顶栏圆钮不再做 backdrop-filter（' + open.fabBlur + '）');
-      pass(/rgba\(255, 255, 255, 0\.94\)|rgb\(255, 255, 255\)|color\(srgb 1 1 1/.test(open.fabBg), '圆钮走近乎实色兜底（' + open.fabBg + '）');
+      pass(/rgba\(255, 255, 255, 0\.94\)|rgb\(255, 255, 255\)|color\(srgb 1 1 1|oklab\(0\.99/.test(open.fabBg), '圆钮走近乎实色兜底（' + open.fabBg + '）');
       pass(open.nameBlur === 'none', '昵称胶囊也不做 backdrop-filter（' + open.nameBlur + '）');
       pass(open.ovAnim === 'none', '全屏遮罩不做淡入（' + open.ovAnim + '）');
       pass(open.backface === 'hidden', '抽屉纸面 backface 已锁（' + open.backface + '）');

@@ -65,7 +65,7 @@ ok('随机触发守群聊/权限/待答/间隔/日上限/webdriver',
   /pendingInfo/.test(aiSrc) && /gapOk/.test(aiSrc) &&
   /dayCount\(\) >= v\.daily/.test(aiSrc) && /navigator\.webdriver/.test(aiSrc));
 ok('接口形制：OpenAI 兼容 / MiniMax 原生',
-  /chat\/completions/.test(aiSrc) && /text\/chatcompletion_v2/.test(aiSrc) &&
+  /chat\/completions/.test(aiSrc) && aiSrc.indexOf('MiniMax-M4') >= 0 &&
   /function endpointOf/.test(aiSrc));
 ok('题面清洗：几道题型 / 选项 2~4 / 去重',
   /function cleanOne/.test(aiSrc) && /function cleanItems/.test(aiSrc) &&
@@ -188,7 +188,7 @@ const server = http.createServer((req, res) => {
       eps.plain === 'https://api.openai.com/v1/chat/completions', eps);
     ok('以 /v4 收尾的也补对（智谱）', eps.zhipu === 'https://open.bigmodel.cn/api/paas/v4/chat/completions', eps);
     ok('MiniMax 换它自己的文本路径；完整地址不再拼；空回空',
-      eps.mm === 'https://api.minimaxi.com/v1/text/chatcompletion_v2' &&
+      eps.mm === 'https://api.minimaxi.com/v1/chat/completions' &&
       eps.full === 'https://x.example.com/v1/chat/completions' && eps.empty === '', eps);
     ok('带前缀的地址（Gemini/OpenRouter/Groq）都只补 /chat/completions',
       eps.gemini === 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions' &&

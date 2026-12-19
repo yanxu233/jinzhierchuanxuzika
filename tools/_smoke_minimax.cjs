@@ -156,8 +156,8 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     pass(await ev(`!!document.querySelector('.ov [id="mmKey"]') && !!document.querySelector('.ov [id="mmOn"]')`), 'MiniMax 面板有 Key 与总开关');
     pass(await ev(`!!document.querySelector('.ov [id="mmModels"]') && !!document.querySelector('.ov [id="mmVoice"]')`), '模型 chips 与音色框在');
     pass(await ev(`!!document.querySelector('.ov [id="mmChatModel"]')`), '对话模型输入框在');
-    await ev(`(function(){var i=document.querySelector('#mmChatModel');i.value='MiniMax-M2';i.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
-    pass(await ev(`XZ.MiniMax.cfg().chatModel === 'MiniMax-M2'`), '对话模型接住并落账');
+    await ev(`(function(){var i=document.querySelector('#mmChatModel');i.value='MiniMax-M4';i.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
+    pass(await ev(`XZ.MiniMax.cfg().chatModel === 'MiniMax-M4'`), '对话模型接住并落账');
     const mmChatRow = await ev(`(function(){
       var i=document.querySelector('#mmChatModel'), r=i.getBoundingClientRect();
       var sheet=document.querySelector('.ov .sheet-bd') || document.querySelector('.ov .sheet') || document.body;
@@ -202,10 +202,10 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
 
     console.log('\n[7] 对话 API：chat() 复用 Key/地址，回正文，换模型兜底');
     pass(await ev(`typeof XZ.MiniMax.chat === 'function' && XZ.MiniMax.chatUsable() === true`), 'XZ.MiniMax.chat 已挂上且和语音共用开关/Key');
-    pass(await ev(`XZ.MiniMax.chatEndpoint('https://api.minimaxi.com') === 'https://api.minimaxi.com/v1/text/chatcompletion_v2' && XZ.MiniMax.chatEndpoint('https://api.minimaxi.com/v1') === 'https://api.minimaxi.com/v1/text/chatcompletion_v2'`), '接口地址自动补 /v1/text/chatcompletion_v2');
+    pass(await ev(`XZ.MiniMax.chatEndpoint('https://api.minimaxi.com') === 'https://api.minimaxi.com/v1/chat/completions' && XZ.MiniMax.chatEndpoint('https://api.minimaxi.com/v1') === 'https://api.minimaxi.com/v1/chat/completions' && XZ.MiniMax.chatModels[0] === 'MiniMax-M4'`), '接口地址补 /v1/chat/completions，默认模型 MiniMax-M4');
     const chatOk = await ev(`(async function(){
       var orig = window.fetch, got = null;
-      XZ.MiniMax.set({chatModel:'MiniMax-M2'});
+      XZ.MiniMax.set({chatModel:'MiniMax-M4'});
       window.fetch = function(url, opt){
         got = { url: String(url), method: opt && opt.method, auth: opt && opt.headers && opt.headers.Authorization, body: JSON.parse((opt && opt.body) || '{}') };
         return Promise.resolve({ ok:true, status:200, text:function(){ return Promise.resolve(JSON.stringify({ base_resp:{status_code:0}, choices:[{message:{role:'assistant', content:'  你好呀，今晚想聊点什么？ '}}] })); } });
@@ -216,10 +216,10 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
       } finally { window.fetch = orig; }
     })()`);
     pass(chatOk.mock === '你好呀，今晚想聊点什么？' &&
-      chatOk.got.url === 'https://api.minimaxi.com/v1/text/chatcompletion_v2' &&
+      chatOk.got.url === 'https://api.minimaxi.com/v1/chat/completions' &&
       chatOk.got.method === 'POST' && chatOk.got.auth === 'Bearer sk-test' &&
-      chatOk.got.body.model === 'MiniMax-M2' && chatOk.got.body.messages.length === 2 &&
-      chatOk.got.body.max_tokens === 200, 'chat() 发到 MiniMax 文本接口、带 Key/模型/消息并取出正文', JSON.stringify(chatOk));
+      chatOk.got.body.model === 'MiniMax-M4' && chatOk.got.body.messages.length === 2 &&
+      chatOk.got.body.max_completion_tokens === 200 && chatOk.got.body.thinking === 'disabled', 'chat() 发到 MiniMax 兼容接口、带 Key/模型/消息并关 thinking 取正文', JSON.stringify(chatOk));
     const chatFallback = await ev(`(async function(){
       var orig = window.fetch, n = 0, hosts = [];
       XZ.MiniMax.set({chatModel:''});
@@ -231,7 +231,7 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
         });
       };
       try { var t = await XZ.MiniMax.chat([{role:'user',content:'你好'}]); return { t:t, n:n, hosts:hosts }; }
-      finally { window.fetch = orig; XZ.MiniMax.set({chatModel:'MiniMax-M2'}); }
+      finally { window.fetch = orig; XZ.MiniMax.set({chatModel:'MiniMax-M4'}); }
     })()`);
     pass(chatFallback.t === '换了个模型也行' && chatFallback.n >= 2, '默认模型不在时换下一个模型再试', JSON.stringify(chatFallback));
     const chatAuth = await ev(`(async function(){
@@ -259,12 +259,12 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
         });
       };
       try { var t = await XZ.MiniMax.chat([{role:'user',content:'你好'}], {maxTokens:500}); return { t:t, n:n }; }
-      finally { window.fetch = orig; XZ.MiniMax.set({chatModel:'MiniMax-M2'}); }
+      finally { window.fetch = orig; XZ.MiniMax.set({chatModel:'MiniMax-M4'}); }
     })()`);
     pass(chatEmpty.t === '换成非推理模型回了' && chatEmpty.n >= 2, '空正文也当失败换下一个模型再试', JSON.stringify(chatEmpty));
     const chatAbort = await ev(`(async function(){
       var orig = window.fetch, n = 0;
-      XZ.MiniMax.set({chatModel:'MiniMax-M2'});
+      XZ.MiniMax.set({chatModel:'MiniMax-M4'});
       window.fetch = function(url, opt){
         n++;
         return new Promise(function(res, rej){
@@ -284,7 +284,7 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     pass(chatAbort.n === 1 && chatAbort.cancelled && /取消/.test(chatAbort.msg), '外部取消会中止当前请求、不换域名重试', JSON.stringify(chatAbort));
     const chatTimeout = await ev(`(async function(){
       var orig = window.fetch, n = 0;
-      XZ.MiniMax.set({chatModel:'MiniMax-M2'});
+      XZ.MiniMax.set({chatModel:'MiniMax-M4'});
       window.fetch = function(url, opt){
         n++;
         return new Promise(function(res, rej){

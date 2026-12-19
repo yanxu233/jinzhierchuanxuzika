@@ -7,7 +7,7 @@
    2. 「这台设备」册里有「语言」一行（.dv-row[data-k="lang"]），点开是整页语言面板，
       两枚 chip（简体 / 繁體），出厂落在简体。
    3. 切繁體（XZ.lang.set('t')，就地转、不刷新）：
-      html lang='zh-Hant'、settings.lang='t'、on() === true。
+      html lang 保持 zh-CN（标点留左下角，不切 zh-Hant）、settings.lang='t'、on() === true。
    4. 抽屉/设备册/搜索框 placeholder 全转繁（字卡庫 / 語言 / 屏幕適配 / 搜一句話裡的字…）。
    5. 聊天正文转繁：气泡是「回覆設置在哪？夜間模式怎麼開？」，场景词不转（谷子仍是谷子）。
    6. 存档一字不动：XZ.chat / localStorage 里的消息仍是简体原文（反向对照的核心）。
@@ -42,12 +42,18 @@ process.on('exit', function () {
 
 const VW = 430, VH = 920;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const langJsSrc = fs.readFileSync(path.join(ROOT, 'js/lang.js'), 'utf8');
 
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
   if (cond) { pass++; console.log('  PASS  ' + name + (extra ? '  ' + extra : '')); }
   else { fail++; console.log('  FAIL  ' + name + (extra ? '  ' + extra : '')); }
 }
+ok('源码：lang.js 不再把 <html lang> 写成 zh-Hant，英文档也不切 lang=en（标点居中根因）',
+  !/document\.documentElement\.lang\s*=\s*['"]zh-Hant['"]/.test(langJsSrc) &&
+  !/document\.documentElement\.lang\s*=\s*['"]en['"]/.test(langJsSrc) &&
+  /document\.documentElement\.lang\s*=\s*['"]zh-CN['"]/.test(langJsSrc) &&
+  /setAttribute\('data-lang', 'en'\)/.test(langJsSrc));
 
 (async () => {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
@@ -202,7 +208,7 @@ function ok(name, cond, extra) {
     await waitLang('XZ.lang.on() === true');
     ok('就地切完 panel 的 chip 跟着亮（不刷新）',
       (await ev(`(document.querySelector('#stLang [data-lang="t"]') || {}).className`)) === 'on');
-    ok('切繁體后 html lang === zh-Hant', (await ev(`document.documentElement.lang`)) === 'zh-Hant');
+    ok('切繁體后 html lang 仍为 zh-CN（2026-12-19：不切 zh-Hant，免得系统 TC 字体把标点居中）', (await ev(`document.documentElement.lang`)) === 'zh-CN');
     ok('settings.lang === t 存下来了', (await ev(`XZ.lang.get()`)) === 't');
     ok('XZ.lang.on() === true', (await ev(`XZ.lang.on()`)) === true);
 
@@ -325,7 +331,9 @@ function ok(name, cond, extra) {
     ok('英文档词表本身：整串「设置」→ Settings', (await ev(`XZ.lang.conv('设置')`)) === '设置'); /* 还没切，先证明简体档不动 */
     await ev(`XZ.lang.set('en')`);
     await waitReload(`XZ.lang.get() === 'en'`);
-    ok('切 English 后 html lang === en', (await ev(`document.documentElement.lang`)) === 'en');
+    ok('切 English 后 lang 仍是 zh-CN、data-lang === en（标点不被系统英/繁字形居中）',
+      (await ev(`document.documentElement.lang`)) === 'zh-CN' &&
+      (await ev(`document.documentElement.getAttribute('data-lang')`)) === 'en');
     ok('XZ.lang.en() === true 且 on() === false',
       (await ev(`XZ.lang.en()`)) === true && (await ev(`XZ.lang.on()`)) === false);
     ok('英文档：conv 整串换（设置 → Settings）', (await ev(`XZ.lang.conv('设置')`)) === 'Settings');

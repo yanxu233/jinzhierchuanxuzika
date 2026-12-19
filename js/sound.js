@@ -1793,6 +1793,7 @@
     return !!(c && c.preset === 'wx');
   }
   XZ.sound.play = function (key) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     /* 后台不排（bgQuiet）：消息音／上传的触点音都在这儿，后台一声不响。 */
     if (key === 'cardSearch') return XZ.sound.cardSearch('flip');
     if (bgQuiet()) {
@@ -1841,6 +1842,7 @@
   /* v141 语义触点音：指定一档 preset，但总闸／tap.on／音量仍从用户设置取。
      preset 留空＝用设置里选的那档，只改 gain。 */
   XZ.sound.tapVariant = function (preset, gain) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (bgQuiet()) { if (tapIsWx()) wxTapRecord(false, 0); return false; }
     if (XZ.sound.muted()) { if (tapIsWx()) wxTapRecord(false, 0); return false; }
     var cfg = XZ.sound.cfg('tap');
@@ -1859,6 +1861,7 @@
      不看 tap.on（它是「有人来了」的提示音，不是按钮音）；2026-12-11 起有自己的
      开关 `sounds.knock.on`——用户在音效设置里可以单独把敲门收掉。 */
   XZ.sound.knock = function (soft) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (XZ.sound.muted()) return false;
     if (bgQuiet()) return false;
     if (!interOn('knock')) return false;
@@ -1939,6 +1942,7 @@
     o.connect(g); g.connect(dest); o.start(at); o.stop(at + dur + 0.02);
   }
   XZ.sound.cardSearch = function (kind, cid) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (bgQuiet() || XZ.sound.muted()) return false;
     var cfg = XZ.sound.cfg('cardSearch');
     if (!cfg || !cfg.on) return false;
@@ -2226,6 +2230,7 @@
     if (ringAudio) { try { ringAudio.pause(); } catch (e) {} ringAudio = null; }
   };
   XZ.sound.ringStart = function (video) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     XZ.sound.ringStop();
     if (XZ.sound.muted()) return false;
     var key = video ? 'callRingVideo' : 'callRing';

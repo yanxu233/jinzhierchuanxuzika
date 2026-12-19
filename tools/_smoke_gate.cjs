@@ -216,18 +216,23 @@ const ok = (name, cond, extra) => {
           && (nv <= 1 || st.indexOf(nv + ' 版') >= 0),
         catOk: catOk,
         previewOk: items.length === Math.min(4, ni) && items.length > 0,
-        foldOk: !!fold && !fold.hidden && (fold.textContent || '').indexOf('展开当天') >= 0,
+        foldOk: ni <= 4 ? (!!fold && fold.hidden) : (!!fold && !fold.hidden && (fold.textContent || '').indexOf('展开当天') >= 0),
         versOk: nv <= 1 || vers.length >= 1,
         fit: !vr || (vr.right <= cr.right - 6 && vr.width > 0) };
     })`;
     const cnt = await ev(`(${cntJudge})(document.querySelector('#helloUpd'))`).catch(() => null);
     ok('抬头版号与当天摘要对得上（按摘要现算）', !!cnt && cnt.versionOk && cnt.sumOk && cnt.fit, cnt);
     ok('分类标签 4 枚且计数与当天条目一致', !!cnt && cnt.catOk && cnt.ni > 0, cnt);
-    ok('默认只预览前 4 条，折叠钮写「展开当天全部」', !!cnt && cnt.previewOk && cnt.foldOk, cnt);
+    ok('默认只预览前 4 条（条目 ≤4 全展且不出折叠钮），折叠钮写「展开当天全部」', !!cnt && cnt.previewOk && cnt.foldOk, cnt);
     const expanded = await ev(`(function(){
       var b = document.querySelector('#helloUpd'), head = window.XZ && XZ.CHANGELOG_HEAD;
       var fold = b.querySelector('.hello-upd-fold'); if (!fold) return null;
       var ni = 0; ((head && head.today) || []).forEach(function(e){ ni += (e.items || []).length; });
+      if (ni <= 4) {
+        var shown = b.querySelectorAll('.hello-upd-list li[data-cat]').length;
+        return { ni: ni, low: true, shown: shown, hidden: !!fold.hidden,
+          ok: shown === ni && !!fold.hidden };
+      }
       fold.click();
       var openLen = b.querySelectorAll('.hello-upd-list li[data-cat]').length;
       var openTxt = fold.textContent || '';
@@ -237,7 +242,7 @@ const ok = (name, cond, extra) => {
       return { ni: ni, openLen: openLen, closedLen: closedLen, openTxt: openTxt, vers: vers,
         ok: openLen === ni && /收起/.test(openTxt) && closedLen === Math.min(4, ni) && vers >= 1 };
     })()`).catch(() => null);
-    ok('点展开显示当天全部条目、多版带版本分组，再点收起', !!expanded && expanded.ok, expanded);
+    ok('点展开显示当天全部条目、多版带版本分组，再点收起（≤4 条时无折叠钮且全展）', !!expanded && expanded.ok, expanded);
     const catFilter = await ev(`(function(){
       var b = document.querySelector('#helloUpd'), head = window.XZ && XZ.CHANGELOG_HEAD;
       var fix = 0; ((head && head.today) || []).forEach(function(e){

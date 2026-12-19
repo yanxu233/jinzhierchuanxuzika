@@ -292,19 +292,20 @@ html[data-cx="user"] .cx{
 .msg-bubble.divine.dmulti{flex-direction:column;align-items:stretch;gap:10px;padding:10px 13px 10px 10px}
 .msg-bubble.divine.dmulti .drow{display:flex;align-items:flex-start;gap:10px}
 
-/* 图片消息：两档固定尺寸，照言字卡——表情包 110 见方（contain 不裁画面），
-   图片／相册 220 见方（cover 裁满）。两档面积正好 4 倍，一眼分得出。
-   旧写法只有 max-width:100%，一张 1000px 的图会撑到 .mwrap 整宽（430 屏上约 340px），
-   和表情包摆在一起看不出谁是谁——这就是「发出去好大」的病根。
-   img 给定值 + aspect-ratio 占位：窄屏由 max-width:100% 收，height:auto 跟着等比缩，
-   不给定值 height 才不会在窄屏把方图拉成长条。口径只在 XZ.push 的 imgKind 一处分流。 */
+/* 图片消息：两档——表情包 110 见方（contain 不裁画面），图片／相册宽 220、高最多 320。
+   2026-12-19（摩托罗拉 G100 用户报「长方形图片被压缩成正方形」）：以前图片档也吃
+   基础段的 aspect-ratio:1/1 + object-fit:cover，220 见方把横图上下、竖图左右裁掉一大块。
+   现在宽高都 auto、只夹最长边（宽 ≤220、高 ≤320），长方图按原图比例出框、不裁画面；
+   表情包仍固定 110 方框。两档宽度 220 / 110 仍一眼分得出。
+   img 给定占位（:not([src]) 那格）才给宽高，避免加载前塌成 0。 */
 .msg-bubble.pic{padding:5px;background:var(--paper);border-radius:var(--chat-bubble-radius);box-shadow:var(--shadow-2);max-width:100%}
 .msg-bubble.pic img:not(.q-thumb){display:block;width:110px;max-width:100%;height:auto;aspect-ratio:1/1;object-fit:contain;border-radius:13px;cursor:pointer}
-.msg-bubble.pic.photo img:not(.q-thumb){width:220px;object-fit:cover}
+.msg-bubble.pic.photo img:not(.q-thumb){width:auto;height:auto;max-width:min(220px,calc(100vw - 110px));max-height:320px;aspect-ratio:auto;object-fit:contain}
 /* 图的字节在本机 IndexedDB，读出来之前 img 没有 src——那一格是空框，
    观感就是「什么都没发，一秒后凭空多出一张图」。给个会呼吸的占位，
    让空窗读作「图在加载」；src 一写占位自然让位（:not([src]) 不再命中）。 */
 .msg-bubble.pic img:not(.q-thumb):not([src]){background:var(--card-2);animation:picWait 1.1s ease-in-out infinite}
+.msg-bubble.pic.photo img:not(.q-thumb):not([src]){width:160px;height:160px}
 @keyframes picWait{0%,100%{opacity:.5}50%{opacity:.85}}
 /* 语音消息 */
 .msg-bubble.voice{
@@ -3591,7 +3592,8 @@ textarea.input{min-height:56px;resize:none}
   white-space:pre-wrap;word-break:break-word;
 }
 .msg-bubble.pic.with-txt > img{margin-top:7px;width:100%;aspect-ratio:auto;max-height:320px;object-fit:contain}
-.msg-bubble.pic.with-txt.photo > img{width:100%;object-fit:cover}
+/* 图文同条的照片档（2026-12-19）：跟着气泡内容宽走，限高时 contain，别再被 cover 裁掉。 */
+.msg-bubble.pic.with-txt.photo > img{width:100%;max-width:100%;max-height:320px;aspect-ratio:auto;object-fit:contain}
 /* 表情包档的 with-txt 回 110×110 方框（2026-11-20）：跟单发表情包（.msg-bubble.pic img）完全同款，
    contain 不裁画面——用户报「混排里的表情包比单发的大一圈」。
    ⚠ 要同时解除 max-width:100%（基础段那条）：带正文时气泡按文字收缩，
@@ -3612,7 +3614,8 @@ textarea.input{min-height:56px;resize:none}
    这里把网格图的选择器写到与 `.with-txt:not(.photo)` 同权重（0,4,1）并放在后面，
    宽 100% ＋ 方框，contain 不裁画面；margin 归零，网格的间距只由 gap 一处管。 */
 .msg-bubble.pic .pic-grid img,
-.msg-bubble.pic.with-txt .pic-grid img{width:100%;max-width:100%;height:auto;aspect-ratio:1/1;margin:0}
+.msg-bubble.pic.with-txt .pic-grid img,
+.msg-bubble.pic.photo .pic-grid img{width:100%;max-width:100%;height:auto;max-height:none;aspect-ratio:1/1;object-fit:contain;margin:0}
 /* 模式胶囊（.stk-mode）：2026-11-20 从分类行下面那排（.stk-modrow，整行已删）
    搬进 .stk-hd 顶栏——「自动/插入/直发」或「直发/填入 · 切换」一枚短词，
    长句活在 title/aria 里。跟 .stk-books 一样是 flex:0 0 auto 的小胶囊量级。 */
@@ -14208,8 +14211,9 @@ body.lg-dragging,body.lg-dragging *{cursor:grabbing!important}
 .fwd-native .msg-bubble.pic img:not(.q-thumb){
   width:auto!important;height:auto!important;
   max-width:100%!important;max-height:180px!important;
-  object-fit:contain;
+  aspect-ratio:auto!important;object-fit:contain;
 }
+.fwd-native .msg-bubble.pic .pic-grid img{aspect-ratio:1/1!important}
 .fwd-native .pic-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 /* 原样≠原件：转发卡里的动作一律只读，免得误操作源消息 */
 .fwd-native button,
@@ -14270,11 +14274,9 @@ body.lg-dragging,body.lg-dragging *{cursor:grabbing!important}
 .fwd-detail-body .msg-bubble{max-width:100%!important;box-sizing:border-box}
 .fwd-detail-body img{max-width:100%!important}
 .fwd-detail-body .msg-bubble.pic img:not(.q-thumb){max-height:320px!important;object-fit:contain}
-/* 这条 contain 只该管 with-txt 的长图（限高时防裁切）。相册大图与多图网格
-   在聊天页是 cover 裁满 1:1 方框、四角跟圆角走；详情里被 contain 顶掉后
-   方框里浮出一块带留白的直角原片（2026-12-07 用户报「转发里图片圆角不对」）。
-   这里按聊天页口径把这两档收回 cover。 */
-.fwd-detail-body .msg-bubble.pic.photo img:not(.q-thumb),
+/* 相册大图跟聊天页同口径按原图比例铺（2026-12-19：聊天页不再裁成 1:1 方框），
+   只有多图网格仍是 1:1 小格（cover 裁满格、四角跟圆角走）。 */
+.fwd-detail-body .msg-bubble.pic.photo img:not(.q-thumb){object-fit:contain}
 .fwd-detail-body .msg-bubble.pic .pic-grid img{object-fit:cover}
 .fwd-detail-body .rp-card,
 .fwd-detail-body .gift-card,
@@ -23362,8 +23364,9 @@ button.askh-bank-q{
    旁边的页签是系统无衬线，一页两套英文字体。这里**只在英文档**换掉这一个变量：
    一条规则盖住全站 151 处衬线面，不用逐个选择器改名。
    ⚠ 中文内容在英文档里仍会出现（没翻到的串），它们照旧回落到系统中文衬线，不丢字。
-   ⚠ 繁体档不吃这一段（`:lang` 是 html[lang] 不是 :lang()，只认我们写的 'en'）。 */
-html[lang="en"]{
+   ⚠ 繁体档不吃这一段。英文档认 html[data-lang="en"]（2026-12-19 起不再把
+      <html lang> 改成 en：中文内容在系统日/繁字形下会把标点居中）。 */
+html[data-lang="en"]{
   --f-serif:Georgia,"Iowan Old Style","Palatino Linotype","Book Antiqua","Times New Roman",serif;
   /* 英文单词比中文方块长，窄屏（320）页签/抽屉副标会溢出——
      整页给一个 break-word 兜底；中文没有词间空格，不受影响。 */
@@ -23371,16 +23374,16 @@ html[lang="en"]{
 }
 /* 拉丁字不需要中文那种「气口」：标题与大字的字距收到 .01em，
    不然「C a r d   l i b r a r y」读起来散。只收标题层，正文不动。 */
-html[lang="en"] .tb-title,
-html[lang="en"] .lib-head .lib-book,
-html[lang="en"] .lib-head .lib-tab .bt,
-html[lang="en"] .pcard-hd,
-html[lang="en"] .drawer-item .dl,
-html[lang="en"] .dv-row .dl{letter-spacing:.01em}
+html[data-lang="en"] .tb-title,
+html[data-lang="en"] .lib-head .lib-book,
+html[data-lang="en"] .lib-head .lib-tab .bt,
+html[data-lang="en"] .pcard-hd,
+html[data-lang="en"] .drawer-item .dl,
+html[data-lang="en"] .dv-row .dl{letter-spacing:.01em}
 /* 页签第二行（读数）与抽屉/设置行的副标：英文句子放不下时换行，不要切出省略号 */
-html[lang="en"] .lib-head .lib-tab .bc,
-html[lang="en"] .drawer-item .dl small,
-html[lang="en"] .dv-row .dl small{overflow-wrap:break-word}
+html[data-lang="en"] .lib-head .lib-tab .bc,
+html[data-lang="en"] .drawer-item .dl small,
+html[data-lang="en"] .dv-row .dl small{overflow-wrap:break-word}
 
 /* ===================== v413 · 设置页去外框：组名＋发丝线＋行（2026-12-07） =====================
    这一页原来是「卡片套卡片」：每一组（悬浮小窗 / 这台设备）外面一圈 .pcard 白卡
@@ -23425,7 +23428,7 @@ html[lang="en"] .dv-row .dl small{overflow-wrap:break-word}
 /* 页签第二行（英文档）：三列定宽约 101px，11.5px 的「0 cards · 0 groups」正好越线被切。
    英文这一行单独降到 10.5px（仍比中文档原来的 11px 大半档、颜色是 --text-3）——
    「N cards · N groups」整条读得下，不用折行（折行会把 54px 的书签顶高，v402 那条基线会红）。 */
-html[lang="en"] .lib-head .lib-tab .bc{font-family:var(--f-sans);font-size:10.5px;letter-spacing:0}
+html[data-lang="en"] .lib-head .lib-tab .bc{font-family:var(--f-sans);font-size:10.5px;letter-spacing:0}
 
 /* ===================== v415 · 外卖菜品图：缩略图去框、换暖底（2026-12-08） =====================
    用户：「设计的很丑，不像食物，有黑线圈，让人丝毫没有食欲」。
@@ -24131,7 +24134,7 @@ html[data-theme="night"] body[data-view="perm"] .view.pane-page{background:#1b1b
 .dv-page[data-dv-stage="result"] .dv-acts{margin-top:4px}
 
 /* v427 · 英文档的占卜设置行：标签定宽按拉丁文放宽（52px 只够三个汉字） */
-html[lang="en"] .dv-setup .dv-lb{flex:0 0 78px}
+html[data-lang="en"] .dv-setup .dv-lb{flex:0 0 78px}
 
 /* ===================== v429 · 跨会话引用点一下看全（2026-12-11） =====================
    ① 引用块折两行是「旁注」的形制，跨会话那段又常常一句很长：屏上只剩前半句
@@ -26728,7 +26731,7 @@ html[data-float] .msg-menu.cx-msgmenu{
   position:absolute;top:-6px;right:-6px;
   appearance:none;-webkit-appearance:none;border:0;cursor:pointer;
   width:20px;height:20px;padding:0;border-radius:50%;
-  background:var(--text);color:var(--paper);font-family:var(--f-sans);font-size:12px;line-height:1;
+  background:var(--ink-fill);color:var(--paper);font-family:var(--f-sans);font-size:12px;line-height:1;
   display:grid;place-items:center;box-shadow:var(--shadow-1);
 }
 html[data-theme="night"] .pf-mypost-imgx{background:var(--card);color:var(--text)}
@@ -26783,7 +26786,7 @@ html[data-theme="night"] .pf-mypost-imgx{background:var(--card);color:var(--text
   transition:background .16s var(--ease-out),color .16s var(--ease-out),border-color .16s var(--ease-out),transform .12s var(--ease-out);
 }
 .stk-auto:active{transform:scale(.95)}
-.stk-auto.on{background:var(--text);border-color:var(--text);color:var(--bg);font-weight:600}
+.stk-auto.on{background:var(--ink-fill);border-color:var(--ink-fill);color:var(--bg);font-weight:600}
 
 .stk-panel .stk-main{display:flex;flex:1 1 auto;min-height:0;gap:8px;margin-top:2px}
 .stk-panel .stk-rail{
@@ -26835,7 +26838,7 @@ html[data-theme="night"] .pf-mypost-imgx{background:var(--card);color:var(--text
   transition:background .16s var(--ease-out),color .16s var(--ease-out),border-color .16s var(--ease-out),transform .12s var(--ease-out);
 }
 .stk-big:active{transform:scale(.95)}
-.stk-big.on{background:var(--text);border-color:var(--text);color:var(--bg);font-weight:600}
+.stk-big.on{background:var(--ink-fill);border-color:var(--ink-fill);color:var(--bg);font-weight:600}
 .stk-panel .stk-side > .pk-chips{flex:0 0 auto;max-width:100%}
 .stk-panel .stk-side > .stk-body{flex:1 1 auto;min-height:0;padding-top:2px}
 
@@ -26912,4 +26915,608 @@ html[data-theme="night"] .pf-mypost-imgx{background:var(--card);color:var(--text
 .hello-upd-list.is-open li{margin-top:5px}
 @media (prefers-reduced-motion:reduce){
   .hello-upd-cat,.hello-upd-fold{transition:none}
+}
+
+/* ===================== v474 · 电台收藏单状态标示（2026-12-19） =====================
+   点收藏列表进收藏模式后，六个频道全灭、呼号不变，看着像换台坏了。
+   给收藏节与呼号标明「正在播这一单」，不碰播放逻辑。 */
+.rd-page .rd-favmode{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;
+  background:var(--tint);border:1px solid var(--edge-hair);color:var(--text);
+  font-size:11px;font-weight:600;letter-spacing:.02em;vertical-align:middle}
+.rd-page .rd-favmode[hidden]{display:none}
+.rd-page #rdFavSec.on>.rd-qhd .rd-h{color:var(--text)}
+.rd-page #rdFavSec.on>.rd-qhd .rd-h::before{content:'';display:inline-block;width:6px;height:6px;
+  border-radius:50%;background:var(--ink-fill);margin-right:6px;vertical-align:middle}
+
+/* ===================== v475 · 电台美化：三主三次 · 朗读归位 · 折叠区纵向（2026-12-19） =====================
+   现状病根：朗读长文案挤在四枚主按钮里换行、vnote 两行灰字像错误提示、
+   展开后声景/睡眠/循环抢一行。只重排控件与字级，不动任何 id / 事件 / 状态类。 */
+.rd-page .rd-ctrl{gap:10px}                                  /* 主控制：三枚等宽，匀称 */
+.rd-page .rd-ctrl .rd-btn{min-height:44px;font-size:13px;padding:10px 8px}
+.rd-page .rd-ctrl .rd-btn.main{font-size:14px;box-shadow:var(--shadow-1)} /* 播放是主角 */
+.rd-page .rd-favrow{gap:8px;margin-top:10px}                 /* 次控制：朗读/收藏/更多 三枚等宽 */
+.rd-page .rd-favrow .rd-chip{min-height:38px;padding:7px 6px;font-size:12px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-page .rd-favrow #rdVoice.is-off{opacity:.62}            /* 未接通的朗读弱显示，不再是半截换行 */
+.rd-page .rd-favrow #rdVoice.on{background:var(--tint);border-color:transparent;color:var(--text);font-weight:600}
+.rd-page .rd-now{margin-top:16px;min-height:0}              /* 当前句与状态标签拉开 */
+.rd-page .rd-state{display:block;margin-bottom:8px}
+.rd-page .rd-line{font-size:19px;line-height:1.55}          /* 当前句更明确的主角 */
+.rd-page .rd-prog{margin-top:16px;height:3px}
+/* 折叠区：声景独占一行，睡眠/循环一行，文字不再被滑杆挤压 */
+.rd-page .rd-morebox .rd-opt{gap:10px}
+.rd-page .rd-morebox .rd-vol{flex:1 1 100%;min-height:40px}
+.rd-page .rd-morebox .rd-opt-row{display:flex;gap:8px;flex:1 1 100%}
+.rd-page .rd-morebox .rd-opt-row .rd-chip{flex:1 1 0;min-width:0}
+.rd-page .rd-morebox .rd-vnote{margin:0 0 10px;padding:8px 10px;border-radius:10px;
+  background:var(--card-2);font-size:11.5px;line-height:1.6}
+@media (max-width:360px){
+  .rd-page .rd-line{font-size:17px}
+  .rd-page .rd-ctrl .rd-btn{font-size:12.5px;padding:9px 4px}
+  .rd-page .rd-favrow .rd-chip{font-size:11px;padding:7px 3px}
+}
+
+/* ===================== v476 · 电台 AI 生成一期节目（2026-12-19） =====================
+   节目单标题下多一枚主按钮 + 「换一期」副钮 + 状态提示；沿用 .rd-* 变量与
+   配色，不新增圆点装饰。生成按钮整行铺开，未接通态复用 .rd-btn.is-off 弱化。 */
+.rd-page .rd-aibox{margin:4px 0 10px}
+.rd-page .rd-airow{display:flex;gap:8px;align-items:stretch}
+.rd-page .rd-airow #rdAiGen{flex:1 1 0;min-width:0}
+.rd-page .rd-airow #rdAiRedo{flex:0 0 auto;align-self:stretch}
+.rd-page .rd-airow #rdAiRedo[hidden]{display:none}
+.rd-page .rd-aihint{margin:6px 2px 0;font-size:11.5px;line-height:1.6;color:var(--text-3);word-break:break-word}
+.rd-page .rd-aihint.is-err{color:var(--err,var(--text-3))}
+@media (max-width:360px){
+  .rd-page .rd-airow #rdAiGen{font-size:12px}
+}
+
+
+/* ===================== v475 · 现代透明玻璃收口：环境底光 / 弹层抽屉玻璃 / 控件统一（2026-12-19） =====================
+   用户：「还有什么地方ui可以优化 现在的风格是现代风透明玻璃」→「做」。
+   ① 环境底光：浅底白卡上 blur 没有可透的东西，玻璃读成白卡；底上加两团极淡冷/暖环境光
+      （--amb-a/--amb-b），只做明暗与极淡色温，不改 --bg 数值。
+   ② 抽屉与半屏弹层改高透玻璃：--drawer-glass / --sheet-glass + 强模糊 + 亮边；整页弹层
+      （.sheet-full）与路由页仍用不透 --bg，但铺同一层环境光，玻璃卡浮得起来。
+   ③ 控件统一：.send.cta 烟熏玻璃（仍吃 --ink-fill，不破墨块规则）；.pbtn 主钮加玻璃高光；
+      开关/滑杆加玻璃槽与高光钮；尺寸与既有量具钩子一个没动。
+   ⚠ 不改旧令牌数值、不改 DOM、不改触控热区；偏好减弱动效照旧。 */
+
+/* ① 路由页铺同一套环境光（background-color 仍是 --bg，灰阶量具照读） */
+body[data-view] .view.pane-page{
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(46% 38% at 16% 14%, var(--amb-a, transparent), rgba(255,255,255,0) 72%),
+    radial-gradient(50% 40% at 88% 84%, var(--amb-b, transparent), rgba(255,255,255,0) 72%);
+  background-repeat:no-repeat;
+}
+html[data-theme="night"] body[data-view] .view.pane-page{
+  background-image:
+    radial-gradient(46% 38% at 16% 14%, var(--amb-a, transparent), rgba(0,0,0,0) 72%),
+    radial-gradient(50% 40% at 88% 84%, var(--amb-b, transparent), rgba(0,0,0,0) 72%);
+}
+@media (min-width:520px) and (hover:hover){
+  html:not([data-bg="user"]) .app::before{
+    background-color:var(--bg);
+    background-image:
+      radial-gradient(46% 38% at 16% 14%, var(--amb-a, transparent), rgba(255,255,255,0) 72%),
+      radial-gradient(50% 40% at 88% 84%, var(--amb-b, transparent), rgba(255,255,255,0) 72%),
+      linear-gradient(180deg,var(--veil),var(--veil));
+  }
+  html[data-theme="night"]:not([data-bg="user"]) .app::before{
+    background-color:var(--bg);
+    background-image:
+      radial-gradient(46% 38% at 16% 14%, var(--amb-a, transparent), rgba(0,0,0,0) 72%),
+      radial-gradient(50% 40% at 88% 84%, var(--amb-b, transparent), rgba(0,0,0,0) 72%),
+      radial-gradient(120% 60% at 50% -10%, var(--haze-1), rgba(0,0,0,0) 70%);
+  }
+}
+
+/* ② 抽屉 → 高透玻璃 */
+.drawer{
+  background-color:var(--drawer-glass);
+  background-image:var(--glass-sheen);
+  border-right:1px solid var(--glass-edge-1);
+  box-shadow:var(--glass-shadow-2), var(--shadow-side);
+  -webkit-backdrop-filter:var(--glass-blur-2);
+  backdrop-filter:var(--glass-blur-2);
+}
+.drawer-list > .dw-top,
+.drawer-list .dw-cbook,
+.drawer-list .dw-fn,
+.drawer .dw-foot{
+  background-image:var(--glass-sheen);
+  box-shadow:var(--dw-card-shadow), inset 0 0 0 1px var(--glass-edge-1), var(--glass-hi);
+  -webkit-backdrop-filter:var(--glass-blur-1);
+  backdrop-filter:var(--glass-blur-1);
+}
+
+/* ③ 半屏弹层 → 高透玻璃；整页弹层保留不透 --bg 但铺环境光 */
+.sheet{
+  background-color:var(--sheet-glass);
+  background-image:var(--glass-sheen);
+  border:1px solid var(--glass-edge-1);
+  border-bottom:0;
+  box-shadow:var(--glass-shadow-2), var(--shadow-rise);
+  -webkit-backdrop-filter:var(--glass-blur-2);
+  backdrop-filter:var(--glass-blur-2);
+}
+.sheet-ft{
+  background-color:var(--sheet-glass);
+  background-image:var(--glass-sheen);
+  -webkit-backdrop-filter:var(--glass-blur-2);
+  backdrop-filter:var(--glass-blur-2);
+}
+.sheet-full{
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(46% 38% at 16% 14%, var(--amb-a, transparent), rgba(255,255,255,0) 72%),
+    radial-gradient(50% 40% at 88% 84%, var(--amb-b, transparent), rgba(255,255,255,0) 72%);
+  background-repeat:no-repeat;
+  border:0;
+  box-shadow:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+html[data-theme="night"] .sheet-full{
+  background-image:
+    radial-gradient(46% 38% at 16% 14%, var(--amb-a, transparent), rgba(0,0,0,0) 72%),
+    radial-gradient(50% 40% at 88% 84%, var(--amb-b, transparent), rgba(0,0,0,0) 72%);
+}
+
+/* ④ 主按钮：烟熏玻璃（仍吃 --ink-fill；封寄 / 抽字符 / 下单等 .cta 通用） */
+.send.cta{
+  background-color:var(--ink-fill);
+  background-image:linear-gradient(158deg, rgba(255,255,255,.18), rgba(255,255,255,0) 46%, rgba(0,0,0,.14));
+  color:var(--bg);
+  border:1px solid color-mix(in srgb, var(--ink-fill) 72%, var(--text));
+  box-shadow:
+    0 8px 22px color-mix(in srgb, var(--ink-fill) 26%, transparent),
+    inset 0 1px 0 rgba(255,255,255,.24),
+    inset 0 -1px 0 rgba(0,0,0,.12);
+  -webkit-backdrop-filter:blur(14px) saturate(150%);
+  backdrop-filter:blur(14px) saturate(150%);
+  letter-spacing:.12em;
+  transition:transform .14s var(--ease-out), filter .16s var(--ease-out), box-shadow .16s var(--ease-out);
+}
+.send.cta:active{filter:brightness(.95); transform:translateY(1px) scale(.995)}
+@media (hover:hover){
+  .send.cta:hover{
+    filter:brightness(1.08);
+    box-shadow:
+      0 10px 26px color-mix(in srgb, var(--ink-fill) 32%, transparent),
+      inset 0 1px 0 rgba(255,255,255,.28),
+      inset 0 -1px 0 rgba(0,0,0,.12);
+  }
+}
+/* 主钮（非 ghost）：淡玻璃高光，不改底色的 token 口径 */
+.pbtn:not(.ghost){
+  background-color:var(--btn-fill,var(--tint));
+  background-image:linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,0) 58%);
+  box-shadow:var(--glass-hi), 0 2px 8px rgba(32,32,32,.06);
+}
+html[data-theme="night"] .pbtn:not(.ghost){
+  background-color:var(--btn-fill,var(--tint));
+  background-image:linear-gradient(150deg, rgba(255,255,255,.12), rgba(255,255,255,0) 56%);
+  box-shadow:var(--glass-hi), 0 2px 10px rgba(0,0,0,.22);
+}
+.sheet-ft .pbtn.wide{
+  background-color:var(--tint);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,0) 58%);
+  box-shadow:var(--glass-hi), 0 2px 8px rgba(32,32,32,.06);
+  border-radius:999px;
+}
+html[data-theme="night"] .sheet-ft .pbtn.wide{
+  background-color:var(--tint);
+  background-image:linear-gradient(150deg, rgba(255,255,255,.12), rgba(255,255,255,0) 56%);
+  box-shadow:var(--glass-hi), 0 2px 10px rgba(0,0,0,.22);
+}
+
+/* ⑤ 开关：玻璃槽 + 内阴影 + 高光钮芯（background-color 仍严格走 --sw-off / --sw-on） */
+.sw{
+  background-color:var(--sw-off);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,0) 58%);
+  box-shadow:var(--sw-track-hi);
+}
+.sw::after{
+  background-color:var(--sw-knob);
+  background-image:radial-gradient(circle at 34% 28%, rgba(255,255,255,.98), rgba(255,255,255,0) 58%);
+  box-shadow:var(--shadow-knob), inset 0 1px 0 rgba(255,255,255,.95), 0 1px 2px rgba(32,32,32,.12);
+}
+.sw:checked{
+  background-color:var(--sw-on);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.32), rgba(0,0,0,.06));
+}
+
+/* ⑥ 滑杆：玻璃槽与高光钮（尺寸一律沿用原规则，不动 22px 热区与 16/18/20px 钮） */
+.lk-range input[type="range"],
+.sat-row input[type="range"],
+.cx-topadj input[type="range"],
+.sf-ctl input[type="range"],
+.xzl-row input[type="range"]{
+  background-color:var(--range-track);
+  background-image:linear-gradient(180deg, rgba(32,32,32,.06), rgba(255,255,255,.26));
+  box-shadow:inset 0 1px 1px rgba(32,32,32,.12), 0 1px 0 rgba(255,255,255,.55);
+}
+html[data-theme="night"] .lk-range input[type="range"],
+html[data-theme="night"] .sat-row input[type="range"],
+html[data-theme="night"] .cx-topadj input[type="range"],
+html[data-theme="night"] .sf-ctl input[type="range"],
+html[data-theme="night"] .xzl-row input[type="range"]{
+  background-image:linear-gradient(180deg, rgba(0,0,0,.22), rgba(255,255,255,.10));
+  box-shadow:inset 0 1px 1px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.06);
+}
+.snd-vol input[type="range"]::-webkit-slider-runnable-track{
+  background-color:var(--range-track);
+  background-image:linear-gradient(180deg, rgba(32,32,32,.06), rgba(255,255,255,.26));
+  box-shadow:inset 0 1px 1px rgba(32,32,32,.12);
+}
+.snd-vol input[type="range"]::-moz-range-track{
+  background-color:var(--range-track);
+  background-image:linear-gradient(180deg, rgba(32,32,32,.06), rgba(255,255,255,.26));
+  box-shadow:inset 0 1px 1px rgba(32,32,32,.12);
+}
+.lk-range input[type="range"]::-webkit-slider-thumb,
+.sat-row input[type="range"]::-webkit-slider-thumb,
+.cx-topadj input[type="range"]::-webkit-slider-thumb,
+.sf-ctl input[type="range"]::-webkit-slider-thumb,
+.xzl-row input[type="range"]::-webkit-slider-thumb,
+.snd-vol input[type="range"]::-webkit-slider-thumb{
+  background-color:var(--sw-knob);
+  background-image:radial-gradient(circle at 34% 28%, rgba(255,255,255,.98), rgba(255,255,255,0) 58%);
+  box-shadow:var(--shadow-knob), inset 0 0 0 1px rgba(32,32,32,.10), 0 2px 6px rgba(32,32,32,.14);
+}
+.lk-range input[type="range"]::-moz-range-thumb,
+.sat-row input[type="range"]::-moz-range-thumb,
+.cx-topadj input[type="range"]::-moz-range-thumb,
+.sf-ctl input[type="range"]::-moz-range-thumb,
+.xzl-row input[type="range"]::-moz-range-thumb,
+.snd-vol input[type="range"]::-moz-range-thumb{
+  background-color:var(--sw-knob);
+  background-image:radial-gradient(circle at 34% 28%, rgba(255,255,255,.98), rgba(255,255,255,0) 58%);
+  border:1px solid var(--edge-line);
+  box-shadow:var(--shadow-knob), 0 2px 6px rgba(32,32,32,.14);
+}
+
+
+/* ===================== v476 · 功能开关改成真正的关闭开关（2026-12-19） =====================
+   用户：「隐藏之后就真的不能用了，联系人不能用，用户也不能用。就是起了一个关闭作用」。
+   行尾从「卸载 / 装回」钮换成 .sw 开关；关掉的行整行字色退一档，数据不删。 */
+.feat-row .ta-k label{cursor:pointer}
+.feat-row .ta-k label b{font-size:14px;font-weight:500;color:var(--text)}
+.feat-row.is-off .ta-k label b{color:var(--text-3)}
+.feat-row.is-off .ta-k .ta-sum{color:var(--text-4)}
+.feat-row .feat-sw{flex:0 0 44px;margin-left:auto}
+.feat-foot #ftAll[disabled]{opacity:.42;pointer-events:none}
+
+/* v476 功能开关：通话设置关掉时聊天页那枚话筒也收走（用户与 TA 都打不了） */
+html[data-feat-callset="0"] .cx-fab[data-act="call"],
+html[data-feat-callset="0"] #cxCallMenu{display:none!important}
+
+/* ===================== v477 · 外卖：店铺层统一成 emoji 暖食风（2026-12-19） =====================
+   用户：「之前因为画的太丑，我换成了 emoji 风格，总之是想营造温暖的氛围。改成这个风格之后，
+   但是其他的没有改呀，商店 ui 突兀」。
+   菜品图已经是暖米底 emoji，但「店」还停在旧暖纸招牌：独立页两大列空白白卡把菜单顶到后面；
+   店头是衬线字＋波点纸纹＋斜圆章＋线稿暗纹；分类、结算店块、下单条也还是旧语言。
+   这一档只把店铺这一层接到菜品同一条口径上（暖米小牌 + 无衬线 + 店铺品牌浅底），
+   不改数据结构、不删任何 data-* / 类名钩子；聊天小票卡与订单列表照旧。 */
+
+/* ① 分类条：全站玻璃胶囊口径，仍是九列网格（v245 的一行/两行分布不动） */
+#takeoutPanel .wm-cats{gap:5px 4px}
+#takeoutPanel .wm-cats button{
+  height:30px;min-height:30px;display:inline-flex;align-items:center;justify-content:center;
+  padding:0 4px;border:0;border-radius:999px;
+  background-color:var(--card-2);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 62%);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+  font-family:var(--f-sans);font-size:11px;font-weight:500;color:var(--text-2);
+  transition:background-color .16s var(--ease-out),color .16s var(--ease-out),box-shadow .16s var(--ease-out);
+}
+#takeoutPanel .wm-cats button.on{
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.62),rgba(255,255,255,0) 68%);
+  color:var(--text);font-weight:600;
+  box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-line);
+}
+
+/* ② 店卡：从「两列大空白卡」收成一条可横滑的暖食店牌（emoji 暖米小牌 + 店名） */
+#takeoutPanel .wm-shop-picker{gap:0;margin:7px 0 0;min-width:0}
+#takeoutPanel .wm-pick-label{display:none}
+#takeoutPanel .wm-shops{
+  flex:1 1 auto;min-width:0;display:flex;flex-wrap:nowrap;gap:7px;
+  margin:0;padding:2px 1px 4px;
+  overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
+}
+#takeoutPanel .wm-shops::-webkit-scrollbar{display:none}
+#takeoutPanel .wm-shops button{
+  flex:0 0 auto;appearance:none;cursor:pointer;white-space:nowrap;
+  display:inline-flex;align-items:center;justify-content:flex-start;gap:6px;
+  height:40px;min-height:40px;padding:4px 12px 4px 5px;
+  border:1px solid var(--edge-hair);border-radius:14px;
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.52),rgba(255,255,255,0) 62%);
+  box-shadow:var(--shadow-1);
+  font-family:var(--f-sans);font-size:11.5px;font-weight:500;line-height:1;color:var(--text-2);
+  transition:background-color .16s var(--ease-out),border-color .16s var(--ease-out),color .16s var(--ease-out);
+}
+#takeoutPanel .wm-shops button.on{
+  background-color:var(--shop-soft,var(--tint));
+  background-image:linear-gradient(180deg,rgba(255,255,255,.42),rgba(255,255,255,0) 66%);
+  border-color:color-mix(in srgb,var(--shop-ink,var(--text)) 34%,var(--edge-line));
+  color:var(--shop-ink,var(--text));font-weight:600;
+  box-shadow:var(--shadow-2),inset 0 1px 0 rgba(255,255,255,.6);
+}
+#takeoutPanel .wm-shop-em{
+  flex:0 0 30px;width:30px;height:30px;display:grid;place-items:center;
+  border-radius:10px;font-size:17px;line-height:1;
+  background:linear-gradient(158deg,var(--takeout-tile-1,#FBF6EA),var(--takeout-tile-2,#E9DBBE));
+  box-shadow:inset 0 0 0 1px rgba(140,116,84,.08);
+}
+#takeoutPanel .wm-shop-nm{display:block;line-height:1}
+#takeoutPanel.wm-page .wm-shops{
+  display:flex;grid-template-columns:none;gap:7px;margin:8px 0 0;padding:2px 0 4px;
+  overflow-x:auto;overflow-y:hidden;
+}
+#takeoutPanel.wm-page .wm-shops button{
+  flex:0 0 auto;width:auto;min-height:40px;height:40px;
+  flex-direction:row;align-items:center;justify-content:flex-start;gap:6px;
+  padding:4px 12px 4px 5px;border-radius:14px;
+  font-family:var(--f-sans);font-size:12px;font-weight:500;color:var(--text-2);
+  background-color:var(--paper);
+  box-shadow:var(--shadow-1);
+}
+#takeoutPanel.wm-page .wm-shops button.on{
+  color:var(--shop-ink,var(--text));font-weight:600;
+  background-color:var(--shop-soft,var(--tint));
+  border-color:color-mix(in srgb,var(--shop-ink,var(--text)) 34%,var(--edge-line));
+}
+
+/* ③ 店头：emoji 大牌 + 无衬线店名 + 品牌浅底玻璃卡（旧暖纸波点/斜圆章/暗纹退场） */
+#takeoutPanel .wm-shop-hd,
+#takeoutPanel.wm-page .wm-shop-hd{
+  position:relative;overflow:hidden;
+  display:flex;align-items:center;gap:12px;min-width:0;
+  margin:10px 0 8px;padding:12px 12px 12px 13px;
+  border:1px solid color-mix(in srgb,var(--shop-line,var(--edge-line)) 70%,var(--edge-hair));
+  border-radius:18px;
+  background-color:color-mix(in srgb,var(--shop-soft,var(--paper-2)) 40%,var(--paper));
+  background-image:
+    radial-gradient(120% 140% at 0% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 56%),
+    linear-gradient(135deg,color-mix(in srgb,var(--shop-soft,var(--paper-2)) 58%,var(--paper)),var(--paper));
+  background-size:auto;background-repeat:no-repeat;background-position:0 0;
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.5);
+}
+#takeoutPanel .wm-shop-watermark{display:none!important}
+#takeoutPanel .wm-shop-ico,
+#takeoutPanel.wm-page .wm-shop-hd .wm-shop-ico{
+  flex:0 0 52px;width:52px;height:52px;display:grid;place-items:center;
+  border:0;border-radius:16px;
+  background-color:var(--takeout-tile-1,#FBF6EA);
+  background-image:linear-gradient(158deg,var(--takeout-tile-1,#FBF6EA),var(--takeout-tile-2,#E9DBBE));
+  box-shadow:var(--shadow-1),inset 0 0 0 1px rgba(140,116,84,.08);
+  color:var(--shop-ink,var(--text));font-size:29px;line-height:1;transform:none;
+}
+#takeoutPanel .wm-shop-copy{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+#takeoutPanel .wm-shop-copy b,
+#takeoutPanel.wm-page .wm-shop-hd b{
+  font-family:var(--f-sans);font-size:16px;font-weight:600;letter-spacing:.01em;line-height:1.3;
+  color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#takeoutPanel .wm-shop-copy .wm-shop-meta{
+  margin-top:0;font-family:var(--f-sans);font-size:11px;font-weight:500;line-height:1.4;
+  color:var(--shop-ink,var(--text-2));opacity:.92;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#takeoutPanel .wm-shop-copy .wm-shop-note{
+  margin-top:0;font-family:var(--f-sans);font-size:11px;line-height:1.45;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#takeoutPanel .wm-shop-side{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+#takeoutPanel .wm-shop-now,
+#takeoutPanel.wm-page .wm-shop-hd .wm-shop-now{
+  width:auto;height:auto;display:inline-flex;align-items:center;justify-content:center;
+  padding:3px 8px;border:0;border-radius:999px;
+  background:color-mix(in srgb,var(--shop-soft,var(--tint)) 82%,var(--paper));
+  color:var(--shop-ink,var(--text-2));
+  font-family:var(--f-sans);font-size:10px;font-weight:600;line-height:1.4;letter-spacing:.02em;
+  transform:none;
+}
+#takeoutPanel .wm-shop-share{
+  width:28px;height:28px;display:grid;place-items:center;flex:0 0 28px;
+  border:1px solid var(--edge-hair);border-radius:999px;
+  background:color-mix(in srgb,var(--paper) 84%,transparent);color:var(--text-3);box-shadow:none;
+}
+#takeoutPanel .wm-shop-share svg{width:14px;height:14px}
+
+/* ④ 菜单卡：独立页两列收成紧凑暖卡（emoji 左、菜名/小注右、价与步进器同排），不再留大片空白 */
+#takeoutPanel.wm-page .wm-menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+#takeoutPanel.wm-page .wm-item{
+  display:grid;grid-template-columns:46px minmax(0,1fr) auto;
+  grid-template-areas:"emoji main main" "emoji price step";
+  align-items:center;gap:4px 9px;min-width:0;
+  padding:11px 11px 10px;border-radius:18px;cursor:pointer;
+  border:1px solid var(--edge-hair);
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.52),rgba(255,255,255,0) 62%);
+  box-shadow:var(--shadow-1);
+}
+#takeoutPanel.wm-page .wm-item:active{background-color:var(--tint)}
+#takeoutPanel.wm-page .wm-item .wm-emoji{
+  grid-area:emoji;align-self:start;width:46px;height:46px;flex:0 0 46px;
+  display:grid;place-items:center;border-radius:14px;font-size:27px;line-height:1;
+  background:linear-gradient(158deg,var(--takeout-tile-1,#FBF6EA),var(--takeout-tile-2,#E9DBBE));
+  box-shadow:var(--shadow-1),inset 0 0 0 1px rgba(140,116,84,.08);
+}
+#takeoutPanel.wm-page .wm-item .wm-main{grid-area:main;min-width:0;display:flex;flex-direction:column;gap:2px}
+#takeoutPanel.wm-page .wm-item .wm-main b{
+  font-family:var(--f-sans);font-size:13px;font-weight:600;line-height:1.35;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#takeoutPanel.wm-page .wm-item .wm-main small{
+  font-family:var(--f-sans);font-size:10.5px;line-height:1.4;color:var(--text-3);
+  white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+#takeoutPanel.wm-page .wm-item .wm-spec-line{gap:5px;min-width:0}
+#takeoutPanel.wm-page .wm-item .wm-price{
+  grid-area:price;justify-self:start;margin:0;
+  font-family:var(--f-mono);font-size:12px;font-weight:500;color:var(--text);
+  font-variant-numeric:tabular-nums;
+}
+#takeoutPanel.wm-page .wm-item .wm-step{grid-area:step;width:auto!important;margin:0;justify-content:flex-end;align-self:center}
+#takeoutPanel.wm-page .wm-item .wm-step button{width:28px;height:28px;font-size:15px}
+/* 面板档菜单行：emoji 也换上同一枚暖米圆角小牌 */
+#takeoutPanel:not(.wm-page) .wm-item{padding:7px 4px;gap:9px;border-radius:14px}
+#takeoutPanel:not(.wm-page) .wm-item .wm-emoji{
+  width:40px;height:40px;display:grid;place-items:center;flex:0 0 40px;border-radius:12px;
+  font-size:22px;line-height:1;
+  background:linear-gradient(158deg,var(--takeout-tile-1,#FBF6EA),var(--takeout-tile-2,#E9DBBE));
+  box-shadow:var(--shadow-1),inset 0 0 0 1px rgba(140,116,84,.08);
+}
+
+/* ⑤ 结算页：店铺块与菜品行也接上 emoji 暖食风 */
+#takeoutPanel .wm-check-shop,
+#takeoutPanel.wm-page .wm-check-shop{
+  display:flex;align-items:center;gap:11px;min-width:0;
+  margin:0 0 10px;padding:10px 12px;
+  border:1px solid color-mix(in srgb,var(--shop-line,var(--edge-line)) 70%,var(--edge-hair));
+  border-radius:16px;
+  background-color:color-mix(in srgb,var(--shop-soft,var(--paper-2)) 40%,var(--paper));
+  background-image:
+    radial-gradient(120% 140% at 0% 0%,rgba(255,255,255,.5),rgba(255,255,255,0) 56%),
+    linear-gradient(135deg,color-mix(in srgb,var(--shop-soft,var(--paper-2)) 56%,var(--paper)),var(--paper));
+  background-size:auto;background-repeat:no-repeat;
+  box-shadow:var(--shadow-1);
+}
+#takeoutPanel .wm-check-shop .wm-shop-ico{
+  width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:14px;
+  font-size:25px;line-height:1;
+  background:linear-gradient(158deg,var(--takeout-tile-1,#FBF6EA),var(--takeout-tile-2,#E9DBBE));
+  box-shadow:inset 0 0 0 1px rgba(140,116,84,.08);
+}
+#takeoutPanel .wm-check-shop b{font-family:var(--f-sans);font-size:14px;font-weight:600}
+#takeoutPanel .wm-check-shop small{font-size:11px;color:var(--text-3)}
+#takeoutPanel .wm-check .wm-row,
+#takeoutPanel.wm-page .wm-check .wm-row{
+  display:grid;grid-template-columns:30px minmax(0,1fr) auto auto;gap:9px;align-items:center;
+  padding:6px 2px;
+}
+#takeoutPanel .wm-check .wm-row-art{
+  width:30px;height:30px;display:grid;place-items:center;overflow:hidden;
+  border-radius:10px;font-size:17px;line-height:1;
+  background:linear-gradient(158deg,var(--takeout-tile-1,#FBF6EA),var(--takeout-tile-2,#E9DBBE));
+  box-shadow:inset 0 0 0 1px rgba(140,116,84,.08);
+}
+#takeoutPanel .wm-check .wm-row-art svg{width:100%;height:100%}
+#takeoutPanel .wm-check .wm-row-art img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+#takeoutPanel .wm-picks button{
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 62%);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+#takeoutPanel .wm-picks button.on{
+  background-color:var(--tint);box-shadow:inset 0 0 0 1px var(--edge-line);font-weight:600;
+}
+
+/* ⑥ 购物车/下单条收成悬浮玻璃托盘；独立页收件人纸卡同一条玻璃高光 */
+#takeoutPanel .wm-foot,
+#takeoutPanel.wm-page .wm-foot{
+  gap:9px;margin-top:8px;padding:8px 10px;
+  border:1px solid var(--edge-hair);border-radius:18px;
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0) 64%);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.5);
+  backdrop-filter:blur(16px) saturate(1.3);
+  -webkit-backdrop-filter:blur(16px) saturate(1.3);
+}
+#takeoutPanel.wm-page .wm-foot{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+.takeout-page .takeout-context{
+  border-radius:18px;
+  background-image:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0) 64%);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.5);
+}
+#takeoutPanel.wm-page .wm-fs-intro{
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.01em;color:var(--text-3);
+}
+
+/* ⑦ 「现在正合适」：空态收成暖卡，引句改无衬线（不再夹仿宋） */
+#takeoutPanel .wm-now-hd p{
+  font-family:var(--f-sans);font-size:14px;font-weight:500;letter-spacing:.01em;line-height:1.7;
+  color:var(--text);
+}
+#takeoutPanel.wm-page .wm-now > .wm-now-empty{
+  margin:16px 0;padding:24px 18px;border:1px solid var(--edge-hair);border-radius:20px;
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.52),rgba(255,255,255,0) 62%);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.5);
+}
+#takeoutPanel .wm-now-foot{font-family:var(--f-sans);color:var(--text-3)}
+
+/* ⑦b 卡片内距再收一档：小注让出更多字宽，规格钮变小胶囊 */
+#takeoutPanel.wm-page .wm-item{padding:10px 10px 9px;grid-template-columns:42px minmax(0,1fr) auto;gap:4px 8px}
+#takeoutPanel.wm-page .wm-item .wm-emoji{width:42px;height:42px;flex-basis:42px;font-size:25px;border-radius:13px}
+#takeoutPanel.wm-page .wm-item .wm-main small{font-size:10px;line-height:1.38}
+#takeoutPanel.wm-page .wm-item .wm-spec-btn{
+  min-height:20px;padding:0 5px;font-size:10px;line-height:1.3;
+}
+#takeoutPanel.wm-page .wm-item .wm-price{font-size:12.5px}
+#takeoutPanel .wm-now-empty p{
+  font-family:var(--f-sans);font-size:14px;font-weight:500;letter-spacing:.01em;color:var(--text);
+}
+#takeoutPanel .wm-now-empty > span{
+  font-family:var(--f-sans);font-size:11.5px;line-height:1.75;color:var(--text-3);
+}
+#takeoutPanel .wm-nowacts .stk-go{font-family:var(--f-sans)}
+
+/* 夜档：玻璃高光收淡，暖米小牌走深棕 token（themes.css 已有），选中态仍守 v284 的正文色 */
+html[data-theme="night"] #takeoutPanel .wm-cats button{
+  background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 62%);
+}
+html[data-theme="night"] #takeoutPanel .wm-cats button.on{
+  background-image:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 68%);
+}
+html[data-theme="night"] #takeoutPanel .wm-shops button,
+html[data-theme="night"] #takeoutPanel.wm-page .wm-shops button{
+  background-image:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,0) 62%);
+}
+html[data-theme="night"] #takeoutPanel.wm-page .wm-shops button.on{
+  background-color:color-mix(in srgb,var(--shop-soft,var(--tint)) 16%,var(--paper));
+  border-color:color-mix(in srgb,var(--shop-ink,var(--edge-strong)) 34%,var(--edge-line));
+  color:var(--text);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,0) 62%);
+}
+html[data-theme="night"] #takeoutPanel .wm-shops button.on{
+  background-color:color-mix(in srgb,var(--shop-soft,var(--tint)) 16%,var(--paper));
+  border-color:var(--shop-line,var(--edge-line));color:var(--text);
+  background-image:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,0) 62%);
+}
+html[data-theme="night"] #takeoutPanel .wm-shop-hd,
+html[data-theme="night"] #takeoutPanel .wm-check-shop{
+  background-color:color-mix(in srgb,var(--shop-soft,var(--paper-2)) 18%,var(--paper));
+  background-image:linear-gradient(135deg,color-mix(in srgb,var(--shop-soft,var(--paper-2)) 26%,var(--paper)),var(--paper));
+  background-size:auto;background-repeat:no-repeat;
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.06);
+}
+html[data-theme="night"] #takeoutPanel.wm-page .wm-item,
+html[data-theme="night"] #takeoutPanel .wm-foot,
+html[data-theme="night"] #takeoutPanel.wm-page .wm-now > .wm-now-empty,
+html[data-theme="night"] .takeout-page .takeout-context{
+  background-image:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,0) 62%);
+}
+html[data-theme="night"] #takeoutPanel .wm-shop-copy .wm-shop-meta{color:var(--text-2);opacity:1}
+html[data-theme="night"] #takeoutPanel .wm-shop-copy .wm-shop-note{color:var(--text-3)}
+html[data-theme="night"] #takeoutPanel .wm-shop-share{background:rgba(255,255,255,.06)}
+@media (max-width:360px){
+  #takeoutPanel .wm-shop-hd,
+  #takeoutPanel.wm-page .wm-shop-hd{padding:10px;gap:10px}
+  #takeoutPanel .wm-shop-ico,
+  #takeoutPanel.wm-page .wm-shop-hd .wm-shop-ico{width:46px;height:46px;flex-basis:46px;font-size:25px;border-radius:14px}
+  #takeoutPanel .wm-shop-copy b,
+  #takeoutPanel.wm-page .wm-shop-hd b{font-size:15px}
+  #takeoutPanel.wm-page .wm-item{padding:9px 9px 8px;grid-template-columns:42px minmax(0,1fr) auto;gap:3px 7px}
+  #takeoutPanel.wm-page .wm-item .wm-emoji{width:42px;height:42px;flex-basis:42px;font-size:24px;border-radius:13px}
+  #takeoutPanel.wm-page .wm-shops button{padding-right:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  #takeoutPanel .wm-cats button,
+  #takeoutPanel .wm-shops button{transition:none}
 }

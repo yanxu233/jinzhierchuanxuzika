@@ -63,6 +63,9 @@
     v.host = typeof v.host === 'string' ? v.host : '';
     v.model = typeof v.model === 'string' ? v.model : '';
     v.chatModel = typeof v.chatModel === 'string' ? v.chatModel : '';
+    /* 2026-12-19：MiniMax-M2 / MiniMax-Text-01 / abab6.5s-chat 已下线，
+       旧档里如果还留着这几枚当对话模型，回空走当前在售的默认列表。 */
+    if (/^(MiniMax-M2(\.\d+)?|MiniMax-Text-01|abab6\.5s-chat)$/i.test(v.chatModel.trim())) v.chatModel = '';
     v.hostWorldview = typeof v.hostWorldview === 'string' ? v.hostWorldview : '';
     if (!v.hostPersonaByCid || typeof v.hostPersonaByCid !== 'object' || Array.isArray(v.hostPersonaByCid)) v.hostPersonaByCid = {};
     var sp = Number(v.speed); v.speed = isFinite(sp) ? Math.min(2, Math.max(0.5, sp)) : 1;
@@ -70,7 +73,7 @@
     if (!v.voiceByCid || typeof v.voiceByCid !== 'object' || Array.isArray(v.voiceByCid)) v.voiceByCid = {};
     return v;
   }
-  function usable() { var v = cfg(); return !!(v.on && v.key.trim()); }
+  function usable() { if (XZ.featOn && !XZ.featOn('minimax')) return false; var v = cfg(); return !!(v.on && v.key.trim()); }
   function set(patch) {
     var v = cfg();
     Object.keys(patch || {}).forEach(function (k) { v[k] = patch[k]; });
@@ -314,6 +317,7 @@
     return null;
   }
   function toggle(btn, force) {
+    if (XZ.featOn && !XZ.featOn('minimax')) { if (XZ.toast) XZ.toast('「MiniMax 语音」已关闭 · 去 设置 → 功能开关 打开'); return; }
     var id = btn.getAttribute('data-mm-speak');
     if (cur && cur.btn === btn) { stop(); return; }
     if (!usable()) { XZ.toast(cfg().on ? TEXTS.noKey : TEXTS.off); return; }
@@ -469,11 +473,13 @@
   function voicePool() { return voicePoolOf(rawCfg()); }
   /* 开屏那只小喇叭摆不摆：开着＋填了 Key＋至少一位绑了音色。 */
   function splashAvail() {
+    if (XZ.featOn && !XZ.featOn('minimax')) return false;
     var v = rawCfg();
     return !!(v.on && v.key.trim() && voicePoolOf(v).length);
   }
   /* 念开屏那句：音色现掷一枚，其余（情绪/缓存/计费口径）与聊天点播同一条线。 */
   function splashSpeak(words) {
+    if (XZ.featOn && !XZ.featOn('minimax')) return Promise.reject(errOf(TEXTS.off));
     var v = rawCfg();
     var pool = voicePoolOf(v);
     if (!v.on) return Promise.reject(errOf(TEXTS.off));
@@ -520,8 +526,8 @@
       '<div class="seg" id="mmModels">' + models.map(function (m) {
         return '<button type="button" data-m="' + XZ.esc(m) + '"' + (v.model.trim() === m ? ' class="on"' : '') + '>' + XZ.esc(m.replace('speech-', '')) + '</button>';
       }).join('') + '</div></div>' +
-      '<div class="row"><span class="k">对话模型<small>电台主播聊天用；留空＝先试 MiniMax-M2 / MiniMax-Text-01</small></span>' +
-      '<input class="input" id="mmChatModel" autocomplete="off" placeholder="MiniMax-M2 / MiniMax-Text-01" value="' + XZ.esc(v.chatModel) + '"></div>' +
+      '<div class="row"><span class="k">对话模型<small>电台主播聊天用；留空＝先试 MiniMax-M4 / M3.1-Flash</small></span>' +
+      '<input class="input" id="mmChatModel" autocomplete="off" placeholder="MiniMax-M4 / MiniMax-M3.1-Flash" value="' + XZ.esc(v.chatModel) + '"></div>' +
       '<div class="row"><span class="k">语速<small>0.5 ~ 2</small></span>' +
       '<input class="input" id="mmSpeed" type="number" min="0.5" max="2" step="0.1" value="' + v.speed + '"></div>' +
       '<div class="row"><span class="k">语气跟着话走<small>2.8 模型按正文情绪读；其它模型自动</small></span>' +
@@ -625,6 +631,7 @@
      由调用方按自己的 hold 排下一句。返回 true＝接了这单（调用方等 onEnded）；
      没接（正文没可念的字）＝立刻回了 onEnded。 */
   function callSpeak(cid, text, onEnded) {
+    if (XZ.featOn && !XZ.featOn('minimax')) { if (onEnded) onEnded(); return false; }
     var words = speakable(text);
     if (!words) { if (onEnded) onEnded(); return true; }
     var timbre = voiceFor(cid);
@@ -651,21 +658,23 @@
     return true;
   }
 
-  /* ---------- 文本对话（2026-12-18）：电台主播以话题聊天 ----------
+  /* ---------- 文本对话（2026-12-18，2026-12-19 换到在售模型）：电台主播以话题聊天 ----------
      与语音合成共用 data.minimax 的开关 / Key / 地址 / GroupId；模型单独一格
-     chatModel（语音模型填在 model，两个别混）。地址照 MiniMax 原生文本接口：
-     /v1/text/chatcompletion_v2（老控制台带 GroupId）。官方 CORS 是否放行随账号
-     环境而变，连不上时按候选域名依次试，错误交回 why() 说人话。 */
-  var CHAT_MODELS = ['MiniMax-M2', 'MiniMax-Text-01', 'abab6.5s-chat'];
+     chatModel（语音模型填在 model，两个别混）。2026-12-19 起 MiniMax-M2 /
+     MiniMax-Text-01 / abab6.5s-chat 已下线，改走 OpenAI 兼容的
+     /v1/chat/completions（官方 CORS 放行），默认模型 MiniMax-M4 → M3.1-Flash → M3
+     （随时可换）；推理模型关掉 thinking，免得额度花在思考上回空正文。
+     连不上时按候选域名依次试，错误交回 why() 说人话。 */
+  var CHAT_MODELS = ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'];
   function chatUsable() { return usable(); }
   function chatEndpoint(host) {
     var h = String(host || '').trim().replace(/\/+$/, '');
     if (!h) return '';
-    if (/\/(text\/chatcompletion_v2|chatcompletion_v2|chat\/completions)$/i.test(h)) return h;
-    if (/\/v1$/i.test(h)) return h + '/text/chatcompletion_v2';
+    if (/\/(chat\/completions|text\/chatcompletion_v2|chatcompletion_v2)$/i.test(h)) return h;
+    if (/\/v1$/i.test(h)) return h + '/chat/completions';
     var rest = h.replace(/^https?:\/\//i, '');
-    if (rest.indexOf('/') >= 0) return h + '/text/chatcompletion_v2';
-    return h + '/v1/text/chatcompletion_v2';
+    if (rest.indexOf('/') >= 0) return h + '/chat/completions';
+    return h + '/v1/chat/completions';
   }
   function chatModelsOf(v) {
     var m = String((v && v.chatModel) || '').trim();
@@ -689,6 +698,7 @@
   }
   function chat(messages, opts) {
     opts = opts || {};
+    if (XZ.featOn && !XZ.featOn('minimax')) return Promise.reject(errOf(TEXTS.off));
     var v = cfg();
     if (!v.on) return Promise.reject(errOf(TEXTS.off));
     if (!v.key.trim()) return Promise.reject(errOf(TEXTS.noKey));
@@ -713,7 +723,9 @@
       if (v.group.trim() && /^https?:\/\/api\.minimax(i)?\.chat(\/|$)/i.test(url) && !/(?:[?&])GroupId=/i.test(url)) {
         url += (url.indexOf('?') >= 0 ? '&' : '?') + 'GroupId=' + encodeURIComponent(v.group.trim());
       }
-      var body = { model: model, messages: messages, temperature: temp, max_tokens: maxTokens, stream: false };
+      var body = { model: model, messages: messages, temperature: temp, max_completion_tokens: maxTokens, stream: false };
+      /* 电台聊天要一句人话，不让推理模型的思考吃光额度或回空正文。 */
+      if (/^MiniMax-/i.test(model)) body.thinking = 'disabled';
       var timer = null, ac = null, timedOut = false, aborted = false;
       function clean() {
         if (timer) { clearTimeout(timer); timer = null; }

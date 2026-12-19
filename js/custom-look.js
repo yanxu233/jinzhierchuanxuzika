@@ -16,7 +16,8 @@
   var FONT_FAM = 'XZUserFont';
   var FONT_RAW_KEY = 'customfont:user';
   var MAX_CSS = 40000;
-  var MAX_FONT = 6 * 1024 * 1024;
+  /* 中文字体常见 8~20MB：旧 6MB 线把正常字体直接挡在外面（摩托罗拉 G100 传字体报「传不上去」）。 */
+  var MAX_FONT = 40 * 1024 * 1024;
 
   /* 可视化微调：值只认这几档白名单，老档/手改档里的野值一律退回「随主题」。
      v 就是最终写进 CSS 的声明值，不拼字符串、不接受用户输入，杜绝样式注入。 */
@@ -45,7 +46,8 @@
   };
   var TUNE_PROP = { pad: 'padding', fs: 'font-size', lh: 'line-height', sh: 'box-shadow', bd: 'border' };
 
-  var fontUrl = ''; // 启动/上传后从 IDB 读回的 data URL，内存缓存
+  var fontUrl = ''; // CSS 里用的地址：新档是 Blob 的 objectURL，老档是 data URL
+  var fontObjUrl = ''; // 自己创建的 objectURL，换/删/还原时收回
 
   /* 老档的 settings.look 整格会盖掉 defaults（load 是浅合并），custom 子字段要自己补。
      同 sound.js 的 sounds()：每次读都规整一遍，写侧只往这份对象写。 */
@@ -107,6 +109,74 @@
       if (v) decl += TUNE_PROP[k] + ':' + v + ';';
     });
     return decl;
+  }
+
+  function fmtFromMime(type) {
+    var t = String(type || '').toLowerCase();
+    if (/woff2/.test(t)) return 'woff2';
+    if (/woff/.test(t)) return 'woff';
+    if (/ttf|truetype/.test(t)) return 'truetype';
+    if (/otf|opentype/.test(t)) return 'opentype';
+    return '';
+  }
+  function fmtOf(name, type) {
+    var m = /\.(woff2|woff|ttf|otf)$/i.exec(name || '');
+    if (m) {
+      var e = m[1].toLowerCase();
+      return e === 'ttf' ? 'truetype' : e === 'otf' ? 'opentype' : e;
+    }
+    return fmtFromMime(type);
+  }
+  /* 有些文件管理器/内容提供方给回来的名字不带后缀，按文件头前 4 字节认字体格式。 */
+  function fmtSniff(u8) {
+    if (!u8 || u8.length < 4) return '';
+    var a = u8[0], b = u8[1], c = u8[2], d = u8[3];
+    if (a === 0x77 && b === 0x4F && c === 0x46 && d === 0x32) return 'woff2';
+    if (a === 0x77 && b === 0x4F && c === 0x46 && d === 0x46) return 'woff';
+    if (a === 0x4F && b === 0x54 && c === 0x54 && d === 0x4F) return 'opentype';
+    if ((a === 0 && b === 1 && c === 0 && d === 0) ||
+        (a === 0x74 && b === 0x72 && c === 0x75 && d === 0x65)) return 'truetype';
+    if (a === 0x74 && b === 0x74 && c === 0x63 && d === 0x66) return 'truetype';
+    return '';
+  }
+  function mimeOfFmt(fmt) {
+    return fmt === 'woff2' ? 'font/woff2' : fmt === 'woff' ? 'font/woff'
+      : fmt === 'opentype' ? 'font/otf' : 'font/ttf';
+  }
+  function setFontUrl(url, isBlob) {
+    var old = fontObjUrl;
+    fontUrl = url || '';
+    fontObjUrl = isBlob ? fontUrl : '';
+    if (old && old !== fontUrl) { try { URL.revokeObjectURL(old); } catch (e) {} }
+  }
+  function revokeFontUrl() {
+    if (fontUrl && fontUrl.indexOf('blob:') === 0) { try { URL.revokeObjectURL(fontUrl); } catch (e) {} }
+    fontObjUrl = '';
+    fontUrl = '';
+  }
+  /* 读字体字节：优先 Blob.arrayBuffer()，不靠个别 WebView 会失败/卡死的
+     FileReader.readAsDataURL（2026-12-19 摩托罗拉 G100 传字体卡住）；
+     老环境退回 readAsArrayBuffer 并带 10 秒超时，绝不把面板挂死。 */
+  function fontBytes(file) {
+    function viaFR() {
+      return new Promise(function (res) {
+        var r;
+        try { r = new FileReader(); } catch (e) { res(null); return; }
+        var fin = false;
+        function end(v) { if (fin) return; fin = true; res(v); }
+        var timer = setTimeout(function () { try { r.abort(); } catch (e) {} end(null); }, 10000);
+        r.onload = function () { clearTimeout(timer); end(r.result ? new Uint8Array(r.result) : null); };
+        r.onerror = function () { clearTimeout(timer); end(null); };
+        r.onabort = function () { clearTimeout(timer); end(null); };
+        try { r.readAsArrayBuffer(file); } catch (e) { clearTimeout(timer); end(null); }
+      });
+    }
+    if (file && typeof file.arrayBuffer === 'function') {
+      return Promise.resolve(file.arrayBuffer()).then(function (buf) {
+        return new Uint8Array(buf);
+      }, function () { return viaFR(); });
+    }
+    return viaFR();
   }
 
   function putTag(id, css) {
@@ -209,53 +279,56 @@
     if (!c || !c.fontKey || !XZ.idbGet) return;
     var k = c.fontKey.indexOf(XZ.IDB_PREFIX) === 0
       ? c.fontKey.slice(XZ.IDB_PREFIX.length) : c.fontKey;
-    Promise.resolve(XZ.idbGet(k)).then(function (v) {
-      if (typeof v === 'string' && v.indexOf('data:') === 0) fontUrl = v;
-      else { c.fontKey = ''; c.fontName = ''; XZ.save(); }
+    Promise.resolve(XZ.idbGet(k, true)).then(function (v) {
+      if (typeof v === 'string' && v.indexOf('data:') === 0) {
+        setFontUrl(v, false);
+      } else if (typeof Blob !== 'undefined' && v instanceof Blob) {
+        var obj = '';
+        try { if (typeof URL !== 'undefined' && URL.createObjectURL) obj = URL.createObjectURL(v); } catch (e) {}
+        if (!obj) { c.fontKey = ''; c.fontName = ''; XZ.save(); XZ.CustomLook.apply(); return; }
+        setFontUrl(obj, true);
+        var fm = fmtFromMime(v.type);
+        if (fm && c.fontFmt !== fm) { c.fontFmt = fm; XZ.save(); }
+      } else { c.fontKey = ''; c.fontName = ''; XZ.save(); }
       XZ.CustomLook.apply();
     }).catch(function () {
       c.fontKey = ''; c.fontName = ''; XZ.save(); XZ.CustomLook.apply();
     });
   };
 
-  function fmtOf(name) {
-    var m = /\.(woff2|woff|ttf|otf)$/i.exec(name || '');
-    if (!m) return '';
-    var e = m[1].toLowerCase();
-    return e === 'ttf' ? 'truetype' : e === 'otf' ? 'opentype' : e;
-  }
-
   XZ.CustomLook.uploadFont = function (file) {
     var c = cfg();
     if (!c || !file) return Promise.resolve(false);
-    var fmt = fmtOf(file.name);
-    if (!fmt) return Promise.resolve(false);
     if (file.size > MAX_FONT) return Promise.resolve(false);
+    if (!XZ.idbSet) return Promise.resolve(false);
     return new Promise(function (resolve) {
-      var r = new FileReader();
-      r.onload = function () {
-        var url = String(r.result || '');
-        if (!XZ.idbSet) { resolve(false); return; }
-        Promise.resolve(XZ.idbSet(FONT_RAW_KEY, url)).then(function () {
-          fontUrl = url;
+      var done = function (ok) { resolve(!!ok); };
+      fontBytes(file).then(function (u8) {
+        if (!u8 || !u8.length || u8.length > MAX_FONT) return done(false);
+        var fmt = fmtOf(file.name, file.type) || fmtSniff(u8);
+        if (!fmt) return done(false);
+        var blob = new Blob([u8], { type: mimeOfFmt(fmt) });
+        return Promise.resolve(XZ.idbSet(FONT_RAW_KEY, blob)).then(function () {
+          var obj = '';
+          try { if (typeof URL !== 'undefined' && URL.createObjectURL) obj = URL.createObjectURL(blob); } catch (e) {}
+          if (!obj) return done(false);
+          setFontUrl(obj, true);
           c.fontKey = XZ.IDB_PREFIX + FONT_RAW_KEY;
-          c.fontName = file.name || '上传的字体';
+          c.fontName = file.name || ('上传的字体.' + (fmt === 'truetype' ? 'ttf' : fmt === 'opentype' ? 'otf' : fmt));
           c.fontFmt = fmt;
           c.fontOn = true;
           c.on = true; // 传了就该看得见；页底「用这套」跟着现身并打开，别让人以为没生效
-          XZ.save();
-          XZ.CustomLook.apply();
-          resolve(true);
-        }).catch(function () { resolve(false); });
-      };
-      r.onerror = function () { resolve(false); };
-      r.readAsDataURL(file);
+          try { XZ.save(); } catch (e) {}
+          try { XZ.CustomLook.apply(); } catch (e) {}
+          done(true);
+        }, function () { done(false); });
+      });
     });
   };
 
   XZ.CustomLook.clearFont = function () {
     var c = cfg();
-    fontUrl = '';
+    revokeFontUrl();
     if (c) { c.fontKey = ''; c.fontName = ''; c.fontFmt = 'woff2'; }
     try { if (XZ.idbDel) XZ.idbDel(FONT_RAW_KEY); } catch (e) {}
     XZ.save();
@@ -273,7 +346,7 @@
     if (keepFont) {
       c.fontOn = false;
     } else {
-      fontUrl = '';
+      revokeFontUrl();
       try { if (XZ.idbDel) XZ.idbDel(FONT_RAW_KEY); } catch (e) {}
       c.fontKey = ''; c.fontName = ''; c.fontFmt = 'woff2'; c.fontOn = true;
     }

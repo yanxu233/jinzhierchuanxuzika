@@ -425,6 +425,7 @@
     return null;
   }
   function taSend(cid, qs) {
+    if (XZ.featOn && !XZ.featOn('ask', cid || XZ.contactId())) return null;
     cid = cid || XZ.contactId();
     if (!Array.isArray(qs) || !qs.length) return null;
     var first = (qs[0] && qs[0].text) || '';
@@ -588,6 +589,7 @@
 
   /* ---------------- 发送（我发给 TA） ---------------- */
   function send() {
+    if (XZ.featOn && !XZ.featOn('ask', XZ.contactId())) return false;
     var cid = XZ.contactId();
     var qs = [];
     for (var i = 0; i < draft.qs.length; i++) {
@@ -709,6 +711,7 @@
     if (gap) gap.value = draft.gap;
   }
   function open() {
+    if (XZ.featGuard && !XZ.featGuard('ask', XZ.contactId())) return;
     if (XZ.closeSheet) XZ.closeSheet();
     var panel = document.querySelector('#surveyPanel');
     if (!panel) return;

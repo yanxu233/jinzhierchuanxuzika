@@ -76,9 +76,10 @@ const museCss = read('css/muse.css');
       /if \(sayBtn\) \{[\s\S]*?sayPlay\(sayBtn, true\);[\s\S]*?7000\);/.test(bootJs) &&
       /if \(bootTimer\) \{ clearTimeout\(bootTimer\); bootTimer = 0; \}/.test(bootJs) &&
       /if \(hideTimer\) \{ clearTimeout\(hideTimer\); hideTimer = 0; \}/.test(bootJs));
-    ok('A5 boot：念着时 hide() 让路（force 照旧）；dismiss 收声',
+    ok('A5 boot：手点那发 hide() 让路、自动播不拦退场；dismiss 只收手点声、不掐自动寄语',
       /if \(sayHold && !force\) return;/.test(bootJs) &&
-      /try \{ if \(XZ\.MiniMax && XZ\.MiniMax\.stop\) XZ\.MiniMax\.stop\(\); \} catch \(e\) \{\}/.test(bootJs));
+      /if \(!auto\) \{[\s\S]{0,120}?if \(bootTimer\)/.test(bootJs) &&
+      /if \(!sayAuto\) \{ try \{ if \(XZ\.MiniMax && XZ\.MiniMax\.stop\) XZ\.MiniMax\.stop\(\); \} catch \(e\) \{\} \}/.test(bootJs));
     ok('A6 minimax.play：onError 分支排在 toast 之前（自动播被拦≠念完了）；播成功回 onStarted',
       /if \(onError\) \{ onError\(\); return; \}/.test(mmJs) &&
       /if \(XZ\.toast\) XZ\.toast\('浏览器把这个音频拦下了。'\);/.test(mmJs) &&
@@ -355,9 +356,36 @@ const museCss = read('css/muse.css');
       }
       ok('C6 念完（onEnded）那一拍自己退场', faded === true, JSON.stringify(faded));
 
+      /* C5b（2026-12-19 iQOO Neo7「开屏时间莫名其妙变长」）：自动寄语 3.2 秒的
+         长语音也不许拖住开屏——照 minMs 退场，退场那下不调 stop 掐断它。 */
+      await ev(`(function(){
+        window.__stopCalls = 0;
+        var orig = XZ.MiniMax.stop;
+        XZ.MiniMax.stop = function(){ window.__stopCalls++; return orig.apply(this, arguments); };
+        XZ.MiniMax.play = function(u, b, cb, err, started) {
+          window.__longPlay = { ended: false };
+          if (started) started();
+          setTimeout(function(){ window.__longPlay.ended = true; if (cb) cb(); }, 3200);
+        };
+        XZ.splash.again();
+        return true;
+      })()`);
+      await sleep(250);
+      const tLong = Date.now();
+      let longOut = false;
+      for (let i = 0; i < 35 && !longOut; i++) {
+        await sleep(100);
+        longOut = await ev("(function(){var b=document.getElementById('boot');return !!b && b.classList.contains('boot--out');})()");
+      }
+      const longAt = Date.now() - tLong + 250;
+      const longState = await ev("(function(){return {ended: !!(window.__longPlay && window.__longPlay.ended), stops: window.__stopCalls};})()");
+      ok('C5b 自动寄语要念 3.2s：开屏仍按 minMs 退场（不等语音念完）', longOut === true && longAt < 2900, { atMs: longAt });
+      ok('C5b 开屏退场不掐断自动寄语（stop 未调用、音频还没念完）', longState.stops === 0 && longState.ended === false, JSON.stringify(longState));
+
       /* 被拦路径（网页冷启动没手势的写照）：stub play 只调 onError——
          页面不摆按钮，静默补一拍退场钟（2.5s）照常收。 */
       await ev(`(function(){
+        try { XZ.MiniMax.stop(); } catch (e) {}
         XZ.MiniMax.play = function(u, b, cb, err) {
           window.__playCalls.push({ isAudio: true, isAuto: typeof err === 'function' });
           if (err) err();
@@ -367,7 +395,7 @@ const museCss = read('css/muse.css');
       })()`);
       await sleep(250);   /* 自动播那一发的合成微任务要一拍才跑完，别同步读 */
       const afterBlock = await ev("(function(){return {has:!!document.querySelector('.boot-note .boot-say'),out:document.getElementById('boot').classList.contains('boot--out')};})()");
-      ok('C7 被拦那一下：页面仍不摆按钮，开屏先留着（补的 2.5s 钟到点再收）',
+      ok('C7 被拦那一下：页面仍不摆按钮，开屏先留着（照 minMs 退）',
         afterBlock && afterBlock.has === false && afterBlock.out === false,
         JSON.stringify(afterBlock));
 
@@ -376,7 +404,7 @@ const museCss = read('css/muse.css');
         await sleep(150);
         bFaded = await ev("document.getElementById('boot').classList.contains('boot--out')");
       }
-      ok('C8 被拦后开屏照常退场（补的 2.5s 退场钟）', bFaded === true, JSON.stringify(bFaded));
+      ok('C8 被拦后开屏照常退场（minMs 到点退场）', bFaded === true, JSON.stringify(bFaded));
 
       /* 念不出（stub 成 reject）也要收场：页面不摆按钮、开屏退、不挂着。 */
       await ev(`(function(){
@@ -389,13 +417,14 @@ const museCss = read('css/muse.css');
       ok('C9 念不出的时候也不摆按钮（静默收场，不给人留一枚点不响的钮）',
         errFail && errFail.has === false, JSON.stringify(errFail));
 
-      let errDone = null;
-      for (let i = 0; i < 20 && errDone === null; i++) {
+      let errOut = false, errState = null;
+      for (let i = 0; i < 30 && !errOut; i++) {
         await sleep(120);
-        errDone = await ev("(function(){var b=document.querySelector('.boot-note .boot-say');return {gone:!b,out:document.getElementById('boot').classList.contains('boot--out')};})()");
+        errState = await ev("(function(){var b=document.querySelector('.boot-note .boot-say');return {has:!!b,out:document.getElementById('boot').classList.contains('boot--out')};})()");
+        errOut = !!(errState && errState.out);
       }
-      ok('C10 念不出 → 开屏照旧退场（boot--out）',
-        errDone && errDone.out === true, JSON.stringify(errDone));
+      ok('C10 念不出 → 开屏照旧按 minMs 退场（boot--out）',
+        errOut === true, JSON.stringify(errState));
 
       ok('E1 全程零异常', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
     } catch (e) {

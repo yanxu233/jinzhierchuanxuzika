@@ -93,7 +93,7 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     radio.indexOf("CHAT_KEY = 'xuzika-radio-chat-v1'") >= 0 &&
     radio.indexOf('hostWorldview') >= 0 && radio.indexOf('hostPersona') >= 0 &&
     radio.indexOf('saveHostSettings') >= 0 &&
-    mm.indexOf('function chat') >= 0 && mm.indexOf('chatcompletion_v2') >= 0 &&
+    mm.indexOf('function chat') >= 0 && mm.indexOf('/chat/completions') >= 0 &&
     mm.indexOf('chatModel') >= 0 && mm.indexOf('mmChatModel') >= 0 &&
     read('js/core.js').indexOf('hostPersonaByCid') >= 0 &&
     css.indexOf('.rd-chatlog') >= 0 && css.indexOf('.rd-msg') >= 0 &&

@@ -35,10 +35,11 @@ console.log('\n[0] 源码');
 const boot = fs.readFileSync(path.join(ROOT, 'js/boot.js'), 'utf8');
 ok('minMs 收到 1800（不是 3200）', /minMs = 1800/.test(boot) && !/minMs = 3200/.test(boot));
 ok('「最短停留」语义仍在（force 时才 0）', /var wait = force \? 0 : Math\.max\(0, minMs - \(Date\.now\(\) - t0\)\)/.test(boot));
-ok('兜底钟都在（4.5s／点播被拦 2.5s／念完那一拍）',
+ok('兜底钟都在（4.5s／sayOut）且自动寄语不拦退场（2026-12-19）',
   /bootTimer = setTimeout\(function \(\) \{ hide\(true\); \}, 4500\)/.test(boot) &&
-  /bootTimer = setTimeout\(function \(\) \{ bootTimer = 0; hide\(true\); \}, 2500\)/.test(boot) &&
-  /function sayOut\(\)/.test(boot));
+  /function sayOut\(\)/.test(boot) &&
+  /if \(!auto\) \{[\s\S]{0,120}?if \(bootTimer\)/.test(boot) &&
+  /if \(!sayAuto\) \{ try \{ if \(XZ\.MiniMax && XZ\.MiniMax\.stop\) XZ\.MiniMax\.stop\(\); \} catch \(e\) \{\} \}/.test(boot));
 ok('点播让路（sayHold）没动', /if \(sayHold && !force\) return;/.test(boot));
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',

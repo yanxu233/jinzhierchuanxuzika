@@ -69,6 +69,7 @@
       var cId = cidFromHash();
       var c0 = cId ? XZ.contacts().filter(function (c) { return c.id === cId; })[0] : XZ.contact();
       if (!c0 || XZ.isGroup(c0.id)) { location.hash = '#/home'; return; }
+      if (XZ.featOn && !XZ.featOn('spirit', c0.id)) { if (XZ.toast) XZ.toast('「TA 的精神体」已关闭 · 去 设置 → 功能开关 打开'); location.hash = '#/home'; return; }
       var cid = c0.id;
 
       root.innerHTML =

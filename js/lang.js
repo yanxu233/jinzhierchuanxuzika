@@ -276,8 +276,11 @@
     inited = true;
     on = true;
     enOn = false;
-    /* <html lang> 跟着走：浏览器挑字形（衬线回退、读屏发音）靠它认繁體。 */
-    try { document.documentElement.lang = 'zh-Hant'; } catch (e) {}
+    /* <html lang> 不再切 zh-Hant（2026-12-19，iQOO Neo7 实报「所有标点都跑到中间」）：
+       安卓系统的 Noto Sans CJK TC / vivo Sans 见到 zh-Hant 会按繁体中文（ZHT）的
+       locl 字形把 ，。？！ 画在字框正中；正文已经是繁体字，lang 留 zh-CN 才会照
+       简体字形把标点落在左下角（与用户要的图二一致，同一字体里的繁体字照常显示）。 */
+    try { document.documentElement.lang = 'zh-CN'; } catch (e) {}
     buildRev();
     convTree(document.body);
     convAttrs(document.body);
@@ -291,7 +294,13 @@
     inited = true;
     on = false;
     enOn = true;
-    try { document.documentElement.lang = 'en'; } catch (e) {}
+    /* 英文档只在 UI 壳上翻词；页里仍会显示中文内容（字卡/聊天/没翻到的串），
+       `lang` 同样保持 zh-CN（2026-12-19 同标点居中修复：lang=en 在安卓上会落到
+       日/繁字体字形，标点又居中）。英文排版规则改认 `data-lang="en"`。 */
+    try {
+      document.documentElement.lang = 'zh-CN';
+      document.documentElement.setAttribute('data-lang', 'en');
+    } catch (e) {}
     convTree(document.body);
     convAttrs(document.body);
     observe();

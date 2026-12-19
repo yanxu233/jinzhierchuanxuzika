@@ -164,12 +164,12 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('独立页恢复选中的店', after.shop === before.shop, before.shop + ' -> ' + after.shop);
     ok('独立页恢复购物车', after.sum === before.sum, before.sum + ' -> ' + after.sum);
 
-    console.log('\n[2] 独立页两列大卡');
-    const geo = await ev(`(function(){var p=document.querySelector('#takeoutPanel'),sh=p.querySelector('.wm-shops'),menu=p.querySelector('.wm-menu'),cat=p.querySelector('.wm-cats');var cs=getComputedStyle(sh),ms=getComputedStyle(menu);return {shops:cs.display==='grid'&&cs.gridTemplateColumns.split(' ').length===2,menu:ms.display==='grid'&&ms.gridTemplateColumns.split(' ').length===2,sticky:cat?getComputedStyle(cat).position==='sticky':false,shopW:Math.round(sh.querySelector('button').getBoundingClientRect().width),menuW:Math.round(menu.querySelector('.wm-item').getBoundingClientRect().width)};})()`);
-    ok('店卡两列', geo.shops, JSON.stringify(geo));
+    console.log('\n[2] 独立页横滑店牌 + 两列菜单');
+    const geo = await ev(`(function(){var p=document.querySelector('#takeoutPanel'),sh=p.querySelector('.wm-shops'),menu=p.querySelector('.wm-menu'),cat=p.querySelector('.wm-cats');var cs=getComputedStyle(sh),ms=getComputedStyle(menu);return {shops:cs.display==='flex'&&cs.flexWrap==='nowrap',scrollable:sh.scrollWidth>sh.clientWidth+20,menu:ms.display==='grid'&&ms.gridTemplateColumns.split(' ').length===2,sticky:cat?getComputedStyle(cat).position==='sticky':false,shopW:Math.round(sh.querySelector('button').getBoundingClientRect().width),menuW:Math.round(menu.querySelector('.wm-item').getBoundingClientRect().width)};})()`);
+    ok('店牌收成一条横滑带', geo.shops && geo.scrollable, JSON.stringify(geo));
     ok('菜单两列', geo.menu, JSON.stringify(geo));
     ok('分类吸顶', geo.sticky, JSON.stringify(geo));
-    ok('店卡够大（≥140px）', geo.shopW >= 140, 'shopW=' + geo.shopW);
+    ok('店牌宽度贴合 emoji 小店牌（90~160px）', geo.shopW >= 90 && geo.shopW <= 160, 'shopW=' + geo.shopW);
 
     console.log('\n[3] 独立页继续点单');
     await ev(`document.querySelectorAll('#takeoutPanel [data-wmshop]')[1].click()`);

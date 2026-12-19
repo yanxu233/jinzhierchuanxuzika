@@ -2,16 +2,16 @@
    _smoke_media_size.cjs — 聊天里图片 / 表情包的大小（照言字卡两档）
    跑法：node tools/_smoke_media_size.cjs（需 8766 端口在跑）
 
-   量六件事：
+   量七件事：
    1. 直接推两条消息——imgKind:'sticker'（表情包）/ 'image'（相册）
-      实际渲染 110×110 / 220×220；两档面积比 4 倍。
-   2. object-fit：表情包 contain（不裁）、图片 cover（裁满方框）。
+      实际渲染 110×110（方框 contain）/ 220×132（1000×600 原图按比例、不压成正方形）。
+   2. object-fit：表情包 contain（不裁）、图片 contain 按原图比例。
    3. 我 / TA 两侧同档（谁发的都同一把尺）。
    4. 老存档没 imgKind 的按大档算，不会把历史图突然缩小。
    5. 面板两组（表情包 / 图片）点出来带的 imgKind 不同——
       发送端分流没接上，光靠 CSS 分不出两档。
-   6. 反向对照：把 CSS 换回旧的 max-width:100% 写法，量具必须量出
-      图片撑到容器整宽（>240px）、两档面积比塌掉——证明断言抓得住回退。
+   6. 反向对照：把 CSS 改回 220×220 方框，量具必须抓到；恢复后按比例。
+   7. 竖长图限高 320 仍保持原比例；聊天里点图弹全屏灯箱看整张图，点背景收起。
    =========================================================== */
 'use strict';
 
@@ -122,8 +122,7 @@ function getJSON(p) {
     };
 
     /* 一张声明了真实尺寸的 SVG 图（1000×600）：inline 直接进 src，不用等本机库取字节。
-       新写法由 CSS 定死 110/220，源图尺寸不参与；反向对照换回 width:auto 时，
-       源图尺寸才会把盒子撑到容器整宽——这正是要量出来的回退。 */
+       表情包仍定死 110 方框；图片档按原图 5:3 出框（220×132），不压成方框。 */
     const GIF = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="#c9d6e5"/></svg>');
 
@@ -176,15 +175,18 @@ function getJSON(p) {
     const stkMe = pick(s, 'me', 0), picMe = pick(s, 'me', 1), oldMe = pick(s, 'me', 2), picTa = pick(s, 'ta', 0);
     ok('一共量到四条图', s.me.length === 3 && s.ta.length === 1, JSON.stringify({ me: s.me.length, ta: s.ta.length }));
     ok('表情包渲染 110×110', stkMe && stkMe.w === 110 && stkMe.h === 110, JSON.stringify(stkMe));
-    ok('图片渲染 220×220', picMe && picMe.w === 220 && picMe.h === 220, JSON.stringify(picMe));
+    ok('图片按原图比例出框（1000×600 → 220×132，不压成正方形）',
+      picMe && picMe.w === 220 && Math.abs(picMe.h - 132) <= 1, JSON.stringify(picMe));
     ok('表情包不挂 photo 类', stkMe && stkMe.photo === false);
     ok('图片挂 photo 类', picMe && picMe.photo === true);
     ok('表情包 contain 不裁', stkMe && stkMe.fit === 'contain', stkMe && stkMe.fit);
-    ok('图片 cover 裁满方框', picMe && picMe.fit === 'cover', picMe && picMe.fit);
-    ok('面积比 4 倍（言字卡 #157 红线）',
-      stkMe && picMe && Math.abs((picMe.w * picMe.h) / (stkMe.w * stkMe.h) - 4) < 0.05);
-    ok('TA 那侧同一档 220', picTa && picTa.w === 220 && picTa.h === 220 && picTa.photo === true, JSON.stringify(picTa));
-    ok('老存档没 imgKind 走大档', oldMe && oldMe.w === 220 && oldMe.photo === true, JSON.stringify(oldMe));
+    ok('图片 contain 不裁画面', picMe && picMe.fit === 'contain', picMe && picMe.fit);
+    ok('两档仍分得出（图片宽 220 / 表情包宽 110）',
+      stkMe && picMe && picMe.w === 220 && stkMe.w === 110);
+    ok('TA 那侧同口径（220×132、photo）',
+      picTa && picTa.w === 220 && Math.abs(picTa.h - 132) <= 1 && picTa.photo === true, JSON.stringify(picTa));
+    ok('老存档没 imgKind 走大档（220×132）',
+      oldMe && oldMe.w === 220 && Math.abs(oldMe.h - 132) <= 1 && oldMe.photo === true, JSON.stringify(oldMe));
 
     console.log('\n[2] 面板两组点出来分流（发送端）');
     const panel = await ev(`(function(){
@@ -232,24 +234,62 @@ function getJSON(p) {
     ok('图片组按钮带 data-kind=image', fromPic.clicked && fromPic.dataKind === 'image', JSON.stringify(fromPic));
     ok('图片发出去落库 imgKind=image', fromPic.kind === 'image', fromPic.kind);
 
-    console.log('\n[3] 反向对照：换回旧的 max-width:100% 写法，量具必须量出回退');
-    /* 只覆写 CSS（不改 JS）：旧写法没有固定宽高，图片会被 .mwrap 撑满。 */
+    console.log('\n[3] 反向对照：改回 220×220 方框裁切，量具必须抓到');
+    /* 只覆写 CSS（不改 JS）：旧写法把 1000×600 压成 220×220 cover。 */
     await ev(`(function(){
       var st = document.createElement('style');
       st.id = '__old_media_css';
-      st.textContent = '.msg-bubble.pic img{width:auto;height:auto;max-width:100%;aspect-ratio:auto}.msg-bubble.pic.photo img{width:auto}';
+      st.textContent = '.msg-bubble.pic.photo img:not(.q-thumb){width:220px!important;height:220px!important;max-width:none!important;max-height:none!important;aspect-ratio:1/1!important;object-fit:cover!important}';
       document.head.appendChild(st);
     })()`);
     await sleep(200);
     const rev = await shapes();
-    const rStk = pick(rev, 'me', 0), rPic = pick(rev, 'me', 1);
-    ok('反向：图片被撑大（不再是 220）', rPic && rPic.w > 240, JSON.stringify(rPic));
-    ok('反向：两档面积比塌掉', !(rPic && rStk && Math.abs((rPic.w * rPic.h) / (rStk.w * rStk.h) - 4) < 0.05),
-      rPic && rStk ? (rPic.w * rPic.h / (rStk.w * rStk.h)).toFixed(2) : '');
+    const rPic = pick(rev, 'me', 1);
+    ok('反向：长方形图片被压成 220×220 方框', rPic && rPic.w === 220 && rPic.h === 220, JSON.stringify(rPic));
     await ev(`(function(){ var st=document.getElementById('__old_media_css'); if(st) st.remove(); })()`);
     await sleep(200);
     const restored = await shapes();
-    ok('恢复后回到 110 / 220 两档', pick(restored, 'me', 0).w === 110 && pick(restored, 'me', 1).w === 220);
+    const okPic = pick(restored, 'me', 1);
+    ok('恢复后回到 110 / 220×132（不裁）',
+      pick(restored, 'me', 0).w === 110 && okPic.w === 220 && Math.abs(okPic.h - 132) <= 1, JSON.stringify(okPic));
+
+    console.log('\n[4] 竖长图限高保持比例 + 聊天点图看全图');
+    const TALL = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1000"><rect width="600" height="1000" fill="#d6e0c9"/></svg>');
+    await ev(`(function(){
+      XZ.push('me', '', { kind:'image', imgKind:'image', media:'', inline:${JSON.stringify(TALL)} });
+      XZ.touch();
+    })()`);
+    await sleep(250);
+    const tallInfo = await ev(`(function(){
+      var imgs = document.querySelectorAll('#chatList .msg-bubble.pic.photo img');
+      var im = imgs[imgs.length - 1];
+      if (!im) return null;
+      var r = im.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height), ratio: +(r.width / r.height).toFixed(3), fit: getComputedStyle(im).objectFit };
+    })()`);
+    ok('竖长图限高 320 仍按原比例（600×1000 → 192×320，宽高比 0.6）',
+      tallInfo && tallInfo.h === 320 && Math.abs(tallInfo.w - 192) <= 1 && Math.abs(tallInfo.ratio - 0.6) < 0.02 && tallInfo.fit === 'contain',
+      JSON.stringify(tallInfo));
+    const light = await ev(`(function(){
+      var imgs = document.querySelectorAll('#chatList .msg-bubble.pic.photo img');
+      var im = imgs[imgs.length - 1];
+      var before = !!document.getElementById('xzChatLight');
+      im.click();
+      return new Promise(function(res){
+        setTimeout(function(){
+          var d = document.getElementById('xzChatLight');
+          var w = d ? d.querySelector('img') : null;
+          var out = { before: before, open: !!d, cls: d ? d.className : '', hasSrc: !!(w && w.getAttribute('src')), srcHead: w ? String(w.getAttribute('src') || '').slice(0, 19) : '' };
+          if (d) d.click();
+          out.closed = !document.getElementById('xzChatLight');
+          res(out);
+        }, 250);
+      });
+    })()`);
+    ok('聊天点图弹全屏灯箱（#xzChatLight / .wf-light）', light && !light.before && light.open && light.cls.indexOf('wf-light') >= 0, JSON.stringify(light));
+    ok('灯箱里是整张图的原数据（不是方框裁出来的）', light && light.hasSrc && light.srcHead === 'data:image/svg+xml;', JSON.stringify(light));
+    ok('点灯箱背景收起', light && light.closed === true);
 
     ok('没有控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
 

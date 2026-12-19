@@ -176,8 +176,8 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         items:p.querySelectorAll('.wm-item').length,
         art:(function(){var e=p.querySelector('.wm-item .wm-emoji');return !!e && (((e.textContent||'').trim().length>0) || !!e.querySelector('svg'));})(),
         motif:p.querySelector('.wm-shop-hd')?p.querySelector('.wm-shop-hd').getAttribute('data-motif'):'',
-        motifIcon:!!p.querySelector('.wm-shop-ico svg'),
-        watermark:!!p.querySelector('.wm-shop-watermark svg'),
+        shopEmoji:(function(){var e=p.querySelector('.wm-shop-ico');return e?(e.textContent||'').trim():'';})(),
+        watermark:!!p.querySelector('.wm-shop-watermark'),
         spec:!!p.querySelector('[data-wmspec]'),
         search:!!p.querySelector('[data-act="wm-search"]'),
         searchClosed:!p.querySelector('#wmQ'),
@@ -191,7 +191,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('二十家店', p1.shops === 20, 'shops=' + p1.shops);
     ok('菜单十道', p1.items === 10, 'items=' + p1.items);
     ok('菜品图按 emoji 口径渲染（无 emoji 才回落 SVG）', p1.art === true);
-    ok('店头有店型线稿与暗纹', !!p1.motif && p1.motifIcon && p1.watermark, p1.motif);
+    ok('店头用店铺 emoji 当招牌，不再挂旧线稿暗纹', !!p1.motif && !!p1.shopEmoji && p1.watermark === false, p1.motif + ' / ' + p1.shopEmoji);
     ok('适用菜品有规格入口', p1.spec === true);
     ok('搜索入口在、平时不占输入行', p1.search === true && p1.searchClosed === true);
     ok('外卖面板不摆余额行', p1.balance === false, JSON.stringify(p1.balance));
@@ -801,7 +801,8 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         shopNameFont:cs(q('.wm-shop-copy b')).fontFamily,
         shopStamp:q('.wm-shop-now')?q('.wm-shop-now').textContent:'',
         motif:q('.wm-shop-hd')?q('.wm-shop-hd').getAttribute('data-motif'):'',
-        watermark:!!q('.wm-shop-watermark svg'),
+        watermark:!!q('.wm-shop-watermark'),
+        shopEmoji:(function(){var e=q('.wm-shop-ico');return e?(e.textContent||'').trim():'';})(),
         cardMotif:card?card.getAttribute('data-motif'):'',
         cardWatermark:!!(card&&card.querySelector('.wm-a-watermark svg')),
         panelTexture:cs(p).backgroundImage,
@@ -833,9 +834,9 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('店头有类别与均价摘要', shape.shopMeta.indexOf('· 均价') > 0, shape.shopMeta);
     ok('店头与聊天卡使用同一店铺品牌色', !!shape.shopInk && shape.shopInk === shape.cardInk, shape.shopInk + ' / ' + shape.cardInk);
     ok('店铺图标铺了品牌浅底', shape.shopIconBg && shape.shopIconBg !== 'rgba(0, 0, 0, 0)', shape.shopIconBg);
-    ok('店头是暖纸横幅与斜印', /linear-gradient/.test(shape.bannerTexture) && shape.shopStamp === '面食', shape.shopStamp);
-    ok('店头与聊天卡沿用同一店型暗纹', !!shape.motif && shape.motif === shape.cardMotif && shape.watermark && shape.cardWatermark, shape.motif);
-    ok('店名走衬线暖纸标题', /serif|Song|宋/.test(shape.shopNameFont), shape.shopNameFont);
+    ok('店头是暖色渐变横幅＋类别小签', /gradient/.test(shape.bannerTexture) && shape.shopStamp === '面食', shape.shopStamp);
+    ok('店头与聊天卡沿用同一店型标记（店头是 emoji 大牌）', !!shape.motif && shape.motif === shape.cardMotif && !!shape.shopEmoji && shape.watermark === false, shape.motif + ' / ' + shape.shopEmoji);
+    ok('店名走无衬线，跟 emoji 暖食风统一', /sans-serif/.test(shape.shopNameFont), shape.shopNameFont);
     ok('面板与小票都带细纸纹', /repeating-linear-gradient/.test(shape.panelTexture) && /repeating-linear-gradient/.test(shape.cardTexture));
     /* 2026-12-08：缩略图不再描边（用户「有黑线圈」）。原来是「浅纸盘描边」，
        现在判据反过来：不描边 + 暖米色渐变底（白底上红油/葱绿全被吃掉）。 */

@@ -36,6 +36,7 @@
 
   XZ.ViewPeriod = {
     mount: function (root) {
+      if (XZ.featOn && !XZ.featOn('period')) { if (XZ.toast) XZ.toast('「经期记录」已关闭 · 去 设置 → 功能开关 打开'); location.hash = '#/home'; return; }
       P = XZ.Period;
       var viewY, viewM, lastDay = '';
       /* 今天与「回到这个月」一律现取（2026-11-30）：页面挂着过午夜/跨月不再停在昨天那格 */

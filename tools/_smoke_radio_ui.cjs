@@ -85,6 +85,22 @@ function sourceOrderOK(src) {
     /max-width:360px[\s\S]{0,160}\.rd-page \.rd-line\{font-size:17px\}/.test(css));
   ok('英译补「更多设置 / 收起设置」',
     lang.indexOf("'更多设置': 'More settings'") >= 0 && lang.indexOf("'收起设置': 'Less'") >= 0);
+  ok('收藏模式状态标示：paintChannel 改呼号/副标 + chip + 节高亮（v474）',
+    radio.indexOf("state.favMode ? 'FM · 收藏' : st.freq") >= 0 &&
+    radio.indexOf("state.favMode ? '正在播你的收藏单' : st.sub") >= 0 &&
+    radio.indexOf("id=\"rdFavMode\"") >= 0 && radio.indexOf("fm.hidden = !state.favMode") >= 0 &&
+    /v474 · 电台收藏单状态标示/.test(css) &&
+    lang.indexOf("'FM · 收藏': 'FM · Favorites'") >= 0);
+  ok('反向对照：旧代码（呼号恒 st.freq）被判据抓住',
+    !/elFreq\.textContent = st\.freq;[\s\S]{0,80}elSub\.textContent = st\.sub;/.test(radio));
+  ok('v475 美化：朗读移进次排、vnote 收进折叠区、展开区纵向分行',
+    /v475 · 电台美化/.test(css) &&
+    radio.indexOf("'<button class=\"rd-chip\" id=\"rdVoice\"") >= 0 &&
+    radio.indexOf('id="rdVoice"') < radio.indexOf('id="rdFav"') &&
+    radio.indexOf('id="rdFav"') < radio.indexOf('id="rdMore"') &&
+    radio.indexOf('id="rdVoiceNote"') > radio.indexOf('id="rdMoreBox"') &&
+    /\.rd-page \.rd-line\{font-size:19px/.test(css) &&
+    /\.rd-page \.rd-morebox \.rd-opt-row/.test(css));
 })();
 
 (async () => {
@@ -180,7 +196,7 @@ function sourceOrderOK(src) {
       var chan=secs.findIndex(function(t){return t.replace(/\\s/g,'')==='频道';});
       var prog=secs.findIndex(function(t){return t.replace(/\\s/g,'')==='今日节目单';});
       var req =secs.findIndex(function(t){return t.replace(/\\s/g,'')==='点播';});
-      var fav =secs.findIndex(function(t){return t.replace(/\\s/g,'')==='我的收藏';});
+      var fav =secs.findIndex(function(t){return t.replace(/\\s/g,'').indexOf('我的收藏')>=0;});
       var flat=secs.map(function(t){return t.replace(/\\s/g,'');});
       var hostI=flat.findIndex(function(t){return t.indexOf('主播')>=0 && t.indexOf('·')>=0;});
       var chatI=flat.findIndex(function(t){return t.indexOf('和主播聊聊')>=0;});
@@ -193,6 +209,35 @@ function sourceOrderOK(src) {
     const o = await ev(ORDER_EXPR);
     ok('DOM 顺序：hero → 频道 → 节目单 → 点播 → 收藏 → 主播 → 聊天', o && o.ok === true, JSON.stringify(o && o.secs));
     ok('六枚频道按钮都在（回归）', await ev(`document.querySelectorAll('.rd-chan').length === 6`));
+
+    ok('v475 布局：朗读/收藏/更多同排、vnote 在折叠区内、朗读按钮不换行',
+      await ev(`(function(){
+        var v=document.querySelector('#rdVoice'), f=document.querySelector('#rdFav'), m=document.querySelector('#rdMore');
+        var row=v.parentNode;
+        return row===f.parentNode && row===m.parentNode &&
+          document.querySelector('#rdMoreBox').contains(document.querySelector('#rdVoiceNote')) &&
+          v.getBoundingClientRect().height < 44 &&
+          document.querySelector('#rdMoreBox').hidden === true;
+      })()`));
+
+    /* 收藏模式状态标示：先收藏一句，点收藏列表进入，看呼号/副标/chip/节高亮 */
+    await ev(`document.querySelector('#rdFav').click();1`); await sleep(100);
+    ok('收藏模式：呼号改「FM · 收藏」、副标明说、chip 显示、收藏节高亮、频道全灭',
+      await ev(`(function(){
+        document.querySelector('#rdFavList .rd-fav-t').click();
+        return document.querySelector('#rdFreq').textContent==='FM · 收藏' &&
+          document.querySelector('#rdChanSub').textContent==='正在播你的收藏单' &&
+          document.querySelector('#rdFavMode').hidden===false &&
+          document.querySelector('#rdFavSec').classList.contains('on') &&
+          document.querySelectorAll('.rd-chan.on').length===0;
+      })()`));
+    /* 点回一个频道退出收藏模式，状态复位 */
+    await ev(`document.querySelector('.rd-chan[data-ch="rain"]').click();1`); await sleep(100);
+    ok('退出收藏模式（点频道）→ 呼号/副标/chip 复位',
+      await ev(`document.querySelector('#rdFreq').textContent==='FM 86.4' &&
+        document.querySelector('#rdChanSub').textContent==='窗外下雨的时候听' &&
+        document.querySelector('#rdFavMode').hidden===true &&
+        !document.querySelector('#rdFavSec').classList.contains('on')`));
 
     ok('折叠默认关：#rdMoreBox hidden、按钮 aria-expanded=false、写「更多设置」',
       await ev(`document.querySelector('#rdMoreBox').hidden === true &&
@@ -212,8 +257,8 @@ function sourceOrderOK(src) {
       await ev(`document.querySelector('#rdMoreBox').hidden === true &&
         document.querySelector('#rdMore').textContent === '更多设置'`));
 
-    ok('当前句字号 18px（主角强化，430 宽）',
-      await ev(`getComputedStyle(document.querySelector('#rdLine')).fontSize === '18px'`),
+    ok('当前句字号 19px（v475 主角强化，430 宽）',
+      await ev(`getComputedStyle(document.querySelector('#rdLine')).fontSize === '19px'`),
       JSON.stringify(await ev(`getComputedStyle(document.querySelector('#rdLine')).fontSize`)));
 
     /* 430 宽布局：折叠态 + 展开态都不横溢 */

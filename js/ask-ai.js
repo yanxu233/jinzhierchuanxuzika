@@ -61,13 +61,14 @@
      「参考言字卡的 key 补全 ai 地址那些」），只是省手打，填完仍可改。
      ⚠ 这些地址大多以 /v1 或 /v4 收尾，也有 /v1beta/openai、/api/v1、/openai/v1
        这种带前缀的——endpointOf 按「有没有路径」判断，不再猜版本号；
-       MiniMax 的文本接口不是 OpenAI 版式，按域名换它自己的那条。 */
+       MiniMax 2026-12-19 起改走 OpenAI 兼容的 /v1/chat/completions（原
+       chatcompletion_v2 与 MiniMax-Text-01 已下线）。 */
   var PICKS = [
     { k: 'openai', name: 'OpenAI', host: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
     { k: 'deepseek', name: 'DeepSeek', host: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
     { k: 'zhipu', name: '智谱', host: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
     { k: 'qwen', name: '通义', host: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
-    { k: 'minimax', name: 'MiniMax', host: 'https://api.minimaxi.com/v1', model: 'MiniMax-Text-01' },
+    { k: 'minimax', name: 'MiniMax', host: 'https://api.minimaxi.com/v1', model: 'MiniMax-M4' },
     { k: 'kimi', name: 'Kimi', host: 'https://api.moonshot.cn/v1', model: 'kimi-latest' },
     { k: 'siliconflow', name: '硅基流动', host: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
     { k: 'hunyuan', name: '混元', host: 'https://api.hunyuan.cloud.tencent.com/v1', model: 'hunyuan-turbos-latest' },
@@ -169,6 +170,7 @@
     return cfg();
   }
   function usable() {
+    if (XZ.featOn && !XZ.featOn('askai')) return false;
     var v = cfg();
     return !!(v.on && v.key.trim() && v.host.trim() && v.model.trim());
   }
@@ -303,7 +305,6 @@
     var h = String(host || '').trim().replace(/\/+$/, '');
     if (!h) return '';
     if (/\/chatcompletion/i.test(h) || /\/chat\/completions$/i.test(h)) return h;
-    if (/minimax/i.test(h)) return /\/v1$/i.test(h) ? h + '/text/chatcompletion_v2' : h + '/v1/text/chatcompletion_v2';
     /* 已经有路径（/v1、/v4、/v1beta/openai、/api/v1、/openai/v1 …）就只补
        /chat/completions；只有一个域名才补 /v1/chat/completions。
        别按「结尾是不是 /v数字」猜：Gemini、OpenRouter、Groq 的地址都会猜错。 */
@@ -897,6 +898,7 @@
   }
   function generate(cid, n, opt) {
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('askai')) return Promise.reject(errOf(TEXTS.off));
     n = Math.max(1, Math.min(AI_MAX_N, Math.round(Number(n) || cfg().n)));
     if (XZ.isGroup && XZ.isGroup(cid)) return Promise.reject(errOf(TEXTS.blocked));
     var v = cfg();

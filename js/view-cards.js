@@ -384,6 +384,12 @@
 
   XZ.ViewCards = {
     mount: function (root) {
+      /* 功能开关：聊天字卡（lib）关着就不进这页；若日程/状态字卡还开着，直接开那本面板。 */
+      if (XZ.featOn && !XZ.featOn('lib')) {
+        if (XZ.featOn('cardlib') && XZ.openCardLib) { try { XZ.openCardLib(); } catch (e) {} }
+        location.hash = '#/home';
+        return;
+      }
       /* 每次进字卡库都从「当前会话那一位」开始（页内换人只活在这一次里）。 */
       libWhoCid = '';
       root.innerHTML =
@@ -419,6 +425,9 @@
         '<div class="vbody lib-body" id="libBody"></div>' +
         '</div>';
 
+      if (XZ.featOn && !XZ.featOn('cardlib')) {
+        root.querySelectorAll('#libUsePage [data-u="dl"],#libUsePage [data-u="st"],#libUsePage [data-u="toy"]').forEach(function (b) { b.style.display = 'none'; });
+      }
       var bodyEl = root.querySelector('#libBody');
       var tabsEl = root.querySelector('#libTabs');
       var pctEl = root.querySelector('#libBookPct');

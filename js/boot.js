@@ -78,14 +78,15 @@
      （2026-12-01 晚用户：「开屏不需要显示圈起来的按钮」，喇叭不再摆进页面）。
      音色从「绑了音色的联系人」里现掷一枚，几个人绑就几个人的声音随机挑；
      合成/缓存/静音口径都在 js/minimax.js 的 splashSpeak。
-     念着期间开屏不自己退场：兜底钟清掉（自动播那发顺延到 7s，给合成留时间），
-     hide() 见 sayHold 让路，念完（或念不出）那一拍再收；被拦路径补一拍 2.5s 退场钟。
-     开屏拆掉时顺手停声。 */
+     ⚠ 2026-12-19（iQOO Neo7「开屏时间莫名其妙变长」）：自动播**不再拦住开屏退场**——
+     开屏照 minMs／首页挂好那一拍准时收，语音在背后接着念完（合成慢或音频长都不拖开屏；
+     合成回来时开屏已收就不再出声）。手点的那一发仍由 sayHold 陪到念完；开屏拆掉时
+     自动播的声不掐断，也别让它在开屏没了之后才开腔。 */
   var SAY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"' +
     ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="M4 9.5h3.4L12 5.8v12.4l-4.6-3.7H4z"/>' +
     '<path d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>';
-  var sayBusy = false, sayHold = false;
+  var sayBusy = false, sayHold = false, sayAuto = false;
 
   /* 排查落点（2026-12-01）：自动播每一拍都往 localStorage 'xz-say-log' 记一条
      （最近 10 条，查看存储面板里看得到）。真机「没有自动播」时对一眼就知道
@@ -104,7 +105,7 @@
     return !!(window.XZ && XZ.MiniMax && XZ.MiniMax.splashAvail && XZ.MiniMax.splashAvail());
   }
   function mountSay(note) {
-    sayBusy = false; sayHold = false;
+    sayBusy = false; sayHold = false; sayAuto = false;
     if (!note) return null;
     if (!sayAvail()) { sayTrace('unavail'); return null; }
     var b = document.createElement('button');
@@ -127,47 +128,48 @@
       XZ.MiniMax.stop();
       btn.classList.remove('playing');
       btn.innerHTML = SAY_ICON;
-      sayHold = false; sayBusy = false;
+      sayHold = false; sayBusy = false; sayAuto = false;
       hide(true);
       return;
     }
     if (sayBusy) return;
     sayBusy = true;
+    sayAuto = !!auto;
     btn.classList.add('busy');
-    /* 点播期间别让兜底钟／minMs 到点把开屏收走 */
-    if (bootTimer) { clearTimeout(bootTimer); bootTimer = 0; }
-    if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
-    sayHold = true;
+    /* 手点那发才让开屏陪着；自动播不拦退场（2026-12-19 起），也不清掉
+       minMs／兜底钟——开屏按正常节奏收，语音在背后接着念。 */
+    if (!auto) {
+      if (bootTimer) { clearTimeout(bootTimer); bootTimer = 0; }
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
+      sayHold = true;
+    }
     XZ.MiniMax.splashSpeak(pickHi()).then(function (u) {
-      if (!el || fading) return;          /* 开屏这会儿已经收了，别再出声 */
+      if (!el || fading) { sayBusy = false; sayAuto = false; return; }   /* 开屏这会儿已经收了，别再出声 */
       sayTrace('synth-ok');
       btn.classList.remove('busy');
       /* 声音要出场了，把天气背景音收了，别两道声叠着 */
       try { if (XZ.sound && XZ.sound.splashStop) XZ.sound.splashStop(); } catch (e) {}
       XZ.MiniMax.play(u, btn, function () {
-        sayHold = false; sayBusy = false;
+        sayHold = false; sayBusy = false; sayAuto = false;
         btn.innerHTML = SAY_ICON;
-        hide(true);
+        if (!auto) hide(true);
       }, auto ? function () {
-        /* 自动播被拦（网页冷启动没手势）：不硬闯——开屏不摆按钮了，只补一拍
-           退场钟照常收，静默收场。 */
+        /* 自动播被拦（网页冷启动没手势）：不硬闯——静默收场，开屏照常按
+           minMs／兜底钟退场。 */
         sayTrace('play-blocked');
-        sayHold = false; sayBusy = false;
+        sayHold = false; sayBusy = false; sayAuto = false;
         btn.classList.remove('playing');
         btn.innerHTML = SAY_ICON;
-        if (bootTimer) clearTimeout(bootTimer);
-        bootTimer = setTimeout(function () { bootTimer = 0; hide(true); }, 2500);
       } : null, auto ? function () {
-        /* 真响起来了：兜底钟掐掉——开屏陪到底，念完那一下自己收 */
+        /* 真响起来了：照常记一笔，不掐兜底钟、也不拦开屏退场。 */
         sayTrace('play-start');
-        if (bootTimer) { clearTimeout(bootTimer); bootTimer = 0; }
       } : null);
     }).catch(function (e) {
       sayTrace('synth-err:' + ((e && e.message) || e));
       btn.classList.remove('busy');
-      sayHold = false; sayBusy = false;
+      sayHold = false; sayBusy = false; sayAuto = false;
       if (!auto && XZ.toast) XZ.toast((e && e.message) ? e.message : '这句念不出来。');
-      hide(true);
+      if (!auto) hide(true);
     });
   }
 
@@ -1426,8 +1428,9 @@
     stopLoop();
     /* 天气背景音跟着开屏一起退：渐隐约半秒，跟 .boot--out 的淡出同一节奏。 */
     try { if (XZ.sound && XZ.sound.splashStop) XZ.sound.splashStop(); } catch (e) {}
-    /* 寄语点播还念着的话一起收声——开屏没了，声音不该飘进聊天页。 */
-    try { if (XZ.MiniMax && XZ.MiniMax.stop) XZ.MiniMax.stop(); } catch (e) {}
+    /* 手点的那发跟着开屏一起收声；自动播的那发（2026-12-19 起不再拦开屏）
+       让它把这一句念完，别开屏按 1.8s 准时退了、寄语刚开口就被掐断。 */
+    if (!sayAuto) { try { if (XZ.MiniMax && XZ.MiniMax.stop) XZ.MiniMax.stop(); } catch (e) {} }
     el.classList.add('boot--out');
     cleanupTimer = setTimeout(function () {
       if (!el) return;
@@ -1495,6 +1498,9 @@
       b.classList.remove('boot--out');
       b.style.animation = 'none';
       mount();
+      /* 重放也照 minMs 退场（2026-12-19）：自动寄语不再把开屏留到语音念完，
+         不补这一拍重放会一直挂到 4.5s 兜底钟。 */
+      hide(false);
     }
   };
 

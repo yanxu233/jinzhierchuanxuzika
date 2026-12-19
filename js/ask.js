@@ -1040,6 +1040,7 @@
   /* 我答 TA 的反问卡：单选一次点定，多选勾好再确认。 */
   function answer(cid, mid, idxs) {
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('ask', cid)) return false;
     var ms = (XZ.chat(cid) || {}).msgs || [];
     var m = null;
     for (var i = ms.length - 1; i >= 0; i--) if (ms[i] && ms[i].id === mid) { m = ms[i]; break; }
@@ -1070,6 +1071,7 @@
      用户解除题目/作答的字数限制，与出题面板同一条规矩）。 */
   function answerText(cid, mid, text) {
     cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('ask', cid)) return false;
     var ms = (XZ.chat(cid) || {}).msgs || [];
     var m = null;
     for (var i = ms.length - 1; i >= 0; i--) if (ms[i] && ms[i].id === mid) { m = ms[i]; break; }
@@ -1109,6 +1111,7 @@
     return { m: hit.m, cid: hit.cid, a: a };
   }
   function answerSeqToggle(cid, mid, oi) {
+    if (XZ.featOn && !XZ.featOn('ask', cid)) return false;
     var hit = seqAskOf(mid);
     if (!hit) return false;
     var a = hit.a, n = optCount(a);
@@ -1123,6 +1126,7 @@
     return true;
   }
   function answerSeqClear(cid, mid) {
+    if (XZ.featOn && !XZ.featOn('ask', cid)) return false;
     var hit = seqAskOf(mid);
     if (!hit) return false;
     hit.a.order = [];
@@ -1131,6 +1135,7 @@
     return true;
   }
   function answerSeqDone(cid, mid) {
+    if (XZ.featOn && !XZ.featOn('ask', cid)) return false;
     var hit = seqAskOf(mid);
     if (!hit) return false;
     var a = hit.a, n = optCount(a);
@@ -1149,6 +1154,7 @@
      不复制答案。题库「发到聊天」与长按「反问 TA」共用这一个口。 */
   function pushAskFromItem(cid, it) {
     if (!it || !String(it.text || '').trim()) return null;
+    if (XZ.featGuard && !XZ.featGuard('ask', cid)) return null;
     if (XZ.careGuard && !XZ.careGuard('ask')) return null;
     var t = it.type === 'text' ? 'text'
       : it.type === 'multi' ? 'multi'
@@ -1191,6 +1197,7 @@
     return out;
   }
   function echoToTa(mid) {
+    if (XZ.featOn && !XZ.featOn('ask')) return null;
     var hit = locate(mid);
     if (!hit) return null;
     var m = hit.m;
@@ -1204,6 +1211,7 @@
   /* 题库条目「发到聊天」：直接落成我的提问，等 TA 答。手动发送不受 on 开关限制。 */
   function bankSend(cid, id) {
     cid = cid || XZ.contactId();
+    if (XZ.featGuard && !XZ.featGuard('ask', cid)) return null;
     var hit = null;
     askBankOf(cid).items.forEach(function (it) { if (!hit && it.id === id) hit = it; });
     if (!hit) return null;
@@ -1975,6 +1983,7 @@
   /* 判答：单选抽一个、多选抽 2~pickMax 个、文字题从字卡池抽一两张。
      选项数走 optCount——只配图、不写字的那些行同样是选项。 */
   function judge(m, cid) {
+    if (XZ.featOn && !XZ.featOn('ask', cid || XZ.contactId())) return;
     var a = askOf(m);
     if (!a || a.status !== 'waiting') return;
     if (a.by === 'ta') return;   /* TA 问我的卡等我答，不走 TA 的作答链 */
@@ -2060,6 +2069,7 @@
   /* 排一次作答：dueAt 落盘，定时器只活在这一页里（刷新后 sweep 接手）。
      这次改动之前发出的老卡没有 dueAt，按出厂 2~8 秒补一个。 */
   function arm(m, cid) {
+    if (XZ.featOn && !XZ.featOn('ask', cid || XZ.contactId())) return;
     var a = askOf(m);
     if (!a || a.status !== 'waiting') return;
     if (a.by === 'ta') return;   /* 反问卡等我答，没有「到点 TA 作答」这回事 */
@@ -2076,6 +2086,7 @@
   /* 补答：进聊天页、切回前台、刷新之后都走这一发。
      过期的当场判，没过期的重新排上。 */
   function sweep() {
+    if (XZ.featOn && !XZ.featOn('ask', XZ.contactId())) return;
     var chats = XZ.data.chats || {};
     Object.keys(chats).forEach(function (cid) {
       var ms = (chats[cid] && chats[cid].msgs) || [];
@@ -2121,6 +2132,7 @@
   }
 
   function open() {
+    if (XZ.featGuard && !XZ.featGuard('ask', XZ.contactId())) return;
     var cid = XZ.contactId();
     var lib = XZ.pool('ask');   /* 组上标了「当问句用」的那几组，可以一键填进题目 */
 
@@ -3212,6 +3224,7 @@
   }
 
   function openHistory(opts) {
+    if (XZ.featGuard && !XZ.featGuard('ask', XZ.contactId())) return;
     var cid = XZ.contactId();
     /* 两个 WebView（主窗 + APK 小窗）各有一份内存账：另一窗答掉了的卡，
        这一窗可能还留着 waiting。打开记录页先认领一次盘上那份，免得

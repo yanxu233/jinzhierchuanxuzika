@@ -216,6 +216,7 @@
     if (pick) cardSearchPickByCid[cid] = pick;
   }
   function cardSearchAutoBlocker(cid, delay, planned) {
+    if (XZ.featOn && !XZ.featOn('cards')) return 'feat';
     if (!planned || planned.silentKind === 'rn' || planned.poke || planned.grpNone || planned.emptyText) return 'round';
     if (delay < 6000 || document.hidden || XZ.view !== 'chuanxun' || cid !== XZ.contactId()) return 'context';
     var s = XZ.settingsOf(cid);
@@ -3111,6 +3112,7 @@
         document.addEventListener('keydown', cardSearchKey);
       }
       XZ.cxCardSearchOpen = function (cid, opts) {
+        if (XZ.featGuard && !XZ.featGuard('cards')) return;
         cid = cid || XZ.contactId();
         var active = activeByCid[cid];
         /* 这一轮已经开掷、计划定死：没有预选卡就别再新抽一张——首条气泡马上
@@ -3455,7 +3457,10 @@
          这里只管壳的开合——别把面板实现复制进聊天页。 */
       bindNavAct('cards', toggleCards);
       bindNavAct('rp', toggleRp);
-      bindNavAct('gift', function () { if (giftCtl) giftCtl.toggle(); });
+      bindNavAct('gift', function () {
+        if (XZ.featGuard && !XZ.featGuard('gift')) return;
+        if (giftCtl) giftCtl.toggle();
+      });
       bindNavAct('takeout', toggleTakeout);
       bindNavAct('ask', toggleAsk);
       /* 原来这里还有一枚「粘贴文字」的绑定：2026-12-03 随弹出层那枚钮一起撤场。
@@ -3642,6 +3647,7 @@
         bigStkOpen = false;
       }
       function bigPadStickers() {
+        if (XZ.featGuard && !XZ.featGuard('sticker')) return;
         var p = root.querySelector('#stkPanel');
         var body = root.querySelector('#cxBigStkBody');
         if (!p || !bigStkEl || !body || !bigPadEl) return;
@@ -3775,6 +3781,7 @@
         hidePanels(); sendImage();
       });
       bindNavAct('voice', function () {
+        if (XZ.featGuard && !XZ.featGuard('mic')) return;
         if (XZ.floatPage && XZ.floatPage() && window.XZFloatNative && XZFloatNative.voice) {
           try { XZFloatNative.voice(); return; } catch (e) {}
         }
@@ -4048,6 +4055,17 @@
           /* 详情页里是原样消息快照（图/红包/礼物/外卖卡），卡内领取/拆盒等按钮
              不许落到源消息上，整块交给 CSS 做成只读。 */
           if (e.target && e.target.closest && e.target.closest('[data-fwd-native]')) return;
+          /* 聊天里的图点开看全图（2026-12-19，摩托罗拉 G100 用户报「不能在聊天里点开看原图」）：
+             气泡里的图（引用小缩略图 .q-thumb 除外）点一下弹全屏灯箱，按本机存的整张图
+             原比例铺满（.wf-light，与转发详情点大图同一副）。多选态上面已经 return，
+             勾选时不会误开；长按菜单走 pointerdown，不吃这一下 click。 */
+          var cxPicTap = e.target && e.target.closest ? e.target.closest('.msg-bubble.pic img') : null;
+          if (cxPicTap && !cxPicTap.classList.contains('q-thumb') &&
+              !(cxPicTap.closest && cxPicTap.closest('.msg-quote'))) {
+            e.preventDefault();
+            openChatLight(cxPicTap);
+            return;
+          }
           var cardsGo = e.target && e.target.closest ? e.target.closest('[data-empty-cards],.msg.sys[data-cards]') : null;
           if (cardsGo) { XZ.go('cards'); return; }
           /* 列表顶上那行「上滑查看更早的消息 · 还有 N 条」（2026-12-04）：
@@ -5196,6 +5214,7 @@
       /* ---------- 语音 ---------- */
       function toggleRecord() {
         if (recording === 'recording') { finishRecord(); return; }
+        if (XZ.featGuard && !XZ.featGuard('mic')) return;
         if (XZ.careGuard && !XZ.careGuard('send')) return;
         if (!XZ.media.canRecord()) {
           XZ.toast('这台设备没给麦克风权限，或者浏览器不支持录音。');
@@ -5375,6 +5394,9 @@
          所以先按名字劈开，只换名字之外的那几段。 */
       function sysLine(m) {
         var t = (m && m.text) || '';
+        /* 2026-12-19：行里嵌着用户字卡原文（如纸飞机纸条）时，调用方自己已把称呼拼好
+           并标 noTa——整句原样显示，别再对原文里的「他／她／TA」做称呼替换。 */
+        if (m && m.noTa) return t;
         var cid = XZ.contactId();
         var nm = XZ.contactName();
         if (!nm || t.indexOf(nm) < 0) return XZ.ta(t, cid);
@@ -6609,21 +6631,37 @@
         if (key && XZ.media && XZ.media.src) return XZ.media.src(key);
         return Promise.resolve('');
       }
-      function openFwdLight(img) {
-        fwdImgSrc(img).then(function (u) {
-          if (!u) { XZ.toast('这张图已经不在本机上了。'); return; }
-          var old = document.getElementById('xzFwdLight');
-          if (old) old.remove();
-          var d = document.createElement('div');
-          d.id = 'xzFwdLight';
-          d.className = 'wf-light';
-          d.innerHTML = '<img alt=""><button type="button" class="wf-light-x" aria-label="关闭">×</button>';
-          d.querySelector('img').src = u;
-          d.addEventListener('click', function (ev) {
-            if (ev.target === d || (ev.target.closest && ev.target.closest('.wf-light-x'))) d.remove();
-          });
-          document.body.appendChild(d);
+      function openImgLight(u, id) {
+        if (!u) { XZ.toast('这张图已经不在本机上了。'); return; }
+        var old = document.getElementById(id);
+        if (old) old.remove();
+        var d = document.createElement('div');
+        d.id = id;
+        d.className = 'wf-light';
+        d.setAttribute('role', 'dialog');
+        d.setAttribute('aria-label', '查看图片');
+        d.innerHTML = '<img alt="图片"><button type="button" class="wf-light-x" aria-label="关闭">×</button>';
+        d.querySelector('img').src = u;
+        function onKey(ev) {
+          if (ev.key === 'Escape' || ev.key === 'Esc') close();
+        }
+        function close() {
+          try { d.remove(); } catch (e) {}
+          document.removeEventListener('keydown', onKey);
+        }
+        d.addEventListener('click', function (ev) {
+          if (ev.target === d || (ev.target.closest && ev.target.closest('.wf-light-x'))) close();
         });
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(d);
+      }
+      /* 转发详情里点图看大图（xzFwdLight）；聊天页里点气泡图看全图（xzChatLight），
+         同一副灯箱，各自记 id 互不串台。 */
+      function openFwdLight(img) {
+        fwdImgSrc(img).then(function (u) { openImgLight(u, 'xzFwdLight'); });
+      }
+      function openChatLight(img) {
+        fwdImgSrc(img).then(function (u) { openImgLight(u, 'xzChatLight'); });
       }
       /* 转发详情里每一条的「脸」：TA 侧用它在这一段对话里的头像（群聊按发言人），
          我这一侧用「我在这段对话里的头像」。来源会话被删了就落默认人形——
@@ -7099,6 +7137,7 @@
          钱与卡都在 core 里落（wishBuyTa / wishDeclineTa），这里只管点。
          ⚠ 不挂长按手势：这张卡与礼物卡同族，长按菜单（复制/引用）照常可用。 */
       function wireWishCard(card) {
+        if (XZ.featOn && !XZ.featOn('gift') && !XZ.featOn('takeout')) return;
         card.addEventListener('click', function (e) {
           var b = e.target && e.target.closest ? e.target.closest('[data-wish-act]') : null;
           if (!b) return;
@@ -7162,6 +7201,7 @@
 
       /* 我领了 TA 发的：钱进我的账，聊天里留一行回执，TA 按概率搭一句 */
       function rpClaim(m) {
+        if (XZ.featGuard && !XZ.featGuard('rp')) return;
         if (!m || !m.rp || m.from === 'me' || (m.rp.status || 'pending') !== 'pending') return;
         /* 用户亲手点卡领的：到账回执要看得见（红线 9「我发无条件贴底」同族——
            这是用户此刻的动作，不是 TA 自主来消息）。翻历史里点旧卡也拉到最新。 */
@@ -7176,6 +7216,7 @@
 
       /* 我退回了 TA 发的：钱退 TA 的账 */
       function rpReturn(m) {
+        if (XZ.featGuard && !XZ.featGuard('rp')) return;
         if (!m || !m.rp || m.from === 'me' || (m.rp.status || 'pending') !== 'pending') return;
         follow = true; /* 同 rpClaim：用户亲手点的回执，拉到最新 */
         m.rp.status = 'returned';
@@ -7191,6 +7232,7 @@
          所以长按消息菜单照常能用（复制/引用）——msgRowOf 不排除礼物卡，
          与红包卡「有自己的手势所以排除」口径不同，别给礼物卡加长按。 */
       function wireGiftCard(card) {
+        if (XZ.featOn && !XZ.featOn('gift')) return;
         var id = card.getAttribute('data-gift') || card.getAttribute('data-giftbox') || '';
         /* 礼盒里每件都可能有自己的上传图，逐个回填（单件卡只有一枚）。 */
         card.querySelectorAll('img[data-gift-img]').forEach(function (img) {
@@ -7257,6 +7299,7 @@
 
       var playing = null;
       function playVoice(el) {
+        if (XZ.featGuard && !XZ.featGuard('mic')) return;
         var key = el.getAttribute('data-voice');
         if (!key) return;
         if (playing && playing.el === el) { playing.audio.pause(); if (playing.un) playing.un(); return; }
@@ -7362,6 +7405,7 @@
         return m > 0 ? m + ' 分 ' + s + ' 秒' : s + ' 秒';
       }
       function wantAsk(mode) {
+        if (XZ.featGuard && !XZ.featGuard('sticker')) return;
         if (wantBusy) return;
         var cat = stk.cat;
         wantRefuse = false;
@@ -7396,6 +7440,7 @@
       }
 
       function toggleStickers() {
+        if (XZ.featGuard && !XZ.featGuard('sticker')) return;
         var p = root.querySelector('#stkPanel');
         if (!p) return;
         if (!p.hidden) { hidePanels(); return; }
@@ -7418,6 +7463,7 @@
          本体每次现挂（XZ.cdPaneMount = view-profile 的 paneCards）——root 一卸，
          静候中的那屉由 paneCards 自己的 isConnected 守卫掐断，不留跑空的钟。 */
       function toggleCards() {
+        if (XZ.featGuard && !XZ.featGuard('cards')) return;
         var p = root.querySelector('#cdPanel');
         if (!p) return;
         if (!p.hidden) { hidePanels(); return; }
@@ -8266,6 +8312,7 @@
       }
 
       function sendPic(ref, kind, cat, book) {
+        if (kind === 'sticker' && XZ.featGuard && !XZ.featGuard('sticker')) return;
         if (XZ.careGuard && !XZ.careGuard('send')) return;
         if (!ref) return;
         var hasKey = ref.indexOf(XZ.IDB_PREFIX) === 0;
@@ -8283,6 +8330,7 @@
       }
 
       function sendSticker(t, cat, book) {
+        if (XZ.featGuard && !XZ.featGuard('sticker')) return;
         if (XZ.careGuard && !XZ.careGuard('send')) return;
         if (!t) return;
         if (!XZ.stkAutoClose || XZ.stkAutoClose()) hidePanels(); /* 先收面板再落消息（sendPic 同口径） */
@@ -8847,6 +8895,7 @@
       }
 
       function toggleRp() {
+        if (XZ.featGuard && !XZ.featGuard('rp')) return;
         var p = root.querySelector('#rpPanel');
         if (!p) return;
         if (!p.hidden) { hidePanels(); return; }
@@ -9211,6 +9260,8 @@
       /* 申请余额（mochi rpEditWallet 同口径）：选收款方、输入金额、当场入账，可连续申请。
          红包与礼物屋共用当前联系人那本 settings.rpWalletByCid[cid]，弹层里也只说「余额」。 */
       function openRpEdit() {
+        if (XZ.featGuard && !XZ.featGuard('rp')) return;
+        if (XZ.featGuard && !XZ.featGuard('bank', XZ.contactId())) return;
         var cid = XZ.contactId();
         var name = XZ.contactName(cid);
         var side = 'my';
@@ -9283,6 +9334,7 @@
       }
 
       function sendRp() {
+        if (XZ.featGuard && !XZ.featGuard('rp')) return;
         if (XZ.careGuard && !XZ.careGuard('send')) return;
         var p = root.querySelector('#rpPanel');
         if (!p) return;
@@ -9321,6 +9373,7 @@
          15% 退回（钱回我账上）、75% 领走（钱进 TA 账上＋按概率搭一句）、其余留着不处置。
          聊天里各留一行系统回执。量具也走这一枚（XZ.rpRespond），不靠等定时器。 */
       function rpRespond(id, cid) {
+        if (XZ.featOn && !XZ.featOn('rp')) return;
         var chat = XZ.chat(cid);
         var m = null;
         chat.msgs.forEach(function (x) { if (x && x.id === id) m = x; });
@@ -9412,6 +9465,7 @@
       /* 权限中心「细调」跳进来（2026-11-19）：翻到红包面板的设置背面。
          面板没开先照 toggleRp 的路子开（挂 nav 高亮），再翻背面。 */
       XZ.rpAutoSettings = function () {
+        if (XZ.featGuard && !XZ.featGuard('rp')) return;
         var p = root.querySelector('#rpPanel');
         if (!p) return;
         if (p.hidden) toggleRp();
@@ -9432,7 +9486,10 @@
         revealPanel: revealPanel, paintRpBalance: paintRpBalance,
         openRpEdit: openRpEdit, hydrateMedia: hydrateMedia
       });
-      function toggleTakeout() { wmCtl.open(); }
+      function toggleTakeout() {
+        if (XZ.featGuard && !XZ.featGuard('takeout')) return;
+        wmCtl.open();
+      }
 
       /* ---------- 外卖控制器已提升到文件级 XZ.TakeoutPanel（聊天面板与 #/takeout 共用） ----------
       /* ---------- 提问（问问 TA） ----------
@@ -9440,6 +9497,7 @@
          TA 到点在同一张卡上作答，不另起一条 TA 气泡。
          2026-11-20 晚用户口径：面板从底部弹层改成就地面板，开合照其余四枚来。 */
       function toggleAsk() {
+        if (XZ.featGuard && !XZ.featGuard('ask')) return;
         var p = root.querySelector('#askPanel');
         if (!p || !XZ.Ask) return;
         if (!p.hidden) { hidePanels(); return; }
@@ -10252,6 +10310,7 @@
   /* kind＝'voice' | 'video'；member 只在群通话里传（选中的那位成员 id）。
      老调用（量具、快捷键）不传 member，行为与从前一模一样。 */
   function openCall(kind, member) {
+    if (XZ.featGuard && !XZ.featGuard('callset')) return;
     /* 收起来了还点话筒：把这通电话叫回来，而不是什么都不发生。 */
     if (restoreLive) { restoreLive(); return; }
     if (liveOv) return;
@@ -10260,6 +10319,7 @@
   XZ.openCall = openCall;
 
   function startCall(kind, member) {
+    if (XZ.featGuard && !XZ.featGuard('callset')) return;
     if (XZ.careGuard && !XZ.careGuard('call')) return;
     if (liveOv || sess) return;
     if (XZ.callFloatPermNote) XZ.callFloatPermNote();
@@ -11607,6 +11667,10 @@
   var CALL_GRACE_MS = 10 * 60 * 1000;
   XZ.callTick = function () {
     var d = XZ.data;
+    if (XZ.featOn && !XZ.featOn('callset')) {
+      if (d && d.callAt) { d.callAt = 0; try { XZ.save(); } catch (e) {} }
+      return;
+    }
     /* 通话中只让路、**不清钟**：收口时 close() 会重排下一通；以前在这里清 callAt，
        正好撞上收口那 240ms 窗口就把刚排好的钟抹了（2026-11-21 量具 D1 偶发实抓）。 */
     if (sess || liveOv) return;
@@ -11650,6 +11714,7 @@
     return false;
   }
   function triggerIncoming(tcid) {
+    if (XZ.featOn && !XZ.featOn('callset')) return;
     if (sess || liveOv) { XZ.callSchedule(tcid); return; }
     if (introBusy()) {
       if (XZ.data) { XZ.data.callAt = Date.now() + 20000; try { XZ.save(); } catch (e) {} }
@@ -11691,6 +11756,7 @@
     return true;
   };
   XZ.callRestoreOrSettle = function () {
+    if (XZ.featOn && !XZ.featOn('callset')) { callLiveWipe(); return false; }
     if (sess) return false;   /* 已经有通话在身上（正常不会发生：boot 只跑一趟） */
     var live = callLiveMark();
     var keep = null;
@@ -12482,6 +12548,7 @@
         return XZ.hdExpandHTML('wm-full', '摊成整页点单');
       }
       function wmJumpPage() {
+        if (XZ.featGuard && !XZ.featGuard('takeout')) return;
         XZ._takeoutPageState = api.state();
         XZ.go('takeout');
       }
@@ -12491,6 +12558,7 @@
       });
 
       function toggleTakeout() {
+        if (XZ.featGuard && !XZ.featGuard('takeout')) return;
         var p = panel;
         if (!p) return;
         if (!p.hidden) { hidePanels(); return; }
@@ -12534,7 +12602,8 @@
           return '<button type="button" style="' + wmToneStyle(s) + '" data-wmshop="' + XZ.esc(s.id) + '"' +
             (s.id === wm.shopId ? ' class="on"' : '') +
             ' aria-pressed="' + (s.id === wm.shopId ? 'true' : 'false') + '">' +
-            XZ.esc(s.icon || '') + ' ' + XZ.esc(s.name) + '</button>';
+            '<span class="wm-shop-em" aria-hidden="true">' + XZ.esc(s.icon || '🍽️') + '</span>' +
+            '<span class="wm-shop-nm">' + XZ.esc(s.name) + '</span></button>';
         }).join('');
       }
 
@@ -12570,13 +12639,19 @@
       }
 
       /* 店头（点单页与「现在正合适」页共用同一副）。 */
+      /* 店头与菜品同一条 emoji 口径（2026-12-19）：店铺自己的 emoji 当招牌，
+         不再挂旧版暖纸横幅、店型线稿与斜圆章。 */
+      function wmShopEmoji(shop) {
+        if (shop && shop.icon) return shop.icon;
+        var first = shop && shop.items && shop.items[0];
+        return (first && first.emoji) || '🍽️';
+      }
       function wmShopHeadHTML(shop, meta) {
         return '<div class="wm-shop-hd" data-motif="' + XZ.takeoutMotif(shop) + '" style="' + wmToneStyle(shop) + '">' +
-          '<span class="wm-shop-ico" aria-hidden="true">' + XZ.takeoutMotifIcon(shop) + '</span>' +
+          '<span class="wm-shop-ico" aria-hidden="true">' + XZ.esc(wmShopEmoji(shop)) + '</span>' +
           '<span class="wm-shop-copy"><b>' + XZ.esc(shop.name) + '</b>' +
           '<span class="wm-shop-meta">' + XZ.esc(meta) + '</span>' +
           '<span class="wm-shop-note">' + XZ.esc(shop.note || '') + '</span></span>' +
-          '<span class="wm-shop-watermark" aria-hidden="true">' + XZ.takeoutMotifIcon(shop) + '</span>' +
           /* 整店分享（2026-12-04）：店头这一枚是「把这家店发给他看」，
              与购物车/结算页的「发这单」分得开：一个有菜，一个只有店。 */
           '<span class="wm-shop-side">' +
@@ -13279,7 +13354,8 @@
         var group = XZ.isGroup();
         var short = XZ.rpWallet(XZ.contactId()).my < fen;
         var rows = lines.map(function (l) {
-          return '<div class="wm-row"><span class="wm-nm">' + XZ.esc(l.it.name) + (l.spec ? '<small class="wm-item-spec">' + XZ.esc(l.spec) + '</small>' : '') + '</span>' +
+          return '<div class="wm-row"><span class="wm-row-art" aria-hidden="true">' + wmArtHTML(l.it) + '</span>' +
+            '<span class="wm-nm">' + XZ.esc(l.it.name) + (l.spec ? '<small class="wm-item-spec">' + XZ.esc(l.spec) + '</small>' : '') + '</span>' +
             '<span class="wm-qt">×' + l.q + '</span>' +
             '<span class="wm-pr">' + XZ.rpFen(Math.max(0, l.it.fen + l.extra) * l.q) + '</span></div>';
         }).join('');
@@ -13298,7 +13374,7 @@
               '<button type="button" data-wmto="me"' + (wm.to === 'me' ? ' class="on"' : '') + '>自己吃</button></div>')) +
           '<div class="wm-delivery"><span>送到' + (group ? '你这边' : (wm.to === 'me' ? '你这边' : XZ.esc(XZ.taWord()) + ' 那边')) + '</span>' +
           '<span>下单后开始准备</span></div>' +
-          '<div class="wm-check-shop" data-motif="' + XZ.takeoutMotif(shop) + '" style="' + wmToneStyle(shop) + '"><span class="wm-shop-ico" aria-hidden="true">' + XZ.takeoutMotifIcon(shop) + '</span>' +
+          '<div class="wm-check-shop" data-motif="' + XZ.takeoutMotif(shop) + '" style="' + wmToneStyle(shop) + '"><span class="wm-shop-ico" aria-hidden="true">' + XZ.esc(wmShopEmoji(shop)) + '</span>' +
           '<div><b>' + XZ.esc(shop.name) + '</b><small>' + XZ.esc(shop.note || '') + '</small></div></div>' +
           '<div class="wm-lines">' + rows + '</div>' +
           '<div class="wm-note-sec"><label class="wm-field"><span class="rp-sec-t">备注</span>' +
@@ -13395,6 +13471,7 @@
         XZ.toast('发过去了，' + XZ.taWord() + ' 能看到这家店');
       }
       function shareWmOrder(ask) {
+        if (XZ.featGuard && !XZ.featGuard('takeout')) return;
         if (XZ.careGuard && !XZ.careGuard('takeout')) return;
         var cid = XZ.contactId();
         if (ask) {
@@ -13478,6 +13555,7 @@
 
       /* 下单：扣余额 → 落订单 → 推一张小票卡。stepAt 三个绝对时刻交给 core 推状态。 */
       function placeTakeout() {
+        if (XZ.featGuard && !XZ.featGuard('takeout')) return;
         if (XZ.careGuard && !XZ.careGuard('takeout')) return;
         var lines = wmLines();
         if (!lines.length) { XZ.toast('还没挑菜'); return; }

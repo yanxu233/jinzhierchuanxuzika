@@ -897,7 +897,9 @@
     /* 功能收起后的深链守卫（2026-12-08）：入口藏干净还不够——书签、通知、外观页
        那句「去这一页看」都还能直接打开；这里按 core 的 FEAT_ROUTE 把人弹回聊天页。
        ⚠ cid 从查询串取（spirit/rua 是 per 功能，要按那一位判）；取不到就落当前这位。 */
-    var featId = XZ.featRouteOf ? XZ.featRouteOf(raw) : '';
+    var featId = (raw === 'cards')
+      ? ((XZ.featOn('lib') || XZ.featOn('cardlib')) ? '' : 'cards')
+      : (XZ.featRouteOf ? XZ.featRouteOf(raw) : '');
     if (featId) {
       var featCid = '';
       try {
@@ -906,7 +908,7 @@
       } catch (e) {}
       if (!XZ.featOn(featId, featCid || (XZ.contactId ? XZ.contactId() : ''))) {
         var feats = XZ.featMap && XZ.featMap[featId];
-        if (XZ.toast) XZ.toast('「' + ((feats && feats.name) || '这个功能') + '」已卸载 · 去 设置 → 功能开关 装回');
+        if (XZ.toast) XZ.toast('「' + ((feats && feats.name) || '这个功能') + '」已关闭 · 去 设置 → 功能开关 打开');
         if (raw !== 'home') { location.replace('#/home'); return; }
       }
     }
@@ -1583,10 +1585,10 @@
   }
   /* 面板口的统一闸（2026-12-08）：drawer 行藏了以后，别处若还按函数名直接开
      （老快照、快捷键、别页的按钮），也得拦住并说人话。返回 true＝还开着。 */
-  function featGuard(id) {
-    if (!XZ.featOn || XZ.featOn(id)) return true;
+  function featGuard(id, cid) {
+    if (!XZ.featOn || XZ.featOn(id, cid)) return true;
     var m = XZ.featMap && XZ.featMap[id];
-    if (XZ.toast) XZ.toast('「' + ((m && m.name) || '这个功能') + '」已卸载 · 去 设置 → 功能开关 装回');
+    if (XZ.toast) XZ.toast('「' + ((m && m.name) || '这个功能') + '」已关闭 · 去 设置 → 功能开关 打开');
     return false;
   }
   XZ.featGuard = featGuard;
@@ -1609,7 +1611,7 @@
       }
       if (k === 'cards') { var n = XZ.cardCount(); return n ? n + ' 张' : ''; }
       /* 功能开关（2026-12-03；2026-12-15 搬进设置页）：行尾直接报「已卸载几枚」。 */
-      if (k === 'feats') { var fo = XZ.featsOffCount ? XZ.featsOffCount() : 0; return fo ? '已卸载 ' + fo + ' 枚' : ''; }
+      if (k === 'feats') { var fo = XZ.featsOffCount ? XZ.featsOffCount() : 0; return fo ? '已关闭 ' + fo + ' 项' : ''; }
       if (k === 'letter') { return XZ.unread('letter') ? '有新信' : ''; }
       /* 群聊设置：报在册的人数（被删的快照成员不算——他们不再产生新话）。 */
       if (k === 'grp') { var gn = XZ.liveMembers(XZ.contactId()).length; return gn ? gn + ' 位成员' : ''; }
@@ -2490,7 +2492,7 @@
     { k: 'dev', name: '这台设备', rows: [
       /* 功能开关（2026-12-15 用户：「侧边栏的【功能开关】的功能需要放入侧边栏的【设置】里」）：
          从抽屉联系人下面那排常驻块搬进设置页首行；点它进 #/feats 整页（XZ.ViewFeats 同一份 body）。 */
-      { k: 'feats', ic: DI.feats, name: '功能开关', sub: '真的卸载不需要的功能 · 删数据与权限' },
+      { k: 'feats', ic: DI.feats, name: '功能开关', sub: '关掉不需要的功能 · 你和 TA 都停用' },
       /* 消息提醒（2026-12-15 再改：用户把底栏那枚天气钮换成消息提醒，功能挪回底栏；
          设置目录不再另摆第二条路，data-k 分叉留着给老快照。 */
       /* 音效设置／通话设置 2026-12-05 按用户口径搬进侧边栏「这一位」（用户：
@@ -2636,14 +2638,11 @@
       try { dndPaint(); } catch (e) {}
     }
   };
-  /* ---------- 功能开关（#/feats，2026-12-03；2026-12-15 真卸载 · 入口搬进设置）----------
-     用户口径：「把功能开关设计成真的可以卸载功能」「已卸载的功能，联系人也没有使用
-     权限了，监视里也不可能出现已经卸载的功能」。一枚功能一行：装着的那几枚行尾是
-     「卸载」，已卸载的收进页底「已卸载」卡、行尾「装回」。
-     卸载走 core.featSet(id,false)：落 settings.feats[id]=false、清按人例外、删这项功能
-     的本机数据（featUninstallData）；入口/深链/TA 动作由同一枚 featOn 闸住。
-     ⚠ 确认框是站内 XZ.confirm，点确定才真卸；「装回」只是删掉 false —— 数据已在卸载时
-       删掉，重新装回来是出厂空白。 */
+  /* ---------- 功能开关（#/feats，2026-12-03；2026-12-19 改成真正的关闭开关）----------
+     用户口径：「隐藏之后就真的不能用了，联系人不能用，用户也不能用。就是起了一个关闭作用」。
+     一枚功能一行，行尾是一枚开关（.sw）：开着＝可用；关掉＝这项功能对用户与联系人一起停用
+     （入口/深链/TA 自动动作全停），但**数据与按人设置原样保留**，再打开就回来。
+     写账走 core.featSet(id,false/true)：落 settings.feats[id]=false 或删键；判定走 featOn。 */
   XZ.openFeatPanel = function () {
     var G = [
       { k: 'chat',   n: '聊天底栏',     stamp: '点「+」展开的那一排' },
@@ -2652,76 +2651,49 @@
       { k: 'tool',   n: '这一位的工具', stamp: '「这一位」下面那几行' }
     ];
     function bodyHTML() {
-      var installed = XZ.FEATS.filter(function (m) { return XZ.featOn(m.id); });
-      var gone = XZ.FEATS.filter(function (m) { return !XZ.featOn(m.id); });
+      var onN = XZ.FEATS.filter(function (m) { return XZ.featOn(m.id); }).length;
+      var offN = XZ.FEATS.length - onN;
       function rowHTML(m) {
-        return '<div class="ta-row feat-row" data-feat="' + m.id + '">' +
-          '<div class="ta-k"><b>' + XZ.esc(m.name) + '</b>' +
-          '<small class="ta-sum">' + XZ.esc(m.desc + (m.per ? ' · 还能只对某一位收' : '')) + '</small></div>' +
-          '<button class="pbtn ghost feat-act" type="button" data-feat-uninstall="' + m.id + '"' +
-          ' aria-label="卸载' + XZ.esc(m.name) + '">卸载</button></div>';
+        var on = XZ.featOn(m.id);
+        return '<div class="ta-row feat-row' + (on ? '' : ' is-off') + '" data-feat="' + m.id + '"' +
+          ' data-feat-state="' + (on ? 'on' : 'off') + '">' +
+          '<div class="ta-k"><label for="ftSw-' + m.id + '"><b>' + XZ.esc(m.name) + '</b></label>' +
+          '<small class="ta-sum">' + XZ.esc(m.desc + (m.per ? ' · 还能只对某一位关' : '')) +
+          (on ? '' : ' · 已关闭') + '</small></div>' +
+          '<input type="checkbox" class="sw feat-sw" id="ftSw-' + m.id + '" role="switch"' +
+          ' aria-label="' + XZ.esc(m.name) + '" data-feat-toggle="' + m.id + '"' +
+          (on ? ' checked' : '') + '></div>';
       }
-      function goneRowHTML(m) {
-        return '<div class="ta-row feat-row is-off" data-feat-gone="' + m.id + '">' +
-          '<div class="ta-k"><b>' + XZ.esc(m.name) + '</b>' +
-          '<small class="ta-sum">已卸载 · 数据与联系人权限已清</small></div>' +
-          '<button class="pbtn ghost feat-act" type="button" data-feat-install="' + m.id + '"' +
-          ' aria-label="装回' + XZ.esc(m.name) + '">装回</button></div>';
-      }
-      var html = '<p class="hint feat-lead">卸载＝真的从这台设备上拿掉：底栏、侧边栏、联系人主页与直达链接一起关，' +
-        'TA 那边跟着它走的动作也一起停；这项功能的本机数据和所有联系人的使用权限一并删除，' +
-        '监视里也不会再出现它。想再用就点「装回」——重新装回来是出厂空白。</p>';
+      var html = '<p class="hint feat-lead">开关关掉＝这项功能对你和 TA 一起停用：底栏、侧边栏、联系人主页与直达链接都打不开，' +
+        'TA 那边跟着它走的自动动作也一起停。数据和按人设置原样保留，想用了再把开关打开就回来。</p>';
       html += G.map(function (g) {
-        var rows = installed.filter(function (m) { return m.g === g.k; });
+        var rows = XZ.FEATS.filter(function (m) { return m.g === g.k; });
         if (!rows.length) return '';
         return '<section class="pcard feat-card" data-feat-grp="' + g.k + '">' +
           '<div class="pcard-hd">' + XZ.esc(g.n) + '<span>' + XZ.esc(g.stamp) + '</span></div>' +
           rows.map(rowHTML).join('') + '</section>';
       }).join('');
-      if (gone.length) {
-        html += '<section class="pcard feat-card feat-gone" data-feat-grp="gone">' +
-          '<div class="pcard-hd">已卸载<span>' + gone.length + ' 枚 · 数据已清</span></div>' +
-          gone.map(goneRowHTML).join('') + '</section>';
-      }
       html += '<div class="feat-foot">' +
         '<span class="feat-count" id="ftCount">' +
-        (gone.length ? ('已卸载 ' + gone.length + ' 枚 · 装着 ' + installed.length + ' 枚')
-                     : ('装着 ' + installed.length + ' 枚 · 全都在用')) + '</span>' +
-        '<button class="pbtn ghost" id="ftAll" type="button">全部装回</button></div>' +
+        (offN ? ('已关闭 ' + offN + ' 项 · 开启 ' + onN + ' 项')
+              : ('共 ' + onN + ' 项 · 全部开启')) + '</span>' +
+        '<button class="pbtn ghost" id="ftAll" type="button"' + (offN ? '' : ' disabled') + '>全部开启</button></div>' +
         '<p class="hint feat-cut">按人单独关的几枚（日程/状态/信件/存款/精神体）在「监视 → 联系人权限」里改；' +
-        '整台设备卸载了某一枚，它在联系人权限里也不再出现。</p>' +
+        '整台设备关掉某一枚，它在联系人权限里也不再出现。</p>' +
         '<button class="pbtn ghost wide" type="button" id="ftGoPerm">去 监视 → 联系人权限 ›</button>';
       return html;
     }
     XZ.sheet('功能开关', bodyHTML(), function (bd) {
       function bind() {
-        bd.querySelectorAll('[data-feat-uninstall]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            var id = btn.getAttribute('data-feat-uninstall');
+        bd.querySelectorAll('[data-feat-toggle]').forEach(function (sw) {
+          sw.addEventListener('change', function () {
+            var id = sw.getAttribute('data-feat-toggle');
             var m = XZ.featMap && XZ.featMap[id];
             var nm = (m && m.name) || '这个功能';
-            var p = XZ.confirm ? XZ.confirm({
-              title: '卸载「' + nm + '」？',
-              body: '卸载会删除这项功能的本机数据，并收回所有联系人的这项权限；要再用只能重新装回（重新装是出厂空白）。',
-              okText: '卸载', cancelText: '再想想', danger: true
-            }) : Promise.resolve(true);
-            Promise.resolve(p).then(function (ok) {
-              if (!ok) return;
-              XZ.featSet(id, false);
-              if (XZ.haptic) XZ.haptic(5);
-              if (XZ.toast) XZ.toast('「' + nm + '」已卸载');
-              repaint();
-            });
-          });
-        });
-        bd.querySelectorAll('[data-feat-install]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            var id = btn.getAttribute('data-feat-install');
-            var m = XZ.featMap && XZ.featMap[id];
-            var nm = (m && m.name) || '这个功能';
-            XZ.featSet(id, true);
+            var on = !!sw.checked;
+            XZ.featSet(id, on);
             if (XZ.haptic) XZ.haptic(5);
-            if (XZ.toast) XZ.toast('「' + nm + '」装回来了');
+            if (XZ.toast) XZ.toast(on ? ('「' + nm + '」已开启') : ('「' + nm + '」已关闭 · 你和 TA 都用不了'));
             repaint();
           });
         });
@@ -2733,7 +2705,7 @@
         var all = bd.querySelector('#ftAll');
         if (all) all.addEventListener('click', function () {
           XZ.featsReset();
-          if (XZ.toast) XZ.toast('全都装回来了');
+          if (XZ.toast) XZ.toast('全部开启了');
           repaint();
         });
       }
@@ -8683,7 +8655,7 @@
         var s = taS();
         var gap = (XZ.PaperToy && XZ.PaperToy.gapMin) ? XZ.PaperToy.gapMin() : 60;
         var pct = (XZ.PaperToy && XZ.PaperToy.showPct) ? XZ.PaperToy.showPct() : taD(s.paperPct, 100);
-        return '<p class="hint">平时不进小游戏，他也会偶尔折一架纸飞机从聊天里飞过去；每次到点先按「概率」掷一次，中了才飞。纸飞机夹着一张纸条，接住时把抽到的字卡摊开给你看（文案从 字卡库 → 小玩意 → 纸飞机 里抽，可自己添/上传），不落聊天消息、不催回复。只影响「平时偶尔飞」，小册里点开一局照常；群聊不触发。</p>' +
+        return '<p class="hint">平时不进小游戏，他也会偶尔折一架纸飞机从聊天里飞过去；每次到点先按「概率」掷一次，中了才飞。纸飞机夹着一张纸条：先从主字卡池抽一张，主字卡没有可抽的再用 字卡库 → 小玩意 → 纸飞机 的文案兜底（可自己添/上传），接住时摊开给你看。飞过来这一拍会在聊天里落一条系统消息（含纸条上的字），接不接得住都看得到。不催回复；只影响「平时偶尔飞」，小册里点开一局照常；群聊不触发。</p>' +
           '<div class="row"><span class="k">隔多久飞一架<small>至少隔这么久；换页重进也不会提前飞。0＝从不自己飞</small></span>' +
           '<div class="num"><input class="input" id="stPaperGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">概率<small>每次到点掷一次；中了才飞一架。0＝从不自己飞</small></span>' +
@@ -8885,8 +8857,8 @@
       var gateWhy = gate && XZ.featOffReason ? XZ.featOffReason(gate, XZ.contactId()) : (gate && !XZ.featOn(gate) ? 'device' : '');
       var gated = !!gateWhy;
       if (gated) sum += '<small class="ta-sum ta-gate">' + (gateWhy === 'person'
-        ? '只对这位收着 · 去「监视 → 联系人权限」打开'
-        : '功能已卸载 · 去 设置 → 功能开关 装回') + '</small>';
+        ? '只对这位关着 · 去「监视 → 联系人权限」打开'
+        : '功能已关闭 · 去 设置 → 功能开关 打开') + '</small>';
       var sw = '';
       if (r.swId || r.perm) {
         sw = '<input type="checkbox" class="sw ta-sw" id="' + (r.swId || 'taSw-' + r.id) + '" data-ta="' + r.id + '"' +
@@ -11439,7 +11411,6 @@
             }
             var left = files.length, added = 0;
             files.forEach(function (f) {
-              var fr = new FileReader();
               function fin() {
                 if (--left > 0) return;
                 input.value = '';
@@ -11449,12 +11420,10 @@
                 paint();
                 focusAdd = false;
               }
-              fr.onload = function () {
-                try { added += XZ.toyImportText(st.kind, String(fr.result || ''), ensureGid()); } catch (err) {}
+              XZ.readTextFile(f).then(function (raw) {
+                try { added += XZ.toyImportText(st.kind, String(raw || ''), ensureGid()); } catch (err) {}
                 fin();
-              };
-              fr.onerror = fin;
-              fr.readAsText(f, 'utf-8');
+              }).catch(fin);
             });
           });
         }
@@ -13386,7 +13355,7 @@
            只把文件读进框里，存不存仍由「存一套」决定。 */
         '<button class="pbtn ghost" id="dkBubCssPaste" type="button">粘 贴</button>' +
         '<button class="pbtn ghost" id="dkBubCssUp" type="button">传 .css 文件</button>' +
-        '<input type="file" id="dkBubCssFile" accept=".css,text/css" hidden>' +
+        '<input type="file" id="dkBubCssFile" accept=".css,text/css,text/plain,*/*" hidden>' +
         '<button class="pbtn ghost" id="dkBubCssAdd" type="button">存 一 套</button>' +
         '<small class="hint">写普通 CSS 就行，保存时自动包进 .cx 只染这本聊天的气泡；点方案名＝现在就用这套；开了上面的允许，' + taW + '就在方案间随机切' +
         '。提问 / 问卷 / 占卜牌卡默认不吃这段，要吃得去「美化设置 → 自己调 → 卡片」开</small>' +
@@ -13689,18 +13658,15 @@
         inp.addEventListener('change', function () {
           var f = (inp.files || [])[0];
           if (!f) return;
-          var r = new FileReader();
-          r.onload = function () {
+          XZ.readTextFile(f).then(function (raw) {
             var el = q('#dkBubCssIn');
             if (!el) return;
-            var txt = String(r.result || '');
+            var txt = String(raw || '');
             if (XZ.CustomLook && XZ.CustomLook.cleanCss) txt = XZ.CustomLook.cleanCss(txt);
             el.value = txt;
             try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
             XZ.toast(txt.trim() ? '读进来了，点「存一套」就收下' : '这个文件里没有 CSS');
-          };
-          r.onerror = function () { XZ.toast('这个文件读不出来'); };
-          r.readAsText(f);
+          }).catch(function () { XZ.toast('这个文件读不出来'); });
         });
       })();
       /* 背景：与头像同一支批量上传（按「铺多大」给像素，picPx 的 chuanxun 档 §3）。 */
@@ -14965,8 +14931,8 @@
         '<input type="checkbox" class="sw" id="lkFontOn"' + (CUS.fontOn ? ' checked' : '') + '></div>' +
         '<div class="row"><span class="k">移除字体<small>字节也从本机删掉</small></span>' +
         '<button class="pbtn ghost" id="lkFontDel" type="button">移 除</button></div>' : '') +
-      '<input type="file" id="lkFontFile" accept=".woff2,.woff,.ttf,.otf" hidden>' +
-      '<input type="file" id="lkFontCssFile" accept=".css,text/css" hidden>' +
+      '<input type="file" id="lkFontFile" accept=".woff2,.woff,.ttf,.otf,font/*,*/*" hidden>' +
+      '<input type="file" id="lkFontCssFile" accept=".css,text/css,text/plain,*/*" hidden>' +
       '</div>' +
 
       /* ---- 气泡：字号 / 气泡 CSS / 颜色 / 形状 / 时间戳 / 头像 ---- */
@@ -15016,7 +14982,7 @@
       '<button class="pbtn ghost" id="lkBubCssEdit" type="button">自己写</button>' +
       '</div></div>' +
       (CUS && CUS.css ? bubCssOnRow(CUS.on) : '') +
-      '<input type="file" id="lkBubCssFile" accept=".css,text/css" hidden>' +
+      '<input type="file" id="lkBubCssFile" accept=".css,text/css,text/plain,*/*" hidden>' +
       '<div class="lk-bubcss-ed" id="lkBubCssEd" hidden>' +
       '<textarea class="lk-code" id="lkBubCssCode" spellcheck="false" aria-label="气泡 CSS"' +
       ' placeholder=".msg-bubble{border-radius:18px;border:1px solid #d9c8b4}&#10;.msg.msg-out .msg-bubble{background:#f7e9d8}">' +
@@ -15090,7 +15056,7 @@
       '<button class="pbtn ghost" id="lkCcClear" type="button">清 空</button>' +
       '</div></div>' +
       '<p class="hint lk-csswarn" id="lkCcWarn" hidden></p>' +
-      '<input type="file" id="lkCcFile" accept=".css,text/css" hidden>' +
+      '<input type="file" id="lkCcFile" accept=".css,text/css,text/plain,*/*" hidden>' +
       '<p class="hint">点上面的名字切到那张卡的小样，并插一段起手样式；只写声明不写选择器时，五张卡一起吃到。' +
       '这段不进气泡，也不动信箱和字卡库。</p>' +
 
@@ -15230,7 +15196,7 @@
       '<button class="pbtn ghost" id="lkPgGo" type="button">去这一页看 ›</button>' +
       '</div></div>' +
       '<p class="hint lk-csswarn" id="lkPgWarn" hidden></p>' +
-      '<input type="file" id="lkPgFile" accept=".css,text/css" hidden>' +
+      '<input type="file" id="lkPgFile" accept=".css,text/css,text/plain,*/*" hidden>' +
       '<p class="hint">这格只染选中的那一页（气泡、卡片、其它页都不动）。改完点「去这一页看」' +
       '就能看见效果——美化面板里没有这一页的预览。@import 会被剥掉。</p>' +
 
@@ -15399,7 +15365,7 @@
           '<button class="pbtn ghost" id="ucCssUp" type="button">传 .css 文件</button>' +
           '<button class="pbtn ghost" id="ucCssClear" type="button">清空</button>' +
           /* 真的 input 留在 DOM 里（隐藏）：点按钮开它；量具与无障碍都按 input 找。 */
-          '<input type="file" id="ucCssFile" accept=".css,text/css" hidden>' +
+          '<input type="file" id="ucCssFile" accept=".css,text/css,text/plain,*/*" hidden>' +
           '</div>' +
           '</div>' +
           '<p class="hint">直接贴选择器就行（.msg-bubble、.msg.msg-out .msg-bubble、.mav…）。写的时候上面预览立刻跟着变；' +
@@ -15732,8 +15698,9 @@
             upFile.addEventListener('change', function () {
               var f = (upFile.files || [])[0];
               if (!f) return;
+              XZ.toast('正在读字体…');
               UC.uploadFont(f).then(function (ok) {
-                if (!ok) { XZ.toast('这个字体传不上去（要 .woff2/.woff/.ttf/.otf，小于 6MB）'); return; }
+                if (!ok) { XZ.toast('这个字体传不上去（要 .woff2/.woff/.ttf/.otf，小于 40MB）'); return; }
                 XZ.toast('字体用上了');
                 reopen();
               });
@@ -15745,10 +15712,9 @@
             cssFile.addEventListener('change', function () {
               var f = (cssFile.files || [])[0];
               if (!f) return;
-              var r = new FileReader();
-              r.onload = function () {
+              XZ.readTextFile(f).then(function (raw) {
                 var c = UC.cfg();
-                var add = UC.cleanCss ? UC.cleanCss(r.result) : String(r.result || '');
+                var add = UC.cleanCss ? UC.cleanCss(raw) : String(raw || '');
                 if (!add.trim()) { XZ.toast('这个文件里没有 CSS'); return; }
                 if (c.css && c.css.indexOf(add.trim()) >= 0) { XZ.toast('这段 CSS 已经在里面了'); return; }
                 c.css = (c.css ? c.css.replace(/\s+$/, '') + '\n' : '') + add;
@@ -15757,9 +15723,7 @@
                 UC.apply();
                 XZ.toast('字体 CSS 加进来了');
                 reopen();
-              };
-              r.onerror = function () { XZ.toast('这个文件读不出来'); };
-              r.readAsText(f);
+              }).catch(function () { XZ.toast('这个文件读不出来'); });
             });
           }
           var fontOn = bd.querySelector('#lkFontOn');
@@ -15866,9 +15830,8 @@
             upFile.addEventListener('change', function () {
               var f = (upFile.files || [])[0];
               if (!f) return;
-              var r = new FileReader();
-              r.onload = function () {
-                var css = UC.cleanCss ? UC.cleanCss(r.result) : String(r.result || '');
+              XZ.readTextFile(f).then(function (raw) {
+                var css = UC.cleanCss ? UC.cleanCss(raw) : String(raw || '');
                 if (!String(css || '').trim()) { XZ.toast('这个文件里没有 CSS'); return; }
                 var c = UC.cfg();
                 c.css = css;
@@ -15886,9 +15849,7 @@
                   if (edit) edit.textContent = '收起';
                 }
                 XZ.toast('气泡 CSS 换上了');
-              };
-              r.onerror = function () { XZ.toast('这个文件读不出来'); };
-              r.readAsText(f);
+              }).catch(function () { XZ.toast('这个文件读不出来'); });
             });
           }
 
@@ -16047,16 +16008,13 @@
             file.addEventListener('change', function () {
               var f = (file.files || [])[0];
               if (!f) return;
-              var r = new FileReader();
-              r.onload = function () {
-                var css = LC.cleanCss ? LC.cleanCss(r.result) : String(r.result || '');
+              XZ.readTextFile(f).then(function (raw) {
+                var css = LC.cleanCss ? LC.cleanCss(raw) : String(raw || '');
                 if (!String(css || '').trim()) { XZ.toast('这个文件里没有 CSS'); return; }
                 if (ta) ta.value = css;
                 save(css); setCount(); setWarn(css);
                 XZ.toast('卡片 CSS 换上了');
-              };
-              r.onerror = function () { XZ.toast('这个文件读不出来'); };
-              r.readAsText(f);
+              }).catch(function () { XZ.toast('这个文件读不出来'); });
             });
           }
           var clr = bd.querySelector('#lkCcClear');
@@ -16179,16 +16137,13 @@
             file.addEventListener('change', function () {
               var f = (file.files || [])[0];
               if (!f) return;
-              var r = new FileReader();
-              r.onload = function () {
-                var css = LC.cleanCss ? LC.cleanCss(r.result) : String(r.result || '');
+              XZ.readTextFile(f).then(function (raw) {
+                var css = LC.cleanCss ? LC.cleanCss(raw) : String(raw || '');
                 if (!String(css || '').trim()) { XZ.toast('这个文件里没有 CSS'); return; }
                 if (ta) ta.value = css;
                 save(css); setCount(); setWarn(css);
                 XZ.toast('这一页的 CSS 换上了');
-              };
-              r.onerror = function () { XZ.toast('这个文件读不出来'); };
-              r.readAsText(f);
+              }).catch(function () { XZ.toast('这个文件读不出来'); });
             });
           }
           var clr = bd.querySelector('#lkPgClear');
@@ -16914,10 +16869,7 @@
         bd.querySelector('#lkImpFile').addEventListener('change', function () {
           var f = (this.files || [])[0];
           if (!f) return;
-          var r = new FileReader();
-          r.onload = function () { doImport(r.result); };
-          r.onerror = function () { XZ.toast('文件读不出来'); };
-          r.readAsText(f);
+          XZ.readTextFile(f).then(function (raw) { doImport(raw); }).catch(function () { XZ.toast('文件读不出来'); });
         });
 
         /* ---- 自己调的监听：原样保留 ---- */
@@ -17032,18 +16984,16 @@
             var cssClear = ucPane.querySelector('#ucCssClear');
             function takeCssFile(file) {
               if (!file) return;
-              var r = new FileReader();
-              r.onload = function () {
+              XZ.readTextFile(file).then(function (raw) {
                 var c = UC.cfg();
-                c.css = UC.cleanCss ? UC.cleanCss(r.result) : String(r.result || '');
+                c.css = UC.cleanCss ? UC.cleanCss(raw) : String(raw || '');
                 c.on = true;
                 XZ.save();
                 if (code) code.value = c.css;
                 if (cnt) cnt.textContent = c.css.length + ' / ' + UC.MAX_CSS + ' 字';
                 if (ucOn) ucOn.checked = true;
                 ucApply();
-              };
-              r.readAsText(file);
+              }).catch(function () { XZ.toast('这个文件读不出来'); });
             }
             if (cssUp) cssUp.addEventListener('click', function () {
               if (cssFile) cssFile.click();
@@ -17065,12 +17015,14 @@
             if (fontUp) fontUp.addEventListener('click', function () {
               var f = document.createElement('input');
               f.type = 'file';
-              f.accept = '.woff2,.woff,.ttf,.otf';
+              f.accept = '.woff2,.woff,.ttf,.otf,font/*,*/*';
               f.addEventListener('change', function () {
                 var file = (f.files || [])[0];
                 if (!file) return;
+                XZ.toast('正在读字体…');
                 UC.uploadFont(file).then(function (ok) {
-                  if (!ok) { XZ.toast('这个字体传不上去'); return; }
+                  if (!ok) { XZ.toast('这个字体传不上去（要 .woff2/.woff/.ttf/.otf，小于 40MB）'); return; }
+                  XZ.toast('字体用上了');
                   XZ.closeSheet();
                   XZ.openBeautySettings();
                 });
@@ -19652,11 +19604,10 @@
           var f = this.files && this.files[0];
           if (!f) return;
           var btn = bd.querySelector('#imGo');
-          var fr = new FileReader();
           XZ.busy(btn, true);
-          fr.onload = function () {
+          XZ.readTextFile(f).then(function (rawText) {
             try {
-              var raw = JSON.parse(fr.result);
+              var raw = JSON.parse(rawText);
               if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('不是存档');
               /* 新包：装扮图 __decoMedia；完整版还有 __xzMedia / __xzPics。
                  先把字节写回本机 IDB，再把这几只字段从存档里摘掉——它们不该
@@ -19774,12 +19725,10 @@
               XZ.busy(btn, false);
               XZ.toast(e.message || '这个文件不是序字卡的存档');
             }
-          };
-          fr.onerror = function () {
+          }).catch(function () {
             XZ.busy(btn, false);
             XZ.toast('文件打不开，再试一次');
-          };
-          fr.readAsText(f);
+          });
         });
         bd.querySelector('#imCards').addEventListener('click', function () {
           XZ.closeSheet();

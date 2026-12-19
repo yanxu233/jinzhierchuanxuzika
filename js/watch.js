@@ -213,7 +213,7 @@
     return '<section class="wv-sec" data-wtab-body="people" hidden>' +
       '<div class="wv-card">' +
       '<div class="wv-hd"><span>联系人权限</span><span class="wv-hd-s">能做 · 能看见 · 能用</span></div>' +
-      '<p class="hint wv-perm-lead">点一位进去看：TA 能做什么、能看见什么、这一位能用哪些功能。整台设备装不装，在「设置 → 功能开关」里改（已卸载的功能不会出现在这里）。</p>' +
+      '<p class="hint wv-perm-lead">点一位进去看：TA 能做什么、能看见什么、这一位能用哪些功能。整台设备开不开启，在「设置 → 功能开关」里改（已关闭的功能不会出现在这里）。</p>' +
       '<div class="wv-perm-list" id="wvPermList">' + permRows() + '</div>' +
       '</div></section>';
   }
@@ -826,7 +826,7 @@
         var gm = gate && XZ.featMap ? XZ.featMap[gate] : null;
         var gn = (gm && gm.name) || '这个功能';
         return why === 'device'
-          ? '「' + gn + '」在这台设备上已卸载 · 去 设置 → 功能开关 装回'
+          ? '「' + gn + '」在这台设备上已关闭 · 去 设置 → 功能开关 打开'
           : '「' + gn + '」只对这位收着 · 到「能用」里打开';
       }
       function permRows(group) {
@@ -927,8 +927,8 @@
           '<div class="pp-sub">这一位单独收的（这台设备仍装着）</div>' +
           (rows || '<p class="hint">这台设备没有装可单独授权的功能。</p>') +
           '<div class="pp-sub">这台设备共用的</div>' +
-          '<div class="pp-chips">' + (dev || '<p class="hint">都卸载了。</p>') + '</div>' +
-          '<p class="hint">整台设备装不装，在「设置 → 功能开关」里改；已卸载的功能不在这页列表里；这里只管这一位能不能用。</p>' +
+          '<div class="pp-chips">' + (dev || '<p class="hint">都关闭了。</p>') + '</div>' +
+          '<p class="hint">整台设备开不开启，在「设置 → 功能开关」里改；已关闭的功能不在这页列表里；这里只管这一位能不能用。</p>' +
           '<button class="pbtn ghost wide" type="button" id="wvpGoFeats">去功能开关 ›</button>' +
           '</div>';
       }

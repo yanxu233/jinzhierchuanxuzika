@@ -307,8 +307,9 @@ function cssChecks() {
       return {bg:cs?cs.backgroundColor:'',
         wx:document.querySelectorAll('.drawer .dw-wxg').length, row:document.querySelectorAll('.drawer-list .drawer-item').length};
     })()`);
+    /* v475：抽屉改为半透玻璃底（rgba 深色），判据放宽到 rgba 并确认三通道都暗、不是死白 */
     ok('B9  夜间：纸面跟深纸走（不是死白）、两个天气小组件与行都在',
-      /^rgb\((\d+), (\d+), (\d+)\)$/.test(night.bg) && Number(RegExp.$1) < 100 &&
+      (function(){ var m=/^rgba?\((\d+), (\d+), (\d+)/.exec(String(night.bg || '')); return !!m && +m[1] < 100 && +m[2] < 100 && +m[3] < 100; })() &&
       night.wx === 2 && night.row >= 11,
       JSON.stringify(night));
     ok('C1  零页面异常', errors.length === 0, JSON.stringify(errors));

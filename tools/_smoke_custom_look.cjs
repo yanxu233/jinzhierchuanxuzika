@@ -253,8 +253,8 @@ function getJSON(p) {
     await ev(`XZ.save()`);
     await nav();
     const e2 = await ev(`(() => { const c = XZ.CustomLook.cfg(); const ff = document.getElementById('xzCustomFontCSS').textContent;
-      return { key:c.fontKey, face:ff.indexOf('@font-face') >= 0, data:ff.indexOf('data:font/woff2') >= 0 }; })()`);
-    ok('E2 刷新后字体从 IDB 读回并上墙', e2 && e2.key === 'idb:customfont:user' && e2.face && e2.data, JSON.stringify(e2));
+      return { key:c.fontKey, face:ff.indexOf('@font-face') >= 0, data:ff.indexOf('data:font/woff2') >= 0, blob:ff.indexOf('blob:') >= 0 }; })()`);
+    ok('E2 刷新后字体从 IDB 读回并上墙（Blob 转 objectURL，老 dataURL 也认）', e2 && e2.key === 'idb:customfont:user' && e2.face && (e2.blob || e2.data), JSON.stringify(e2));
 
     const e3 = await ev(`(() => { XZ.CustomLook.clearFont(); const c = XZ.CustomLook.cfg();
       return { key:c.fontKey, name:c.fontName, face:document.getElementById('xzCustomFontCSS').textContent }; })()`);

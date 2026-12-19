@@ -333,18 +333,33 @@ function getJSON(p) {
       delete XZ.behaviorOf(cid).paperPct; XZ.save();
       return {b:b, a35:a35, back:XZ.PaperToy.showPct()}; })()`);
     ok('纸飞机概率按人读（100→35→100）', pp.b === 100 && pp.a35 === 35 && pp.back === 100, JSON.stringify(pp));
+    /* 纸条优先从主字卡抽（出厂主字卡库为空＝空库会退回小玩意；这里先放一张主字卡守这条）。
+       2026-12-19：联系人为 she ＋ 主字卡原文含「他」——系统行渲染时不许把原文里的他改成她。 */
+    await ev(`(function(){ var c=XZ.contact(XZ.contactId()); window.__ptGender=c.gender||''; c.gender='she'; window.__ptG=XZ.data.groups; XZ.data.groups=[{id:'g-pt-main', name:'纸飞机测试', category:'主字卡', scope:'public', cards:['【主字卡纸条】他今天也要好好吃饭。'], offCards:[], off:false}]; XZ.save(); })()`);
     const amb0 = await ev(`XZ.PaperToy.ambientPlane()`);
     ok('没有对局时能飞一架他的纸飞机', amb0 === true && (await ev(`XZ.PaperToy.ambientCount()`)) === 1);
+    const ambNote = await ev(`(function(){ var n=document.querySelector('.pt-amb .pt-note-tx'); var t=n?n.textContent:''; var p=XZ.pool('main', XZ.contactId(), XZ.contactId()); return {t:t,inMain:p.indexOf(t)>=0}; })()`);
+    ok('纸条内容从主字卡池抽', ambNote && ambNote.inMain === true && ambNote.t === '【主字卡纸条】他今天也要好好吃饭。', JSON.stringify(ambNote));
+    const ambSys = await ev(`(function(){ var ms=XZ.chat().msgs; var m=ms[ms.length-1]; return m?{from:m.from,text:m.text,toy:m.toy||'',noTa:m.noTa||0}:null; })()`);
+    ok('飞过来就在聊天落一条系统消息（没接住也看得到）',
+      ambSys && ambSys.from === 'system' && /折了一张纸条飞过来/.test(ambSys.text) && ambSys.toy === 'paper' && ambSys.noTa === 1 &&
+      ambSys.text.indexOf(ambNote.t) >= 0, JSON.stringify(ambSys));
     const ambWhy = await ev(`(function(){ var s=document.querySelector('.pt-say'); return s?s.textContent:''; })()`);
     ok('飞过来时说一句为什么折', /(折|飞)/.test(String(ambWhy)), String(ambWhy));
     await sleep(1600);
+    const ambDom = await ev(`(function(){ var ns=document.querySelectorAll('.msg.sys'); for(var i=0;i<ns.length;i++){ if(ns[i].textContent.indexOf('折了一张纸条飞过来')>=0) return ns[i].textContent; } return ''; })()`);
+    ok('系统消息真的显示在聊天里（没接住也在）', /折了一张纸条飞过来/.test(ambDom) && ambDom.indexOf(ambNote.t) >= 0, ambDom);
+    ok('系统行不改纸条原文里的「他」（标 noTa）', /她折了一张纸条飞过来/.test(ambDom) && ambDom.indexOf('「【主字卡纸条】他今天也要好好吃饭。」') >= 0, ambDom);
     const ar = await ev(`(function(){ var b=document.querySelector('.pt-amb'); if(!b) return null; var r=b.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`);
     if (ar) { await mousePressed(ar.x, ar.y); await mouseReleased(ar.x, ar.y); }
     await sleep(180);
     const ambSay = await ev(`(function(){ var s=document.querySelector('.pt-say'); return s?s.textContent:''; })()`);
     ok('点一下接住，他说一句', /折的/.test(String(ambSay)), String(ambSay));
+    const ambCardTx = await ev(`(function(){ var n=document.querySelector('.pt-note-card-tx'); return n?n.textContent:''; })()`);
+    ok('接住摊开的纸条原文也不被称呼替换', ambCardTx === ambNote.t && ambCardTx.indexOf('他今天') >= 0, String(ambCardTx));
     await sleep(620);
     ok('接住后自己收走', (await ev(`XZ.PaperToy.ambientCount()`)) === 0);
+    await ev(`(function(){ XZ.data.groups=window.__ptG; delete window.__ptG; var c=XZ.contact(XZ.contactId()); c.gender=window.__ptGender||''; delete window.__ptGender; XZ.save(); })()`);
     await ev(`XZ.PaperToy.setOn(false)`);
     const ambOff = await ev(`(function(){ return {on:XZ.PaperToy.on(), spawn:XZ.PaperToy.ambientPlane()}; })()`);
     ok('关掉后平时不再飞', ambOff.on === false && ambOff.spawn === false, JSON.stringify(ambOff));

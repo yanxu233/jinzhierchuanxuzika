@@ -708,6 +708,16 @@
   }
 
   /* ---------- 平时偶尔飞一架（TA 折的） ---------- */
+  /* 纸条上写什么（2026-12-19 用户：「有的纸飞机没有显示有用的内容反而是莫名其妙的内容，
+     正常应该可以抽取【主字卡】」）：先从主字卡池抽一张（与 TA 回话同一口径：三本书占比、
+     抽屉与停用闸都认）；主字卡池空着再退回小玩意字卡库（纸飞机册），仍空落内置兜底。 */
+  function pickNote(cid) {
+    var note = '';
+    try { if (XZ.pick) note = XZ.pick('main', cid, cid) || ''; } catch (e) {}
+    if (!note) { try { if (XZ.toyPick) note = XZ.toyPick('paper', cid) || ''; } catch (e) {} }
+    if (!note) note = pick(['闲着折了一架，飞给你。', '刚折好，试飞一下。', '折着玩，看见就接。']);
+    return note;
+  }
   /* force＝手动预览（设置里「飞一架」）：绕过「平时偶尔飞」那枚全局开关，
      但仍认这一行的权限（taOn）与群聊闸（群里没有单独的 TA）。 */
   function spawnAmbientPlane(force) {
@@ -720,11 +730,8 @@
     var lr = rect();
     var fromLeft = Math.random() < .5;
     var el = document.createElement('span');
-    /* 纸条上写什么：先从小玩意字卡库（纸飞机册）抽一句，库空退回内置兜底。
-       纸飞机真的夹着一张纸条，接住时摊开成一张字卡给用户看（2026-12-16 用户口径）。 */
-    var note = '';
-    try { if (XZ.toyPick) note = XZ.toyPick('paper', cid) || ''; } catch (e) {}
-    if (!note) note = pick(['闲着折了一架，飞给你。', '刚折好，试飞一下。', '折着玩，看见就接。']);
+    /* 纸飞机真的夹着一张纸条，接住时摊开成一张字卡给用户看（2026-12-16 用户口径）。 */
+    var note = pickNote(cid);
     el.className = 'pt-amb' + (fromLeft ? ' from-l' : ' from-r');
     el.setAttribute('aria-label', (taWord() + ' 折的纸飞机 · 点一下接住纸条'));
     el.style.width = '74px';
@@ -734,8 +741,20 @@
     var ntx = el.querySelector('.pt-note-tx');
     if (ntx) ntx.textContent = note;
     layer.appendChild(el);
+    /* 2026-12-19 用户：「错过会直接什么也不显示，无法显示在聊天的系统消息里」——
+       飞过来这一拍就往聊天落一条系统消息（跟吹泡泡/爱心同一口径），接不接得住
+       都留一行，并把纸条上的字写出来，没接住也看得到写了什么。不弹通知、不催回复。 */
+    try {
+      var w = taWord();
+      /* 2026-12-19 修补：纸条是主字卡原文（用户自己写的字），标 noTa 让聊天页渲染系统行时
+         整句原样显示，不把原文里的「他／她／TA」当称呼改掉；单字称呼与「折」之间不留空格。 */
+      var lead = w === 'TA' ? 'TA ' : w;
+      var sys = lead + '折了一张纸条飞过来' + (note ? '——「' + note + '」' : '。');
+      XZ.push('system', sys, { toy: 'paper', noTa: 1 }, cid);
+      if (XZ.touch) XZ.touch();
+    } catch (e) {}
     /* 2026-12-06：飞过来时小声说一句「为什么」——之前只有一架飞机掠过，
-       不说在做什么。不落聊天消息，不催回复。 */
+       不说在做什么。不催回复。 */
     say(taWord() + ' 折了一张纸条飞过来。');
     var dist = (fromLeft ? 1 : -1) * (lr.width + 180);
     var anim = null;

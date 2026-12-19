@@ -68,7 +68,7 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
   const featCount = (CORE.match(/\{ id: '[a-z]+',\s+g: '(?:chat|tab|drawer|tool)'/g) || []).length;
   ok('FEATS 二十三枚（底栏七 + 页签四 + 侧边栏七 + 工具五）', featCount === 23, '实际 ' + featCount);
   ok('permOn 先过功能闸（按人判）', /var gate = PERM_FEAT\[id\];\s*\n\s*if \(gate && !XZ\.featOn\(gate, cid\)\) return false;/.test(CORE));
-  ok('featSet 落 settings.feats', /XZ\.data\.settings\.feats/.test(CORE));
+  ok('featSet 落 owner.feats（非破坏性开关，不清数据）', /owner\.feats/.test(CORE) && !/featUninstallData/.test(CORE));
   ok('featSet 也能落这一位的 feats 例外', /byCid\[cid\]\.feats|owner\.feats/.test(CORE));
   ok('featOn 认第二个参数 cid', /XZ\.featOn = function \(id, cid\)/.test(CORE));
   ok('深链守卫表在（FEAT_ROUTE / featRouteOf）', /var FEAT_ROUTE = \{/.test(CORE) && /XZ\.featRouteOf = function/.test(CORE));
@@ -215,26 +215,29 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
     const rows = await ev(`document.querySelectorAll('.ta-row[data-feat]').length`);
     ok('功能开关页二十三行', rows === 23, '实际 ' + rows);
     ok('四组（聊天底栏 / 联系人主页 / 侧边栏 / 这一位的工具）', (await ev(`document.querySelectorAll('[data-feat-grp]').length`)) === 4);
-    ok('行尾都是「卸载」按钮（不是只藏入口的开关）', await ev(`(function(){
-      var a=Array.from(document.querySelectorAll('[data-feat-uninstall]'));
-      return a.length===23 && a.every(function(b){return b.textContent.trim()==='卸载';});
+    ok('行尾都是开关（role=switch，全部按时 checked）', await ev(`(function(){
+      var a=Array.from(document.querySelectorAll('[data-feat-toggle]'));
+      return a.length===23 && a.every(function(b){return b.type==='checkbox' && b.getAttribute('role')==='switch' && b.checked;});
     })()`));
-    ok('页脚写着「装着 23 枚 · 全都在用」', (await ev(`document.querySelector('#ftCount').textContent`)) === '装着 23 枚 · 全都在用');
+    ok('页脚写着「共 23 项 · 全部开启」且「全部开启」置灰', await ev(`(function(){
+      var b=document.querySelector('#ftAll');
+      return document.querySelector('#ftCount').textContent === '共 23 项 · 全部开启' && !!b && b.disabled;
+    })()`));
     ok('页底只有去「监视 → 联系人权限」的入口，不再嵌按联系人名单', await ev(`!!document.querySelector('#ftGoPerm') && !document.querySelector('[data-feat-ppl]') && !document.querySelector('[data-ppl]')`));
 
-    /* ---- 点「卸载」抽字卡：站内确认 → 真卸载 → 行移进已卸载 ---- */
-    await ev(`document.querySelector('[data-feat-uninstall="cards"]').click(); 1`);
-    await sleep(180);
-    ok('点卸载先弹站内确认框', await ev(`!!document.querySelector('.confirm') && /卸载「抽字卡」/.test((document.querySelector('.confirm h3')||{}).textContent||'')`));
-    await ev(`document.querySelector('.confirm [data-r="1"]').click(); 1`);
-    await sleep(300);
-    ok('确认后 core 里读作已卸载', (await ev(`XZ.featOn('cards')`)) === false);
+    /* ---- 拨掉「抽字卡」开关：立即关闭 → 行原地变关闭态 ---- */
+    await ev(`document.querySelector('[data-feat-toggle="cards"]').click(); 1`);
+    await sleep(280);
+    ok('拨开关后 core 里读作已关闭', (await ev(`XZ.featOn('cards')`)) === false);
     ok('html 上那枚属性变 0', (await ev(`document.documentElement.getAttribute('data-feat-cards')`)) === '0');
-    ok('行移进「已卸载」卡', await ev(`!!document.querySelector('.feat-gone .ta-row[data-feat-gone="cards"]') && !document.querySelector('.ta-row[data-feat="cards"]')`));
-    ok('页脚报「已卸载 1 枚 · 装着 22 枚」', (await ev(`document.querySelector('#ftCount').textContent`)) === '已卸载 1 枚 · 装着 22 枚');
+    ok('那一行原地变关闭态（不搬走）', await ev(`(function(){
+      var r=document.querySelector('.ta-row[data-feat="cards"]');
+      return !!r && r.getAttribute('data-feat-state')==='off' && r.classList.contains('is-off') && /已关闭/.test(r.textContent);
+    })()`));
+    ok('页脚报「已关闭 1 项 · 开启 22 项」', (await ev(`document.querySelector('#ftCount').textContent`)) === '已关闭 1 项 · 开启 22 项');
     ok('存档里落的是 false', (await ev(`XZ.data.settings.feats && XZ.data.settings.feats.cards`)) === false);
-    /* 反向对照：只卸一枚，别的照旧 */
-    ok('只卸一枚时其余二十二枚照旧装着', await ev(`(function(){
+    /* 反向对照：只关一枚，别的照旧 */
+    ok('只关一枚时其余二十二枚照旧开着', await ev(`(function(){
       return XZ.FEATS.filter(function(m){return m.id!=='cards';}).every(function(m){return XZ.featOn(m.id);});
     })()`));
 
@@ -254,7 +257,7 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
       return !!b && getComputedStyle(b).display!=='none';
     })()`)) === true);
 
-    /* ---- 收「商场」：入口收 + TA 那边也停 + 真卸数据 ---- */
+    /* ---- 关「商场」：入口藏 + TA 那边也停 + 数据保留（开关不是销毁） ---- */
     ok('没收之前 TA 会自己挑礼物', (await ev(`XZ.permOn('giftAuto')`)) === true);
     await ev(`(function(){
       XZ.data.gifts = { c0: [{id:'g1', name:'一件礼物'}] };
@@ -262,14 +265,17 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
       XZ.featSet('gift', false); return 1;
     })()`);
     await sleep(220);
-    ok('收了商场：TA 不再自动送礼物', (await ev(`XZ.permOn('giftAuto')`)) === false);
+    ok('关了商场：TA 不再自动送礼物', (await ev(`XZ.permOn('giftAuto')`)) === false);
     ok('回复设置里那行会置灰指路', (await ev(`XZ.featGateOf('giftAuto')`)) === 'gift');
-    ok('真卸载：商场的礼物历史与库存数据都删了', await ev(`(function(){
-      return !XZ.data.gifts && Object.keys(XZ.data.giftStock||{}).length===0;
+    ok('关闭不清数据：礼物历史与库存原样保留', await ev(`(function(){
+      return XZ.data.gifts && XZ.data.gifts.c0 && XZ.data.gifts.c0.length===1 && XZ.data.giftStock.g_a===2;
     })()`));
+    ok('关闭后用户触发器也拦住（giftGuard 返回 false）', (await ev(`XZ.featGuard('gift')`)) === false);
     await ev(`(function(){ XZ.featSet('gift', true); return 1; })()`);
     await sleep(200);
-    ok('开回来：TA 又照常', (await ev(`XZ.permOn('giftAuto')`)) === true);
+    ok('开回来：TA 又照常，数据原样还在', await ev(`(function(){
+      return XZ.permOn('giftAuto') && XZ.data.gifts.c0.length===1 && XZ.data.giftStock.g_a===2;
+    })()`));
 
     /* ---- 联系人主页：页签跟着少 ---- */
     await ev(`(function(){ XZ.featSet('cards', false); XZ.featSet('gift', false); XZ.featSet('letter', false); XZ.featSet('takeout', false); return 1; })()`);
@@ -326,9 +332,10 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
     await ev(`(function(){ location.hash='#/cards'; return 1; })()`);
     await sleep(900);
     ok('收字卡库后 #/cards 被弹回聊天页', (await ev(`location.hash.replace(/^#\\/?/,'').split('?')[0]`)) === 'home', await ev(`location.hash`));
-    ok('真卸载：字卡库取卡设置与张数都被清掉', await ev(`(function(){
-      return Object.keys(XZ.data.cardSrc||{}).length===0 && XZ.cardCount()===0;
+    ok('关闭不清数据：字卡库取卡设置与张数原样保留', await ev(`(function(){
+      return Object.keys(XZ.data.cardSrc||{}).length>0 && XZ.cardCount()===${JSON.stringify(cardsBefore)};
     })()`), cardsBefore + ' → ' + (await ev(`XZ.cardCount()`)));
+    ok('字卡库关了：抽卡池与取卡都拿不到卡', await ev(`XZ.pool('main').length===0 && XZ.pick('main')===''`));
     await ev(`(function(){ XZ.featSet('lib', true); XZ.featSet('cardlib', true); XZ.featSet('divine', true); XZ.featSet('spirit', true); return 1; })()`);
     await sleep(160);
 
@@ -362,7 +369,7 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
     await ev(`(function(){ XZ.featSet('callset', true); XZ.featSet('minimax', true); return 1; })()`);
     await sleep(140);
 
-    /* ---- 真卸载：联系人没有使用权限 · 监视里不再出现（2026-12-15） ---- */
+    /* ---- 关闭：联系人没有使用权限 · 监视里不再出现（2026-12-19 关闭开关） ---- */
     await ev(`XZ.featsReset(); 1`);
     await sleep(150);
     const vcid = await ev(`XZ.contactId()`);
@@ -380,14 +387,14 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
       return 1;
     })()`);
     await sleep(220);
-    ok('设备卸载时把这位的按人例外一并清掉', await ev(`(function(){
+    ok('设备关闭保留这位的按人例外（重开后可恢复）', await ev(`(function(){
       var o = XZ.data.settings.byCid[${JSON.stringify(vcid)}] || {};
       var f = o.feats || {};
-      return !Object.prototype.hasOwnProperty.call(f, 'sched');
+      return Object.prototype.hasOwnProperty.call(f, 'sched');
     })()`));
-    ok('已卸载功能不能再给某一位单独开权限', (await ev(`XZ.featSet('sched', true, ${JSON.stringify(vcid)})`)) === false);
-    ok('真卸载：经期记录与精神体数据都清掉', await ev(`(function(){
-      return XZ.data.period.cycles.length === 0 && Object.keys(XZ.data.spirit || {}).length === 0;
+    ok('已关闭功能不能再给某一位单独开权限', (await ev(`XZ.featSet('sched', true, ${JSON.stringify(vcid)})`)) === false);
+    ok('关闭不清数据：经期记录与精神体数据都还在', await ev(`(function(){
+      return XZ.data.period.cycles.length === 1 && Object.keys(XZ.data.spirit || {}).length === 1;
     })()`));
     await ev(`XZ.go('watch?tab=people')`);
     for (let i = 0; i < 80; i++) {

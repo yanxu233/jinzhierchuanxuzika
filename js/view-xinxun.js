@@ -578,6 +578,7 @@
 
   XZ.ViewDivine = {
     mount: function (root) {
+      if (XZ.featOn && !XZ.featOn('divine')) { if (XZ.toast) XZ.toast('「占卜」已关闭 · 去 设置 → 功能开关 打开'); location.hash = '#/home'; return; }
       /* 群聊不是一位联系人（2026-12-15）：占卜页有「谁来抽 TA」这一档，
          群聊里没有单独的 TA——直接回聊天页并说明，不给群建占卜账。 */
       if (XZ.isGroup && XZ.isGroup()) {

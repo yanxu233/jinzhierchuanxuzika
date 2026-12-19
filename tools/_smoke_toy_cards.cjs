@@ -79,7 +79,14 @@ function getJSON(p) {
     /sparkWhy\('heart', cid, HEART_WHY\)/.test(sp) && /XZ\.toyPick\(kind, cid\)/.test(sp) && /sparkWhy\(tag === 'fire' \? 'fire'/.test(sp) &&
     /GAP_DEF_H = 60/.test(sp) && /GAP_DEF_F = 90/.test(sp) && /PCT_DEF_H = 15/.test(sp) && /PCT_DEF_F = 10/.test(sp));
   ok('bubbles: 抽 bubble 字卡，默认 60 分 · 10%', /XZ\.toyPick\('bubble'/.test(bub) && /GAP_DEF = 60/.test(bub) && /TA_PCT = 10/.test(bub));
-  ok('paper: 抽 paper 字卡、纸条节点、默认 60 分', /XZ\.toyPick\('paper'/.test(paper) && /GAP_DEF = 60/.test(paper) && /pt-note-tx/.test(paper) && /showNoteCard/.test(paper));
+  ok('paper: 纸条优先抽主字卡、空池退回小玩意字卡、纸条节点、默认 60 分',
+    /XZ\.pick\('main', cid, cid\)/.test(paper) && /XZ\.toyPick\('paper'/.test(paper) &&
+    /GAP_DEF = 60/.test(paper) && /pt-note-tx/.test(paper) && /showNoteCard/.test(paper));
+  ok('paper: 飞过来落一条含纸条内容的系统消息',
+    /XZ\.push\('system', sys, \{ toy: 'paper', noTa: 1 \}, cid\)/.test(paper) && /折了一张纸条飞过来/.test(paper));
+  const vcx = readS('js/view-chuanxun.js');
+  ok('view-chuanxun: 系统行认 noTa，纸条原文不被称呼替换',
+    /if \(m && m\.noTa\) return t;/.test(vcx));
   ok('ta-rua: 抽 rua 字卡，默认 60 分 · 15%', /XZ\.toyPick\('rua'/.test(rua) && /GAP_DEF = 60/.test(rua) && /PCT_DEF = 15/.test(rua));
   const app = readS('js/app.js');
   ok('app: 小玩意字卡库面板 + 上传 + 搜索 + 四枚用途页签 + 设置页跳转',
@@ -355,13 +362,14 @@ function getJSON(p) {
 
     const takeAll = await ev(`(function(){
       var cid=XZ.contactId(); var out={};
-      var snapToy=JSON.stringify(XZ.data.toy), snapP=JSON.stringify(XZ.data.toyPreset);
+      var snapToy=JSON.stringify(XZ.data.toy), snapP=JSON.stringify(XZ.data.toyPreset), snapG=XZ.data.groups;
       function isolate(kind, text){
         XZ.data.toy=XZ.data.toy||{}; XZ.data.toy[kind]=[{id:'t-'+kind, name:'测试', cards:[text], scope:'public'}];
         XZ.toyPresetSet(false);
         XZ.save();
       }
       function lastMsg(){ var ms=XZ.chat(cid).msgs; return String(ms[ms.length-1] && ms[ms.length-1].text || ''); }
+      function clearPlanes(){ try { document.querySelectorAll('.pt-amb,.pt-note-card').forEach(function(n){ if(n.parentNode) n.parentNode.removeChild(n); }); } catch(e){} }
       try {
         isolate('heart','【HEART-CARD】心里一暖，撒了一把小爱心。');
         XZ.Sparks.hearts(cid,true); out.heart=lastMsg().indexOf('【HEART-CARD】')>=0;
@@ -372,16 +380,32 @@ function getJSON(p) {
         isolate('rua','【RUA-CARD】看见{p}，揉了揉它的头，它呼噜了一声。');
         XZ.TaRua.rub(cid,true); out.rua=lastMsg().indexOf('【RUA-CARD】')>=0 && lastMsg().indexOf('{p}')<0;
         isolate('paper','【PAPER-CARD】纸条上写着今天也要好好吃饭。');
+        /* 主字卡池有卡：纸条优先抽主字卡，不再只吃小玩意预设。 */
+        XZ.data.groups=[{id:'g-test-main-paper', name:'测试主字卡', category:'主字卡', scope:'public',
+          cards:['【MAIN-CARD】今天也要好好吃饭。'], offCards:[], off:false}];
         XZ.PaperToy.ambientPlane();
         var note=document.querySelector('.pt-amb .pt-note-tx');
         out.paperNote=note ? note.textContent : '';
+        out.paperSys=lastMsg();
         var plane=document.querySelector('.pt-amb');
         if(plane) plane.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}));
         var card=document.querySelector('.pt-note-card-tx');
         out.paperCard=card ? card.textContent : '';
+        clearPlanes();
+        /* 主字卡池空：退回纸飞机小玩意册。 */
+        XZ.data.groups=[];
+        XZ.PaperToy.ambientPlane();
+        var note2=document.querySelector('.pt-amb .pt-note-tx');
+        out.paperNoteFallback=note2 ? note2.textContent : '';
+        out.paperSysFallback=lastMsg();
+        var plane2=document.querySelector('.pt-amb');
+        if(plane2) plane2.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}));
+        var card2=document.querySelector('.pt-note-card-tx');
+        out.paperCardFallback=card2 ? card2.textContent : '';
+        XZ.data.groups=snapG;
       } finally {
-        XZ.data.toy=JSON.parse(snapToy); XZ.data.toyPreset=JSON.parse(snapP); XZ.save();
-        try { document.querySelectorAll('.pt-amb,.pt-note-card').forEach(function(n){ if(n.parentNode) n.parentNode.removeChild(n); }); } catch(e){}
+        XZ.data.toy=JSON.parse(snapToy); XZ.data.toyPreset=JSON.parse(snapP); XZ.data.groups=snapG; XZ.save();
+        clearPlanes();
       }
       return out;
     })()`);
@@ -389,8 +413,10 @@ function getJSON(p) {
     ok('TA 放烟花：聊天行用字卡库抽到的句子', takeAll.fire === true, JSON.stringify(takeAll));
     ok('TA 吹泡泡：聊天行用字卡库抽到的句子', takeAll.bubble === true, JSON.stringify(takeAll));
     ok('TA 揉精神体：聊天行用字卡库抽到的句子，{p} 换成称呼', takeAll.rua === true, JSON.stringify(takeAll));
-    ok('纸飞机真夹着纸条（纸条上就是抽到的句子）', takeAll.paperNote === '【PAPER-CARD】纸条上写着今天也要好好吃饭。', takeAll.paperNote);
-    ok('接住后纸条摊开成一张字卡', takeAll.paperCard === '【PAPER-CARD】纸条上写着今天也要好好吃饭。', takeAll.paperCard);
+    ok('纸飞机纸条优先抽主字卡', takeAll.paperNote === '【MAIN-CARD】今天也要好好吃饭。', JSON.stringify({n:takeAll.paperNote,s:takeAll.paperSys}));
+    ok('接住后纸条摊开成同一张主字卡', takeAll.paperCard === takeAll.paperNote, takeAll.paperCard);
+    ok('飞过来就落一条含纸条内容的系统消息', /折了一张纸条飞过来/.test(takeAll.paperSys) && takeAll.paperSys.indexOf(takeAll.paperNote) >= 0, takeAll.paperSys);
+    ok('主字卡池空时退回纸飞机小玩意册', takeAll.paperNoteFallback === '【PAPER-CARD】纸条上写着今天也要好好吃饭。' && takeAll.paperCardFallback === takeAll.paperNoteFallback, JSON.stringify({n:takeAll.paperNoteFallback,s:takeAll.paperSysFallback}));
 
     console.log('\n[5] 零异常');
     const realErr = errors.filter(e => !/favicon|net::ERR|Failed to load resource/i.test(e));
