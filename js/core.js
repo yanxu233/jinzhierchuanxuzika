@@ -75,10 +75,11 @@
      五种小互动各一册，系统预设住 window.SEED_TOY（不进存档，只记停用/改名），
      自己加/上传的组住 data.toy[kind]（shape 同 misc 的 my 组：{id,name,cards,scope,contactId?}）。
      ⚠ 这五册独立于聊天字卡库，不会被 TA 回话抽去拼句子；只给对应小玩意取一句文案。 */
-  var TOY_KINDS = ['heart', 'paper', 'bubble', 'fire', 'rua'];
+  var TOY_KINDS = ['heart', 'paper', 'bubble', 'fire', 'rua', 'move', 'water', 'meal'];
   var toyFreqPending = false;   /* 老档小玩意频率迁移待落盘（readArchive 标记，XZ.load 尾落一次） */
   var callFreqPending = false;  /* 老档通话频率 / 换档几率迁移待落盘（readArchive 标记，XZ.load 尾落一次） */
-  var TOY_NAMES = { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体' };
+  var TOY_NAMES = { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体',
+    move: '起来活动', water: '喝水', meal: '吃饭' };
 
   /* 默认联系人：出厂只有一位，名字就叫「联系人」——
      别预设成某个具体的人名，那是用户自己填的事。 */
@@ -111,7 +112,7 @@
       misc: { status: [], statusPreset: { use: true, off: {}, names: {} } },
       /* 小玩意字卡库（2026-12-16）：五种小互动各一册；系统预设本体住 window.SEED_TOY，
          存档只记停用/改名（toyPreset），自己加/上传的字卡住 toy[kind]。 */
-      toy: { heart: [], paper: [], bubble: [], fire: [], rua: [] },
+      toy: { heart: [], paper: [], bubble: [], fire: [], rua: [], move: [], water: [], meal: [] },
       toyPreset: { use: true, off: {}, names: {} },
       /* 日程字卡库（2026-11-20 按 mochi 寻踪字卡库重排）：两本书 × 三类 × 分组，
          形状 { v, pub:{place:[{id,name,cards}]}, own:{c0:{...}} }。
@@ -731,7 +732,7 @@
            老档与外部兼容，不再参与收发。发红包扣发的人，领取/退回/过期进同一本。 */
         rpWallet: { my: 100000000, ta: 100000000 },
         rpWalletByCid: {},
-        rpAuto: { pct: 4, daily: 5 },
+        rpAuto: { pct: 4, daily: 5, noPct: 45, noRounds: 3 },
         rpDay: { day: '', n: 0 },
         /* TA 自动送礼物（2026-11-28）：与「我送礼后 TA 回一句」彻底分开。
            用户发消息后独立掷一次，默认 5%、每天最多 3 件；夜里与群聊不触发。
@@ -1600,7 +1601,7 @@
         d.toy = Object.assign(d.toy || {}, raw.toy);
       }
       if (!d.toy || typeof d.toy !== 'object' || Array.isArray(d.toy)) {
-        d.toy = { heart: [], paper: [], bubble: [], fire: [], rua: [] };
+        d.toy = { heart: [], paper: [], bubble: [], fire: [], rua: [], move: [], water: [], meal: [] };
       }
       if (!d.toyPreset || typeof d.toyPreset !== 'object' || Array.isArray(d.toyPreset)) {
         d.toyPreset = { use: true, off: {}, names: {} };
@@ -3432,6 +3433,90 @@
     if (m.per && cid && !XZ.featOn(id, cid)) return 'person';
     return '';
   };
+  /* 统一消息出口兜底（2026-12-20）：功能关掉后，哪怕还有漏掉的定时器/旧回调想 push
+     一条属于该功能的消息，也在唯一落库口 XZ.push 拦下——不写聊天、不响音、不推送。 */
+  function featMsgBlocked(extra, cid) {
+    if (!extra || typeof extra !== 'object') return false;
+    if (!XZ.data || !XZ.featOn || !FEAT_MAP || !Object.keys(FEAT_MAP).length) return false;
+    var c = cid || (XZ.contactId ? XZ.contactId() : '');
+    function off(id) { return !XZ.featOn(id, c); }
+    var k = extra.kind || '';
+    if (k === 'gift' || k === 'giftbox') return off('gift');
+    if (k === 'rp') return off('rp');
+    if (k === 'ask') return off('ask');
+    if (k === 'takeout') return off('takeout');
+    if (k === 'divine') return off('divine');
+    if (k === 'voice') return off('mic');
+    if (k === 'sticker' || (k === 'image' && extra.imgKind === 'sticker')) return off('sticker');
+    if (k === 'letter') return off('letter');
+    if (k === 'daily' || k === 'status') return off('status');
+    if (k === 'wish' && extra.wish && typeof extra.wish === 'object') {
+      return off(extra.wish.domain === 'takeout' ? 'takeout' : 'gift');
+    }
+    return false;
+  }
+  /* 跨标签页同步（2026-12-20）：把功能开关状态广播出去，别的标签页收到后只合并
+     feats / byCid[*].feats 两处并重刷 UI（不动别的存档，也不反向覆盖源标签页的保存）。 */
+  function featSyncPayload() {
+    var s = (XZ.data && XZ.data.settings) || {};
+    var by = {};
+    var b = s.byCid || {};
+    Object.keys(b).forEach(function (cid) {
+      var f = b[cid] && b[cid].feats;
+      if (f && typeof f === 'object' && Object.keys(f).length) {
+        try { by[cid] = JSON.parse(JSON.stringify(f)); } catch (e) {}
+      }
+    });
+    var feats = {};
+    try { feats = JSON.parse(JSON.stringify(s.feats || {})); } catch (e) {}
+    return { t: Date.now(), feats: feats, by: by };
+  }
+  function featSyncPush() {
+    try { localStorage.setItem('xz-feat-sync', JSON.stringify(featSyncPayload())); } catch (e) {}
+  }
+  function featSyncApply(raw) {
+    var p = null;
+    try { p = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return; }
+    if (!p || typeof p !== 'object' || !XZ.data) return;
+    XZ.data.settings = XZ.data.settings || {};
+    if (p.feats && typeof p.feats === 'object' && !Array.isArray(p.feats)) XZ.data.settings.feats = p.feats;
+    else delete XZ.data.settings.feats;
+    if (p.by && typeof p.by === 'object' && !Array.isArray(p.by)) {
+      var byObj = XZ.data.settings.byCid || (XZ.data.settings.byCid = {});
+      Object.keys(byObj).forEach(function (cid) {
+        var o = byObj[cid];
+        if (!o || typeof o !== 'object') return;
+        delete o.feats;
+        if (!Object.keys(o).length) delete byObj[cid];
+      });
+      Object.keys(p.by).forEach(function (cid) {
+        var f = p.by[cid];
+        if (!f || typeof f !== 'object') return;
+        var o = byObj[cid] || (byObj[cid] = {});
+        o.feats = f;
+      });
+    }
+    try { XZ.permApply(); } catch (e) { try { XZ.featsApply(); } catch (e2) {} }
+    try { document.dispatchEvent(new CustomEvent('xz:data')); } catch (e) {}
+    /* 当前页所属功能在别的标签页被关掉＝弹回聊天页。 */
+    try {
+      var rawHash = String(location.hash || '').replace(/^#\/?/, '').split('?')[0] || 'home';
+      if (rawHash === 'chuanxun') rawHash = 'home';
+      var fid = (rawHash === 'cards') ? ((XZ.featOn('lib') || XZ.featOn('cardlib')) ? '' : 'cards') : XZ.featRouteOf(rawHash);
+      if (fid && !XZ.featOn(fid, XZ.contactId ? XZ.contactId() : '')) location.replace('#/home');
+    } catch (e) {}
+  }
+  try {
+    window.addEventListener('storage', function (e) {
+      if (e && e.key === 'xz-feat-sync' && e.newValue) featSyncApply(e.newValue);
+    });
+  } catch (e) {}
+  function featChanged(id, on, cid) {
+    try {
+      if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('xz:featchange', { detail: { id: id, on: !!on, cid: cid || '' } }));
+    } catch (e) {}
+    featSyncPush();
+  }
   /* 写一枚功能（一个纯开关）：整台设备打开＝删掉 false 键恢复可用；整台设备关掉＝落 false，
      功能对用户与联系人一起停用。**不删数据、不清按人设置**——再打开原样回来。
      per:true 带 cid 时只写这一位的例外，而且只有这台设备还开着时才允许写。 */
@@ -3454,6 +3539,7 @@
     if (on && !Object.keys(f).length) delete owner.feats;
     XZ.featsApply();
     XZ.touch();
+    featChanged(id, on, m.per && cid ? cid : '');
     return true;
   };
   /* 全部打开（页脚那枚「都用上」）：整桶删掉，回到出厂。
@@ -3463,6 +3549,7 @@
     if (XZ.data && XZ.data.settings) delete XZ.data.settings.feats;
     XZ.featsApply();
     XZ.touch();
+    featChanged('', true, '');
   };
   /* 挂到 html 上：CSS 只认这一组属性。启动与改开关各调一次（走 permApply 那一支）。 */
   XZ.featsApply = function () {
@@ -10966,7 +11053,8 @@
      系统预设住 window.SEED_TOY（只读，可逐句关/整组关），自己加/上传的组住
      data.toy[kind]（shape 同 misc 的自添组，支持公用/专属）；抽取只走 XZ.toyPick。 */
   XZ.TOY_KINDS = TOY_KINDS.slice();
-  XZ.TOY_NAMES = { heart: TOY_NAMES.heart, paper: TOY_NAMES.paper, bubble: TOY_NAMES.bubble, fire: TOY_NAMES.fire, rua: TOY_NAMES.rua };
+  XZ.TOY_NAMES = { heart: TOY_NAMES.heart, paper: TOY_NAMES.paper, bubble: TOY_NAMES.bubble, fire: TOY_NAMES.fire, rua: TOY_NAMES.rua,
+    move: TOY_NAMES.move, water: TOY_NAMES.water, meal: TOY_NAMES.meal };
   function toyKind(kind) { return TOY_KINDS.indexOf(kind) >= 0 ? kind : 'heart'; }
   function toySeedOf(kind, gid) {
     var hit = null;
@@ -13238,6 +13326,7 @@
   XZ.push = function (from, text, extra, cid) {
     var c = XZ.chat(cid);
     var m = Object.assign({ id: XZ.uid('m'), from: from, text: text, t: Date.now() }, extra || {});
+    if (featMsgBlocked(m, cid)) { m.blocked = true; return m; }
     if (from === 'ta' && XZ.isGroup(c.id) && !m.sender) {
       var spk = XZ.pickSpeaker(c.id);
       if (spk) m.sender = spk;
@@ -13698,13 +13787,87 @@
   XZ.rpAutoCfg = function (cid) {
     var a = XZ.settingsOf(cid).rpAuto;
     a = (a && typeof a === 'object') ? a : {};
+    var noPct = Math.round(Number(a.noPct));
+    var noRounds = Math.round(Number(a.noRounds));
     var c = {
       pct: typeof a.pct === 'number' && isFinite(a.pct) ? Math.max(0, Math.min(100, a.pct)) : 4,
       daily: typeof a.daily === 'number' && isFinite(a.daily) ? Math.max(0, a.daily) : 5,
-      coverPct: typeof a.coverPct === 'number' && isFinite(a.coverPct) ? Math.max(0, Math.min(100, a.coverPct)) : 100
+      coverPct: typeof a.coverPct === 'number' && isFinite(a.coverPct) ? Math.max(0, Math.min(100, a.coverPct)) : 100,
+      /* 拒收的小戏（2026-12-20 用户口径：红包也要和礼物一样，假装可以拒收）：
+         noPct＝TA 发的红包卡带不带「拒收」（0＝从不，默认 45）；
+         noRounds＝哄几回就替你收下（1~4，默认 3）。同样夹取并返回，理由同 giftAutoCfg。 */
+      noPct: isFinite(noPct) ? Math.max(0, Math.min(100, noPct)) : 45,
+      noRounds: isFinite(noRounds) ? Math.max(1, Math.min(4, noRounds)) : 3
     };
     XZ.settingPatch(cid, 'rpAuto', c);
     return XZ.settingsOf(cid).rpAuto;
+  };
+  /* 这张 TA 发的红包卡要不要带「拒收」小戏（2026-12-20）：
+     只在出卡那一拍掷一次，命中就在 rp 载荷里写 no:{n:0}；没命中、概率 0、
+     功能开关关了都不写——老卡与老档零迁移（渲染只认 rp.no 在不在）。 */
+  XZ.rpNoRoll = function (cid) {
+    if (XZ.featOn && !XZ.featOn('rp')) return false;
+    var cfg = XZ.rpAutoCfg(cid);
+    var pct = Number(cfg && cfg.noPct);
+    if (!isFinite(pct) || pct <= 0) return false;
+    return Math.random() * 100 < pct;
+  };
+  /* ---------- 红包的拒收小戏（2026-12-20 用户口径：「红包没有和礼物一样的拒收功能」）----------
+     与 giftRefuse 同一套：键永远拒不掉，概率只决定他怎么哄（装没听见 → 加码 →
+     赖着），哄够 noRounds 回就替你收下（status 转 received、钱进我的余额）。
+     两百元以上的红包不哄，点一下直接收，换一句「退不了」的收尾。 */
+  XZ.RP_NO_SAY = {
+    deaf: ['……你说什么？我这边没听见。', '红包都发出来了，哪有退的。', '刚才有人说话吗。'],
+    more: ['那再搭一件，你就收了吧。', '再添一点小东西，别推了。', '那我再塞点甜头，总行了吧。'],
+    cling: ['不收也行，我就放这儿挂着。', '那这枚红包一直挂着，等你点。', '我先替你收着，等你回来点。']
+  };
+  XZ.RP_NO_END = ['已经替你收下了，去买点喜欢的。', '替你点开了，落到你账上了。', '收好吧，别跟我客气。'];
+  XZ.RP_NO_END_PRICE = ['这个红包退不了，封口都压实了。', '别的都好说，这个真不能退。', '退不回去了，收着吧。'];
+  XZ.RP_NO_BONUS = [
+    { name: '一张小纸条', emoji: '📝' },
+    { name: '一颗糖', emoji: '🍬' },
+    { name: '一枚贴纸', emoji: '🌙' },
+    { name: '一小枝干花', emoji: '🌾' },
+    { name: '一点好心情', emoji: '✨' }
+  ];
+  XZ.rpRefuse = function (cid, mid) {
+    cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('rp', cid)) return null;
+    var c = XZ.chat(cid);
+    var m = (c.msgs || []).filter(function (x) { return x && x.id === mid; })[0];
+    if (!m || m.kind !== 'rp' || m.from !== 'ta' || !m.rp) return null;
+    var p = m.rp;
+    if (!p.no) return null;
+    if ((p.status || 'pending') !== 'pending') return null;
+    var cfg = XZ.rpAutoCfg(cid);
+    var fen = Math.round(Number(p.fen) || 0);
+    var rounds = fen >= 20000 ? 1 : cfg.noRounds;
+    var n = (Math.max(0, Math.round(Number(p.no.n))) || 0) + 1;
+    p.no.pend = 0;
+    p.no.n = n;
+    var say, kind;
+    if (n >= rounds) {
+      p.status = 'received';
+      p.claimedAt = Date.now();
+      p.forced = true;
+      XZ.rpWalletAdd('my', fen, cid);
+      XZ.push('system', '红包到账，余额 +' + XZ.rpFen(fen), null, cid);
+      var endPool = fen >= 20000 ? XZ.RP_NO_END_PRICE : XZ.RP_NO_END;
+      say = endPool[Math.floor(Math.random() * endPool.length)];
+      kind = 'end';
+    } else {
+      kind = n === 1 ? 'deaf' : (n === 2 ? 'more' : 'cling');
+      var pool = XZ.RP_NO_SAY[kind];
+      say = pool[Math.floor(Math.random() * pool.length)];
+      if (kind === 'more' && !p.bonus) {
+        var bn = XZ.RP_NO_BONUS[Math.floor(Math.random() * XZ.RP_NO_BONUS.length)];
+        p.bonus = { name: bn.name, emoji: bn.emoji };
+      }
+    }
+    p.reps = p.reps || [];
+    p.reps.push({ who: 'ta', text: say, t: Date.now(), no: kind });
+    XZ.touch();
+    return { round: n, say: say, done: kind === 'end', kind: kind };
   };
   /* 自动红包当日计数：本地日期键，跨天翻篇（UTC 口径会把凌晨记到前一天，mochi #1256 同一条课）。 */
   XZ.rpDaily = function (cid) {

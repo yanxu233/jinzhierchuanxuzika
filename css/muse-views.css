@@ -25871,8 +25871,8 @@ html[data-theme="night"] .rp-card{
 
 /* ===================== v464 · 全站纸面 UI 收成玻璃卡片（2026-12-18） =====================
    用户：「红包发出的卡片还是设计的很丑啊」「全站设计的像纸面的地方的 ui 都要调整为现代风格玻璃卡片」。
-   ① 令牌层：--paper / --paper-2 改成半透玻璃底（昼 .78/.52、夜 .72/.56，winter 同口径），
-      --radius-paper 6px→16px；所有吃 --paper 的页面/控件自动从「不透纸」变成玻璃底。
+   ① 令牌层：--radius-paper 6px→16px；--paper / --paper-2 后来（2026-12-20）恢复成不透实色
+      （用户：「很多页面莫名其妙变成半透明了」），卡片保留圆角/细边/软影，不再透底。
    ② 主要大面（信箱/字卡库/占卜/礼物与外卖卡/联系人主页/精神体/纪念日等）统一罩一层
       半透渐变玻璃 + backdrop blur + 细高光边 + 软影，圆角收到 18px。
    ③ 撤掉纸面记号：字卡库/信箱装订线、写信横格、落款签名线、礼物稿纸线。
@@ -25895,8 +25895,6 @@ html[data-theme="night"] .rp-card{
   border: 1px solid var(--edge-lit);
   border-radius: var(--radius);
   box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 /* 小卡与格子收一档圆角，不用大面那么重 */
 .gb-card, .gb-stat, .pf-lib, .dm-day, .lt-item, .mail-row, .dmc-card,
@@ -25913,8 +25911,6 @@ html[data-theme="night"] .rp-card{
   border: 1px solid var(--edge-lit);
   border-radius: 18px;
   box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 /* 留言卡保留裁切语义：不做 backdrop-filter（Chromium 下会绕过祖先圆角裁切命中） */
@@ -25930,8 +25926,6 @@ body[data-view="letter"] .mail-row::before{content:none;display:none}
       color-mix(in srgb, var(--edge-paper-hi) 70%, transparent), transparent 58%);
   border: 1px solid var(--edge-lit);
   box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 .lt-scroll > .lt-paper textarea{background-image:none}
 .lt-scroll > .lt-paper .lt-sign::before{content:none}
@@ -27519,4 +27513,421 @@ html[data-theme="night"] #takeoutPanel .wm-shop-share{background:rgba(255,255,25
 @media (prefers-reduced-motion:reduce){
   #takeoutPanel .wm-cats button,
   #takeoutPanel .wm-shops button{transition:none}
+}
+
+/* ===================== v478 · 监视新增健康提醒：活动 / 喝水 / 吃饭（2026-12-20） =====================
+   用户：「关于监视的功能，还需要添加联系人，提醒用户起来活动活动。提醒喝水，提醒用户吃饭。
+   并且相关文案可以在字卡库里自行添加，但是也有系统预设字卡」
+   · 提醒弹层（.care-remind）：跟休息闸同族的 glass 卡，非强制，点「知道了」/遮罩或返回键收起；
+     活动与喝水可「过 10 分钟再说」。文案来自字卡库 → 小玩意 三册（系统预设 + 我的添加）。
+   · 监视 → 提醒页签：.wv-rem-time 一行放时间与开关；窄屏按钮折行。 */
+.care-remind{
+  position:fixed;inset:0;z-index:970;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:var(--scrim);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  animation:care-fade .28s var(--ease-out);
+}
+.care-remind-card{
+  position:relative;width:100%;max-width:340px;background:var(--paper);
+  border:1px solid var(--edge-line);border-radius:22px;padding:24px 22px 16px;text-align:center;
+  box-shadow:0 24px 60px rgba(0,0,0,.18);outline:none;
+}
+.care-remind-ico{
+  width:64px;height:64px;margin:0 auto 12px;border-radius:50%;
+  border:1px solid var(--edge-line);background:var(--card-2);
+  display:flex;align-items:center;justify-content:center;font-size:28px;line-height:1;
+}
+.care-remind-card h2{font-family:var(--f-serif);font-size:18px;font-weight:600;letter-spacing:.06em;margin:0 0 4px}
+.care-remind-who{margin:0 0 10px;font-size:11.5px;color:var(--text-4);letter-spacing:.04em}
+.care-remind-tx{margin:0 0 16px;font-size:14px;color:var(--text);line-height:1.75;word-break:break-word}
+.care-remind-ok{margin-bottom:8px}
+.care-remind-foot{margin:8px 0 0;font-size:10.5px;color:var(--text-4);letter-spacing:.02em}
+html[data-theme="night"] .care-remind-card{background-color:rgba(45,45,45,.92);border-color:rgba(255,255,255,.12)}
+.wv-rem-acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.wv-rem-acts .pbtn{flex:1 1 120px}
+.wv-rem-time{display:flex;align-items:center;gap:8px}
+.wv-rem-time .input[type="time"]{width:auto;min-width:92px}
+html[data-care-motion="0"] .care-remind{animation:none!important;transition:none!important}
+@media (max-width:360px){
+  .wv-rem-acts .pbtn{flex-basis:100%}
+}
+
+/* ===================== v479 · 提问面板：答案稿纸给「清空全部」× 留出右边道（2026-12-20） =====================
+   用户：「聊天里打开提问功能，答案输入栏里单个输入栏的 × 和全部删除的 × 重叠在一起」。
+   病根：v460 把 .ask-write 的内距收成 `4px 8px 2px`（右边只剩 8px），却把 .ask-x 放大到
+   28px、稿纸右上角那枚 #askOX（.ask-x-paper）钉在 top:6px/right:6px（占右边 6~34px）；
+   行尾 .ask-row-x 就在右边 8px 处，首行两枚 × 直接叠成一枚。
+   改法：右边内距留出 40px（纸边 6 ＋ × 28 ＋ 6 缝隙），跟老稿纸「给右边留出一指宽」
+   同一口径；行尾 × 与稿纸角上的清空 × 左右错开，行输入格不顶到 × 底下。 */
+.ask-write{padding-right:40px}
+
+/* ===================== v480 · 表情包面板按序字卡 UI 重排（2026-12-20） =====================
+   用户：「为什么表情包功能页面ui设计的和yanio一模一样了，没有根据序字卡ui做设计」。
+   撤掉 v472 照搬 yanio 的左分类竖轨／居中标题／书页签挪右侧，回到序字卡自己的语言：
+     抬头左题右钮 → 书册玻璃分段胶囊 → 分类玻璃胶囊页签 → 分组胶囊 chips → 网格玻璃卡。
+   大 emoji / 发送后关闭两枚偏好保留（仍是 .stk-auto / .stk-big，右上角小胶囊）。
+   ⚠ 钩子（#stkPanel / .stk-* / data-*）不动；v472 的左轨规则留在上面作废，不再渲染 .stk-rail。 */
+
+/* ① 面板本体：跟 v475 半屏弹层同一档高透玻璃（大内不遮背、夜档自动吃深玻璃令牌） */
+.stk-panel{
+  background-color:var(--sheet-glass, var(--sheet-bg));
+  background-image:var(--glass-sheen, none);
+  border:1px solid var(--glass-edge-1, var(--edge-hair));
+  box-shadow:var(--glass-shadow-2, var(--shadow-3)), var(--shadow-rise, none);
+  -webkit-backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .stk-panel{background-color:var(--sheet-bg)}
+}
+.stk-panel .stk-hd{
+  gap:7px;
+  padding-bottom:8px;
+  border-bottom:0;
+}
+/* 抬头左题右钮：标题不再居中（yanio 那副），回到序字卡面板的「左题 / 右侧动作」 */
+.stk-panel .stk-hd .stk-t{
+  flex:1 1 auto;min-width:0;text-align:left;letter-spacing:.16em;
+  font-family:var(--f-sans);font-size:10px;color:var(--text-3);
+}
+
+/* ② 抬头小胶囊：发送后关闭 / 档位 / 小气泡·大表情 同一副玻璃胶囊 */
+.stk-panel .stk-auto,
+.stk-panel .stk-big,
+.stk-panel .stk-mode{
+  height:26px;padding:0 10px;border-radius:999px;
+  border:1px solid var(--edge-hair);
+  background-color:var(--card-2);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.46), rgba(255,255,255,0) 60%);
+  box-shadow:var(--glass-hi, inset 0 1px 0 rgba(255,255,255,.8));
+  color:var(--text-2);
+  font-family:var(--f-sans);font-size:9.5px;line-height:1;letter-spacing:.03em;white-space:nowrap;
+  transition:background-color .16s var(--ease-out),color .16s var(--ease-out),border-color .16s var(--ease-out),box-shadow .16s var(--ease-out),transform .12s var(--ease-out);
+}
+.stk-panel .stk-mode{padding:0 10px;border-color:var(--edge-hair)}
+html[data-theme="night"] .stk-panel .stk-auto,
+html[data-theme="night"] .stk-panel .stk-big,
+html[data-theme="night"] .stk-panel .stk-mode{
+  background-image:linear-gradient(150deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+.stk-panel .stk-auto:active,
+.stk-panel .stk-big:active{transform:scale(.95)}
+.stk-panel .stk-auto.on,
+.stk-panel .stk-big.on{
+  background-color:var(--ink-fill);background-image:none;border-color:var(--ink-fill);
+  color:var(--bg);font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 2px 8px rgba(32,32,32,.10);
+}
+.stk-panel .stk-mng,
+.stk-panel .stk-x{
+  font-family:var(--f-sans);font-size:10px;letter-spacing:.08em;color:var(--text-3);
+  padding:4px 2px;
+}
+@media (hover:hover){
+  .stk-panel .stk-auto:hover,
+  .stk-panel .stk-big:hover,
+  .stk-panel .stk-mode:hover{color:var(--text);border-color:var(--line-3,var(--edge-line))}
+  .stk-panel .stk-mng:hover,
+  .stk-panel .stk-x:hover{color:var(--text)}
+}
+
+/* ③ 主区：单列纵向（不再左右两栏）；书册 = 整条玻璃分段胶囊 */
+.stk-panel .stk-main{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:0;margin-top:2px}
+.stk-panel .stk-side{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column}
+.stk-panel .stk-side > .stk-books{
+  display:flex;gap:2px;flex:0 0 auto;align-self:stretch;width:100%;max-width:100%;
+  margin:0 0 6px;padding:3px;border-radius:999px;
+  background:var(--card-2);box-shadow:inset 0 0 0 1px var(--edge-hair);
+  overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+}
+.stk-panel .stk-side > .stk-books::-webkit-scrollbar{display:none}
+.stk-panel .stk-side > .stk-books button{
+  flex:1 1 0;min-width:0;padding:6px 5px;border-radius:999px;
+  font-family:var(--f-sans);font-size:10.5px;letter-spacing:.06em;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:background .16s var(--ease-out),color .16s var(--ease-out),box-shadow .16s var(--ease-out);
+}
+.stk-panel .stk-side > .stk-books button.on{
+  background:var(--paper);color:var(--text);font-weight:600;box-shadow:var(--shadow-1);
+}
+
+/* ④ 分类：横向玻璃胶囊页签（v466 全站胶囊那一副），带张数；撤水平下划墨线 */
+.stk-panel .stk-side > .stk-cats{
+  display:flex;flex-wrap:nowrap;gap:2px;flex:0 0 auto;width:100%;
+  margin:0 0 4px;padding:3px;border:1px solid var(--edge-hair);border-radius:999px;
+  background:var(--card-2);box-shadow:none;
+  overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+}
+.stk-panel .stk-side > .stk-cats::-webkit-scrollbar{display:none}
+.stk-panel .stk-side > .stk-cats button{
+  position:relative;flex:1 1 0;min-width:0;min-height:30px;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+  padding:6px 4px;border:0;border-radius:999px;background:transparent;
+  font-family:var(--f-sans);font-size:11.5px;letter-spacing:.02em;line-height:1.2;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:background .18s var(--ease-out),color .18s var(--ease-out),box-shadow .18s var(--ease-out);
+}
+.stk-panel .stk-side > .stk-cats button i{
+  margin-left:0;font-family:var(--f-mono);font-size:9.5px;line-height:1;color:var(--text-4);
+}
+.stk-panel .stk-side > .stk-cats button.on{
+  background:var(--paper);color:var(--text);font-weight:600;box-shadow:var(--shadow-1);
+}
+.stk-panel .stk-side > .stk-cats button.on i{color:var(--text-3)}
+.stk-panel .stk-side > .stk-cats button.on::after{content:none;display:none}
+@media (hover:hover){
+  .stk-panel .stk-side > .stk-cats button:not(.on):hover{color:var(--text-2);background:var(--tint)}
+  .stk-panel .stk-side > .stk-books button:not(.on):hover{color:var(--text-2)}
+}
+
+/* ⑤ 分组 chips：一行横滚小胶囊（沿用 .pk-chip 零件，间距与底色对齐胶囊页签） */
+.stk-panel .stk-side > .pk-chips{flex:0 0 auto;max-width:100%;gap:5px;padding:2px 0 6px;border-bottom:0}
+.stk-panel .stk-side > .stk-body{flex:1 1 auto;min-height:0;padding-top:2px}
+
+/* ⑥ 网格：序字卡的玻璃小卡（亮顶缘 + 软影 + 更圆一档），emoji 与真图各自一格 */
+.stk-panel .stk-grid{gap:6px}
+.stk-panel .stk{
+  border:1px solid var(--edge-hair);border-radius:13px;
+  background-color:var(--card-2);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.50), rgba(255,255,255,0) 62%);
+  box-shadow:var(--glass-hi, inset 0 1px 0 rgba(255,255,255,.8)), 0 1px 3px rgba(32,32,32,.05);
+  transition:box-shadow .16s var(--ease-out),transform .12s var(--ease-out),background-color .16s var(--ease-out);
+}
+html[data-theme="night"] .stk-panel .stk{
+  background-image:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 62%);
+  box-shadow:var(--glass-hi, inset 0 1px 0 rgba(255,255,255,.1)), 0 1px 4px rgba(0,0,0,.28);
+}
+@media (hover:hover){
+  .stk-panel .stk:hover{box-shadow:inset 0 0 0 1.5px var(--text-3),var(--glass-hi, inset 0 1px 0 rgba(255,255,255,.8)),0 4px 12px rgba(32,32,32,.08)}
+  html[data-theme="night"] .stk-panel .stk:hover{box-shadow:inset 0 0 0 1.5px var(--text-3),0 4px 12px rgba(0,0,0,.34)}
+}
+.stk-panel .stk:active{transform:scale(.95)}
+.stk-panel .stk.thing{font-size:21px;padding:6px 0;border-radius:12px}
+.stk-panel .stk-grid.pic{gap:5px}
+.stk-panel .stk.p{
+  padding:0;border-radius:13px;overflow:hidden;background-color:var(--card-2);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.4), rgba(255,255,255,0) 58%);
+  box-shadow:var(--glass-hi, inset 0 1px 0 rgba(255,255,255,.8)), 0 1px 3px rgba(32,32,32,.05);
+}
+html[data-theme="night"] .stk-panel .stk.p{
+  background-image:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0) 58%);
+  box-shadow:0 1px 4px rgba(0,0,0,.28);
+}
+.stk-panel .stk.p img{border-radius:12px}
+
+/* ⑦ 半屏写作：收起标题行（外层已有「表情包 / 收起」，分类页签已带类名张数），
+   把高度让给表情正文（Vivo S50 报过「只有一条」）。书册/分类/分组三行各收一档。 */
+.cx-bigpad #stkPanel{padding:7px 10px 9px}
+.cx-bigpad #stkPanel .stk-hd{padding-bottom:6px}
+.cx-bigpad #stkPanel .stk-side > .stk-books{margin-bottom:2px;padding:2px}
+.cx-bigpad #stkPanel .stk-side > .stk-books button{min-height:26px;padding:4px 4px;font-size:10px}
+.cx-bigpad #stkPanel .stk-side > .stk-cats{margin-bottom:2px;padding:2px}
+.cx-bigpad #stkPanel .stk-side > .stk-cats button{min-height:26px;padding:4px 4px;font-size:11px}
+.cx-bigpad #stkPanel .stk-title{display:none}
+.cx-bigpad #stkPanel .stk-side > .pk-chips{padding:0 0 3px;gap:4px}
+.cx-bigpad #stkPanel .stk-gchips .pk-chip{min-height:24px;padding:3px 8px}
+
+/* ⑧ 窄屏：书册/分类胶囊收一档内距与字级；面板抬头在 ≤413 已藏标题（v271） */
+@media (max-width:360px){
+  .stk-panel .stk-side > .stk-books button{padding:5px 4px;font-size:9.5px;letter-spacing:0}
+  .stk-panel .stk-side > .stk-cats button{min-height:28px;padding:5px 3px;font-size:11px}
+  .stk-panel .stk-side > .stk-cats button i{font-size:9px}
+  .stk-panel .stk-auto,
+  .stk-panel .stk-big,
+  .stk-panel .stk-mode{padding:0 8px;font-size:9px}
+  .stk-panel .stk.thing{font-size:19px}
+  .cx .msg .msg-bubble.stk.big-emoji{font-size:56px}
+}
+@media (prefers-reduced-motion:reduce){
+  .stk-panel .stk-auto,
+  .stk-panel .stk-big,
+  .stk-panel .stk-mode,
+  .stk-panel .stk,
+  .stk-panel .stk-side > .stk-books button,
+  .stk-panel .stk-side > .stk-cats button{transition:none}
+}
+
+/* ===================== v479 · 红包卡上的「拒收」小戏（2026-12-20） =====================
+   用户：「红包没有和礼物一样的拒收功能」「假装可以拒收」。
+   与 .gift-no 同一套：细框小键、无底色，点了先 .is-away 收起，安静一两秒
+   rpRefuse 记一拍再放回来；哄够几回直接替你收下。卡片下另起一段 .rp-reps
+   （像礼物卡 TA 的话），第二拍「加码」在卡上挂一行 .rp-bonus。 */
+.msg.rp{flex-direction:column;align-items:center}
+.rp-acts{display:flex;justify-content:flex-end;margin-top:8px}
+.rp-no{
+  position:relative;
+  appearance:none;-webkit-appearance:none;font:inherit;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.12em;line-height:1;
+  color:var(--text-3);background:transparent;
+  border:1px solid var(--edge-hair);border-radius:8px;
+  padding:5px 11px 4px;cursor:pointer;
+  transition:color .18s ease,opacity .18s ease,border-color .18s ease;
+}
+.rp-no::after{content:'';position:absolute;inset:-9px -6px}
+.rp-no:hover{color:var(--text);border-color:var(--edge)}
+.rp-no:active{opacity:.6}
+.rp-no.is-away{opacity:0;pointer-events:none}
+.rp-no:disabled{cursor:default}
+@media (prefers-reduced-motion:reduce){
+  .rp-no{transition:none}
+}
+.rp-bonus{
+  margin-top:5px;font-family:var(--f-sans);font-size:10.5px;line-height:1.5;
+  letter-spacing:.06em;color:var(--text-4);
+}
+/* 被强制收下那一下：卡片轻轻一沉（与礼物卡共用同一副 keyframes，只跑一次）。 */
+.rp-card.is-thud{animation:giftThud .42s cubic-bezier(.3,.7,.4,1) both}
+@media (prefers-reduced-motion:reduce){
+  .rp-card.is-thud{animation:none}
+}
+.rp-reps{
+  width:min(84%,320px);max-width:84%;box-sizing:border-box;
+  margin:6px 0 0;padding:9px 12px;
+  border-radius:14px;background:var(--msg-in-bg);
+}
+.rp-rep{
+  margin:0;font-family:var(--f-fang);font-size:12px;line-height:1.75;
+  color:var(--text-2);word-break:break-word;white-space:pre-wrap;
+}
+.rp-rep-who{
+  font-family:var(--f-sans);font-size:9.5px;color:var(--text-4);letter-spacing:.04em;
+}
+
+/* ===================== v480 · 字卡库「小玩意」：把小玩意与健康提醒分成两组标出（2026-12-20） =====================
+   用户：「这个功能页面的ui分类分好了吗」——八枚页签原来混排成一条：五枚小玩意 + 三枚提醒。
+   这里只在两段之间插一枚小标签（小玩意 / 健康提醒），并把「现在」标题与提示按当前册写对
+   （提醒三册不再叫小玩意）；按钮、data-tk、数量口径都没动。 */
+.dlc-kinds>.dlc-kindssep{
+  flex:0 0 auto;align-self:center;padding:0 4px;
+  font-family:var(--f-sans);font-size:10px;letter-spacing:.08em;color:var(--text-4);
+  white-space:nowrap;pointer-events:none;
+}
+.dlc-kinds>.dlc-kind+.dlc-kindssep{
+  margin-left:4px;padding-left:10px;border-left:1px solid var(--edge-hair);
+}
+
+/* ===================== v481 · 健康提醒：饭点时段双时间输入在窄屏可折行（2026-12-20） =====================
+   提醒改成随机触发后，每顿是「开始～结束」两个时间输入＋开关；360 以下整行折行，时间框自己收缩，
+   320 时不把面板撑出横滚。 */
+.row.wv-rem-mealrow{flex-wrap:wrap;row-gap:6px}
+.row.wv-rem-mealrow .num{margin-left:auto}
+@media (max-width:360px){
+  .row.wv-rem-mealrow .k{flex:1 1 100%}
+  .row.wv-rem-mealrow .num{flex:1 1 auto;justify-content:flex-end;gap:6px}
+  .wv-rem-time .input[type="time"]{min-width:0;flex:1 1 84px}
+}
+
+/* ===================== v482 · 健康提醒：冷却/每日上限可一键勾「不限」关掉（2026-12-20） =====================
+   用户：「也要可以用户自由设置限制或关闭」——活动/喝水卡的冷却与每日上限行补「不限」小勾：
+   勾上＝写 0（不限）并停用数字框；取消勾选恢复该类默认值。卡片开关/总开关照旧关闭整类或全部。 */
+.wv-rem-unlim{
+  display:inline-flex;align-items:center;gap:4px;margin-left:4px;
+  font-family:var(--f-sans);font-size:11px;color:var(--text-3);white-space:nowrap;cursor:pointer;
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;
+}
+.wv-rem-unlim input{width:16px;height:16px;margin:0;accent-color:var(--text-2);cursor:pointer}
+.wv-rem-unlim input:checked + span{color:var(--text)}
+.num .input:disabled{opacity:.45}
+
+/* ===================== v483 · 字卡库「移出／复制」跨分类自由搬（2026-12-20） =====================
+   用户：「主字卡里的字卡要可以移动颜文字或者拍一拍那」「补全更多自由一点的功能」。
+   移出面板按目标分类给一排筛选胶囊（全部 / 主字卡 / 颜文字 / emoji / 拍一拍），
+   下面多一块「新建一组再搬过去」：挑分类、写组名、一步搬完。 */
+.mv-cats{
+  display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px;
+}
+.mv-cats button{
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+  display:inline-flex;align-items:center;gap:3px;
+  min-height:28px;padding:5px 10px;border-radius:999px;
+  border:1px solid var(--edge-hair);background:var(--card-2);
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;color:var(--text-2);
+  touch-action:manipulation;
+}
+.mv-cats button i{
+  font-style:normal;font-family:var(--f-mono);font-size:10px;color:var(--text-4);
+}
+.mv-cats button.on{
+  background:var(--tint);color:var(--text);font-weight:600;
+  border-color:transparent;box-shadow:var(--shadow-1);
+}
+.mv-cats button.on i{color:var(--text-3)}
+.mv-new{
+  margin-top:14px;padding-top:12px;border-top:1px solid var(--edge-hair);
+}
+.mv-new-hd{
+  margin-bottom:8px;font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;
+  color:var(--text-3);
+}
+.mv-new-cats{margin-bottom:8px}
+.mv-new-row{display:flex;gap:8px;align-items:center}
+.mv-new-row .input{flex:1 1 auto;min-width:0}
+.mv-new-row .pbtn{flex:0 0 auto;white-space:nowrap}
+@media (max-width:360px){
+  .mv-new-row{flex-wrap:wrap}
+  .mv-new-row .pbtn{flex:1 1 100%}
+}
+
+/* v484 · 功能开关优化（2026-12-20）：撤销条 · 按人直达 · 触控热区与键盘焦点 · 减少动效 */
+.feat-row .ta-k .feat-per{margin-top:5px;padding:2px 9px;border:1px solid var(--edge-hair);border-radius:999px;
+  background:transparent;color:var(--text-3);font:inherit;font-size:10.5px;line-height:1.5;cursor:pointer}
+.feat-row .ta-k .feat-per:active{background:var(--tint)}
+.feat-row .feat-swwrap{flex:0 0 auto;display:flex;align-items:center;justify-content:center;min-width:52px;min-height:44px;margin:-10px 0;cursor:pointer}
+.feat-row .feat-sw{flex:0 0 44px;margin-left:0}
+.feat-row .feat-sw:focus-visible,.feat-row .feat-per:focus-visible,#ftAll:focus-visible,#ftGoPerm:focus-visible{outline:2px solid var(--text-2);outline-offset:2px}
+.feat-undo{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);
+  z-index:99950;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 28px);
+  padding:10px 12px 10px 16px;border-radius:999px;background:rgba(28,28,30,.92);color:#fff;
+  font-family:var(--f-sans);font-size:13px;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,.26);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%)}
+.feat-undo-tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feat-undo-btn{flex:0 0 auto;min-height:34px;padding:0 14px;border:0;border-radius:999px;background:rgba(255,255,255,.16);
+  color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.feat-undo-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){
+  .feat-row .feat-sw,.feat-row .feat-sw::after,.feat-row .feat-sw .feat-sw-k{transition:none!important}
+  .feat-undo{animation:none!important}
+}
+
+/* ===================== v485 · 消息提醒：网页 / APK 两套后台通知分开设计（2026-12-20） =====================
+   用户：「后台通知弹窗功能没有按网页和apk，区分开做设计功能」「手机浏览器网页的后台通知弹窗参考…做」。
+   网页端在「后台通知」卡顶补一段手机浏览器通知指引：权限四态（已允许 / 未申请 / 被挡 / 不支持）
+   ＋一枚主钮（申请权限 / 一键开开关 / 发一条测试通知）＋当前浏览器怎么做；APK 端仍是原生系统通知卡
+   （声音震动 / 锁屏 / 每位联系人 / 横幅自检），两套不在同一张卡里混排。 */
+.np-guide{
+  margin:2px 0 10px;padding:11px 12px 12px;
+  border:1px solid var(--edge-hair);border-radius:14px;
+  background:var(--card-2);box-shadow:var(--shadow-1);
+}
+.np-guide-ti{
+  margin:0 0 8px;font-family:var(--f-sans);font-size:12.5px;font-weight:600;
+  letter-spacing:.02em;line-height:1.4;color:var(--text);
+}
+.np-perm{
+  display:flex;align-items:flex-start;gap:7px;margin:0 0 10px;
+  font-family:var(--f-sans);font-size:12px;line-height:1.6;color:var(--text);
+}
+.np-perm-dot{
+  flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%;
+  background:var(--text-4);
+}
+.np-perm-dot.ok{background:var(--text)}
+.np-perm-dot.warn{background:var(--text-4)}
+.np-perm-dot.bad{background:#c1554a}
+html[data-theme="night"] .np-perm-dot.bad{background:#e28a7f}
+.np-ask{
+  width:100%;min-height:38px;margin:0 0 9px;padding:8px 12px;
+  border-radius:999px;font-family:var(--f-sans);font-size:12.5px;font-weight:600;
+  letter-spacing:.02em;touch-action:manipulation;
+}
+.np-guide-tx{
+  margin:0;font-family:var(--f-sans);font-size:11px;line-height:1.75;
+  color:var(--text-3);word-break:break-word;
+}
+@media (max-width:360px){
+  .np-ask{font-size:12px;padding:8px 10px}
+  .np-guide{padding:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  .np-ask{transition:none}
 }

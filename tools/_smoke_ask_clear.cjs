@@ -409,16 +409,23 @@ function getJSON(p) {
       var wr = bd.querySelector('.ask-write').getBoundingClientRect();
       var or = ox.getBoundingClientRect();
       var row = re.querySelector('.ask-row');
+      var rx = re.querySelector('.ask-row-x').getBoundingClientRect();
       var rs = getComputedStyle(row);
       var inpS = getComputedStyle(re.querySelector('.ask-row-in'));
       return {
         inside: or.right <= wr.right + 1 && or.top >= wr.top - 1, w: wr.width,
         rowH: row.getBoundingClientRect().height,
         line: rs.borderBottomWidth,
-        inpFont: inpS.fontFamily, inpResize: inpS.resize
+        inpFont: inpS.fontFamily, inpResize: inpS.resize,
+        xOverlap: !(or.right <= rx.left || rx.right <= or.left || or.bottom <= rx.top || rx.bottom <= or.top),
+        xGap: +(or.left - rx.right).toFixed(1),
+        padR: parseFloat(getComputedStyle(bd.querySelector('.ask-write')).paddingRight)
       };
     })()`);
     ok('清空 × 完整落在稿纸框里', bounds.inside, JSON.stringify(bounds));
+    ok('首行 × 与右上角「清空全部」× 不重叠（2026-12-20 用户报重叠）',
+      bounds.xOverlap === false && bounds.xGap >= 2 && bounds.padR >= 34,
+      JSON.stringify({ xOverlap: bounds.xOverlap, xGap: bounds.xGap, padR: bounds.padR }));
     ok('行高 28px 一道细横线（旧稿纸的节奏；1px 在高分屏会取整到 0.67）',
       Math.abs(bounds.rowH - 28) < 1.5 && parseFloat(bounds.line) >= 0.5 && parseFloat(bounds.line) < 2,
       JSON.stringify({ rowH: bounds.rowH, line: bounds.line }));

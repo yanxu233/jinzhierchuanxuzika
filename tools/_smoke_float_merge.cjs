@@ -148,7 +148,6 @@ function getJSON(p) {
     /if \(floatCan && !locked\) return false;/.test(cxJs) && /syncFloat\(\);\s*\n\s*nativeCallShown = callNoticeShow\(\)/.test(cxJs));
   ok('A28 通话条/通话窗的字由网页按语言交来',
     /callLabels = function\s*\(\)/.test(appJs) &&
-    /busy: [A-Za-z_$]+\(['"]通话中先挂断再收起['"]\)/.test(appJs) &&
     /callLabels: [A-Za-z_$]+ \? (?:XZ|t)\.callLabels\(\)/.test(appJs) &&
     /labels: \(XZ\.callLabels \? XZ\.callLabels\(\) : null\)/.test(cxJs) &&
     /lbAnswer/.test(chatJava) && /lbAnswer/.test(callJava));
@@ -197,6 +196,29 @@ function getJSON(p) {
     /private boolean kbShown;/.test(chatJava) && /private final Runnable kbRelease/.test(chatJava) &&
     /inputFocused && !kbVisibleSoft\(\)\) hideKbSoft\(\)/.test(chatJava) &&
     /root\.postDelayed\(kbRelease, 500\)/.test(chatJava));
+  /* 2026-12-20（用户：「APK 悬浮小框一定要关闭通话才能关闭这个通话小框，非常反人类」）：
+     关闭小窗只管收悬浮窗，不再用「通话中先挂断再收起」拦人；通话留在 App 里继续。 */
+  ok('A38 通话中也能直接关闭小窗（顶栏 × 与 ⋯ → 关闭小窗都不再被通话挡住）',
+    !/lbBusy/.test(chatJava) && !/toastBusy/.test(chatJava) &&
+    !/通话中先挂断再收起/.test(appJs) &&
+    !/onCall\)\s*toastBusy/.test(chatJava) &&
+    /if \(hit\(closeText, e\)\) \{[\s\S]{0,220}\bremove\(\);/.test(chatJava) &&
+    /关闭小窗[\s\S]{0,900}else remove\(\);/.test(chatJava) &&
+    !/callState != null && !callState\.isEmpty\(\)\) toastBusy/.test(chatJava));
+  /* 2026-12-20（用户：「每次打开悬浮小框会灰屏，不会马上显示里面的正常内容」）：
+     浮窗页首帧先盖最近消息预览 + 「正在打开聊天…」，网页 ready 后收遮层并逼重绘；
+     最长 6 秒没挂上就回落原生简版；index.html 在最早期就藏掉 #boot。 */
+  ok('A39 浮窗开窗不灰屏：占位层 + ready/fail 桥 + 重绘兜底 + 提前藏开屏',
+    /private View webLoadMask;/.test(chatJava) && /private View buildWebLoadMask\(\)/.test(chatJava) &&
+    /@JavascriptInterface public void ready\(\)/.test(chatJava) &&
+    /@JavascriptInterface public void fail\(final String why\)/.test(chatJava) &&
+    /private void kickWebRepaint\(\)/.test(chatJava) &&
+    /private void fallbackNativeChat\(\)/.test(chatJava) &&
+    /webChat && !forceNativeChat|!forceNativeChat && buildChatWeb|"chat"\.equals\(mode\) && !forceNativeChat && buildChatWeb\(\)/.test(chatJava) &&
+    /function floatKick\(\)/.test(appJs) && /XZ\.floatKick = floatKick/.test(appJs) &&
+    /fn\.ready\(\)/.test(appJs) && /fn\.fail\(/.test(appJs) &&
+    /xz-float-early/.test(read('index.html')) &&
+    /html\.xz-float-early #boot/.test(read('index.html')));
 
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);

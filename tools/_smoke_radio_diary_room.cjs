@@ -602,8 +602,8 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     await ev(`XZ.go('watch?tab=diary'); 1`);
     ok('监视页起来并落在 TA 的日记页签', await waitFor(`location.hash.indexOf('watch')>0 && !!document.querySelector('.view.wv-page') && !document.querySelector('[data-wtab-body="diary"]').hidden`, 8000));
     await sleep(300);
-    ok('页签条含「TA 的日记」且共六枚',
-      await ev(`(function(){var bs=[].map.call(document.querySelectorAll('.wv-tab'),function(b){return b.textContent;});return bs.indexOf('TA 的日记')>=0 && bs.length===6;})()`));
+    ok('页签条含「TA 的日记」且共七枚',
+      await ev(`(function(){var bs=[].map.call(document.querySelectorAll('.wv-tab'),function(b){return b.textContent;});return bs.indexOf('TA 的日记')>=0 && bs.length===7;})()`));
     ok('纸页有标题与 >=3 段',
       await ev(`(function(){var s=document.querySelector('#diaSheet');return !!s.querySelector('.dia-paper') && !!s.querySelector('.dia-title').textContent.trim() && s.querySelectorAll('.dia-p').length>=3;})()`));
     const cid = await ev(`XZ.contactId()`);

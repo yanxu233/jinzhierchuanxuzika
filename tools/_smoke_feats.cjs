@@ -434,6 +434,10 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
       await sleep(120);
     }
     await ev(`(function(){ document.querySelector('#ftAll').click(); return 1; })()`);
+    await sleep(200);
+    if (await ev(`!!document.querySelector('.confirm [data-r="1"]')`).catch(() => false)) {
+      await ev(`document.querySelector('.confirm [data-r="1"]').click(); 1`);
+    }
     await sleep(260);
     ok('「全部装回」回到二十三枚全开', await ev(`(function(){
       return XZ.featsOffCount()===0 && XZ.FEATS.every(function(m){return XZ.featOn(m.id);});

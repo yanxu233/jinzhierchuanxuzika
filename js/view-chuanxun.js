@@ -5884,9 +5884,28 @@
                  （礼物卡那枚 赠/收 是另一页的口径，别顺手一起改。） */
             var rpD = new Date(rp.ts || Date.now());
             var rpDay = (rpD.getMonth() + 1) + '.' + ('0' + rpD.getDate()).slice(-2);
+            /* 拒收的小戏（2026-12-20 用户口径：红包也要能「假装拒收」）：
+               只有 TA 送的、还待领、且出卡那一拍掷中了 no 的卡才摆这枚假键；
+               点下去先收起来（.is-away），安静一两秒他哄一句再放回来；哄够几回
+               就替你收下（状态与回执照常走 received、钱进我的余额）。 */
+            var rpNoN = rp.no ? Math.max(0, Math.round(Number(rp.no.n)) || 0) : 0;
+            var rpNoPend = !!(rp.no && rp.no.pend);
+            var rpThud = !!(rp.forced && rp.claimedAt && (Date.now() - rp.claimedAt) < 900);
+            var rpActs = (rpSt === 'pending' && m.from !== 'me' && rp.no)
+              ? '<div class="rp-acts"><button class="rp-no' + (rpNoPend ? ' is-away' : '') +
+                '" type="button" data-rpno="' + XZ.esc(m.id) + '"' + (rpNoPend ? ' disabled' : '') + '>' +
+                (rpNoN <= 0 ? '拒收' : (rpNoN === 1 ? '还是不收' : '真的不收')) +
+                '</button></div>'
+              : '';
+            var rpReps = (rp.reps || []).map(function (r) {
+              return '<div class="rp-rep"><span class="rp-rep-who">' +
+                (r.who === 'ta' ? XZ.esc(nm()) : XZ.esc(meNm() || '我')) +
+                '：</span>' + XZ.esc(r.text || '') + '</div>';
+            }).join('');
             items.push({ k: keyOf(m),
               h: '<div class="msg rp" data-mid="' + XZ.esc(m.id) + '"><div class="rp-card' +
-                (rpOpened || rpDead ? '' : ' pend') + (rpOpened ? ' opened' : '') + (rpDead ? ' expired' : '') + '"' +
+                (rpOpened || rpDead ? '' : ' pend') + (rpOpened ? ' opened' : '') + (rpDead ? ' expired' : '') +
+                (rpThud ? ' is-thud' : '') + '"' +
                 ' data-rp="' + XZ.esc(m.id) + '" data-side="' + rpSide + '"' +
                 (rp.cover ? ' data-cover="' + rpSide + '"' : '') +
                 (rp.coverRef ? ' data-cover-ref="' + XZ.esc(rp.coverRef) + '"' : '') + '>' +
@@ -5903,7 +5922,11 @@
                 '<div class="rp-ft"><span class="rp-from">' +
                 (rpSide === 'out' ? '我 发出' : XZ.esc(nm()) + ' 发出') + '</span>' +
                 '<span class="rp-date">' + rpDay + '</span></div>' +
-                '</div></div></div>' });
+                (rp.bonus ? '<div class="rp-bonus">另搭一件 · ' + XZ.esc(rp.bonus.name) + '</div>' : '') +
+                rpActs +
+                '</div></div>' +
+                (rpReps ? '<div class="rp-reps">' + rpReps + '</div>' : '') +
+                '</div>' });
             return;
           }
           /* 一起听 2026-11-26 退场：老档里残留的邀请消息降级成一行系统文字，
@@ -7179,7 +7202,9 @@
         }
         XZ.holdPress(card, {
           ms: 550,
-          hit: function () {
+          hit: function (e) {
+            /* 拒收假键上的按压不算长按退回（点它是小戏，不是退回）。 */
+            if (e && e.target && e.target.closest && e.target.closest('[data-rpno]')) return null;
             var m = rpMsgById(id);
             return (m && m.rp && m.from !== 'me' && (m.rp.status || 'pending') === 'pending')
               ? { id: id } : null;
@@ -7191,9 +7216,36 @@
               .then(function (yes) { if (yes) rpReturn(rpMsgById(id)); });
           }
         });
-        card.addEventListener('click', function () {
+        card.addEventListener('click', function (ev) {
+          var noBtn = ev.target && ev.target.closest ? ev.target.closest('[data-rpno]') : null;
           var m = rpMsgById(id);
           if (!m || !m.rp || (m.rp.status || 'pending') !== 'pending') return;
+          /* 拒收是假键（2026-12-20 用户口径：红包也「假装可以拒收」）：
+             必须挡在「整卡＝领取」前面；点下去键真的收起，安静 1.2~2.4 秒再让
+             rpRefuse 记一拍——这段空白不写 payload，写了会重画把键闪回来。 */
+          if (noBtn) {
+            ev.stopPropagation();
+            if (noBtn.disabled || (m.rp.no && m.rp.no.pend)) return;
+            if (m.from === 'me' || !m.rp.no) return;
+            m.rp.no.pend = 1;
+            XZ.touch();
+            var cidNo = XZ.contactId();
+            setTimeout(function () {
+              var res = XZ.rpRefuse(cidNo, m.id);
+              if (res && res.done && XZ.sound && XZ.sound.cardSearch) {
+                try { XZ.sound.cardSearch('land', cidNo); } catch (e) {}
+              }
+              /* rpRefuse 自己清 pend 并写 n；拿不到结果时才由这里放回，不做死键。 */
+              if (!res) {
+                var ms = (XZ.chat(cidNo) || {}).msgs || [];
+                var mm = null;
+                ms.forEach(function (x) { if (x && x.id === m.id) mm = x; });
+                var np = mm && mm.rp;
+                if (np && np.no) { np.no.pend = 0; XZ.touch(); }
+              }
+            }, 1200 + Math.floor(Math.random() * 1200));
+            return;
+          }
           if (m.from === 'me') { XZ.toast('等待 ' + XZ.taWord() + ' 领取'); return; }
           rpClaim(m);
         });
@@ -7956,40 +8008,38 @@
           keepX = stkRowX[rowKeyNow] || 0;
         }
 
-        /* 布局照 yanio 表情包页（2026-12-18）：顶栏只剩「发送后关闭 → 表情包 → 档位钮/管理/收起」；
-           下面左边竖排分类轨（.stk-rail > .stk-cats），右边是书页签 + 类名/张数/大 emoji 切换
-           + 分组 chips + 网格。原来的分类横排/切书在顶栏换成这一副，类名与所有既有钩子不改。 */
+        /* 布局按序字卡自己的 UI 来（2026-12-20 用户：「为什么表情包功能页面ui设计的和 yanio
+           一模一样了，没有根据序字卡ui做设计」）：撤掉 v472 照搬 yanio 的左分类竖轨与居中标题，
+           回到序字卡那套——抬头左题右钮（发送后关闭 / 档位 / 管理 / 收起）→ 书册玻璃分段胶囊
+           → 分类玻璃胶囊页签 → 分组胶囊 chips → 网格玻璃卡；类名与所有既有钩子不改。 */
         var autoClose = XZ.stkAutoClose ? XZ.stkAutoClose() : true;
         var bigOn = XZ.stkBigEmoji ? XZ.stkBigEmoji() : false;
         var mngNow = stk.book === 'mine' && stk.mng;
-        var catCount = countOf(stk.book, stk.cat);
-        var titleRow = '<div class="stk-title">' +
-          '<b>' + XZ.esc(stk.cat) + '</b>' +
-          '<span class="stk-count">' + catCount + ' 张</span>' +
-          (stk.cat === 'emoji'
-            ? '<button class="stk-big' + (bigOn ? ' on' : '') + '" type="button" data-act="stk-big"' +
-              ' aria-pressed="' + (bigOn ? 'true' : 'false') + '"' +
-              ' title="' + (bigOn ? '当前：大透明表情（点击切回小气泡）' : '当前：小气泡（点击切换大透明表情）') + '">' +
-              (bigOn ? '大表情' : '小气泡') + '</button>'
-            : '') +
-          '</div>';
+        /* 分类名与张数已印在分类页签与分组 chips 上，不再另起一行标题（省下的高度留给网格）；
+           小气泡/大表情只在 emoji 类露，收进抬头右侧与发送后关闭同一排胶囊。 */
+        var bigBtn = stk.cat === 'emoji'
+          ? '<button class="stk-big' + (bigOn ? ' on' : '') + '" type="button" data-act="stk-big"' +
+            ' aria-pressed="' + (bigOn ? 'true' : 'false') + '"' +
+            ' title="' + (bigOn ? '当前：大透明表情（点击切回小气泡）' : '当前：小气泡（点击切换大透明表情）') + '">' +
+            (bigOn ? '大表情' : '小气泡') + '</button>'
+          : '';
         p.innerHTML =
           '<div class="stk-hd">' +
+          '<span class="stk-t">表情包</span>' +
+          bigBtn +
           '<button class="stk-auto' + (autoClose ? ' on' : '') + '" type="button" data-act="stk-auto"' +
           ' aria-pressed="' + (autoClose ? 'true' : 'false') + '"' +
           ' title="' + (autoClose ? '发送后自动关闭面板，点击切换为保持打开' : '发送后保持面板打开手动关闭，点击切换为自动关闭') + '">' +
           (autoClose ? '发送后关闭' : '发送后保持') + '</button>' +
-          '<span class="stk-t">表情包</span>' +
           hdModeChip(p) +
           '<button class="stk-mng" type="button" data-act="stk-manage">' +
           (stk.book === 'mine' && stk.mng ? '返回' : '管理') + '</button>' +
           '<button class="stk-x" type="button" data-act="stk-close">收起</button>' +
           '</div>' +
           '<div class="stk-main">' +
-          (catList.length && !mngNow ? '<div class="stk-rail"><div class="stk-cats">' + cats + '</div></div>' : '') +
           '<div class="stk-side">' +
           '<div class="stk-books">' + books + '</div>' +
-          titleRow +
+          (catList.length && !mngNow ? '<div class="stk-cats">' + cats + '</div>' : '') +
           (!mngNow ? chips : '') +
           '<div class="stk-body">' + (mngNow ? myManagerBody() : body) + '</div>' +
           '</div>' +
@@ -9209,6 +9259,12 @@
           '<div class="rp-set-row"><span>每日上限</span>' +
           '<input id="rpAutoDaily" type="number" min="0" step="1" value="' + cfg.daily + '"><i>0＝不限</i></div>' +
           '<p class="rp-set-hint">TA 回话之后按这个概率顺手发一个红包，钱从 TA 的余额里扣（不够也照发）。</p>' +
+          '<div class="rp-sechd"><span>红包卡上的「拒收」小戏</span><span class="rp-secline"></span></div>' +
+          '<div class="rp-set-row"><span>带拒收键</span>' +
+          '<input id="rpNoPct" type="number" min="0" max="100" step="1" value="' + cfg.noPct + '"><i>%</i></div>' +
+          '<div class="rp-set-row"><span>哄几回收下</span>' +
+          '<input id="rpNoRounds" type="number" min="1" max="4" step="1" value="' + cfg.noRounds + '"><i>回</i></div>' +
+          '<p class="rp-set-hint">他发的红包卡上带一枚「拒收」——点了拒不掉：他会哄你几句，最后还是替你收下。0＝不出现。</p>' +
           '<button class="rp-send" type="button" data-act="rp-set-save">保存</button>' +
           '</div>';
         XZ.rpCoverMigrate().then(rpRenderCover);
@@ -9246,10 +9302,14 @@
           var pct = parseFloat(p.querySelector('#rpAutoPct').value);
           var daily = parseInt(p.querySelector('#rpAutoDaily').value, 10);
           var covPct = parseFloat(p.querySelector('#rpCovPct').value);
+          var noPct = parseFloat(p.querySelector('#rpNoPct').value);
+          var noRounds = parseInt(p.querySelector('#rpNoRounds').value, 10);
           if (!isNaN(pct)) XZ.rpAutoCfg().pct = Math.max(0, Math.min(100, pct));
           if (!isNaN(daily)) XZ.rpAutoCfg().daily = Math.max(0, daily);
           /* 只存「用封面」这一格；素纸那格是它的补数，不另存一份（两处真值会打架）。 */
           if (!isNaN(covPct)) XZ.rpAutoCfg().coverPct = Math.max(0, Math.min(100, covPct));
+          if (!isNaN(noPct)) XZ.rpAutoCfg().noPct = Math.max(0, Math.min(100, Math.round(noPct)));
+          if (!isNaN(noRounds)) XZ.rpAutoCfg().noRounds = Math.max(1, Math.min(4, Math.round(noRounds)));
           XZ.touch();
           XZ.toast('设置存好了。');
           rp.set = false;
@@ -9456,7 +9516,10 @@
              缺格（老调用方／量具自己拼的 cfg）按 100 走，与改制前一致。 */
           var covP = typeof cfg.coverPct === 'number' && isFinite(cfg.coverPct) ? cfg.coverPct : 100;
           var ck = Math.random() < (covP / 100) ? XZ.rpCoverPick('in') : '';
-          XZ.push('ta', wish, { kind: 'rp', rp: { fen: fen, wish: wish, status: 'pending', ts: Date.now(), cover: ck ? 1 : 0, coverRef: ck } }, cid);
+          var rpP = { fen: fen, wish: wish, status: 'pending', ts: Date.now(), cover: ck ? 1 : 0, coverRef: ck };
+          /* 出卡这一拍才掷「带不带拒收键」（2026-12-20）：没中就不写 no，照旧一点就收。 */
+          if (XZ.rpNoRoll && XZ.rpNoRoll(cid)) rpP.no = { n: 0 };
+          XZ.push('ta', wish, { kind: 'rp', rp: rpP }, cid);
           XZ.touch();
           rpNotifyRp(cid, XZ.rpFen(fen));
         }, 800 + Math.random() * 1400);

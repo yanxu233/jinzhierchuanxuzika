@@ -48,6 +48,88 @@
   /* 原生 APK 里通知能力由 Capacitor LocalNotifications 提供（不靠 Web Notification API，
      Android WebView 那套本来就不可用）。普通浏览器照旧走 Notification。 */
   function supported() { return (XZ.native && XZ.native.available) || 'Notification' in window; }
+  /* 网页端权限四态（2026-12-20，网页 / APK 分开设计）：APK 读原生缓存，浏览器读 Notification.permission。
+     设置页的「后台通知」卡和申请链共用这一把尺，别再各处自拼。 */
+  function webPermState() {
+    try {
+      if (typeof Notification === 'undefined' || !('Notification' in window)) return 'unsupported';
+      var p = Notification.permission;
+      if (p === 'granted') return 'granted';
+      if (p === 'denied') return 'denied';
+      return 'default';
+    } catch (e) { return 'unsupported'; }
+  }
+  function permState() {
+    if (XZ.native && XZ.native.available) {
+      var p = XZ.native.permCache ? XZ.native.permCache() : 'default';
+      return p === 'granted' ? 'granted' : p === 'denied' ? 'denied' : (p === 'unsupported' ? 'unsupported' : 'default');
+    }
+    return webPermState();
+  }
+  /* 通知被点以后的直达地址（2026-12-20）：浏览器通知走 Service Worker 冷启动时
+     只能靠 URL 带路，路由那边接 ?cid= / ?open= 两个参数。 */
+  function targetUrlOf(o) {
+    var base = '';
+    try { base = location.origin + location.pathname; } catch (e) { base = ''; }
+    var letter = o && o.letter ? String(o.letter) : '';
+    if (letter) return base + '#/letter?open=' + encodeURIComponent(letter);
+    var cid = cidOf(o);
+    if (cid && (o.src === 'chat' || !o.src)) return base + '#/home?cid=' + encodeURIComponent(cid);
+    if (o && o.src === 'letter') return base + '#/letter';
+    return base + '#/home';
+  }
+  function notifDataOf(o) {
+    return {
+      xz: 1,
+      cid: cidOf(o) || '',
+      src: (o && o.src) || '',
+      letter: (o && o.letter) || '',
+      url: targetUrlOf(o)
+    };
+  }
+  /* 取 Service Worker 注册：手机 Chrome / 主屏 PWA 不允许页面里直接 new Notification，
+     只能经 registration.showNotification 弹（桌面两条都能走，优先 SW 便于点通知回话）。
+     拿不到（未注册 / 隐私模式 / 老浏览器 / APK）就回 null，由调用方退回页面 Notification。 */
+  function swRegReady() {
+    return new Promise(function (resolve) {
+      if (XZ.native && XZ.native.available) { resolve(null); return; }
+      if (typeof navigator === 'undefined' || !navigator.serviceWorker) { resolve(null); return; }
+      var settled = false;
+      function fin(reg) { if (settled) return; settled = true; resolve(reg || null); }
+      try {
+        var sw = navigator.serviceWorker;
+        var p = typeof sw.getRegistration === 'function' ? sw.getRegistration() : null;
+        if (p && typeof p.then === 'function') {
+          p.then(function (r) {
+            if (r) { fin(r); return; }
+            if (sw.ready && typeof sw.ready.then === 'function') sw.ready.then(fin, function () { fin(null); });
+            else fin(null);
+          }, function () {
+            if (sw.ready && typeof sw.ready.then === 'function') sw.ready.then(fin, function () { fin(null); });
+            else fin(null);
+          });
+        } else if (sw.ready && typeof sw.ready.then === 'function') {
+          sw.ready.then(fin, function () { fin(null); });
+        } else fin(null);
+      } catch (e) { fin(null); }
+      setTimeout(function () { fin(null); }, 2500);
+    });
+  }
+  /* SW showNotification 的降级阶梯：个别手机浏览器不认 image 或 dataURL 头像，
+     剥一层再试，实在不行才退回页面 Notification。 */
+  function swShow(reg, title, opts) {
+    var tries = [opts];
+    if (opts.image) {
+      tries.push({ body: opts.body, icon: opts.icon, tag: opts.tag, badge: opts.badge, data: opts.data });
+    }
+    tries.push({ body: opts.body, tag: opts.tag, data: opts.data });
+    function step(i) {
+      if (i >= tries.length) return Promise.reject(new Error('sw-show-failed'));
+      return Promise.resolve().then(function () { return reg.showNotification(title, tries[i]); })
+        .catch(function () { return step(i + 1); });
+    }
+    return step(0);
+  }
   function maxRows() { return S().deskPopRows === 1 ? 1 : 2; }
   function closeBtnOn() { return S().deskPopClose === true; }
 
@@ -557,27 +639,48 @@
       return true;
     }
     if (!document.hidden) return false;
-    if (!supported() || Notification.permission !== 'granted') return false;
+    if (!supported() || webPermState() !== 'granted') return false;
     var tag = o.tag || 'xuzika';
     if (perMsgOn()) tag = tag + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-    function show(image, avatar) {
-      if (!document.hidden) return false;
+    /* 繁體模式（2026-11-21）：后台通知不是 DOM，观察器盖不到——拼串时显式过显示层转换
+       （XZ.lang.conv 在简体档原样返回）。前台横幅是 DOM，由 lang.js 的观察器自己接。 */
+    var disp = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
+    var title = disp(o.title || '序字卡');
+    var body = disp(clean(o.body));
+    var data = notifDataOf(o);
+    /* 页面内 Notification 兜底（桌面浏览器 / 没有 SW 的环境）：点通知照旧聚焦并直达。 */
+    function showViaPage(opts) {
       try {
-        /* 繁體模式（2026-11-21）：后台通知不是 DOM，观察器盖不到——拼串时显式过显示层转换
-           （XZ.lang.conv 在简体档原样返回）。前台横幅是 DOM，由 lang.js 的观察器自己接。
-           icon 走同一枚联系人头像（dataURL），不再固定画应用图标；badge 留给状态栏那枚单色图。 */
-        var disp = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
-        var opts = { body: disp(clean(o.body)), icon: avatar || 'icon.svg', tag: tag, badge: 'icon.svg' };
-        if (image) opts.image = image;
-        var n = new Notification(disp(o.title || '序字卡'), opts);
+        var n = new Notification(title, opts);
         n.onclick = function () {
           try { window.focus(); } catch (e) {}
-          try { if (o.action) o.action(); } catch (e) {}
-          n.close();
+          try {
+            if (data.letter && XZ.notify.openLetter) XZ.notify.openLetter(data.letter);
+            else if (o.action) o.action();
+            else if (data.cid && XZ.notify.openChat) XZ.notify.openChat(data.cid);
+          } catch (e) {}
+          try { n.close(); } catch (e) {}
         };
         setTimeout(function () { try { n.close(); } catch (e) {} }, 12000);
         return true;
       } catch (e) { return false; }
+    }
+    function show(image, avatar) {
+      if (!document.hidden) return false;
+      /* icon 走同一枚联系人头像（dataURL），不再固定画应用图标；badge 留给状态栏那枚单色图。 */
+      var opts = { body: body, icon: avatar || 'icon.svg', tag: tag, badge: 'icon.svg', data: data };
+      if (image) opts.image = image;
+      /* 手机浏览器（Chrome Android / 主屏 PWA）的页面 Notification 构造器会直接抛错，
+         必须先走 Service Worker 的 showNotification；桌面浏览器也优先走它，点通知能回到页面。 */
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker
+        && typeof navigator.serviceWorker.getRegistration === 'function') {
+        swRegReady().then(function (reg) {
+          if (!reg || typeof reg.showNotification !== 'function') { showViaPage(opts); return; }
+          swShow(reg, title, opts).catch(function () { showViaPage(opts); });
+        }, function () { showViaPage(opts); });
+        return true;
+      }
+      return showViaPage(opts);
     }
     /* 带图的通知要先把 IndexedDB 钥匙换成地址（异步），地址取不到就退回纯文字。
        这里**必须**用 idbGet（默认把图片 Blob 转回 data:），不能用 media.url 换出的
@@ -669,8 +772,30 @@
     ask: function () {
       if (XZ.native && XZ.native.available) return XZ.native.ask();
       if (!supported()) return Promise.resolve('unsupported');
-      if (Notification.permission === 'granted') return Promise.resolve('granted');
-      try { return Notification.requestPermission(); } catch (e) { return Promise.resolve('denied'); }
+      var p0 = webPermState();
+      if (p0 === 'granted') return Promise.resolve('granted');
+      if (p0 === 'denied') return Promise.resolve('denied');
+      /* 手机浏览器授权回调有时不落地：同时听回调 / Promise / 权限位轮询，最多等 12 秒。 */
+      return new Promise(function (resolve) {
+        var done = false, iv = null, to = null;
+        function fin(v) {
+          if (done) return;
+          done = true;
+          if (iv) clearInterval(iv);
+          if (to) clearTimeout(to);
+          var p = (v === 'granted' || v === 'denied') ? v : webPermState();
+          resolve(p === 'granted' ? 'granted' : p === 'denied' ? 'denied' : (p === 'unsupported' ? 'unsupported' : 'default'));
+        }
+        try {
+          var ret = Notification.requestPermission(function (r) { fin(r); });
+          if (ret && typeof ret.then === 'function') ret.then(function (r) { fin(r); }, function () { fin(webPermState()); });
+        } catch (e) { fin(webPermState()); return; }
+        iv = setInterval(function () {
+          var p = webPermState();
+          if (p === 'granted' || p === 'denied') fin(p);
+        }, 400);
+        to = setTimeout(function () { fin(webPermState()); }, 12000);
+      });
     },
     /* 聊天类横幅点头条的统一落点（2026-11-19）：
        先切到**那一位**再切页。旧口径只 XZ.go('chuanxun')——人已经在聊天页时
@@ -728,7 +853,33 @@
     perm: function () {
       if (XZ.native && XZ.native.available) return XZ.native.permCache();
       if (!supported()) return 'unsupported';
-      return Notification.permission;
+      return webPermState();
+    },
+    /* 网页端权限四态（granted / default / denied / unsupported）：设置页那张「后台通知」卡用。 */
+    permState: permState,
+    /* 网页端「发一条系统通知」测试（2026-12-20）：与后台消息同一条 SW 通道，
+       但不受 document.hidden 限制——在设置页里点一下就能看见通知长什么样。 */
+    testBg: function (o) {
+      o = o || {};
+      if (XZ.native && XZ.native.available) return Promise.resolve('unsupported');
+      if (!supported() || webPermState() !== 'granted') return Promise.resolve('noperm');
+      var title = (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(o.title || '通知测试') : (o.title || '通知测试');
+      var body = (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(o.body || '后台通知能弹出来，就长这样。') : (o.body || '后台通知能弹出来，就长这样。');
+      var opts = {
+        body: body, icon: o.icon || 'icon.svg', badge: 'icon.svg',
+        tag: o.tag || ('xuzika-test-' + Date.now()), data: notifDataOf(o)
+      };
+      function pageTry() {
+        try { new Notification(title, opts); return 'ok'; } catch (e) { return 'fail'; }
+      }
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker
+        && typeof navigator.serviceWorker.getRegistration === 'function') {
+        return swRegReady().then(function (reg) {
+          if (!reg || typeof reg.showNotification !== 'function') return pageTry();
+          return swShow(reg, title, opts).then(function () { return 'ok'; }, function () { return pageTry(); });
+        }, pageTry);
+      }
+      return Promise.resolve(pageTry());
     },
     /* 通知测试：前台弹一条横幅（这条**必须**走横幅，否则测不出东西）；
        后台没权限/没开就把原因说清楚，别让人干按没反应。 */
@@ -752,6 +903,25 @@
       return el ? 'fg' : 'fg-dup';
     }
   };
+
+  /* Service Worker 通知被点（2026-12-20）：活着的页面由 SW 经 postMessage 送回这一拍，
+     直达对应会话或信件；页面没开时 SW 自己 openWindow 带 ?cid= / ?open= 的地址，路由接住。 */
+  (function () {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.serviceWorker
+        || typeof navigator.serviceWorker.addEventListener !== 'function') return;
+      navigator.serviceWorker.addEventListener('message', function (ev) {
+        var d = ev && ev.data;
+        if (!d || d.type !== 'xz:notify-click') return;
+        var p = d.data || {};
+        try {
+          if (p.letter && XZ.notify.openLetter) XZ.notify.openLetter(p.letter);
+          else if (p.cid && XZ.notify.openChat) XZ.notify.openChat(p.cid);
+          else if (p.url) location.href = p.url;
+        } catch (e) {}
+      });
+    } catch (e) {}
+  })();
 
   /* 页级老口径保留：给「当前就在这一页看」的调用点用（信箱页不弹信箱横幅）。
      会话级判据并进 fg / send，两者不会互相漏。 */

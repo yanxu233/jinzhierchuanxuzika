@@ -1,14 +1,17 @@
 /* ===========================================================
-   _smoke_lib_move_kind.cjs — 字卡库「移出」只列同类分组（2026-12-03）
-   用户两条：「移动主字卡的字卡时，表情包、emoji 的分组都混在一起了，
-   本该只能移到主字卡的分组里」；「移到表情包里面显示什么都没有，
-   原来的字也没了，图片是损坏的」。
-   守四件事：
-     ① 主字卡组的「移出」清单只列主字卡组（不再混 emoji／表情包／语音…）；
-     ② 表情包／图片两本同吃 idb 钥匙，可以互搬；不许搬进字类组；
-     ③ 历史坏账（文字被搬进图组／语音组）按文字卡画出来，不再是破图，
-        且能再搬回字类组；
-     ④ 真搬一次仍走得通（源组 -1、目标组 +1）。
+   _smoke_lib_move_kind.cjs — 字卡库「移出／复制」跨分类自由搬（2026-12-20）
+   用户：「字卡库里主字卡里的字卡要可以移动颜文字或者拍一拍那」
+         「补全更多自由一点的功能」。
+   守七件事：
+     ① 文字四类（主字卡 / 颜文字 / emoji / 拍一拍）互相自由搬：主字卡能搬进
+        颜文字、拍一拍、emoji，反向也行；表情包／图片／语音不混进字类清单；
+     ② 移出面板按分类给筛选胶囊，还能就地新建目标组（挑分类＋写组名一步搬完），
+        搬进新组后「撤销」把卡还给源组并删掉新建组；
+     ③ 复制也能跨分类（源组不动、目标组多一份、撤销恢复）；
+     ④ 表情包／图片两本同吃 idb 钥匙，可以互搬；不许搬进字类组；
+     ⑤ 历史坏账（文字被搬进图组／语音组）按文字卡画出来，且能搬回字类组；
+     ⑥ 组设置里能整组换类（文字四类互改、表情包↔图片、语音只留语音）；
+     ⑦ 320 窄屏移出面板不横溢、零脚本异常。
    =========================================================== */
 'use strict';
 
@@ -23,7 +26,7 @@ const ROOT = path.resolve(__dirname, '..');
 const PORT_HTTP = 8968;
 const BASE = 'http://127.0.0.1:' + PORT_HTTP + '/index.html';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const PROFILE = path.join(os.tmpdir(), 'xz-libmovekind-' + Date.now());
+const PROFILE = path.join(os.tmpdir(), 'xz-libmovefree-' + Date.now());
 const VW = 430, VH = 920;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -137,8 +140,6 @@ function ok(name, cond, extra) {
     ok('七类分组都建起来了', !!seed.main && !!seed.emoji && !!seed.pic && !!seed.voice, JSON.stringify(seed));
 
     const goCards = async () => {
-      /* 上一步若还停在组详情（st.gid 不为空），先点「‹」退回列表——
-         模块级 st 跨路由还在，直接 go('cards') 会又画出那一组。 */
       await ev(`(function(){var b=document.querySelector('#lgBack');if(b){b.click();return true;}return false;})()`);
       await sleep(150);
       await ev(`XZ.go('home')`);
@@ -152,8 +153,6 @@ function ok(name, cond, extra) {
     };
     const openGroup = async (gid) => {
       await goCards();
-      /* 列表按「分类页签」筛：进组会把 st.cat 定在那组的类，回到列表仍停着，
-         所以先点回目标类的那枚页签，否则只看见上一类的组。 */
       const cat = await ev(`(function(){var g=XZ.groupById(${JSON.stringify(gid)});return g?g.category:'';})()`);
       await ev(`(function(){
         var b=document.querySelector('#libBody [data-c="${cat}"]');
@@ -184,8 +183,24 @@ function ok(name, cond, extra) {
     const moveTargets = async () => ev(`(function(){
       return [].slice.call(document.querySelectorAll('[data-mv]')).map(function(b){return b.dataset.mv;});
     })()`);
+    const clickMv = async (gid) => {
+      await ev(`(function(){
+        var bs=document.querySelectorAll('[data-mv]');
+        for(var i=0;i<bs.length;i++){ if(bs[i].dataset.mv===${JSON.stringify(gid)}){bs[i].click();return true;} }
+        return false;
+      })()`);
+      await sleep(350);
+    };
+    const undoLast = async () => {
+      await ev(`(function(){
+        var ts=document.querySelectorAll('.toast.has-act .toast-act');
+        if(ts.length){ ts[ts.length-1].click(); return true; }
+        return false;
+      })()`);
+      await sleep(350);
+    };
 
-    console.log('\n=== B. 主字卡只能移到主字卡组 ===');
+    console.log('\n=== B. 主字卡可自由搬到颜文字／emoji／拍一拍 ===');
     await openGroup(seed.main);
     await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
     await sleep(150);
@@ -194,23 +209,123 @@ function ok(name, cond, extra) {
     await ev(`document.querySelector('[data-lg-act="move"]').click()`);
     await sleep(250);
     const tMain = await moveTargets();
-    ok('清单里只有另一本主字卡组', tMain.length === 1 && tMain[0] === seed.main2, JSON.stringify(tMain));
-    ok('emoji 组不在清单里', tMain.indexOf(seed.emoji) < 0, JSON.stringify(tMain));
-    ok('表情包组不在清单里', tMain.indexOf(seed.pic) < 0, JSON.stringify(tMain));
-    ok('颜文字/拍一拍组也不在清单里', tMain.indexOf(seed.kao) < 0 && tMain.indexOf(seed.poke) < 0, JSON.stringify(tMain));
+    ok('清单列出主字卡 / 颜文字 / emoji / 拍一拍四类目标组',
+       [seed.main2, seed.kao, seed.emoji, seed.poke].every(function (x) { return tMain.indexOf(x) >= 0; }),
+       JSON.stringify(tMain));
+    ok('表情包／图片／语音组不在清单里',
+       tMain.indexOf(seed.pic) < 0 && tMain.indexOf(seed.img) < 0 && tMain.indexOf(seed.voice) < 0,
+       JSON.stringify(tMain));
     const hintMain = await ev(`(function(){var h=document.querySelector('.ov .sheet .hint');return h?h.textContent:'';})()`);
-    ok('清单抬头说「只列同类分组」', /同类|主字卡/.test(String(hintMain)), String(hintMain));
-    /* 真搬一次：源组 -1、目标组 +1 */
-    await ev(`(function(){
-      var bs=document.querySelectorAll('[data-mv]');
-      for(var i=0;i<bs.length;i++){ if(bs[i].dataset.mv===${JSON.stringify(seed.main2)}){bs[i].click();return;} }
+    ok('抬头说明文字卡可跨分类自由搬', /主字卡/.test(String(hintMain)) && /颜文字/.test(String(hintMain)) && /自由|互搬/.test(String(hintMain)), String(hintMain));
+    const chips = await ev(`(function(){
+      return [].slice.call(document.querySelectorAll('#mvCats [data-mvcat]')).map(function(b){return b.dataset.mvcat;});
     })()`);
-    await sleep(350);
+    ok('面板有分类筛选胶囊（全部＋四类）',
+       chips.length === 5 && chips[0] === 'all' && chips.indexOf('颜文字') >= 0 && chips.indexOf('拍一拍') >= 0,
+       JSON.stringify(chips));
+    await ev(`document.querySelector('#mvCats [data-mvcat="颜文字"]').click()`);
+    await sleep(150);
+    const tKaoOnly = await moveTargets();
+    ok('点「颜文字」胶囊只列颜文字组', tKaoOnly.length === 1 && tKaoOnly[0] === seed.kao, JSON.stringify(tKaoOnly));
+    const chipFocus = await ev(`(function(){var a=document.activeElement;return a?(a.dataset&&a.dataset.mvcat)||'':'';})()`);
+    ok('切胶囊后焦点留在新选中的胶囊上', chipFocus === '颜文字', chipFocus);
+    await ev(`document.querySelector('#mvCats [data-mvcat="all"]').click()`);
+    await sleep(150);
+    ok('点「全部」恢复四类清单', (await moveTargets()).length === 4);
+    /* 真搬一次主字卡 → 另一本主字卡 */
+    await clickMv(seed.main2);
     const moved = await ev(`(function(){
       var s=XZ.groupById(window.__ids.main), t=XZ.groupById(window.__ids.main2);
       return {s:s.cards.length, t:t.cards.length, inT:t.cards.indexOf('一句主卡')>=0, srcHas:s.cards.indexOf('一句主卡')>=0};
     })()`);
-    ok('真搬：源组 -1、目标组 +1', moved.s === 1 && moved.t === 2 && moved.inT === true, JSON.stringify(moved));
+    ok('真搬：源组 -1、目标组 +1', moved.s === 1 && moved.t === 2 && moved.inT === true && moved.srcHas === false, JSON.stringify(moved));
+
+    console.log('\n=== B2. 主字卡 → 颜文字 → 拍一拍（多选与单句两条路） ===');
+    await openGroup(seed.main);
+    await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
+    await sleep(150);
+    await ev(`(function(){ var c=document.querySelector('#libBody .lib-card[data-i="0"]'); if(c)c.click(); })()`);
+    await sleep(120);
+    await ev(`document.querySelector('[data-lg-act="move"]').click()`);
+    await sleep(250);
+    await clickMv(seed.kao);
+    const m2k = await ev(`(function(){
+      var s=XZ.groupById(window.__ids.main), t=XZ.groupById(window.__ids.kao);
+      return {s:s.cards.length, t:t.cards.length, inT:t.cards.indexOf('第二句')>=0, srcHas:s.cards.indexOf('第二句')>=0};
+    })()`);
+    ok('主字卡多选移进颜文字组', m2k.s === 0 && m2k.t === 2 && m2k.inT === true && m2k.srcHas === false, JSON.stringify(m2k));
+    /* 颜文字组里单句点开 → 移出 → 拍一拍组 */
+    await openGroup(seed.kao);
+    await ev(`(function(){ var c=document.querySelector('#libBody .lib-card[data-i="1"]'); if(c)c.click(); return true; })()`);
+    await sleep(250);
+    const cardHint = await ev(`(function(){
+      var rows=[].slice.call(document.querySelectorAll('.sheet-bd .row'));
+      var r=rows.find(function(x){return /移到别组/.test(x.textContent);});
+      return r?r.textContent:'';
+    })()`);
+    ok('单句面板说明文字卡可跨分类互搬', /主字卡/.test(cardHint) && /颜文字/.test(cardHint) && /拍一拍/.test(cardHint), cardHint);
+    await ev(`document.querySelector('#edMove').click()`);
+    await sleep(250);
+    await clickMv(seed.poke);
+    const k2p = await ev(`(function(){
+      var s=XZ.groupById(window.__ids.kao), t=XZ.groupById(window.__ids.poke);
+      return {s:s.cards.length, t:t.cards.length, inT:t.cards.indexOf('第二句')>=0, srcHas:s.cards.indexOf('第二句')>=0};
+    })()`);
+    ok('颜文字单句移进拍一拍组', k2p.s === 1 && k2p.t === 2 && k2p.inT === true && k2p.srcHas === false, JSON.stringify(k2p));
+
+    console.log('\n=== B3. 移出面板就地新建目标组（拍一拍）＋撤销 ===');
+    await openGroup(seed.main2);
+    await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
+    await sleep(150);
+    await ev(`(function(){ var c=document.querySelector('#libBody .lib-card[data-i="0"]'); if(c)c.click(); })()`);
+    await sleep(120);
+    await ev(`document.querySelector('[data-lg-act="move"]').click()`);
+    await sleep(250);
+    const newForm = await ev(`(function(){
+      return {box:!!document.querySelector('#mvNew'), cats:[].slice.call(document.querySelectorAll('#mvNewCat [data-mvnewcat]')).map(function(b){return b.dataset.mvnewcat;}), name:!!document.querySelector('#mvNewName'), go:!!document.querySelector('#mvNewGo')};
+    })()`);
+    ok('移出面板带「新建一组」表单与四类选择',
+       newForm.box && newForm.name && newForm.go && newForm.cats.length === 4 && newForm.cats.indexOf('拍一拍') >= 0,
+       JSON.stringify(newForm));
+    await ev(`document.querySelector('#mvNewCat [data-mvnewcat="拍一拍"]').click()`);
+    await ev(`(function(){var i=document.querySelector('#mvNewName');i.value='新拍组';return i.value;})()`);
+    await ev(`document.querySelector('#mvNewGo').click()`);
+    await sleep(400);
+    const made = await ev(`(function(){
+      var gs=XZ.groups().filter(function(x){return x.name==='新拍组';});
+      var ng=gs[0]||null;
+      var src=XZ.groupById(window.__ids.main2);
+      if(ng) window.__newGid=ng.id;
+      return {n:gs.length, cat:ng?ng.category:'', cards:ng?ng.cards.slice():[], scope:ng?ng.scope:'',
+              srcLen:src.cards.length, srcHas:src.cards.indexOf('别处一句')>=0, gid:ng?ng.id:''};
+    })()`);
+    ok('新建拍一拍组并搬入选中的卡',
+       made.n === 1 && made.cat === '拍一拍' && made.cards.length === 1 && made.cards[0] === '别处一句' &&
+       made.scope === 'public' && made.srcLen === 1 && made.srcHas === false, JSON.stringify(made));
+    await undoLast();
+    const undone = await ev(`(function(){
+      var ng=XZ.groupById(window.__newGid);
+      var src=XZ.groupById(window.__ids.main2);
+      return {gone:!ng, srcLen:src.cards.length, back:src.cards.indexOf('别处一句')>=0};
+    })()`);
+    ok('撤销：新组删掉、原卡回到源组', undone.gone === true && undone.srcLen === 2 && undone.back === true, JSON.stringify(undone));
+
+    console.log('\n=== B4. 跨分类复制（源组不动，目标组多一份） ===');
+    await openGroup(seed.main2);
+    await ev(`(function(){ var c=document.querySelector('#libBody .lib-card[data-i="0"]'); if(c)c.click(); return true; })()`);
+    await sleep(250);
+    await ev(`document.querySelector('#edCopyTo').click()`);
+    await sleep(250);
+    await clickMv(seed.emoji);
+    const cp = await ev(`(function(){
+      var s=XZ.groupById(window.__ids.main2), t=XZ.groupById(window.__ids.emoji);
+      return {s:s.cards.length, t:t.cards.length, inT:t.cards.indexOf('别处一句')>=0, srcHas:s.cards.indexOf('别处一句')>=0};
+    })()`);
+    ok('主字卡复制到 emoji 组：源组不动、目标组 +1',
+       cp.s === 2 && cp.t === 3 && cp.inT === true && cp.srcHas === true, JSON.stringify(cp));
+    await undoLast();
+    const cpUndo = await ev(`XZ.groupById(window.__ids.emoji).cards.length`);
+    ok('撤销复制：emoji 组回到 2 张', cpUndo === 2, String(cpUndo));
 
     console.log('\n=== C. 表情包↔图片互通，不许进字类组 ===');
     await openGroup(seed.pic);
@@ -222,13 +337,14 @@ function ok(name, cond, extra) {
     await sleep(250);
     const tPic = await moveTargets();
     ok('图组能搬去「图片」组', tPic.indexOf(seed.img) >= 0, JSON.stringify(tPic));
-    ok('图组不列字类组', tPic.indexOf(seed.main) < 0 && tPic.indexOf(seed.emoji) < 0, JSON.stringify(tPic));
+    ok('图组不列字类组', tPic.indexOf(seed.main) < 0 && tPic.indexOf(seed.emoji) < 0 && tPic.indexOf(seed.kao) < 0, JSON.stringify(tPic));
     ok('图组不列语音组', tPic.indexOf(seed.voice) < 0, JSON.stringify(tPic));
+    const picNewCats = await ev(`[].slice.call(document.querySelectorAll('#mvNewCat [data-mvnewcat]')).map(function(b){return b.dataset.mvnewcat;})`);
+    ok('图组新建分类只给表情包／图片', picNewCats.length === 2 && picNewCats.indexOf('表情包') >= 0 && picNewCats.indexOf('图片') >= 0, JSON.stringify(picNewCats));
     await ev(`XZ.closeSheet()`);
 
-    console.log('\n=== D. 历史坏账：文字落进图组按字画出来 ===');
+    console.log('\n=== D. 历史坏账：文字落进图组按字画出来，也能搬回字类 ===');
     const stray = await ev(`(function(){
-      /* 用户之前搬进去的那一类：纯文字躺在表情包组里 */
       var g = XZ.groupById(window.__ids.pic);
       XZ.addCards(g.id, ['搬错的字']);
       return g.cards.indexOf('搬错的字');
@@ -251,7 +367,39 @@ function ok(name, cond, extra) {
     ok('不再画成破图（没有 img[data-ref=文字]）', picDom.brokenImg === false, JSON.stringify(picDom));
     ok('真图片照旧是 img', picDom.goodImg === true);
     ok('文字卡没被标成缺图', picDom.strayMissing === false);
-    /* 能搬回字类组 */
+    /* 混合选（真图 + 文字坏账）不能一起搬：不给新建组表单，明说先分开 */
+    await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
+    await sleep(150);
+    await ev(`(function(){
+      var b=document.querySelector('#libBody .lib-cards');
+      var a=b.querySelector('.lib-img[data-i="0"]'); if(a)a.click();
+      var t=b.querySelector('.lib-card[data-i="${stray}"]'); if(t)t.click();
+      return true;
+    })()`);
+    await sleep(150);
+    await ev(`document.querySelector('[data-lg-act="move"]').click()`);
+    await sleep(250);
+    const mixed = await ev(`(function(){
+      return {targets:document.querySelectorAll('[data-mv]').length,
+              newBox:!!document.querySelector('#mvNew'),
+              hint:(document.querySelector('.ov .sheet .hint')||{}).textContent||''};
+    })()`);
+    ok('文字与字节混选时不给目标组与新建表单', mixed.targets === 0 && mixed.newBox === false && /混着文字和字节/.test(mixed.hint), JSON.stringify(mixed));
+    await ev(`XZ.closeSheet()`);
+    await sleep(120);
+    /* 退出多选再点坏账文字卡：复制说明按当前分类写（表情包/图片），不写文字卡跨分类 */
+    await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
+    await sleep(150);
+    await ev(`(function(){ var c=document.querySelector('#libBody .lib-card[data-i="${stray}"]'); if(c)c.click(); return true; })()`);
+    await sleep(250);
+    const strayCopyHint = await ev(`(function(){
+      var rows=[].slice.call(document.querySelectorAll('.sheet-bd .row'));
+      var r=rows.find(function(x){return /复制到别组/.test(x.textContent);});
+      return r?r.textContent:'';
+    })()`);
+    ok('表情包组里单句复制说明写「表情包与图片可以互拷」', /表情包与图片可以互拷/.test(strayCopyHint), strayCopyHint);
+    await ev(`XZ.closeSheet()`);
+    await sleep(120);
     await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
     await sleep(150);
     await ev(`(function(){ var c=document.querySelector('#libBody .lib-card[data-i="${stray}"]'); if(c)c.click(); })()`);
@@ -259,11 +407,17 @@ function ok(name, cond, extra) {
     await ev(`document.querySelector('[data-lg-act="move"]').click()`);
     await sleep(250);
     const tStray = await moveTargets();
-    ok('坏账文字能搬回主字卡组', tStray.indexOf(seed.main) >= 0, JSON.stringify(tStray));
+    ok('坏账文字能搬进任意字类组（含主字卡／颜文字／拍一拍）',
+       tStray.indexOf(seed.main) >= 0 && tStray.indexOf(seed.kao) >= 0 && tStray.indexOf(seed.poke) >= 0, JSON.stringify(tStray));
     ok('坏账文字不再被列去表情包/图片组', tStray.indexOf(seed.pic) < 0 && tStray.indexOf(seed.img) < 0, JSON.stringify(tStray));
-    await ev(`XZ.closeSheet()`);
+    await clickMv(seed.kao);
+    const fixed = await ev(`(function(){
+      var p=XZ.groupById(window.__ids.pic), k=XZ.groupById(window.__ids.kao);
+      return {pLen:p.cards.length, pHas:p.cards.indexOf('搬错的字')>=0, kHas:k.cards.indexOf('搬错的字')>=0};
+    })()`);
+    ok('坏账文字搬回颜文字组', fixed.pLen === 1 && fixed.pHas === false && fixed.kHas === true, JSON.stringify(fixed));
 
-    console.log('\n=== E. 语音组里的坏账同样按字画 ===');
+    console.log('\n=== E. 语音组：坏账按字画、语音只进语音组 ===');
     await ev(`XZ.addCards(window.__ids.voice, ['语音组里的字'])`);
     await openGroup(seed.voice);
     const voiceDom = await ev(`(function(){
@@ -274,8 +428,86 @@ function ok(name, cond, extra) {
     })()`);
     ok('语音组里的文字按文字卡露出', voiceDom.hasText === true, JSON.stringify(voiceDom));
     ok('真语音条仍是语音卡', voiceDom.voiceCount === 1, JSON.stringify(voiceDom));
+    await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
+    await sleep(150);
+    await ev(`(function(){ var c=document.querySelector('#libBody .lib-voice[data-i="0"]'); if(c)c.click(); })()`);
+    await sleep(120);
+    await ev(`document.querySelector('[data-lg-act="move"]').click()`);
+    await sleep(250);
+    const tVoice = await moveTargets();
+    ok('语音卡不列字类组／图组', tVoice.indexOf(seed.main) < 0 && tVoice.indexOf(seed.pic) < 0, JSON.stringify(tVoice));
+    const voiceNewCats = await ev(`[].slice.call(document.querySelectorAll('#mvNewCat [data-mvnewcat]')).map(function(b){return b.dataset.mvnewcat;})`);
+    ok('语音新建分类只留语音', voiceNewCats.length === 1 && voiceNewCats[0] === '语音', JSON.stringify(voiceNewCats));
+    await ev(`XZ.closeSheet()`);
 
-    console.log('\n=== F. 零异常 ===');
+    console.log('\n=== F. 组设置整组换类 ===');
+    await openGroup(seed.main2);
+    await ev(`document.querySelector('#lgSet').click()`);
+    await sleep(250);
+    const gsMain = await ev(`(function(){
+      return {title:(document.querySelector('.sheet-hd b')||{}).textContent||'',
+              cats:[].slice.call(document.querySelectorAll('#gsCat [data-v]')).map(function(b){return b.dataset.v;}),
+              on:((document.querySelector('#gsCat button.on')||{}).dataset||{}).v||''};
+    })()`);
+    ok('主字卡组设置里有四类可换（默认停在主字卡）',
+       /这一组的设置/.test(gsMain.title) && gsMain.cats.length === 4 && gsMain.on === '主字卡', JSON.stringify(gsMain));
+    await ev(`document.querySelector('#gsCat [data-v="颜文字"]').click()`);
+    await sleep(350);
+    const gsAfter = await ev(`(function(){
+      var g=XZ.groupById(window.__ids.main2);
+      return {cat:g.category, n:g.cards.length, title:(document.querySelector('.sheet-hd b')||{}).textContent||'',
+              on:((document.querySelector('#gsCat button.on')||{}).dataset||{}).v||'',
+              hasCat:!!document.querySelector('#gsCat')};
+    })()`);
+    ok('整组从主字卡改成颜文字：卡片一张不丢、设置面板同步',
+       gsAfter.cat === '颜文字' && gsAfter.n === 2 && gsAfter.on === '颜文字' && gsAfter.title === '这一组的设置', JSON.stringify(gsAfter));
+    await ev(`XZ.closeSheet()`);
+    await sleep(150);
+    const detailMeta = await ev(`(function(){var m=document.querySelector('#libBody .lib-gmeta');return m?m.textContent:'';})()`);
+    ok('组详情元信息跟着写「颜文字」', /颜文字/.test(detailMeta), detailMeta);
+    /* 表情包组只能换表情包／图片；语音组没有换类那一格 */
+    await openGroup(seed.pic);
+    await ev(`document.querySelector('#lgSet').click()`);
+    await sleep(250);
+    const gsPic = await ev(`[].slice.call(document.querySelectorAll('#gsCat [data-v]')).map(function(b){return b.dataset.v;})`);
+    ok('表情包组只能换表情包／图片', gsPic.length === 2 && gsPic.indexOf('表情包') >= 0 && gsPic.indexOf('图片') >= 0, JSON.stringify(gsPic));
+    await ev(`document.querySelector('#gsCat [data-v="图片"]').click()`);
+    await sleep(350);
+    ok('表情包组整组改成图片类', await ev(`XZ.groupById(window.__ids.pic).category`) === '图片');
+    await ev(`XZ.closeSheet()`);
+    await sleep(150);
+    await openGroup(seed.voice);
+    await ev(`document.querySelector('#lgSet').click()`);
+    await sleep(250);
+    ok('语音组没有换类那一格', await ev(`!document.querySelector('#gsCat')`) === true);
+    await ev(`XZ.closeSheet()`);
+
+    console.log('\n=== G. 320 窄屏移出面板不横溢 ===');
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false });
+    await sleep(250);
+    await openGroup(seed.kao);
+    await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
+    await sleep(150);
+    await ev(`(function(){ var c=document.querySelector('#libBody .lib-card[data-i="0"]'); if(c)c.click(); })()`);
+    await sleep(120);
+    await ev(`document.querySelector('[data-lg-act="move"]').click()`);
+    await sleep(300);
+    const narrow = await ev(`(function(){
+      var sh=document.querySelector('.ov .sheet');
+      var bd=document.querySelector('.ov .sheet-bd');
+      return {doc:document.documentElement.scrollWidth, iw:window.innerWidth,
+              sw:sh?sh.scrollWidth:0, cw:sh?sh.clientWidth:0,
+              bdw:bd?bd.scrollWidth:0, bdcw:bd?bd.clientWidth:0,
+              newBox:!!document.querySelector('#mvNew')};
+    })()`);
+    ok('320 下移出面板与文档都不横溢',
+       narrow.doc <= narrow.iw + 1 && narrow.sw <= narrow.cw + 1 && narrow.bdw <= narrow.bdcw + 1 && narrow.newBox === true,
+       JSON.stringify(narrow));
+    await ev(`XZ.closeSheet()`);
+    await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
+    await sleep(150);
+
+    console.log('\n=== H. 零异常 ===');
     ok('全程没有脚本异常', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 
     console.log('\n=== 结果：' + pass + '/' + fail + ' ===');

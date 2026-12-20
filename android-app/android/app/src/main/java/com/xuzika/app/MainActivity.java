@@ -1143,6 +1143,32 @@ public class MainActivity extends BridgeActivity {
             runOnUiThread(() -> applyStatusBarColor(color));
         }
 
+        /* ---- 内测门放行记录（2026-12-20）----
+           用户报「每次打开都要重新输入内测密码」：网页把通过记录写在 localStorage，
+           配额满（背景/配图内联图吃满 5MB）或被系统清掉时会静默丢；这一格落在原生
+           SharedPreferences，WebView 存储被清也还认得这台设备过过门。
+           gateOkReset 只清这一格（对应网页 XZ.gate.reset()），不动其它数据。 */
+        @JavascriptInterface
+        public boolean gateOk() {
+            try {
+                return getSharedPreferences(APK_PREFS, MODE_PRIVATE).getBoolean("gate_ok", false);
+            } catch (Throwable e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void gateOkMark() {
+            try {
+                getSharedPreferences(APK_PREFS, MODE_PRIVATE).edit().putBoolean("gate_ok", true).commit();
+            } catch (Throwable ignored) {}
+        }
+
+        @JavascriptInterface
+        public void gateOkReset() {
+            try {
+                getSharedPreferences(APK_PREFS, MODE_PRIVATE).edit().remove("gate_ok").commit();
+            } catch (Throwable ignored) {}
+        }
+
         /* ---- 系统字体放大校准（2026-12-03，iQOO Neo7「莫名其妙默认字体非常大」）----
            手机「字体大小」设成 1.4 档时，WebView 会把网页里的 15px 算成 21px；
            网页侧美化页的「字号」滑杆就一直显得怎么调都大（它还按 CSS px 读）。
@@ -1357,6 +1383,13 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void cancelWake() {
             ui("cancelWake", () -> XzQuickActionReceiver.cancelWake(MainActivity.this));
+        }
+
+        /** 健康提醒预排（2026-12-20）：网页交来未来 48 小时的提醒清单 JSON，
+            原生存盘并用系统闹钟逐条排上；网页进程被收走时到点直接弹通知。 */
+        @JavascriptInterface
+        public void scheduleReminds(final String payload) {
+            ui("scheduleReminds", () -> XzQuickActionReceiver.scheduleReminds(MainActivity.this, payload));
         }
 
         /* ---- 保活体检（2026-12-04）----

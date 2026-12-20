@@ -48,9 +48,10 @@ const notifyBody = appSrc.slice(notifyStart, notifyStart + 16000);
 ok('消息提醒面板里有分段接线（key=notify-panel、headSel=.pcard-hd）',
   /XZ\.sectionSeg\(bd,\s*\{/.test(notifyBody) && /key: 'notify-panel'/.test(notifyBody) &&
   /headSel: '\.pcard-hd'/.test(notifyBody));
-ok('三段＝后台保活 / 系统通知 / 前台弹窗',
+ok('三段＝后台保活 / 后台通知（APK＝系统通知）/ 前台弹窗',
   /n: '后台保活', heads: \['后台保活'\]/.test(notifyBody) &&
-  /n: '系统通知', heads: \['系统通知'\]/.test(notifyBody) &&
+  /n: nativeNotify \? '系统通知' : '后台通知'/.test(notifyBody) &&
+  /heads: \[nativeNotify \? '系统通知（切后台）' : '浏览器后台通知弹窗'\]/.test(notifyBody) &&
   /n: '前台弹窗', heads: \['桌面前台弹窗'\]/.test(notifyBody));
 ok('切段时把弹层滚回顶上（弹层没有 .vbody）',
   /closest\('\.sheet-bd'\)/.test(notifyBody) && /scrollTop = 0/.test(notifyBody));
@@ -122,7 +123,7 @@ const server = http.createServer((req, res) => {
         top: sh?sh.getBoundingClientRect().top:null
       };
     })()`);
-    ok('段条在、三枚页签＝后台保活|系统通知|前台弹窗', b1.bar && b1.labels === '后台保活|系统通知|前台弹窗', b1.labels);
+    ok('段条在、三枚页签＝后台保活|后台通知|前台弹窗（浏览器端）', b1.bar && b1.labels === '后台保活|后台通知|前台弹窗', b1.labels);
     ok('三段都切出来了，默认只开「保活」', b1.segs === 'keep:shown,bg:hidden,desk:hidden', b1.segs);
     ok('页签条在弹层最上面（开层后 .sheet-full 已落位）', b1.top === 0, b1.top);
 
@@ -139,7 +140,7 @@ const server = http.createServer((req, res) => {
     })()`);
     await clickSeg('bg'); await sleep(180);
     const v2 = await vis();
-    ok('点「系统通知」：那张卡出来，保活卡收起', v2.bg && !v2.keep && !v2.desk, v2);
+    ok('点「后台通知」：那张卡出来，保活卡收起', v2.bg && !v2.keep && !v2.desk, v2);
     await clickSeg('desk'); await sleep(180);
     const v3 = await vis();
     ok('点「前台弹窗」：换成横幅那一张卡', v3.desk && !v3.keep && !v3.bg, v3);

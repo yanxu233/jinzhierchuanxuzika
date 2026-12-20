@@ -188,6 +188,7 @@
   var flakes = [], glassFog = [], fogLayer = null, nearSprite = null, bandSprite = null;
   var picRef = '', picImg = null, picPool = [];
   var raf = 0, lastT = 0, lastPaint = 0, r0 = 0, bootTimer = 0, hideTimer = 0, cleanupTimer = 0, slow = 1;
+  var bootHold = false, bootHoldTimer = 0;
   var picSeq = 0;
   /* 开屏三档：image 画用户相册；mix 按图片概率随机二选一；scene 画随机天气窗景。
      天气每次现掷、不落盘；forcedWx 只给 again(type) 的确定性重放用。
@@ -889,6 +890,7 @@
          别把开屏硬关——音频回来发现 fading 就丢了，等于「没有自动播」。
          顺延一拍接着等；念完/被拦/念不出各自有收场，轮不到这里硬关。 */
       bootTimer = setTimeout(function sayOut() {
+        if (bootHold) { bootTimer = setTimeout(sayOut, 1000); return; }
         if (sayBusy) { bootTimer = setTimeout(sayOut, 3000); return; }
         bootTimer = 0;
         sayTrace('auto-out');
@@ -907,7 +909,9 @@
     lastT = 0; r0 = performance.now();
     paintGlass(0, .016);
     raf = requestAnimationFrame(loop);
-    /* 兜底：4.5 秒后无论如何退场（活着时 mount 会摘掉 CSS 兜底）。 */
+    /* 兜底：4.5 秒后无论如何退场（活着时 mount 会摘掉 CSS 兜底）。
+       2026-12-20：首页视图按需分片还在路上时由 app.js 挂 bootHold，hide() 会自行让路（自带 30s 上限），
+       别在内容到齐前把开屏撤掉露出一页空壳。 */
     if (bootTimer) clearTimeout(bootTimer);
     if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
     bootTimer = setTimeout(function () { hide(true); }, 4500);
@@ -1308,17 +1312,53 @@
      通过记录落 localStorage：**这台设备只输一次**，之后刷新、关浏览器重开、
      APK 杀掉进程再进都不再拦（2026-12-01 用户口径：「只需要输入一次密码」；
      此前只落 sessionStorage，每开一次都要重输）。sessionStorage 只作老档迁移。
+     2026-12-20 再补长期 cookie（绕开 localStorage 5MB 配额满写不进）＋ APK 原生
+     SharedPreferences（XZAndroid.gateOk/gateOkMark/gateOkReset），四处任一生效即放行。
      ⚠ 无头/量具（navigator.webdriver）直接放行——几十支 CDP 量具都从冷启动开局，
        不放过全卡在门上；真机浏览器与 APK WebView 都不带这个标记，用户照旧要输。
        判据只认 webdriver，别拿 UA 或时间窗做旁路。
      ⚠ 纯前端门：源码里看得见这串码，它拦的是「随手点开链接的人」，不是逆向。 */
   var GATE_CODE = '425876';
   var GATE_KEY = 'xz-gate-ok';
+  var GATE_COOKIE = 'xz-gate-ok=1; Max-Age=31536000; Path=/; SameSite=Lax';
+  var GATE_COOKIE_CLEAR = 'xz-gate-ok=; Max-Age=0; Path=/; SameSite=Lax';
   var gateEl = null;
+
+  /* 2026-12-20：放行记录再备一枚长期 cookie（不进 localStorage 配额）。
+     病根：localStorage 每 origin 只有 ~5MB，xuzika-pics 里的背景/配图内联 dataURL
+     ＋聊天快照等吃满后，gateMark() 的 setItem 会静默抛错 —— 其余数据在 IndexedDB
+     里照旧好好的，只有这枚十几字节的放行键永远写不进去，于是「每次打开都要重输」。 */
+  function gateCookie() {
+    try {
+      return /(?:^|;\s*)xz-gate-ok=1(?:;|$)/.test(document.cookie || '');
+    } catch (e) { return false; }
+  }
+  function gateCookieSet() {
+    try { document.cookie = GATE_COOKIE; } catch (e) {}
+  }
+  function gateCookieClear() {
+    try { document.cookie = GATE_COOKIE_CLEAR; } catch (e) {}
+  }
+  /* APK 里再落一格原生 SharedPreferences（XZAndroid 新版才有）：WebView 的
+     本地存储/缓存被系统清掉也还认得这台设备过过门。没有桥的浏览器/老包走上面两路。 */
+  function gateNativeRead() {
+    try {
+      return !!(window.XZAndroid && typeof XZAndroid.gateOk === 'function' && XZAndroid.gateOk());
+    } catch (e) { return false; }
+  }
+  function gateNativeSet() {
+    try { if (window.XZAndroid && typeof XZAndroid.gateOk === 'function') XZAndroid.gateOkMark(); } catch (e) {}
+  }
+  function gateNativeClear() {
+    try { if (window.XZAndroid && typeof XZAndroid.gateOk === 'function') XZAndroid.gateOkReset(); } catch (e) {}
+  }
 
   function gatePassed() {
     try { if (navigator.webdriver) return true; } catch (e) {}
     try { if (localStorage.getItem(GATE_KEY) === '1') return true; } catch (e) {}
+    /* localStorage 配额满/被禁时（见 gateCookie 注释）另一路也认，读到顺手补记回去 */
+    if (gateCookie()) { try { localStorage.setItem(GATE_KEY, '1'); } catch (e) {} return true; }
+    if (gateNativeRead()) { gateMark(); return true; }
     /* 老档：以前只落 sessionStorage，这次会话里已经输过的顺手升成长期记录 */
     try { if (sessionStorage.getItem(GATE_KEY) === '1') { gateMark(); return true; } } catch (e) {}
     return false;
@@ -1326,6 +1366,8 @@
   function gateMark() {
     try { localStorage.setItem(GATE_KEY, '1'); } catch (e) {}
     try { sessionStorage.setItem(GATE_KEY, '1'); } catch (e) {}
+    gateCookieSet();
+    gateNativeSet();
   }
 
   /* 退场之后的总入口：没过门就拦，过了照旧出公告卡。
@@ -1443,6 +1485,13 @@
   }
   function hide(force) {
     if (!el || fading) return;
+    /* 2026-12-20：首屏视图分片在途时 app.js 挂着 bootHold——兜底 hide(true) / 首页挂好前的 hide 先让路，
+       半秒后再看一次；首屏挂好那一刻 hold(false) 后由 app.js 正常调 hide() 出场。 */
+    if (bootHold) {
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(function () { hideTimer = 0; hide(force); }, 500);
+      return;
+    }
     /* 寄语点播念着的时候，首页挂好那一下的 hide() 让路——念完（或出错）
        的那一拍自己 hide(true) 收。force（引导传图/调试重放）照旧直接收。 */
     if (sayHold && !force) return;
@@ -1455,9 +1504,18 @@
     dismiss();
   }
 
+  /* 2026-12-20：首页视图分片还在下载时 hold(true) 让 4.5s/7s 兜底钟让路；
+     首屏挂好（或失败）后 hold(false)。自带 30 秒上限，极端情况也绝不会把开屏永久钉住。 */
+  function hold(on) {
+    bootHold = !!on;
+    if (bootHoldTimer) { clearTimeout(bootHoldTimer); bootHoldTimer = 0; }
+    if (bootHold) bootHoldTimer = setTimeout(function () { bootHold = false; bootHoldTimer = 0; }, 30000);
+  }
   XZ.splash = {
     /* 首页挂好了 → 退场（等雪落完这一段） */
     hide: function () { hide(false); },
+    /* 首屏视图分片在途：兜底退场钟先让路（上限 30s） */
+    hold: hold,
     /* 量具/调试：单独把公告卡拉出来看 */
     hello: function () { showHello(); },
     /* 今天那句寄语（量具对句用） */
@@ -1519,10 +1577,12 @@
     on: function () { return !!gateEl; },
     /* 这次会话算不算已经过了（webdriver 恒 true） */
     passed: function () { return gatePassed(); },
-    /* 忘记通过记录（下一次开屏重开门）——长期与老档两处一起清 */
+    /* 忘记通过记录（下一次开屏重开门）——长期、会话、cookie、原生四处一起清 */
     reset: function () {
       try { localStorage.removeItem(GATE_KEY); } catch (e) {}
       try { sessionStorage.removeItem(GATE_KEY); } catch (e) {}
+      gateCookieClear();
+      gateNativeClear();
     }
   };
 

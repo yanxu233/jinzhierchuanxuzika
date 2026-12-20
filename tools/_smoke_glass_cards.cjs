@@ -37,10 +37,10 @@ function ok(name, cond, extra) {
   const themes = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
   const winter = fs.readFileSync(path.join(ROOT, 'css/winter.css'), 'utf8');
   const v464 = css.slice(css.indexOf('v464 · 全站纸面'));
-  ok('v464 全站纸面收玻璃：--paper 半透 + 圆角 16px + 主要卡片组统一玻璃罩',
-    themes.indexOf('--paper:rgba(255,255,255,.78)') >= 0 && themes.indexOf('--radius-paper:16px') >= 0 &&
-    winter.indexOf('--paper:rgba(255,255,255,.76)') >= 0 && v464.indexOf('.lib-list, .lib-cards') >= 0 &&
-    v464.indexOf('backdrop-filter: var(--glass-blur)') >= 0 && v464.indexOf('.lib-cards::before') >= 0);
+  ok('v464 全站纸面卡：--paper 恢复不透 + 圆角 16px + 主要卡片组统一细边软影',
+    themes.indexOf('--paper:#ffffff') >= 0 && themes.indexOf('--paper-2:#fafafa') >= 0 && themes.indexOf('--radius-paper:16px') >= 0 &&
+    winter.indexOf('--paper:#ffffff') >= 0 && v464.indexOf('.lib-list, .lib-cards') >= 0 &&
+    v464.indexOf('box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi)') >= 0 && v464.indexOf('.lib-cards::before') >= 0);
 
   const SERVE = process.env.XZ_SERVE === 'dist' ? path.join(ROOT, 'dist') : ROOT;
   const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: SERVE, stdio: 'ignore' });

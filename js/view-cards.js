@@ -1297,6 +1297,8 @@
           '<details class="lib-help"><summary>使用说明</summary>' +
           '<p class="hint lib-hint">下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「改抽屉」。长按分组可置顶／停用／改书／加抽屉；' +
           '同一句话散在多组时用上面的「跨组查重」。导入在右上角 ⋯；' +
+          '组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；' +
+          '组设置里还能整组换类。' +
           '表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。</p></details>';
 
         bodyEl.querySelectorAll('#libCats button').forEach(function (b) {
@@ -2359,10 +2361,11 @@
       }
 
       /* 多选后「移出／复制」：选一个目标组，把挑中的卡搬过去（源组交给回调删）。
-         目标只列同类（2026-12-03，用户：主字卡只能移进主字卡组，别把
-         表情包／emoji 的分组混在一起）：字类各走各的，表情包与图片同吃
-         字节钥匙可以互搬，语音只进语音组。
-         历史坏账（文字落在图／语音组里）按字算，只列字类组，给一条搬回去的路。
+         2026-12-20（用户：「主字卡里的字卡要可以移动颜文字或者拍一拍那」「补全更多自由一点的功能」）：
+         文字四类（主字卡 / 颜文字 / emoji / 拍一拍）之间可以自由互搬／互拷，
+         清单按分类给筛选页签，也能就地新建目标组；表情包与图片同吃字节钥匙
+         可以互搬，语音只进语音组；历史坏账（文字落在图／语音组里）按字算，
+         只列字类组，给一条搬回去的路。
          目标组同句已有就不重复加——沿用 XZ.addCards 的组内去重口径。 */
       var MOVE_TEXT_CATS = ['主字卡', '颜文字', 'emoji', '拍一拍'];
       function moveCatsFor(fromCat, cards) {
@@ -2375,14 +2378,34 @@
             /* 搬错组的文字：只许回到字类组，别再进图／音组 */
             MOVE_TEXT_CATS.forEach(function (k) { cats[k] = true; });
           } else if (allMedia) {
-            cats[fromCat] = true;
-            if (isPic(fromCat)) { cats['表情包'] = true; cats['图片'] = true; }
+            if (fromCat === '语音') cats['语音'] = true;
+            else { cats['表情包'] = true; cats['图片'] = true; }
           }
           /* 一半字一半字节：两边都不合适，宁可一枚目标都不列 */
         } else {
-          cats[fromCat] = true;
+          /* 文字四类互相自由搬（主字卡也能搬进颜文字／emoji／拍一拍，反过来也行） */
+          MOVE_TEXT_CATS.forEach(function (k) { cats[k] = true; });
         }
         return cats;
+      }
+      function moveCatList(cats) {
+        return XZ.CATS.filter(function (k) { return !!cats[k]; });
+      }
+      /* 一组能改成哪些类：文字四类互通；表情包与图片互通；语音只留语音。
+         历史坏账（文字落进图组）允许改回文字类；混着两类卡的组只留原类。 */
+      function groupCatChoices(g) {
+        var cat = g ? g.category : '主字卡';
+        var arr = (g && g.cards) || [];
+        if (MOVE_TEXT_CATS.indexOf(cat) >= 0) return MOVE_TEXT_CATS.slice();
+        if (cat === '语音') return ['语音'];
+        if (isPic(cat)) {
+          if (!arr.length) return ['表情包', '图片'];
+          var allText = arr.every(function (c) { return !isMediaRef(c); });
+          var allMedia = arr.every(isMediaRef);
+          if (allText) return MOVE_TEXT_CATS.slice();
+          if (allMedia) return ['表情包', '图片'];
+        }
+        return [cat];
       }
       function openMove(picked, done, opts) {
         opts = opts || {};
@@ -2390,85 +2413,184 @@
         var src = XZ.groupById(st.gid);
         var fromCat = src ? src.category : '主字卡';
         var cats = moveCatsFor(fromCat, picked);
+        var catList = moveCatList(cats);
         var others = XZ.groups().filter(function (x) {
           return x.id !== st.gid && cats[x.category];
         });
         var strayFix = (isPic(fromCat) || fromCat === '语音') &&
           picked.length > 0 && picked.every(function (c) { return !isMediaRef(c); });
-        var note = '<p class="hint">' + (strayFix
-          ? '这些是文字，只能放到字类组（主字卡／颜文字／emoji／拍一拍）。'
-          : isPic(fromCat)
-            ? '只列同类分组：表情包与图片可以互搬。'
-            : '只列同类分组：' + XZ.esc(fromCat) + '只' + (copyMode ? '能复制进' : '能搬进') + XZ.esc(fromCat) + '组。' +
-              (copyMode ? '复制过去这边不动。' : '')) + '</p>';
+        var textFree = MOVE_TEXT_CATS.indexOf(fromCat) >= 0 || strayFix;
+        var note = '<p class="hint">' + (!catList.length
+          ? '这批卡混着文字和字节，不能一起搬；先分开再搬。'
+          : textFree
+            ? (strayFix
+              ? '这些是文字，可以放到任意字类组（主字卡／颜文字／emoji／拍一拍）。'
+              : '文字卡可以在主字卡／颜文字／emoji／拍一拍之间自由' + (copyMode ? '复制' : '搬动') + '。' +
+                (copyMode ? '复制过去这边不动。' : ''))
+            : isPic(fromCat)
+              ? '表情包与图片可以互搬；语音只进语音组。' + (copyMode ? '复制过去这边不动。' : '')
+              : '语音只进语音组。' + (copyMode ? '复制过去这边不动。' : '')) + '</p>';
         /* 组多时给一把搜的筛子：一堵墙的名单逐行读小字太苦（言字卡「放入分组」同一课） */
         var many = others.length > 6;
         var actLabel = copyMode ? '复制过去' : '移过去';
+        var activeCat = 'all';
+        var catCount = {};
+        others.forEach(function (x) { catCount[x.category] = (catCount[x.category] || 0) + 1; });
+        var newCat = cats[fromCat] ? fromCat : (catList[0] || fromCat);
         function rowHtml(x) {
           return '<div class="row"><span class="k">' + XZ.esc(x.name) +
             '<small>' + XZ.esc(x.category) + ' · ' + (x.cards || []).length + ' 张</small></span>' +
             '<button class="pbtn ghost" type="button" data-mv="' + XZ.esc(x.id) + '">' + actLabel + '</button></div>';
         }
+        function catsHtml() {
+          if (catList.length <= 1) return '';
+          return '<div class="mv-cats" id="mvCats" role="group" aria-label="目标分类">' +
+            '<button type="button" data-mvcat="all" aria-pressed="' + (activeCat === 'all') + '"' + (activeCat === 'all' ? ' class="on"' : '') + '>全部<i>' + others.length + '</i></button>' +
+            catList.map(function (k) {
+              return '<button type="button" data-mvcat="' + XZ.esc(k) + '" aria-pressed="' + (activeCat === k) + '"' + (activeCat === k ? ' class="on"' : '') + '>' +
+                XZ.esc(k) + '<i>' + (catCount[k] || 0) + '</i></button>';
+            }).join('') + '</div>';
+        }
+        function listHtml(q) {
+          if (!catList.length) return '';
+          var ql = String(q || '').toLowerCase();
+          var hits = others.filter(function (x) {
+            if (activeCat !== 'all' && x.category !== activeCat) return false;
+            if (ql && String(x.name || '').toLowerCase().indexOf(ql) < 0) return false;
+            return true;
+          });
+          if (hits.length) return hits.map(rowHtml).join('');
+          return '<p class="hint">' + (ql
+            ? '没有名字对得上的组。'
+            : (activeCat === 'all' ? '还没有别的可搬分组，可以在下面新建一组。'
+              : '「' + XZ.esc(activeCat) + '」下还没有别的分组，可以在下面新建一组。')) + '</p>';
+        }
+        var newBox = !catList.length ? '' : '<div class="mv-new" id="mvNew">' +
+          '<div class="mv-new-hd">没有合适的组？新建一组再' + (copyMode ? '复制' : '搬') + '过去</div>' +
+          '<div class="field"><span>新组分类</span><div class="lib-catpick mv-new-cats" id="mvNewCat">' +
+          catList.map(function (k) {
+            return '<button type="button" data-mvnewcat="' + XZ.esc(k) + '" aria-pressed="' + (k === newCat) + '"' + (k === newCat ? ' class="on"' : '') + '>' + XZ.esc(k) + '</button>';
+          }).join('') + '</div></div>' +
+          '<div class="mv-new-row">' +
+          '<input class="input" id="mvNewName" maxlength="24" placeholder="组名，比如：晚安" aria-label="新组名" autocomplete="off">' +
+          '<button class="pbtn" type="button" id="mvNewGo">建好并' + (copyMode ? '复制' : '搬') + '过去</button></div></div>';
         XZ.sheet(copyMode ? '复制到哪一组' : '移到哪一组',
           (many
             ? '<div class="field"><span>搜组名</span><input class="input" type="search" id="mvFind" placeholder="比如：晚安" autocomplete="off"></div>'
             : '') +
           note +
-          '<div id="mvList">' +
-          (others.length
-            ? others.map(rowHtml).join('')
-            : '<p class="hint">还没有别的同类分组，先在列表里建一组。</p>') +
-          '</div>',
+          '<div id="mvWrap">' + catsHtml() + '<div id="mvList">' + listHtml('') + '</div></div>' +
+          newBox,
           function (bd) {
-            function renderList(q) {
-              var box = bd.querySelector('#mvList');
-              if (!box) return;
-              var hits = others.filter(function (x) {
-                return !q || String(x.name || '').toLowerCase().indexOf(q) >= 0;
-              });
-              box.innerHTML = hits.length
-                ? hits.map(rowHtml).join('')
-                : '<p class="hint">没有名字对得上的组。</p>';
-              wire(box);
-            }
-            function wire(box) {
-              box.querySelectorAll('[data-mv]').forEach(function (b) {
-                b.addEventListener('click', function () {
-                  /* 再核一道类：清单是按组渲染的，目标组半路改了类也不许搬错。 */
-                  var to = XZ.groupById(b.dataset.mv);
-                  if (!to || !moveCatsFor(fromCat, picked)[to.category]) {
-                    XZ.toast('只能' + (copyMode ? '复制' : '搬') + '进同类分组');
-                    return;
-                  }
-                  var srcBefore = src ? cardsSnap(src.id) : null;
-                  var toBefore = cardsSnap(to.id);
-                  var have = new Set(to.cards || []);
-                  var fresh = picked.filter(function (c) { return !have.has(String(c == null ? '' : c)); });
-                  var n = XZ.addCards(to.id, picked);
-                  XZ.closeSheet();
-                  if (!n) { XZ.toast('那一组里已经有这些了'); return; }
-                  /* 抽屉里挑过这几张的，引用跟着搬到新组；不然搬完就从抽屉里漏掉了。 */
-                  if (!copyMode && src && XZ.drawerMoveCardRef) {
-                    XZ.drawerMoveCardRef(src.id, to.id, fresh);
-                  }
-                  if (done) done();
-                  if (copyMode) {
-                    undoToast('复制过去 ' + n + ' 张', function () { return restoreCards([toBefore]); });
-                  } else {
-                    undoToast('移过去 ' + n + ' 张', function () {
-                      var ok = restoreCards([srcBefore, toBefore]);
-                      if (ok && src && XZ.drawerMoveCardRef) XZ.drawerMoveCardRef(to.id, src.id, fresh);
-                      return ok;
-                    });
-                  }
-                });
-              });
-            }
-            wire(bd);
             var find = bd.querySelector('#mvFind');
-            if (find) find.addEventListener('input', function () {
-              renderList(find.value.trim().toLowerCase());
+            function paintTargets() {
+              var wrap = bd.querySelector('#mvWrap');
+              if (!wrap) return;
+              wrap.innerHTML = catsHtml() + '<div id="mvList">' + listHtml(find ? find.value : '') + '</div>';
+            }
+            function moveTo(to) {
+              /* 再核一道类：清单是按组渲染的，目标组半路改了类也不许搬错。 */
+              if (!to || !moveCatsFor(fromCat, picked)[to.category]) {
+                XZ.toast('只能' + (copyMode ? '复制' : '搬') + '进可用分类的分组');
+                return;
+              }
+              var srcBefore = src ? cardsSnap(src.id) : null;
+              var toBefore = cardsSnap(to.id);
+              var have = new Set(to.cards || []);
+              var fresh = picked.filter(function (c) { return !have.has(String(c == null ? '' : c)); });
+              var n = XZ.addCards(to.id, picked);
+              XZ.closeSheet();
+              if (!n) { XZ.toast('那一组里已经有这些了'); return; }
+              /* 抽屉里挑过这几张的，引用跟着搬到新组；不然搬完就从抽屉里漏掉了。 */
+              if (!copyMode && src && XZ.drawerMoveCardRef) {
+                XZ.drawerMoveCardRef(src.id, to.id, fresh);
+              }
+              if (done) done();
+              if (copyMode) {
+                undoToast('复制过去 ' + n + ' 张', function () { return restoreCards([toBefore]); });
+              } else {
+                undoToast('移过去 ' + n + ' 张', function () {
+                  var ok = restoreCards([srcBefore, toBefore]);
+                  if (ok && src && XZ.drawerMoveCardRef) XZ.drawerMoveCardRef(to.id, src.id, fresh);
+                  return ok;
+                });
+              }
+            }
+            function createAndMove() {
+              var catBox = bd.querySelector('#mvNewCat');
+              var onBtn = catBox && catBox.querySelector('button.on');
+              var toCat = onBtn ? onBtn.dataset.mvnewcat : newCat;
+              if (!moveCatsFor(fromCat, picked)[toCat]) {
+                XZ.toast('这一类不能放这些卡');
+                return;
+              }
+              var nameEl = bd.querySelector('#mvNewName');
+              var nm = String(nameEl && nameEl.value || '').trim() || '新分组';
+              var srcBefore = src ? cardsSnap(src.id) : null;
+              var ng = XZ.newGroup({
+                name: nm,
+                category: toCat,
+                scope: src ? scopeOf(src) : st.scope,
+                contactId: src && scopeOf(src) === 'own' ? (src.contactId || '') : undefined
+              });
+              var n = XZ.addCards(ng.id, picked);
+              XZ.closeSheet();
+              if (!n) { XZ.delGroup(ng.id); XZ.toast('没有搬成新的卡'); return; }
+              if (!copyMode && src && XZ.drawerMoveCardRef) {
+                XZ.drawerMoveCardRef(src.id, ng.id, picked);
+              }
+              if (done) done();
+              undoToast((copyMode ? '复制到新组「' : '搬进新组「') + ng.name + '」· ' + n + ' 张', function () {
+                if (copyMode) {
+                  XZ.delGroup(ng.id);
+                  XZ.touch();
+                  return true;
+                }
+                if (!src || !srcBefore) {
+                  XZ.delGroup(ng.id);
+                  XZ.touch();
+                  return true;
+                }
+                var ok = restoreCards([srcBefore]);
+                if (ok) {
+                  if (XZ.drawerMoveCardRef) XZ.drawerMoveCardRef(ng.id, src.id, picked);
+                  XZ.delGroup(ng.id);
+                  XZ.touch();
+                }
+                return ok;
+              });
+            }
+            bd.addEventListener('click', function (e) {
+              var cb = e.target.closest ? e.target.closest('[data-mvcat]') : null;
+              if (cb) {
+                activeCat = cb.dataset.mvcat || 'all';
+                paintTargets();
+                /* 胶囊重画后把焦点还给新选中的那枚（键盘/读屏不丢位置） */
+                var freshChip = bd.querySelector('#mvCats [data-mvcat="' + activeCat + '"]');
+                if (freshChip) { try { freshChip.focus({ preventScroll: true }); } catch (err) {} }
+                return;
+              }
+              var nb = e.target.closest ? e.target.closest('[data-mvnewcat]') : null;
+              if (nb) {
+                var box = bd.querySelector('#mvNewCat');
+                if (box) box.querySelectorAll('button').forEach(function (x) {
+                  x.classList.remove('on');
+                  x.setAttribute('aria-pressed', 'false');
+                });
+                nb.classList.add('on');
+                nb.setAttribute('aria-pressed', 'true');
+                return;
+              }
+              var b = e.target.closest ? e.target.closest('[data-mv]') : null;
+              if (b) moveTo(XZ.groupById(b.dataset.mv));
             });
+            var goBtn = bd.querySelector('#mvNewGo');
+            if (goBtn) goBtn.addEventListener('click', createAndMove);
+            var nmEl = bd.querySelector('#mvNewName');
+            if (nmEl) nmEl.addEventListener('keydown', function (e) {
+              if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); createAndMove(); }
+            });
+            if (find) find.addEventListener('input', paintTargets);
           });
       }
 
@@ -2906,6 +3028,18 @@
           ? '<div class="row"><span class="k">当问句用<small>出题时能从这一组取一句当题目</small></span>' +
             '<button class="pbtn ghost" type="button" id="gsAsk">' + (g.ask ? '开着' : '关着') + '</button></div>'
           : '';
+        /* 整组换类（2026-12-20，用户：「补全更多自由一点的功能」）：
+           文字四类（主字卡／颜文字／emoji／拍一拍）可以整组互改，表情包与图片互通；
+           语音只留语音；混着两类卡的组不乱改。 */
+        var catChoices = groupCatChoices(g);
+        var catRow = catChoices.length > 1
+          ? '<div class="field"><span>这一类</span>' +
+            '<div class="lib-catpick" id="gsCat">' +
+            catChoices.map(function (c) {
+              return '<button type="button" data-v="' + XZ.esc(c) + '"' + (g.category === c ? ' class="on"' : '') + '>' + XZ.esc(c) + '</button>';
+            }).join('') + '</div>' +
+            '<small class="lib-set-hint">改类后这组里的卡跟着按新分类抽取；文字卡可在主字卡 / 颜文字 / emoji / 拍一拍之间互改。</small></div>'
+          : '';
         /* 群也能绑专属（2026-11-28，#216 配套）：绑给群的这本＝这个群的私房话，
            群里谁开口都抽得到（groupUsableFor 的群支按落点会话判）；绑给成员的
            照旧只给那一位（#577 收窄不动）。写侧沿用 XZ.contactId()——群聊里
@@ -2964,7 +3098,7 @@
         /* 拍一拍的念法也放在这一层：长按分组 → 设置 就能改，跟组详情里那一排同一口。 */
         var pkFmtRow = g.category === '拍一拍' ? pkFmtRowHtml(g, 'gsPkFmt') : '';
         XZ.sheet('这一组的设置',
-          askRow +
+          askRow + catRow +
           '<div class="row"><span class="k">这组给 TA 用<small>停用后这一组不再被抽到，句子还在</small></span>' +
           '<button class="pbtn ghost" type="button" id="gsOff">' + (g.off ? '已停用' : '开着') + '</button></div>' +
           (own ? bindRow : '') + scopeRow + banRow + pkFmtRow + themeRow + pinRow +
@@ -2976,6 +3110,24 @@
             var askBtn = bd.querySelector('#gsAsk');
             if (askBtn) askBtn.addEventListener('click', function () {
               XZ.setGroup(g.id, { ask: !XZ.groupById(g.id).ask });
+            });
+            var catSeg = bd.querySelector('#gsCat');
+            if (catSeg) catSeg.querySelectorAll('[data-v]').forEach(function (b) {
+              b.addEventListener('click', function () {
+                var to = b.dataset.v;
+                var cur = XZ.groupById(g.id);
+                if (!cur || cur.category === to) return;
+                if (groupCatChoices(cur).indexOf(to) < 0) {
+                  XZ.toast('这一组不能改成「' + to + '」类');
+                  return;
+                }
+                XZ.setGroup(g.id, { category: to });
+                st.cat = to;
+                XZ.toast('已改成「' + to + '」类');
+                paint();
+                var fresh = XZ.groupById(g.id);
+                if (fresh) openGroupSet(fresh);
+              });
             });
             bd.querySelector('#gsOff').addEventListener('click', function () {
               XZ.setGroup(g.id, { off: !XZ.groupById(g.id).off });
@@ -3081,9 +3233,21 @@
           '<button class="pbtn wide" type="button" id="edOk">存下</button>' +
           '<div class="row"><span class="k">复制这一句<small>抄到剪贴板，别处可以直接贴</small></span>' +
           '<button class="pbtn ghost" type="button" id="edCopy">复制</button></div>' +
-          '<div class="row"><span class="k">移到别组<small>这一句搬过去，这边就没了</small></span>' +
+          '<div class="row"><span class="k">移到别组 / 换分类<small>' +
+          (MOVE_TEXT_CATS.indexOf(g.category) >= 0
+            ? '这一句搬过去，这边就没了；主字卡 / 颜文字 / emoji / 拍一拍之间可以互搬，也能就地新建目标组'
+            : isPic(g.category)
+              ? '这一句搬过去，这边就没了；表情包与图片可以互搬'
+              : '这一句搬过去，这边就没了；语音只进语音组') +
+          '</small></span>' +
           '<button class="pbtn ghost" type="button" id="edMove">移出</button></div>' +
-          '<div class="row"><span class="k">复制到别组<small>这边留着，另一组也多一份</small></span>' +
+          '<div class="row"><span class="k">复制到别组<small>' +
+          (MOVE_TEXT_CATS.indexOf(g.category) >= 0
+            ? '这边留着，另一组也多一份；主字卡 / 颜文字 / emoji / 拍一拍之间也可以跨分类复制'
+            : isPic(g.category)
+              ? '这边留着，另一组也多一份；表情包与图片可以互拷'
+              : '这边留着，另一组也多一份；语音只进语音组') +
+          '</small></span>' +
           '<button class="pbtn ghost" type="button" id="edCopyTo">复制</button></div>' +
           '<div class="row"><span class="k">给 TA 用<small>停用后这一张不再被抽到，字还在库里</small></span>' +
           '<button class="pbtn ghost" type="button" id="edOff">' + (XZ.cardIsOff(g, old) ? '已停用' : '开着') + '</button></div>' +

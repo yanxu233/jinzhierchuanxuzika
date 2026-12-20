@@ -54,8 +54,8 @@ function getJSON(p) {
   console.log('[0] 静态接线');
   const readS = (rel) => fs.readFileSync(path.join(SRC_DIR, rel), 'utf8');
   const seed = readS('js/seed.js');
-  ok('SEED_TOY 五册都在', /window\.SEED_TOY\s*=\s*\{/.test(seed) &&
-    ['heart', 'paper', 'bubble', 'fire', 'rua'].every(k => new RegExp('\\b' + k + ':\\s*\\[').test(seed)));
+  ok('SEED_TOY 五册＋三册提醒都在', /window\.SEED_TOY\s*=\s*\{/.test(seed) &&
+    ['heart', 'paper', 'bubble', 'fire', 'rua', 'move', 'water', 'meal'].every(k => new RegExp('\\b' + k + ':\\s*\\[').test(seed)));
   const core = readS('js/core.js');
   ok('core: toy 库 API 齐', ['XZ.toyPick', 'XZ.toyPool', 'XZ.toyPresetGroups', 'XZ.toyAdd', 'XZ.toyImportText', 'XZ.toyNewGroup']
     .every(k => core.indexOf(k) !== -1));
@@ -187,7 +187,7 @@ function getJSON(p) {
         ruaGap:XZ.TaRua.gapMin(cid), ruaPct:XZ.TaRua.pct(cid)
       };
     })()`);
-    ok('五种小玩意字卡册齐全', defaults.kinds === 'heart,paper,bubble,fire,rua', defaults.kinds);
+    ok('五种小玩意＋三种提醒字卡册齐全', defaults.kinds === 'heart,paper,bubble,fire,rua,move,water,meal', defaults.kinds);
     ok('每册系统预设都有可抽的句子（≥8 句）', defaults.pools.every(n => n >= 8), JSON.stringify(defaults.pools));
     ok('出厂频率/概率已下调',
       defaults.bubGap === 60 && defaults.bubPct === 10 && defaults.paperGap === 60 &&
@@ -220,9 +220,11 @@ function getJSON(p) {
         lead:!!document.querySelector('.dlc-leadbox')};
     })()`);
     ok('顶部四枚用途页签且小玩意选中', ui0.tabOn === true && ui0.tabs === 4, JSON.stringify(ui0));
-    ok('五册玩法页签齐全', ui0.kinds.length === 5 && ui0.kinds.join('|').indexOf('heart:撒爱心') >= 0 &&
+    ok('八册玩法页签齐全（小玩意五册＋提醒三册）', ui0.kinds.length === 8 && ui0.kinds.join('|').indexOf('heart:撒爱心') >= 0 &&
       ui0.kinds.join('|').indexOf('paper:纸飞机') >= 0 && ui0.kinds.join('|').indexOf('bubble:吹泡泡') >= 0 &&
-      ui0.kinds.join('|').indexOf('fire:放烟花') >= 0 && ui0.kinds.join('|').indexOf('rua:揉精神体') >= 0, JSON.stringify(ui0.kinds));
+      ui0.kinds.join('|').indexOf('fire:放烟花') >= 0 && ui0.kinds.join('|').indexOf('rua:揉精神体') >= 0 &&
+      ui0.kinds.join('|').indexOf('move:起来活动') >= 0 && ui0.kinds.join('|').indexOf('water:喝水') >= 0 &&
+      ui0.kinds.join('|').indexOf('meal:吃饭') >= 0, JSON.stringify(ui0.kinds));
     ok('来源两枚：系统预设 / 我的添加；默认摊开系统预设句', ui0.srcs.length === 2 && /系统预设/.test(ui0.srcs[0]) && /我的添加/.test(ui0.srcs[1]) &&
       /\d+$/.test(ui0.srcs[0]) && /\d+$/.test(ui0.srcs[1]) && ui0.rows >= 8, JSON.stringify(ui0));
 

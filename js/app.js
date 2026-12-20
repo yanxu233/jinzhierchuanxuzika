@@ -932,7 +932,30 @@
     document.documentElement.classList.remove('xz-vt');
     cur = raw;
     var routeSeq = (route._seq = (route._seq || 0) + 1);
+    /* 浏览器后台通知点开（2026-12-20）：SW 冷启动带 ?cid= / ?open= 过来，挂载前先把人切对，
+       别落在上次会话或走丢到默认页；页面还活着时走 SW 的 postMessage 直达，不经过这里。 */
+    function applyDeepLink() {
+      try {
+        if (raw === 'home') {
+          var mcid = /(?:^|&)cid=([^&]+)/.exec(qs);
+          if (mcid) {
+            var wantCid = decodeURIComponent(mcid[1]);
+            var ct = XZ.contact ? XZ.contact(wantCid) : null;
+            if (ct && ct.id === wantCid && XZ.contactId && XZ.contactId() !== wantCid && XZ.switchContact) {
+              XZ.switchContact(wantCid);
+            }
+          }
+        } else if (raw === 'letter') {
+          var mopen = /(?:^|&)open=([^&]+)/.exec(qs);
+          if (mopen) {
+            XZ.pendingLetter = decodeURIComponent(mopen[1]);
+            XZ.pendingLetterBack = '#/home';
+          }
+        }
+      } catch (e) {}
+    }
     function apply() {
+      applyDeepLink();
       var pending = loadView(raw);
       if (!pending) { mountApply(); return; }
       return pending.then(function () {
@@ -2638,11 +2661,61 @@
       try { dndPaint(); } catch (e) {}
     }
   };
-  /* ---------- 功能开关（#/feats，2026-12-03；2026-12-19 改成真正的关闭开关）----------
+  /* 高影响功能关闭前二次确认（2026-12-20）：写明会影响什么，再让人按确认。 */
+  var FEAT_HIGH = {
+    lib: '关掉字卡库后，聊天回话、今日留言、信箱写信与抽字卡都拿不到卡，TA 也不能再用字卡回话。数据会保留，随时可再打开。',
+    cardlib: '关掉日程与状态字卡后，日程 / 状态 / 每日留言和小玩意的抽卡与自动更新都会停。数据保留，随时可再打开。'
+  };
+  /* 底部可撤销条：开关后 5 秒内可点「撤销」恢复（替代只报一句 toast）。 */
+  var featUndoTimer = 0;
+  function featUndoShow(msg, undoFn) {
+    try {
+      var old = document.getElementById('featUndo');
+      if (old) old.remove();
+      clearTimeout(featUndoTimer);
+      var el = document.createElement('div');
+      el.id = 'featUndo';
+      el.className = 'feat-undo';
+      el.setAttribute('role', 'status');
+      el.innerHTML = '<span class="feat-undo-tx"></span><button type="button" class="feat-undo-btn">撤销</button>';
+      el.querySelector('.feat-undo-tx').textContent = msg;
+      el.querySelector('.feat-undo-btn').addEventListener('click', function () {
+        clearTimeout(featUndoTimer);
+        if (el.parentNode) el.parentNode.removeChild(el);
+        try { undoFn(); } catch (e) {}
+        if (XZ.toast) XZ.toast('已撤销');
+      });
+      document.body.appendChild(el);
+      featUndoTimer = setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 5000);
+    } catch (e) {}
+  }
+  XZ.featUndoShow = featUndoShow;
+  /* 关掉功能时收掉聊天里对应面板 / 录音 / 朗读 / 铃声（2026-12-20 统一浮层收口）。 */
+  document.addEventListener('xz:featchange', function (e) {
+    var d = (e && e.detail) || {};
+    var id = d.id;
+    if (!id || d.on) return;
+    try {
+      if (id === 'mic' && XZ.media && XZ.media.cancelRecord) XZ.media.cancelRecord();
+      if (id === 'minimax' && XZ.MiniMax && XZ.MiniMax.stop) XZ.MiniMax.stop();
+      if (id === 'sound' && XZ.sound && XZ.sound.ringStop) XZ.sound.ringStop();
+      if (!d.cid || d.cid === (XZ.contactId ? XZ.contactId() : '')) {
+        ['giftPanel', 'takeoutPanel', 'rpPanel', 'askPanel', 'stkPanel', 'cdPanel'].forEach(function (pid) {
+          var el = document.getElementById(pid);
+          if (el) el.hidden = true;
+        });
+        if (id === 'letter') {
+          var lv = document.getElementById('letterView');
+          if (lv) lv.hidden = true;
+        }
+      }
+    } catch (e2) {}
+  });
+  /* ---------- 功能开关（#/feats，2026-12-03；2026-12-19 关闭开关；2026-12-20 撤销/高影响确认/按人直达/跨标签）----------
      用户口径：「隐藏之后就真的不能用了，联系人不能用，用户也不能用。就是起了一个关闭作用」。
      一枚功能一行，行尾是一枚开关（.sw）：开着＝可用；关掉＝这项功能对用户与联系人一起停用
      （入口/深链/TA 自动动作全停），但**数据与按人设置原样保留**，再打开就回来。
-     写账走 core.featSet(id,false/true)：落 settings.feats[id]=false 或删键；判定走 featOn。 */
+     2026-12-20 优化：关闭后可撤销、高影响二次确认、按人行直达联系人权限、跨标签同步。 */
   XZ.openFeatPanel = function () {
     var G = [
       { k: 'chat',   n: '聊天底栏',     stamp: '点「+」展开的那一排' },
@@ -2658,11 +2731,13 @@
         return '<div class="ta-row feat-row' + (on ? '' : ' is-off') + '" data-feat="' + m.id + '"' +
           ' data-feat-state="' + (on ? 'on' : 'off') + '">' +
           '<div class="ta-k"><label for="ftSw-' + m.id + '"><b>' + XZ.esc(m.name) + '</b></label>' +
-          '<small class="ta-sum">' + XZ.esc(m.desc + (m.per ? ' · 还能只对某一位关' : '')) +
-          (on ? '' : ' · 已关闭') + '</small></div>' +
-          '<input type="checkbox" class="sw feat-sw" id="ftSw-' + m.id + '" role="switch"' +
+          '<small class="ta-sum">' + XZ.esc(m.desc + (m.per ? ' · 还能只对某位关' : '')) +
+          (on ? '' : ' · 已关闭') + '</small>' +
+          (m.per ? '<button class="feat-per" type="button" data-feat-per="' + m.id + '">仅对某位关 ›</button>' : '') +
+          '</div>' +
+          '<label class="feat-swwrap"><input type="checkbox" class="sw feat-sw" id="ftSw-' + m.id + '" role="switch"' +
           ' aria-label="' + XZ.esc(m.name) + '" data-feat-toggle="' + m.id + '"' +
-          (on ? ' checked' : '') + '></div>';
+          (on ? ' checked' : '') + '></label></div>';
       }
       var html = '<p class="hint feat-lead">开关关掉＝这项功能对你和 TA 一起停用：底栏、侧边栏、联系人主页与直达链接都打不开，' +
         'TA 那边跟着它走的自动动作也一起停。数据和按人设置原样保留，想用了再把开关打开就回来。</p>';
@@ -2691,10 +2766,32 @@
             var m = XZ.featMap && XZ.featMap[id];
             var nm = (m && m.name) || '这个功能';
             var on = !!sw.checked;
-            XZ.featSet(id, on);
-            if (XZ.haptic) XZ.haptic(5);
-            if (XZ.toast) XZ.toast(on ? ('「' + nm + '」已开启') : ('「' + nm + '」已关闭 · 你和 TA 都用不了'));
-            repaint();
+            function apply(yes) {
+              XZ.featSet(id, yes);
+              if (XZ.haptic) XZ.haptic(5);
+              repaint();
+              featUndoShow(yes ? ('已开启「' + nm + '」') : ('已关闭「' + nm + '」· 你和 TA 都用不了'), function () {
+                XZ.featSet(id, !yes);
+                repaint();
+              });
+            }
+            if (!on && FEAT_HIGH[id]) {
+              sw.checked = true;
+              var p = XZ.confirm ? XZ.confirm({
+                title: '关闭「' + nm + '」？',
+                body: FEAT_HIGH[id],
+                okText: '关闭', cancelText: '再想想', danger: true
+              }) : Promise.resolve(true);
+              Promise.resolve(p).then(function (ok) { if (ok) apply(false); });
+              return;
+            }
+            apply(on);
+          });
+        });
+        bd.querySelectorAll('[data-feat-per]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            if (XZ.closeSheet) XZ.closeSheet();
+            if (XZ.go) XZ.go('watch?tab=people');
           });
         });
         var goPerm = bd.querySelector('#ftGoPerm');
@@ -2704,9 +2801,22 @@
         });
         var all = bd.querySelector('#ftAll');
         if (all) all.addEventListener('click', function () {
-          XZ.featsReset();
-          if (XZ.toast) XZ.toast('全部开启了');
-          repaint();
+          var offIds = XZ.FEATS.filter(function (m) { return !XZ.featOn(m.id); }).map(function (m) { return m.id; });
+          if (!offIds.length) return;
+          function doAll() {
+            XZ.featsReset();
+            repaint();
+            featUndoShow('已开启 ' + offIds.length + ' 项', function () {
+              offIds.forEach(function (fid) { XZ.featSet(fid, false); });
+              repaint();
+            });
+          }
+          var p = XZ.confirm ? XZ.confirm({
+            title: '开启全部 ' + offIds.length + ' 项功能？',
+            body: '关闭着的功能会一起恢复；数据与按人设置都还在，之后也可以再单独关掉。',
+            okText: '全部开启', cancelText: '再想想'
+          }) : Promise.resolve(true);
+          Promise.resolve(p).then(function (ok) { if (ok) doAll(); });
         });
       }
       function repaint() {
@@ -5607,6 +5717,10 @@
     try { if (XZ.asTick) XZ.asTick(); } catch (e) {}
     try { if (XZ.mailTick) XZ.mailTick({}); } catch (e) {}
     try { if (XZ.callTick) XZ.callTick(); } catch (e) {}
+    /* 健康提醒（2026-12-20）：APK 被心跳叫醒时也跑一拍 careTick，
+       后台 WebView timer 被压住时仍能按概率提醒，并把下一份 48h 预排交给原生。 */
+    try { if (XZ.careTick) XZ.careTick(); } catch (e) {}
+    try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
     /* 心跳落盘兜底（2026-12-04）：XZ.save 是 120ms 尾随防抖，屏幕灭着时
        这 120ms 里 CPU 可能已经睡了；原生那头 WakeLock 会放，但消息不能只停在内存。
        刚跳完就把待写的当场写掉，顺带补一拍快照。 */
@@ -5626,6 +5740,10 @@
       else if (kind === 'chat' && XZ.asTick) XZ.asTick();
       else if (kind === 'letter' && XZ.mailTick) XZ.mailTick({ replyOnly: true });
       else if (kind === 'mail' && XZ.mailTick) XZ.mailTick();
+      else if (kind === 'remind') {
+        try { if (XZ.careTick) XZ.careTick(); } catch (e2) {}
+        try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e2) {}
+      }
     } catch (e) {}
     setTimeout(function () { if (XZ.apkWakeSync) XZ.apkWakeSync(); }, 600);
     return true;
@@ -6509,9 +6627,7 @@
     var c = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
     return {
       answer: c('接听'), reject: c('拒绝'), expand: c('展开'), hangup: c('挂断'),
-      incoming: c('来电'), calling: c('呼叫中…'), voice: c('语音'), video: c('视频'),
-      /* 通话中不能把小窗收掉/收起：那会把接听/挂断一起藏了。 */
-      busy: c('通话中先挂断再收起')
+      incoming: c('来电'), calling: c('呼叫中…'), voice: c('语音'), video: c('视频')
     };
   };
   XZ.apkCallFloatOn = function () {
@@ -8319,13 +8435,23 @@
     { g: 2, id: 'rpAuto', name: 'TA 自动发红包', perm: 'rpAuto',
       swGet: function () { return XZ.permOn('rpAuto'); },
       swSet: function (v) { XZ.permSet('rpAuto', v); },
-      sum: function () { var a = XZ.rpAutoCfg(); return (XZ.permOn('rpAuto') ? '' : '关 · ') + taD(a.pct, 4) + '% · 一天最多 ' + (a.daily || '不限') + ' 枚'; },
+      sum: function () {
+        var a = XZ.rpAutoCfg();
+        return (XZ.permOn('rpAuto') ? '' : '关 · ') + taD(a.pct, 4) + '% · 一天最多 ' + (a.daily || '不限') + ' 枚' +
+          (a.noPct > 0 ? ' · 小戏 ' + a.noPct + '%' : '');
+      },
       body: function () {
         var a = XZ.rpAutoCfg();
         return '<div class="row"><span class="k">概率<small>回完一批话掷一次；0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stRpPct" type="number" min="0" max="100" value="' + taD(a.pct, 4) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">一天最多几枚<small>发够就收手；0＝不限。钱从 TA 的余额里扣，不够也照发</small></span>' +
-          '<div class="num"><input class="input" id="stRpDaily" type="number" min="0" max="99" value="' + taD(a.daily, 5) + '"><span>枚</span></div></div>';
+          '<div class="num"><input class="input" id="stRpDaily" type="number" min="0" max="99" value="' + taD(a.daily, 5) + '"><span>枚</span></div></div>' +
+          /* 拒收的小戏（2026-12-20 用户口径：「红包没有和礼物一样的拒收功能」）：
+             与礼物卡那枚同一套，管的是 TA 已经发到手上的红包卡带不带这枚假键。 */
+          '<div class="row"><span class="k">拒收的小戏<small>他发的红包卡上带一枚「拒收」——点了拒不掉：他会哄你几句，最后还是替你收下。0＝不出现</small></span>' +
+          '<div class="num"><input class="input" id="stRpNo" type="number" min="0" max="100" value="' + taD(a.noPct, 45) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">哄几回才收下<small>点几次「拒收」之后他就不问了，直接替你收</small></span>' +
+          '<div class="num"><input class="input" id="stRpNoR" type="number" min="1" max="4" value="' + taD(a.noRounds, 3) + '"><span>回</span></div></div>';
       } },
     { g: 2, id: 'giftAuto', name: 'TA 自动送礼物', perm: 'giftAuto',
       swGet: function () { return XZ.permOn('giftAuto'); },
@@ -9579,7 +9705,8 @@
         /* TA 自动发红包的参数（开关本体是行尾那枚 rpAuto，走 permSet）。数值与聊天页
            红包面板「红包 · 设置」背面同一份 settings.rpAuto——rpAutoCfg 返回的就是
            原对象，改完 save 即落盘；daily 0＝不限（rpAutoTry 的口径，别写成「不发」）。 */
-        var RP_NUM = { stRpPct: { k: 'pct', lo: 0, hi: 100 }, stRpDaily: { k: 'daily', lo: 0, hi: 99 } };
+        var RP_NUM = { stRpPct: { k: 'pct', lo: 0, hi: 100 }, stRpDaily: { k: 'daily', lo: 0, hi: 99 },
+          stRpNo: { k: 'noPct', lo: 0, hi: 100 }, stRpNoR: { k: 'noRounds', lo: 1, hi: 4 } };
         Object.keys(RP_NUM).forEach(function (id) {
           var el = bd.querySelector('#' + id);
           if (!el) return;
@@ -10003,12 +10130,45 @@
     var permText = permTipText(perm);
     var keep = XZ.keep.state();
     /* iOS Safari / 主屏幕网页：系统不许网页后台常驻（音频也常被挂起），只能尽力 + 把限制说明白。 */
-    var iosWeb = false;
+    var iosNow = false, iosWeb = false, androidWeb = false, insecureWeb = false;
     try {
       var uaNow = navigator.userAgent || '';
-      var iosNow = /iP(hone|od|ad)/.test(uaNow) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      iosNow = /iP(hone|od|ad)/.test(uaNow) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       iosWeb = iosNow && !(XZ.apk && XZ.apk.on && XZ.apk.on());
+      androidWeb = !nativeNotify && /Android/i.test(uaNow);
+      insecureWeb = !nativeNotify && location.protocol !== 'https:' &&
+        !/^(localhost|127\.0\.0\.1)$/.test(location.hostname || '');
     } catch (e) { iosWeb = false; }
+    /* 网页端「后台通知」卡的浏览器指引（2026-12-20）：按真实权限四态 + 当前浏览器给一句话，
+       与 APK 原生系统通知那套（声音震动 / 锁屏 / 每位联系人 / 横幅自检）分开设计。 */
+    function webGuideText(p) {
+      var tx = '';
+      if (p === 'unsupported') {
+        tx = iosNow
+          ? 'iPhone / iPad 的 Safari 标签页没有网页通知能力：点分享 →「添加到主屏幕」，再从桌面图标打开本站，回来点「开启通知权限」。'
+          : (androidWeb
+              ? '这个浏览器不支持网页通知（国产自带浏览器如小米 / vivo / OPPO / 华为等常见）：请改用 Chrome / Edge 打开本站。'
+              : '这个浏览器不支持网页通知：请改用 Chrome / Edge 打开本站；iPhone 要先「添加到主屏幕」。');
+      } else if (p === 'denied') {
+        tx = '浏览器已经把本站通知挡下了：点浏览器地址栏左侧图标 → 网站设置 → 通知 → 找到本站改成「允许」，改完回来点「通知测试」。';
+      } else if (p === 'default') {
+        tx = '按上面那枚按钮 → 浏览器弹出「允许通知」→ 点「允许」。如果没弹或之前点过拒绝，去浏览器设置 → 网站设置 → 通知 → 找到本站改成「允许」，再回来点一次。';
+      } else {
+        tx = '通知权限已允许：切到后台收到新消息 / 来信时会弹系统通知；点上面按钮会当场发一条测试通知。';
+      }
+      if (insecureWeb) tx += ' 当前不是 HTTPS：浏览器只在 HTTPS（或 localhost）页面允许通知。';
+      return tx;
+    }
+    var keepTipTxt = nativeNotify
+      ? '前台服务常驻；切到后台也一直守着，TA 的消息照常到达'
+      : '切到后台时播放近无声保活音频，让页面不被系统冻结，TA 的消息照常到达';
+    var webGuideHTML = nativeNotify ? '' :
+      '<div class="np-guide" id="stBgWebGuide">' +
+        '<div class="np-guide-ti">手机浏览器怎么开通知弹窗？</div>' +
+        '<div class="np-perm"><span class="np-perm-dot" id="stBgPermDot"></span><span id="stBgPermStatus">正在读取通知权限…</span></div>' +
+        '<button type="button" class="pbtn np-ask" id="stBgPermAsk">开启通知权限</button>' +
+        '<p class="np-guide-tx" id="stBgGuideTx">' + XZ.esc(webGuideText(XZ.notify.permState ? XZ.notify.permState() : XZ.notify.perm())) + '</p>' +
+      '</div>';
     /* 回前台重画自检用的监听（在 onReady 里赋值、在 opts.onClose 里摘）——
        两处闭包都要看得见，所以挂在这一层，别在 onReady 里 var。 */
     var onNotifyVis = null;
@@ -10018,7 +10178,7 @@
 
       /* ---- 后台保活 ---- */
       '<div class="pcard"><div class="pcard-hd">后台保活</div>' +
-      '<div class="row"><span class="k">开启后台保活<small id="stKeepTip">前台服务常驻；切到后台也一直守着，TA 的消息照常到达</small></span>' +
+      '<div class="row"><span class="k">开启后台保活<small id="stKeepTip">' + keepTipTxt + '</small></span>' +
       '<input type="checkbox" class="sw" id="stKeep"' + (s.keepAlive === false ? '' : ' checked') + '></div>' +
       (iosWeb ? '<p class="hint" id="stKeepIos">iPhone / iPad 的 Safari（含添加到主屏幕）不允许网页在后台持续运行脚本或播放音频：保活只能尽力尝试，切后台后消息可能晚到、通知也可能不弹。要稳定后台送达需要安卓 APK。</p>' : '') +
       '<div class="row"><span class="k">保活状态<small id="stKeepState">正在读</small></span>' +
@@ -10037,9 +10197,10 @@
         : '') +
       '</div>' +
 
-      /* ---- 系统通知（切后台）---- */
-      '<div class="pcard"><div class="pcard-hd">系统通知（切后台）</div>' +
-      '<div class="row"><span class="k">开启系统通知<small id="stBgNotifyTip">' + (s.bgNotify ? '已开 · 通知权限：' : '关 · 通知权限：') + permText + '</small></span>' +
+      /* ---- 后台通知：网页端走浏览器通知（独立设计），APK 走原生系统通知 ---- */
+      '<div class="pcard"><div class="pcard-hd">' + (nativeNotify ? '系统通知（切后台）' : '浏览器后台通知弹窗') + '</div>' +
+      webGuideHTML +
+      '<div class="row"><span class="k">' + (nativeNotify ? '开启系统通知' : '开启后台通知') + '<small id="stBgNotifyTip">' + (s.bgNotify ? '已开 · 通知权限：' : '关 · 通知权限：') + permText + '</small></span>' +
       '<input type="checkbox" class="sw" id="stBgNotify"' + (s.bgNotify ? ' checked' : '') + '></div>' +
       srcRowHTML('stBgSrc', s.bgNotifySrc) +
       '<div class="row"><span class="k">每条消息单独通知<small>关闭时同一来源连发多条只弹最后一条，免得糊一屏</small></span>' +
@@ -10083,7 +10244,7 @@
               '<button type="button" data-mode="silent"' + (cur === 'silent' ? ' class="on"' : '') + '>静音</button>' +
               '</div></div>';
           }).join('') + '</div>' : '') : '') +
-      '<div class="row"><span class="k">通知测试<small>按一下先看前台横幅；系统通知要等你在后台收到新消息时才弹</small></span>' +
+      '<div class="row"><span class="k">通知测试<small>' + (nativeNotify ? '按一下先看前台横幅；系统通知要等你在后台收到新消息时才弹' : '按一下先看前台横幅；要直接弹一条系统通知用上面那枚主按钮') + '</small></span>' +
       '<button class="pbtn ghost" id="stBgTest" type="button">测一下</button></div>' +
       /* 横幅自检（2026-12-01）：把「为什么只有声音、不弹横幅」拆成一句人话，
          再给一枚直达系统通知设置的钮（「悬浮通知/横幅」那一项就在里面）。
@@ -10127,7 +10288,8 @@
               key: 'notify-panel', headSel: '.pcard-hd',
               groups: [
                 { k: 'keep', n: '后台保活', heads: ['后台保活'] },
-                { k: 'bg', n: '系统通知', heads: ['系统通知'] },
+                { k: 'bg', n: nativeNotify ? '系统通知' : '后台通知',
+                  heads: [nativeNotify ? '系统通知（切后台）' : '浏览器后台通知弹窗'] },
                 { k: 'desk', n: '前台弹窗', heads: ['桌面前台弹窗'] }
               ]
             });
@@ -10172,6 +10334,84 @@
           }
         };
         paintKeepHealth();
+        /* 网页端「后台通知」卡（2026-12-20）：权限四态 + 一枚主按钮（申请 / 一键开 / 发测试通知），
+           与 APK 原生系统通知那套（声音震动 / 锁屏 / 每位联系人 / 横幅自检）分开设计。 */
+        var paintWebBg = null;
+        if (!nativeNotify) {
+          var permDot = bd.querySelector('#stBgPermDot');
+          var permSt = bd.querySelector('#stBgPermStatus');
+          var askBtn = bd.querySelector('#stBgPermAsk');
+          var guideTx = bd.querySelector('#stBgGuideTx');
+          var webBgCb = bd.querySelector('#stBgNotify');
+          paintWebBg = function () {
+            var p = XZ.notify.permState ? XZ.notify.permState() : XZ.notify.perm();
+            var on = !!S.bgNotify;
+            var cls = 'warn', txt = '', label = '';
+            if (p === 'granted' && on) {
+              cls = 'ok'; txt = '✓ 通知权限已允许 · 后台通知开关已开启'; label = '发一条测试通知';
+            } else if (p === 'granted') {
+              cls = 'ok'; txt = '✓ 通知权限已允许，但「开启后台通知」还没打开——点按钮一键打开'; label = '一键开启后台通知';
+            } else if (p === 'default') {
+              cls = 'warn'; txt = '还没开启通知权限：点下面按钮 → 浏览器弹窗里点「允许」'; label = '① 点这里开启通知权限';
+            } else if (p === 'denied') {
+              cls = 'bad'; txt = '✗ 浏览器已挡下本站通知：去 浏览器设置 → 网站设置 → 通知 → 本站 → 允许'; label = '通知被挡住了 · 点这里看怎么允许';
+            } else {
+              cls = 'bad'; txt = '✗ 这个浏览器不支持网页通知：请用 Chrome / Edge；iPhone 要先「添加到主屏幕」'; label = '当前浏览器不支持 · 点这里看怎么解决';
+            }
+            if (permSt) permSt.textContent = txt;
+            if (permDot) permDot.className = 'np-perm-dot ' + cls;
+            if (askBtn) askBtn.textContent = label;
+            if (guideTx) guideTx.textContent = webGuideText(p);
+            if (webBgCb) webBgCb.checked = on;
+          };
+          paintWebBg();
+          if (askBtn) askBtn.addEventListener('click', function () {
+            var p = XZ.notify.permState ? XZ.notify.permState() : XZ.notify.perm();
+            if (p === 'granted' && S.bgNotify) {
+              /* 已授权且开关开着：当场发一条系统通知（SW 通道，不用先切后台）。 */
+              XZ.notify.testBg({ title: '通知测试', body: '后台通知能弹出来，就长这样。', src: 'chat', cid: XZ.contactId ? XZ.contactId() : '' }).then(function (r) {
+                XZ.toast(r === 'ok' ? '系统通知发出去了，看通知栏 / 屏幕上方' : '系统通知没发出去，这台浏览器可能不支持');
+                paintWebBg();
+              });
+              return;
+            }
+            if (p === 'denied') {
+              XZ.toast('通知权限已被浏览器挡住：浏览器设置 → 网站设置 → 通知 → 本站 → 允许；改完回来点「通知测试」', 6000);
+              return;
+            }
+            if (p === 'unsupported') {
+              XZ.toast(iosNow
+                ? 'iPhone / iPad 的 Safari 标签页没有网页通知能力：点分享 →「添加到主屏幕」，再从桌面图标打开本站再开'
+                : '当前浏览器不支持网页通知（国产自带浏览器常见）：请改用 Chrome / Edge 打开本站', 7000);
+              return;
+            }
+            if (p === 'granted') {
+              S.bgNotify = true; S.bgNotifySet = true; XZ.save();
+              paintWebBg(); paintPerm();
+              XZ.toast('已开启浏览器后台通知');
+              return;
+            }
+            /* default：必须是真用户手势里申请权限。 */
+            XZ.notify.ask().then(function (r) {
+              if (r === 'granted') {
+                S.bgNotify = true; S.bgNotifySet = true; XZ.save();
+                XZ.toast('已开启浏览器后台通知');
+                try {
+                  XZ.notify.testBg({ title: '通知测试', body: '后台通知能弹出来，就长这样。', src: 'chat', cid: XZ.contactId ? XZ.contactId() : '' });
+                } catch (e) {}
+              } else if (r === 'denied') {
+                XZ.toast('通知权限被拒绝了：浏览器设置 → 网站设置 → 通知 → 本站 → 允许后再开', 6000);
+              } else if (r === 'unsupported') {
+                XZ.toast(iosNow
+                  ? 'iPhone / iPad 的 Safari 标签页没有网页通知能力：点分享 →「添加到主屏幕」，从桌面图标打开本站再开'
+                  : '当前浏览器不支持网页通知：请改用 Chrome / Edge 打开本站', 7000);
+              } else {
+                XZ.toast('还没拿到通知权限：在浏览器弹窗里点「允许」，或去地址栏左侧图标 → 网站设置里允许', 6000);
+              }
+              paintWebBg(); paintPerm();
+            });
+          });
+        }
         var paintPerm = function () {
           var p = XZ.notify.perm();
           /* APK：开关开着但系统没放行（被收回／拒绝）时，「还没申请」会让人以为
@@ -10179,9 +10419,11 @@
              这里直说未允许，并把人指向右边那枚「通知设置」。 */
           if (nativeNotify && S.bgNotify && p !== 'granted') {
             permTip.textContent = '已开 · 通知权限：未允许（点「通知设置」去开）';
+            if (paintWebBg) paintWebBg();
             return;
           }
           permTip.textContent = (S.bgNotify ? '已开 · 通知权限：' : '关 · 通知权限：') + permTipText(p);
+          if (paintWebBg) paintWebBg();
         };
         paintPerm();
         /* 横幅自检（2026-12-01）：只认原生回的真值（应用通知是否被允许、渠道
@@ -10221,6 +10463,7 @@
           if (XZ.native && XZ.native.perm) {
             try { Promise.resolve(XZ.native.perm()).then(function () { paintPerm(); }, function () {}); } catch (e) {}
           }
+          if (!nativeNotify) paintPerm();
           paintNotifyHealth();
           paintKeepHealth();
         };
@@ -10349,7 +10592,7 @@
           S.bgNotifySet = true;
           if (!cb.checked) {
             S.bgNotify = false; XZ.save(); paintPerm();
-            XZ.toast('已关闭浏览器后台通知');
+            XZ.toast(nativeNotify ? '已关闭系统通知' : '已关闭浏览器后台通知');
             return;
           }
           XZ.notify.ask().then(function (r) {
@@ -10907,8 +11150,9 @@
   XZ.openToyLib = function (kind, back, opts) {
     if (!featGuard('cardlib')) return;
     if (kind && typeof kind === 'object') { opts = kind; back = undefined; kind = ''; }
-    var KINDS = (XZ.TOY_KINDS || ['heart', 'paper', 'bubble', 'fire', 'rua']).slice();
-    var NAMES = XZ.TOY_NAMES || { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体' };
+    var KINDS = (XZ.TOY_KINDS || ['heart', 'paper', 'bubble', 'fire', 'rua', 'move', 'water', 'meal']).slice();
+    var NAMES = XZ.TOY_NAMES || { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体',
+      move: '起来活动', water: '喝水', meal: '吃饭' };
     var VIEW_KEY = 'xuzika-toylib-view';
     var saved = libViewGet(VIEW_KEY) || {};
     var st = {
@@ -10922,8 +11166,12 @@
     var gid = '', editing = -1, footDraft = '', focusAdd = false;
     var PH = { heart: '比如：想到你就笑了，撒一把小爱心。', paper: '比如：见字如面，今天也要好好吃饭。',
       bubble: '比如：今天心情好得很，吹了一串泡泡给你。', fire: '比如：心情正好，放一枚小烟花。',
-      rua: '比如：看见{p}趴在脚边，揉了它的头，它呼噜了一声。' };
+      rua: '比如：看见{p}趴在脚边，揉了揉它的头，它呼噜了一声。',
+      move: '比如：坐太久了，起来伸个懒腰吧。', water: '比如：该喝水了，去倒一杯温的吧。',
+      meal: '比如：到点了，先去吃饭吧。' };
     function kindName(k) { return NAMES[k] || k; }
+    function isRemindKind(k) { return k === 'move' || k === 'water' || k === 'meal'; }
+    function libWord(k) { return isRemindKind(k) ? '健康提醒' : '小玩意'; }
     function cidNow() { return XZ.contactId && XZ.contactId(); }
     /* 每册（撒爱心/纸飞机/…）各记各的选中分组：不然在这册选过的组 id 会带到另一册，回来看像串册。 */
     function vkey() { return st.kind + '|' + (st.src === 'sys' ? 'sys' : st.book); }
@@ -10954,8 +11202,9 @@
       '<button type="button" data-u="st" role="tab" aria-selected="false">状态</button>' +
       '<button type="button" data-u="toy" class="on" role="tab" aria-selected="true">小玩意</button></div>' +
       '<details class="dlc-leadbox"><summary>说明</summary>' +
-      '<p class="hint dlc-lead">这里是小玩意的文案字卡：撒爱心、纸飞机上的纸条、吹泡泡、放烟花、揉精神体各一册。' +
-      '这些句子只给对应小玩意抽用，不进 TA 回话拼句。系统预设公用、可逐句或整组关；自己加或上传的进「我的添加」，可公用或专属。</p></details>' +
+      '<p class="hint dlc-lead">这里是小玩意与健康提醒的文案字卡：撒爱心、纸飞机上的纸条、吹泡泡、放烟花、揉精神体各一册，' +
+      '还有监视里联系人提醒你起来活动、喝水、吃饭的三册。' +
+      '这些句子只给对应小玩意或提醒抽用，不进 TA 回话拼句。系统预设公用、可逐句或整组关；自己加或上传的进「我的添加」，可公用或专属。</p></details>' +
       '<div id="toyNow" class="dlc-now"></div>' +
       '<div class="dlc-filters" id="toyFilters">' +
       '<div class="dlc-srcrow">' +
@@ -11036,7 +11285,12 @@
               XZ.toyPresetGroups(k).forEach(function (g) { nn += g.cards.length - g.off.length; });
               return nn;
             })() : mineCountFor(k, st.book === 'own' ? 'own' : 'pub');
-            return '<button type="button" class="dlc-kind' + (st.kind === k ? ' on' : '') +
+            var sep = '';
+            if (k === KINDS[0]) sep = '<span class="dlc-kindssep">' + XZ.esc(libWord(k)) + '</span>';
+            else if (isRemindKind(k) && !isRemindKind(KINDS[KINDS.indexOf(k) - 1])) {
+              sep = '<span class="dlc-kindssep">' + XZ.esc(libWord(k)) + '</span>';
+            }
+            return sep + '<button type="button" class="dlc-kind' + (st.kind === k ? ' on' : '') +
               '" data-tk="' + k + '"><span class="dlc-kind-t">' + XZ.esc(kindName(k)) + '</span><i>' + n + '</i></button>';
           }).join('');
           kindsEl.querySelectorAll('[data-tk]').forEach(function (b) {
@@ -11101,11 +11355,11 @@
           var pool = XZ.toyPool(st.kind, cid);
           var sample = pool.length ? XZ.toyPick(st.kind, cid) : '';
           nowEl.innerHTML =
-            '<div class="dlc-now-hd"><span>小玩意 · ' + XZ.esc(kindName(st.kind)) + '<span class="dlc-now-stamp">字卡</span></span>' +
+            '<div class="dlc-now-hd"><span>' + XZ.esc(libWord(st.kind)) + ' · ' + XZ.esc(kindName(st.kind)) + '<span class="dlc-now-stamp">字卡</span></span>' +
             '<button class="dlc-now-btn" id="toyPickBtn" type="button">抽一句看看</button></div>' +
             (sample ? '<p class="dlc-now-status" id="toyNowTx">' + XZ.esc(sample) + '</p>'
               : '<p class="dlc-now-empty" id="toyNowTx">这一册现在抽不出句子：把下面的预设打开，或到「我的添加」添一句。</p>') +
-            '<p class="dlc-now-foot">只给小玩意抽用 · 不进 TA 回话 · 共 ' + pool.length + ' 句可抽</p>';
+            '<p class="dlc-now-foot">只给' + XZ.esc(libWord(st.kind)) + '抽用 · 不进 TA 回话 · 共 ' + pool.length + ' 句可抽</p>';
           var btn = nowEl.querySelector('#toyPickBtn');
           if (btn) btn.addEventListener('click', function () {
             if (!pool.length) { XZ.toast('这一册现在抽不出句子，先开预设或添一句。'); return; }
@@ -11147,7 +11401,7 @@
               return '<button type="button" class="dlc-prow' + (off ? ' off' : '') + '" data-card="' + XZ.esc(s) + '" aria-pressed="' + !off + '">' +
                 '<span class="dlc-ptx">' + XZ.esc(s) + '</span><span class="dlc-ptoggle"></span></button>';
             }).join('') + '</div>' +
-            '<p class="dlc-hintline">关掉的句子不会被小玩意抽到；改这里不用重开面板。</p>' +
+            '<p class="dlc-hintline">关掉的句子不会被' + XZ.esc(libWord(st.kind)) + '抽到；改这里不用重开面板。</p>' +
             '<button type="button" class="dlc-gomine" id="toyGoMine"><span>要添自己的话 / 上传字卡</span><span>切到「我的添加」 →</span></button>';
           pane.innerHTML = html;
           pane.querySelectorAll('#toyGroups [data-g]').forEach(function (b) {
@@ -11289,7 +11543,7 @@
               var target = XZ.toyGroup(st.kind, gid);
               if (!target) return;
               XZ.confirm({
-                title: '删掉这一句', body: '「' + target.cards[i] + '」从这一组去掉，小玩意就不会再抽到它。',
+                title: '删掉这一句', body: '「' + target.cards[i] + '」从这一组去掉，' + libWord(st.kind) + '就不会再抽到它。',
                 okText: '删 掉', danger: true
               }).then(function (yes) { if (yes && XZ.toyDelAt(st.kind, target.id, i)) paint(); });
             });
@@ -20524,13 +20778,36 @@
     floatFit();
     window.addEventListener('resize', floatFit);
     document.addEventListener('xz:vp', floatFit);
+    /* 安卓 WebView 浮窗首帧防灰屏（2026-12-20）：浮窗是切后台时新建的第二个 WebView，
+       个别 ROM 第一帧不重合成、整块停在纸面底色上，直到页面层树被逼重画一次才出来。
+       与 viewport.js 的 kickRepaint 同一手法：把 body 透明度挪一帧再撤回，版式不动。 */
+    function floatKick() {
+      try {
+        var b = document.body;
+        if (!b) return;
+        var prev = b.style.opacity;
+        b.style.opacity = '0.999';
+        setTimeout(function () { try { b.style.opacity = prev; } catch (e) {} }, 70);
+        setTimeout(function () { try { if (!b.style.opacity) b.style.opacity = prev; } catch (e) {} }, 360);
+      } catch (e) {}
+    }
+    XZ.floatKick = floatKick;
+    function tellNative(ok, why) {
+      try {
+        var fn = window.XZFloatNative;
+        if (!fn) return;
+        if (ok) { if (fn.ready) fn.ready(); }
+        else if (fn.fail) fn.fail(String(why || 'mount'));
+      } catch (e) {}
+    }
+    XZ.floatTellNative = tellNative;
     /* 浮窗页没有主 boot 的 pagehide/visibility 兜底：发完最后一句 120ms 内被收起，
        那条还在防抖里就会丢。这里补上与主页面同一口径的落盘。 */
     window.addEventListener('pagehide', function () {
       try { if (XZ.savePending()) XZ.flush(); } catch (e) {}
     });
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) return;
+      if (!document.hidden) { floatKick(); return; }
       try { if (XZ.savePending()) XZ.flush(); } catch (e) {}
     });
     document.body.dataset.view = 'chuanxun';
@@ -20600,9 +20877,14 @@
     });
     function mountIt() {
       var V = XZ.ViewChuanxun;
-      if (!V || !V.mount || !stage) return;
+      if (!V || !V.mount || !stage) { tellNative(false, 'view'); return; }
       stage.innerHTML = '';
-      try { V.mount(stage); } catch (e) { try { console.error(e); } catch (_) {} }
+      var mounted = false;
+      try {
+        V.mount(stage);
+        mounted = !!stage.querySelector('.view.cx');
+      } catch (e) { try { console.error(e); } catch (_) {} }
+      if (!mounted) { tellNative(false, 'mount'); return; }
       /* 真聊天页同一套美化：全局 look（我的/TA 气泡、圆角、字号）与这一位的装扮。
          浮窗页没走主 boot，这两口要在这里补一次。 */
       try { if (XZ.applyLook) XZ.applyLook(XZ.contactId()); } catch (e) {}
@@ -20626,6 +20908,17 @@
           if (inp && lock === 'hidden') inp.placeholder = '回一句…';
         } catch (e) {}
       }
+      /* 挂完告知原生收掉开窗遮挡层，并连逼两次重画（rAF 两帧 + 120ms 兜底，后台 rAF 停摆也能到）。 */
+      var said = false;
+      function sayReady() {
+        if (said) return;
+        said = true;
+        floatKick();
+        tellNative(true, '');
+      }
+      try { requestAnimationFrame(function () { requestAnimationFrame(sayReady); }); } catch (e) {}
+      setTimeout(sayReady, 120);
+      setTimeout(floatKick, 420);
       /* 主进程心跳提示已撤（2026-12-04，用户：「apk 悬浮小框莫名其妙显示提示，
          不该显示啊，我就是要在小框使用聊天功能」）：主页面切到后台后 JS 定时器
          会被系统节流甚至冻结，15 秒收不到 ping 就报「主界面没在后台跑」——
@@ -20831,7 +21124,11 @@
        下面这发 route() 读到的就是空 hash ⇒ 直接落 home，中间不会闪一下旧页。
        站内跳转照旧写 hash（前进/后退不受影响），只是「重新进来」从聊天开始。
        ⚠ 只在首帧做一次，别挂到 hashchange 上，否则站内切页会被拽回聊天。 */
-    if (location.hash && location.hash !== '#/home') {
+    var bootHash = location.hash || '';
+    /* 浏览器后台通知冷启动（2026-12-20）：?cid= / ?open= 是通知带来的直达目标，
+       别当「上次停留的页」抹掉——留给下面第一次 route() 接住并切到对应会话/信件。 */
+    var keepNotifyHash = /^#\/(?:home|chuanxun)\?cid=/.test(bootHash) || /^#\/letter\?open=/.test(bootHash);
+    if (bootHash && bootHash !== '#/home' && !keepNotifyHash) {
       try {
         history.replaceState(null, '', location.pathname + location.search);
       } catch (e) { location.hash = ''; }
@@ -20847,9 +21144,20 @@
          主档还在时 core 里一拍不碰（见 core 快照段）。 */
       if (XZ.checkSnap) { try { XZ.checkSnap(); } catch (e) {} }
     }
+    /* 2026-12-20：首屏视图（view-chuanxun.js 等）是按需分片。旧写法不等它到位就撤开屏
+       （minMs 1.8s 到点 / 4.5s 兜底）＝桌面先露出来却是空壳，内容还要再等几秒才挂上。
+       现在先 hold 住开屏兜底钟，等首屏真正挂载（或报错）后再一起收开屏。 */
+    try { if (XZ.splash && typeof XZ.splash.hold === 'function') XZ.splash.hold(true); } catch (e) {}
+    function afterFirstRoute() {
+      try { if (XZ.splash && typeof XZ.splash.hold === 'function') XZ.splash.hold(false); } catch (e) {}
+      armChatBoot();
+      /* 开屏退场：首屏已经挂好，冰晶也长完了，就把壳撤掉。
+         开屏自己会等够时长（js/boot.js），这里只管「可以退了」。 */
+      if (XZ.splash && XZ.splash.hide) XZ.splash.hide();
+    }
     var firstRoute = route();
-    if (firstRoute && typeof firstRoute.then === 'function') firstRoute.then(armChatBoot, armChatBoot);
-    else armChatBoot();
+    if (firstRoute && typeof firstRoute.then === 'function') firstRoute.then(afterFirstRoute, afterFirstRoute);
+    else afterFirstRoute();
     /* 桌面小组件 + 长按图标动态快捷方式（APK；其余平台空转）：
        开 app 第一拍把「当前会话最后一句」与「最近聊的几位」推上去——
        进程死了之后桌面/快捷方式停在旧内容，就靠这一发接上。 */
@@ -20987,9 +21295,7 @@
       taWord = w;
       XZ.taPaint();
     });
-    /* 开屏退场：首页已经挂好，冰晶也长完了，就把壳撤掉。
-       开屏自己会等够时长（js/boot.js），这里只管「可以退了」。 */
-    if (XZ.splash && XZ.splash.hide) XZ.splash.hide();
+    /* 开屏退场：已挪到首屏视图挂好后的 afterFirstRoute（见上，随首屏 promise 一起收）。 */
     /* 存档体检：把误写进 cards 的 base64 换成本机钥匙（或摘掉），
        否则每次 save 的 JSON.stringify 都会被那几条大串拖住。
        首屏先不加载导入导出内核；真有脏数据才在空闲时取来体检。 */

@@ -1,7 +1,7 @@
 ﻿/* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v120576';
+const VER = 'xz-v120593';
 const SHELL = [
   './',
   './index.html',
@@ -202,10 +202,19 @@ self.addEventListener('fetch', (e) => {
 });
 
 self.addEventListener('notificationclick', (e) => {
-  e.notification.close();
-  const target = (e.notification.data && e.notification.data.url) || './index.html';
-  e.waitUntil(clients.matchAll({ type: 'window' }).then((list) => {
-    for (const c of list) { if (c.url.indexOf(location.origin) === 0) { c.focus(); return; } }
+  const n = e.notification;
+  const data = (n && n.data) || {};
+  try { n.close(); } catch (err) {}
+  const target = data.url || './index.html';
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    /* 页面还活着：把点击交给它自己走（已挂 XZ.notify.openChat / openLetter，不整页重载）；
+       没有活着的同源页面才打开带路由参数的地址，冷启动由路由的 ?cid= / ?open= 接住。 */
+    for (const c of list) {
+      if (c.url && c.url.indexOf(location.origin) === 0) {
+        try { c.postMessage({ type: 'xz:notify-click', data: data }); } catch (err) {}
+        if (c.focus) { try { c.focus(); } catch (err2) {} return; }
+      }
+    }
     return clients.openWindow(target);
   }));
 });

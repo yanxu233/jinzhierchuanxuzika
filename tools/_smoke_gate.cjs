@@ -380,10 +380,57 @@ const ok = (name, cond, extra) => {
     await sleep(9000);
     ok('全新会话（sessionStorage 空）不再拦', (await ev("!!document.querySelector('.gate')")) === false);
     ok('刷新后长期记录还在', (await ev("localStorage.getItem('xz-gate-ok')")) === '1');
+    ok('同时落了长期 cookie 兜底', /(?:^|;\s*)xz-gate-ok=1(?:;|$)/.test(await ev("document.cookie || ''")));
+
+    console.log('\n[C1b] localStorage 写不进（配额满）时 cookie 兜底');
+    /* 删掉 localStorage 那枚、只留 cookie：gatePassed 认 cookie 并顺手补记 localStorage */
+    const cookieOnly = await ev("(function(){" +
+      "try{localStorage.removeItem('xz-gate-ok')}catch(e){}" +
+      "try{sessionStorage.clear()}catch(e){}" +
+      "try{document.cookie='xz-gate-ok=1; Max-Age=31536000; Path=/; SameSite=Lax'}catch(e){}" +
+      "return {c:document.cookie, p:XZ.gate.passed(), back:localStorage.getItem('xz-gate-ok')};})()");
+    ok('只有 cookie 也放行', !!cookieOnly && cookieOnly.p === true, cookieOnly);
+    ok('读到 cookie 顺手补记 localStorage', !!cookieOnly && cookieOnly.back === '1', cookieOnly);
+    /* 模拟配额满：让 Storage.prototype.setItem 一律抛错，reset 后 open()（走 gateMark）
+       只能靠 cookie 记；随后清掉内存旗标，passed() 仍靠 cookie 放行 */
+    const quota = await ev("(function(){" +
+      "var real=Storage.prototype.setItem;" +
+      "XZ.gate.reset();" +
+      "Storage.prototype.setItem=function(){throw new DOMException('quota','QuotaExceededError')};" +
+      "var before=XZ.gate.passed();" +
+      "try{XZ.gate.open()}catch(e){}" +
+      "var ck=document.cookie; var after=XZ.gate.passed();" +
+      "Storage.prototype.setItem=real;" +
+      "return {before:before, ck:ck, after:after};})()");
+    ok('三处清空后未通过', !!quota && quota.before === false, quota);
+    ok('配额满时过门仍写进 cookie', !!quota && /(?:^|;\s*)xz-gate-ok=1(?:;|$)/.test(quota.ck || ''), quota);
+    ok('配额满时 passed() 认 cookie', !!quota && quota.after === true, quota);
+
+    console.log('\n[C1c] APK 原生 SharedPreferences 兜底（模拟 XZAndroid 桥）');
+    const nv = await ev("(function(){" +
+      "var marks=0, resets=0, flag=true;" +
+      "window.XZAndroid={gateOk:function(){return flag},gateOkMark:function(){marks++},gateOkReset:function(){resets++}};" +
+      "try{localStorage.removeItem('xz-gate-ok')}catch(e){}" +
+      "try{sessionStorage.clear()}catch(e){}" +
+      "try{document.cookie='xz-gate-ok=; Max-Age=0; Path=/'}catch(e){}" +
+      "var n0=XZ.gate.passed();" +
+      "var m0=marks;" +
+      "XZ.gate.reset();" +
+      "var r1=resets;" +
+      "flag=false;" +
+      "try{localStorage.removeItem('xz-gate-ok');sessionStorage.clear();document.cookie='xz-gate-ok=; Max-Age=0; Path=/'}catch(e){}" +
+      "var n1=XZ.gate.passed();" +
+      "try{delete window.XZAndroid}catch(e){window.XZAndroid=undefined}" +
+      "return {n0:n0, m0:m0, r1:r1, n1:n1};})()");
+    ok('原生记着放行时直接认', !!nv && nv.n0 === true, nv);
+    ok('认原生后顺手补记其它几路', !!nv && nv.m0 >= 1, nv);
+    ok('XZ.gate.reset() 也清原生记录', !!nv && nv.r1 >= 1, nv);
+    ok('原生也清了就重新拦', !!nv && nv.n1 === false, nv);
 
     console.log('\n[C2] 量具旁路：webdriver=true 直接进');
     await ev("(function(){try{localStorage.removeItem('xz-gate-ok')}catch(e){}})()");
     await ev("(function(){try{sessionStorage.clear()}catch(e){}})()");
+    await ev("(function(){try{document.cookie='xz-gate-ok=; Max-Age=0; Path=/'}catch(e){}})()");
     if (hideId) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hideId });
     await send('Page.navigate', { url: BASE + '?_t=' + Date.now() });
     /* 公告卡现在不点不关（2026-12-01 起），轮询窗口照旧够用：

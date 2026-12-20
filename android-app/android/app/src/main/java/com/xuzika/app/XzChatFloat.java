@@ -149,6 +149,14 @@ public final class XzChatFloat {
        只挂在 chat 模式；caption/card 与小球仍是原生，失败自动回落原生聊天窗。 */
     private WebView webView;
     private boolean webChat = false;
+    /* 浮窗网页的加载占位与就绪桥（2026-12-20，用户：「每次打开悬浮小框会灰屏，
+       不会马上显示里面的正常内容」）：切后台新建第二个 WebView 时，页面 JS 还没挂好
+       前只剩一片纸面底色。先在原地画一层「最近消息预览＋正在打开」遮住灰屏；
+       网页 mount 成功经 XZFloatNative.ready() 报回来就收掉遮层，挂失败/超时回落原生简版。 */
+    private View webLoadMask;
+    private boolean webReady = false;
+    private int webLoadSeq = 0;
+    private boolean forceNativeChat = false;
     /* 上次推给浮窗页的「被键盘盖住的那些像素」（CSS px）：变了才 evaluateJavascript（2026-12-16）。 */
     private int webKbCss = -1;
     /* 收成小球时把网页聊天树留着（2026-12-08，用户：「小框每次打开还会闪屏重新加载」）：
@@ -192,8 +200,7 @@ public final class XzChatFloat {
     /* 通话条上的字（2026-12-04 三轮）：网页按当前语言折好交来，原生只照抄。
        没有载荷时回落简体，行为与以前一模一样。 */
     private String lbAnswer = "接听", lbReject = "拒绝", lbExpand = "展开", lbHangup = "挂断",
-        lbIncoming = "来电", lbCalling = "呼叫中…", lbVoice = "语音", lbVideo = "视频",
-        lbBusy = "通话中先挂断再收起";
+        lbIncoming = "来电", lbCalling = "呼叫中…", lbVoice = "语音", lbVideo = "视频";
     /* 用户正在这扇小窗里操作（2026-12-04 二轮）：输入框聚焦，或浮窗本身有焦点。
        别的联系人发来消息时，网页先问这一枚——正用着就不把窗切走（切人会重载
        网页、丢草稿/光标），那一条改走系统通知。 */
@@ -475,7 +482,6 @@ public final class XzChatFloat {
             lbCalling = lbl.optString("calling", lbCalling);
             lbVoice = lbl.optString("voice", lbVoice);
             lbVideo = lbl.optString("video", lbVideo);
-            lbBusy = lbl.optString("busy", lbBusy);
         }
         /* 小球态遇到来电不再把整扇聊天窗撑开（2026-12-07，用户：「小圆球里显示通话时长，
            点一下出现挂断/接听」）：球底挂一枚「来电」小片、弹一下把眼睛带过去；
@@ -548,6 +554,7 @@ public final class XzChatFloat {
         root.setAlpha(alpha);
         if (root.getParent() == null) {
             try { wm.addView(root, lp); } catch (Exception e) { remove(); return false; }
+            kickWebRepaint();
         }
         return true;
     }
@@ -914,6 +921,8 @@ public final class XzChatFloat {
             int ink2 = night ? 0xFFA8A8A8 : 0xFF6B6B6B;
             boolean compact = compactWebHead();
             webKbCss = -1;
+            webReady = false;
+            final int loadSeq = ++webLoadSeq;
             /* 窗口失去焦点（用户切到别的应用/桌面）：当场收键盘并清掉 WebView 焦点，
                否则这枚浮层会一直占着 IME，别的应用点输入框弹不出键盘（2026-12-04）。 */
             FrameLayout wrapper = new FrameLayout(ctx) {
@@ -1066,15 +1075,9 @@ public final class XzChatFloat {
                     v.post(() -> {
                         /* 已经收球/关闭（webChat=false）时别再复活：销毁 WebView 自己也会回调这里。 */
                         if (!webChat) return;
-                        try {
-                            remove();
-                            build(lastSafeTop);
-                            paint();
-                            if (root != null) {
-                                root.setAlpha(alpha);
-                                if (root.getParent() == null) wm.addView(root, lp);
-                            }
-                        } catch (Throwable ignored) {}
+                        try { XzLog.mark("浮窗网页加载出错，回落原生：" + (err == null ? "" : err.getDescription())); } catch (Throwable ignored) {}
+                        forceNativeChat = true;
+                        fallbackNativeChat();
                     });
                 }
             });
@@ -1083,6 +1086,12 @@ public final class XzChatFloat {
             box.addView(webView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             wrapper.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            /* 网页挂好前先盖一层最近消息预览＋「正在打开聊天…」（2026-12-20）：
+               切后台新建第二个 WebView 时脚本还要跑一会儿，旧版这段时间只有纸面灰底。
+               头栏后加、画在遮层上面，所以头像/名字/⋯ 照旧可点。 */
+            webLoadMask = buildWebLoadMask();
+            wrapper.addView(webLoadMask, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             /* 顶部只有一枚悬浮胶囊（2026-12-08）：通话条不再排进这条竖列，
                它挂成一枚浮条（placeCallBar），多两枚按钮也挤不动聊天内容。 */
@@ -1160,6 +1169,28 @@ public final class XzChatFloat {
             bindResize(grip);
             root = wrapper;
             webChat = true;
+            /* 兜底看门狗（2026-12-20）：6 秒还没收到网页 ready，就主动查一眼聊天页挂没挂；
+               真挂上了＝只收遮层并逼重画，没挂上＝回落原生简版，别让灰屏一直挂着。 */
+            final WebView created = webView;
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (!webChat || webView != created || loadSeq != webLoadSeq || webReady || collapsed) return;
+                try {
+                    created.evaluateJavascript(
+                        "(function(){try{return !!(window.XZ&&XZ.ViewChuanxun&&document.querySelector('.view.cx')&&document.querySelector('#chatList'))?'1':'0'}catch(e){return '0'}})()",
+                        val -> {
+                            if (!webChat || webView != created || loadSeq != webLoadSeq) return;
+                            if (val != null && val.indexOf("1") >= 0) {
+                                webReady = true;
+                                if (webLoadMask != null) webLoadMask.setVisibility(View.GONE);
+                                kickWebRepaint();
+                            } else {
+                                try { XzLog.mark("浮窗网页超时未挂载，回落原生"); } catch (Throwable ignored) {}
+                                forceNativeChat = true;
+                                fallbackNativeChat();
+                            }
+                        });
+                } catch (Throwable ignored) {}
+            }, 6000);
             /* 不在这里抢焦点（2026-12-04）：旧码一建好就 requestFocusFromTouch，
                键盘会在用户没点输入框时自己弹出来，且切到别的应用后仍被这枚窗占着。
                要点输入框时由网页 focusin → XZFloatNative.showKb 再请。 */
@@ -1203,7 +1234,33 @@ public final class XzChatFloat {
     }
 
     /* 浮窗网页能用的原生动作：都在 UI 线程上跑，别让 JS 线程直接摸 View。 */
+    /** 浮窗桥回调要回主线程：收起成球时 root 为 null，但 keptRoot/webView 还在。 */
+    private void postToFloat(Runnable r) {
+        View v = root != null ? root : (keptRoot != null ? keptRoot : webView);
+        if (v != null) {
+            try { v.post(r); return; } catch (Throwable ignored) {}
+        }
+        try { r.run(); } catch (Throwable ignored) {}
+    }
+
     private final class FloatWebBridge {
+        /* 浮窗聊天页挂好 / 挂失败（2026-12-20）：ready 收掉加载遮层并逼一次重绘；
+           fail 当场回落原生简版（别把灰屏一直留在屏幕上）。 */
+        @JavascriptInterface public void ready() {
+            postToFloat(() -> {
+                webReady = true;
+                if (webLoadMask != null) webLoadMask.setVisibility(View.GONE);
+                kickWebRepaint();
+            });
+        }
+        @JavascriptInterface public void fail(final String why) {
+            postToFloat(() -> {
+                if (!webChat || !"chat".equals(mode)) return;
+                try { XzLog.mark("浮窗网页挂载失败，回落原生：" + why); } catch (Throwable ignored) {}
+                forceNativeChat = true;
+                fallbackNativeChat();
+            });
+        }
         @JavascriptInterface public void openMain() {
             if (root != null) root.post(() -> openMainChat());
         }
@@ -1364,9 +1421,72 @@ public final class XzChatFloat {
         try { webView.evaluateJavascript("window.XZ&&XZ.floatFit&&XZ.floatFit&&XZ.floatFit()", null); } catch (Throwable ignored) {}
     }
 
+    /** 浮窗首帧/重挂时的重绘兜底（2026-12-20）：个别 ROM 新建的浮层 WebView 第一帧不重合成，
+        整块停在纸面底色；onResume + invalidate + 网页侧 body 透明度挪一帧一起逼它重画一次。 */
+    private void kickWebRepaint() {
+        if (!webChat || webView == null) return;
+        final WebView w = webView;
+        try { w.onResume(); w.resumeTimers(); } catch (Throwable ignored) {}
+        try { w.invalidate(); } catch (Throwable ignored) {}
+        try { w.evaluateJavascript("try{if(window.XZ&&XZ.floatKick)XZ.floatKick()}catch(e){}", null); } catch (Throwable ignored) {}
+        try {
+            w.postDelayed(() -> {
+                if (webView != w) return;
+                try { w.invalidate(); } catch (Throwable ignored) {}
+                try { w.evaluateJavascript("try{if(window.XZ&&XZ.floatKick)XZ.floatKick()}catch(e){}", null); } catch (Throwable ignored) {}
+            }, 240);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 网页还没 ready 时垫在浮窗里的预览层（2026-12-20）：不再是一片灰底，
+        画最近一句＋「正在打开聊天…」，头栏浮在它上面。 */
+    private View buildWebLoadMask() {
+        LinearLayout m = new LinearLayout(ctx);
+        m.setOrientation(LinearLayout.VERTICAL);
+        m.setGravity(Gravity.CENTER);
+        m.setPadding(dp(14), dp(56), dp(14), dp(16));
+        m.setBackground(paper(night ? 0xFF262626 : 0xFFF8F9F8, dp(18)));
+        m.setClickable(true);
+        m.setContentDescription("正在打开聊天");
+        if (currentLast != null && !currentLast.isEmpty()) {
+            TextView lv = new TextView(ctx);
+            lv.setText(currentLast);
+            lv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            lv.setTextColor(night ? 0xFFE0E0E0 : 0xFF333333);
+            lv.setGravity(Gravity.CENTER);
+            lv.setPadding(dp(14), dp(10), dp(14), dp(10));
+            lv.setBackground(paper(night ? 0xFF333333 : 0xFFFFFFFF, dp(14)));
+            m.addView(lv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        TextView tip = new TextView(ctx);
+        tip.setText("正在打开聊天…");
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tip.setTextColor(night ? 0xFFA8A8A8 : 0xFF6B6B6B);
+        tip.setGravity(Gravity.CENTER);
+        tip.setPadding(0, dp(10), 0, 0);
+        m.addView(tip);
+        return m;
+    }
+
+    /** 网页挂不上/超时：当场换成原生简版聊天（可点「重试网页」再试）。 */
+    private void fallbackNativeChat() {
+        if (!"chat".equals(mode)) return;
+        try {
+            remove();
+            forceNativeChat = true;
+            build(lastSafeTop);
+            paint();
+            if (root != null) {
+                root.setAlpha(alpha);
+                if (root.getParent() == null) wm.addView(root, lp);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private void buildChat() {
         /* 系统浮窗里的真聊天页（2026-12-02）：先试 WebView；不成就退回下面这套原生简版。 */
-        if ("chat".equals(mode) && buildChatWeb()) return;
+        if ("chat".equals(mode) && !forceNativeChat && buildChatWeb()) return;
         webChat = false;
         int paper = night ? 0xFF2A2A2A : 0xFFFFFFFF;
         int ink = night ? 0xFFEDEDED : 0xFF202020;
@@ -1665,7 +1785,9 @@ public final class XzChatFloat {
     private void retryWebChat() {
         if (!"chat".equals(mode)) return;
         try {
+            forceNativeChat = false;
             remove();
+            forceNativeChat = false;
             build(lastSafeTop);
             paint();
             if (root != null) {
@@ -2187,11 +2309,10 @@ public final class XzChatFloat {
                     else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                         /* 点原生头行＝离开输入：先把键盘收掉（2026-12-04）。 */
                         hideKbSoft();
-                        boolean onCall = callState != null && !callState.isEmpty();
                         if (hit(closeText, e)) {
-                            /* 通话中关掉小窗＝把接听/挂断一起藏了；先挂断再收。 */
-                            if (onCall) toastBusy();
-                            else remove();
+                            /* 通话中也能直接关掉小窗（2026-12-20）：关闭的只是这枚悬浮窗，
+                               通话仍在 App 里继续，回主界面还能挂断/接回，不再逼人先挂断。 */
+                            remove();
                         }
                         else if (hit(swapText, e)) togglePicker(true);
                         else if (hit(minText, e)) {
@@ -2961,6 +3082,9 @@ public final class XzChatFloat {
             webView = null;
         }
         webChat = false;
+        webLoadSeq++;
+        webReady = false;
+        webLoadMask = null;
         keptRoot = null;
         keptLp = null;
         keptMode = "";
@@ -3020,6 +3144,7 @@ public final class XzChatFloat {
                 try { root.getViewTreeObserver().addOnGlobalLayoutListener(kbListener); } catch (Exception ignored) {}
             }
             try { if (root.getParent() == null) wm.addView(root, lp); } catch (Exception e) { remove(); }
+            kickWebRepaint();
             notifyCollapsed(false);
             return;
         }
@@ -3668,11 +3793,8 @@ public final class XzChatFloat {
                 hideMenu();
                 if (idx == 0) togglePicker(true);
                 else if (idx == 1) openMainChat();
-                else {
-                    /* 通话中关小窗会把接听/挂断一起藏掉（与旧版头行那颗 × 同一口径）。 */
-                    if (callState != null && !callState.isEmpty()) toastBusy();
-                    else remove();
-                }
+                /* 通话中也能关闭小窗：只收悬浮窗，通话留在 App 里继续（同头行 ×）。 */
+                else remove();
             });
             box.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
@@ -3684,11 +3806,6 @@ public final class XzChatFloat {
             + dp(12);
         mlp.rightMargin = dp(8);
         host.addView(box, mlp);
-    }
-
-    /** 通话中想收窗/收球时的一句提示（字由网页按语言交来）。 */
-    private void toastBusy() {
-        try { Toast.makeText(ctx, lbBusy, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
     }
 
     private void startCallTicker() {
@@ -3778,6 +3895,10 @@ public final class XzChatFloat {
             webView = null;
         }
         webChat = false;
+        webLoadSeq++;
+        webReady = false;
+        webLoadMask = null;
+        forceNativeChat = false;
         if (root != null) {
             try { root.getViewTreeObserver().removeOnGlobalLayoutListener(kbListener); } catch (Exception ignored) {}
             try { if (root.getParent() != null) wm.removeView(root); } catch (Exception ignored) {}

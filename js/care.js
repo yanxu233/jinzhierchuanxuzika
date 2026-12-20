@@ -23,7 +23,20 @@
     divine: '占卜', glyph: '抽字符', shop: '商城', takeout: '外卖',
     send: '发消息', call: '通话', ask: '问答'
   };
+  /* 健康提醒（2026-12-20）：监视里的联系人到点提醒起来活动、喝水、吃饭。
+     文案从字卡库「小玩意」三册抽（系统预设 + 我的添加），库空时退回内置兜底。 */
+  var REMIND_SLOTS = ['breakfast', 'lunch', 'dinner'];
+  var REMIND_SLOT_NAME = { breakfast: '早饭', lunch: '午饭', dinner: '晚饭' };
+  var REMIND_FALLBACK = {
+    move: '坐太久了，起来活动活动吧。',
+    water: '记得喝口水。',
+    meal: '到点了，记得吃饭。'
+  };
+  var REMIND_ICON = { move: '🚶', water: '💧', meal: '🍚' };
+  var REMIND_QUIET_FROM = 23 * 60;   /* 23:00 之后不再提醒（同 mochi 静默期 23:00~06:00） */
+  var REMIND_QUIET_TO = 6 * 60;      /* 次日 06:00 之后恢复 */
   var REST_OPEN = null;      /* { el, layer, timer, ... } */
+  var REMIND_UI = null;
   var NIGHT_UI = null;
   /* 被拦动作的留痕去重：同一项 300ms 内只算一次（手抖/合成重复事件），
      不同项/隔开再点各留一条。说明层仍按 L._guardAt 的 1.2s 并。 */
@@ -68,6 +81,16 @@
     var d = new Date(ms);
     return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
+  function minHHMM(m) {
+    m = Math.max(0, Math.min(24 * 60 - 1, Math.round(m)));
+    return pad2(Math.floor(m / 60)) + ':' + pad2(m % 60);
+  }
+  /* 老档只有单个饭点时刻：搬成「前后各 90 分钟」的随机时段（08:00 → 06:30~09:30，同 mochi 早饭窗）。 */
+  function remindWinFromOld(t, defFrom, defTo) {
+    if (!timeOk(t)) return [defFrom, defTo];
+    var c = parseTime(t);
+    return [minHHMM(c - 90), minHHMM(c + 90)];
+  }
 
   function norm(raw) {
     raw = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
@@ -75,6 +98,10 @@
     var eyes = (raw.eyes && typeof raw.eyes === 'object') ? raw.eyes : {};
     var night = (raw.night && typeof raw.night === 'object') ? raw.night : {};
     var scopes = (night.scopes && typeof night.scopes === 'object') ? night.scopes : {};
+    var rem = (raw.remind && typeof raw.remind === 'object' && !Array.isArray(raw.remind)) ? raw.remind : {};
+    var rmv = (rem.move && typeof rem.move === 'object') ? rem.move : {};
+    var rwt = (rem.water && typeof rem.water === 'object') ? rem.water : {};
+    var rml = (rem.meal && typeof rem.meal === 'object') ? rem.meal : {};
     return {
       rest: {
         on: rest.on !== false,
@@ -114,6 +141,49 @@
           call: scopes.call === true,
           ask: scopes.ask === true
         }
+      },
+      remind: {
+        ver: 3,
+        on: rem.on !== false,
+        /* 活动 / 喝水（随机触发）：每 gapMin 分钟掷一次签，概率 pct 掷中才提醒；
+           两次至少隔 coolMin 分钟、一天最多 dailyMax 次（0＝不限）。
+           2026-12-20 用户：「正常人肯定是很多次啊」——出厂放宽到 25% / 隔 25 分 / 日上限 16 与 12。 */
+        move: {
+          on: rmv.on !== false,
+          gapMin: num(rmv.gapMin, 1, 360, 10),
+          pct: num(rmv.pct, 0, 100, 25),
+          coolMin: num(rmv.coolMin, 0, 240, 25),
+          dailyMax: num(rmv.dailyMax, 0, 99, 16)
+        },
+        water: {
+          on: rwt.on !== false,
+          gapMin: num(rwt.gapMin, 1, 360, 8),
+          pct: num(rwt.pct, 0, 100, 25),
+          coolMin: num(rwt.coolMin, 0, 240, 25),
+          dailyMax: num(rwt.dailyMax, 0, 99, 12)
+        },
+        /* 吃饭（照 mochi 饭点提醒）：每顿是一个可调时段（默认早 06:30~09:30、
+           午 11:00~13:30、晚 17:00~19:30），时段内每 gapMin 分钟按 pct 掷一次签，
+           掷中才提醒；每顿每天最多一次，没掷中就在时段里继续等。 */
+        meal: (function () {
+          var b = Array.isArray(remindWinFromOld(rml.breakfast, '06:30', '09:30')) ? remindWinFromOld(rml.breakfast, '06:30', '09:30') : ['06:30', '09:30'];
+          var l = Array.isArray(remindWinFromOld(rml.lunch, '11:00', '13:30')) ? remindWinFromOld(rml.lunch, '11:00', '13:30') : ['11:00', '13:30'];
+          var dn = Array.isArray(remindWinFromOld(rml.dinner, '17:00', '19:30')) ? remindWinFromOld(rml.dinner, '17:00', '19:30') : ['17:00', '19:30'];
+          return {
+            on: rml.on !== false,
+            breakfastOn: rml.breakfastOn !== false,
+            lunchOn: rml.lunchOn !== false,
+            dinnerOn: rml.dinnerOn !== false,
+            breakfastFrom: timeNorm(rml.breakfastFrom, b[0]),
+            breakfastTo: timeNorm(rml.breakfastTo, b[1]),
+            lunchFrom: timeNorm(rml.lunchFrom, l[0]),
+            lunchTo: timeNorm(rml.lunchTo, l[1]),
+            dinnerFrom: timeNorm(rml.dinnerFrom, dn[0]),
+            dinnerTo: timeNorm(rml.dinnerTo, dn[1]),
+            gapMin: num(rml.gapMin, 1, 60, 4),
+            pct: num(rml.pct, 0, 100, 2)
+          };
+        })()
       }
     };
   }
@@ -138,6 +208,18 @@
     XZ.data.settings = XZ.data.settings || {};
     var base = deepMerge(Object.assign({}, XZ.data.settings.care || {}), patch || {});
     XZ.data.settings.care = norm(base);
+    /* 改了活动/喝水间隔就按新间隔重排下一拍（不然刚设成 5 分钟还要等旧的 60 分钟）。 */
+    var rp = patch && patch.remind;
+    if (rp) {
+      var nr = XZ.careCfg().remind;
+      if (rp.move || rp.on === false) L.remind.moveNextAt = Date.now() + nr.move.gapMin * 60000;
+      if (rp.water || rp.on === false) L.remind.waterNextAt = Date.now() + nr.water.gapMin * 60000;
+      if (rp.meal) L.remind.mealCheckAt = 0;
+      L.remind.snoozeKind = '';
+      L.remind.snoozeUntil = 0;
+      saveLocal();
+      try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
+    }
     /* 手动选「关」＝今晚不再让联系人替你开；选常开/自动＝收回强制状态。 */
     var ep = patch && patch.eyes;
     if (ep && ep.mode === 'off') {
@@ -171,6 +253,19 @@
       if (typeof o[k] !== 'string') o[k] = '';
     });
     if (!o.nightScopes || typeof o.nightScopes !== 'object' || Array.isArray(o.nightScopes)) o.nightScopes = null;
+    if (!o.remind || typeof o.remind !== 'object' || Array.isArray(o.remind)) o.remind = {};
+    var rm = o.remind;
+    ['moveNextAt', 'waterNextAt', 'mealCheckAt', 'lastAt', 'lastFireMove', 'lastFireWater', 'snoozeUntil'].forEach(function (k) {
+      if (typeof rm[k] !== 'number' || !isFinite(rm[k])) rm[k] = 0;
+    });
+    ['mealDay', 'countDay', 'lastKind', 'lastSlot', 'lastText', 'lastBy', 'snoozeKind'].forEach(function (k) {
+      if (typeof rm[k] !== 'string') rm[k] = '';
+    });
+    if (!rm.mealDone || typeof rm.mealDone !== 'object' || Array.isArray(rm.mealDone)) rm.mealDone = {};
+    if (!rm.count || typeof rm.count !== 'object' || Array.isArray(rm.count)) rm.count = {};
+    ['move', 'water'].forEach(function (k) {
+      if (typeof rm.count[k] !== 'number' || !isFinite(rm.count[k]) || rm.count[k] < 0) rm.count[k] = 0;
+    });
     return o;
   }
   var L = loadLocal();
@@ -727,6 +822,356 @@
     return '';
   }
 
+  /* ---------- 健康提醒（2026-12-20）：起来活动 / 喝水 / 吃饭 ---------- */
+  function remindDayKey(now) {
+    var d = new Date(now);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function remindQuiet(now) {
+    var d = new Date(now);
+    var cur = d.getHours() * 60 + d.getMinutes();
+    return cur >= REMIND_QUIET_FROM || cur < REMIND_QUIET_TO;
+  }
+  function remindMorning(now) {
+    var d = new Date(now);
+    if (d.getHours() >= 12) d.setDate(d.getDate() + 1);
+    d.setHours(6, 0, 0, 0);
+    return d.getTime();
+  }
+  function remindInWin(from, to, now) {
+    var d = new Date(now);
+    var cur = d.getHours() * 60 + d.getMinutes();
+    var a = parseTime(from), b = parseTime(to);
+    if (a === b) return true;
+    if (a < b) return cur >= a && cur <= b;
+    return cur >= a || cur <= b;
+  }
+  function remindTitle(kind, slot) {
+    if (kind === 'move') return '该起来活动一下了';
+    if (kind === 'water') return '该喝口水了';
+    if (kind === 'meal') return (slot && REMIND_SLOT_NAME[slot]) ? ('该吃' + REMIND_SLOT_NAME[slot] + '了') : '该吃饭了';
+    return '提醒你一下';
+  }
+  function remindCopy(kind, by) {
+    var t = '';
+    try { if (XZ.toyPick) t = XZ.toyPick(kind, by) || ''; } catch (e) {}
+    if (!t) t = REMIND_FALLBACK[kind] || '歇一会儿，照顾好自己。';
+    return t;
+  }
+  function remindClose() {
+    if (!REMIND_UI) return;
+    try { XZ.dropLayer(REMIND_UI.close); } catch (e) {}
+    if (REMIND_UI.el && REMIND_UI.el.parentNode) REMIND_UI.el.parentNode.removeChild(REMIND_UI.el);
+    REMIND_UI = null;
+  }
+  function showRemindCard(o) {
+    remindClose();
+    var esc = XZ.esc ? XZ.esc : function (s) { return String(s == null ? '' : s); };
+    var el = document.createElement('div');
+    el.className = 'care-remind';
+    el.innerHTML = '<div class="care-remind-card" role="dialog" aria-modal="true" aria-labelledby="careRemindTt" tabindex="-1">' +
+      '<div class="care-remind-ico" aria-hidden="true">' + (REMIND_ICON[o.kind] || '🙂') + '</div>' +
+      '<h2 id="careRemindTt">' + esc(o.title) + '</h2>' +
+      '<p class="care-remind-who">' + esc(o.name || 'TA') + ' 提醒你</p>' +
+      '<p class="care-remind-tx">' + esc(o.copy) + '</p>' +
+      '<button class="pbtn wide care-remind-ok" type="button" id="careRemindOk">知道了</button>' +
+      (o.kind !== 'meal' ? '<button class="pbtn ghost wide" type="button" id="careRemindSnooze">过 10 分钟再说</button>' : '') +
+      '<p class="care-remind-foot">文案可以在 字卡库 → 小玩意 里改</p>' +
+      '</div>';
+    document.body.appendChild(el);
+    try { el.querySelector('.care-remind-card').focus({ preventScroll: true }); } catch (e) {}
+    var close = function () { remindClose(); };
+    XZ.pushLayer(close, el.querySelector('.care-remind-card'));
+    REMIND_UI = { el: el, close: close };
+    el.addEventListener('click', function (e) { if (e.target === el) close(); });
+    var okBtn = el.querySelector('#careRemindOk');
+    if (okBtn) okBtn.addEventListener('click', function () {
+      close();
+      try { document.dispatchEvent(new CustomEvent('xz:care')); } catch (e) {}
+    });
+    var sn = el.querySelector('#careRemindSnooze');
+    if (sn) sn.addEventListener('click', function () {
+      var next = Date.now() + 10 * 60000;
+      if (o.kind === 'move') L.remind.moveNextAt = next;
+      else if (o.kind === 'water') L.remind.waterNextAt = next;
+      L.remind.snoozeKind = o.kind;
+      L.remind.snoozeUntil = next;
+      saveLocal();
+      try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
+      close();
+      if (XZ.toast) XZ.toast('好 · 10 分钟后再提醒你。');
+      try { document.dispatchEvent(new CustomEvent('xz:care')); } catch (e) {}
+    });
+  }
+  function remindFire(kind, slot, opts) {
+    opts = opts || {};
+    var now = opts.now || Date.now();
+    var people = XZ.watchPeople ? XZ.watchPeople() : [];
+    if (!people.length) return null;
+    var by = opts.by || pickEnforcer(people);
+    if (!by) return null;
+    var nm = byName(by) || '联系人';
+    var copy = remindCopy(kind, by);
+    var title = remindTitle(kind, slot || '');
+    var msg = nm + ' 提醒你：' + copy;
+    try {
+      if (XZ.push) XZ.push('system', msg, { careRemind: 1, remind: kind, remindSlot: slot || '', by: by }, by);
+      if (XZ.touch) XZ.touch();
+    } catch (e) {}
+    L.remind.lastKind = kind;
+    L.remind.lastSlot = slot || '';
+    L.remind.lastText = copy;
+    L.remind.lastBy = by;
+    L.remind.lastAt = now;
+    saveLocal();
+    if (!opts.silent) showRemindCard({ kind: kind, slot: slot || '', by: by, name: nm, title: title, copy: copy });
+    try {
+      if (document.hidden && XZ.notifyFor) {
+        XZ.notifyFor('chuanxun', {
+          title: nm + ' 提醒你', body: copy, src: 'chat', uid: 'remind:' + kind + ':' + by,
+          cid: by, action: function () { if (XZ.notify && XZ.notify.openChat) XZ.notify.openChat(by); }
+        });
+      }
+    } catch (e) {}
+    try { document.dispatchEvent(new CustomEvent('xz:care')); } catch (e) {}
+    return { kind: kind, slot: slot || '', by: by, name: nm, title: title, copy: copy, text: msg };
+  }
+  function remindTick(now, rng) {
+    if (!XZ.data || !XZ.data.settings) return;
+    var cfg = XZ.careCfg().remind;
+    if (!cfg || !cfg.on) return;
+    var people = XZ.watchPeople ? XZ.watchPeople() : [];
+    if (!people.length) return;
+    var roll = typeof rng === 'function' ? rng : Math.random;
+    var st = L.remind;
+    var day = remindDayKey(now);
+    var quiet = remindQuiet(now);
+    var dirty = false;
+    if (st.countDay !== day) { st.countDay = day; st.count = { move: 0, water: 0 }; dirty = true; }
+    ['move', 'water'].forEach(function (kind) {
+      var kc = cfg[kind];
+      var key = kind + 'NextAt';
+      if (!kc || !kc.on) { if (st[key]) { st[key] = 0; dirty = true; } return; }
+      if (!(st[key] > 0)) { st[key] = now + kc.gapMin * 60000; dirty = true; return; }
+      if (now < st[key]) return;
+      /* 随机触发（照 mochi 喝水）：每 gapMin 分钟掷一次签；掷中才提醒。
+         两次至少隔 coolMin、一天最多 dailyMax（0＝不限）都是掷签前的闸。 */
+      st[key] = now + kc.gapMin * 60000;
+      dirty = true;
+      if (quiet) return;
+      var snoozed = st.snoozeKind === kind && st.snoozeUntil > 0 && now >= st.snoozeUntil;
+      if (!snoozed) {
+        if (kc.dailyMax > 0 && (st.count[kind] || 0) >= kc.dailyMax) return;
+        var lastFire = kind === 'move' ? st.lastFireMove : st.lastFireWater;
+        if (kc.coolMin > 0 && lastFire > 0 && now - lastFire < kc.coolMin * 60000) return;
+        if (roll() * 100 >= kc.pct) return;
+      } else {
+        st.snoozeKind = '';
+        st.snoozeUntil = 0;
+      }
+      st.count[kind] = (st.count[kind] || 0) + 1;
+      if (kind === 'move') st.lastFireMove = now;
+      else st.lastFireWater = now;
+      remindFire(kind, '', { now: now });
+    });
+    var mc = cfg.meal;
+    if (st.mealDay !== day) { st.mealDay = day; st.mealDone = {}; st.mealCheckAt = 0; dirty = true; }
+    if (mc && mc.on) {
+      if (!(st.mealCheckAt > 0) || now >= st.mealCheckAt) {
+        st.mealCheckAt = now + mc.gapMin * 60000;
+        dirty = true;
+        if (!quiet) {
+          for (var i = 0; i < REMIND_SLOTS.length; i++) {
+            var slot = REMIND_SLOTS[i];
+            if (!mc[slot + 'On']) continue;
+            if (st.mealDone[slot]) continue;
+            if (!remindInWin(mc[slot + 'From'], mc[slot + 'To'], now)) continue;
+            /* 每顿在饭点时段内每 gapMin 分钟掷一次，掷中才提醒；没中继续等（像 mochi 饭点提醒）。 */
+            if (roll() * 100 < mc.pct) {
+              st.mealDone[slot] = 1;
+              remindFire('meal', slot, { now: now });
+            }
+            break;
+          }
+        }
+      }
+    }
+    if (dirty) {
+      saveLocal();
+      try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
+    }
+  }
+  XZ.careRemindTest = function (kind, slot) {
+    kind = (kind === 'water' || kind === 'meal') ? kind : 'move';
+    var people = XZ.watchPeople ? XZ.watchPeople() : [];
+    if (!people.length) { if (XZ.toast) XZ.toast('没有联系人开着监视，提醒不生效。'); return false; }
+    if (kind === 'meal' && !slot) {
+      var h = new Date().getHours();
+      slot = h < 10 ? 'breakfast' : (h < 15 ? 'lunch' : 'dinner');
+    }
+    var res = remindFire(kind, kind === 'meal' ? slot : '');
+    if (!res) return false;
+    if (kind !== 'meal') {
+      var cfg = XZ.careCfg().remind[kind];
+      var gap = (cfg && cfg.gapMin ? cfg.gapMin : 30) * 60000;
+      L.remind[kind + 'NextAt'] = Date.now() + gap;
+      saveLocal();
+    }
+    try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
+    return true;
+  };
+  /* 每拍也可由量具传入指定时刻与随机源（自动投递的判定与真实时钟同一套逻辑）。 */
+  XZ.careRemindTick = function (now, rng) { remindTick(now == null ? Date.now() : now, rng); };
+  XZ.careRemindState = function () {
+    return JSON.parse(JSON.stringify(L.remind));
+  };
+  XZ.careRemindStatus = function (kind) {
+    var c = XZ.careCfg().remind;
+    if (!c || !c.on) return '关着';
+    var people = XZ.watchPeople ? XZ.watchPeople() : [];
+    if (!people.length) return '没有联系人开着监视';
+    var now = Date.now();
+    var st = L.remind;
+    if (kind === 'meal') {
+      var mc = c.meal;
+      if (!mc || !mc.on) return '关着';
+      var day = remindDayKey(now);
+      var done = (st.mealDay === day && st.mealDone) ? st.mealDone : {};
+      var d = new Date(now);
+      var curMin = d.getHours() * 60 + d.getMinutes();
+      var any = false;
+      var win = function (sl) { return mc[sl + 'From'] + '~' + mc[sl + 'To']; };
+      for (var i = 0; i < REMIND_SLOTS.length; i++) {
+        var sl = REMIND_SLOTS[i];
+        if (!mc[sl + 'On']) continue;
+        any = true;
+        if (done[sl]) continue;
+        var a = parseTime(mc[sl + 'From']), b = parseTime(mc[sl + 'To']);
+        if (remindInWin(mc[sl + 'From'], mc[sl + 'To'], now)) {
+          return '正在 ' + REMIND_SLOT_NAME[sl] + ' 时段 · ' + win(sl) + ' · 每次 ' + mc.pct + '%';
+        }
+        if (a > curMin) {
+          return '下一顿 ' + REMIND_SLOT_NAME[sl] + ' · ' + win(sl) + ' · 每次 ' + mc.pct + '%';
+        }
+      }
+      if (!any) return '三顿都关着';
+      return '今天的饭点时段都过了';
+    }
+    var kc = c[kind];
+    if (!kc || !kc.on) return '关着';
+    var next = st[kind + 'NextAt'];
+    var pct = kc.pct != null ? kc.pct : 25;
+    var todayKey = remindDayKey(now);
+    var cnt = (st.countDay === todayKey && st.count && st.count[kind]) || 0;
+    var daily = kc.dailyMax > 0 ? (' · 今天 ' + cnt + '/' + kc.dailyMax) : '';
+    if (next > now) return '下次检查大约 ' + hhmm(next) + ' · ' + pct + '%' + daily;
+    return '等下一拍 · ' + pct + '%' + daily;
+  };
+
+  /* ---------- 进程被杀后的系统提醒（2026-12-20） ----------
+     提醒本来靠网页 30 秒一拍；APK 进程被系统收走就没人掷签了。
+     这里用与 remindTick 同一套规则预演未来 48 小时的提醒（最多 100 条），
+     交给原生按闹钟排好：网页活着由网页自己提醒（原生让路不弹），
+     网页不在时原生到点就弹一条系统通知（点开直达聊天）。 */
+  var remindPlanAt = 0;
+  function remindNativePlan(now) {
+    var out = [];
+    if (!XZ.data || !XZ.data.settings) return out;
+    var cfg = XZ.careCfg().remind;
+    if (!cfg || !cfg.on) return out;
+    var people = XZ.watchPeople ? XZ.watchPeople() : [];
+    if (!people.length) return out;
+    var by = pickEnforcer(people);
+    if (!by) return out;
+    var nm = byName(by) || '联系人';
+    var horizon = now + 48 * 3600000;
+    var limit = 100;
+    var dayNow = remindDayKey(now);
+    function copyOf(kind) {
+      var arr = [];
+      try { if (XZ.toyPool) arr = XZ.toyPool(kind, by) || []; } catch (e) { arr = []; }
+      if (arr.length) return arr[Math.floor(Math.random() * arr.length)];
+      return REMIND_FALLBACK[kind] || '歇一会儿，照顾好自己。';
+    }
+    function put(at, kind, slot) {
+      if (at <= now + 1000 || at > horizon || out.length >= limit) return false;
+      var copy = copyOf(kind);
+      out.push({
+        at: Math.round(at), cid: by,
+        title: remindTitle(kind, slot || ''),
+        body: nm + ' 提醒你：' + copy
+      });
+      return true;
+    }
+    ['move', 'water'].forEach(function (kind) {
+      var kc = cfg[kind];
+      if (!kc || !kc.on) return;
+      var nextAt = L.remind[kind + 'NextAt'];
+      var checkAt = nextAt > now ? nextAt : now + kc.gapMin * 60000;
+      var lastFire = kind === 'move' ? L.remind.lastFireMove : L.remind.lastFireWater;
+      var dk = dayNow;
+      var count = (L.remind.countDay === dayNow && L.remind.count)
+        ? (L.remind.count[kind] || 0) : 0;
+      var guard = 0;
+      while (checkAt <= horizon && out.length < limit && guard++ < 20000) {
+        var curDay = remindDayKey(checkAt);
+        if (curDay !== dk) { dk = curDay; count = 0; }
+        if (!remindQuiet(checkAt)) {
+          var blocked = (kc.dailyMax > 0 && count >= kc.dailyMax) ||
+            (kc.coolMin > 0 && lastFire > 0 && checkAt - lastFire < kc.coolMin * 60000);
+          if (!blocked && Math.random() * 100 < kc.pct) {
+            if (!put(checkAt, kind, '')) break;
+            count++;
+            lastFire = checkAt;
+          }
+        }
+        checkAt += kc.gapMin * 60000;
+      }
+    });
+    var mc = cfg.meal;
+    if (mc && mc.on) {
+      var base = new Date(now);
+      base.setHours(0, 0, 0, 0);
+      for (var di = 0; di <= 2; di++) {
+        var date = new Date(base.getTime());
+        date.setDate(date.getDate() + di);
+        var dsKey = date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+        var day0 = date.getTime();
+        for (var si = 0; si < REMIND_SLOTS.length; si++) {
+          var slot = REMIND_SLOTS[si];
+          if (!mc[slot + 'On']) continue;
+          if (dsKey === dayNow && L.remind.mealDay === dayNow && L.remind.mealDone && L.remind.mealDone[slot]) continue;
+          var a = parseTime(mc[slot + 'From']), b = parseTime(mc[slot + 'To']);
+          var start, end;
+          if (a <= b) { start = day0 + a * 60000; end = day0 + b * 60000; }
+          else { start = day0 + a * 60000; end = day0 + 86400000 + b * 60000; }
+          var step = mc.gapMin * 60000;
+          var t = start;
+          if (t < now) t += Math.ceil((now - t) / step) * step;
+          var hit = false;
+          while (t <= end && t <= horizon && t > now && !hit) {
+            if (!remindQuiet(t) && Math.random() * 100 < mc.pct) {
+              if (put(t, 'meal', slot)) hit = true; else break;
+            }
+            t += step;
+          }
+        }
+      }
+    }
+    out.sort(function (x, y) { return x.at - y.at; });
+    return out.slice(0, limit);
+  }
+  XZ.careRemindNativePlan = function (now) { return remindNativePlan(now == null ? Date.now() : now); };
+  XZ.careRemindNativeSync = function (force) {
+    if (!XZ.native || typeof XZ.native.scheduleReminds !== 'function') return false;
+    var now = Date.now();
+    if (!force && now - remindPlanAt < 5 * 60000) return false;
+    remindPlanAt = now;
+    var plan = [];
+    try { plan = remindNativePlan(now); } catch (e) { plan = []; }
+    try { return !!XZ.native.scheduleReminds(plan); } catch (e) { return false; }
+  };
+
   /* ---------- 每拍 ---------- */
   XZ.careTick = function () {
     if (!XZ.data) return;
@@ -834,10 +1279,50 @@
       if (L.nightUntil > 0 && now >= L.nightUntil) releaseNight('expire');
       if (!(L.nightUntil > 0) && L.nightAt > 0 && now >= L.nightAt) applyNightLock(false);
     }
+    try { remindTick(now); } catch (e) {}
+    try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(false); } catch (e) {}
     try { XZ.careSyncChat(); } catch (e) {}
   };
 
   XZ.careBoot = function () {
+    /* 提醒从「固定间隔 + 固定饭点」改成随机触发（0.4.12）；0.4.13 又把出厂从
+       12%/45分/6 与 15%/50分/4 放宽到 25%/25分/16 与 25%/25分/12：
+       老档 ver 不是 3 时一次性迁移（恰好停在上一版出厂值的才换新，自己改过的不碰），
+       保留用户的开关与三个饭点开关；单点时间由 norm 的 remindWinFromOld 转成时段。 */
+    try {
+      var cs = XZ.data && XZ.data.settings && XZ.data.settings.care;
+      var cr = cs && cs.remind;
+      if (cr && cr.ver !== 3) {
+        var isOldDef = function (kc, g, p, c, d) {
+          return kc && kc.gapMin === g && kc.pct === p && kc.coolMin === c && kc.dailyMax === d;
+        };
+        if (cr.ver === 2) {
+          if (isOldDef(cr.move, 10, 12, 45, 6)) cr.move = { on: cr.move.on !== false, gapMin: 10, pct: 25, coolMin: 25, dailyMax: 16 };
+          if (isOldDef(cr.water, 8, 15, 50, 4)) cr.water = { on: cr.water.on !== false, gapMin: 8, pct: 25, coolMin: 25, dailyMax: 12 };
+          cr.ver = 3;
+          XZ.data.settings.care = norm(cs);
+          if (XZ.save) XZ.save();
+        } else {
+          var om = cr.meal || {};
+          cs.remind = {
+            ver: 3,
+            on: cr.on !== false,
+            move: { on: !(cr.move && cr.move.on === false) },
+            water: { on: !(cr.water && cr.water.on === false) },
+            meal: {
+              on: om.on !== false,
+              breakfastOn: om.breakfastOn !== false,
+              lunchOn: om.lunchOn !== false,
+              dinnerOn: om.dinnerOn !== false,
+              breakfast: om.breakfast || '', lunch: om.lunch || '', dinner: om.dinner || ''
+            }
+          };
+          XZ.data.settings.care = norm(cs);
+          if (XZ.save) XZ.save();
+        }
+      }
+    } catch (e) {}
+    try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
     XZ.careEyeApply();
     var now = Date.now();
     if (!L.lastTickAt) L.lastTickAt = now;
@@ -864,6 +1349,8 @@
     });
     document.addEventListener('xz:care', function () {
       try { XZ.careSyncChat(); } catch (e) {}
+      /* 监视名单/开关一变（xz:care）就立刻重排原生闹钟清单，不等 5 分钟节流。 */
+      try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
     });
     XZ.careSyncChat();
     try { XZ.careTick(); } catch (e) {}

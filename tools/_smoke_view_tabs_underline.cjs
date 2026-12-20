@@ -98,11 +98,11 @@ function getJSON(p){ return new Promise((res,rej)=>{ http.get({host:'127.0.0.1',
     await sleep(250);
     await measure('st', '#stTabs', 6);
 
-    console.log('[3] 监视总页 .wv-tabs（6 枚，真实页）');
+    console.log('[3] 监视总页 .wv-tabs（7 枚，真实页）');
     await ev(`location.hash='#/watch'`);
     for(let i=0;i<50;i++){if(await ev(`!!document.querySelector('.wv-tabs')`))break;await sleep(150)}
     await sleep(300);
-    await measure('wv', '.wv-tabs', 6, { sticky: true });
+    await measure('wv', '.wv-tabs', 7, { sticky: true });
 
     console.log('[4] 礼物柜 / 灵宠设定（深层面板，注入同构 DOM 验 CSS 规则）');
     /* 上一节 hash 导航可能把 fixture 冲掉，重插一次 */

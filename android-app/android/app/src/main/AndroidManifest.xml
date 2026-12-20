@@ -73,6 +73,8 @@
                      只由本 app 的 PendingIntent 触发（exported=false），不接外部广播。 -->
                 <action android:name="com.xuzika.app.TICK" />
                 <action android:name="com.xuzika.app.REVIVE" />
+                <!-- 2026-12-20：健康提醒的预排系统闹钟，网页不在时到点弹通知。 -->
+                <action android:name="com.xuzika.app.REMIND" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <!-- 2026-12-04：装新包/改时间/换时区都会让已排的 RTC 闹钟失效。
                      不重建，更新一次就静默失联到用户手动打开为止。 -->

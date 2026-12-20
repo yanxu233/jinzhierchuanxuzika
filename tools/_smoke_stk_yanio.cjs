@@ -1,8 +1,10 @@
 /* ===========================================================
-   _smoke_stk_yanio.cjs — 表情包面板照 yanio 重排：左分类轨 · 右书/类名/分组/网格 · 大 emoji · 发送后关闭
-   跑法：node tools/_smoke_stk_panel.cjs（自起 8793 server）
+   _smoke_stk_yanio.cjs — 表情包面板：序字卡版式（书册/分类玻璃胶囊 · 分组 chips · 网格）＋ 大 emoji · 发送后关闭
+   跑法：node tools/_smoke_stk_yanio.cjs（自起 8793 server）
 
    背景（2026-11-18 用户点名）：
+   · 2026-12-20 用户：「为什么表情包功能页面ui设计的和yanio一模一样了，没有根据序字卡ui做设计」→
+     撤掉 yanio 式左分类竖轨／居中标题，改回序字卡单列玻璃胶囊版式（v480），两枚偏好交互不变。
    1. 公用一张「图片」类都没有，页签还占着一格能点＝莫名其妙 →
       空类不渲染页签；整本书空了才整排收起。
    2. 一类多组时全部堆着平铺，没有分组切换 →
@@ -159,11 +161,15 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
     ok('sendSticker 按偏好标 big', /cat === 'emoji' && XZ\.stkBigEmoji && XZ\.stkBigEmoji\(\)\) extra\.big = 1/.test(srcCode));
     ok('sendPic/sendSticker 按偏好决定关面板', /if \(!XZ\.stkAutoClose \|\| XZ\.stkAutoClose\(\)\) hidePanels\(\)/.test(srcCode));
     ok('渲染按 m.big 出 big-emoji', /\(m\.big \? ' big-emoji' : ''\)/.test(srcCode));
-    ok('CSS v472 有左轨/右主区/标题/双开关/大 emoji', /v472 · 表情包面板重排/.test(cssSrc) &&
-      /\.stk-panel \.stk-main\{display:flex/.test(cssSrc) &&
-      /\.stk-panel \.stk-rail\{/.test(cssSrc) &&
-      /\.stk-title\{/.test(cssSrc) && /\.stk-big\{/.test(cssSrc) &&
-      /\.stk-auto\{/.test(cssSrc) && /\.msg \.msg-bubble\.stk\.big-emoji\{/.test(cssSrc));
+    ok('CSS v480 序字卡版式：单列主区 + 书册/分类玻璃胶囊 + 双开关 + 大 emoji',
+      /v480 · 表情包面板按序字卡 UI 重排/.test(cssSrc) &&
+      /\.stk-panel \.stk-main\{display:flex;flex-direction:column/.test(cssSrc) &&
+      /\.stk-panel \.stk-side > \.stk-books\{/.test(cssSrc) &&
+      /\.stk-panel \.stk-side > \.stk-cats\{/.test(cssSrc) &&
+      /\.stk-panel \.stk-big/.test(cssSrc) &&
+      /\.stk-panel \.stk-auto/.test(cssSrc) &&
+      /\.msg \.msg-bubble\.stk\.big-emoji\{/.test(cssSrc));
+    ok('JS 不再渲染 yanio 式左分类竖轨', !/stk-rail/.test(srcCode) && !/class="stk-title"/.test(srcCode));
 
     console.log('\n=== 运行期 ===');
     await nav();
@@ -184,44 +190,46 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
 
     const lay = await ev(`(function(){
       var p=document.querySelector('#stkPanel');
-      var main=p.querySelector('.stk-main'), rail=p.querySelector('.stk-rail'), side=p.querySelector('.stk-side');
-      var cats=Array.from(p.querySelectorAll('.stk-rail .stk-cats button'));
-      var title=p.querySelector('.stk-side .stk-title');
+      var main=p.querySelector('.stk-main'), side=p.querySelector('.stk-side');
+      var cats=Array.from(p.querySelectorAll('.stk-cats button'));
       var auto=p.querySelector('.stk-hd .stk-auto');
       var rr=cats.map(function(b){var r=b.getBoundingClientRect();return {t:b.textContent.trim(),l:Math.round(r.left),r:Math.round(r.right),t0:Math.round(r.top),b:Math.round(r.bottom)};});
+      var bk=p.querySelector('.stk-books');
       return {
-        hasMain: !!main && getComputedStyle(main).display === 'flex',
-        railLeft: rail ? Math.round(rail.getBoundingClientRect().left) : -1,
+        hasMain: !!main && getComputedStyle(main).display === 'flex' && getComputedStyle(main).flexDirection === 'column',
+        noRail: !p.querySelector('.stk-rail'),
         sideLeft: side ? Math.round(side.getBoundingClientRect().left) : -1,
-        railRight: rail ? Math.round(rail.getBoundingClientRect().right) : -1,
         cats: rr,
-        booksInSide: !!side.querySelector('.stk-books'),
-        titleInSide: !!title && /表情包/.test(title.textContent) && /\\d+ 张/.test(title.textContent),
+        booksInSide: !!side && !!side.querySelector('.stk-books'),
+        catsInSide: !!side && !!side.querySelector('.stk-cats'),
+        booksW: bk ? Math.round(bk.getBoundingClientRect().width) : 0,
         autoTxt: auto ? auto.textContent : '',
         autoOn: auto ? auto.classList.contains('on') : false,
-        modeInHd: !!p.querySelector('.stk-hd .stk-mode')
+        modeInHd: !!p.querySelector('.stk-hd .stk-mode'),
+        titleInHd: !!p.querySelector('.stk-hd .stk-t')
       };
     })()`);
-    ok('主区是左右两栏（左分类轨 · 右主区）', lay.hasMain && lay.railLeft < lay.sideLeft && lay.railLeft >= 0);
-    ok('分类竖着排（第二枚在第一枚下方）', lay.cats.length >= 3 && lay.cats.every(function(c, i, a){ return !i || c.t0 >= a[i-1].b - 1; }), JSON.stringify(lay.cats));
-    ok('书页签/类名张数挪进右侧主区', lay.booksInSide && lay.titleInSide);
-    ok('顶栏左侧有发送后关闭（默认开）', /发送后关闭/.test(lay.autoTxt) && lay.autoOn, lay.autoTxt);
+    ok('主区是单列纵向（序字卡面板式，不再左右两栏）', lay.hasMain && lay.sideLeft >= 0, JSON.stringify({hasMain:lay.hasMain,sideLeft:lay.sideLeft}));
+    ok('没有 yanio 式左分类竖轨（反向对照）', lay.noRail === true);
+    ok('分类页签横着排（第二枚在第一枚右边）', lay.cats.length >= 3 && lay.cats.every(function(c, i, a){ return !i || c.l >= a[i-1].r - 1; }), JSON.stringify(lay.cats));
+    ok('书册/分类页签都在主区内、书册铺满一条', lay.booksInSide && lay.catsInSide && lay.booksW > 200, 'booksW=' + lay.booksW);
+    ok('顶栏左侧有标题、右侧有发送后关闭（默认开）', lay.titleInHd && /发送后关闭/.test(lay.autoTxt) && lay.autoOn, lay.autoTxt);
     ok('档位钮仍在顶栏', lay.modeInHd);
 
-    /* 切到 emoji：标题行出现「小气泡」开关 */
+    /* 切到 emoji：抬头出现「小气泡」开关 */
     await ev(`(function(){
       var b=Array.from(document.querySelectorAll('#stkPanel .stk-cats button')).find(function(x){return x.dataset.cat==='emoji';});
       b.click(); return true;
     })()`);
     await sleep(220);
-    ok('emoji 类右上有「小气泡」开关', await ev(`(function(){
-      var b=document.querySelector('#stkPanel .stk-title .stk-big');
+    ok('emoji 类抬头有「小气泡」开关', await ev(`(function(){
+      var b=document.querySelector('#stkPanel .stk-hd .stk-big');
       return !!b && b.textContent === '小气泡' && !b.classList.contains('on');
     })()`));
     ok('表情包类不显示大 emoji 开关（反向对照）', await ev(`(function(){
       var c=Array.from(document.querySelectorAll('#stkPanel .stk-cats button')).find(function(x){return x.dataset.cat==='表情包';});
       c.click(); return true;
-    })()`) && (await sleep(180), await ev(`!document.querySelector('#stkPanel .stk-title .stk-big')`)));
+    })()`) && (await sleep(180), await ev(`!document.querySelector('#stkPanel .stk-hd .stk-big')`)));
 
     /* 切回 emoji，开大表情：落 localStorage 且重画后仍是大表情 */
     await ev(`(function(){
@@ -229,10 +237,10 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
       c.click(); return true;
     })()`);
     await sleep(180);
-    await ev(`document.querySelector('#stkPanel .stk-title .stk-big').click()`);
+    await ev(`document.querySelector('#stkPanel .stk-hd .stk-big').click()`);
     await sleep(180);
     const bigState = await ev(`(function(){
-      var b=document.querySelector('#stkPanel .stk-title .stk-big');
+      var b=document.querySelector('#stkPanel .stk-hd .stk-big');
       return { txt:b.textContent, on:b.classList.contains('on'), key:localStorage.getItem('xuzika-stk-big'), api:XZ.stkBigEmoji() };
     })()`);
     ok('点一下变「大表情」并落本机键', bigState.txt === '大表情' && bigState.on && bigState.key === '1' && bigState.api === true, JSON.stringify(bigState));
@@ -256,7 +264,7 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
 
     /* 关掉发送后关闭：再发一张 → 面板留着；关大表情 → 消息不带 big、没有 big-emoji 气泡 */
     await openStk();
-    await ev(`document.querySelector('#stkPanel .stk-title .stk-big').click()`); /* 回小气泡 */
+    await ev(`document.querySelector('#stkPanel .stk-hd .stk-big').click()`); /* 回小气泡 */
     await ev(`document.querySelector('#stkPanel .stk-hd .stk-auto').click()`);
     await sleep(180);
     const autoState = await ev(`(function(){
@@ -276,21 +284,21 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
     ok('关掉后发送：小气泡消息不带 big', sent2.n === n1 + 1 && sent2.kind === 'sticker' && !sent2.big);
     ok('关掉后发送：面板保持打开', sent2.panelHidden === false);
 
-    /* 320 窄屏：两栏不横溢、分类轨与书页签都在卡内 */
+    /* 320 窄屏：书册/分类/正文都在卡内、无横向溢出 */
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: false });
     await sleep(220);
     const narrow = await ev(`(function(){
       var p=document.querySelector('#stkPanel'); if(!p || p.hidden) return null;
       var pr=p.getBoundingClientRect();
-      var rail=p.querySelector('.stk-rail'), side=p.querySelector('.stk-side'), bk=side && side.querySelector('.stk-books');
-      var all=[rail, side, bk].filter(Boolean).every(function(el){
+      var side=p.querySelector('.stk-side'), bk=side && side.querySelector('.stk-books'), ct=side && side.querySelector('.stk-cats');
+      var all=[side, bk, ct].filter(Boolean).every(function(el){
         var r=el.getBoundingClientRect();
         return r.left >= pr.left - 1 && r.right <= pr.right + 1;
       });
-      return { all:all, scroll:p.scrollWidth, client:p.clientWidth, railW: rail?Math.round(rail.getBoundingClientRect().width):0,
+      return { all:all, scroll:p.scrollWidth, client:p.clientWidth, booksW: bk?Math.round(bk.getBoundingClientRect().width):0,
         bodyH: p.querySelector('.stk-body')?Math.round(p.querySelector('.stk-body').getBoundingClientRect().height):0 };
     })()`);
-    ok('320 窄屏：两栏都在卡内、无横向溢出、正文有高度', !!narrow && narrow.all && narrow.scroll <= narrow.client + 2 && narrow.bodyH > 60, JSON.stringify(narrow));
+    ok('320 窄屏：书册/分类都在卡内、无横向溢出、正文有高度', !!narrow && narrow.all && narrow.scroll <= narrow.client + 2 && narrow.bodyH >= 40, JSON.stringify(narrow));
     await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
 
     ok('全程无页面异常', errors.length === 0, errors.slice(0, 3).join(' | '));

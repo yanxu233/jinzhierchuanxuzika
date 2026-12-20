@@ -236,6 +236,22 @@
       catch (e) {}
       return false;
     },
+    /* 健康提醒（2026-12-20）：网页把未来 48 小时的提醒排成清单交给原生闹钟；
+       网页进程被杀掉时原生到点直接弹系统通知。老包没有这方法 → false，网页照旧 tick。 */
+    remindNative: function () {
+      if (!isNative) return false;
+      try { return !!(window.XZAndroid && typeof window.XZAndroid.scheduleReminds === 'function'); }
+      catch (e) { return false; }
+    },
+    scheduleReminds: function (events) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.scheduleReminds === 'function') {
+          window.XZAndroid.scheduleReminds(JSON.stringify(events || [])); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
 
     /* 保活体检（2026-12-04）：电池优化白名单 / 精确闹钟 / 自启动。
        同步读，设置页打开就能画；三个跳转交给原生。 */

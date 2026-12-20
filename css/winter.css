@@ -35,8 +35,8 @@
   --card-2:rgba(255,255,255,.52);
 
   /* 冬天的纸：雪白，不透。写字的那几件用它装。 */
-  --paper:rgba(255,255,255,.76);
-  --paper-2:rgba(253,253,253,.52);
+  --paper:#ffffff;
+  --paper-2:#fdfdfd;
   --paper-grain:.035;
 
   /* 墨：中性墨。纯黑太硬，纯暖黑又不对季。
@@ -112,8 +112,8 @@ html[data-theme="night"][data-season="winter"]{
   --card-2:rgba(236,236,236,.05);
 
   /* 雪夜的纸：深色纸面配浅字（浅纸配浅字＝白纸白字）。 */
-  --paper:rgba(46,46,46,.72);
-  --paper-2:rgba(38,38,38,.54);
+  --paper:#2e2e2e;
+  --paper-2:#262626;
   --paper-grain:.04;
   /* 不透明的一档实色：头像圆牌、顶栏浮钮、名字胶囊。 */
   --solid:#2e2e2e;

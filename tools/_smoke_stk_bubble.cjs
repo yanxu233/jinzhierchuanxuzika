@@ -281,15 +281,15 @@ function getText(port, p) {
     ok('[2c] 文字表情气泡不是手型、能折行', inStk && inStk.cursor === 'default' && inStk.whiteSpace === 'pre-wrap' && inStk.overflow === 'visible',
       inStk && (inStk.cursor + ' / ' + inStk.whiteSpace + ' / ' + inStk.overflow));
 
-    /* ---- [2d] 纯照片仍留玻璃纸底（反向；2026-12-18 纸面改半透玻璃：吃 --paper） ---- */
-    const _rgba2 = s => { const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/.exec(String(s || '')); return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null; };
+    /* ---- [2d] 纯照片仍留纸底（反向；2026-12-20 纸面恢复不透实色：吃 --paper） ---- */
+    const _rgba2 = s => { const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(s || '').trim()); if (h) { const q = h[1].length === 3 ? h[1].replace(/./g, c => c + c) : h[1]; return { r: parseInt(q.slice(0,2),16), g: parseInt(q.slice(2,4),16), b: parseInt(q.slice(4,6),16), a: 1 }; } const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/.exec(String(s || '')); return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null; };
     const _ph = photo && _rgba2(photo.bg), _pp = _rgba2(read.paper);
-    ok('[2d] 纯照片气泡吃玻璃纸底（--paper，半透）', !!_ph && !!_pp && _ph.r === _pp.r && _ph.g === _pp.g && _ph.b === _pp.b && Math.abs(_ph.a - _pp.a) < 0.03 && _ph.a < 1,
+    ok('[2d] 纯照片气泡吃纸底（--paper，不透）', !!_ph && !!_pp && _ph.r === _pp.r && _ph.g === _pp.g && _ph.b === _pp.b && Math.abs(_ph.a - _pp.a) < 0.03 && _ph.a >= 0.99,
       JSON.stringify({ photoBg: photo && photo.bg, paper: read.paper }));
 
     /* ---- [3] 面板按钮不受牵连 ---- */
-    ok('[3] 面板 .stk 按钮仍是 10px 圆角 + 有边 + 手型', read.panelBtn &&
-      read.panelBtn.radius === '10px' && parseFloat(read.panelBtn.border) > 0 && read.panelBtn.cursor === 'pointer',
+    ok('[3] 面板 .stk 按钮仍是玻璃小卡圆角 + 有边 + 手型', read.panelBtn &&
+      read.panelBtn.radius === '13px' && parseFloat(read.panelBtn.border) > 0 && read.panelBtn.cursor === 'pointer',
       read.panelBtn && JSON.stringify(read.panelBtn));
 
     /* ---- [4] 零异常 ---- */

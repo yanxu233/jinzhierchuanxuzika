@@ -5,7 +5,7 @@ apply plugin: 'com.android.application'
    versionCode 用上海时间的秒数，保证每次重打都比上一发大（系统才肯装）。
    最后那行 XZ_VERSION 给 build-apk.mjs 读回去拼交付文件名。 */
 def xzNow = new Date()
-def xzVersionName = '0.4.06-native'
+def xzVersionName = '0.4.24-native'
 def xzVersionCode = (int) ((xzNow.time - 1577836800000L) / 1000L)
 logger.lifecycle("XZ_VERSION ${xzVersionName} ${xzVersionCode}")
 

@@ -12,6 +12,7 @@ import android.widget.Toast;
 
 import androidx.core.app.RemoteInput;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -37,12 +38,17 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
        「进程被收走后补一枪」。只在 app 内部由 PendingIntent 触发，不接外部广播。 */
     private static final String ACTION_TICK = "com.xuzika.app.TICK";
     private static final String ACTION_REVIVE = "com.xuzika.app.REVIVE";
+    /* 2026-12-20 健康提醒：网页预排未来 48 小时的提醒，原生到点弹系统通知（网页不在时）。 */
+    private static final String ACTION_REMIND = "com.xuzika.app.REMIND";
     private static final String WAKE_PREFS = "xzk_wake";
     private static final String WAKE_PAYLOAD = "payload";
+    private static final String REMIND_PREFS = "xzk_remind";
+    private static final String REMIND_PLAN = "plan";
     private static final String EXTRA_KIND = "xzk_kind";
     private static final int WAKE_CODE = 730001;
     private static final int TICK_CODE = 730002;
     private static final int REVIVE_CODE = 730003;
+    private static final int REMIND_CODE = 730004;
     /** 心跳间隔：Doze 下 setExactAndAllowWhileIdle 每 9 分钟才放行一次，15 分钟留余量。 */
     static final long HEARTBEAT_MS = 15 * 60 * 1000L;
     /** 被任务列表划掉 / 服务被收掉之后，隔多久补一枪（太快会和 ROM 的收尾撞车）。 */
@@ -52,7 +58,7 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
     public void onReceive(Context ctx, Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
-        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) { reschedule(ctx); keepAliveProbe(ctx); ensureHeartbeat(ctx); return; }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) { reschedule(ctx); rescheduleReminds(ctx); keepAliveProbe(ctx); ensureHeartbeat(ctx); return; }
         /* 2026-12-04：装新包（MY_PACKAGE_REPLACED）与改时间/时区都会让原来排的
            RTC 闹钟失效；系统还会把刚更新的应用置成 stopped，直到用户手动打开。
            这三条不接，更新一次就「后台静默失联」——正是频繁出包时最容易踩的坑。 */
@@ -61,6 +67,7 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
                 || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
             XzLog.trace("系统事件重建闹钟 " + action);
             reschedule(ctx);
+            rescheduleReminds(ctx);
             keepAliveProbe(ctx);
             ensureHeartbeat(ctx);
             return;
@@ -68,6 +75,7 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
         if (ACTION_WAKE.equals(action)) { fireWake(ctx, intent); return; }
         if (ACTION_TICK.equals(action)) { fireTick(ctx); return; }
         if (ACTION_REVIVE.equals(action)) { fireRevive(ctx); return; }
+        if (ACTION_REMIND.equals(action)) { fireRemind(ctx); return; }
         String op = intent.getStringExtra(XzNotifier.EXTRA_OP);
         String cid = intent.getStringExtra(XzNotifier.EXTRA_CID);
         int nid = intent.getIntExtra(XzNotifier.EXTRA_NID, 0);
@@ -363,6 +371,102 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
         Intent i = new Intent(ctx, XzQuickActionReceiver.class);
         i.setAction(ACTION_WAKE);
         return PendingIntent.getBroadcast(ctx, WAKE_CODE, i, wakeFlags());
+    }
+
+    /* ---------------- 健康提醒：预排清单与系统闹钟（2026-12-20） ----------------
+       网页把未来 48 小时的提醒排成 [{at,cid,title,body}] 交过来；这里存一份并只排
+       最近那一条闹钟，到点弹完（网页不在时）再排下一条。开机/改时间/更新包都会重建。 */
+    static void scheduleReminds(Context ctx, String json) {
+        try {
+            JSONArray arr = new JSONArray(json == null || json.isEmpty() ? "[]" : json);
+            remindPrefs(ctx).edit().putString(REMIND_PLAN, arr.toString()).apply();
+            armNextRemind(ctx);
+        } catch (Exception e) { Log.w(TAG, "scheduleReminds: " + e.getMessage()); }
+    }
+
+    private static void rescheduleReminds(Context ctx) {
+        try { armNextRemind(ctx); } catch (Exception ignored) {}
+    }
+
+    private static void armNextRemind(Context ctx) {
+        try {
+            SharedPreferences sp = remindPrefs(ctx);
+            JSONArray arr = new JSONArray(sp.getString(REMIND_PLAN, "[]"));
+            long now = System.currentTimeMillis();
+            JSONArray keep = new JSONArray();
+            long first = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                long at = o.optLong("at", 0);
+                if (at <= now - 30000) continue;
+                keep.put(o);
+                if (first == 0 || at < first) first = at;
+            }
+            if (keep.length() != arr.length()) sp.edit().putString(REMIND_PLAN, keep.toString()).apply();
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            if (first <= 0) {
+                try { am.cancel(remindPi(ctx)); } catch (Exception ignored) {}
+                return;
+            }
+            armRemindAt(ctx, am, Math.max(first, now + 1000));
+        } catch (Exception e) { Log.w(TAG, "armNextRemind: " + e.getMessage()); }
+    }
+
+    private static void armRemindAt(Context ctx, AlarmManager am, long at) {
+        try {
+            Intent i = new Intent(ctx, XzQuickActionReceiver.class);
+            i.setAction(ACTION_REMIND);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, REMIND_CODE, i, wakeFlags());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+        } catch (Exception e) { Log.w(TAG, "armRemindAt: " + e.getMessage()); }
+    }
+
+    private static void fireRemind(Context ctx) {
+        try {
+            SharedPreferences sp = remindPrefs(ctx);
+            JSONArray arr = new JSONArray(sp.getString(REMIND_PLAN, "[]"));
+            long now = System.currentTimeMillis();
+            JSONObject hit = null;
+            JSONArray keep = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                long at = o.optLong("at", 0);
+                if (hit == null && at <= now + 5 * 60000) hit = o;
+                else if (at > now - 30000) keep.put(o);
+            }
+            sp.edit().putString(REMIND_PLAN, keep.toString()).apply();
+            if (hit != null) {
+                if (XzBridge.hasWeb()) {
+                    /* 网页还活着：叫网页跑一拍 careTick（它自己判、自己提醒/弹通知），原生不重复弹。 */
+                    try { XzBridge.wake(ctx, "remind", ""); } catch (Throwable ignored) {}
+                } else {
+                    String cid = hit.optString("cid", "");
+                    String title = hit.optString("title", "提醒你一下");
+                    String body = hit.optString("body", "");
+                    if (!body.isEmpty()) XzNotifier.showWake(ctx, cid, title, body);
+                }
+            }
+            armNextRemind(ctx);
+        } catch (Exception e) { Log.w(TAG, "fireRemind: " + e.getMessage()); }
+    }
+
+    private static PendingIntent remindPi(Context ctx) {
+        Intent i = new Intent(ctx, XzQuickActionReceiver.class);
+        i.setAction(ACTION_REMIND);
+        return PendingIntent.getBroadcast(ctx, REMIND_CODE, i, wakeFlags());
+    }
+
+    private static SharedPreferences remindPrefs(Context ctx) {
+        return ctx.getApplicationContext().getSharedPreferences(REMIND_PREFS, Context.MODE_PRIVATE);
     }
 
     private static SharedPreferences wakePrefs(Context ctx) {

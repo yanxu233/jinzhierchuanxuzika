@@ -173,7 +173,7 @@ function serve() {
     console.log('\n[C] 监视 → 联系人权限');
     await ev(`XZ.switchContact(${JSON.stringify(ids.a)}); XZ.go('watch'); 1`);
     await until(`!!document.querySelector('.wv-tabs') && !!document.querySelector('[data-wtab-body="people"]')`, 6000);
-    ok('监视页有「联系人权限」页签（共六枚，含 TA 的日记）', (await ev(`document.querySelectorAll('[data-wtab]').length`)) === 6 &&
+    ok('监视页有「联系人权限」页签（共七枚，含 TA 的日记与提醒）', (await ev(`document.querySelectorAll('[data-wtab]').length`)) === 7 &&
       /联系人权限/.test(await ev(`(document.querySelector('[data-wtab="people"]')||{}).textContent||''`)));
     await ev(`document.querySelector('[data-wtab="people"]').click()`);
     await sleep(240);

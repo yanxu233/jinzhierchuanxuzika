@@ -210,8 +210,12 @@ const MOCK = `(function(){
     }
     ok('B1 页面挂起来，原生桥认成 APK（假桥）', ready === true, JSON.stringify(await ev("!!(window.XZ&&XZ.native)")));
 
-    /* 首启：把公告卡点掉，等引导跑完（它每 2.5 秒重试一次） */
-    await ev("(function(){var h=document.querySelector('.hello');var b=h&&h.querySelector('.hello-ok');if(b)b.click();else if(h)h.remove();return 1;})()");
+    /* 首启：等公告卡真的挂出来再点掉（首屏分片加载会晚一两秒），等引导跑完（它每 2.5 秒重试一次） */
+    for (let i = 0; i < 30; i++) {
+      const had = await ev("(function(){var h=document.querySelector('.hello');if(!h)return false;var b=h.querySelector('.hello-ok');if(b)b.click();else h.remove();return true;})()");
+      if (had) break;
+      await sleep(150);
+    }
     let booted = null;
     for (let i = 0; i < 40; i++) {
       booted = await ev("JSON.stringify({bg:!!(XZ.data.settings.bgNotify), set:!!(XZ.data.settings.bgNotifySet), asked:window.__ASKED})");

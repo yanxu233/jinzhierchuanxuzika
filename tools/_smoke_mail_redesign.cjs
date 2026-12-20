@@ -175,10 +175,10 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
     const paper = await ev(`(function(){
       var p=document.querySelector('.lt-scroll > .lt-paper'),s=getComputedStyle(p);
       var hd=getComputedStyle(p.querySelector('.lt-hd'));
-      return {radius:s.borderTopLeftRadius,img:s.backgroundImage,blur:s.backdropFilter||s.webkitBackdropFilter,bt:hd.borderTopWidth,bb:hd.borderBottomWidth};
+      return {radius:s.borderTopLeftRadius,bg:s.backgroundColor,img:s.backgroundImage,blur:s.backdropFilter||s.webkitBackdropFilter,bt:hd.borderTopWidth,bb:hd.borderBottomWidth};
     })()`);
     ok('稿纸玻璃卡圆角 20px（不再是方角纸）', parseFloat(paper.radius) === 20, 'r='+paper.radius);
-    ok('稿纸是玻璃渐变面（同时带 backdrop blur）', /linear-gradient/.test(paper.img) && /blur/.test(paper.blur || ''), paper.img.slice(0,60));
+    ok('稿纸是不透纸面 + 细高光渐变（不再透底模糊）', /linear-gradient/.test(paper.img) && paper.bg === 'rgb(255, 255, 255)' && !/blur/.test(paper.blur || ''), paper.bg + ' / ' + paper.img.slice(0,60));
     /* DPR=2 下 1px 发丝 computed＝0.666667px，别按 1 全等（记忆里的坑） */
     ok('抬头双线（上发丝＋下发丝）', parseFloat(paper.bt)>0.5 && parseFloat(paper.bb)>0.5, JSON.stringify({bt:paper.bt,bb:paper.bb}));
     /* 反向：摘掉 v222 段（把订口背景按回纯色）必须量不到竖线 */
@@ -257,10 +257,10 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       var paper=document.querySelector('.letter-full.lt-read'),s=paper?getComputedStyle(paper):null;
       var sign=paper?paper.querySelector('.lf-sign'):null;
       var sg=sign?getComputedStyle(sign,'::before'):null;
-      return {has:!!paper,img:s?s.backgroundImage:'',blur:s?s.backdropFilter||s.webkitBackdropFilter:'',radius:s?s.borderTopLeftRadius:'',
+      return {has:!!paper,bg:s?s.backgroundColor:'',img:s?s.backgroundImage:'',blur:s?s.backdropFilter||s.webkitBackdropFilter:'',radius:s?s.borderTopLeftRadius:'',
         signW:sg?sg.width:'none',waxTag:(paper&&paper.querySelector('.wax'))?paper.querySelector('.wax').tagName:''};
     })()`);
-    ok('读信纸同为玻璃卡（渐变玻璃 + blur）', read.has && /linear-gradient/.test(read.img) && /blur/.test(read.blur), read.img.slice(0,50));
+    ok('读信纸同为不透纸面（细高光渐变，不再透底）', read.has && /linear-gradient/.test(read.img) && read.bg === 'rgb(255, 255, 255)' && !/blur/.test(read.blur), read.bg + ' / ' + read.img.slice(0,50));
     ok('读信纸不吃旧方角（圆角玻璃卡）', parseFloat(read.radius) !== 4, 'r='+read.radius);
     /* 不存在的伪元素 width 返回 auto，不是 0 也不是 none */
     ok('读信落款没有签名线（作用域外）', isNaN(parseFloat(read.signW)), 'signW='+read.signW);

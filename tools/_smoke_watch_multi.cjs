@@ -207,7 +207,7 @@ function getJSON(port, p) {
     ok('群聊 watchAlways 为假', await ev(`!XZ.watchAlways(${JSON.stringify(gid)})`));
     ok('群聊状态写「不参与」', /不参与/.test(await ev(`XZ.watchStatusText(${JSON.stringify(gid)})`)), await ev(`XZ.watchStatusText(${JSON.stringify(gid)})`));
 
-    console.log('\n[4] 监视页：六个页签 / 两位开关 / 测试入口');
+    console.log('\n[4] 监视页：七个页签 / 两位开关 / 测试入口');
     await send('Emulation.setDeviceMetricsOverride', { width: 350, height: 614, deviceScaleFactor: 2, mobile: true });
     await ev(`XZ.go('watch')`);
     await until(`!!document.querySelector('.wv-page')`, 6000);
@@ -219,7 +219,7 @@ function getJSON(port, p) {
     ok('本机记下已读', await ev(`localStorage.getItem('xz-watch-intro') === '1'`));
     await sleep(250);
     await shot('_watch_page_top.png');
-    ok('六个页签（含联系人权限与 TA 的日记）', await ev(`document.querySelectorAll('[data-wtab]').length === 6 && !!document.querySelector('[data-wtab="people"]') && !!document.querySelector('[data-wtab="diary"]')`));
+    ok('七个页签（含联系人权限、TA 的日记与提醒）', await ev(`document.querySelectorAll('[data-wtab]').length === 7 && !!document.querySelector('[data-wtab="people"]') && !!document.querySelector('[data-wtab="diary"]') && !!document.querySelector('[data-wtab="remind"]')`));
     ok('页签文字不被压扁（高度够、字都在）', await ev(`[].every.call(document.querySelectorAll('[data-wtab]'), function(b){return b.scrollHeight <= b.clientHeight + 1 && b.textContent.trim().length > 0;})`));
     await ev(`document.querySelector('.wv-body').scrollTop = 220`);
     await sleep(180);

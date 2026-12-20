@@ -259,11 +259,11 @@ let PORT = 0;
       '装扮页没有第三层页签（三段一列，.dk-tab 已撤） ' + JSON.stringify(tidy && { tabs: tidy.tabs, row: tidy.tabRow }));
     pass(!!tidy && tidy.secs.length >= 5,
       '三段靠节题分段（头像/昵称 × 2 + 气泡/背景都在） ' + JSON.stringify(tidy && tidy.secs));
-    /* 2026-12-18 玻璃卡片：--paper 从 .96 不透纸改成半透玻璃底，装扮页 hero 跟着吃 --paper。 */
-    const _rgba = s => { const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/.exec(String(s || '')); return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null; };
+    /* 2026-12-20：--paper 恢复不透实色（用户：「很多页面莫名其妙变成半透明了」），装扮页 hero 跟着吃 --paper。 */
+    const _rgba = s => { const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(s || '').trim()); if (h) { const q = h[1].length === 3 ? h[1].replace(/./g, c => c + c) : h[1]; return { r: parseInt(q.slice(0,2),16), g: parseInt(q.slice(2,4),16), b: parseInt(q.slice(4,6),16), a: 1 }; } const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/.exec(String(s || '')); return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null; };
     const _hbg = tidy && _rgba(tidy.heroBg), _pbg = tidy && _rgba(tidy.paper);
-    pass(!!_hbg && !!_pbg && _hbg.r === _pbg.r && _hbg.g === _pbg.g && _hbg.b === _pbg.b && Math.abs(_hbg.a - _pbg.a) < 0.03 && _hbg.a < 1,
-      '装扮页总闸那几行是半透玻璃纸面（跟 --paper 同一层） ' + JSON.stringify(tidy && { heroBg: tidy.heroBg, paper: tidy.paper, radius: tidy.heroRadius }));
+    pass(!!_hbg && !!_pbg && _hbg.r === _pbg.r && _hbg.g === _pbg.g && _hbg.b === _pbg.b && Math.abs(_hbg.a - _pbg.a) < 0.03 && _hbg.a >= 0.99,
+      '装扮页总闸那几行跟着 --paper 铺底（同色同透明度） ' + JSON.stringify(tidy && { heroBg: tidy.heroBg, paper: tidy.paper, radius: tidy.heroRadius }));
     pass(!!tidy && tidy.curH > 0 && tidy.curH < 34, '「现在用着：」一行放下，不折行 ' + (tidy && tidy.curH));
     /* 2026-12-01：多出来的「主页」页签打开的就是联系人主页美化面板（与主页右上角笔刷同一张）。 */
     await realClick('.sheet-tabs [data-tk="profile"]'); await sleep(360);
