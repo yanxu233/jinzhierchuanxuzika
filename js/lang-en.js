@@ -522,6 +522,7 @@
     '联系人权限': 'Contact permissions',
     '能做 · 能看见 · 能用': 'Can do · can see · can use',
     '全天在看 · 偶尔露相 · 每位权限': 'Always watching · appears now and then · per-contact permissions',
+    '全天在看 · 偶尔露相': 'Always watching · appears now and then',
     '能做什么 · 能看见什么 · 能用什么': 'Can do · can see · can use',
     '用不到的卸下来 · 数据不删': 'Uninstall what you do not use · data kept',
     '聊天底栏': 'Chat bar',

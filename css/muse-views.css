@@ -29013,7 +29013,7 @@ html[data-theme="night"][data-glass="1"] #app .msg-bubble.dots{
        连美化首页的「透明玻璃」卡自己都是实白底（.ap-glass 也是 .pcard）；
      · 外观页的用法卡 .ap-guide 与迷你预览壳 .lk-pvp；
      · 字卡库三本册子页签 .lib-head .lib-tab 与批量操作条 .lib-dwbar；
-     · 商城页 .shop-context / .shop-search / 两列商品卡 .shop-item、详情 .gd-hero/.shop-detail-main；
+     · 商城页 .shop-context / .shop-search / 两列商品卡 .shop-panel .shop-item、详情 .gd-hero/.shop-detail-main；
      · 外卖页 .takeout-context / 菜单卡 #takeoutPanel.wm-page .wm-item / 底栏 .wm-foot / 空态卡；
      · 精神体手账 .sp-papers、联络人页页签条 .pf-tabs、电台页 .rd-hero/.rd-chan/.rd-host-edit/.rd-msg；
      · 占卜历史 .dvhist-item、装扮权限 .dk-item、聊天统计 .st-tile/.st-sec/.st-rank、通话记录 .cl-rec、
@@ -29023,16 +29023,16 @@ html[data-theme="night"][data-glass="1"] #app .msg-bubble.dots{
    外卖店头保留品牌暖色（--shop-soft 掺进玻璃底），不丢店的颜色。
    夜里换低白高光；@supports 无 backdrop-filter 兜底 94%/92%；
    data-glass="0" 时整段不命中，照旧回到各组件原来的实底/半透底。
-   ⚠ 只用 html[data-glass="1"] :is(...)（不挂 #app）——裸页签样式（如 .pfpage[data-pf-tabs="bare"]）
-     和整页壳里的去底规则（.sheet-full #dkWrap > .dk-hero）要能继续压过它；
+   ⚠ 通用组只用单类名（不带 id、不带多级后代），把权重压在 (0,2,1)——
+     .pfpage[data-pf-tabs="bare"] .pf-tabs（0,3,0）这类「收掉底」的状态要能继续赢；
+     选中态会改底色的（.lib-head .lib-tab.on / .shop-panel .shop-item.picked / 外卖 :active）
+     另起高权重规则罩住；整页壳里的去底规则（.sheet-full #dkWrap > .dk-hero）不在本组里。
      不动字号/内距/圆角/布局钩子。 */
 
 html[data-glass="1"] :is(
-  .pcard, .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
-  .shop-context, .shop-search, .shop-panel .shop-item,
-  .shop-detail .gd-hero, .shop-detail-main,
-  .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
-  #takeoutPanel.wm-page .wm-now > .wm-now-empty,
+  .pcard, .ap-guide, .lib-dwbar, .lk-pvp,
+  .shop-context, .shop-search, .gd-hero, .shop-detail-main,
+  .takeout-context,
   .sp-papers, .pf-tabs,
   .rd-hero, .rd-chan, .rd-host-edit,
   .dvhist-item, .dk-item,
@@ -29047,12 +29047,32 @@ html[data-glass="1"] :is(
   backdrop-filter: var(--glass-blur-2, var(--glass-blur));
   box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
 }
+/* 选中/挑中会改底色的：字卡库三本册子页签、商城商品卡 */
+html[data-glass="1"] .lib-head .lib-tab,
+html[data-glass="1"] .shop-panel .shop-item{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+/* 外卖菜单卡 / 底栏 / 空态卡（带 #takeoutPanel 的权重才压得过页内旧底）；按下去那一刻让回 --tint */
+html[data-glass="1"] #takeoutPanel.wm-page .wm-item:not(:active),
+html[data-glass="1"] #takeoutPanel.wm-page .wm-foot,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-now > .wm-now-empty{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
 /* 小卡、胶囊行、列表卡只托一层轻影，不把整页压成重投影 */
 html[data-glass="1"] :is(
-  .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
-  .shop-context, .shop-search, .shop-panel .shop-item,
-  .shop-detail .gd-hero,
-  .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
+  .ap-guide, .lib-dwbar, .lk-pvp,
+  .shop-context, .shop-search, .gd-hero,
+  .takeout-context,
   .pf-tabs, .rd-chan, .rd-host-edit,
   .dvhist-item, .dk-item,
   .st-tile, .st-sec, .st-rank, .cl-rec,
@@ -29063,11 +29083,9 @@ html[data-glass="1"] :is(
 
 /* 夜里：高光收成低白一档（纸底已由 --paper 深灰给出） */
 html[data-theme="night"][data-glass="1"] :is(
-  .pcard, .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
-  .shop-context, .shop-search, .shop-panel .shop-item,
-  .shop-detail .gd-hero, .shop-detail-main,
-  .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
-  #takeoutPanel.wm-page .wm-now > .wm-now-empty,
+  .pcard, .ap-guide, .lib-dwbar, .lk-pvp,
+  .shop-context, .shop-search, .gd-hero, .shop-detail-main,
+  .takeout-context,
   .sp-papers, .pf-tabs,
   .rd-hero, .rd-chan, .rd-host-edit,
   .dvhist-item, .dk-item,
@@ -29075,6 +29093,13 @@ html[data-theme="night"][data-glass="1"] :is(
   .pd-hero, .pd-cal, .pd-set, .pd-nudge,
   .ex-chat-row, .hello-card, .cx-knock-card, .df-cal
 ){
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+html[data-theme="night"][data-glass="1"] .lib-head .lib-tab,
+html[data-theme="night"][data-glass="1"] .shop-panel .shop-item,
+html[data-theme="night"][data-glass="1"] #takeoutPanel.wm-page .wm-item:not(:active),
+html[data-theme="night"][data-glass="1"] #takeoutPanel.wm-page .wm-foot,
+html[data-theme="night"][data-glass="1"] #takeoutPanel.wm-page .wm-now > .wm-now-empty{
   background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
 }
 
@@ -29114,11 +29139,9 @@ html[data-theme="night"][data-glass="1"] #app .rd-msg{
 /* 不支持背景模糊：玻璃退成 94% / 92% 近实底，字必须压得住 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
   html[data-glass="1"] :is(
-    .pcard, .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
-    .shop-context, .shop-search, .shop-panel .shop-item,
-    .shop-detail .gd-hero, .shop-detail-main,
-    .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
-    #takeoutPanel.wm-page .wm-now > .wm-now-empty,
+    .pcard, .ap-guide, .lib-dwbar, .lk-pvp,
+    .shop-context, .shop-search, .gd-hero, .shop-detail-main,
+    .takeout-context,
     .sp-papers, .pf-tabs,
     .rd-hero, .rd-chan, .rd-host-edit,
     .dvhist-item, .dk-item,
@@ -29126,6 +29149,13 @@ html[data-theme="night"][data-glass="1"] #app .rd-msg{
     .pd-hero, .pd-cal, .pd-set, .pd-nudge,
     .ex-chat-row, .hello-card, .cx-knock-card, .df-cal
   ){
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+  html[data-glass="1"] .lib-head .lib-tab,
+  html[data-glass="1"] .shop-panel .shop-item,
+  html[data-glass="1"] #takeoutPanel.wm-page .wm-item:not(:active),
+  html[data-glass="1"] #takeoutPanel.wm-page .wm-foot,
+  html[data-glass="1"] #takeoutPanel.wm-page .wm-now > .wm-now-empty{
     background-color: color-mix(in srgb, var(--paper) 94%, transparent);
   }
   html[data-glass="1"] #takeoutPanel .wm-shop-hd,
@@ -29144,8 +29174,8 @@ html[data-theme="night"][data-glass="1"] #app .rd-msg{
 /* ===================== v504 · 侧边栏文字长度统一（2026-12-24） =====================
    用户：「侧边栏里的功能名称和描述文字长度不统一，怎么统一？」
    文案统一到同一副尺（js/app.js GROUPS）：
-     · 名称 2~5 个字（含英文/数字按半字宽算，视觉宽度 ≤ 6 字）；
-     · 描述 8~11 个字（汉字宽），两段用「 · 」隔开、至多两段，不写长句；
+     · 名称 2~5 个字（含英文/数字按半字宽算，视觉宽度 ≤ 7 字）；
+     · 描述 9~12 字宽，两段用「 · 」隔开、至多两段，不写长句；
      · 一条描述一行能读全，三四百宽的抽屉里不折行、不截断。
    这里再补一道版式兜底：名称与描述都锁单行，真遇到超长（英文/用户字体放大）
    就省略号截尾而不是换行把行撑高，行高与箭头位置才永远齐。
@@ -29156,4 +29186,21 @@ html[data-theme="night"][data-glass="1"] #app .rd-msg{
 }
 .drawer-list .drawer-item .dl small{
   display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* 主页「内页卡片 = 平铺」：用户明确收掉卡片底，玻璃模式也别把它拽回来（权重压过 v491 的 :is 组） */
+html[data-glass="1"] :is(
+  .pfpage[data-pf-card="bare"] .pf-sheet,
+  .pfpage[data-pf-card="bare"] .pf-empty,
+  .pfpage[data-pf-card="bare"] .bank-card,
+  .pfpage[data-pf-card="bare"] .rp-list:not(.is-empty),
+  .pfpage[data-pf-card="bare"] .gb-stat,
+  .pfpage[data-pf-card="bare"] .gb-card,
+  .pfpage[data-pf-card="bare"] .wm-hord
+){
+  background: none;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
