@@ -1516,7 +1516,8 @@
         updEl.innerHTML =
           '<div class="hello-upd-hd"><span class="hello-upd-tt">这次改了什么</span>' +
           '<span class="hello-upd-v">v' + esc(e.v || '') + '</span></div>' +
-          (e.name ? '<p class="hello-upd-name">' + esc(e.name) + '</p>' : '') +
+          /* 多版时列表第一组（v…＋版名）已经写明版名，抬头这行不再重复；只有单版才留这行。 */
+          (e.name && list.length <= 1 ? '<p class="hello-upd-name">' + esc(e.name) + '</p>' : '') +
           '<div class="hello-upd-cats" role="group" aria-label="更新分类">' +
           UPD_CATS.map(function (cc) {
             return '<button type="button" class="hello-upd-cat" data-upd-cat="' + cc.id + '"' +

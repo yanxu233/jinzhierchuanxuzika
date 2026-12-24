@@ -3,7 +3,7 @@
    （用户：「现在只能单独添加联系人……在切换联系人那里可以拉群聊」）
 
    判据（全部带反向对照）：
-     [1] 抽屉建群走 UI 全程：＋新的 → 选择行 → 创建群聊 → 勾成员 → 建群，
+     [1] 建群走选择行全程（XZ.openChatAdd → 选择行 → 创建群聊 → 勾成员 → 建群；抽屉「＋新的」已删），
          落地进群（isGroup／members／hero 群名）
      [2] 群头像＝成员拼格（faceHTML 出 .group-ava），单聊反向无拼格
      [3] 群里回话有署名：.msg-sender ＋ 成员自己的头像；sender 在成员名单里
@@ -175,10 +175,9 @@ function getJSON(p) {
     await ev('XZ.switchContact("c0")');
     ok('铺底完成', 'b=' + bCid + ' c=' + cCid);
 
-    console.log('\n[1] 抽屉建群：＋新的 → 创建群聊 → 勾成员 → 建群');
-    /* 首访公告的遮罩会吃掉真点（它与抽屉顶部的 .dw-add 不再同一高度了）——先摘掉。 */
+    console.log('\n[1] 建群：选择行 → 创建群聊 → 勾成员 → 建群');
     await ev(`document.querySelectorAll('.confirm,.night-ask').forEach(function(e){e.remove()}); 1`);
-    await ev('XZ.openDrawer("contacts")');
+    await ev('XZ.openDrawer("contacts"); 1');
     await sleep(400);
     await mouseClick('.dw-add[data-act="add"]');
     await sleep(450);

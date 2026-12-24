@@ -61,7 +61,7 @@ function audit(text) {
     'win=' + win.length + ' 缺=' + WIN_IDS.filter(id => ids.indexOf(id) < 0).join(','));
   ok('冬季件 id/名字无重复', dup(win.map(r => r.id)).length === 0 && dup(names).length === 0,
     'dup=' + dup(names).join(','));
-  ok('总量 ≥ 612 件（旧 576 + 新 36）', rows.length >= 612, 'total=' + rows.length);
+  ok('总量 ≥ 748 件（旧 576 + 冬 36 + 续补 136）', rows.length >= 748, 'total=' + rows.length);
   ok('17 类柜台一个不多一个不少', catList.length === 17 &&
     CATS.every(c => catList.indexOf(c) >= 0) && catList.join('/') === CATS.join('/'),
     catList.join('/'));
@@ -134,7 +134,7 @@ const getJSON = p => new Promise((res, rej) => {
   /* 反向对照：把 36 行冬货抹掉，同一套断言必须红——全绿但反向不红＝量具空转 */
   const fake = SRC.split('\n').filter(l => l.indexOf("id: 'g_win_") < 0).join('\n');
   const fakeBad = report('[反向对照] 抹掉 g_win_* 后应红', audit(fake));
-  const MUST_RED = ['冬季 36 件齐（id 逐件在点名册上）', '总量 ≥ 612 件（旧 576 + 新 36）',
+  const MUST_RED = ['冬季 36 件齐（id 逐件在点名册上）', '总量 ≥ 748 件（旧 576 + 冬 36 + 续补 136）',
     '冬季货落进 16 类已开柜台（只落下不新增类）'];
   const missing = MUST_RED.filter(n => fakeBad.indexOf(n) < 0);
   ok('反向对照有效（该红的都红了）', missing.length === 0, missing.join('、'));

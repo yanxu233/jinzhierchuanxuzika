@@ -264,6 +264,9 @@ const ok = (n, c, x) => {
     })()`);
     ok('[美化] 框里有字且真选中一个词', await ev(`window.getSelection().toString().length>0`),
       await ev(`window.getSelection().toString()`));
+    /* 2026-12-24：focus 会把框滚进视野，scroll 事件异步到达；先等它落稳再按，
+       否则 scroll 闸会按设计撤掉这一按的计时（不是产品问题，是量具抢拍）。 */
+    await sleep(160);
     await touch('touchStart', ucPoint.x, ucPoint.y);
     await sleep(200);
     await ev(`(function(){
@@ -296,6 +299,12 @@ const ok = (n, c, x) => {
     await ev(`XZ.closeSheet(); XZ.openDecoPanel(); true`);
     ok('[装扮] 气泡 CSS 框已开', await until(`!!document.querySelector('#dkBubCssIn')`, 3000));
     await sleep(400);
+    /* 2026-12-24：装扮面板默认落在「TA 的」段，气泡 CSS 在「气泡与背景」段、
+       且池子有内容后收在 <details> 里——先切段、展开添加区，坐标才是真的。 */
+    await ev(`(function(){var b=document.querySelector('#dkWrap .pg-tab[data-pseg="bub"]'); if(b) b.click(); return 1})()`);
+    await sleep(320);
+    await ev(`(function(){var t=document.querySelector('#dkBubCssIn'); var d=t&&t.closest('details'); if(d&&!d.open){var s=d.querySelector('summary'); if(s)s.click();} return 1})()`);
+    await sleep(260);
     await ev(`(function(){
       var t=document.querySelector('#dkBubCssIn');
       t.value=''; t.scrollIntoView({block:'center'});
@@ -330,10 +339,11 @@ const ok = (n, c, x) => {
     await sleep(300);
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
 
-    async function rowFit(openExpr, sel, waitSel) {
+    async function rowFit(openExpr, sel, waitSel, beforeExpr) {
       await ev(openExpr);
       await until(`!!document.querySelector(${JSON.stringify(waitSel)})`, 2500);
       await sleep(400);
+      if (beforeExpr) { await ev(beforeExpr); await sleep(300); }
       return await ev(`(function(){
         var wrap=document.querySelector(${JSON.stringify(sel)});
         if (!wrap) return {__miss:1};
@@ -349,10 +359,11 @@ const ok = (n, c, x) => {
         return out;
       })()`);
     }
-    const fit1 = await rowFit(`XZ.openBeautySettings('user'); true`, '.uc-codeft', '#ucCode');
+    const fit1 = await rowFit(`XZ.openBeautySettings('user'); true`, '.lk-pane[data-p="user"] .uc-codeft', '#ucCode');
     ok('[320] 自己调：粘贴+传文件+清空三枚都在、不越右缘', fit1 && fit1.n === 3 && !fit1.over.length && !fit1.tiny.length && !fit1.hscroll, JSON.stringify(fit1));
 
-    const fit2 = await rowFit(`XZ.closeSheet(); XZ.openDecoPanel(); true`, '.dk-addrow.dk-css', '#dkBubCssIn');
+    const fit2 = await rowFit(`XZ.closeSheet(); XZ.openDecoPanel(); true`, '.dk-addrow.dk-css', '#dkBubCssIn',
+      `(function(){var b=document.querySelector('#dkWrap .pg-tab[data-pseg="bub"]');if(b)b.click();var t=document.querySelector('#dkBubCssIn');var d=t&&t.closest('details');if(d&&!d.open){var s=d.querySelector('summary');if(s)s.click();}return 1})()`);
     ok('[320] 装扮气泡：粘贴+存一套并排、不越右缘', fit2 && fit2.n >= 2 && !fit2.over.length && !fit2.tiny.length && !fit2.hscroll, JSON.stringify(fit2));
 
     await ev(`XZ.closeSheet(); true`);

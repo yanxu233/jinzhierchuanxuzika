@@ -394,8 +394,8 @@ function ok(name, cond, extra) {
     });
     ok('取卡比例收成玻璃小胶囊（半透＋模糊）',
       !!glassInfo.pct && glassInfo.pct.a >= 0.2 && glassInfo.pct.a <= 0.8 && /blur/.test(glassInfo.pct.bf), JSON.stringify(glassInfo.pct));
-    ok('分类胶囊：未选半透＋模糊、选中更实（均非纯白实底）',
-      !!glassInfo.cat && glassInfo.cat.a >= 0.2 && glassInfo.cat.a <= 0.75 && /blur/.test(glassInfo.cat.bf) &&
+    ok('分类胶囊：未选半透（不挂逐枚模糊，省 iOS）、选中更实（均非纯白实底）',
+      !!glassInfo.cat && glassInfo.cat.a >= 0.2 && glassInfo.cat.a <= 0.75 && !/blur/.test(glassInfo.cat.bf) &&
       !!glassInfo.catOn && glassInfo.catOn.a >= 0.7 && glassInfo.catOn.a <= 0.98, JSON.stringify([glassInfo.cat, glassInfo.catOn]));
     ok('排序工具条半透＋模糊，新建分组是玻璃片',
       !!glassInfo.sort && glassInfo.sort.a >= 0.15 && glassInfo.sort.a <= 0.75 && /blur/.test(glassInfo.sort.bf) &&

@@ -190,9 +190,9 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         placeDisabled:p.querySelector('[data-act="wm-place"]')?'':(p.querySelector('[data-act="wm-check"]')?p.querySelector('[data-act="wm-check"]').disabled:null)};
     })()`);
     ok('外卖钮点亮', p1.on === true);
-    ok('两档：给 TA 点 / 自己吃', p1.segs.length === 2 && p1.segs[0].indexOf('点') >= 0 && p1.segs[1] === '自己吃', p1.segs.join(' | '));
+    ok('三档：给 TA 点 / 自己吃 / 咱俩各点各的', p1.segs.length === 3 && p1.segs[0].indexOf('点') >= 0 && p1.segs[1] === '自己吃' && p1.segs[2] === '一起点', p1.segs.join(' | '));
     ok('出厂落在给 TA 点', p1.segOn === 'ta');
-    ok('二十家店', p1.shops === 20, 'shops=' + p1.shops);
+    ok('二十六家店', p1.shops === 26, 'shops=' + p1.shops);
     ok('菜单十道', p1.items === 10, 'items=' + p1.items);
     ok('菜品图按 emoji 口径渲染（无 emoji 才回落 SVG）', p1.art === true);
     ok('店头用店铺 emoji 当招牌，不再挂旧线稿暗纹', !!p1.motif && !!p1.shopEmoji && p1.watermark === false, p1.motif + ' / ' + p1.shopEmoji);
@@ -206,7 +206,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
       return {n:keys.length,groups:Object.keys(vals).length,
         missing:XZ.TAKEOUT_SHOPS.filter(function(s){return !XZ.takeoutTone(s).ink}).length};
     })()`);
-    ok('二十家店都配置了品牌色', toneInfo.n === 20 && toneInfo.missing === 0, JSON.stringify(toneInfo));
+    ok('二十六家店都配置了品牌色', toneInfo.n === 26 && toneInfo.missing === 0, JSON.stringify(toneInfo));
     ok('品牌色至少分成六组', toneInfo.groups >= 6, 'groups=' + toneInfo.groups);
     const motifInfo = await ev(`(function(){
       var keys=Object.keys(XZ.TAKEOUT_SHOP_MOTIF||{}), vals={};
@@ -214,7 +214,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
       return {n:keys.length,groups:Object.keys(vals).length,
         missing:XZ.TAKEOUT_SHOPS.filter(function(s){return !XZ.takeoutMotifIcon(s)}).length};
     })()`);
-    ok('二十家店都配置了店型纹样', motifInfo.n === 20 && motifInfo.missing === 0, JSON.stringify(motifInfo));
+    ok('二十六家店都配置了店型纹样', motifInfo.n === 26 && motifInfo.missing === 0, JSON.stringify(motifInfo));
     ok('店型纹样至少八组', motifInfo.groups >= 8, 'groups=' + motifInfo.groups);
 
     console.log('\n[1b] 全屏＝独立 #/takeout 页面（不再是覆盖层）');
@@ -440,7 +440,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     await ev(`document.querySelector('#takeoutPanel [data-wmcat="全部"]').click()`);
     await sleep(150);
     const catAll = await ev(`document.querySelectorAll('#takeoutPanel [data-wmshop]').length`);
-    ok('反向：回全部二十家都在', catAll === 20, 'shops=' + catAll);
+    ok('反向：回全部二十六家都在', catAll === 26, 'shops=' + catAll);
     const tag = await ev(`(function(){var p=document.querySelector('#takeoutPanel');var t=p.querySelector('.wm-item .wm-tag');
       return {n:p.querySelectorAll('.wm-item .wm-tag').length, txt:t?t.textContent:''}})()`);
     ok('招牌只标一道、不上色', tag.n === 1 && tag.txt === '招牌', tag.n + ' / ' + tag.txt);
@@ -532,7 +532,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('结算页保留全屏钮', await ev(`!!document.querySelector('#takeoutPanel [data-act="wm-full"]')`));
     ok('条目齐（两份）', chk.rows === 2, 'rows=' + chk.rows);
     ok('结算合计＝购物车', chk.total.indexOf(String(cartFen / 100)) >= 0, chk.total + ' / ' + cartFen);
-    ok('结算页「送到」有两档（点给TA / 自己吃）', chk.segs.length === 2 && chk.segs[1] === '自己吃', chk.segs.join(' | '));
+    ok('结算页「送到」有三档（点给TA / 自己吃 / 咱俩各点各的）', chk.segs.length === 3 && chk.segs[1] === '自己吃' && chk.segs[2] === '一起点', chk.segs.join(' | '));
     ok('送到默认＝点给 TA', chk.to === '点给TA', chk.to);
     ok('有备注框与返回', chk.note === true && chk.back === true && chk.place === true);
     ok('结算页显示菜品规格', chk.spec.indexOf('中辣') >= 0 && chk.spec.indexOf('加肉') >= 0 && chk.spec.indexOf('换意面') >= 0, chk.spec);

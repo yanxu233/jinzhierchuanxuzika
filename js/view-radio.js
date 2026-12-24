@@ -43,6 +43,7 @@
   var AI_KEY = 'xuzika-radio-ai-v1';   /* AI 生成的节目单缓存：按 频道|日期 存，换一期才重调 */
   var STEP_MS = 12000;
   var SPEAK_GAP_MS = 650;     /* 一句念完到下一句的呼吸 */
+  var BREATH_GAP_MS = 1600;   /* AI 节目转场前的那一拍：比句间呼吸明显长一点 */
   var SPEAK_WATCH_MS = 22000; /* 合成/播报回调没回来时的兜底，别把这一台卡死 */
   var MAX_REQ = 50;
   var MAX_FAV = 30;
@@ -255,7 +256,8 @@
       sleepMin: sm,
       sleepLeft: sl,
       pos: pos,
-      aiAuto: o.aiAuto === true   /* 开播自动生成：出厂关，绝不默认调接口 */
+      aiAuto: o.aiAuto === true,  /* 开播自动生成：出厂关，绝不默认调接口 */
+      aiAngle: Math.max(0, Math.floor(Number(o.aiAngle) || 0)) /* 换一期角度跨会话轮换 */
     };
   }
   function saveSave(o) {
@@ -459,7 +461,10 @@
   function saveChat(cid, arr) {
     try { localStorage.setItem(CHAT_KEY + ':' + cid, JSON.stringify((arr || []).slice(-16))); } catch (e) {}
   }
-  /* AI 节目单缓存：键 = 频道|日期，值 = { lines:[...], at:ts }。只留最近 12 份，别让本机无限涨。 */
+  /* AI 节目单缓存：键 = 频道|日期|联系人，每槽留最近 3 期可回切，槽位最多 12 个。
+     新档 { list:[{lines,pauses,at,angle}], cur, lines, pauses, at, angle }；
+     顶层字段镜像当前期，老档 {lines,at} 照读不误。 */
+  var AI_MAX_EP = 3;
   function aiSlotKey(ch, cid) { return ch + '|' + todayKey() + '|' + String(cid || ''); }
   function loadAI() {
     try {
@@ -467,22 +472,70 @@
       return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
     } catch (e) { return {}; }
   }
-  function getAIShow(ch, cid) {
-    var all = loadAI();
-    var v = all[aiSlotKey(ch, cid)];
-    if (!v || !Array.isArray(v.lines) || !v.lines.length) return null;
-    var lines = v.lines.filter(function (s) { return typeof s === 'string' && s.trim(); }).slice(0, 20);
-    return lines.length ? { lines: lines, at: Number(v.at) || 0 } : null;
+  function slotList(v) {
+    if (!v) return [];
+    if (Array.isArray(v.list) && v.list.length) {
+      return v.list.filter(function (x) {
+        return x && Array.isArray(x.lines) && x.lines.length;
+      }).slice(-AI_MAX_EP);
+    }
+    if (Array.isArray(v.lines) && v.lines.length) {
+      return [{ lines: v.lines, pauses: Array.isArray(v.pauses) ? v.pauses : [], at: Number(v.at) || 0, angle: Number(v.angle) || 0 }];
+    }
+    return [];
   }
-  function putAIShow(ch, cid, lines) {
-    var all = loadAI();
+  function getAIShowList(ch, cid) {
+    return slotList(loadAI()[aiSlotKey(ch, cid)]);
+  }
+  function getAIShow(ch, cid) {
+    var all = loadAI(), v = all[aiSlotKey(ch, cid)];
+    var list = slotList(v);
+    if (!list.length) return null;
+    var idx = Math.min(Math.max(0, Number(v.cur) || 0), list.length - 1);
+    var ep = list[idx];
+    var lines = ep.lines.filter(function (s) { return typeof s === 'string' && s.trim(); }).slice(0, 20);
+    return lines.length ? {
+      lines: lines,
+      pauses: Array.isArray(ep.pauses) ? ep.pauses.slice(0, 20) : [],
+      at: Number(ep.at) || 0,
+      angle: Number(ep.angle) || 0,
+      idx: idx,
+      total: list.length
+    } : null;
+  }
+  function putAIShow(ch, cid, lines, pauses, angle) {
+    var all = loadAI(), k = aiSlotKey(ch, cid);
+    var list = slotList(all[k]);
+    var ep = {
+      lines: lines.slice(0, 20),
+      pauses: Array.isArray(pauses) ? pauses.slice(0, 20) : [],
+      at: Date.now(),
+      angle: Number(angle) || 0
+    };
+    list.push(ep);
+    if (list.length > AI_MAX_EP) list.splice(0, list.length - AI_MAX_EP);
+    all[k] = { list: list, cur: list.length - 1, lines: ep.lines, pauses: ep.pauses, at: ep.at, angle: ep.angle };
     var keys = Object.keys(all);
     if (keys.length >= 12) {
       keys.sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); });
       for (var i = 0; i < keys.length - 11; i++) delete all[keys[i]];
     }
-    all[aiSlotKey(ch, cid)] = { lines: lines.slice(0, 20), at: Date.now() };
     try { localStorage.setItem(AI_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+  function setAIShowCur(ch, cid, idx) {
+    var all = loadAI(), k = aiSlotKey(ch, cid), v = all[k];
+    var list = slotList(v);
+    if (!list.length) return null;
+    var n = Math.min(Math.max(0, Number(idx) || 0), list.length - 1);
+    var ep = list[n];
+    v.list = list;
+    v.cur = n;
+    v.lines = ep.lines;
+    v.pauses = ep.pauses || [];
+    v.at = ep.at || 0;
+    v.angle = ep.angle || 0;
+    try { localStorage.setItem(AI_KEY, JSON.stringify(all)); } catch (e) {}
+    return getAIShow(ch, cid);
   }
   function dropAIShow(ch, cid) {
     var all = loadAI();
@@ -576,7 +629,8 @@
         aiSeq: 0,
         aiErr: '',
         aiStamp: 0,
-        aiAngle: 0
+        aiAngle: saved.aiAngle,
+        listPauses: []
       };
       var bed = null, actx = null;
       var alive = true;
@@ -642,6 +696,11 @@
         '<button class="rd-btn main" id="rdAiGen" type="button">✦ AI 生成一期节目</button>' +
         '<button class="rd-chip" id="rdAiRedo" type="button" hidden>换一期</button>' +
         '</div>' +
+        '<div class="rd-ainav" id="rdAiNav" hidden>' +
+        '<button class="rd-aistep" id="rdAiPrev" type="button">‹ 上一期</button>' +
+        '<span class="rd-aipage" id="rdAiPage"></span>' +
+        '<button class="rd-aistep" id="rdAiNext" type="button">下一期 ›</button>' +
+        '</div>' +
         '<p class="rd-aihint" id="rdAiHint"></p>' +
         '</div>' +
         '<ol class="rd-queue" id="rdQueue"></ol>' +
@@ -705,7 +764,7 @@
         saveSave({
           ch: state.ch, voice: state.voice, vol: state.vol,
           loop: state.loop, sleepMin: state.sleepMin, sleepLeft: state.sleepLeft, pos: state.pos,
-          aiAuto: state.aiAuto
+          aiAuto: state.aiAuto, aiAngle: state.aiAngle
         });
       }
       /* 节目单里主播回复是运行时临时插的行；记进度时扣掉它们，免得刷新/切台后错位。 */
@@ -884,9 +943,11 @@
         if (!alive || !state.playing) return;
         var text = String(curLine() || '');
         var vr = state.voice ? voiceReason() : { ok: false };
+        /* AI 节目标了转场呼吸点：这一句念完后多停一拍，再进下一段。 */
+        var breath = (state.listPauses && state.listPauses[state.idx]) ? BREATH_GAP_MS : 0;
         state.lineStart = Date.now();
-        state.lineDur = vr.ok ? speechEstimate(text) : STEP_MS;
-        if (!vr.ok) { armAdvance(STEP_MS); return; }
+        state.lineDur = vr.ok ? speechEstimate(text) : STEP_MS + breath;
+        if (!vr.ok) { armAdvance(STEP_MS + breath); return; }
         var settled = false;
         var done = function () {
           if (settled) return;
@@ -895,7 +956,7 @@
           /* 语音真正念完：把进度条补满，别停在估算值的六七成再跳下一句。
              MiniMax 只给完成回调、没有逐字进度，所以到点补满是最稳的口径。 */
           elBar.style.width = '100%';
-          armAdvance(SPEAK_GAP_MS);
+          armAdvance(SPEAK_GAP_MS + breath);
         };
         armAdvance(SPEAK_WATCH_MS);
         try {
@@ -903,16 +964,17 @@
           try { if (XZ.MiniMax.stop) XZ.MiniMax.stop(); } catch (e) {}
           XZ.MiniMax.speak(vr.cid, text, done);
         } catch (e) {
-          armAdvance(STEP_MS);
+          armAdvance(STEP_MS + breath);
         }
       }
       function curLine() { return state.list[state.idx] || ''; }
       function paintQueue() {
-        var favSet = {};
+        var favSet = {}, ps = state.listPauses || [];
         loadFavs().forEach(function (x) { favSet[x.t] = 1; });
         elCount.textContent = state.list.length ? '共 ' + state.list.length + ' 句' : '';
         elQueue.innerHTML = state.list.map(function (t, i) {
-          return '<li class="rd-qi' + (i === state.idx ? ' on' : '') + (favSet[t] ? ' is-fav' : '') + '" data-qi="' + i + '">' +
+          return '<li class="rd-qi' + (i === state.idx ? ' on' : '') + (favSet[t] ? ' is-fav' : '') +
+            (ps[i] ? ' is-breath' : '') + '" data-qi="' + i + '">' +
             '<span class="rd-qn">' + (i + 1) + '</span><span class="rd-qt">' + esc(t) + '</span></li>';
         }).join('');
       }
@@ -1005,7 +1067,10 @@
       function parseShowLines(raw) {
         var s = String(raw == null ? '' : raw).replace(/\r/g, '');
         /* minimax 的 chatTextOf 会把换行压成空格，所以提示词让模型用 ｜ 分隔；
-           这里竖线／换行／中文句末标点三种都认，stub 直接给多行也能切。 */
+           ‖ 替代该处的 ｜（模型也可能写成 ‖｜ / ｜‖），统一归一成「前句末尾带呼吸占位 + 一个 ｜」，
+           这样主段末句与转场句仍切成两句，呼吸点落在主段末句之后。 */
+        var BR = '\u0001';
+        s = s.replace(/[｜|]*‖[｜|]*/g, BR + '｜');
         var parts;
         if (/[｜|]/.test(s)) parts = s.split(/[｜|]+/);
         else if (/[\n；;]/.test(s)) parts = s.split(/[\n；;]+/);
@@ -1018,20 +1083,38 @@
           }
           if (buf.trim()) parts.push(buf);
         }
-        var out = [], seen = {};
+        var out = [], pauses = [], seen = {};
         parts.forEach(function (p) {
-          var t = cleanReply(p);
+          var br = p.indexOf(BR) >= 0;
+          var t = cleanReply(p.replace(/\u0001/g, ''));
           if (!t) return;
           /* 模型爱写「1.」「-」「·」开头，cleanReply 已去一部分，这里兜底。 */
           t = t.replace(/^[\d]+[\.、)]\s*/, '').replace(/^[-—*·]\s*/, '').trim();
           if (t.length < 6 || seen[t]) return;
           seen[t] = 1;
           out.push(t.slice(0, 90));
+          pauses.push(br ? 1 : 0);
         });
-        return out.slice(0, 14);
+        return { lines: out.slice(0, 14), pauses: pauses.slice(0, 14) };
       }
       /* 真实素材采集：把具体原话与细节结构化喂给模型，而不是只给「今天说了 N 句话」这类统计。
-         全部只读本机账号，取不到就少给，不编造。 */
+         文字、图片/语音/字卡等非文本消息、今日留言、信、礼物、外卖、点播都读真账；
+         取不到就少给，不编造。 */
+      function msgLabel(m) {
+        var k = m.kind || '';
+        var tx = typeof m.text === 'string' ? m.text.replace(/\s+/g, ' ').trim() : '';
+        var tag = '';
+        if (k === 'image') tag = m.imgKind === 'sticker' ? '[发了一张表情包]' : '[发了一张图片]';
+        else if (k === 'voice') tag = '[发了一条语音' + (m.dur ? '，' + Math.round(Number(m.dur)) + ' 秒' : '') + ']';
+        else if (k === 'takeout') tag = '[发了外卖小票]';
+        else if (k === 'gift') tag = '[送了一件礼物]';
+        else if (k === 'ordinal' || k === 'glyph' || k === 'card') tag = '[发了字卡]';
+        else if (k === 'fwd') tag = '[转发了一条消息]';
+        else if (k === 'sticker') tag = '[发了一个表情]';
+        else if (k === 'ask') tag = '[聊了一个话题]';
+        else if (k && k !== 'text') return '';  /* 系统/通话/撤回等噪音不喂模型 */
+        return tag + (tx ? (tag ? ' ' : '') + tx.slice(0, 60) : '');
+      }
       function showContext() {
         var bits = [];
         function line(s) {
@@ -1045,18 +1128,16 @@
         var nm = hostName();
         line('【此刻】' + todayKey() + ' ' + wd + ' ' + hh + ' · ' + slotName + (weatherName() ? ' · 天气' + weatherName() : ''));
         line('【主播与听者】主播是「' + nm + '」，听的人就是「你」，直接对「你」说话。');
-        /* 最近真实聊天原话：让节目里出现具体的人、物和动作，而不是万能安慰句 */
+        /* 最近真实聊天：文字与非文本消息都收，图文同条的正文一并留着 */
         try {
           var ms = (XZ.data && XZ.data.chats && XZ.data.chats[cid] && XZ.data.chats[cid].msgs) || [];
           var recent = [];
-          for (var i = ms.length - 1; i >= 0 && recent.length < 10; i--) {
+          for (var i = ms.length - 1; i >= 0 && recent.length < 12; i--) {
             var m = ms[i];
-            if (!m || typeof m.text !== 'string') continue;
-            if (m.kind && m.kind !== 'text') continue;
-            if (m.recall || m.recalled || m.deleted) continue;
-            var tx = m.text.replace(/\s+/g, ' ').trim();
-            if (tx.length < 2 || tx.length > 120) continue;
-            recent.unshift((m.from === 'me' ? '你' : nm) + '：' + tx.slice(0, 60));
+            if (!m || m.from === 'system' || m.recall || m.recalled || m.deleted || m.blocked) continue;
+            var body = msgLabel(m);
+            if (!body || body.length < 2) continue;
+            recent.unshift((m.from === 'me' ? '你' : nm) + '：' + body.slice(0, 60));
           }
           if (recent.length) {
             line('【最近聊过的原话（按顺序；化用里面的具体人、物、动作或情绪，别逐字照抄）】\n' + recent.join('\n'));
@@ -1068,11 +1149,52 @@
           }).slice(0, 5);
           if (dl.length) line('【这一位的真实小事】\n' + dl.map(function (s) { return '· ' + s; }).join('\n'));
         } catch (e) {}
+        /* 今日留言：只取真实写过的原话，不取空账与统计句 */
+        try {
+          if (XZ.dailyLog) {
+            var lg = XZ.dailyLog(cid) || [], dm = [];
+            for (var k = lg.length - 1; k >= 0 && dm.length < 3; k--) {
+              var e = lg[k];
+              if (!e) continue;
+              if (e.text && !/已经说了 \d+ 句话/.test(e.text)) dm.push('留言：「' + String(e.text).slice(0, 50) + '」');
+              if (e.mine) dm.push('你在今日留言里回过：「' + String(e.mine).slice(0, 50) + '」');
+              if (e.ta) dm.push(nm + '在今日留言里写过：「' + String(e.ta).slice(0, 50) + '」');
+            }
+            if (dm.length) line('【今日留言里的原话】\n' + dm.slice(0, 3).map(function (s) { return '· ' + s; }).join('\n'));
+          }
+        } catch (e) {}
+        /* 最近的信：取开头一句，让节目能接住信里真说过的事 */
+        try {
+          var lb = XZ.letterBook ? XZ.letterBook(cid) : [];
+          if (lb && lb.length) {
+            var lt = lb.slice(0, 2).map(function (l) {
+              var hd = XZ.letterHead ? String(XZ.letterHead(l) || '').trim() : '';
+              return hd ? '· ' + (l.from === 'me' ? '你写的信' : nm + '写的信') + '：「' + hd.slice(0, 60) + '」' : '';
+            }).filter(Boolean);
+            if (lt.length) line('【信箱里最近的信】\n' + lt.join('\n'));
+          }
+        } catch (e) {}
+        /* 最近的礼物与外卖：giftsOf / takeoutOf 都是新的一条在前 */
+        try {
+          var gs = XZ.giftsOf ? (XZ.giftsOf(cid) || []).slice(0, 2) : [];
+          var gn = gs.filter(function (g) { return g && g.name; }).map(function (g) {
+            return '· ' + (g.side === 'in' ? '你送给 ' + nm + ' 的' : nm + '送给你的') + '「' + String(g.name).slice(0, 30) + '」';
+          });
+          if (gn.length) line('【最近送过的礼物】\n' + gn.join('\n'));
+        } catch (e) {}
+        try {
+          var to = XZ.takeoutOf ? (XZ.takeoutOf(cid) || []) : [];
+          if (to.length && to[0] && to[0].shop) {
+            var o = to[0];
+            var names = (o.items || []).map(function (x) { return x && x.name; }).filter(Boolean).slice(0, 3).join('、');
+            line('【最近一单外卖】' + (o.by === 'ta' ? nm + '点的' : '你点的') + String(o.shop).slice(0, 24) + (names ? '，' + names.slice(0, 40) : '') + '。');
+          }
+        } catch (e) {}
         try {
           var rq = loadReqs().slice(-2).map(function (r) { return '· ' + String(r.t || '').slice(0, 50); });
           if (rq.length) line('【听众点播过的话（可以自然接住，不必念成点播）】\n' + rq.join('\n'));
         } catch (e) {}
-        return bits.join('\n').slice(0, 1600);
+        return bits.join('\n').slice(0, 2200);
       }
       var SHOW_ANGLES = [
         '从最近那句聊天里的一个具体物件或动作切入',
@@ -1096,9 +1218,10 @@
           '· 主段 4~6 句：至少两句必须化用【真实素材】里的具体细节——某句原话里的物件、动作、天气、日程、礼物、信、点播；把细节接成这一期真正要聊的事，不许只写「今天很累」「夜很长」这类空话。\n' +
           '· 转场 1~2 句：从那件小事轻轻挪开一点，留出呼吸。\n' +
           '· 收尾 1~2 句：收在「你」身上，像主播对这个人说完这一段，不煽情不总结。\n' +
+          '【呼吸记号】主段最后一句和转场第一句之间，用全角双竖线「‖」替代那一处的「｜」（全文只放这一个，例如 主段末句‖转场第一句），给播音留一拍；其余句间一律用「｜」。\n' +
           '【硬性要求】\n' +
           '1. 一共 9~12 句，每句 14~45 字；语气安静、具体、有画面，像轻声说话。\n' +
-          '2. 句与句之间用一个全角竖线「｜」隔开（例如 第一句｜第二句｜第三句），一条连成一行输出。只输出节目单本身，不要编号、不要序号、不要 markdown、不要引号、不要标题。\n' +
+          '2. 句与句之间用一个全角竖线「｜」隔开（例如 第一句｜第二句｜第三句），一条连成一行输出。「‖」不算一句、不念出来，只替代主段与转场之间那一个「｜」。只输出节目单本身，不要编号、不要序号、不要 markdown、不要引号、不要标题。\n' +
           '3. 全程以「' + nm + '」的口吻直接对「你」说，多用「你」，不要自称大模型、AI 或助手，不要解释你在写节目单。\n' +
           '4. 避开这些套话：「夜很长，但不至于难熬」「听一会儿，什么也不做也可以」「明天的事明天再想」「把灯留给明天」，以及任何可以原封不动贴到别人身上的句子。\n' +
           '5. 如果真实素材很少，就写此刻的时间、天气和屋子里一个看得见的小物件，不要凭空编你们的事。';
@@ -1109,7 +1232,7 @@
         var s = '给「' + st.n + '」写今天这一期节目单，9~12 句，句与句用全角竖线「｜」隔开连成一行。\n' +
           '【本期切入角度】' + angle + '\n' +
           showContext() + '\n' +
-          '记住：至少两句要化用上面的具体细节，别写成放之四海皆准的安慰句；只输出用｜隔开的节目单，别输出别的。';
+          '记住：至少两句要化用上面的具体细节，别写成放之四海皆准的安慰句；句间用｜，主段与转场之间放一个‖；只输出节目单，别输出别的。';
         if (force && prev && prev.lines && prev.lines.length) {
           s += '\n【上一期已经说过，这次别重复开场和意象】' + prev.lines.slice(0, 3).join('｜');
         }
@@ -1129,6 +1252,11 @@
         var auto = root.querySelector('#rdAiAuto');
         var badge = root.querySelector('#rdAiBadge');
         var cached = getAIShow(state.ch, cid);
+        var nav = root.querySelector('#rdAiNav');
+        var prevBtn = root.querySelector('#rdAiPrev');
+        var nextBtn = root.querySelector('#rdAiNext');
+        var page = root.querySelector('#rdAiPage');
+        var total = cached ? cached.total : 0, idx = cached ? cached.idx : 0;
         var grp = isGroupChat();
         var off = grp || !chatReady();
         if (gen) {
@@ -1145,6 +1273,10 @@
           badge.classList.toggle('on', !off);
         }
         if (redo) redo.hidden = !(cached && !state.aiBusy);
+        if (nav) nav.hidden = !(cached && total > 1 && !state.aiBusy);
+        if (page) page.textContent = '第 ' + (idx + 1) + ' / ' + total + ' 期';
+        if (prevBtn) prevBtn.disabled = idx <= 0;
+        if (nextBtn) nextBtn.disabled = idx >= total - 1;
         if (auto) {
           var on = !!state.aiAuto;
           auto.classList.toggle('on', on);
@@ -1160,8 +1292,8 @@
           var hint;
           if (!chatReady()) hint = '还没接通 MiniMax API：去「这一位 → MiniMax 语音」打开并填 API Key，接通后就能让主播现写一期节目。';
           else if (state.aiBusy) hint = '主播正在写这一期的节目单，写完会插进上面的节目单直接播。';
-          else if (cached) hint = '这一台今天已经有一期 AI 节目（' + (cached.at ? new Date(cached.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '本机') + '）。点「换一期」会重新生成。';
-          else hint = '让主播读你们最近聊过的原话、天气与小事，按频道和人设现写一期节目单。同一台同一天只生成一次，换一期会换个入口重写。';
+          else if (cached) hint = '这一台今天存了 ' + total + ' 期 AI 节目，当前第 ' + (idx + 1) + ' 期（' + (cached.at ? new Date(cached.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '本机') + '）。点「换一期」换个角度重写，留最近 3 期可翻看。';
+          else hint = '让主播读你们最近聊过的原话、图片语音、留言与信，按频道和人设现写一期节目单。同一台同一天只生成一次，换一期会换个入口重写。';
           if (h) { h.textContent = hint; h.classList.remove('is-err'); }
         }
       }
@@ -1188,7 +1320,7 @@
         if (!force) {
           var hit = getAIShow(ch, who);
           if (hit) {
-            applyShow(hit.lines, hit.at);
+            applyShow(hit.lines, hit.at, hit.pauses, hit.angle);
             if (!silent && XZ.toast) XZ.toast('已载入今天这一台的 AI 节目。');
             return;
           }
@@ -1197,7 +1329,7 @@
         aiStatus('', false);
         paintAI();
         var prev = force ? getAIShow(ch, who) : null;
-        if (force) state.aiAngle = (state.aiAngle || 0) + 1;
+        if (force) { state.aiAngle = (state.aiAngle || 0) + 1; persist(); }
         var msgs = [{ role: 'system', content: showSystemPrompt() }, { role: 'user', content: showUserPrompt(force, prev) }];
         var seq = ++state.aiSeq;
         var ac = null;
@@ -1209,12 +1341,14 @@
           return XZ.MiniMax.chat(msgs, opts);
         }).then(function (reply) {
           if (!alive || seq !== state.aiSeq) return;
-          var lines = parseShowLines(reply);
+          var parsed = parseShowLines(reply);
+          var lines = parsed.lines;
           if (lines.length < 3) throw new Error('主播这次没写出够句子。');
-          putAIShow(ch, who, lines);
+          var angle = state.aiAngle || 0;
+          putAIShow(ch, who, lines, parsed.pauses, angle);
           state.aiBusy = false;
           state.aiAbort = null;
-          if (ch === state.ch && who === cid) applyShow(lines, Date.now());
+          if (ch === state.ch && who === cid) applyShow(lines, Date.now(), parsed.pauses, angle);
           paintAI();
           if (!silent && XZ.toast) XZ.toast('AI 节目写好了，已经插进节目单。');
         }).catch(function (e) {
@@ -1232,9 +1366,12 @@
           if (!silent && XZ.toast) XZ.toast('AI 节目没生成：' + wy);
         });
       }
-      /* 把一期 AI 稿接进节目单并从头播：buildPlaylist 已按当天缓存拼好 AI 行+点播。 */
-      function applyShow(lines, at) {
+      /* 把一期 AI 稿接进节目单并从头播：buildPlaylist 已按当前缓存期拼好 AI 行+点播。
+         切期也走这里，pauses 与角度一起同步，翻回旧期照样有原来的呼吸点。 */
+      function applyShow(lines, at, pauses, angle) {
         state.aiStamp = Number(at) || 0;
+        state.aiPauses = Array.isArray(pauses) ? pauses.slice() : [];
+        if (typeof angle === 'number') state.aiAngle = angle;
         rebuild(false);
         state.idx = 0;
         savePos();               /* 记下 AI 节目从第 0 句起，刷新/切回不错位 */
@@ -1242,6 +1379,16 @@
         paintLine();
         paintAI();
         if (state.playing) startLine();
+      }
+      function switchShow(delta) {
+        var hit = getAIShow(state.ch, cid);
+        if (!hit) return;
+        var to = hit.idx + delta;
+        if (to < 0 || to >= hit.total) return;
+        var ep = setAIShowCur(state.ch, cid, to);
+        if (!ep) return;
+        applyShow(ep.lines, ep.at, ep.pauses, ep.angle);
+        if (XZ.toast) XZ.toast('已翻到第 ' + (to + 1) + ' 期。');
       }
       function paintHost() {
         var nm = hostName();
@@ -1532,6 +1679,16 @@
         if (!state.list.length && state.favMode) {
           state.favMode = false;
           state.list = buildPlaylist(state.ch, cid);
+        }
+        /* AI 转场呼吸点按句子文本对齐到节目单：点播插在中间也不会错位 */
+        state.listPauses = [];
+        if (!state.favMode) {
+          var aiNow = getAIShow(state.ch, cid);
+          if (aiNow && aiNow.pauses && aiNow.pauses.length) {
+            var pauseByText = {};
+            aiNow.lines.forEach(function (t, j) { if (aiNow.pauses[j]) pauseByText[t] = 1; });
+            state.listPauses = state.list.map(function (t) { return pauseByText[t] ? 1 : 0; });
+          }
         }
         if (!keepIdx) {
           var p = state.favMode ? -1 : state.pos[state.ch];
@@ -1844,6 +2001,8 @@
       root.querySelector('#rdAiRedo').addEventListener('click', function () {
         generateShow(true, false);
       });
+      root.querySelector('#rdAiPrev').addEventListener('click', function () { switchShow(-1); });
+      root.querySelector('#rdAiNext').addEventListener('click', function () { switchShow(1); });
       root.querySelector('#rdAiAuto').addEventListener('click', function () {
         if (isGroupChat()) { if (XZ.toast) XZ.toast('群聊里没有单独的主播，回单聊再开。'); return; }
         state.aiAuto = !state.aiAuto;

@@ -447,6 +447,24 @@
     if (type === 'multi' && c.single > 0 && Math.random() * 100 < c.single) return 'choice';
     return type;
   }
+  /* 改成多选时由 TA 自己随机定「勾几个」的区间（2026-12-24）：
+     原来写死 2~3 个，选项再多也勾不出 4 个以上。现在 TA 先随机定一个区间
+     [最少, 最多]（至少 2 个、最多不超过选项数，且左端不超过 n-1 免得总把全部勾满），
+     再在区间里随机取一个数勾选项；区间落 pickMin/pickMax，卡面与历史都写出来。 */
+  function multiRangeRoll(total) {
+    var n = Math.max(2, Math.floor(Number(total) || 0));
+    var lo = n <= 2 ? 2 : 2 + Math.floor(Math.random() * (n - 2));
+    var hi = lo + Math.floor(Math.random() * (n - lo + 1));
+    return { min: lo, max: hi };
+  }
+  function multiRangeText(o) {
+    if (!o) return '';
+    var hi = Math.round(Number(o.pickMax || o.max) || 0);
+    if (!hi) return '';
+    var lo = Math.round(Number(o.pickMin) || 2);
+    lo = Math.max(2, Math.min(lo, hi));
+    return lo === hi ? String(hi) : lo + '~' + hi;
+  }
   /* 把抽到的题型落到单题卡上（题面、选项、配图都留着；只在卡上记 fromType/changed）。
      换成文字 / 单选时把多选题原来的最多可选数记在 fromMax，重新提问时能原样恢复。 */
   function ansTypeApply(a, cid) {
@@ -459,9 +477,11 @@
     a.changed = to === 'text' ? 'text' : (to === 'multi' ? 'multi' : 'single');
     a.type = to;
     if (to === 'multi') {
-      var n = optCount(a);
-      a.pickMax = Math.max(2, Math.min(3, n || 3));
+      var rg = multiRangeRoll(optCount(a));
+      a.pickMin = rg.min;
+      a.pickMax = rg.max;
     } else {
+      a.pickMin = null;
       a.pickMax = null;
     }
     if (fromType === 'multi' && to !== 'multi') a.fromMax = fromMax;
@@ -2050,11 +2070,12 @@
     html += '<p class="askc-q">' + XZ.esc(m.text || '') + '</p>';
     /* 换过题型就在题面下说清来路：不然「多选怎么只剩单选」「选项去哪了」没人解释。 */
     if (a.changed) {
+      var chgRng = a.changed === 'multi' ? multiRangeText(a) : '';
       html += '<div class="askc-chgline">' + tw(
         a.changed === 'text'
           ? '原题是' + (TYPE_LABEL[a.fromType] || '选择题') + '，TA 改成了文字题'
           : a.changed === 'multi'
-            ? '原题是单选，TA 改成了多选'
+            ? '原题是单选，TA 改成了多选' + (chgRng ? '（随机定 ' + chgRng + ' 个）' : '')
             : '原题是多选，TA 收成了单选'
       ) + '</div>';
     }
@@ -2293,8 +2314,8 @@
     return null;
   }
 
-  /* 判答：单选抽一个、多选抽 2~pickMax 个、文字题从字卡池按题目设的区间抽。
-     选项数走 optCount——只配图、不写字的那些行同样是选项。 */
+  /* 判答：单选抽一个、多选在 pickMin~pickMax 区间里随机抽几个（老卡没有 pickMin 按 2 起）、
+     文字题从字卡池按题目设的区间抽。选项数走 optCount——只配图、不写字的那些行同样是选项。 */
   function judge(m, cid) {
     if (XZ.featOn && !XZ.featOn('ask', cid || XZ.contactId())) return;
     var a = askOf(m);
@@ -2324,12 +2345,14 @@
       var total = optCount(a);
       if (total < 2) { a.noAns = true; }
       else {
-        var hi = Math.max(2, Math.min(Number(a.pickMax) || 2, total));
-        var n = 2 + Math.floor(Math.random() * (hi - 1));   /* 2..hi */
+        var lo = Math.max(2, Math.min(Number(a.pickMin) || 2, total));
+        var hi = Math.max(lo, Math.min(Number(a.pickMax) || lo, total));
+        var n = lo + Math.floor(Math.random() * (hi - lo + 1));   /* lo..hi */
         var take = [];
         var bag2 = [];
         for (var q = 0; q < total; q++) bag2.push(q);
-        for (var j = 0; j < Math.min(n, bag2.length); j++) {
+        var wantN = Math.min(n, total);
+        for (var j = 0; j < wantN; j++) {
           take.push(bag2.splice(Math.floor(Math.random() * bag2.length), 1)[0]);
         }
         a.picksIdx = take;
@@ -3529,6 +3552,7 @@
         text: String(m.text || ''),
         opts: (a.opts || []).slice(),
         max: a.pickMax || null,
+        pickMin: a.pickMin || null,
         satMax: a.type === 'sat' ? satMaxOf(a) : null,
         textMin: a.type === 'text' ? textRangeOf(a).min : null,
         textMax: a.type === 'text' ? textRangeOf(a).max : null,
@@ -3552,6 +3576,7 @@
           text: String(q.text || ''),
           opts: (q.opts || []).slice(),
           max: q.max || null,
+          pickMin: q.pickMin || null,
           satMax: q.type === 'sat' ? satMaxClamp(q.satMax) : null,
           textMin: q.type === 'text' ? textRangeOf(q).min : null,
           textMax: q.type === 'text' ? textRangeOf(q).max : null,
@@ -3999,10 +4024,11 @@
         '<span class="askc-st">' + (ans ? '已答' : '没答') + '</span></div>' +
         '<p class="askc-q">' + XZ.esc(q.text || '') + '</p>';
       if (q.changed) {
+        var miniRng = q.changed === 'multi' ? multiRangeText(q) : '';
         h += '<div class="askc-chgline">' + tw(q.changed === 'text'
           ? '原题是' + (TYPE_LABEL[q.fromType] || '选择题') + '，TA 改成了文字题'
           : q.changed === 'multi'
-            ? '原题是单选，TA 改成了多选'
+            ? '原题是单选，TA 改成了多选' + (miniRng ? '（随机定 ' + miniRng + ' 个）' : '')
             : '原题是多选，TA 收成了单选') + '</div>';
       }
       if (t === 'seq') {

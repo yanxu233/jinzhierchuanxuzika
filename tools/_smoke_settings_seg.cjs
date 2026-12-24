@@ -168,7 +168,7 @@ function serve() {
     ok('总开关（hero）留在段外', await ev(`(function(){var h=document.querySelector('#dkWrap .dk-hero');return !!h && !h.closest('[data-pseg-body]')})()`) === true);
     await ev(`document.querySelector('[data-tk="site"]').click()`); await sleep(800);
     const st = JSON.parse(await segInfo('.sheet-bd'));
-    ok('主题两段：明暗 / 配色与主色', st.tabs.join(',') === 'mode,color', JSON.stringify(st.tabs));
+    ok('主题三段：透明玻璃 / 明暗 / 配色与主色（2026-12-23 玻璃段加入）', st.tabs.join(',') === 'glass,mode,color', JSON.stringify(st.tabs));
 
     /* ---------- [4] 监视 ---------- */
     console.log('\n[4] 监视 · 逐位独立页');

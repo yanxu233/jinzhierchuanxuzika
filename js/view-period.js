@@ -120,7 +120,9 @@
               : '大约 ' + dayCN(rg.lo) + ' — ' + dayCN(rg.hi) + '，前后浮动几天都算准。';
           }
         } else {
-          big = '<em>—</em>';
+          /* 空档不再塞 46px 的墨色「—」——在这种字体里会摊成一条黑色粗横杠
+             （用户：「就是有黑色地方的丑」）；换成小一号浅灰细横杠，与底部占位同一档。 */
+          big = '<em class="pd-big-none">—</em>';
           lead = '还没有记过';
           sub = '记下一次开始的日期，就能往后推了。';
         }
@@ -135,7 +137,7 @@
           (s.next
             ? '<button type="button" class="pd-nextjump" id="pdNextJump" aria-label="在月历里看 ' + dayCN(s.next) + '">' +
               '<b>' + nextTxt + '</b><small>下次预计 ›</small></button>'
-            : '<div><b>' + nextTxt + '</b><small>下次预计</small></div>') +
+            : '<div><b class="pd-stat-none">' + nextTxt + '</b><small>下次预计</small></div>') +
           '</div>' +
           '<p class="pd-basis" id="pdBasis">' + XZ.esc(basisText()) + '</p>';
       }
@@ -202,22 +204,30 @@
           var gap = older ? P.diff(older.start, c.start) : 0;   // 距上次的间隔，恒为正
           var delta = gap ? gap - avg : 0;
           /* 偏差满两天才说，差一天是噪音；写成「晚/早」不带负号 */
-          var offset = Math.abs(delta) >= 2
-            ? ' · 比平时' + (delta > 0 ? '晚' : '早') + Math.abs(delta) + ' 天' : '';
-          var tail = c.end ? '记到 ' + dayCN(c.end) : '进行中';
-          /* 老账已经不催补了（stale 不弹、check 不挡），列表里也别再写「点这行补上」——
-             只留一句中性事实，免得几十天前的账天天催。 */
-          var oldOpen = !c.end && c.id !== newestId ? ' · 没收尾' : '';
+          var offTxt = Math.abs(delta) >= 2
+            ? '比平时' + (delta > 0 ? '晚' : '早') + Math.abs(delta) + ' 天' : '';
+          var isOpen = !c.end;
+          var oldOpen = isOpen && c.id !== newestId;
+          /* 进行中/没收尾收成一枚小胶囊贴在标题右侧；正文里不再重复同一句。 */
+          var tag = isOpen ? (oldOpen ? '没收尾' : '进行中') : '';
+          var tail = c.end ? '记到 ' + dayCN(c.end) : '';
           /* 长跨度这条本身横跨好几个周期，标题已经说了「共 N 天」；
              再拿「距上次/比平时」这两个按开始日算的指标上去，读着像算错。
              这类行只报「跨度偏长 + 核对」，间隔与偏差都不摆。 */
-          var gapPart = sp.long ? '' : (gap ? ' · 距上次 ' + gap + ' 天' : '') + offset;
-          var longTip = sp.long ? ' · 跨度偏长，核对下结束日' : '';
-          return '<button type="button" class="pd-row' + (oldOpen || longTip ? ' pd-row-tip' : '') + '" data-id="' + XZ.esc(c.id) + '">' +
+          var parts = [];
+          if (tail) parts.push(tail);
+          if (!sp.long) {
+            if (gap) parts.push('距上次 ' + gap + ' 天');
+            if (offTxt) parts.push(offTxt);
+          }
+          if (c.note) parts.push(c.note);
+          if (sp.long) parts.push('跨度偏长，核对下结束日');
+          return '<button type="button" class="pd-row' + (oldOpen || sp.long ? ' pd-row-tip' : '') + '" data-id="' + XZ.esc(c.id) + '">' +
             '<span class="pd-row-d">' + (+sp.start.split('-')[1]) + '/' + (+sp.start.split('-')[2]) + '</span>' +
-            '<span class="pd-row-m"><b>' + dayCN(sp.start) + ' 起 · 共 ' + sp.days + ' 天</b>' +
-            '<small>' + XZ.esc(tail) + gapPart +
-            (c.note ? ' · ' + XZ.esc(c.note) : '') + oldOpen + longTip + '</small></span>' +
+            '<span class="pd-row-m"><span class="pd-row-top"><b>' + dayCN(sp.start) + ' 起 · 共 ' + sp.days + ' 天</b>' +
+            (tag ? '<i class="pd-row-tag">' + tag + '</i>' : '') +
+            '</span>' +
+            '<small>' + XZ.esc(parts.join(' · ')) + '</small></span>' +
             '<span class="pd-row-go">›</span></button>';
         }).join('');
       }

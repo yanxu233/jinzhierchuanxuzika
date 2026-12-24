@@ -198,7 +198,7 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     ok('反向对照：设置页不再摆 records / appearance / ta 三行',
       await ev(`['records','appearance','ta'].every(function(k){return !document.querySelector('.dv-row[data-k="'+k+'"]');})`));
     await ev(`XZ.openDrawer()`); await sleep(320);
-    await ev(`document.querySelector('.drawer-item[data-k="records"]').click()`); await sleep(900);
+    await ev(`document.querySelector('.dw-qbtn[data-k="records"]').click()`); await sleep(900);
     ok('侧边栏 → 记录与统计 = #/records（不是弹层）',
       (await ev(`XZ.view`)) === 'records' && (await ev(`!document.querySelector('.ov')`)), await ev(`XZ.view`));
     await ev(`location.hash = '#/settings'`); await sleep(800);

@@ -287,9 +287,9 @@ function cleanup() {
 
     console.log('\n[6] 抽屉入口 ＋ 范围分开算（2026-11-24 两页并成一入口）');
     await ev(`XZ.openDrawer(); 1`); await sleep(250);
-    pass(await ev(`!!document.querySelector('.drawer-item[data-k="records"]')`), '抽屉「其他功能」有「记录与统计」一行');
+    pass(await ev(`!!document.querySelector('.dw-qbtn[data-k="records"]') && !document.querySelector('.drawer-item[data-k="records"]')`), '抽屉顶部有「记录与统计」按钮（搜索聊天记录左边）');
     pass(await ev(`!document.querySelector('.drawer-item[data-k="stats"]') && !document.querySelector('.drawer-item[data-k="calllog"]')`), '反向对照：老 stats/calllog 两行已撤，不再各占一处');
-    await ev(`document.querySelector('.drawer-item[data-k="records"]').click(); 1`);
+    await ev(`document.querySelector('.dw-qbtn[data-k="records"]').click(); 1`);
     /* v154：记录与统计是**路由页**（#/records），不再是两层弹层；等这一页挂上来。 */
     for (let i = 0; i < 60; i++) {
       if (await ev(`XZ.view === 'records' && !!document.querySelector('#stTabs')`).catch(() => false)) break;

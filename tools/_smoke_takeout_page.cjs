@@ -156,7 +156,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('面板内不再单列余额行', dedupe.panelBal === false, JSON.stringify(dedupe));
     ok('引言压成一行数字', dedupe.intro.indexOf('家店') >= 0 && dedupe.intro.indexOf('今天想吃什么') < 0, JSON.stringify(dedupe));
     ok('收件人纸卡也不摆余额行', dedupe.ctxBal === false, JSON.stringify(dedupe));
-    ok('点给谁两段在收件人纸卡', dedupe.segN === 2, JSON.stringify(dedupe));
+    ok('点给谁三档在收件人纸卡', dedupe.segN === 3, JSON.stringify(dedupe));
     ok('第一张店卡进首屏上半（<300px）', dedupe.shopY > 0 && dedupe.shopY < 300, 'shopY=' + dedupe.shopY);
 
     console.log('\n[1] 状态恢复（店 / 购物车）');

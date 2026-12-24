@@ -39,9 +39,11 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     /var dt = now - \(state\.sleepLast \|\| now\)/.test(r) &&
     /state\.sleepLeft = Math\.max\(0, \(state\.sleepLeft \|\| 0\) - dt\)/.test(r) &&
     /now - \(state\.sleepSaveAt \|\| 0\) >= 5000/.test(r) && /state\.sleepLast = Date\.now\(\)/.test(r));
-  ok('② 朗读 done 回调把进度条补满 100%',
-    /var done = function \(\)/.test(r) && /elBar\.style\.width = '100%'/.test(r) &&
-    /armAdvance\(SPEAK_GAP_MS\)/.test(r));
+  const doneOK = (s) => /var done = function \(\)/.test(s) &&
+    /elBar\.style\.width = '100%'/.test(s) && /armAdvance\(SPEAK_GAP_MS \+ breath\)/.test(s);
+  ok('② 朗读 done 回调把进度条补满 100%（含 AI 转场呼吸点）', doneOK(r));
+  ok('② 反向对照：退回去掉 ‖ 呼吸点的固定句间停顿，判据抓住',
+    !doneOK('var done = function () { elBar.style.width = "100%"; armAdvance(SPEAK_GAP_MS); };'));
   ok('③ 点播去重：pushReq 认重复并返回 dup、doReq 提示',
     /function pushReq\(text\)/.test(r) && /dup: true/.test(r) &&
     /这句已经点播过了/.test(r) && /for \(var i = 0; i < a\.length; i\+\+\) if \(a\[i\]\.t === t\)/.test(r));

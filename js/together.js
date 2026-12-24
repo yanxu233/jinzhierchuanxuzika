@@ -894,6 +894,11 @@
   }
   function taSay(txt) {
     if (!fight) return;
+    /* 只留一枚气泡：clearTimeout 会取消上一枚的移除计时，不先摘掉就会两枚叠在同一位置。 */
+    var olds = fight.ta.querySelectorAll('.sf-bubble');
+    for (var i = 0; i < olds.length; i++) {
+      if (olds[i].parentNode) olds[i].parentNode.removeChild(olds[i]);
+    }
     var b = document.createElement('span');
     b.className = 'sf-bubble';
     b.textContent = txt;

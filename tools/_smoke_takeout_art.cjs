@@ -4,13 +4,13 @@
 
    背景：菜单扩到 20 店 200 菜后插画库还停在 21 张，最挤一张
    被 27 道菜共用（读作「很多图一模一样」）。本轮扩到 87 张、
-   200 道菜逐菜加 art 字段，最挤一张 ≤6 道。
+   逐菜加 art 字段，最挤一张 ≤6 道；2026-12-24 扩 26 店 260 菜，沿用同库。
 
    量这些：
    A. 源码：TAKEOUT_ART ≥ 80 key、food 兜底在、takeoutArt 认 it.art 优先；
-   B. 源码：200 道菜逐菜带 art，且每个 art 都能在 TAKEOUT_ART 取到图；
+   B. 源码：260 道菜逐菜带 art，且每个 art 都能在 TAKEOUT_ART 取到图；
       反向对照：把某道菜的 art 字段删掉（模拟旧档），逐菜覆盖判据必须落红；
-   C. 运行期（2026-12-18 用户定案改 emoji 口径）：takeoutArt 对 200 道菜优先吐
+   C. 运行期（2026-12-18 用户定案改 emoji 口径）：takeoutArt 对 260 道菜优先吐
       自带 it.emoji，互异 ≥40 种、最挤 ≤25；反向对照：抹掉 emoji 后必须回落
       SVG 图库（互异升到 ≥70、200 道全出 svg），证明 emoji 优先层真的生效；
    D. 真渲染：打开外卖面板进店，.wm-item .wm-emoji 的文字 emoji 互异 ≥8、字号 ≥16px；
@@ -146,7 +146,7 @@ function sourceStats(coreText, artText) {
       && !/XZ\.TAKEOUT_ART = \{/.test(coreSrc));
     ok('takeoutArt 与图库同文件', /XZ\.TAKEOUT_ART = \{/.test(artSrc) && /XZ\.takeoutArt = function/.test(artSrc));
     const stats = sourceStats(coreSrc, artSrc);
-    ok('源码统计可解析', !!stats && stats.items === 200, stats && ('菜数 ' + stats.items));
+    ok('源码统计可解析', !!stats && stats.items === 260, stats && ('菜数 ' + stats.items));
     ok('插画库 ≥ 80 张', stats && stats.artKeys >= 80, stats && ('实际 ' + stats.artKeys));
     ok('food 兜底仍在', /XZ\.TAKEOUT_ART\[key\] \|\| XZ\.TAKEOUT_ART\.food/.test(artSrc));
     ok('takeoutArt 认 it.art 优先', /var key = it\.art \|\| ''/.test(artSrc));
@@ -168,11 +168,11 @@ function sourceStats(coreText, artText) {
       '红油/葱绿/蛋黄');
 
     console.log('\n[B] 源码 · 逐菜 art 覆盖');
-    ok('200 道菜全带合法 art', stats && stats.withArt === 200 && stats.badKey === 0,
+    ok('260 道菜全带合法 art', stats && stats.withArt === 260 && stats.badKey === 0,
       stats && ('带 art ' + stats.withArt + ' / key 不存在 ' + stats.badKey));
     // 反向对照：删掉一道菜的 art 字段（模拟旧档形状），判据必须落红
     const stripped = coreSrc.replace(`id: 'wmi_n1', art: 'noodle', name:`, `id: 'wmi_n1', name:`);
-    ok('反向对照可用（删 art 后判据红）', stripped !== coreSrc && sourceStats(stripped, artSrc).withArt === 199);
+    ok('反向对照可用（删 art 后判据红）', stripped !== coreSrc && sourceStats(stripped, artSrc).withArt === 259);
 
     console.log('\n[C] 运行期 · 互异张数与最挤共用（2026-12-18 改 emoji 口径）');
     /* 用户定案：菜品缩略图直接用 it.emoji 字符；老档/自建菜无 emoji 才回落 SVG 图库。 */
@@ -187,8 +187,8 @@ function sourceStats(coreText, artText) {
       Object.keys(m).forEach(function(k){if(m[k]>worst)worst=m[k];});
       return {total:total,diff:diff,worst:worst,emojiN:emojiN};
     })()`);
-    ok('200 道全取到图', dist && dist.total === 200, dist && JSON.stringify(dist));
-    ok('200 道全带 emoji 且优先取到', dist && dist.emojiN === 200, dist && ('带 emoji ' + dist.emojiN));
+    ok('260 道全取到图', dist && dist.total === 260, dist && JSON.stringify(dist));
+    ok('260 道全带 emoji 且优先取到', dist && dist.emojiN === 260, dist && ('带 emoji ' + dist.emojiN));
     ok('互异插画 ≥ 40 种', dist && dist.diff >= 40, dist && ('实际 ' + dist.diff));
     ok('最挤一张 ≤ 25 道共用', dist && dist.worst <= 25, dist && ('最挤 ' + dist.worst));
     /* 反向对照：临时抹掉每道菜的 emoji，takeoutArt 必须回落到 SVG 图库，
@@ -204,7 +204,7 @@ function sourceStats(coreText, artText) {
       d=Object.keys(m).length;
       return {diff:d,svgN:svgN};
     })()`);
-    ok('反向对照：抹掉 emoji 后回落 SVG（互异升到 ≥70）', revert && revert.diff >= 70 && revert.svgN === 200, revert && JSON.stringify(revert));
+    ok('反向对照：抹掉 emoji 后回落 SVG（互异升到 ≥70）', revert && revert.diff >= 70 && revert.svgN === 260, revert && JSON.stringify(revert));
 
     console.log('\n[D] 真渲染 · 外卖面板缩略图');
     await ev(`document.querySelector('.cx-nav:not(.cx-nav-pop) [data-act="takeout"]').click()`);

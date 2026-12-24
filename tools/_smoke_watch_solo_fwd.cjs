@@ -197,6 +197,32 @@ function getJSON(p) {
       /* 偷看那句仍守 30 分钟（只允许 peekOwnChat 里留这一处） */
       (vSrc.match(/< 30 \* 60000/g) || []).length === 1);
     ok('UI 写明「聊天历史」就是这一本自己的过去', wSrc.indexOf("['history', '聊天历史', '能翻、能转你们这一本早前说过的话']") >= 0);
+    /* 2026-12-24：翻出旧对话 / 转来条数区间可自由设置（fwdMin~fwdMax，1~9999，出厂 1~3） */
+    const cSrc = fs.readFileSync(path.join(rootDir, 'js', 'core.js'), 'utf8');
+    const aSrc = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+    ok('条数区间进 settings.watch：默认 1~3、夹在 1~9999（不设 20 的小上限）、两处落卡都走同一口', 
+      /fwdMin:\s*mailNum\(w\.fwdMin, 1, 9999, 1\)/.test(cSrc) &&
+      /fwdMax:\s*Math\.max\(mailNum\(w\.fwdMin, 1, 9999, 1\), mailNum\(w\.fwdMax, 1, 9999, 3\)\)/.test(cSrc) &&
+      vSrc.indexOf('function fwdCountN(bothSides)') >= 0 &&
+      /Math\.min\(9999,/.test(vSrc) &&
+      (vSrc.match(/var n = fwdCountN\(!!\(mine\.length && theirs\.length\)\);/g) || []).length === 2 &&
+      vSrc.indexOf('1 + Math.floor(Math.random() * 2)') < 0);
+    ok('监视页与回复设置都有条数区间输入与接线（上限 9999，提示可自由设置）',
+      /id="wvFwdMin"[^>]*max="9999"/.test(wSrc) && /id="wvFwdMax"[^>]*max="9999"/.test(wSrc) &&
+      /Math\.min\(9999, v\)/.test(wSrc) &&
+      /wireNum\('wvFwdMin'/.test(wSrc) && /wireNum\('wvFwdMax'/.test(wSrc) &&
+      /id="stFwdMin"[^>]*max="9999"/.test(aSrc) && /id="stFwdMax"[^>]*max="9999"/.test(aSrc) &&
+      /saveFwdRange/.test(aSrc) && /可自由设置/.test(wSrc));
+    /* 2026-12-24：引用别处的话 / 翻出旧对话转来 两条概率 0~100 自由设（出厂降到 15／10） */
+    ok('两条概率默认 15／10、0~100 自由设，旧出厂 40／25 一次迁移',
+      /quotePct:\s*mailNum\(w\.quotePct, 0, 100, 15\)/.test(cSrc) &&
+      /leakPct:\s*mailNum\(w\.leakPct, 0, 100, 10\)/.test(cSrc) &&
+      /quotePct:\s*15, leakPct:\s*10/.test(cSrc) &&
+      /watchProbBoot/.test(cSrc) &&
+      /Number\(w\.quotePct\) === 40/.test(cSrc) && /Number\(w\.leakPct\) === 25/.test(cSrc) &&
+      /id="stQuotePct"/.test(aSrc) && /id="stLeakPct"/.test(aSrc) &&
+      /id="wvQuote"/.test(wSrc) && /id="wvLeak"/.test(wSrc) &&
+      wSrc.indexOf('引用别处的话') >= 0 && wSrc.indexOf('翻出旧对话 / 转来一段') >= 0);
 
     /* ============================================================
        [1] 造数据：只有一位联系人
@@ -249,6 +275,111 @@ function getJSON(p) {
     const head = await ev(`(function(){var e=document.querySelector('.fwd-card.leak .fwd-src');return e?e.textContent:'';})()`);
     ok('卡头写「TA 翻出的旧对话」', head.indexOf('翻出的旧对话') >= 0, head);
     await shot('watch_solo_fwd.png');
+
+    /* ============================================================
+       [2b] 翻出旧对话的条数区间可自由设置（2026-12-24）
+       ============================================================ */
+    console.log('\n[2b] 翻出旧对话的条数区间可设置（fwdMin~fwdMax）');
+    const keepLen = await ev(`XZ.chat(${JSON.stringify(ids.c0)}).msgs.length`);
+    const rangeSeeds = await ev(`(function(){
+      var c0 = ${JSON.stringify(ids.c0)};
+      var now = Date.now();
+      for (var i = 1; i <= 28; i++) {
+        var mm = XZ.push(i % 2 ? 'me' : 'ta', '旧话-' + i, null, c0);
+        mm.t = now - (60 + i * 5) * 60000;
+      }
+      XZ.push('me','最近甲',null,c0);
+      XZ.push('ta','最近乙',null,c0);
+      XZ.push('me','最近丙',null,c0);
+      var c = XZ.watchSet({ fwdMin: 1, fwdMax: 3 });
+      XZ.touch();
+      return { count: XZ.chat(c0).msgs.length - ${keepLen}, range: c.fwdMin + '~' + c.fwdMax };
+    })()`);
+    ok('播下 28 条旧话 + 3 条刚说的；出厂区间 1~3', !!(rangeSeeds && rangeSeeds.count === 31 && rangeSeeds.range === '1~3'), JSON.stringify(rangeSeeds));
+    const fixed25 = await ev(`(function(){
+      var c0 = ${JSON.stringify(ids.c0)};
+      XZ.watchSet({ fwdMin: 25, fwdMax: 25 });
+      var b = XZ.data.watch.byCid[c0]; if (b) b.lastLeakAt = 0;
+      var m = XZ.watchMaybeLeak(c0, true);
+      return m ? (m.fwd.items || []).length : 0;
+    })()`);
+    ok('超出旧 20 上限：钉死 25~25 真转 25 条', fixed25 === 25, String(fixed25));
+    const fixed4 = await ev(`(function(){
+      var c0 = ${JSON.stringify(ids.c0)};
+      XZ.watchSet({ fwdMin: 4, fwdMax: 4 });
+      var out = [];
+      for (var i = 0; i < 6; i++) {
+        var b = XZ.data.watch.byCid[c0]; if (b) b.lastLeakAt = 0;
+        var m = XZ.watchMaybeLeak(c0, true);
+        if (m) out.push((m.fwd.items || []).length);
+      }
+      return out;
+    })()`);
+    ok('钉死 4~4：每次正好转 4 条', Array.isArray(fixed4) && fixed4.length === 6 && fixed4.every(function(n){ return n === 4; }), JSON.stringify(fixed4));
+    const freeRange = await ev(`(function(){
+      var c0 = ${JSON.stringify(ids.c0)};
+      XZ.watchSet({ fwdMin: 2, fwdMax: 6 });
+      var ns = [];
+      for (var i = 0; i < 60; i++) {
+        var b = XZ.data.watch.byCid[c0]; if (b) b.lastLeakAt = 0;
+        var m = XZ.watchMaybeLeak(c0, true);
+        if (m) ns.push((m.fwd.items || []).length);
+      }
+      return { min: Math.min.apply(null, ns), max: Math.max.apply(null, ns), n: ns.length };
+    })()`);
+    ok('自由设 2~6：条数落在区间里且有变化', !!(freeRange && freeRange.n === 60 && freeRange.min >= 2 && freeRange.max <= 6 && freeRange.max > freeRange.min), JSON.stringify(freeRange));
+    const rangeNorm = await ev(`(function(){
+      var hi = XZ.watchSet({ fwdMin: 99999, fwdMax: 99999 });
+      var inv = XZ.watchSet({ fwdMin: 9, fwdMax: 2 });
+      var back = XZ.watchSet({ fwdMin: 1, fwdMax: 3 });
+      var c0 = ${JSON.stringify(ids.c0)};
+      var ms = XZ.chat(c0).msgs; ms.length = ${keepLen};
+      var wb = XZ.data.watch.byCid[c0]; if (wb) wb.lastLeakAt = 0;
+      XZ.touch();
+      return { hi: hi.fwdMin + '~' + hi.fwdMax, inv: inv.fwdMin + '~' + inv.fwdMax, back: back.fwdMin + '~' + back.fwdMax, len: ms.length };
+    })()`);
+    ok('越界夹到 1~9999、下限顶过上限时上限跟上来、能改回 1~3', !!(rangeNorm && rangeNorm.hi === '9999~9999' && rangeNorm.inv === '9~9' && rangeNorm.back === '1~3' && rangeNorm.len === keepLen), JSON.stringify(rangeNorm));
+
+    /* ============================================================
+       [2c] 监视页的条数区间输入（真改真落账）
+       ============================================================ */
+    console.log('\n[2c] 监视页有「翻出 / 转来几条」输入，改完落账');
+    await ev(`XZ.go('watch')`);
+    await until(`!!document.querySelector('#wvFwdMin')`, 5000);
+    const uiFwd = await ev(`(function(){
+      var a = document.querySelector('#wvFwdMin'), b = document.querySelector('#wvFwdMax');
+      if (!a || !b) return null;
+      var out = { defMin: a.value, defMax: b.value };
+      a.value = '25'; a.dispatchEvent(new Event('change', {bubbles:true}));
+      out.mid = { min: XZ.watchCfg().fwdMin, max: XZ.watchCfg().fwdMax };
+      b.value = '40'; b.dispatchEvent(new Event('change', {bubbles:true}));
+      out.set = { min: XZ.watchCfg().fwdMin, max: XZ.watchCfg().fwdMax, uiMin: a.value, uiMax: b.value };
+      XZ.watchSet({ fwdMin: 1, fwdMax: 3 });
+      return out;
+    })()`);
+    ok('默认框里写 1 / 3', !!(uiFwd && uiFwd.defMin === '1' && uiFwd.defMax === '3'), JSON.stringify(uiFwd));
+    ok('自由改 25~40 落账并写回框里（不被 20 挡住）', !!(uiFwd && uiFwd.set && uiFwd.set.min === 25 && uiFwd.set.max === 40 && uiFwd.set.uiMin === '25' && uiFwd.set.uiMax === '40'), JSON.stringify(uiFwd));
+    ok('改完恢复 1~3', await ev(`XZ.watchCfg().fwdMin === 1 && XZ.watchCfg().fwdMax === 3`));
+    /* 2026-12-24：监视页两条概率分开标清、0~100 自由设 */
+    const probOrig = await ev(`(function(){var c=XZ.watchCfg();return {q:c.quotePct,l:c.leakPct};})()`);
+    const probUi = await ev(`(function(){
+      var q=document.querySelector('#wvQuote'), l=document.querySelector('#wvLeak');
+      if(!q||!l) return null;
+      var qr=q.closest('.row'), lr=l.closest('.row');
+      var out={ q:q.value, l:l.value, qrow:qr?qr.textContent:'', lrow:lr?lr.textContent:'' };
+      q.value='0'; q.dispatchEvent(new Event('change',{bubbles:true}));
+      l.value='50'; l.dispatchEvent(new Event('change',{bubbles:true}));
+      out.set={ q:XZ.watchCfg().quotePct, l:XZ.watchCfg().leakPct, uiQ:q.value, uiL:l.value };
+      return out;
+    })()`);
+    ok('监视页两条概率分开标清（引用别处的话 / 翻出旧对话·转来一段）',
+      !!(probUi && probUi.qrow.indexOf('引用别处的话') >= 0 &&
+        probUi.lrow.indexOf('翻出旧对话') >= 0 && probUi.lrow.indexOf('转来') >= 0), JSON.stringify(probUi));
+    ok('两条概率可自由设 0 / 50 并写回框里',
+      !!(probUi && probUi.set && probUi.set.q === 0 && probUi.set.l === 50 &&
+        probUi.set.uiQ === '0' && probUi.set.uiL === '50'), JSON.stringify(probUi));
+    await ev(`XZ.watchSet({quotePct:${probOrig.q}, leakPct:${probOrig.l}})`);
+    ok('概率恢复原值', await ev(`(function(){var c=XZ.watchCfg();return c.quotePct===${probOrig.q} && c.leakPct===${probOrig.l};})()`));
 
     /* ============================================================
        [3] 同条件下自动引用也取得到本会话的过去

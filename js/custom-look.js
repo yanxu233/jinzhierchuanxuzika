@@ -1341,7 +1341,13 @@
   }
   function enterFloat(pv) {
     /* 宽度先在流里量（进 fixed 之后就是 shrink-to-fit 了）：浮动后不再吃滚动区的宽，
-       里面那张真样张的缩放才不跳；小屏上也就没得左右挪，主要是上下让开控件。 */
+       里面那张真样张的缩放才不跳；小屏上也就没得左右挪，主要是上下让开控件。
+       2026-12-24 修（路由页拖动一松手就被吸回去）：吸顶规则的 top:0 会带进
+       position:fixed，进浮动那一拍整块跳到滚动口顶上，getBoundingClientRect
+       拿到的 top 是 0 ⇒ wireGrip 的 offY 算成「按下点相对视口顶」，拖 150px
+       落在滚动口内 28px 又被 dockPv 吸回去。现在先把进浮动前的位置按夹取盒
+       坐标钉住（applyFloat），再让调用方用真实 rect 算 offset。 */
+    var before = pv.getBoundingClientRect();
     var wIn = pv.offsetWidth || 320;
     pv.classList.remove('is-mini');
     pv.classList.add('is-float');
@@ -1349,6 +1355,7 @@
     pv.__fl = f;
     var w = Math.round(Math.min(wIn, Math.max(200, f.br.width - 8)));
     pv.style.width = w + 'px';
+    applyFloat(pv, before.left - f.rr.left, before.top - f.rr.top);
     return pv.getBoundingClientRect();
   }
   function applyFloat(pv, x, y) {
@@ -1432,7 +1439,8 @@
         var pr = enterFloat(pv);
         drag.offX = drag.x0 - pr.left;
         drag.offY = drag.y0 - pr.top;
-        applyFloat(pv, pr.left, pr.top);
+        var ff = pv.__fl || { rr: { left: 0, top: 0 } };
+        applyFloat(pv, pr.left - (ff.rr.left || 0), pr.top - (ff.rr.top || 0));
       }
       applyFloat(pv, e.clientX - drag.offX, e.clientY - drag.offY);
     });

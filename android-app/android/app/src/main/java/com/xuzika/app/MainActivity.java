@@ -106,6 +106,22 @@ public class MainActivity extends BridgeActivity {
     private static volatile boolean safeModeRender = false;
     private static volatile boolean safeModeNoBridge = false;
 
+    /* 当前 WebView 内核大版本（Chrome 号；取不到回 0＝按旧内核走 padding 那条路）。
+       M139 起 IME 直接缩 visualViewport（Android 官方「Understand window insets in
+       WebView」）；见 onCreate 里 imeByWebView 那条注。 */
+    private static int webViewMajor() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.content.pm.PackageInfo pi = WebView.getCurrentWebViewPackage();
+                if (pi != null && pi.versionName != null) {
+                    int dot = pi.versionName.indexOf('.');
+                    return Integer.parseInt(dot > 0 ? pi.versionName.substring(0, dot) : pi.versionName);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         XzLog.trace("MainActivity.onCreate 进入");
@@ -127,6 +143,14 @@ public class MainActivity extends BridgeActivity {
             window.getDecorView().setBackgroundColor(barColor);
 
             View content = findViewById(android.R.id.content);
+            /* 2026-12-24（小米 18 Pro · HyperOS 4.0.6 / Android 17 / WebView 149）：
+               「点输入框屏幕会闪，改设置概率那些也是」。M139 起 WebView 自己把 IME
+               算进 visualViewport（键盘弹起只缩可视区、不缩布局视口）；这里若再把
+               IME 塞进 content 的下 padding，WebView 视图会随键盘一缩一放——每次都
+               重建合成表面，Adreno 上就冒一帧整屏闪。新内核改回让网页自己收壳：
+               视图尺寸不动，viewport.js 量 vv 收缩写 --xzk-kb 收短 .app（同一套
+               聊天底栏/面板让位口径）。旧内核（<139）不认 IME→vv，照旧走 padding。 */
+            final boolean imeByWebView = webViewMajor() >= 139;
             ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
                 /* inset 回调跑在 UI 线程的布局分发里：这里抛出去就是整页崩。
                    量状态栏高度属于「取系统内部资源」，个别 ROM 上名目不同就会返回 0；
@@ -139,7 +163,7 @@ public class MainActivity extends BridgeActivity {
                        输入框（聊天底栏、批量添加面板）就被键盘盖住。
                        API 30 起把 IME inset 一起交给 content 的下 padding，
                        WebView 内容区随之收到可视区，viewport.js 才有真数据可用。 */
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !imeByWebView) {
                         types |= WindowInsetsCompat.Type.ime();
                     }
                     Insets boxes = insets.getInsets(types);

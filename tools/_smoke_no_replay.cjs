@@ -136,10 +136,11 @@ function ok(name, cond, extra) {
       return { same: d === window.__dw, count: document.querySelectorAll('.drawer-ov').length,
         adds: window.__adds, anims: window.__an.filter(function(x){return x.indexOf('@boot')<0;}),
         names: Array.prototype.map.call(document.querySelectorAll('#dwClist .c-nm'), function(x){return x.textContent;}),
-        now: (document.querySelector('#dwClist .c-row.on .c-now')||{}).textContent || '' }; })()`);
+        now: (document.querySelector('#dwClist .c-row.on .c-nm')||{}).textContent || '',
+        nowNode: !!document.querySelector('#dwClist .c-now') }; })()`);
     ok('加完联系人：抽屉还是原来那枚节点（不拆不重建）', a1.same === true, JSON.stringify({ same: a1.same }));
     ok('加完联系人：没有第二枚抽屉、也没有新抽屉节点', a1.count === 1 && a1.adds === 0, JSON.stringify({ count: a1.count, adds: a1.adds }));
-    ok('加完联系人：名单当场更新，新那位就是当前', a1.names.indexOf('正文测试') >= 0 && a1.now === '当前', JSON.stringify(a1.names));
+    ok('加完联系人：名单当场更新，新那位就是当前（不再挂「当前」小字）', a1.names.indexOf('正文测试') >= 0 && a1.now === '正文测试' && !a1.nowNode, JSON.stringify({ names: a1.names, now: a1.now, nowNode: a1.nowNode }));
     ok('加完联系人：没有重放入场动画', a1.anims.length === 0, JSON.stringify(a1.anims.slice(0, 6)));
 
     /* 改一位（重命名）也走同一条 after()：抽屉同样不该重建 */

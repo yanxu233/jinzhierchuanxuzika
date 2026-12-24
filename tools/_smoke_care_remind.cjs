@@ -134,6 +134,18 @@ function serve() {
     /v482 · 健康提醒：冷却\/每日上限可一键勾「不限」/.test(css) && /\.wv-rem-unlim\{/.test(css) &&
     /\.num \.input:disabled\{/.test(css) &&
     /v489 · 健康提醒夜间三态/.test(css) && /\.care-remind-mute\{/.test(css) && /\.wv-rem-night\{/.test(css));
+  ok('吃饭菜单（2026-12-24）：care 清洗/随机问句/原生预排 + watch 多行输入框 + CSS v518 + 英译', /menu: menuOut/.test(care) &&
+    /要不要吃/.test(care) && /function remindMealAsk/.test(care) && /remindHasSource/.test(care) &&
+    /XZ\.careMealMenu = mealMenu/.test(care) && /wvRemMealMenu/.test(watch) && /一行一个/.test(watch) &&
+    /v518 · 健康提醒「吃饭」菜单输入框/.test(css) && /\.wv-rem-mealmenu\{/.test(css) &&
+    /'菜单': 'Menu'/.test(lang) && /Want to eat/.test(lang));
+  ok('菜单转盘（2026-12-24）：care 随机抽/请 TA 抽接口 + watch 转盘面板与入口 + CSS v519 + 英译', /XZ\.careMealWheelSpin = mealWheelSpin/.test(care) &&
+    /XZ\.careMealWheelAsk = function/.test(care) && /帮你转了一下菜单转盘/.test(care) &&
+    /function openMealWheel/.test(watch) && /XZ\.openMealWheel = openMealWheel/.test(watch) &&
+    /wvRemMealWheel/.test(watch) && /mealWheelSelf/.test(watch) && /mealWheelAsk/.test(watch) && /mealWheelRot/.test(watch) &&
+    /v519 · 吃饭菜单转盘/.test(css) && /\.mealw-wr\{/.test(css) && /\.mealw-rot\{/.test(css) &&
+    /'菜单转盘': 'Menu wheel'/.test(lang) && /'查看菜单转盘': 'Open menu wheel'/.test(lang) &&
+    /'随机抽': 'Spin randomly'/.test(lang) && /Ask TA to spin/.test(lang));
   ok('英译：健康提醒相关词条（含六类与夜间与今晚不提醒）', /'健康提醒': 'Health reminders'/.test(lang) && /'起来活动': 'Get moving'/.test(lang) &&
     /'喝水': 'Drink water'/.test(lang) && /'吃饭': 'Eat a meal'/.test(lang) &&
     /'护眼': 'Eye care'/.test(lang) && /'伸展肩颈': 'Neck & shoulder stretch'/.test(lang) && /'深呼吸': 'Deep breaths'/.test(lang) &&
@@ -500,6 +512,165 @@ function serve() {
       popMeal && rMeal.shown && /^该吃(早饭|午饭|晚饭)了$/.test(rMeal.title) && rMeal.pool.indexOf(rMeal.tx) >= 0 && rMeal.snz === false,
       JSON.stringify({ title: rMeal.title, tx: rMeal.tx }));
     ok('吃饭提醒也在聊天里留一条系统消息', rMeal.careRemind === 1 && rMeal.remind === 'meal' && !!rMeal.remindSlot && rMeal.msg.indexOf('提醒你：') >= 0, rMeal.msg);
+
+    console.log('\n[3b] 吃饭菜单：一行一个，提醒时随机问「要不要吃X？」');
+    const mealMenuEdit = await ev(`(function(){
+      var ta=document.querySelector('#wvRemMealMenu');
+      var has=!!ta;
+      if(ta){ ta.value='番茄炒蛋\\n\\n 牛肉面 \\n番茄炒蛋\\n麻辣烫'; ta.dispatchEvent(new Event('change',{bubbles:true})); }
+      var menu=XZ.careMealMenu ? XZ.careMealMenu().slice() : (XZ.careCfg().remind.meal.menu||[]).slice();
+      var shown=ta?ta.value:'';
+      return {has:has, menu:menu, shown:shown};
+    })()`);
+    ok('吃饭卡里有菜单多行输入框：一行一个落账（空行/重名/首尾空白自动清掉）', mealMenuEdit.has && mealMenuEdit.menu.length === 3 &&
+      mealMenuEdit.menu[0] === '番茄炒蛋' && mealMenuEdit.menu[1] === '牛肉面' && mealMenuEdit.menu[2] === '麻辣烫' &&
+      mealMenuEdit.shown === '番茄炒蛋\n牛肉面\n麻辣烫', JSON.stringify(mealMenuEdit));
+
+    const mealAsk = await ev(`(function(){
+      var menu=XZ.careCfg().remind.meal.menu.slice();
+      var ok=XZ.careRemindTest('meal','lunch');
+      var el=document.querySelector('.care-remind');
+      var tx=el?(document.querySelector('.care-remind-tx')||{}).textContent||'':'';
+      var title=el?(document.querySelector('#careRemindTt')||{}).textContent||'':'';
+      var cid=XZ.contactId(); var ms=XZ.chat(cid).msgs; var m=ms[ms.length-1];
+      if(document.querySelector('#careRemindOk')) document.querySelector('#careRemindOk').click();
+      return {ok:ok, tx:tx, title:title, menu:menu, msg:m&&m.text||'', remind:m&&m.remind};
+    })()`);
+    ok('点吃饭提醒：直接问「要不要吃<菜单里随机一道>？」、落聊天系统消息、不出现 10 分钟推迟',
+      mealAsk.ok === true && /^要不要吃.+？$/.test(mealAsk.tx) &&
+      mealAsk.menu.some(function(d){ return mealAsk.tx === '要不要吃' + d + '？'; }) &&
+      mealAsk.title === '该吃午饭了' && mealAsk.msg.indexOf(mealAsk.tx) >= 0 && mealAsk.remind === 'meal' &&
+      await ev(`!document.querySelector('.care-remind')`), JSON.stringify(mealAsk));
+
+    const mealMenuNoLib = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.toyPresetKindSet('meal', false);
+      var has=XZ.toyHas('meal', cid);
+      var st=XZ.careRemindStatus('meal');
+      var ok=XZ.careRemindTest('meal','dinner');
+      var el=document.querySelector('.care-remind');
+      var tx=el?(document.querySelector('.care-remind-tx')||{}).textContent||'':'';
+      if(document.querySelector('#careRemindOk')) document.querySelector('#careRemindOk').click();
+      XZ.toyPresetKindSet('meal', true);
+      return {has:has, st:st, ok:ok, tx:tx};
+    })()`);
+    ok('吃饭册文案全关着时，菜单仍能提醒（不被字卡库空池挡住）', mealMenuNoLib.has === false &&
+      mealMenuNoLib.ok === true && /^要不要吃.+？$/.test(mealMenuNoLib.tx) && !/文案全关着/.test(mealMenuNoLib.st),
+      JSON.stringify(mealMenuNoLib));
+
+    const mealPlan = await ev(`(function(){
+      XZ.careSet({remind:{on:true, move:{on:false}, water:{on:false}, eyes:{on:false}, stretch:{on:false}, breath:{on:false},
+        meal:{on:true, gapMin:1, pct:100}, night:{from:'00:00',deepFrom:'00:00',to:'00:00',pct:0,coolMin:0,dailyMax:0,awakeMin:0}}});
+      var base=new Date(); base.setHours(0,0,0,0); base.setDate(base.getDate()+20);
+      var now=base.getTime()+7*3600000;
+      var oldRnd=Math.random; Math.random=function(){return 0;};
+      var plan=XZ.careRemindNativePlan(now);
+      Math.random=oldRnd;
+      return {n:plan.length, bodies:plan.map(function(e){return e.body;}), menu:XZ.careMealMenu().slice()};
+    })()`);
+    ok('原生预排的吃饭通知正文也用菜单随机问句', mealPlan.n > 0 &&
+      mealPlan.bodies.every(function(b){ return /提醒你：要不要吃.+？$/.test(b); }) &&
+      mealPlan.bodies.every(function(b){
+        var dish = b.replace(/^.*提醒你：要不要吃/, '').replace(/？$/, '');
+        return mealPlan.menu.indexOf(dish) >= 0;
+      }), JSON.stringify({ n: mealPlan.n, bodies: mealPlan.bodies.slice(0, 2) }));
+
+    console.log('\n[3c] 菜单转盘：查看 / 自己随机抽 / 请 TA 抽参考意见');
+    const wheelOpen = await ev(`(function(){
+      var btn=document.querySelector('#wvRemMealWheel'); if(!btn) return {noBtn:true};
+      btn.click();
+      var sh=document.querySelector('.ov .mealw');
+      var paths=sh?sh.querySelectorAll('.mealw-art path').length:0;
+      var chips=sh?sh.querySelectorAll('.mealw-chip').length:0;
+      var texts=sh?[].map.call(sh.querySelectorAll('.mealw-chip'), function(x){return x.textContent;}):[];
+      return {hasBtn:true, open:!!sh, title:(document.querySelector('.ov .sheet-hd b')||{}).textContent||'',
+        paths:paths, chips:chips, texts:texts,
+        self:!!document.querySelector('#mealWheelSelf'), ask:!!document.querySelector('#mealWheelAsk'),
+        res:(document.querySelector('#mealWheelRes')||{}).textContent||''};
+    })()`);
+    ok('吃饭卡「查看菜单转盘」打开转盘面板：扇区=3 道、菜名齐、两枚动作钮在',
+      wheelOpen.hasBtn && wheelOpen.open && wheelOpen.title === '菜单转盘' && wheelOpen.paths === 3 &&
+      wheelOpen.chips === 3 && wheelOpen.texts.join('|') === '番茄炒蛋|牛肉面|麻辣烫' &&
+      wheelOpen.self === true && wheelOpen.ask === true, JSON.stringify(wheelOpen));
+
+    const wheelSelf = await ev(`(function(){
+      var cid=XZ.contactId(); var n0=XZ.chat(cid).msgs.length;
+      var old=Math.random; Math.random=function(){return 0;};
+      document.querySelector('#mealWheelSelf').click();
+      Math.random=old;
+      var rot=(document.querySelector('#mealWheelRot')||{}).style.transform||'';
+      var busy=(document.querySelector('#mealWheelRes')||{}).textContent||'';
+      return {n0:n0, rot:rot, busy:busy};
+    })()`);
+    await sleep(2200);
+    const wheelSelfAfter = await ev(`(function(){
+      var cid=XZ.contactId(); var n1=XZ.chat(cid).msgs.length;
+      var el=document.querySelector('#mealWheelRes');
+      return {n1:n1, res:el?el.textContent:'', done:!!(el&&el.classList.contains('is-done')),
+        dis:document.querySelector('#mealWheelSelf').disabled};
+    })()`);
+    ok('自己随机抽：转盘转起来，停在菜单第一道（随机固定 0），面板出结果、不落聊天',
+      /rotate\(/.test(wheelSelf.rot) && /转盘转起来/.test(wheelSelf.busy) &&
+      wheelSelfAfter.res === '转到：番茄炒蛋' && wheelSelfAfter.done === true &&
+      wheelSelfAfter.dis === false && wheelSelfAfter.n1 === wheelSelf.n0,
+      JSON.stringify({ rot: wheelSelf.rot, after: wheelSelfAfter, n0: wheelSelf.n0 }));
+
+    const wheelAsk = await ev(`(function(){
+      var cid=XZ.contactId(); var n0=XZ.chat(cid).msgs.length;
+      var nm=(XZ.contact(cid)||{}).name||'联系人';
+      var old=Math.random; Math.random=function(){return 0.7;};
+      document.querySelector('#mealWheelAsk').click();
+      Math.random=old;
+      return {n0:n0, nm:nm};
+    })()`);
+    await sleep(2200);
+    const wheelAskAfter = await ev(`(function(){
+      var cid=XZ.contactId(); var ms=XZ.chat(cid).msgs; var m=ms[ms.length-1];
+      var el=document.querySelector('#mealWheelRes');
+      return {delta:ms.length-${wheelAsk.n0}, res:el?el.textContent:'',
+        msg:m&&m.text||'', flag:m&&m.careMealWheel, dish:m&&m.mealDish, by:m&&m.by, cid:cid,
+        sys:m&&m.from};
+    })()`);
+    ok('请 TA 抽参考意见：停在第三道（0.7×3），结果写联系人参考意见并落一条聊天系统消息',
+      wheelAskAfter.res === wheelAsk.nm + ' 的参考意见：要不要吃麻辣烫？' &&
+      wheelAskAfter.delta === 1 && wheelAskAfter.flag === 1 && wheelAskAfter.dish === '麻辣烫' &&
+      wheelAskAfter.by === wheelAskAfter.cid && wheelAskAfter.sys === 'system' &&
+      wheelAskAfter.msg.indexOf(wheelAsk.nm + ' 帮你转了一下菜单转盘：要不要吃麻辣烫？') >= 0,
+      JSON.stringify(wheelAskAfter));
+    await ev(`XZ.closeSheet()`); await sleep(160);
+    ok('转盘面板可收起', await ev(`!document.querySelector('.ov .mealw')`) === true);
+
+    const mealMenuClear = await ev(`(function(){
+      var ta=document.querySelector('#wvRemMealMenu');
+      if(ta){ ta.value='  \\n\\n '; ta.dispatchEvent(new Event('change',{bubbles:true})); }
+      var menu=XZ.careCfg().remind.meal.menu.slice();
+      var ok=XZ.careRemindTest('meal','lunch');
+      var el=document.querySelector('.care-remind');
+      var tx=el?(document.querySelector('.care-remind-tx')||{}).textContent||'':'';
+      if(document.querySelector('#careRemindOk')) document.querySelector('#careRemindOk').click();
+      var pool=XZ.toyPool('meal', XZ.contactId());
+      return {menu:menu, ok:ok, tx:tx, pool:pool};
+    })()`);
+    ok('菜单清空：落账空数组，提醒恢复用吃饭册文案', mealMenuClear.menu.length === 0 && mealMenuClear.ok === true &&
+      mealMenuClear.pool.indexOf(mealMenuClear.tx) >= 0, JSON.stringify(mealMenuClear));
+    const wheelEmpty = await ev(`(function(){
+      document.querySelector('#wvRemMealWheel').click();
+      var sh=document.querySelector('.ov .mealw');
+      var em=sh?sh.querySelector('.mealw-empty'):null;
+      var r={open:!!sh, empty:!!em, tx:em?em.textContent:'',
+        self:!!(sh&&sh.querySelector('#mealWheelSelf'))};
+      XZ.closeSheet();
+      return r;
+    })()`);
+    ok('菜单空时也能打开转盘：给空态提示、不画空转盘和动作钮', wheelEmpty.open && wheelEmpty.empty &&
+      /菜单还是空的/.test(wheelEmpty.tx) && wheelEmpty.self === false, JSON.stringify(wheelEmpty));
+    await ev(`(function(){
+      XZ.careSet({remind:{on:true, move:{on:true,gapMin:30,pct:15,coolMin:60,dailyMax:6},
+        water:{on:true,gapMin:30,pct:12,coolMin:60,dailyMax:5}, eyes:{on:true,gapMin:30,pct:12,coolMin:60,dailyMax:5},
+        stretch:{on:true,gapMin:30,pct:12,coolMin:60,dailyMax:5}, breath:{on:true,gapMin:30,pct:12,coolMin:60,dailyMax:5},
+        meal:{on:true,gapMin:5,pct:1,menu:[]}, night:{from:'23:00',deepFrom:'01:00',to:'06:00',pct:15,coolMin:45,dailyMax:2,awakeMin:20}}});
+      return 1;
+    })()`);
 
     const popEyes = await clickTest('eyes');
     const rEyes = await ev(`(function(){

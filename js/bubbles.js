@@ -249,22 +249,26 @@
      right＝「我吹的」那一路（meBlow）：从小册右侧出，CSS .is-r 换边。 */
   function whisper(text, right) {
     if (!layer) return;
-    var n = document.createElement('span');
-    n.className = 'cx-bub-whisper' + (right ? ' is-r' : '');
-    n.textContent = text;
-    layer.appendChild(n);
-    if (typeof n.animate === 'function') {
+    /* 同一侧已经有小条挂着就往上错一行（同打雪仗气泡那类叠字）：连吹或两边同时吹时，
+       两条都钉在 bottom:88 会完全叠死。左右两侧各算各的。 */
+    var n = layer.querySelectorAll('.cx-bub-whisper' + (right ? '.is-r' : ':not(.is-r)')).length;
+    var e = document.createElement('span');
+    e.className = 'cx-bub-whisper' + (right ? ' is-r' : '');
+    if (n) e.style.bottom = (88 + Math.min(n, 3) * 24) + 'px';
+    e.textContent = text;
+    layer.appendChild(e);
+    if (typeof e.animate === 'function') {
       try {
-        n.animate([
+        e.animate([
           { opacity: 0, transform: 'translateY(5px)' },
           { opacity: 1, transform: 'none', offset: .12 },
           { opacity: 1, transform: 'none', offset: .72 },
           { opacity: 0, transform: 'translateY(-3px)' }
         ], { duration: 2500, easing: 'ease-out', fill: 'forwards' });
-        n.style.animation = 'none';
-      } catch (e) {}
+        e.style.animation = 'none';
+      } catch (err) {}
     }
-    setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 2500);
+    setTimeout(function () { if (e.parentNode) e.parentNode.removeChild(e); }, 2500);
   }
   /* 他为什么吹（2026-12-06 用户：「缺少冒泡泡和原因」）：
      一句原因进聊天里的系统消息，别只报「TA 吹了一串」不讲为什么。 */
@@ -424,8 +428,21 @@
     if (Math.random() * 100 >= taPct(cid)) return false;
     return taBlow(cid);
   }
+  /* 自己飘那一串（没换成 TA 吹）也要在聊天里留一句（2026-12-24 用户：
+     「联系人吹泡泡触发，在聊天里放了泡泡。但是聊天里没有系统消息，关于泡泡的」）。
+     以前只有换他吹那一路落系统消息，没掷中时泡泡照样飘在聊天里、聊天记录却查无此事。
+     这一摞只说「有泡泡飘过」不认作 TA 吹的（那一句带原因，走 taBlow／TA_WHY）。
+     ⚠ 每句都要带「泡泡」：_smoke_bubbles 按 /泡泡/ 断言。 */
+  var AMB_LINES = [
+    '窗边飘来几个泡泡，慢慢飘了过去。',
+    '几个泡泡从窗边飘过来，亮了一下又飘走了。',
+    '空气里冒起几个泡泡，慢悠悠往上飘。',
+    '风把几个泡泡送到窗边，在灯下打了个转。'
+  ];
   /* 一次「该飘泡泡了」：先看这一串是不是 TA 吹的，不是就照旧自己飘两三个。
-     2026-12-06：频率先过 bubGapMin（0＝从不），真飘了才记时刻。 */
+     2026-12-06：频率先过 bubGapMin（0＝从不），真飘了才记时刻。
+     2026-12-24：没掷中「换他吹」时也落一条关于泡泡的系统消息（见 AMB_LINES）——
+     只要聊天里真飘了泡泡，就有一行说明，不再「有泡泡没记录」。 */
   function ambientBatch() {
     if (!layer || game || !on()) return;
     var cid = XZ.contactId && XZ.contactId();
@@ -438,6 +455,12 @@
         setTimeout(function () { if (!game && ly && layer === ly) spawnOne({ size: 20 + rand(22), dur: 8.5 + Math.random() * 4.5 }); }, k * 260);
       })(i);
     }
+    try {
+      if (!(typeof navigator !== 'undefined' && navigator.webdriver)) {
+        XZ.push('system', pick(AMB_LINES), { toy: 'bubbles', bubAmb: true }, cid);
+        if (XZ.touch) XZ.touch();
+      }
+    } catch (e) {}
   }
 
   /* TA 伸指头戳你刚吹的一个（2026-12-05「他在场」）：只在这一局里有，计他自己的账。 */
@@ -795,9 +818,11 @@
     taPop: taPop,
     taScore: function () { return game ? (game.ta || 0) : 0; },
     /* TA 吹泡泡（2026-12-05）：taBlow＝强制吹一串（不看概率，量具用）；
-       taMaybe＝自动那一路（掷概率、webdriver 里不掷）。 */
+       taMaybe＝自动那一路（掷概率、webdriver 里不掷）。
+       ambient＝跑一次「该飘泡泡了」（量具量没换成 TA 吹那一串也落系统消息）。 */
     taBlow: taBlow,
     taMaybe: taMaybe,
+    ambient: ambientBatch,
     taOn: function (cid) { return taOn(cid); },
     taPct: function (cid) { return taPct(cid); },
     /* 我吹泡泡（2026-12-07）：meBlow＝短吹一口（兼容口）；

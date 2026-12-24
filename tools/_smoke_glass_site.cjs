@@ -90,6 +90,23 @@ function alphaOf(c) {
     /--shop-soft, var\(--paper-2\)\) 30%/.test(v502) &&
     /html\[data-theme="night"\]\[data-glass="1"\] :is\(/.test(v502) &&
     /@supports not \(\(backdrop-filter: blur\(1px\)\)/.test(v502));
+  ok('CSS v526：商城商品卡/外卖菜单卡不再逐枚 backdrop-filter（保留半透纸面与高光）',
+    /v526 · 表情格同族去逐枚模糊：商城商品卡 \/ 外卖菜单卡/.test(mv) &&
+    /html\[data-glass="1"\] \.shop-panel \.shop-item,\s*\nhtml\[data-glass="1"\] #takeoutPanel\.wm-page \.wm-item:not\(:active\)\{[^}]*backdrop-filter: none/.test(mv));
+  const v514 = mv.slice(mv.indexOf('v514 · 更新公告 / 版本更新'));
+  ok('CSS v514：更新公告/版本更新玻璃收口（滚动提示渐隐＋提示胶囊、分类胶囊/展开钮、检查更新卡、展开全部与 ghost 钮都吃 glass 令牌）',
+    v514.length > 1000 &&
+    /html\[data-glass="1"\] \.hello-scrollhint\{[\s\S]*?color-mix\(in srgb, var\(--paper\) 72%, transparent\)/.test(v514) &&
+    /\.hello-scrollhint span\{[\s\S]*?var\(--paper\) 84%/.test(v514) &&
+    !/\.hello-scrollhint span\{[^}]*backdrop-filter/.test(v514) &&
+    /html\[data-glass="1"\] \.hello-upd-cat,\s*html\[data-glass="1"\] \.hello-upd-fold\{[\s\S]*?var\(--paper\) 54%/.test(v514) &&
+    /html\[data-glass="1"\] \.hello-upd-cat\.on\{[\s\S]*?var\(--paper\) 88%/.test(v514) &&
+    /html\[data-glass="1"\] \.ver-upd\{[\s\S]*?--glass-pct, 72%/.test(v514) &&
+    /html\[data-glass="1"\] \.ver-upd\{[\s\S]*?backdrop-filter/.test(v514) &&
+    /html\[data-glass="1"\] \.sheet-full \.ver-wrap \.ver-all\{[\s\S]*?var\(--paper\) 52%/.test(v514) &&
+    /html\[data-glass="1"\] \.ver-upd \.pbtn\.ghost\{/.test(v514) &&
+    /html\[data-theme="night"\]\[data-glass="1"\] \.hello-upd-cat/.test(v514) &&
+    /@supports not \(\(backdrop-filter: blur\(1px\)\)/.test(v514));
 
   if (process.env.XZ_STATIC_ONLY === '1') {
     console.log('\n=== 结果 === ' + pass + ' PASS / ' + fail + ' FAIL');
@@ -202,22 +219,105 @@ function alphaOf(c) {
     ok('美化设置：透明玻璃卡与页内卡 pcard 都半透＋模糊', isGlass(gPc) && isGlass(gPanes), { gPc, gPanes });
     await ev(`XZ.go('shop')`); await sleep(950);
     const gSc = await glassAt('.shop-context'), gSi = await glassAt('.shop-panel .shop-item');
-    ok('商城：收件人卡与商品卡半透＋模糊', isGlass(gSc) && isGlass(gSi), { gSc, gSi });
+    const isFlatGlass = (x) => !!x && alphaOf(x.bg) > 0.3 && alphaOf(x.bg) < 0.95 && /linear-gradient/.test(x.bi) && !/blur/.test(x.bf || '');
+    ok('商城：收件人卡半透＋模糊；商品卡半透＋高光但不逐枚模糊（v526）', isGlass(gSc) && isFlatGlass(gSi), { gSc, gSi });
+    const shopBlurN = await ev(`[].filter.call(document.querySelectorAll('.stage *'),function(e){var s=getComputedStyle(e);var bf=s.backdropFilter||s.webkitBackdropFilter||'';return bf&&bf!=='none';}).length`);
+    ok('商城整页模糊层数受控（70+ 枚商品卡不再各建一层）', shopBlurN > 0 && shopBlurN < 15, shopBlurN);
     await ev(`XZ.go('takeout')`); await sleep(950);
     const gTc = await glassAt('.takeout-context'), gWi = await glassAt('#takeoutPanel.wm-page .wm-item');
-    ok('外卖：收件人卡与菜单卡半透＋模糊', isGlass(gTc) && isGlass(gWi), { gTc, gWi });
+    ok('外卖：收件人卡半透＋模糊；菜单卡半透＋高光但不逐枚模糊（v526）', isGlass(gTc) && isFlatGlass(gWi), { gTc, gWi });
     await ev(`XZ.go('spirit')`); await sleep(850);
     const gSp = await glassAt('.sp-papers');
     ok('精神体：手账纸卡半透＋模糊', isGlass(gSp), gSp);
     await ev(`XZ.go('profile')`); await sleep(850);
     const gPt = await glassAt('.pf-tabs');
     ok('联系人主页：页签条半透＋模糊', isGlass(gPt), gPt);
+    const ptOn = await glassAt('.pf-tab.on'), ptOff = await glassAt('.pf-tab:not(.on)');
+    ok('联系人主页：页签本身不叠玻璃（选中 --tint 墨字、未选透明，不再六枚白药丸套在胶囊里）',
+      !!ptOn && !!ptOff && alphaOf(ptOff.bg) === 0 && !/blur/.test(ptOff.bf || '') &&
+      alphaOf(ptOn.bg) === 1 && !/blur/.test(ptOn.bf || '') && !/linear-gradient/.test(ptOn.bi || ''), { ptOn, ptOff });
     await ev(`XZ.go('period')`); await sleep(850);
     const gPh = await glassAt('.pd-hero'), gPc2 = await glassAt('.pd-cal');
     ok('经期：状态卡与月历卡半透＋模糊', isGlass(gPh) && isGlass(gPc2), { gPh, gPc2 });
     await ev(`XZ.go('radio')`); await sleep(850);
     const gRh = await glassAt('.rd-hero'), gRc = await glassAt('.rd-chan');
     ok('电台：主播放卡与频道卡半透＋模糊', isGlass(gRh) && isGlass(gRc), { gRh, gRc });
+
+    console.log('\n[3c] 天气气泡也吃玻璃（雪天 + 随天气；2026-12-24 修）');
+    await ev(`XZ.go('home')`); await sleep(700);
+    const wxBackup = await ev(`(function(){
+      var cid=XZ.contactId();
+      var w=XZ.decoOf(cid).bub.wx, wth=XZ.weather.weather();
+      XZ.decoOf(cid).bub.wx='auto'; XZ.weather.setWeather('snow'); if(XZ.touch)XZ.touch();
+      return {w:w, wth:wth};
+    })()`);
+    await sleep(500);
+    const wxG = await ev(`(function(){
+      var cx=document.querySelector('.view.cx');
+      var b=document.querySelector('#chatList .msg-in .msg-bubble:not(.askc)');
+      var s=b?getComputedStyle(b):null;
+      return {attr:cx&&cx.getAttribute('data-wx-bub'), bg:s&&s.backgroundColor,
+        bf:s&&(s.backdropFilter||s.webkitBackdropFilter||''), bi:s&&s.backgroundImage||''};
+    })()`);
+    const wxA = alphaOf(wxG.bg);
+    ok('雪天天气气泡：保留天气底色＋纹理，透明度回到玻璃浓度（约 0.72）＋模糊',
+      wxG.attr==='auto' && wxA>0.3 && wxA<0.9 && /blur/.test(wxG.bf||'') && /snow\.png/.test(wxG.bi||''),
+      {attr:wxG.attr, bg:wxG.bg, a:wxA, bf:wxG.bf});
+    ok('雪天气泡不再是 96% 实底（玻璃覆盖生效）', wxA < 0.9, String(wxA));
+    await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.decoOf(cid).bub.wx=${JSON.stringify(wxBackup && wxBackup.w || 'off')};
+      try{XZ.weather.setWeather(${JSON.stringify(wxBackup && wxBackup.wth || 'none')});}catch(e){}
+      if(XZ.touch)XZ.touch(); return 1;
+    })()`);
+    await sleep(300);
+
+    console.log('\n[3d] 更新公告 / 版本更新：不再有实白块，全部吃玻璃');
+    await ev(`(function(){ if (XZ && XZ.splash && XZ.splash.hello) XZ.splash.hello(); return 1; })()`);
+    await sleep(850);
+    const hg = await ev(`(function(){
+      var box=function(e){if(!e)return null;var s=getComputedStyle(e);return {bg:s.backgroundColor,bf:s.backdropFilter||s.webkitBackdropFilter||'',bi:s.backgroundImage||''};};
+      var cats=[].slice.call(document.querySelectorAll('.hello-upd-cat'));
+      var catOff=[].slice.call(cats).filter(function(e){return !e.classList.contains('on');})[0];
+      return {card:box(document.querySelector('.hello-card')), hint:box(document.querySelector('.hello-scrollhint')),
+        pill:box(document.querySelector('.hello-scrollhint span')), catOff:box(catOff),
+        catOn:box(document.querySelector('.hello-upd-cat.on')), fold:box(document.querySelector('.hello-upd-fold'))};
+    })()`);
+    ok('开屏公告卡半透玻璃＋背景模糊', isGlass(hg.card), hg.card);
+    ok('公告底部滚动提示：渐隐改成半透纸色（不再实白），提示文字是一枚玻璃小胶囊（卡内不叠第二层模糊）',
+      !!hg.hint && /color\(srgb|rgba?\(/.test(hg.hint.bi || '') && !/rgb\(255, 255, 255\)/.test(hg.hint.bi || '') &&
+      !!hg.pill && alphaOf(hg.pill.bg) > 0.3 && alphaOf(hg.pill.bg) < 0.95 && !/blur/.test(hg.pill.bf || '') && /linear-gradient/.test(hg.pill.bi),
+      { hint: hg.hint, pill: hg.pill });
+    ok('公告分类胶囊：未选／选中都是半透玻璃片（选中更实），展开钮同族',
+      !!hg.catOff && alphaOf(hg.catOff.bg) > 0.2 && alphaOf(hg.catOff.bg) < 0.95 && /linear-gradient/.test(hg.catOff.bi) &&
+      !!hg.catOn && alphaOf(hg.catOn.bg) > alphaOf(hg.catOff.bg) && alphaOf(hg.catOn.bg) <= 1 && /linear-gradient/.test(hg.catOn.bi) &&
+      !!hg.fold && alphaOf(hg.fold.bg) > 0.2 && alphaOf(hg.fold.bg) < 0.95 && /linear-gradient/.test(hg.fold.bi),
+      { catOff: hg.catOff, catOn: hg.catOn, fold: hg.fold });
+    await ev(`(function(){ var b=document.querySelector('.hello-ver'); if (b) b.click(); return 1; })()`);
+    await sleep(1100);
+    const vg = await ev(`(function(){
+      var box=function(e){if(!e)return null;var s=getComputedStyle(e);return {bg:s.backgroundColor,bf:s.backdropFilter||s.webkitBackdropFilter||'',bi:s.backgroundImage||''};};
+      return {upd:box(document.querySelector('.ver-upd')), day:box(document.querySelector('.ver-day')),
+        all:box(document.querySelector('.ver-all')), gh:box(document.querySelector('.ver-upd .pbtn.ghost'))};
+    })()`);
+    ok('版本更新：顶上检查/拉取卡与日期卡同副玻璃（半透＋模糊＋斜高光）', isGlass(vg.upd) && isGlass(vg.day), vg);
+    ok('版本更新：展开全部与检查更新（ghost）按钮吃玻璃小片',
+      !!vg.all && alphaOf(vg.all.bg) > 0.2 && alphaOf(vg.all.bg) < 0.95 && /linear-gradient/.test(vg.all.bi) &&
+      !!vg.gh && alphaOf(vg.gh.bg) > 0.2 && alphaOf(vg.gh.bg) < 0.95 && /linear-gradient/.test(vg.gh.bi),
+      { all: vg.all, gh: vg.gh });
+    await ev(`(function(){ try{XZ.closeSheet&&XZ.closeSheet();}catch(e){} document.querySelectorAll('.hello').forEach(function(e){e.remove()}); return 1; })()`);
+    await sleep(350);
+    await ev(`(function(){ XZ.glassSet({on:false}); if (XZ.splash && XZ.splash.hello) XZ.splash.hello(); return 1; })()`);
+    await sleep(750);
+    const offH = await ev(`(function(){
+      var box=function(e){if(!e)return null;var s=getComputedStyle(e);return {bg:s.backgroundColor,bf:s.backdropFilter||s.webkitBackdropFilter||''};};
+      return {card:box(document.querySelector('.hello-card')), pill:box(document.querySelector('.hello-scrollhint span'))};
+    })()`);
+    ok('关掉透明玻璃：公告卡回实底、提示胶囊不挂模糊（原样式原样回来）',
+      !!offH.card && alphaOf(offH.card.bg) === 1 && !/blur/.test(offH.card.bf || '') &&
+      (!offH.pill || (!/blur/.test(offH.pill.bf || '') && alphaOf(offH.pill.bg) === 0)), offH);
+    await ev(`(function(){ document.querySelectorAll('.hello').forEach(function(e){e.remove()}); XZ.glassSet({on:true,pct:72}); return 1; })()`);
+    await sleep(350);
 
     console.log('\n[4] 美化首页：透明玻璃快捷卡可调');
     await ev(`XZ.go('appearance')`); await sleep(850);

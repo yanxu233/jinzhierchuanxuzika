@@ -214,12 +214,16 @@ function getJSON(p) {
     /* 「从别处引用」的出场条件 2026-12-03 改过：以前只在**监视期**（有人正看着）里出现，
        现在常驻监视（watchAlways）开着的这一位随时都能跨会话引用。所以这里不再钉死
        「一定没有那一项」，而是先问页面当前状态，再分别守住正／反向两条。 */
-    const xq = await ev(`!!(XZ.watchAlways && XZ.watchAlways(XZ.contactId()))`);
+    const xq = await ev(`(function(){
+      var cur = XZ.contactId();
+      var other = (XZ.contacts ? XZ.contacts() : []).some(function (c) { return c && c.id && c.id !== cur; });
+      return !!(XZ.watchAlways && XZ.watchAlways(cur) && other);
+    })()`);
     const myExpect = xq ? ['复制', '引用', '从别处引用', '多选', '撤回'] : ['复制', '引用', '多选', '撤回'];
     let its = await menuItems();
     ok('菜单出现', Array.isArray(its), JSON.stringify(its));
     ok('项＝复制/引用/(从别处引用)/多选/撤回（无删除）', JSON.stringify(its) === JSON.stringify(myExpect), JSON.stringify(its) + ' xq=' + xq);
-    ok('「从别处引用」跟着常驻监视走（正／反向对照）',
+    ok('「从别处引用」跟着常驻监视走，且要真有第二段对话可挑（正／反向对照）',
       xq ? (its || []).indexOf('从别处引用') >= 0 : (its || []).indexOf('从别处引用') < 0, JSON.stringify(its));
     ok('反向：删除默认关着时不出现', !its || its.indexOf('删除') < 0, JSON.stringify(its));
 
@@ -240,6 +244,34 @@ function getJSON(p) {
     ok('反向：图片消息没有复制', !its || its.indexOf('复制') < 0, JSON.stringify(its));
     await closeMenuByOutside();
     ok('点外面菜单收起', await menuGone());
+
+    console.log('\n[1b] 单联系人不出「从别处引用」；真有第二段对话才出（2026-12-24）');
+    {
+      /* 干净现场：总开关与这一位的常驻监视都开着（出厂就是这样） */
+      await ev(`(function(){ XZ.watchSet({ on: true }); XZ.watchOnSet(XZ.contactId(), true); return 1; })()`);
+      await sleep(120);
+      const soloN = await ev(`XZ.contacts().length`);
+      if (soloN === 1) {
+        await longPress(`.msg[data-mid="${myMid}"] .msg-bubble`, 650);
+        its = await menuItems();
+        ok('单联系人：常驻监视开着也没有「从别处引用」', Array.isArray(its) && its.indexOf('从别处引用') < 0, JSON.stringify(its));
+        await closeMenuByOutside();
+        const otherCid = await ev(`(function(){ var c = XZ.addContact({ name: '量具乙' }); XZ.touch(); return c.id; })()`);
+        await sleep(180);
+        await longPress(`.msg[data-mid="${myMid}"] .msg-bubble`, 650);
+        its = await menuItems();
+        ok('两位联系人：长按菜单多出「从别处引用」', Array.isArray(its) && its.indexOf('从别处引用') >= 0, JSON.stringify(its));
+        await closeMenuByOutside();
+        await ev(`XZ.delContact(${JSON.stringify(otherCid)}); XZ.touch();`);
+        await sleep(180);
+        await longPress(`.msg[data-mid="${myMid}"] .msg-bubble`, 650);
+        its = await menuItems();
+        ok('删回一位后「从别处引用」又收起（反向）', Array.isArray(its) && its.indexOf('从别处引用') < 0, JSON.stringify(its));
+        await closeMenuByOutside();
+      } else {
+        ok('量具环境应是单联系人（跳过多联系人对照）', false, 'contacts=' + soloN);
+      }
+    }
 
     console.log('\n[3] 桌面右键同款');
     await rightClick(`.msg[data-mid="${myMid}"] .msg-bubble`);

@@ -672,6 +672,21 @@ function getJSON(p) {
       return { n: XZ.chat(cid).msgs.length };
     })()`);
     ok('播种：一条老话 + 一条撤回 + 13 条新的', !!(seedOne && seedOne.n > 15), JSON.stringify(seedOne));
+    /* 2026-12-24：单联系人下「别处」没有第二段对话可挑，长按菜单不摆「从别处引用」 */
+    await sleep(320);
+    {
+      const soloMid = await ev(`(function(){
+        var cid = ${JSON.stringify(ids.c0)};
+        var m = XZ.push('me', '量具-单联系人菜单', null, cid);
+        XZ.touch(); return m.id;
+      })()`);
+      await sleep(320);
+      await longPress(`.msg[data-mid="${soloMid}"] .msg-bubble`, 650);
+      const soloIts = await menuItems();
+      ok('单联系人：长按菜单没有「从别处引用」', Array.isArray(soloIts) && soloIts.indexOf('从别处引用') < 0, JSON.stringify(soloIts));
+      await ev(`document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,clientX:5,clientY:5,button:0,pointerId:9,isPrimary:true}))`);
+      await sleep(120);
+    }
     await ev(`XZ.watchSet({on:true, minMin:1, maxMin:1, durMin:30, durMax:30, quotePct:100}); XZ.data.watch.until = 0; XZ.data.watchNextAt = Date.now() - 500;`);
     const solo = await ev(`XZ.watchTick()`);
     ok('单联系人：监视者落在这一位', !!(solo && solo.reason === 'start') && await ev(`XZ.watchBy() === ${JSON.stringify(ids.c0)}`), JSON.stringify(solo));

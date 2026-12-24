@@ -228,13 +228,14 @@ function getJSON(p) {
       return {attr:st.getAttribute('data-wx-bub'),img:s.backgroundImage,tip:document.getElementById('dkWxPrevTip').textContent};})()`);
     ok('E17 反向：预览点「不用」＝回色板原样、纹理撤净',
       pvOff && pvOff.attr === null && pvOff.img.indexOf('wxbub/') < 0 && pvOff.tip.indexOf('色板') >= 0, JSON.stringify(pvOff));
-    /* 外框一致（2026-11-28 用户实报）：off 档两枚气泡必须吃同一套真实霜光阴影，
-       别让预览里「白的有框、灰的没框」。真值取自 winter.css 的四层 inset。 */
+    /* 外框一致（2026-11-28 用户实报）：off 档两枚气泡必须吃同一套外框阴影，
+       别让预览里「白的有框、灰的没框」。2026-12-24：默认开透明玻璃后气泡阴影走
+       v491 玻璃那套（--shadow-1 + 顶部高光 inset），不再要求旧霜光 16px。 */
     const pvFrame = await ev(`(function(){var st=document.getElementById('dkWxPrevStage');
       var a=getComputedStyle(st.querySelector('.msg-in .msg-bubble')).boxShadow;
       var b=getComputedStyle(st.querySelector('.msg-out .msg-bubble')).boxShadow;
-      return {a:a,b:b,frost:a.indexOf('inset')>=0&&a.indexOf('16px')>=0};})()`);
-    ok('E17b off 档两枚气泡外框一致，且都在（霜光没被抹掉）',
+      return {a:a,b:b,frost:a.length>10&&a.indexOf('inset')>=0};})()`);
+    ok('E17b off 档两枚气泡外框一致，且都在（阴影没被抹掉）',
       pvFrame && pvFrame.a === pvFrame.b && pvFrame.frost, JSON.stringify(pvFrame));
     /* 2026-11-28 最终定稿：默认档两枚都不画 1px 环（白环在灰气泡上也显眼）。 */
     ok('E17c off 档两枚气泡都没有 1px 环（不画描边）',

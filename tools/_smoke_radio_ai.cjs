@@ -119,6 +119,35 @@ function aiChainOK(src) {
     lang.indexOf("'换一期': 'New episode'") >= 0 &&
     lang.indexOf("'开播自动生成 · 开': 'Auto-generate · on'") >= 0 &&
     lang.indexOf("'开播自动生成 · 关': 'Auto-generate · off'") >= 0);
+
+  /* P0 三项：真实素材扩容 / ‖ 转场呼吸 / 多期回切 + 角度持久 */
+  const p0OK = (s) =>
+    /function msgLabel\(m\)/.test(s) &&
+    /k === 'image'/.test(s) && /k === 'voice'/.test(s) &&
+    /XZ\.dailyLog/.test(s) && /XZ\.letterBook/.test(s) &&
+    /XZ\.giftsOf/.test(s) && /XZ\.takeoutOf/.test(s) &&
+    /slice\(0, 2200\)/.test(s) &&
+    /【呼吸记号】/.test(s) && /s\.replace\(\/\[｜\|\]\*‖\[｜\|\]\*\/g, BR \+ '｜'\)/.test(s) &&
+    /pauses\.push\(br \? 1 : 0\)/.test(s) &&
+    /var BREATH_GAP_MS = 1600/.test(s) &&
+    /BREATH_GAP_MS/.test(s) &&
+    /var AI_MAX_EP = 3/.test(s) &&
+    /function setAIShowCur/.test(s) &&
+    /aiAngle: saved\.aiAngle/.test(s) &&
+    /state\.listPauses = state\.list\.map/.test(s) &&
+    s.indexOf('id="rdAiNav"') >= 0 && s.indexOf('id="rdAiPrev"') >= 0 && s.indexOf('id="rdAiNext"') >= 0;
+  ok('P0：非文本/留言/信/礼物/外卖素材 + ‖ 呼吸点 + 3 期回切 + 角度持久', p0OK(radio));
+  ok('反向对照：复刻旧薄料+无呼吸+单期缓存实现，P0 判据必须抓出', !p0OK(
+    'function showContext(){var bits=[];bits.push(dataLines(cid).slice(0,6).join(" "));return bits.join("\\n").slice(0,1600)}' +
+    'function parseShowLines(s){return s.split(/[｜|]+/)}' +
+    'function putAIShow(ch,cid,lines){localStorage.setItem(AI_KEY,JSON.stringify({lines:lines}))}'));
+  ok('CSS v511 + 英译补齐：多期回切条与 ‖ 呼吸分隔',
+    /v511 · 电台 AI 节目/.test(css) &&
+    /\.rd-page \.rd-ainav\[hidden\]\{display:none\}/.test(css) &&
+    /\.rd-page \.rd-queue \.rd-qi\.is-breath\{/.test(css) &&
+    lang.indexOf("'‹ 上一期': '‹ Previous'") >= 0 &&
+    lang.indexOf("'下一期 ›': 'Next ›'") >= 0 &&
+    lang.indexOf('[/^这一台今天存了') >= 0);
 })();
 
 (async () => {
@@ -254,15 +283,25 @@ function aiChainOK(src) {
     await ev(`(function(){var s=document.getElementById('__oldAiStyle');if(s)s.remove();return 1})()`);
 
     console.log('\n[2] 运行期：生成 / 缓存 / 换一期');
-    /* 预置真实聊天原话，用来量「AI 是否真的吃进了具体素材」 */
+    /* 预置真实账本：文字 + 非文本消息 + 今日留言 + 信 + 礼物 + 外卖，量「AI 是否真的吃进具体素材」 */
     await ev(`(function(){
-      var cid=XZ.contactId();
+      var cid=XZ.contactId(), now=Date.now();
       XZ.data.chats=XZ.data.chats||{};
       XZ.data.chats[cid]=XZ.data.chats[cid]||{};
       XZ.data.chats[cid].msgs=[
-        {from:'me',text:'今天把阳台那盆薄荷搬进屋了，叶子被风吹得歪歪的',t:Date.now()-60000,kind:'text'},
-        {from:'ta',text:'我下午路过那家店，看见你上次提的玻璃杯还在货架上',t:Date.now()-30000,kind:'text'}
+        {from:'me',text:'今天把阳台那盆薄荷搬进屋了，叶子被风吹得歪歪的',t:now-60000,kind:'text'},
+        {from:'ta',text:'我下午路过那家店，看见你上次提的玻璃杯还在货架上',t:now-30000,kind:'text'},
+        {from:'me',text:'刚拍了张窗台上的雪，白得晃眼',t:now-20000,kind:'image',imgKind:'image'},
+        {from:'ta',text:'',t:now-10000,kind:'voice',dur:7},
+        {from:'me',text:'',t:now-5000,kind:'ordinal'}
       ];
+      XZ.data.dailyLogByCid=XZ.data.dailyLogByCid||{};
+      XZ.data.dailyLogByCid[cid]=[{d:new Date().toDateString(),text:'',mine:'今日留言里写过想喝热可可',ta:'我也想'}];
+      XZ.data.letters=[{cid:cid,from:'ta',text:'今天路过那家旧书店，替你留了张明信片\\n第二行',t:now-90000}];
+      XZ.data.gifts=XZ.data.gifts||{};
+      XZ.data.gifts[cid]=[{id:'gf1',name:'玻璃风铃',side:'out'}];
+      XZ.data.takeout=XZ.data.takeout||{};
+      XZ.data.takeout[cid]=[{shop:'巷口面馆',items:[{name:'热汤面'}],by:'ta',placedAt:now-120000}];
       return 1;
     })()`);
     await stubChat(S0);
@@ -295,6 +334,15 @@ function aiChainOK(src) {
       u1.indexOf('薄荷') >= 0 && u1.indexOf('玻璃杯') >= 0 &&
       u1.indexOf('【最近聊过的原话') >= 0 && u1.indexOf('【本期切入角度】') >= 0 &&
       u1.indexOf('已经说了') < 0, u1.slice(0, 120));
+    ok('P0 素材：图片/语音/字卡 + 今日留言 + 信 + 礼物 + 外卖都进提示词',
+      u1.indexOf('[发了一张图片] 刚拍了张窗台上的雪') >= 0 &&
+      u1.indexOf('[发了一条语音，7 秒]') >= 0 &&
+      u1.indexOf('[发了字卡]') >= 0 &&
+      u1.indexOf('热可可') >= 0 &&
+      u1.indexOf('旧书店') >= 0 &&
+      u1.indexOf('玻璃风铃') >= 0 &&
+      u1.indexOf('巷口面馆') >= 0 && u1.indexOf('热汤面') >= 0,
+      u1.slice(-220));
 
     await ev(`document.querySelector('#rdAiRedo').click();1`);
     if (!await waitFor(`window.__aiCalls===2`, 8000)) throw new Error('换一期没调 chat');
@@ -307,13 +355,20 @@ function aiChainOK(src) {
       !!a1 && !!a2 && a1 !== a2 &&
       u2.indexOf('【上一期已经说过，这次别重复开场和意象】') >= 0 &&
       u2.indexOf('深夜里灯还亮着') >= 0, a1 + ' → ' + a2);
-    /* 反向对照：抽掉真实聊天原话后，提示词里不再出现那些具体细节 */
-    await ev(`(function(){var cid=XZ.contactId();XZ.data.chats[cid].msgs=[];return 1})()`);
+    /* 反向对照：抽掉全部真实账本后，提示词里不再出现那些具体细节 */
+    await ev(`(function(){var cid=XZ.contactId();
+      XZ.data.chats[cid].msgs=[];
+      XZ.data.dailyLogByCid[cid]=[];
+      XZ.data.letters=[];
+      XZ.data.gifts[cid]=[];
+      XZ.data.takeout[cid]=[];
+      return 1})()`);
     await ev(`document.querySelector('#rdAiRedo').click();1`);
     if (!await waitFor(`window.__aiCalls===3`, 8000)) throw new Error('反向对照换一期没调 chat');
     const u3 = await ev(`window.__aiMsgs[1].content`);
-    ok('反向对照：清空聊天原话后，提示词不再带那些具体细节',
-      u3.indexOf('薄荷') < 0 && u3.indexOf('玻璃杯') < 0);
+    ok('反向对照：清空全部真实账本后，提示词不再带那些具体细节',
+      ['薄荷','玻璃杯','窗台上的雪','热可可','旧书店','玻璃风铃','巷口面馆','热汤面']
+        .every(function (w) { return u3.indexOf(w) < 0; }));
 
     console.log('\n[3] 运行期：当天缓存不重调 + 三种分隔符');
     await stubChat(S1);  // 重置计数，回电台不该调（缓存命中）
@@ -343,6 +398,88 @@ function aiChainOK(src) {
     if (!await waitFor(`window.__aiCalls===1 && document.querySelector('#rdAiGen').textContent.indexOf('生成中')<0`, 8000)) throw new Error('标点用例没回来');
     await sleep(100);
     ok('无分隔符时用中文句号兜底切成 4 句', await ev(`document.querySelectorAll('#rdQueue .rd-qt').length===4`));
+
+    console.log('\n[3b] 运行期：‖ 转场呼吸 / 3 期回切 / 角度跨会话持久（含反向对照）');
+    await ev(`localStorage.removeItem('xuzika-radio-ai-v1');localStorage.removeItem('xuzika-radio-v1');1`);
+    const SB = '开场第一句写给你听｜主段一句提到窗台上的雪‖转场这句轻轻挪开｜收尾这一句留给你';
+    await stubChat(SB);
+    await enterRadio();
+    await ev(`document.querySelector('#rdAiGen').click();1`);
+    if (!await waitFor(`window.__aiCalls===1`, 8000)) throw new Error('呼吸用例没回来');
+    await sleep(120);
+    const br = await ev(`(function(){
+      var slot=Object.keys(JSON.parse(localStorage.getItem('xuzika-radio-ai-v1')||'{}'))[0];
+      var ep=JSON.parse(localStorage.getItem('xuzika-radio-ai-v1'))[slot];
+      var qi=[].slice.call(document.querySelectorAll('#rdQueue .rd-qi'));
+      var qs=[].slice.call(document.querySelectorAll('#rdQueue .rd-qt')).map(function(n){return n.textContent;});
+      return JSON.stringify({pauses:ep.pauses, n:qs.length, anyBar:qs.join('').indexOf('‖')>=0,
+        breath:qi.filter(function(n){return n.classList.contains('is-breath');}).map(function(n){return n.getAttribute('data-qi');})});
+    })()`);
+    const brO = JSON.parse(br);
+    ok('‖ 呼吸点：替代该处 ｜，主段末句与转场句仍各成一句、呼吸落在主段末句',
+      JSON.stringify(brO.pauses) === '[0,1,0,0]' && brO.n === 4 && !brO.anyBar &&
+      JSON.stringify(brO.breath) === '["1"]', br);
+
+    // 反向对照：无 ‖ 的回复不带呼吸点
+    await stubChat(S1);
+    await ev(`document.querySelector('#rdAiRedo').click();1`);
+    if (!await waitFor(`window.__aiCalls===1`, 8000)) throw new Error('无呼吸对照没回来');
+    await sleep(120);
+    const noBr = await ev(`(function(){
+      var slot=Object.keys(JSON.parse(localStorage.getItem('xuzika-radio-ai-v1')||'{}'))[0];
+      var ep=JSON.parse(localStorage.getItem('xuzika-radio-ai-v1'))[slot];
+      var cur=ep.list[ep.cur];
+      return JSON.stringify({pauses:cur.pauses, breath:document.querySelectorAll('#rdQueue .rd-qi.is-breath').length,
+        page:document.querySelector('#rdAiPage').textContent, navHidden:document.querySelector('#rdAiNav').hidden});
+    })()`);
+    const nbO = JSON.parse(noBr);
+    ok('反向对照：不带 ‖ 的回复无呼吸点、多期导航显形',
+      (nbO.pauses || []).every(function (x) { return x === 0; }) && nbO.breath === 0 &&
+      nbO.page === '第 2 / 2 期' && nbO.navHidden === false, noBr);
+
+    // 再换两期共 4 次 → 缓存封顶 3 期，回切不重调接口
+    await stubChat(S0);
+    await ev(`document.querySelector('#rdAiRedo').click();1`);
+    if (!await waitFor(`window.__aiCalls===1`, 8000)) throw new Error('第3期没回来');
+    await stubChat(S1);
+    await ev(`document.querySelector('#rdAiRedo').click();1`);
+    if (!await waitFor(`window.__aiCalls===1`, 8000)) throw new Error('第4期没回来');
+    await sleep(120);
+    const ep3 = await ev(`(function(){
+      var slot=Object.keys(JSON.parse(localStorage.getItem('xuzika-radio-ai-v1')||'{}'))[0];
+      var ep=JSON.parse(localStorage.getItem('xuzika-radio-ai-v1'))[slot];
+      return JSON.stringify({len:ep.list.length, page:document.querySelector('#rdAiPage').textContent,
+        prevDis:document.querySelector('#rdAiPrev').disabled, nextDis:document.querySelector('#rdAiNext').disabled});
+    })()`);
+    const e3 = JSON.parse(ep3);
+    ok('换一期留最近 3 期、最新期翻到底时「下一期」禁用',
+      e3.len === 3 && e3.page === '第 3 / 3 期' && e3.prevDis === false && e3.nextDis === true, ep3);
+
+    await stubChat('未该被调用'); // 重置计数：回切不该触网
+    await ev(`document.querySelector('#rdAiPrev').click();1`); await sleep(120);
+    const back1 = await ev(`(function(){
+      return JSON.stringify({calls:window.__aiCalls, page:document.querySelector('#rdAiPage').textContent,
+        first:document.querySelector('#rdQueue .rd-qt').textContent});
+    })()`);
+    const b1 = JSON.parse(back1);
+    ok('点「上一期」→切回第 2 期内容、不重调接口',
+      b1.calls === 0 && b1.page === '第 2 / 3 期' && b1.first === '深夜里灯还亮着', back1);
+    await ev(`document.querySelector('#rdAiPrev').click();1`); await sleep(120);
+    ok('翻到第 1 / 3 期后「上一期」禁用', await ev(`(function(){
+      return document.querySelector('#rdAiPrev').disabled===true && document.querySelector('#rdAiPage').textContent==='第 1 / 3 期';
+    })()`));
+    await ev(`document.querySelector('#rdAiNext').click();1`); await sleep(120);
+    ok('点「下一期」→回到第 2 / 3 期', await ev(`document.querySelector('#rdAiPage').textContent==='第 2 / 3 期'`));
+
+    const angBefore = await ev(`JSON.parse(localStorage.getItem('xuzika-radio-v1')||'{}').aiAngle`);
+    await enterRadio();
+    await ev(`document.querySelector('#rdAiRedo').click();1`);
+    if (!await waitFor(`window.__aiCalls===1`, 8000)) throw new Error('角度持久换一期没回来');
+    await sleep(100);
+    const angAfter = await ev(`JSON.parse(localStorage.getItem('xuzika-radio-v1')||'{}').aiAngle`);
+    ok('角度跨会话持久：退出重进电台后换一期仍在上次角度 +1',
+      typeof angBefore === 'number' && angBefore >= 3 && angAfter === angBefore + 1,
+      JSON.stringify({ before: angBefore, after: angAfter }));
 
     console.log('\n[4] 运行期：坏回复 / 群聊 / 取消 / 开关（含反向对照）');
     // 反向对照：坏回复（<3 句）不该被当成节目单，也不该缓存

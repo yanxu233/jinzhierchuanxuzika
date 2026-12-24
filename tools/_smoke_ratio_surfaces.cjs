@@ -39,6 +39,7 @@ function makeCtx() {
   ctx.setInterval = setInterval;
   ctx.clearInterval = clearInterval;
   ctx.CustomEvent = function (n) { this.type = n; };
+  ctx.navigator = { userAgent: '' };
   ctx.document = {
     addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
     createElement() { return { style: {}, setAttribute() {}, appendChild() {} }; },

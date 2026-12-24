@@ -116,6 +116,11 @@
       input.__xzHandlers = function (h) { handlers = h; };
       pickers[k] = input;
     }
+    /* opts.srcMenu（2026-12-24）：只有字卡库批量添图（view-cards pickPictures）点名要
+       「系统相册 / 浏览文件」那层菜单；其余选图（聊天加图、头像等）不挂标记，直接开系统相册。
+       同一枚 input 反复用，每发都要重设/摘掉，别把上一发的标记带到下一发。 */
+    if (opts && opts.srcMenu) input.setAttribute('data-srcmenu', '1');
+    else input.removeAttribute('data-srcmenu');
     input.__xzHandlers({ cb: cb, onErr: onErr });
     input.click();
   }

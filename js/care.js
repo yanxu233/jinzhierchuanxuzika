@@ -199,6 +199,22 @@
           var b = Array.isArray(remindWinFromOld(rml.breakfast, '06:30', '09:30')) ? remindWinFromOld(rml.breakfast, '06:30', '09:30') : ['06:30', '09:30'];
           var l = Array.isArray(remindWinFromOld(rml.lunch, '11:00', '13:30')) ? remindWinFromOld(rml.lunch, '11:00', '13:30') : ['11:00', '13:30'];
           var dn = Array.isArray(remindWinFromOld(rml.dinner, '17:00', '19:30')) ? remindWinFromOld(rml.dinner, '17:00', '19:30') : ['17:00', '19:30'];
+          /* 菜单（2026-12-24 用户「联系人提醒吃饭的时候直接就问你要不要吃…
+             功能里可以设置菜单，用户文字输入、批量一行一个，在里面随机选择」）：
+             一行一道，存成清洗过的数组；提醒时随机抽一道直接问「要不要吃X？」。
+             留空＝照旧只用吃饭册的字卡文案。 */
+          var menu = rml.menu;
+          if (typeof menu === 'string') menu = menu.split(/\r?\n/);
+          if (!Array.isArray(menu)) menu = [];
+          var menuOut = [], menuSeen = {};
+          menu.forEach(function (line) {
+            var s = String(line == null ? '' : line).replace(/\r/g, '').trim();
+            if (!s) return;
+            if (s.length > 60) s = s.slice(0, 60);
+            if (menuSeen[s]) return;
+            menuSeen[s] = 1;
+            if (menuOut.length < 200) menuOut.push(s);
+          });
           return {
             on: rml.on !== false,
             breakfastOn: rml.breakfastOn !== false,
@@ -211,7 +227,8 @@
             dinnerFrom: timeNorm(rml.dinnerFrom, dn[0]),
             dinnerTo: timeNorm(rml.dinnerTo, dn[1]),
             gapMin: num(rml.gapMin, 1, 60, 5),
-            pct: num(rml.pct, 0, 100, 1)
+            pct: num(rml.pct, 0, 100, 1),
+            menu: menuOut
           };
         })(),
         /* 夜间规则：from~deepFrom 降档（醒着才提醒、用夜间文案、低概率/长冷却/少次数），
@@ -969,6 +986,65 @@
     } catch (e) {}
     return t;
   }
+  /* 吃饭菜单（2026-12-24）：设置里一行一道，提醒时随机抽一道直接问「要不要吃X？」；
+     菜单空着就照旧用吃饭册的字卡文案。 */
+  function mealMenu() {
+    var mc = XZ.careCfg().remind.meal;
+    return (mc && Array.isArray(mc.menu)) ? mc.menu : [];
+  }
+  XZ.careMealMenu = mealMenu;
+  /* 菜单转盘（2026-12-24 用户：「菜单应该也可以设置成转盘。可以查看转盘，
+     我可以主动使用这个功能。选择随机抽和邀请联系人抽参考意见。」）：
+     和吃饭提醒共用同一份菜单与随机口径；自己抽只回结果，请 TA 抽会把
+     「帮你转了一下菜单转盘：要不要吃X？」作为参考意见落进聊天。 */
+  function mealWheelSpin(rng) {
+    var menu = mealMenu();
+    if (!menu.length) return { ok: false, why: 'empty', total: 0 };
+    var r = typeof rng === 'function' ? rng() : Math.random();
+    if (!isFinite(r)) r = 0;
+    var i = Math.floor(r * menu.length);
+    if (i < 0) i = 0;
+    if (i >= menu.length) i = menu.length - 1;
+    return { ok: true, dish: menu[i], index: i, total: menu.length };
+  }
+  XZ.careMealWheelSpin = mealWheelSpin;
+  XZ.careMealWheelAsk = function (opts) {
+    opts = opts || {};
+    var menu = mealMenu();
+    if (!menu.length) return { ok: false, why: 'empty', total: 0 };
+    var people = XZ.watchPeople ? XZ.watchPeople() : [];
+    var by = opts.by || (people.length ? pickEnforcer(people) : (XZ.contactId ? XZ.contactId() : ''));
+    if (!by) return { ok: false, why: 'nobody', total: menu.length };
+    var nm = byName(by) || '联系人';
+    var idx = -1, dish = '';
+    if (opts.dish && menu.indexOf(String(opts.dish)) >= 0) {
+      dish = String(opts.dish); idx = menu.indexOf(dish);
+    } else if (opts.index != null) {
+      idx = Math.floor(+opts.index);
+      if (!isFinite(idx) || idx < 0 || idx >= menu.length) idx = 0;
+      dish = menu[idx];
+    } else {
+      var sp = mealWheelSpin(opts.rng);
+      if (!sp.ok) return sp;
+      idx = sp.index; dish = sp.dish;
+    }
+    var line = nm + ' 帮你转了一下菜单转盘：要不要吃' + dish + '？';
+    try {
+      if (XZ.push) XZ.push('system', line, { careMealWheel: 1, mealWheel: 1, by: by, mealDish: dish }, by);
+      if (XZ.touch) XZ.touch();
+    } catch (e) {}
+    try { document.dispatchEvent(new CustomEvent('xz:care')); } catch (e) {}
+    return { ok: true, by: by, name: nm, dish: dish, index: idx, total: menu.length, text: line };
+  };
+  function remindMealAsk(rng) {
+    var sp = mealWheelSpin(rng);
+    return sp.ok ? ('要不要吃' + sp.dish + '？') : '';
+  }
+  /* 这一类的文案来源在不在：吃饭菜单填了就算有（不要求吃饭册文案开着）。 */
+  function remindHasSource(kind, by) {
+    if (kind === 'meal' && mealMenu().length) return true;
+    return !XZ.toyHas || XZ.toyHas(kind, by);
+  }
   function remindClose() {
     if (!REMIND_UI) return;
     try { XZ.dropLayer(REMIND_UI.close); } catch (e) {}
@@ -1028,7 +1104,7 @@
     var by = opts.by || pickEnforcer(people);
     if (!by) return null;
     var nm = byName(by) || '联系人';
-    var copy = remindCopy(kind, by, !!opts.night);
+    var copy = (kind === 'meal' ? remindMealAsk(opts.rng) : '') || remindCopy(kind, by, !!opts.night);
     if (!copy) return null;
     var title = remindTitle(kind, slot || '');
     var msg = nm + ' 提醒你：' + copy;
@@ -1080,7 +1156,7 @@
       var kc = cfg[kind];
       var key = kind + 'NextAt';
       if (!kc || !kc.on) { if (st[key]) { st[key] = 0; dirty = true; } return; }
-      if (!XZ.toyHas || !XZ.toyHas(kind, by)) return;   /* 这一册全关着：不提醒、不掷签 */
+      if (!remindHasSource(kind, by)) return;   /* 这一册全关着且没填吃饭菜单：不提醒、不掷签 */
       if (!(st[key] > 0)) { st[key] = now + kc.gapMin * 60000; dirty = true; return; }
       if (now < st[key]) return;
       /* 随机触发（照 mochi 喝水）：每 gapMin 分钟掷一次签；掷中才提醒。
@@ -1111,11 +1187,11 @@
       st.count[kind] = (st.count[kind] || 0) + 1;
       if (night) st.nightCount[kind] = (st.nightCount[kind] || 0) + 1;
       st[remindLastKey(kind)] = now;
-      remindFire(kind, '', { now: now, night: night });
+      remindFire(kind, '', { now: now, night: night, rng: rng });
     });
     var mc = cfg.meal;
     if (st.mealDay !== day) { st.mealDay = day; st.mealDone = {}; st.mealCheckAt = 0; dirty = true; }
-    if (mc && mc.on && (!XZ.toyHas || XZ.toyHas('meal', by))) {
+    if (mc && mc.on && remindHasSource('meal', by)) {
       if (!(st.mealCheckAt > 0) || now >= st.mealCheckAt) {
         st.mealCheckAt = now + mc.gapMin * 60000;
         dirty = true;
@@ -1129,7 +1205,7 @@
             /* 每顿在饭点时段内每 gapMin 分钟掷一次，掷中才提醒；没中继续等（像 mochi 饭点提醒）。 */
             if (roll() * 100 < mc.pct) {
               st.mealDone[slot] = 1;
-              remindFire('meal', slot, { now: now });
+              remindFire('meal', slot, { now: now, rng: rng });
             }
             break;
           }
@@ -1176,7 +1252,7 @@
       var h = new Date().getHours();
       slot = h < 10 ? 'breakfast' : (h < 15 ? 'lunch' : 'dinner');
     }
-    if (!XZ.toyHas || !XZ.toyHas(kind, pickEnforcer(people))) {
+    if (!remindHasSource(kind, pickEnforcer(people))) {
       if (XZ.toast) XZ.toast('这一册的文案都关着，先打开至少一句再试。');
       return false;
     }
@@ -1210,7 +1286,7 @@
     if (kind === 'meal') {
       var mc = c.meal;
       if (!mc || !mc.on) return '关着';
-      if (!XZ.toyHas || !XZ.toyHas(kind, byNow)) return '文案全关着 · 不提醒';
+      if (!remindHasSource(kind, byNow)) return '文案全关着 · 不提醒';
       var day = remindDayKey(now);
       var done = (st.mealDay === day && st.mealDone) ? st.mealDone : {};
       var d = new Date(now);
@@ -1235,7 +1311,7 @@
     }
     var kc = c[kind];
     if (!kc || !kc.on) return '关着';
-    if (!XZ.toyHas || !XZ.toyHas(kind, byNow)) return '文案全关着 · 不提醒';
+    if (!remindHasSource(kind, byNow)) return '文案全关着 · 不提醒';
     var next = st[kind + 'NextAt'];
     var pct = kc.pct != null ? kc.pct : 25;
     var todayKey = remindDayKey(now);
@@ -1268,6 +1344,10 @@
     var muteUntil = L.remind.muteUntil || 0;
     var lockUntil = L.nightUntil > now ? L.nightUntil : 0;
     function copyOf(kind, night) {
+      if (kind === 'meal') {
+        var ask = remindMealAsk();
+        if (ask) return ask;
+      }
       var t = '';
       try {
         if (night && XZ.toyPickNight) t = XZ.toyPickNight(kind, by) || '';
@@ -1291,7 +1371,7 @@
     REMIND_GAP_KINDS.forEach(function (kind) {
       var kc = cfg[kind];
       if (!kc || !kc.on) return;
-      if (!XZ.toyHas || !XZ.toyHas(kind, by)) return;
+      if (!remindHasSource(kind, by)) return;
       var nextAt = L.remind[kind + 'NextAt'];
       var checkAt = nextAt > now ? nextAt : now + kc.gapMin * 60000;
       var lastFire = L.remind[remindLastKey(kind)] || 0;
@@ -1328,7 +1408,7 @@
       }
     });
     var mc = cfg.meal;
-    if (mc && mc.on && (!XZ.toyHas || XZ.toyHas('meal', by))) {
+    if (mc && mc.on && remindHasSource('meal', by)) {
       var base = new Date(now);
       base.setHours(0, 0, 0, 0);
       for (var di = 0; di <= 2; di++) {

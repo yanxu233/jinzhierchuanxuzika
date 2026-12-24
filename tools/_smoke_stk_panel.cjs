@@ -62,6 +62,16 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
   ok('v510 抬头开关选中态改浅色纸面（不再墨黑）',
     /v510 · 表情包抬头/.test(CSS) &&
     /\.stk-panel \.stk-auto\.on,\s*\n\.stk-panel \.stk-big\.on\{[^}]*background-color:var\(--paper\)[^}]*color:var\(--text\)/.test(CSS));
+  /* 2026-12-24 性能：每格不再各挂 backdrop-filter（v523 专用块，无模糊）＋ emoji 格去 filter ＋ 真图分批取字节 */
+  ok('v525 表情格不再进全站玻璃名单（格内不挂 backdrop-filter）',
+    /v525（2026-12-24）表情面板每格不再各自 backdrop-filter/.test(CSS) &&
+    !/\.paper-peek \.paper-peek-in, \.stk-panel \.stk,/.test(CSS) &&
+    /html\[data-glass="1"\] \.stk-panel \.stk\{[^}]*background-color: color-mix[^}]*\}/.test(CSS) &&
+    !/html\[data-glass="1"\] \.stk-panel \.stk\{[^}]*backdrop-filter/.test(CSS));
+  ok('emoji 格不再每格套 CSS filter（.stk.thing 无 filter）', !/\.stk\.thing\{[^}]*filter:/.test(CSS));
+  ok('真图取字节按代次分批（stkImgGen + MAX=6 + decoding=async）',
+    /var gen = \+\+stkImgGen, cursor = 0, inflight = 0, MAX = 6;/.test(srcCode) &&
+    /decoding="async" data-ref=/.test(SRC));
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
   const errors = [];
@@ -448,6 +458,35 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
     ok('专属书空了仍停在专属（旧版从这里弹回公用）', (await onBook()) === '专属', await onBook());
     ok('空书有「去字卡库」指引',
       await ev(`!!document.querySelector('#stkPanel .stk-empty .stk-go')`));
+
+    /* 7. 打开不卡：开玻璃时每格不再各挂 backdrop-filter；只有外层面板自己模糊一次；
+          emoji 格也不再每格套 filter；格底仍是半透玻璃纸面（不是退回实底）。 */
+    await ev(`(function(){ if (XZ.glassSet) XZ.glassSet({ on: true }); return true; })()`);
+    await ev(`(function(){var b=document.querySelector('#stkPanel .stk-books [data-book="public"]'); if(b) b.click(); return !!b;})()`);
+    await sleep(200);
+    await clickCat('emoji');
+    await sleep(250);
+    const perfSt = await ev(`(function(){
+      var p = document.querySelector('#stkPanel');
+      if (!p) return null;
+      var cells = Array.from(p.querySelectorAll('.stk-body .stk'));
+      if (!cells.length) return null;
+      var cs = getComputedStyle(cells[0]);
+      var ps = getComputedStyle(p);
+      return { n: cells.length,
+        cellBf: cs.backdropFilter || cs.webkitBackdropFilter || '',
+        cellFilter: cs.filter || '',
+        panelBf: ps.backdropFilter || ps.webkitBackdropFilter || '',
+        cellBg: cs.backgroundColor };
+    })()`);
+    ok('emoji 格不再每格挂 backdrop-filter（格子无模糊）',
+      !!perfSt && perfSt.n > 0 && !/blur/.test(perfSt.cellBf), JSON.stringify(perfSt));
+    ok('外层 .stk-panel 仍模糊一次（玻璃没丢）',
+      !!perfSt && /blur/.test(perfSt.panelBf), perfSt && perfSt.panelBf);
+    ok('emoji 格不再每格套 CSS filter',
+      !!perfSt && perfSt.cellFilter === 'none', perfSt && perfSt.cellFilter);
+    ok('格子仍吃半透纸面底（不退回实底）',
+      !!perfSt && /\/\s*0?\.\d+\)$/.test(perfSt.cellBg), perfSt && perfSt.cellBg);
 
     ok('全程无页面异常', errors.length === 0, errors.slice(0, 3).join(' / '));
 

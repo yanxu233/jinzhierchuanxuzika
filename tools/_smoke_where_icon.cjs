@@ -146,8 +146,10 @@ const newInSrc = pathsInSource(src);
     await ev(`(function(){var b=document.querySelector('.hello-ok');if(b)b.click();return 1;})()`);
     await sleep(650);
 
-    /* 常驻监视开着，菜单才会多「从别处引用」（量具只测图标，不测监视逻辑，直接 stub）。 */
+    /* 常驻监视开着，菜单才会多「从别处引用」（量具只测图标，不测监视逻辑，直接 stub）。
+       2026-12-24 起还得真有第二段对话可挑（单联系人时这一项不摆），补一位联系人。 */
     await ev(`(function(){
+      if (XZ.contacts().length < 2) XZ.addContact({ name: '量具乙' });
       XZ.watchAlways = function(){ return true; };
       XZ.behaviorOf(XZ.contactId()).pokeProb = 0;
       XZ.push('me', '量具-从别处引用图标检查', null);

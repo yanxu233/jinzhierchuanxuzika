@@ -355,9 +355,13 @@
       var rec = XZ.giftNowOf ? XZ.giftNowOf(XZ.contactId()) : { ids: [] };
       var left = nowCoolLeft();
       var hint = rec.ids.length ? (left > 0 ? '刚抽过' : '再挑一次') : '2~10 件';
+      var wlN = XZ.wishListOf ? XZ.wishListOf(XZ.contactId()).filter(function (e) { return !e.doneAt; }).length : 0;
       return '<div class="gf-nowline"><button class="gf-nowtag" type="button" data-act="gf-now"' +
         ' title="按现在的季节和时辰，随机挑 2~10 件">' +
-        '<span class="gf-nowdot" aria-hidden="true"></span>现在正合适<em>' + XZ.esc(hint) + '</em></button></div>';
+        '<span class="gf-nowdot" aria-hidden="true"></span>现在正合适<em>' + XZ.esc(hint) + '</em></button>' +
+        /* 常驻心愿册（2026-12-24）：写在「现在正合适」同一行，不挤网格头按钮 */
+        '<button class="gf-wishtag" type="button" data-act="gf-wishlist"' +
+        ' title="写下想收到的东西，TA 会记着慢慢买下">心愿册<em>' + wlN + '</em></button></div>';
     }
     function openNow() {
       if (gfNowTimer) { clearTimeout(gfNowTimer); gfNowTimer = 0; }
@@ -505,7 +509,16 @@
           ' title="发一张心愿卡，等 TA 应下">' +
           '<span class="sa-t">让 ' + nm + ' 买给我</span>' +
           '<small class="sa-s">发一张心愿卡，等他应</small></button>') +
-        '</div>';
+        '</div>' +
+        /* 常驻心愿册（2026-12-24）：独立一枚小钮，不进 .shop-ask-row，
+           免得挤掉「给 TA 看看 / 让 TA 买给我」那两枚的老布局与 320 宽口径。 */
+        (XZ.isGroup() ? '' : (function () {
+          var inList = XZ.wishListOf && XZ.wishListOf(XZ.contactId()).some(function (e) {
+            return !e.doneAt && e.gid === (g.id || '') && e.name === g.name;
+          });
+          return '<button class="gf-wishadd" type="button" data-act="gf-wishadd"' +
+            (inList ? ' disabled' : '') + '>' + (inList ? '已在心愿册里' : '＋ 放进心愿册') + '</button>';
+        })());
     }
     function shopDetailHTML(g, short) {
       return '<div class="rp-body shop-detail-body"><div class="gd-view shop-detail">' +
@@ -649,6 +662,41 @@
       return m;
     }
 
+    /* 常驻心愿册（2026-12-24）：商场里单独一层，不挤商品网格与现有分类断言。
+       在商品详情「＋ 放进心愿册」，在这里看与撤；TA 按概率从册子里悄悄买下。 */
+    function openWishList() {
+      if (XZ.featGuard && !XZ.featGuard('gift')) return;
+      var cid = XZ.contactId(), p = panel;
+      var arr = XZ.wishListOf ? XZ.wishListOf(cid) : [];
+      var open = arr.filter(function (e) { return !e.doneAt; });
+      var done = arr.filter(function (e) { return e.doneAt; });
+      var rows = open.map(function (e) {
+        return '<div class="gf-wrow" data-wl="' + XZ.esc(e.id) + '">' +
+          '<span class="gf-wemo" aria-hidden="true">' + XZ.esc(e.emoji) + '</span>' +
+          '<span class="gf-wmain"><b>' + XZ.esc(e.name) + '</b>' +
+          '<small>' + (e.fen > 0 ? XZ.rpFen(e.fen) : '心意') + (e.cat ? ' · ' + XZ.esc(e.cat) : '') + '</small></span>' +
+          '<button class="gf-wdel" type="button" data-wldel="' + XZ.esc(e.id) + '" aria-label="从心愿册拿掉">×</button></div>';
+      }).join('');
+      var doneHTML = done.length
+        ? '<div class="gf-wdone">TA 已经悄悄买下：' + done.slice(0, 6).map(function (e) {
+          return XZ.esc(e.name);
+        }).join('、') + '</div>' : '';
+      p.innerHTML = headerHTML('心愿册', 'gf-wlback', '‹ 回商场') +
+        '<div class="rp-body gf-wishlist">' +
+        '<p class="gf-wintro">写下想收到的东西，' + XZ.esc(XZ.taWord()) + ' 会记着，哪天悄悄买下。</p>' +
+        (rows || '<p class="gf-wempty">还没有写下想收到的东西。逛商场时点「＋ 放进心愿册」。</p>') +
+        doneHTML + '</div>';
+      var backBtn = p.querySelector('[data-act="gf-wlback"]');
+      if (backBtn) backBtn.addEventListener('click', function () { paintGift(); });
+      var closeBtn = p.querySelector('[data-act="gf-close"]');
+      if (closeBtn) closeBtn.addEventListener('click', close);
+      p.querySelectorAll('[data-wldel]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (XZ.wishListDel && XZ.wishListDel(cid, b.getAttribute('data-wldel'))) openWishList();
+        });
+      });
+    }
+
     function paintGift() {
       var p = panel;
       if (!p) return;
@@ -714,6 +762,8 @@
       /* 现在正合适：清单里那枚 tag 只开这一屏，抽不抽由屏里两枚模式钮说了算。 */
       var nowBtn = p.querySelector('[data-act="gf-now"]');
       if (nowBtn) nowBtn.addEventListener('click', openNow);
+      var wlBtn = p.querySelector('[data-act="gf-wishlist"]');
+      if (wlBtn) wlBtn.addEventListener('click', openWishList);
       /* 我的商品：同一块面板换页，不摞第二层（用户退回过两层弹层） */
       var mineBtn = p.querySelector('[data-act="gf-mine"]');
       if (mineBtn) mineBtn.addEventListener('click', openMyGoods);
@@ -1147,6 +1197,14 @@
       if (showBtn) showBtn.addEventListener('click', function () { shareGift(g, false, p); });
       var wantBtn = p.querySelector('[data-act="gf-want"]');
       if (wantBtn) wantBtn.addEventListener('click', function () { shareGift(g, true, p); });
+      p.querySelectorAll('[data-act="gf-wishadd"]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (XZ.wishListAdd && XZ.wishListAdd(XZ.contactId(), g)) {
+            XZ.toast('记在心愿册里了，TA 会慢慢想着');
+            openGiftDetail(g, gf.detailFrom === 'now' ? 'now' : 'list');
+          }
+        });
+      });
       hydrateShopImgs(p);
     }
 

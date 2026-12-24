@@ -238,7 +238,11 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
       p.pool.push({ n: '奶油', css: ${JSON.stringify(cream)} });
       p.pool.push({ n: 'mochi 适配', css: ${JSON.stringify(mochi)} });
       XZ.save(); XZ.touch(); XZ.openDecoPanel(); return 1; })()`);
-    await sleep(1100);
+    await sleep(700);
+    /* 2026-12-24：装扮面板默认落「TA 的」段，气泡方案池在「气泡与背景」段——
+       先切过去再量小样高度。 */
+    await ev(`(function(){var b=document.querySelector('#dkWrap .pg-tab[data-pseg="bub"]'); if(b) b.click(); return 1})()`);
+    await sleep(500);
     const cInfo = await ev(`(function(){
       var tag = document.getElementById('xzBubThumbs');
       var cells = [].slice.call(document.querySelectorAll('#dkBubCssPool .dk-cell.dk-thcell'));

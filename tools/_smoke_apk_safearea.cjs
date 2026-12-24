@@ -309,7 +309,8 @@ const variablesGradle = fs.readFileSync(path.join(ROOT,
     const cbookTop = await top('.dw-cbook-hd');
     ok('B11a 联系人目录从安全区下面起跑', cbookTop >= drawerTop + SAFE, 'cbook=' + cbookTop + ' drawerTop=' + drawerTop);
     const addTop = await top('.dw-add');
-    ok('B11b 「＋新的」在目录节头里、不被状态栏压住', addTop >= drawerTop + SAFE, 'add=' + addTop);
+    ok('B11b 目录节头的「＋」图标钮还在、不被状态栏压住且不带「新的」文字',
+      addTop >= drawerTop + SAFE && await ev(`(document.querySelector('.dw-add')||{}).textContent||''`) === '＋', 'add=' + addTop);
     ok('B11c 抽屉顶排与旧联系人面板都已退场',
       await ev(`!document.querySelector('.dw-topbar') && !document.querySelector('.dw-chd') && !document.querySelector('.dw-pane[data-pane="contacts"]')`));
     await ev(`(function(){XZ.closeDrawer&&XZ.closeDrawer(); var s=document.querySelector('.scrim'); if(s) s.click(); return true;})()`);

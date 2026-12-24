@@ -120,17 +120,21 @@ let PORT = 0;
     await ev(`(function(){var c=document.querySelector('.confirm');if(c){var b=c.querySelector('.pbtn, button');if(b)b.click();else c.remove();}return 1;})()`);
     await sleep(220);
     await ev(`XZ.openDrawer(); 1`); await sleep(280);
-    /* 2026-12-16：「TA 的精神体」与「搜索聊天记录」搬到抽屉顶部右上角两枚小图标钮，
-       不再占列表行；同日加「电台」一行，「其他功能」共六行，常驻块只剩「监视」。 */
-    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,radio,letter,cards,period,records',
-      '其他功能六行（2026-12-16 加电台；搜索聊天记录搬到顶部）');
+    /* 2026-12-24：电台也从「其他功能」搬到顶部快捷行（序字卡字标右侧），列表不再占行；
+       「其他功能」余五行，顶部三枚图标钮：电台 → 精神体 → 搜索。 */
+    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,letter,cards,period',
+      '其他功能四行（电台与记录统计都搬到顶部）');
     pass(await ev(`(function(){var w=document.querySelector('.dw-watchrow');if(!w)return '';return [].map.call(w.querySelectorAll('.drawer-item'),function(e){return e.dataset.k}).join(',');})()`) === 'watch',
       '联系人下面的常驻块只剩「监视」（精神体搬到顶部；功能开关在设置）');
     pass(await ev(`!document.querySelector('.dw-watchrow .drawer-item[data-k="feats"]')`),
       '侧边栏不再摆「功能开关」（已搬进设置）');
     pass(await ev(`!!document.querySelector('.dw-watchrow .drawer-item[data-k="watch"]')`), '监视常驻在联系人下面（精简入口也不收）');
-    pass(await ev(`(function(){var q=document.querySelector('.dw-top .dw-quickrow');if(!q)return '';return [].map.call(q.querySelectorAll('.dw-qbtn'),function(e){return e.dataset.k}).join(',');})()`) === 'spirit,search',
-      '顶部右上角两枚图标钮：TA 的精神体 → 搜索聊天记录');
+    pass(await ev(`(function(){var q=document.querySelector('.dw-top .dw-quickrow');if(!q)return '';return [].map.call(q.querySelectorAll('.dw-qbtn'),function(e){return e.dataset.k}).join(',');})()`) === 'radio,spirit,records,search',
+      '顶部四枚图标钮：电台（紧挨字标右侧）→ 精神体 → 记录与统计 → 搜索聊天记录');
+    pass(await ev(`(function(){var rd=document.querySelector('.dw-top .dw-quickrow .dw-qbtn[data-k="records"]'),se=document.querySelector('.dw-top .dw-quickrow .dw-qbtn[data-k="search"]');if(!rd||!se)return false;var a=rd.getBoundingClientRect(),b=se.getBoundingClientRect();return a.width>0&&b.width>0&&Math.abs(a.top-b.top)<=1&&a.right<=b.left+1;})()`),
+      '记录与统计在搜索聊天记录左边');
+    pass(await ev(`(function(){var br=document.querySelector('.dw-top .dw-quickrow .dw-brand'),rd=document.querySelector('.dw-top .dw-quickrow .dw-qbtn[data-k="radio"]');if(!br||!rd)return false;var a=br.getBoundingClientRect(),b=rd.getBoundingClientRect();return a.width>0&&b.width>0&&Math.abs(a.top-b.top)<22&&a.right<=b.left+1&&b.left-a.right<24;})()`),
+      '电台钮紧挨「序字卡」字标右侧（同一行）');
     pass(await ev(`(function(){var b=document.querySelector('.dw-top .dw-quickrow .dw-brand');if(!b)return '';var n=b.querySelector('b'),v=b.querySelector('small');return (n?n.textContent:'')+'|'+(v?v.textContent:'');})()`) === '序字卡|v'+(await ev(`XZ.VERSION`)),
       '顶部快捷行最左写着「序字卡」与当前版本号');
     pass(await ev(`(function(){var br=document.querySelector('.dw-top .dw-quickrow .dw-brand'),sp=document.querySelector('.dw-top .dw-quickrow .dw-qbtn[data-k="spirit"]');if(!br||!sp)return false;var a=br.getBoundingClientRect(),b=sp.getBoundingClientRect();return a.width>0&&Math.abs(a.top+5-b.top-18)<22&&a.right<=b.left+1;})()`),
@@ -319,13 +323,14 @@ let PORT = 0;
       var cur=document.querySelector('.dw-cbook .c-row.on');
       return {tops:rs.map(function(r){return Math.round(r.getBoundingClientRect().top)}),
         bg:cur?getComputedStyle(cur).backgroundColor:'',
-        now:cur?cur.querySelector('.c-now').textContent.trim():'',
+        nowNode:!!(cur&&cur.querySelector('.c-now')),
         add:!!document.querySelector('.dw-cbook-hd .dw-add'),
+        addTx:(document.querySelector('.dw-cbook-hd .dw-add')||{}).textContent||'',
         edit:document.querySelectorAll('.dw-cbook .c-edit').length};
     })()`);
     pass(cg.tops.length === 2 && cg.tops[0] < cg.tops[1], '纵向一行一位 ' + cg.tops.join('<'));
-    pass(cg.now === '当前' && cg.bg === 'rgb(244, 244, 245)', '当前行中性墨底、不碰色相（抽屉 --dw-sel 统一选中层） ' + JSON.stringify(cg));
-    pass(cg.add && cg.edit === 2, '「＋ 新的」与每行「改」都在');
+    pass(!cg.nowNode && cg.bg === 'rgb(244, 244, 245)', '当前行中性墨底、不再挂「当前」小字（抽屉 --dw-sel 统一选中层） ' + JSON.stringify(cg));
+    pass(cg.add && cg.addTx.indexOf('新的') < 0 && cg.addTx.trim() === '＋' && cg.edit === 2, '「＋」只留图标、不再带「新的」二字，每行「改」还在 ' + JSON.stringify(cg.addTx));
     /* 2026-12-03 用户报两处：① 拍一拍的最近一句只写「拍一拍」，没有实际文字；
        ② 别的联系人来了消息，目录上没有未读数字。两处都还在这份名单上验：
        朝**非当前**那一位推一条拍一拍 + 两句，回抽屉看副行与徽标。 */

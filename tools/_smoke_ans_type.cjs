@@ -72,6 +72,15 @@ ok('两处设置 UI 都有开关与三格概率',
   /id="askhAnsTypeSingle"/.test(askSrc) && /id="askhAnsTypeText"/.test(askSrc));
 ok('CSS v500 补了三格窄屏样式',
   /v500 · 答题换题型/.test(cssSrc) && /\.askh-ans-tset/.test(cssSrc));
+ok('改成多选由 TA 先随机定区间（ask.js）',
+  /function multiRangeRoll\(/.test(askSrc) && /a\.pickMin = rg\.min/.test(askSrc) &&
+  /a\.pickMax = rg\.max/.test(askSrc) && !/a\.pickMax = Math\.max\(2, Math\.min\(3/.test(askSrc) &&
+  /var lo = Math\.max\(2, Math\.min\(Number\(a\.pickMin\) \|\| 2, total\)\)/.test(askSrc) &&
+  /随机定 /.test(askSrc));
+ok('改成多选由 TA 先随机定区间（survey.js）',
+  /function multiRangeRoll\(/.test(surveySrc) && /q\.pickMin = rg\.min/.test(surveySrc) &&
+  /q\.max = rg\.max/.test(surveySrc) && !/q\.max = Math\.max\(2, Math\.min\(3/.test(surveySrc) &&
+  /Number\(q\.pickMin\) \|\| 2/.test(surveySrc) && /随机定 /.test(surveySrc));
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 const SERVE_ROOT = process.env.XZ_SERVE === 'dist' ? path.join(ROOT, 'dist') : ROOT;
@@ -239,6 +248,38 @@ const server = http.createServer((req, res) => {
     ok('勾选关掉后原样作答（choice + pickIdx，无 changed）',
       askOff.type === 'choice' && askOff.changed === undefined && Number.isInteger(askOff.pickIdx), askOff);
 
+    console.log('\n[2b] 改成多选：TA 自己随机定区间，再在区间里随机勾');
+    const rangeHit = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.askAnsTypesSet(cid, { on:true, text:0, multi:100, single:0 });
+      var m=XZ.push('me','六选变多选宽',{kind:'ask',ask:{type:'choice',opts:['甲','乙','丙','丁','戊','己'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
+      var r0=Math.random, q=[0.9,0.9,0.9]; Math.random=function(){ return q.length?q.shift():0.9; };
+      XZ.Ask.sweep();
+      Math.random=r0;
+      var el=document.querySelector('.msg[data-mid="'+m.id+'"] .msg-bubble.askc');
+      return { pickMin:m.ask.pickMin, pickMax:m.ask.pickMax, n:(m.ask.picksIdx||[]).length,
+        picks:m.ask.picksIdx, text:el?el.textContent:'' };
+    })()`);
+    ok('六选：TA 随机定 5~6 的区间并勾 6 项（旧版写死最多 3 个）',
+      rangeHit.pickMin === 5 && rangeHit.pickMax === 6 && rangeHit.n === 6 &&
+      Array.isArray(rangeHit.picks) && rangeHit.picks.slice().sort(function(a,b){return a-b;}).join(',') === '0,1,2,3,4,5', rangeHit);
+    ok('卡面写出「随机定 5~6 个」与勾的项数',
+      /原题是单选，TA 改成了多选（随机定 5~6 个）/.test(rangeHit.text) && /TA 勾的 6 项/.test(rangeHit.text), rangeHit.text.slice(0,140));
+
+    const rangeNarrow = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.askAnsTypesSet(cid, { on:true, text:0, multi:100, single:0 });
+      var m=XZ.push('me','六选变多选窄',{kind:'ask',ask:{type:'choice',opts:['甲','乙','丙','丁','戊','己'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
+      var r0=Math.random, q=[0,0,0]; Math.random=function(){ return q.length?q.shift():0; };
+      XZ.Ask.sweep();
+      Math.random=r0;
+      var el=document.querySelector('.msg[data-mid="'+m.id+'"] .msg-bubble.askc');
+      return { pickMin:m.ask.pickMin, pickMax:m.ask.pickMax, n:(m.ask.picksIdx||[]).length, text:el?el.textContent:'' };
+    })()`);
+    ok('同是六选：随机定 2~2 就只勾 2 项，卡面写「随机定 2 个」',
+      rangeNarrow.pickMin === 2 && rangeNarrow.pickMax === 2 && rangeNarrow.n === 2 &&
+      /原题是单选，TA 改成了多选（随机定 2 个）/.test(rangeNarrow.text), rangeNarrow);
+
     console.log('\n[3] 批量问卷：TA 逐题作答前换题型');
     await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, multi:100, single:0 }); true`);
     const svyCM = await ev(`(function(){
@@ -254,6 +295,24 @@ const server = http.createServer((req, res) => {
       Array.isArray(svyCM.idx) && svyCM.idx.length >= 2, svyCM);
     ok('问卷卡写「原题单选 → 多选」并写 TA 勾了',
       /原题单选 → 多选/.test(svyCM.text) && /TA 勾了/.test(svyCM.text), svyCM.text.slice(0,140));
+
+    const svyRange = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.askAnsTypesSet(cid, { on:true, text:0, multi:100, single:0 });
+      var m=XZ.push('me','问卷 · 1 题：随机区间',{kind:'survey',survey:{by:'me',qs:[{type:'choice',text:'五选',opts:['甲','乙','丙','丁','戊'],max:null}],answers:[],status:'waiting',gapMs:5000,dueAt:0,noticed:false}});
+      var r0=Math.random, q=[0.5,0.5,0]; Math.random=function(){ return q.length?q.shift():0; };
+      XZ.Survey.step(m, cid);
+      Math.random=r0;
+      var qq=m.survey.qs[0], a=m.survey.answers[0]||{};
+      var el=document.querySelector('.msg[data-mid="'+m.id+'"] .msg-bubble.svyc');
+      return { pickMin:qq.pickMin, max:qq.max, type:qq.type, changed:qq.changed,
+        n:Array.isArray(a.idx)?a.idx.length:0, idx:a.idx, text:el?el.textContent:'' };
+    })()`);
+    ok('问卷五选：TA 随机定 3~3 的区间并勾 3 项，区间落 pickMin/max',
+      svyRange.type === 'multi' && svyRange.changed === 'multi' &&
+      svyRange.pickMin === 3 && svyRange.max === 3 && svyRange.n === 3, svyRange);
+    ok('问卷卡写「原题单选 → 多选（随机定 3 个）」',
+      /原题单选 → 多选（随机定 3 个）/.test(svyRange.text), svyRange.text.slice(0,160));
 
     await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, multi:0, single:100 }); true`);
     const svyMS = await ev(`(function(){

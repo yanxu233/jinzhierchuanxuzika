@@ -92,9 +92,9 @@ function serve() {
     await ev('localStorage.clear()');
     await nav();
 
-    console.log('\n[1] 二百道菜与自定义入口');
+    console.log('\n[1] 二百六十道菜与自定义入口');
     const base = await ev(`({shops:XZ.TAKEOUT_SHOPS.length,total:XZ.TAKEOUT_SHOPS.reduce(function(n,s){return n+s.items.length},0),mine:XZ.myTakeoutGoods().length,all:XZ.takeoutShops().length})`);
-    ok('二十家店二百道菜，老菜单未改', base.shops === 20 && base.total === 200 && base.mine === 0 && base.all === 20, JSON.stringify(base));
+    ok('二十六家店二百六十道菜，老菜单未改', base.shops === 26 && base.total === 260 && base.mine === 0 && base.all === 26, JSON.stringify(base));
     await openTakeout();
     ok('外卖抬头有我的菜入口', await ev(`!!document.querySelector('#takeoutPanel [data-act="wm-mine"]')`));
     await ev(`document.querySelector('#takeoutPanel [data-act="wm-mine"]').click()`);
@@ -191,7 +191,7 @@ function serve() {
     await sleep(120);
     await ev(`var c=document.querySelector('.confirm');if(c){var b=c.querySelector('[data-r="1"]');if(b)b.click()}`);
     if (!await until(`XZ.myTakeoutGoods().length===0`)) throw new Error('删除没生效');
-    ok('删除后虚拟店撤架', await ev(`XZ.takeoutShops().length===20&&!XZ.takeoutShop('wms_custom')`));
+    ok('删除后虚拟店撤架', await ev(`XZ.takeoutShops().length===26&&!XZ.takeoutShop('wms_custom')`));
     ok('历史订单仍保留图片字节', await ev(`XZ.shopImgGet(${JSON.stringify(added.ref)}).then(function(s){return s.indexOf('data:image/')===0})`));
     ok('没有被历史引用的新图会回收', await ev(`XZ.shopImgGet(${JSON.stringify(editedRef)}).then(function(s){return !s})`));
     ok('无运行时异常', errors.length === 0, errors.join(' | '));

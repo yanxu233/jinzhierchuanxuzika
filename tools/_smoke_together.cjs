@@ -54,6 +54,9 @@ ok('together：雪仗三件都在（他挪位／他瞄着你扔、点地就跑�
   /function wanderTa/.test(tg) && /function taThrow/.test(tg) && /function myThrow/.test(tg) &&
   /function moveMe/.test(tg) && /function hitTa/.test(tg) && /function hitMe/.test(tg) &&
   /is-at-you/.test(tg) && /fight\.dodges\+\+/.test(tg));
+ok('together：TA 说话气泡只留一枚（taSay 先摘旧 .sf-bubble，不再两枚叠在同一位置）',
+  /function taSay\(txt\)/.test(tg) && /querySelectorAll\('\.sf-bubble'\)/.test(tg) &&
+  /olds\[i\]\.parentNode\.removeChild\(olds\[i\]\)/.test(tg));
 ok('together：「等会儿」记 20 分钟冷却；邀请挂着 150 秒自己变「没接上」',
   /SKIP_COOL_MS = 20 \* 60000/.test(tg) && /INV_WAIT_MS = 150000/.test(tg) && /logTouch\('skip'/.test(tg));
 ok('calm.js：会话期间让位（onStep 转给 Together、canJoin 拦）',

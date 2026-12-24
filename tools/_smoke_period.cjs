@@ -486,6 +486,38 @@ function cleanup() {
     pass(await ev(`!document.querySelector('#pdNextJump') && Array.prototype.some.call(document.querySelectorAll('.pd-stats > div'),function(e){return e.textContent.indexOf('下次预计')>=0;})`),
       '反向对照：空档没有下次时退回死文本，不留可点按钮');
 
+    /* 2026-12-24 v519：空档与今日描边不再发黑（用户：「经期记录功能里的UI颜色很奇怪，为什么这么黑？」） */
+    pass(await ev(`(function(){
+      var e=document.querySelector('.pd-big em.pd-big-none'); if(!e) return false;
+      var c=getComputedStyle(e);
+      return parseFloat(c.fontSize)<=30 && c.color!=='rgb(42, 42, 42)' && c.color!=='rgb(36, 36, 36)';
+    })()`), '空档大占位是小号浅灰细横杠（不再是 46px 墨色粗横杠）');
+    pass(await ev(`(function(){
+      var e=document.querySelector('.pd-stats b.pd-stat-none'); if(!e) return false;
+      var c=getComputedStyle(e);
+      return c.color!=='rgb(42, 42, 42)' && c.color!=='rgb(36, 36, 36)';
+    })()`), '空档「下次预计」占位走浅灰，不抢墨色');
+    pass(await ev(`(function(){
+      var e=document.querySelector('.pd-cell.today'); if(!e) return false;
+      var c=getComputedStyle(e);
+      return c.borderTopColor!=='rgb(81, 81, 81)' && c.borderTopColor!=='rgb(96, 96, 96)' &&
+        c.borderTopColor!=='rgb(42, 42, 42)' && c.borderTopColor!=='rgb(36, 36, 36)';
+    })()`), '月历「今天」描边环收轻，不再是深黑框');
+    /* 2026-12-24 v521：经期页重做——玫瑰强调色与更紧凑的大卡 */
+    pass(await ev(`(function(){
+      var e=document.querySelector('#pdAdd'); if(!e) return false;
+      var m=/rgba?\\(([^)]+)\\)/.exec(getComputedStyle(e).backgroundColor);
+      if(!m) return false; var p=m[1].split(',').map(Number);
+      return p[0] > p[1] + 25 && p[0] > p[2] + 15;
+    })()`), '主按钮「记一次」走玫瑰强调色（不再是灰底/黑底）');
+    pass(await ev(`(function(){
+      var e=document.querySelector('.pd-cell.today'); if(!e) return false;
+      var s=getComputedStyle(e).borderTopColor;
+      var m=s.match(/(\\d+\\.?\\d*)\\D+(\\d+\\.?\\d*)\\D+(\\d+\\.?\\d*)/);
+      if(!m) return false; var p=[+m[1],+m[2],+m[3]];
+      return p[0] > p[1] + 10;
+    })()`), '「今天」描边用玫瑰色，不再中性黑框');
+
     console.log('\n控制台异常：' + errs.length);
     if (errs.length) errs.slice(0, 5).forEach(e => console.log('  ! ' + e.slice(0, 200)));
     pass(errs.length === 0, '无 JS 异常');

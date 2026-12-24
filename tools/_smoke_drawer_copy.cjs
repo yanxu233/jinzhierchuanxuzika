@@ -73,7 +73,7 @@ function staticChecks() {
   const rlm = /<span class="dwr-tx">([^<]+)<small>([^<]+)<\/small><\/span>/.exec(app);
   if (rlm) rows.push({ k: 'calm', name: rlm[1], sub: rlm[2] });
 
-  ok('A1  GROUPS 与监视/解压行解析齐（6 + 6 + 1 + 1 = 14 行；群聊设置单聊时运行期收起）', rows.length === 14, JSON.stringify(rows.map(r => r.k)));
+  ok('A1  GROUPS 与监视/解压行解析齐（4 + 6 + 1 + 1 = 12 行；电台与记录统计已搬到顶部，群聊设置单聊时运行期收起）', rows.length === 12, JSON.stringify(rows.map(r => r.k)));
 
   const badName = rows.filter(r => cjkCount(r.name) < 2 || cjkCount(r.name) > 5 || wUnits(r.name) > 7);
   ok('A2  每条名称都在尺内：2~5 个汉字、英文按半字算总宽 ≤ 7', badName.length === 0,
@@ -218,8 +218,8 @@ function staticChecks() {
       await ev(`XZ.closeDrawer && XZ.closeDrawer(); 1`); await sleep(160);
       await ev(`XZ.openDrawer(); 1`); await sleep(460);
       const g = await ev(geoExpr);
-      ok('b1  [' + vp.w + '] 12 行都在、名称与描述各锁一行（文本高 ≤ 24）',
-        g.rows.length === 12 &&
+      ok('b1  [' + vp.w + '] 10 行都在、名称与描述各锁一行（文本高 ≤ 24）',
+        g.rows.length === 10 &&
         g.rows.every(r => r.name && r.sub && r.nameH <= 24 && r.subH <= 20),
         JSON.stringify(g.rows.filter(r => !r.name || !r.sub || r.nameH > 24 || r.subH > 20).map(r => r.k + ':' + r.nameH + '/' + r.subH)));
       ok('b2  [' + vp.w + '] 名称与描述都没被裁（含 320：≤340 行尾读数让位后不再截）',
@@ -228,7 +228,7 @@ function staticChecks() {
           .map(r => r.k + ':' + r.subSW + '/' + r.subCW + ' name=' + r.nameW + '/' + r.dlW)));
       const hs = g.rows.map(r => r.rowH);
       const hmin = Math.min.apply(null, hs), hmax = Math.max.apply(null, hs);
-      ok('b3  [' + vp.w + '] 12 行行高一致（极差 ≤ 1px，58~66）',
+      ok('b3  [' + vp.w + '] 10 行行高一致（极差 ≤ 1px，58~66）',
         (hmax - hmin) <= 1 && hmin >= 58 && hmax <= 66, hmin + '~' + hmax);
       ok('b4  [' + vp.w + '] 抽屉与内部滚动区不横溢',
         g.drawerSW <= g.drawerCW + 1 && g.fnSW <= g.fnCW + 1,
@@ -290,8 +290,8 @@ function staticChecks() {
     await ev(`(function(){var c=document.querySelector('.confirm');if(c){var b=c.querySelector('.pbtn,button');if(b)b.click();else c.remove();}var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);var b=document.getElementById('boot');if(b&&b.parentNode)b.parentNode.removeChild(b);return 1;})()`);
     await ev(`XZ.openDrawer(); 1`); await sleep(460);
     const ge = await ev(geoExpr);
-    ok('f1  英文档 320：12 行名称/描述仍单行且不裁（英文词条已收短）',
-      ge.rows.length === 12 &&
+    ok('f1  英文档 320：10 行名称/描述仍单行且不裁（英文词条已收短）',
+      ge.rows.length === 10 &&
       ge.rows.every(r => r.name && r.sub && r.nameH <= 24 && r.subH <= 20 &&
         r.subSW <= r.subCW + 1 && r.dlOW <= r.dlCW + 1 && r.nameW <= r.dlW + 0.5),
       JSON.stringify(ge.rows.filter(r => !r.name || !r.sub || r.nameH > 24 || r.subH > 20 ||

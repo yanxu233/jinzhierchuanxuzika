@@ -229,10 +229,12 @@ function getJSON(p) {
           ic=b.querySelector('.di'), di=getComputedStyle(ic);
       return { name: cs.fontSize, weight: cs.fontWeight, icon: di.width, iconShadow: di.boxShadow, iconBg: di.backgroundColor };
     })()`);
-    ok('行名 16px / 400（跟侧边栏一致，不是 13.5 的表格行）',
-      !!rowGeo && rowGeo.name === '16px' && rowGeo.weight === '400', JSON.stringify(rowGeo));
-    ok('图标裸线 32 格、无底块无阴影',
-      !!rowGeo && rowGeo.icon === '32px' && rowGeo.iconShadow === 'none' && rowGeo.iconBg === 'rgba(0, 0, 0, 0)', JSON.stringify(rowGeo));
+    /* 2026-12-24 v523：设置页改成现代玻璃分组卡 + 紧凑行——行名 14.5/500、图标砖 36 格
+       （有底有边有内高光）；这里跟新口径复核，别按旧 16/400、裸线 32 判红。 */
+    ok('行名 14.5px / 500（设置页紧凑行口径）',
+      !!rowGeo && rowGeo.name === '14.5px' && rowGeo.weight === '500', JSON.stringify(rowGeo));
+    ok('图标砖 36 格、有底块与内高光',
+      !!rowGeo && rowGeo.icon === '36px' && rowGeo.iconShadow !== 'none' && rowGeo.iconBg !== 'rgba(0, 0, 0, 0)', JSON.stringify(rowGeo));
     /* v152 首版把 width 写成 auto，<button> 的 shrink-to-fit 让 › 缩到名字后面跟着字跑；
        这里钉住「› 贴行右缘」——这枚箭头是「点了进下一层」的承诺，位置错了整页就散。 */
     const goGap = await ev(`(function(){

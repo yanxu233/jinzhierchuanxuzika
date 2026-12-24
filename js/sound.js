@@ -536,7 +536,10 @@
       })(),
       /* 屋里的炉火（2026-12-11）：出厂开，只在雪类天气与壁炉场景出声。
          老档没这一格＝开，关掉才写 false；不牵动 on/vol/byWeather 任何一格。 */
-      ember: !(o && o.ember === false)
+      ember: !(o && o.ember === false),
+      /* 天气页「关闭声音」（2026-12-24）：总静音开关，只停一切天气声（底噪、开屏音、
+         互动音、按钮天气音），不动 settings.weather / data-weather，雨雪动画照旧。 */
+      quiet: !!(o && o.quiet === true)
     };
   }
   /* 天气底噪音量的老档升级（2026-12-11）：
@@ -632,7 +635,7 @@
   }
   function wxActive() {
     var c = wxCfg(), t = wxSoundKey(c);
-    return c.on && wxMixVol(c) > 0 && t !== 'none' && !XZ.sound.muted();
+    return c.on && !c.quiet && wxMixVol(c) > 0 && t !== 'none' && !XZ.sound.muted();
   }
   /* 暖意副轨（2026-12-11）：只在下雪的几档与壁炉场景添柴火声。
      ⚠ 不新增第二枚总闸——沿用 wxNoise 的开关、音量、静音、睡眠定时与让路；
@@ -1142,6 +1145,7 @@
      走触点音总线（软限幅），音色仍用初版参数（rawShape=true）。 */
   function wxStep() {
     if (!actx) return false;
+    if (wxCfg().quiet) return false;
     if (XZ.sound.muted() || bgQuiet()) return false;
     var cfg = XZ.sound.cfg('wxTouch');
     if (!cfg || !cfg.on) return false;
@@ -1165,6 +1169,7 @@
   /* 指定档位的「听一下」：跟 wxTap 同一副合成、同一道增益，只把 t 从「当前天气」换成传进来的档。
      kind＝点中的是什么（月亮／雪地／晴天那团光…），同一档天气里也有区别。 */
   function wxTapAt(t, gainScale, key, kind) {
+    if (wxCfg().quiet) { wxTapRecord(false, 0, '', key); return false; }
     if (XZ.sound.muted()) { wxTapRecord(false, 0, '', key); return false; }
     var c = ctx(); if (!c) { wxTapRecord(false, 0, '', key); return false; }
     /* 上限 3（2026-12-01）：tapBoosted 在 150% 时是 1.5×1.8＝2.7，原来卡在 2 会让
@@ -1217,7 +1222,7 @@
   function startSplash(t) {
     var c = ctx();
     var cfg = wxCfg(), vol = wxVolFor(t, cfg);
-    if (!cfg.on || vol <= 0 || XZ.sound.muted() || !c) {
+    if (!cfg.on || cfg.quiet || vol <= 0 || XZ.sound.muted() || !c) {
       splashLast = { type: t, at: Date.now(), ok: false, vol: vol, on: false };
       return false;
     }
@@ -1288,6 +1293,8 @@
     splashLast = { type: String(t || ''), at: Date.now(), ok: false, vol: 0, on: false };
     /* 场景音在播时切天气只换画面，不再叠一层天气声——否则听着海边、窗外忽然下起雨。 */
     if (wxCfg().scene) return false;
+    /* 天气页「关闭声音」开着：开屏天气窗景照演，声一个都不出。 */
+    if (wxCfg().quiet) return false;
     /* 冷启动没手势：别为开屏单独建 AudioContext（iOS 硬上限、探针口径也别破）。
        手势解锁后全局 unlock 建好这枚单例，重放「看一眼开屏」就能铺上背景音。 */
     if (!actx) return false;
@@ -1306,7 +1313,7 @@
     var c = actx;
     return {
       ctx: c ? String(c.state || '') : 'none',
-      muted: XZ.sound.muted(), on: wxCfg().on,
+      muted: XZ.sound.muted(), on: wxCfg().on, quiet: wxCfg().quiet,
       vol: wxVolFor(splashLast.type || wxSoundKey(), wxCfg()),
       lastType: splashLast.type, lastAt: splashLast.at,
       played: splashLast.ok, lastVol: splashLast.vol,
@@ -1316,6 +1323,17 @@
 
   XZ.sound.ambient = {
     on: function () { return wxCfg().on; },
+    /* 天气页「关闭声音」：只关天气这一套声（底噪／开屏音／互动音／按钮天气音），
+       天气动画与 settings.weather 一个字不碰，关回来照旧响。 */
+    quiet: function () { return wxCfg().quiet; },
+    setQuiet: function (on) {
+      if (!XZ.data) return false;
+      XZ.data.settings = XZ.data.settings || {};
+      var cfg = wxCfg(); cfg.quiet = !!on;
+      XZ.data.settings.wxNoise = cfg;
+      wxPersist();
+      return cfg.quiet;
+    },
     vol: function (weather) {
       return wxVolFor((weather === undefined || weather === null) ? wxSoundKey() : weather);
     },
@@ -1520,7 +1538,7 @@
     probe: function () {
       var cfg = wxCfg(), w = wxWeather(), t = wxSoundKey(cfg), v = wxVariantOf(t, cfg);
       return {
-        on: cfg.on, vol: wxVolFor(t, cfg), baseVol: cfg.vol, maxVol: 200, weather: w,
+        on: cfg.on, quiet: cfg.quiet, vol: wxVolFor(t, cfg), baseVol: cfg.vol, maxVol: 200, weather: w,
         weatherVol: wxVolFor(w, cfg),
         sceneVol: cfg.scene ? wxVolFor(cfg.scene, cfg) : null,
         mixVol: wxMixVol(cfg),
@@ -2007,6 +2025,7 @@
      也不再因为天气底噪关着就回落到「弹一下」——它就是「手指碰到窗外时的那一声」，
      与底噪、按钮音三本账各管各的。静音总闸与后台静默照旧拦。 */
   XZ.sound.weatherTap = function (gain, type, kind) {
+    if (wxCfg().quiet) { wxTapRecord(false, 0, '', type); return false; }
     if (bgQuiet()) { wxTapRecord(false, 0, '', type); return false; }
     if (XZ.sound.muted()) { wxTapRecord(false, 0, '', type); return false; }
     var cfg = XZ.sound.cfg('wxTouch');
@@ -2027,6 +2046,7 @@
      2026-12-11：跟天气互动音同一本账（wxTouch 的开关）——它是「点窗外」的附加半声，
      不是按钮音，也不该被天气底噪那枚开关顶掉。 */
   XZ.sound.rumble = function (gain) {
+    if (wxCfg().quiet) return false;
     if (bgQuiet()) return false;
     if (XZ.sound.muted()) return false;
     var wc = XZ.sound.cfg('wxTouch');
@@ -2058,6 +2078,7 @@
      也不再因为天气底噪关着就换成「弹一下」——TA 踩的就是雪，没有雪声时宁可不响。
      `same`＝跟你踩到同一颗时的叠声，仍只在天气那路给。 */
   XZ.sound.taStep = function (wet, same) {
+    if (wxCfg().quiet) return false;
     if (bgQuiet() || XZ.sound.muted()) return false;
     var cfg = XZ.sound.cfg('wxTouch');
     if (!cfg || !cfg.on) return false;
@@ -2083,6 +2104,7 @@
      （关了天气音＝擦玻璃不出声，不给别的回落）。播完自断连，不建循环、不碰 amb。 */
   var calmWipeAt = 0;
   XZ.sound.calmWipe = function (vel, kind) {
+    if (wxCfg().quiet) return false;
     if (bgQuiet() || XZ.sound.muted()) return false;
     /* 2026-12-11：擦玻璃归「天气互动音」那一本账，不再看按钮音与天气底噪的开关。 */
     var cfg = XZ.sound.cfg('wxTouch');

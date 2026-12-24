@@ -87,6 +87,7 @@ function getJSON(p) {
   const css = readSrc('css/muse-views.css');
   ok('CSS v395 段在（写在 v394 之后）', css.indexOf('v395 · TA 揉一揉你的精神体') > css.indexOf('v394 · 整页弹层'));
   ok('CSS 层与爪印/呼噜圈', /\.cx-tarua\{[\s\S]{0,120}z-index:1/.test(css) && /\.cx-tr-paw\{/.test(css) && /@keyframes xz-tr-paw/.test(css) && /\.cx-tr-ring\{/.test(css) && /@keyframes xz-tr-ring/.test(css));
+  ok('小条只留一枚（新一句先摘旧 .cx-bub-whisper，不再叠在同一位置）', /querySelectorAll\('\.cx-bub-whisper'\)\.forEach/.test(readSrc('js/ta-rua.js')));
   ok('CSS 减少动效时关掉爪印/呼噜圈', /prefers-reduced-motion:reduce\)\{[\s\S]{0,140}\.cx-tr-paw,\.cx-tr-ring\{animation:none/.test(css));
 })();
 

@@ -334,6 +334,58 @@ function serve() {
       return {v:XZ.watchCfg().leakCoolMin};})()`);
     await sleep(160);
     ok('改回 0＝无冷却', leakBack.v === 0, JSON.stringify(leakBack));
+    /* 2026-12-24：引用别处的话 / 翻出旧对话转来 两条概率也能在回复设置里改（出厂 15／10） */
+    const probRow = await ev(`(function(){
+      var a=document.querySelector('#stQuotePct'), b=document.querySelector('#stLeakPct');
+      return {has:!!(a&&b), q:a?a.value:'', l:b?b.value:'', def:XZ.watchCfg().quotePct+'~'+XZ.watchCfg().leakPct};
+    })()`);
+    ok('回复设置「监视」行里有引用/转来两条概率，出厂 15 / 10',
+      !!(probRow.has && probRow.q === '15' && probRow.l === '10' && probRow.def === '15~10'), JSON.stringify(probRow));
+    const probSet = await ev(`(function(){
+      var a=document.querySelector('#stQuotePct'); a.value='3';
+      a.dispatchEvent(new Event('change',{bubbles:true}));
+      var b=document.querySelector('#stLeakPct'); if(!b) return {lost:true};
+      b.value='4'; b.dispatchEvent(new Event('change',{bubbles:true}));
+      return {q:XZ.watchCfg().quotePct, l:XZ.watchCfg().leakPct,
+        uq:(document.querySelector('#stQuotePct')||{}).value, ul:(document.querySelector('#stLeakPct')||{}).value};})()`);
+    await sleep(180);
+    ok('两条概率可自由设 3 / 4 并写回框里',
+      !!(probSet && probSet.q === 3 && probSet.l === 4 && probSet.uq === '3' && probSet.ul === '4'), JSON.stringify(probSet));
+    const probBack = await ev(`(function(){
+      var a=document.querySelector('#stQuotePct'); if(!a) return {ok:false};
+      a.value='15'; a.dispatchEvent(new Event('change',{bubbles:true}));
+      var b=document.querySelector('#stLeakPct'); if(!b) return {ok:false};
+      b.value='10'; b.dispatchEvent(new Event('change',{bubbles:true}));
+      return {ok:XZ.watchCfg().quotePct===15 && XZ.watchCfg().leakPct===10};})()`);
+    await sleep(160);
+    ok('改回 15 / 10', !!(probBack && probBack.ok), JSON.stringify(probBack));
+    /* 2026-12-24：翻出 / 转来条数区间也能在回复设置里改 */
+    const fwdRow = await ev(`(function(){
+      var a=document.querySelector('#stFwdMin'), b=document.querySelector('#stFwdMax');
+      return {has:!!(a&&b), a:a?a.value:'', b:b?b.value:'', def:XZ.watchCfg().fwdMin+'~'+XZ.watchCfg().fwdMax};
+    })()`);
+    ok('回复设置「监视」行里有「翻出 / 转来几条」，出厂 1~3',
+      !!(fwdRow.has && fwdRow.a === '1' && fwdRow.b === '3' && fwdRow.def === '1~3'), JSON.stringify(fwdRow));
+    const fwdSet = await ev(`(function(){
+      var a=document.querySelector('#stFwdMin'); a.value='2';
+      a.dispatchEvent(new Event('change',{bubbles:true}));
+      var m1=XZ.watchCfg().fwdMin+'~'+XZ.watchCfg().fwdMax;
+      var b=document.querySelector('#stFwdMax'); if(!b) return {m1:m1, lost:true};
+      b.value='7'; b.dispatchEvent(new Event('change',{bubbles:true}));
+      return {m1:m1, m2:XZ.watchCfg().fwdMin+'~'+XZ.watchCfg().fwdMax,
+        uiA:(document.querySelector('#stFwdMin')||{}).value, uiB:(document.querySelector('#stFwdMax')||{}).value};
+    })()`);
+    await sleep(180);
+    ok('改成 2~7 落账并写回框里',
+      !!(fwdSet && fwdSet.m1 === '2~3' && fwdSet.m2 === '2~7' && fwdSet.uiA === '2' && fwdSet.uiB === '7'), JSON.stringify(fwdSet));
+    const fwdBack = await ev(`(function(){
+      var a=document.querySelector('#stFwdMin'); if(!a) return {ok:false, lost:true};
+      a.value='1'; a.dispatchEvent(new Event('change',{bubbles:true}));
+      var b=document.querySelector('#stFwdMax'); if(!b) return {ok:false, lost:true};
+      b.value='3'; b.dispatchEvent(new Event('change',{bubbles:true}));
+      return {ok:XZ.watchCfg().fwdMin===1 && XZ.watchCfg().fwdMax===3};})()`);
+    await sleep(160);
+    ok('改回 1~3', !!(fwdBack && fwdBack.ok), JSON.stringify(fwdBack));
     const cardCool = await ev(`(function(){
       var g=document.querySelector('#pcGroups [data-tg="0"]'); if(g) g.click();
       var r=document.querySelector('.ta-row[data-ta="cardSearch"]'); if(!r) return {has:false};

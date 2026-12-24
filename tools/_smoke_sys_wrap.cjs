@@ -1,16 +1,20 @@
 /* ===========================================================
    _smoke_sys_wrap.cjs — 聊天系统提示行（.msg.sys span）的断行口径
    2026-12-07 新增（用户：「图上这个消息会换行，明明一行就够了啊」）。
+   2026-12-24 改判（用户：「圈起来的地方UI很奇怪，怎么那么长？」）：
+     v400 的 text-wrap:balance 会把 26~35 字的长句硬配平成两行等长短行，胶囊却仍撑到
+     92% 宽，左右大片空白（打雪仗结算等长系统消息同理）。现改为 max-width:92% ＋
+     text-wrap:pretty ＋ line-height:1.6：长句首行铺满、胶囊不空撑，短句仍 shrink-to-fit。
    量三件事：
-     ① 静态：v400 那条覆盖还在（max-width:92% + text-wrap:balance），
-        而且排在 .msg.sys span 原 80% 之后（同特异性，后到的才生效）；
-        设置页预览 .pv-sys 仍是自己的 96%，没被这条顺手改掉；
+     ① 静态：最后一条 .msg.sys span 规则＝92% + pretty + 行高 1.6（旧 balance 仍作为
+        历史规则留在文里但不再生效）；设置页预览 .pv-sys 也跟同一副 pretty/行高，
+        max-width 仍是自己的 96%；
      ② 一行放得下：360 宽 + 系统字号放大到 13.8px（WebView textZoom≈115%，
         用户截图的那台机器）时，18~22 字的系统行（烟花/爱心原因）只有一行，
         胶囊确实比 80% 宽（证明量的是新口径，不是旧上限刚好放下）；
-     ③ 真放不下的：26~28 字（吹泡泡、红包到账那种）仍折两行，但用 balance
-        均分——第二行不少于 6 个字（旧 80% 是 22/4 的孤字尾巴）；
-        320 宽也不许横着溢出；短句（8 字）胶囊仍是 shrink-to-fit，不被撑成通栏。
+     ③ 真放不下的：26 字长句折两行但首行铺满（不少于 17 字，旧的 balance 是 14/12
+        短行）；58 字打雪仗结算折 ≤3 行、首行铺满；320 宽也不许横着溢出；
+        短句（8 字）胶囊仍是 shrink-to-fit，不被撑成通栏。
    用法：node tools/_smoke_sys_wrap.cjs（自起 8979；XZ_SERVE=dist 量产物）
    =========================================================== */
 'use strict';
@@ -36,6 +40,7 @@ const FIRE = '他 心情正好，放一枚小烟花，抬头看看。';         
 const HEART = 'TA 心里忽然一暖，朝你这边撒了一把小爱心。';            /* 22 字 */
 const LONG = 'TA 想起你笑的样子，随手放了几颗爱心，慢慢飘过去。';      /* 26 字 */
 const SHORT = '你撤回了一条消息';                                      /* 8 字 */
+const SNOW = '雪仗 3 : 2 · 你赢了。（三回 1:0、2:1、0:1） 挡下 2 球。 连胜 2 场，雪地里留下了专属痕迹。'; /* 58 字：打雪仗结算 */
 
 let pass = 0, fail = 0;
 function ok(name, cond, extra) {
@@ -58,26 +63,28 @@ function getJSON(p) {
 
 /* ---------- 静态判据（一律读源码，不读产物） ---------- */
 (function staticChecks() {
-  console.log('[0] 静态：v400 覆盖在位');
+  console.log('[0] 静态：v515 长句铺满（pretty）覆盖在位');
   const src = path.join(__dirname, '..');
   const css = fs.readFileSync(path.join(src, 'css', 'muse-views.css'), 'utf8');
   const i80 = css.indexOf('max-width:80%');
   const i92 = css.lastIndexOf('max-width:92%');
   ok('源码里还留着原来的 80% 基线（不是整段改掉）', i80 > 0);
-  ok('末尾有 v400 这条覆盖（92%）', i92 > i80, 'i80=' + i80 + ' i92=' + i92);
-  const tail = css.slice(Math.max(0, i92 - 240), i92 + 200);
-  ok('覆盖里带 text-wrap:balance', /text-wrap:\s*balance/.test(tail));
-  ok('覆盖挂在 .msg.sys span 上', /\.msg\.sys span\{/.test(tail));
-  ok('相邻注释写明「别再抬到 96~100%」', /别.{0,4}抬到 96/.test(tail));
+  ok('末尾有 92% 覆盖', i92 > i80, 'i80=' + i80 + ' i92=' + i92);
 
-  /* 后到才生效：同特异性下最后一条 .msg.sys span 规则必须是 92% 那条 */
+  /* 后到才生效：同特异性下最后一条 .msg.sys span 规则＝pretty + 行高 1.6，不再 balance */
   const rules = [...css.matchAll(/\.msg\.sys span\{[^}]*\}/g)];
-  ok('最后一条 .msg\.sys span 规则是 92%', rules.length > 1 && /max-width:92%/.test(rules[rules.length - 1][0]),
-    String(rules.length) + ' 条');
+  const lastRule = rules.length ? rules[rules.length - 1][0] : '';
+  ok('最后一条 .msg\\.sys span 规则是 92% + pretty + 行高 1.6',
+    rules.length > 1 && /max-width:92%/.test(lastRule) && /text-wrap:\s*pretty/.test(lastRule) &&
+    /line-height:1\.6/.test(lastRule) && !/text-wrap:\s*balance/.test(lastRule), lastRule);
+  ok('旧的 balance 规则仍留在文里作为历史（被后条盖掉）', /text-wrap:\s*balance/.test(css.slice(0, i92 + 200)));
 
-  /* 预览那头是另一枚类，别被顺手改掉 */
-  const pv = css.match(/\.pv-sys\{[^}]*\}/);
-  ok('设置页预览 .pv-sys 仍是自己的 96%', !!pv && /max-width:96%/.test(pv[0]));
+  /* 预览那头同一副断行/行高，但仍是自己的 96% */
+  const pvRules = [...css.matchAll(/\.pv-sys\{[^}]*\}/g)];
+  const pvLast = pvRules.length ? pvRules[pvRules.length - 1][0] : '';
+  ok('设置页预览 .pv-sys 也是 pretty + 行高 1.6',
+    /text-wrap:\s*pretty/.test(pvLast) && /line-height:1\.6/.test(pvLast), pvLast);
+  ok('设置页预览 .pv-sys 仍是自己的 96%', /max-width:96%/.test(css.match(/\.pv-sys\{[^}]*\}/)[0]));
 
   const man = JSON.parse(fs.readFileSync(path.join(src, 'tools', 'shell-manifest.json'), 'utf8'));
   ok('壳清单仍登记 muse-views.css', man.styles.indexOf('css/muse-views.css') >= 0);
@@ -150,14 +157,14 @@ function getJSON(p) {
 
     /* 设备字号放大：12px × 115% ≈ 13.8px（用户那台机器量出来的） */
     await ev(`document.documentElement.style.setProperty('--chat-sys-f', '${SYSF}px')`);
-    await ev(`(function(){ ${JSON.stringify([FIRE, HEART, LONG, SHORT])}.forEach(function(t){
+    await ev(`(function(){ ${JSON.stringify([FIRE, HEART, LONG, SHORT, SNOW])}.forEach(function(t){
       XZ.push('system', t, { toy:'sparks', spark:'fire' }, XZ.contactId());
     }); XZ.touch(); })()`);
     await sleep(800);
 
     const rows = () => ev(`(function(){
       var all=[].slice.call(document.querySelectorAll('.msg.sys'));
-      return all.slice(-4).map(function(row){
+      return all.slice(-5).map(function(row){
         var s=row.querySelector('span'), cs=getComputedStyle(s), sr=s.getBoundingClientRect(), rr=row.getBoundingClientRect();
         var lh=parseFloat(cs.lineHeight)||1;
         /* 逐字量行：每行落几个字（中文一个字一格，够判孤字） */
@@ -170,7 +177,8 @@ function getJSON(p) {
           lines[lines.length-1].n+=1;
         }
         return {
-          text:s.textContent, fs:cs.fontSize, maxW:cs.maxWidth,
+          text:s.textContent, fs:cs.fontSize, maxW:cs.maxWidth, wrap:cs.textWrap || cs.textWrapStyle || '',
+          lh:parseFloat(cs.lineHeight) || 0,
           lines:lines.map(function(l){return l.n;}),
           n:lines.length,
           capW:Math.round(sr.width*10)/10, capH:Math.round(sr.height*10)/10,
@@ -181,23 +189,28 @@ function getJSON(p) {
     })()`);
 
     const R = await rows();
-    const fire = R[0], heart = R[1], long = R[2], short = R[3];
+    const fire = R[0], heart = R[1], long = R[2], short = R[3], snow = R[4];
 
     console.log('\n[1] 一行放得下：18/22 字的系统行');
-    ok('三条量到了（4 行系统提示）', R.length === 4 && !!fire && !!heart && !!long && !!short, JSON.stringify(R.map(r => r && r.text.slice(0, 8))));
+    ok('量到了（5 行系统提示）', R.length === 5 && !!fire && !!heart && !!long && !!short && !!snow, JSON.stringify(R.map(r => r && r.text.slice(0, 8))));
     ok('仿真字号生效（13.8px）', Math.abs(parseFloat(short.fs) - SYSF) < 0.2, short.fs);
     ok('上限是 92%（不是旧的 80%）', fire.maxW === '92%', fire.maxW);
+    ok('走 text-wrap:pretty（不再用 balance 配平）', /pretty/.test(fire.wrap) && fire.wrap !== 'balance', fire.wrap);
+    ok('行高收紧到 1.6（13.8 × 1.6 ≈ 22.1px）', Math.abs(fire.lh - SYSF * 1.6) < 0.4, String(fire.lh));
     ok('烟花那句一行放下（截图里那句）', fire.n === 1, JSON.stringify(fire.lines));
     ok('爱心那句一行放下（22 字）', heart.n === 1, JSON.stringify(heart.lines));
     ok('胶囊确实比旧 80% 宽（证明走的是新口径）',
       fire.capW > fire.rowW * 0.8 + 1, 'cap=' + fire.capW + ' row=' + fire.rowW);
     ok('胶囊仍在行内、没顶满（左右都留白）', fire.left > 4 && fire.right > 4, 'L=' + fire.left + ' R=' + fire.right);
 
-    console.log('\n[2] 真放不下的：26 字仍折两行，但不留孤字');
+    console.log('\n[2] 真放不下的：长句首行铺满、不再配成短行');
     ok('26 字那句折成两行', long.n === 2, JSON.stringify(long.lines));
-    ok('第二行不少于 6 个字（balance 均分）', long.lines.length === 2 && long.lines[1] >= 6, JSON.stringify(long.lines));
+    ok('首行铺满（不少于 17 字；旧 balance 是 14/12 短行）', long.lines.length === 2 && long.lines[0] >= 17, JSON.stringify(long.lines));
     ok('两行加起来是整句（没丢字）', long.lines.reduce((a, b) => a + b, 0) === LONG.length, String(long.lines.reduce((a, b) => a + b, 0)));
     ok('折行的胶囊也在行内', long.left > 0 && long.right > 0, 'L=' + long.left + ' R=' + long.right);
+    ok('打雪仗 58 字结算：≤3 行、首行铺满、整句不丢',
+      snow.n >= 2 && snow.n <= 3 && snow.lines[0] >= 17 && snow.lines.reduce((a, b) => a + b, 0) === SNOW.length, JSON.stringify(snow.lines));
+    ok('打雪仗结算胶囊也在行内、不超出', snow.left >= 0 && snow.right >= 0 && snow.capW <= snow.rowW + 0.5, 'L=' + snow.left + ' R=' + snow.right);
 
     console.log('\n[3] 短句不被撑成通栏');
     ok('8 字那句一行', short.n === 1, JSON.stringify(short.lines));
@@ -210,6 +223,9 @@ function getJSON(p) {
     const f2 = R2[0] || {};
     ok('320 宽胶囊不超出那一行', (f2.capW || 0) <= (f2.rowW || 0) + 0.5, 'cap=' + f2.capW + ' row=' + f2.rowW);
     ok('320 宽左右都不被裁（left/right ≥ 0）', (f2.left || 0) >= 0 && (f2.right || 0) >= 0, 'L=' + f2.left + ' R=' + f2.right);
+    ok('320 宽长句仍铺满、整句不丢',
+      R2.length === 5 && R2[2].lines.reduce((a, b) => a + b, 0) === LONG.length && R2[4].lines.reduce((a, b) => a + b, 0) === SNOW.length,
+      JSON.stringify(R2.map(r => r && r.lines)));
     ok('320 宽页面也没有横向滚动条', await ev('document.documentElement.scrollWidth <= innerWidth + 1'));
 
     ok('零控制台异常', errors.length === 0, errors.slice(0, 2).join(' | '));

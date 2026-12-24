@@ -762,6 +762,22 @@
      并显式署他的名（XZ.push 在群里会自动抽人，不能让它抽到别人）。 */
   var OWN_FWD_MIN_MS = 5 * 60000;
   var OWN_FWD_SKIP = 3;
+  /* 每次带几条（2026-12-24 用户：「为什么联系人翻出旧对话 转发聊天记录只转发1~3条
+     无法自由设置区间」）：原来两处都写死 1~2 条，两边都有话时还钉死至少 2 条
+     （遇到本身是转发卡的消息摊平后看着像 3 条）。现在读 settings.watch.fwdMin~fwdMax
+     （1~9999 自由设置，出厂 1~3）；两边都有旧话且上限够时仍至少 2 条，优先一边一句。 */
+  function fwdRangeCfg() {
+    var c = XZ.watchCfg ? XZ.watchCfg() : null;
+    var lo = Math.max(1, Math.min(9999, Math.floor((c && c.fwdMin) || 1)));
+    var hi = Math.max(lo, Math.min(9999, Math.floor((c && c.fwdMax) || 3)));
+    return { lo: lo, hi: hi };
+  }
+  function fwdCountN(bothSides) {
+    var r = fwdRangeCfg();
+    var n = r.lo + Math.floor(Math.random() * (r.hi - r.lo + 1));
+    if (bothSides && n < 2 && r.hi >= 2) n = 2;
+    return n;
+  }
   function ownHistoryForward(target, by) {
     by = by || target;
     if (!by || XZ.isGroup(by)) return null;
@@ -774,8 +790,8 @@
     var now = Date.now();
     var mine = [], theirs = [];
     var skip = OWN_FWD_SKIP;
-    for (var i = ms.length - 1, back = 0;
-         i >= 0 && back < 90 && mine.length + theirs.length < 8; i--, back++) {
+    var need = fwdRangeCfg().hi;
+    for (var i = ms.length - 1; i >= 0 && mine.length + theirs.length < need; i--) {
       /* 最近几条是「正在说的这一截」，不算「之前的记录」 */
       if (skip > 0) { skip--; continue; }
       var m = ms[i];
@@ -784,8 +800,7 @@
       (m.from === 'me' ? mine : theirs).push(i);
     }
     if (!mine.length && !theirs.length) return null;
-    var n = 1 + Math.floor(Math.random() * 2);
-    if (mine.length && theirs.length) n = Math.max(n, 2);
+    var n = fwdCountN(!!(mine.length && theirs.length));
     var items = [];
     function take(pool) {
       var k = Math.floor(Math.random() * pool.length);
@@ -862,14 +877,15 @@
     var o = srcs[Math.floor(Math.random() * srcs.length)];
     var ms = XZ.chat(o.id).msgs || [];
     var mine = [], theirs = [];
-    for (var i = ms.length - 1; i >= 0 && mine.length + theirs.length < 8; i--) {
+    var need = fwdRangeCfg().hi;
+    for (var i = ms.length - 1; i >= 0 && mine.length + theirs.length < need; i--) {
       if (!fwdEligible(ms[i])) continue;
       (ms[i].from === 'me' ? mine : theirs).push(i);
     }
     if (!mine.length && !theirs.length) return null;
-    var n = 1 + Math.floor(Math.random() * 2);
-    /* 两边都有话时至少一边一句——「我和联系人说的话都能转」不是碰运气 */
-    if (mine.length && theirs.length) n = Math.max(n, 2);
+    /* 条数区间读 settings.watch.fwdMin~fwdMax（两边都有话时至少一边一句，
+       「我和联系人说的话都能转」不是碰运气） */
+    var n = fwdCountN(!!(mine.length && theirs.length));
     var items = [];
     function take(pool) {
       var k = Math.floor(Math.random() * pool.length);
@@ -1219,7 +1235,7 @@
          撤了聊天里就空一行，通知却已经发出去了（2026-11-28 用户报「有通知、
          聊天里没有相关消息」）。见到它就当这批没有可撤的话，不再往前翻。 */
       if (m && m.takeoutSay) break;
-      if (m && m.from === 'ta' && (!m.kind || m.kind === 'image' || m.kind === 'voice')) { target = m; break; }
+      if (m && m.from === 'ta' && (!m.kind || m.kind === 'image' || m.kind === 'voice' || m.kind === 'sticker')) { target = m; break; }
     }
     if (!target) return;
     var refix = s.rcRefix == null ? 35 : s.rcRefix;
@@ -4705,8 +4721,14 @@
           its.push({ act: 'reask', label: '重新提问', icon: I.ask });
         }
         /* 常驻监视（2026-12-03）：开着的这一位随时可以从别处引用——
-           监视不再分随机窗口，跨会话引用也不再只在「翻看期」里出现。 */
-        if (XZ.watchAlways && XZ.watchAlways(XZ.contactId())) its.push({ act: 'xquote', label: '从别处引用', icon: I.where });
+           监视不再分随机窗口，跨会话引用也不再只在「翻看期」里出现。
+           单联系人（只有这一位、别处没有第二段对话可挑）时不摆这一项：
+           没有「别处」可选，摆出来只会点开一页空抽屉。 */
+        var curId = XZ.contactId();
+        var hasOther = !!(XZ.contacts && XZ.contacts().some(function (c) {
+          return c && c.id && c.id !== curId;
+        }));
+        if (XZ.watchAlways && XZ.watchAlways(curId) && hasOther) its.push({ act: 'xquote', label: '从别处引用', icon: I.where });
         /* 多选是常驻能力：不归监视期管；拍一拍这类没有可转正文的行不摆这一项 */
         if (fwdEligible(m)) its.push({ act: 'sel', label: '多选', icon: I.sel });
         if (m.from === 'me') its.push({ act: 'revoke', label: '撤回', icon: I.revoke });
@@ -6019,10 +6041,24 @@
                 (gNoN <= 0 ? '拒收' : (gNoN === 1 ? '还是不收' : '真的不收')) +
                 '</button></div>'
               : '';
+            /* 拆礼物仪式（2026-12-24）：TA 送的新礼带 wrap:1，先包成一张纸包，
+               三条模糊线索从品类派生；点「拆开看看」写 unwrapped 进 payload 后重画，
+               露出下面的礼物与拒收键。老档/我送的/量具夹具不带 wrap，一律照旧直出。 */
+            var gWrap = (gPend && m.from !== 'me' && gft.wrap && !gft.unwrapped)
+              ? '<div class="gift-wrap"><div class="gift-wrap-paper" aria-hidden="true">' +
+                '<span class="gift-wrap-ribbon"></span><span class="gift-wrap-bow"></span></div>' +
+                '<div class="gift-wrap-copy"><b>有一包东西给你</b><small>先猜猜，再拆开</small></div>' +
+                '<ul class="gift-wrap-clues">' + (XZ.giftClues ? XZ.giftClues(gft) : []).map(function (c) {
+                  return '<li>' + XZ.esc(c) + '</li>';
+                }).join('') + '</ul>' +
+                '<button class="gift-wrap-open" type="button" data-giftwrap="' + XZ.esc(m.id) + '">拆开看看</button>' +
+                '</div>'
+              : '';
             items.push({ k: keyOf(m),
               h: '<div class="msg gift" data-mid="' + XZ.esc(m.id) + '"><div class="gift-card' +
                 (gPend ? ' pend' : ' opened') + (gThud ? ' is-thud' : '') +
                 '" data-gift="' + XZ.esc(m.id) + '">' +
+                gWrap +
                 '<div class="gift-poster">' +
                 '<div class="gift-stage"><span class="gift-kicker">一份礼物</span>' +
                 '<span class="gift-stk">' + XZ.shopArtHTML(gft, 'gift-art') + '</span>' +
@@ -6268,24 +6304,40 @@
             var wSign = new Date(wmc.placedAt || m.t);
             var wDay = (wSign.getMonth() + 1) + '.' + ('0' + wSign.getDate()).slice(-2);
             var wWho = m.from === 'me' ? (meNm() || '我') : nm();
-            var wRows = (wmc.items || []).map(function (it) {
+            var wRowHTML = function (it) {
               var q = Math.max(1, Math.round(it.qty || 1));
               return '<div class="wm-row"><span class="wm-card-art" aria-hidden="true">' + XZ.TakeoutPanel.artHTML(it) + '</span>' +
                 '<span class="wm-nm">' + XZ.esc(it.name || '一份外卖') + (it.spec ? '<small class="wm-item-spec">' + XZ.esc(it.spec) + '</small>' : '') + '</span>' +
                 '<span class="wm-qt">×' + q + '</span>' +
                 '<span class="wm-pr">' + XZ.rpFen((it.fen || 0) * q) + '</span></div>';
-            }).join('');
+            };
+            var wRows;
+            if (wmc.to === 'both' && (wmc.items || []).some(function (x) { return x && x.who; })) {
+              var wSeat = function (who, label) {
+                var sub = (wmc.items || []).filter(function (x) { return x && x.who === who; });
+                return sub.length ? '<div class="wm-seat"><b>' + XZ.esc(label) + '</b></div>' + sub.map(wRowHTML).join('') : '';
+              };
+              wRows = wSeat('ta', '给' + word() + '的') + wSeat('me', '我自己的');
+            } else wRows = (wmc.items || []).map(wRowHTML).join('');
+            /* 随单悄悄话（2026-12-24）：未送达只留封口，送达时那一句才浮出来 */
+            var wWhisper = wmc.whisper
+              ? (wArrived
+                ? '<p class="wm-whisper">「' + XZ.esc(wmc.whisper) + '」</p>'
+                : '<p class="wm-whisper-seal">✉ 有一句悄悄话，送达时拆开</p>')
+              : '';
             items.push({ k: keyOf(m),
               h: '<div class="msg takeout" data-mid="' + XZ.esc(m.id) + '"><div class="wm-card wm-card-a" data-motif="' + XZ.takeoutMotif(XZ.takeoutShop(wmc.shopId)) + '" style="' + XZ.TakeoutPanel.toneStyle(XZ.takeoutShop(wmc.shopId)) + '" data-st="' + wSt + '">' +
                 '<div class="wm-hd wm-a-head"><span class="wm-a-bag" aria-hidden="true">' + I.takeout + '</span>' +
                 '<div class="wm-a-title"><span class="wm-lbl">外卖</span><div class="wm-shop">' + XZ.esc(wmc.shop || '外卖') + '</div>' +
                 '<div class="wm-eta">' + XZ.esc(wEta) + '</div>' +
-                (wmc.by === 'ta' ? '<span class="wm-by">' + XZ.esc(word() + ' 请你') + '</span>' : '') + '</div>' +
+                (wmc.to === 'both' ? '<span class="wm-by">咱俩一起点的</span>'
+                  : (wmc.by === 'ta' ? '<span class="wm-by">' + XZ.esc(word() + ' 请你') + '</span>' : '')) + '</div>' +
                 '<span class="wm-a-watermark" aria-hidden="true">' + XZ.takeoutMotifIcon(XZ.takeoutShop(wmc.shopId)) + '</span>' +
                 '<span class="wm-st">' + XZ.esc(wStTxt) + '</span></div>' +
                 '<div class="wm-a-body"><div class="wm-lines">' + wRows + '</div>' +
                 '<div class="wm-total"><span>合计</span><b>' + XZ.rpFen(wmc.fen || 0) + '</b></div>' +
                 (wmc.note ? '<p class="wm-note">' + XZ.esc(wmc.note) + '</p>' : '') +
+                wWhisper +
                 '<div class="wm-ft">' +
                 '<span class="wm-addr">' + XZ.esc(wmc.to === 'me' ? '送到你这边' : '送到' + word() + '那边') + '</span>' +
                 '<span class="wm-sign">' + XZ.esc(wWho) + ' · ' + wDay + '</span>' +
@@ -7764,6 +7816,14 @@
           var m = rpMsgById(id);
           var p = XZ.giftPayload(m);
           if (!p || (p.status || 'received') !== 'pending') return;
+          /* 拆纸包只揭封面，不领取（2026-12-24）：unwrapped 落进 payload 才经
+             msgKey 重画，xz:data 重来也不会把纸包盖回去；拆开后才轮到领取/拒收。 */
+          var wrapBtn = ev.target && ev.target.closest ? ev.target.closest('[data-giftwrap]') : null;
+          if (wrapBtn) {
+            ev.stopPropagation();
+            if (p.wrap && !p.unwrapped) { p.unwrapped = 1; XZ.touch(); }
+            return;
+          }
           /* 拒收是假键（2026-12-05 用户口径）：必须挡在「整卡＝领取」前面，
              否则这一下会先被那张卡自己的 click 当成领取收掉。
              点下去键**真的收起来**，安静 1.2~2.4 秒——这段时间一个字都不写，
@@ -7844,6 +7904,9 @@
       /* 面板里**此刻画的是哪一屏**（stkScrollKey 的上一拍，见 stkScrollSave）：
          点另一个组时 stk 已经换好，拿新键去存就把旧组的位标到了新组头上。 */
       var stkKey = '';
+      /* 表情面板真图取字节的代次（2026-12-24）：每次 paintStickers 加一，
+         上一屏还在排队的 IDB 读取/回填一律作废，别往已经不在文档里的 <img> 上写。 */
+      var stkImgGen = 0;
       /* 拍一拍面板记住上次停在哪一本、哪一组（跟 stk 同一条规矩）；
          mng/mgGid＝「我的」本册管理器的开合与展开的组（stk.mng/mgGid 同形）。 */
       var poke = { book: 'public', gid: '', mng: false, mgGid: '' };
@@ -8097,7 +8160,7 @@
             var pic = g.cat === '表情包' || g.cat === '图片';
             html += '<div class="stk-my-cards">' + g.list.map(function (c) {
               if (pic) {
-                return '<span class="stk-my-c"><img alt="" data-ref="' + XZ.esc(c) + '">' +
+                return '<span class="stk-my-c"><img alt="" decoding="async" data-ref="' + XZ.esc(c) + '">' +
                   '<button type="button" class="stk-my-x" data-mydel="' + g.id + '" data-myc="' + XZ.esc(c) + '" aria-label="删除这张">×</button></span>';
               }
               return '<span class="stk-my-c t"><span class="stk-my-tx">' + XZ.esc(c) + '</span>' +
@@ -8126,11 +8189,14 @@
         if (!grid.clientWidth) return;
         var cols = String(getComputedStyle(grid).gridTemplateColumns || '')
           .trim().split(/\s+/).filter(Boolean).length || 8;
+        /* 先全部量完再统一写：边量边写 gridColumn 会让每个跨格都作废一次排版（几十格卡顿源）。 */
+        var plan = [];
         cells.forEach(function (b) {
           var base = b.clientWidth, need = b.scrollWidth;
           if (!base || need <= base + 1) return;
-          b.style.gridColumn = 'span ' + Math.min(cols, Math.max(2, Math.ceil(need / base)));
+          plan.push([b, Math.min(cols, Math.max(2, Math.ceil(need / base)))]);
         });
+        plan.forEach(function (p) { p[0].style.gridColumn = 'span ' + p[1]; });
       }
       function fitThingCells(scope) {
         if (!scope) return;
@@ -8347,7 +8413,7 @@
                   return '<button class="stk p" type="button" data-pic="' + XZ.esc(r.t) + '"' +
                     ' data-kind="sticker" data-fcat="' + XZ.esc(r.cat) + '" data-fbook="' +
                     XZ.esc(bk) + '">' +
-                    '<img alt="" data-ref="' + XZ.esc(r.t) + '"></button>';
+                    '<img alt="" decoding="async" data-ref="' + XZ.esc(r.t) + '"></button>';
                 }
                 return '<button class="stk' + (sThing ? ' thing' : '') + '" type="button" data-t="' +
                   XZ.esc(r.t) + '" data-fcat="' + XZ.esc(r.cat) + '" data-fbook="' +
@@ -8442,7 +8508,7 @@
                 return '<button class="stk p" type="button" data-pic="' + XZ.esc(t) + '"' +
                   ' data-kind="' + (cur.cat === '图片' ? 'image' : 'sticker') + '"' +
                   ' data-fcat="' + XZ.esc(cur.cat) + '" data-fbook="' + XZ.esc(cur.scope || 'public') + '">' +
-                  '<img alt="" data-ref="' + XZ.esc(t) + '"></button>';
+                  '<img alt="" decoding="async" data-ref="' + XZ.esc(t) + '"></button>';
               }
               return '<button class="stk' + (thing ? ' thing' : '') + '" type="button" data-t="' + XZ.esc(t) +
                 '" data-fcat="' + XZ.esc(cur.cat) + '" data-fbook="' + XZ.esc(cur.scope || 'public') + '">' +
@@ -8513,21 +8579,44 @@
         syncStkChips(p, keepX);
         stkRowKey = rowKeyNow;
 
-        /* 真图的地址要从本机取回来；本机字节不在了别留一只空框（2026-11-30）。 */
+        /* 真图的地址要从本机取回来；本机字节不在了别留一只空框（2026-11-30）。
+           2026-12-24：IDB 读取改成并发 6 条的小池子，别一开面板把几十上百张图
+           的读取＋解码全挤在同一拍（用户报「打开表情包页面会卡顿」）。 */
         function markStkMissing(img) {
           var btn = img.parentNode;
           if (btn && btn.classList) btn.classList.add('is-missing');
         }
-        p.querySelectorAll('img[data-ref]').forEach(function (img) {
-          var ref = img.getAttribute('data-ref');
-          if (!ref) return;
-          if (/^(data:|https?:)/i.test(ref)) { img.src = ref; if (XZ.media && XZ.media.armImg) XZ.media.armImg(img); return; }
-          if (ref.indexOf(XZ.IDB_PREFIX) === 0) {
-            XZ.media.src(ref.slice(XZ.IDB_PREFIX.length)).then(function (u) {
-              if (u) img.src = u; else markStkMissing(img);
-            }).catch(function () { markStkMissing(img); });
-          } else markStkMissing(img);
-        });
+        (function fillStkImgs() {
+          var queue = [];
+          p.querySelectorAll('img[data-ref]').forEach(function (img) {
+            var ref = img.getAttribute('data-ref');
+            if (!ref) return;
+            if (/^(data:|https?:)/i.test(ref)) { img.src = ref; if (XZ.media && XZ.media.armImg) XZ.media.armImg(img); return; }
+            if (ref.indexOf(XZ.IDB_PREFIX) === 0) queue.push({ img: img, key: ref.slice(XZ.IDB_PREFIX.length) });
+            else markStkMissing(img);
+          });
+          if (!queue.length) return;
+          var gen = ++stkImgGen, cursor = 0, inflight = 0, MAX = 6;
+          function pump() {
+            while (gen === stkImgGen && inflight < MAX && cursor < queue.length) {
+              var it = queue[cursor++];
+              if (!it.img.isConnected) continue;
+              inflight++;
+              (function (it) {
+                function done() { inflight--; if (gen === stkImgGen) pump(); }
+                XZ.media.src(it.key).then(function (u) {
+                  if (gen !== stkImgGen) { done(); return; }
+                  if (it.img.isConnected) { if (u) it.img.src = u; else markStkMissing(it.img); }
+                  done();
+                }).catch(function () {
+                  if (gen === stkImgGen && it.img.isConnected) markStkMissing(it.img);
+                  done();
+                });
+              })(it);
+            }
+          }
+          pump();
+        })();
         p.querySelectorAll('[data-book]').forEach(function (b) {
           b.addEventListener('click', function () {
             var changed = stk.book !== b.dataset.book;
@@ -12865,13 +12954,14 @@
           ? '<span class="takeout-to-hint">群聊里只点自己的那份。</span>'
           : '<div class="wm-seg wm-seg-to" role="group" aria-label="点给谁">' +
             '<button type="button" data-wmto="ta"' + (wm.to === 'ta' ? ' class="on"' : '') + '>点给' + XZ.esc(XZ.taWord()) + '</button>' +
-            '<button type="button" data-wmto="me"' + (wm.to === 'me' ? ' class="on"' : '') + '>自己吃</button></div>';
+            '<button type="button" data-wmto="me"' + (wm.to === 'me' ? ' class="on"' : '') + '>自己吃</button>' +
+              '<button type="button" data-wmto="both"' + (wm.to === 'both' ? ' class="on"' : '') + '>一起点</button></div>';
         if (opts.paintRpBalance) opts.paintRpBalance();
       }
       if (ctxEl) ctxEl.addEventListener('click', function (e) {
         var b = e.target && e.target.closest ? e.target.closest('[data-wmto]') : null;
         if (!b) return;
-        wm.to = b.getAttribute('data-wmto') === 'me' ? 'me' : 'ta';
+        wm.to = ['ta', 'me', 'both'].indexOf(b.getAttribute('data-wmto')) >= 0 ? b.getAttribute('data-wmto') : 'ta';
         if (!XZ.isGroup()) wmSetPref(WM_TO_KEY, wm.to);
         if (wm.page === 'check') paintCheckout();
         else if (wm.page === 'list') paintTakeout(true);
@@ -12888,16 +12978,18 @@
          「给谁点」记本机 localStorage（不进 data）；群聊只点自己那份。 */
       var WM_TO_KEY = 'xuzika-waimai-to', WM_SHOP_KEY = 'xuzika-waimai-shop',
         WM_CART_KEY = 'xuzika-waimai-cart', WM_NOTE_KEY = 'xuzika-waimai-note',
-        WM_CAT_KEY = 'xuzika-waimai-cat';
+        WM_CAT_KEY = 'xuzika-waimai-cat',
+        /* 2026-12-24「一起点」与「随单悄悄话」：本机暂存，不进主档 */
+        WM_MYCART_KEY = 'xuzika-waimai-mycart', WM_WHISPER_KEY = 'xuzika-waimai-whisper';
       function wmPref(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
       function wmSetPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
       /* 购物车／备注／分类也记本机（不进 data）：以前只有「送到」和上次店落盘，
          切一次页或聊天重挂，挑到一半的车就没了。读的时候按现在的菜单过一遍，
          下架的菜、已不存在店的条目就地丢掉；每样最多 99 份（跟商场购物车同一上限）。 */
-      function wmLoadCart() {
+      function wmLoadCart(key) {
         var out = {};
         try {
-          var raw = JSON.parse(localStorage.getItem(WM_CART_KEY) || '{}');
+          var raw = JSON.parse(localStorage.getItem(key || WM_CART_KEY) || '{}');
           if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
           Object.keys(raw).forEach(function (sid) {
             var shop = XZ.takeoutShop(sid), src = raw[sid];
@@ -12918,14 +13010,19 @@
       }
       function wmSave() {
         wmSetPref(WM_CART_KEY, JSON.stringify(wm.carts || {}));
+        wmSetPref(WM_MYCART_KEY, JSON.stringify(wm.myCarts || {}));
         wmSetPref(WM_NOTE_KEY, wm.note || '');
+        wmSetPref(WM_WHISPER_KEY, wm.whisper || '');
         wmSetPref(WM_CAT_KEY, wm.cat || '全部');
       }
       var wm = {
         shopId: XZ.TAKEOUT_SHOPS[0].id,
-        to: wmPref(WM_TO_KEY, 'ta') === 'me' ? 'me' : 'ta',
+        to: ['ta', 'me', 'both'].indexOf(wmPref(WM_TO_KEY, 'ta')) >= 0 ? wmPref(WM_TO_KEY, 'ta') : 'ta',
         carts: wmLoadCart(),     /* { shopId: { itemId: qty } } */
+        myCarts: wmLoadCart(WM_MYCART_KEY), /* 「一起点」里我自己的那一份，同形 */
+        pickSide: 'ta',          /* 一起点时正在给谁挑：'ta' | 'me' */
         note: String(wmPref(WM_NOTE_KEY, '') || '').slice(0, 40),
+        whisper: String(wmPref(WM_WHISPER_KEY, '') || '').slice(0, 40),
         cat: wmLoadCat(),        /* 店分类筛选（2026-11-24） */
         cartOpen: false, /* 购物车明细摊开没有 */
         page: 'list',    /* 'list' | 'check' | 'hist' | 'mine' | 'now' */
@@ -12985,8 +13082,7 @@
         if (Date.now() - wmLongAt < 320) return;
         wmLongAt = Date.now();
         wmHoldStop();
-        if (!wm.carts[sid]) wm.carts[sid] = {};
-        var cart = wm.carts[sid], e = wmEntry(cart, iid), add = !e.q;
+        var cart = wmCartOf(sid), e = wmEntry(cart, iid), add = !e.q;
         wmSetEntry(cart, iid, add ? 1 : 0, e.spec, e.extra);
         /* 搜索结果是跨店的：跟 wmAddSearch 同口径把店切过去，底部合计才对得上 */
         if (isSearch) { wm.shopId = sid; wmSetPref(WM_SHOP_KEY, sid); }
@@ -13044,7 +13140,7 @@
         var shop = XZ.takeoutShop(shopId), it = XZ.takeoutItem(shopId, itemId);
         if (!shop || !it) return;
         if (XZ.careGuard && !XZ.careGuard('takeout')) return;
-        var cart = wm.carts[shopId] || {}, e = wmEntry(cart, itemId);
+        var cart = wmCartOf(shopId), e = wmEntry(cart, itemId);
         var m = XZ.wishSend(XZ.contactId(), {
           domain: 'takeout', items: [XZ.wishDishItem(it, e.q > 0 ? e.q : 1, e.spec, e.extra)],
           shopId: shop.id, shop: shop.name
@@ -13076,10 +13172,19 @@
         var d = new Date(t || Date.now());
         return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       }
-      function wmCart() {
-        if (!wm.carts[wm.shopId]) wm.carts[wm.shopId] = {};
-        return wm.carts[wm.shopId];
+      /* 「一起点」（2026-12-24）：wm.to==='both' 时两辆车各存一份，
+         pickSide 决定当前菜单行加给谁；其它档完全沿用原 wm.carts。 */
+      function wmActiveBox() {
+        return (wm.to === 'both' && wm.pickSide === 'me') ? wm.myCarts : wm.carts;
       }
+      function wmCartOf(sid, side) {
+        var box = wm.to === 'both'
+          ? (side === 'me' ? wm.myCarts : wm.carts)
+          : wmActiveBox();
+        if (!box[sid]) box[sid] = {};
+        return box[sid];
+      }
+      function wmCart() { return wmCartOf(wm.shopId); }
       function wmEntry(cart, id) {
         var v = cart && cart[id];
         if (typeof v === 'number') return { q: v, spec: '', extra: 0 };
@@ -13123,13 +13228,21 @@
           return n + (hit ? hit.f : 0);
         }, 0);
       }
-      function wmLines() {
-        var cart = wmCart(), out = [];
-        wmShop().items.forEach(function (it) {
+      function wmLinesOf(cart, shop, who) {
+        var out = [];
+        shop.items.forEach(function (it) {
           var e = wmEntry(cart, it.id);
-          if (e.q > 0) out.push({ it: it, q: e.q, spec: e.spec, extra: e.extra });
+          if (e.q > 0) out.push({ it: it, q: e.q, spec: e.spec, extra: e.extra, who: who || '' });
         });
         return out;
+      }
+      function wmLines() {
+        var shop = wmShop();
+        if (wm.to === 'both') {
+          return wmLinesOf(wm.carts[shop.id] || {}, shop, 'ta')
+            .concat(wmLinesOf(wm.myCarts[shop.id] || {}, shop, 'me'));
+        }
+        return wmLinesOf(wmCart(), shop, '');
       }
       function wmFen() {
         return wmLines().reduce(function (n, l) { return n + Math.max(0, l.it.fen + l.extra) * l.q; }, 0);
@@ -13180,9 +13293,8 @@
       function wmAddSearch(sid, id) {
         var shop = XZ.takeoutShop(sid), it = XZ.takeoutItem(sid, id);
         if (!shop || !it) return;
-        if (!wm.carts[sid]) wm.carts[sid] = {};
-        var e = wmEntry(wm.carts[sid], id);
-        wmSetEntry(wm.carts[sid], id, e.q + 1, e.spec, e.extra);
+        var cart = wmCartOf(sid), e = wmEntry(cart, id);
+        wmSetEntry(cart, id, e.q + 1, e.spec, e.extra);
         wm.shopId = sid;
         wm.cat = '全部';
         wmSetPref(WM_SHOP_KEY, sid);
@@ -13257,18 +13369,29 @@
         }).join('');
       }
 
-      function wmStepHTML(shopId, it, q) {
+      function wmStepHTML(shopId, it, q, side) {
+        var sd = side || (wm.to === 'both' ? wm.pickSide : '');
+        var attr = sd ? ' data-wmside="' + sd + '"' : '';
         return '<span class="wm-step">' +
           (q > 0
             ? '<button type="button" class="wm-dec" data-wmdec="' + XZ.esc(it.id) + '"' +
-              ' data-wmcartshop="' + XZ.esc(shopId) + '"' +
+              ' data-wmcartshop="' + XZ.esc(shopId) + '"' + attr +
               ' aria-label="减一份 ' + XZ.esc(it.name) + '" title="减一份">−</button>' +
               '<b aria-label="已选 ' + q + ' 份">' + q + '</b>'
             : '') +
           '<button type="button" class="wm-inc" data-wminc="' + XZ.esc(it.id) + '"' +
-          ' data-wmcartshop="' + XZ.esc(shopId) + '"' +
+          ' data-wmcartshop="' + XZ.esc(shopId) + '"' + attr +
           ' aria-label="加一份 ' + XZ.esc(it.name) + '" title="加一份">+</button>' +
           '</span>';
+      }
+      /* 「一起点」专属：只换菜单行加给谁，不改行高与两列布局 */
+      function wmSideSegHTML() {
+        if (wm.to !== 'both') return '';
+        return '<div class="wm-side" role="group" aria-label="这一份给谁挑">' +
+          '<button type="button" data-wmsidepick="ta"' + (wm.pickSide === 'ta' ? ' class="on"' : '') +
+          '>先给' + XZ.esc(XZ.taWord()) + '挑</button>' +
+          '<button type="button" data-wmsidepick="me"' + (wm.pickSide === 'me' ? ' class="on"' : '') +
+          '>再给自己挑</button></div>';
       }
       function wmMenuRows() {
         var cart = wmCart(), shop = wmShop();
@@ -13544,20 +13667,27 @@
          也能一键切到那家店接着挑。⚠ 这里不新建第二套加减逻辑，走同一支 data-wm*。 */
       function wmCartDetailHTML() {
         var groups = [];
+        var boxes = wm.to === 'both'
+          ? [{ box: wm.carts, who: 'ta', label: '给' + XZ.taWord() + '的' },
+             { box: wm.myCarts, who: 'me', label: '我自己的' }]
+          : [{ box: wm.carts, who: '', label: '' }];
         XZ.takeoutShops().forEach(function (s) {
-          var cart = wm.carts[s.id], lines = [];
-          if (!cart) return;
-          s.items.forEach(function (it) {
-            var e = wmEntry(cart, it.id);
-            if (e.q > 0) lines.push({ it: it, q: e.q, spec: e.spec, extra: e.extra });
+          boxes.forEach(function (b) {
+            var cart = b.box[s.id], lines = [];
+            if (!cart) return;
+            s.items.forEach(function (it) {
+              var e = wmEntry(cart, it.id);
+              if (e.q > 0) lines.push({ it: it, q: e.q, spec: e.spec, extra: e.extra, who: b.who });
+            });
+            if (lines.length) groups.push({ s: s, lines: lines, who: b.who, label: b.label });
           });
-          if (lines.length) groups.push({ s: s, lines: lines });
         });
         var body = groups.length ? groups.map(function (g) {
           var cnt = g.lines.reduce(function (n, l) { return n + l.q; }, 0);
           var fen = g.lines.reduce(function (n, l) { return n + Math.max(0, l.it.fen + l.extra) * l.q; }, 0);
           return '<div class="wm-cgroup" style="' + wmToneStyle(g.s) + '">' +
-            '<div class="wm-chead"><b>' + XZ.esc(g.s.name) + '</b>' +
+            '<div class="wm-chead"><b>' + XZ.esc(g.s.name) +
+            (g.label ? '<i class="wm-who">' + XZ.esc(g.label) + '</i>' : '') + '</b>' +
             '<span>' + cnt + ' 件 · ' + XZ.rpFen(fen) + '</span>' +
             '<button type="button" data-wmjump="' + XZ.esc(g.s.id) + '">去这家</button>' +
             '<button type="button" class="wm-cx" data-wmclearshop="' + XZ.esc(g.s.id) + '">清空</button></div>' +
@@ -13568,7 +13698,7 @@
                 '<button type="button" class="wm-crow-share" data-wmshare="' + XZ.esc(l.it.id) +
                 '" data-wmshareshop="' + XZ.esc(g.s.id) + '"' +
                 ' aria-label="发给 ' + XZ.esc(XZ.taWord()) + ' 看看" title="发给他看">' + I.share + '</button>' +
-                wmStepHTML(g.s.id, l.it, l.q) + '</div>';
+                wmStepHTML(g.s.id, l.it, l.q, g.who) + '</div>';
             }).join('') + '</div>';
         }).join('') : '<p class="wm-empty">车里还是空的。</p>';
         return '<div class="wm-cartdetail"' + (wm.cartOpen ? '' : ' hidden') + '>' +
@@ -13761,6 +13891,7 @@
             '<div class="wm-shops">' + wmShopChips() + '</div></div>' +
             wmShopHeadHTML(shop, shopMeta) +
             '<div class="wm-menu-head"><b>' + (shop.custom ? '我上传的菜' : '今日菜单') + '</b><span>' + menuItems.length + ' 道</span></div>' +
+            wmSideSegHTML() +
             '<div class="wm-menu" style="' + wmToneStyle(shop) + '">' + wmMenuRows() + '</div>';
         var wmTools =
           (wm.page === 'now' ? '' :
@@ -13782,7 +13913,8 @@
             ? '<p class="wm-hint">群聊里只点自己的那份。</p>'
             : '<div class="wm-seg wm-seg-to" role="group" aria-label="点给谁">' +
               '<button type="button" data-wmto="ta"' + (wm.to === 'ta' ? ' class="on"' : '') + '>点给' + XZ.esc(XZ.taWord()) + '</button>' +
-              '<button type="button" data-wmto="me"' + (wm.to === 'me' ? ' class="on"' : '') + '>自己吃</button></div>')) +
+              '<button type="button" data-wmto="me"' + (wm.to === 'me' ? ' class="on"' : '') + '>自己吃</button>' +
+              '<button type="button" data-wmto="both"' + (wm.to === 'both' ? ' class="on"' : '') + '>一起点</button></div>')) +
           browse +
           '</div>' +
           wmFootHTML();
@@ -13857,7 +13989,7 @@
         });
         p.querySelectorAll('[data-wmto]').forEach(function (b) {
           b.addEventListener('click', function () {
-            wm.to = b.getAttribute('data-wmto') === 'me' ? 'me' : 'ta';
+            wm.to = ['ta', 'me', 'both'].indexOf(b.getAttribute('data-wmto')) >= 0 ? b.getAttribute('data-wmto') : 'ta';
             if (!XZ.isGroup()) wmSetPref(WM_TO_KEY, wm.to);
             paintTakeout(true);
           });
@@ -13900,9 +14032,14 @@
         function cartOf(el) {
           var sid = el.getAttribute && el.getAttribute('data-wmcartshop');
           if (!sid || !XZ.takeoutShop(sid)) return wmCart();
-          if (!wm.carts[sid]) wm.carts[sid] = {};
-          return wm.carts[sid];
+          return wmCartOf(sid, el.getAttribute && el.getAttribute('data-wmside'));
         }
+        p.querySelectorAll('[data-wmsidepick]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            wm.pickSide = b.getAttribute('data-wmsidepick') === 'me' ? 'me' : 'ta';
+            paintTakeout(true);
+          });
+        });
         p.querySelectorAll('[data-wminc]').forEach(function (b) {
           b.addEventListener('click', function () {
             if (wmEatClick()) return;
@@ -13964,12 +14101,16 @@
             var id = b.getAttribute('data-wmclearshop') || '';
             if (!XZ.takeoutShop(id)) return;
             wm.carts[id] = {};
+            wm.myCarts[id] = {};
+            wmSave();
             paintTakeout(true);
           });
         });
         var clr = p.querySelector('[data-act="wm-clear"]');
         if (clr) clr.addEventListener('click', function () {
           wm.carts[wm.shopId] = {};
+          wm.myCarts[wm.shopId] = {};
+          wmSave();
           paintTakeout(true);
         });
         var chk = p.querySelector('[data-act="wm-check"]');
@@ -14003,12 +14144,21 @@
         var shop = wmShop(), lines = wmLines(), fen = wmFen();
         var group = XZ.isGroup();
         var short = XZ.rpWallet(XZ.contactId()).my < fen;
-        var rows = lines.map(function (l) {
+        var rowHTML = function (l) {
           return '<div class="wm-row"><span class="wm-row-art" aria-hidden="true">' + wmArtHTML(l.it) + '</span>' +
             '<span class="wm-nm">' + XZ.esc(l.it.name) + (l.spec ? '<small class="wm-item-spec">' + XZ.esc(l.spec) + '</small>' : '') + '</span>' +
             '<span class="wm-qt">×' + l.q + '</span>' +
             '<span class="wm-pr">' + XZ.rpFen(Math.max(0, l.it.fen + l.extra) * l.q) + '</span></div>';
-        }).join('');
+        };
+        /* 「一起点」结算页分两栏：给 TA 的、我自己的，各自条目与合计仍在一单里 */
+        var rows;
+        if (wm.to === 'both') {
+          var seat = function (who, label) {
+            var sub = lines.filter(function (l) { return l.who === who; });
+            return sub.length ? '<div class="wm-seat"><b>' + XZ.esc(label) + '</b></div>' + sub.map(rowHTML).join('') : '';
+          };
+          rows = seat('ta', '给' + XZ.taWord() + '的') + seat('me', '我自己的');
+        } else rows = lines.map(rowHTML).join('');
         p.innerHTML =
           '<div class="stk-hd">' +
           '<button class="stk-x" type="button" data-act="wm-back">‹ 再挑挑</button>' +
@@ -14021,8 +14171,10 @@
             ? '<p class="wm-hint">群聊里只点自己的那份。</p>'
             : '<div class="wm-seg wm-seg-to" role="group" aria-label="送到哪">' +
               '<button type="button" data-wmto="ta"' + (wm.to === 'ta' ? ' class="on"' : '') + '>点给' + XZ.esc(XZ.taWord()) + '</button>' +
-              '<button type="button" data-wmto="me"' + (wm.to === 'me' ? ' class="on"' : '') + '>自己吃</button></div>')) +
-          '<div class="wm-delivery"><span>送到' + (group ? '你这边' : (wm.to === 'me' ? '你这边' : XZ.esc(XZ.taWord()) + ' 那边')) + '</span>' +
+              '<button type="button" data-wmto="me"' + (wm.to === 'me' ? ' class="on"' : '') + '>自己吃</button>' +
+              '<button type="button" data-wmto="both"' + (wm.to === 'both' ? ' class="on"' : '') + '>一起点</button></div>')) +
+          '<div class="wm-delivery"><span>' + (wm.to === 'both' ? '咱俩各点各的 · 一起送到'
+            : '送到' + (group ? '你这边' : (wm.to === 'me' ? '你这边' : XZ.esc(XZ.taWord()) + ' 那边'))) + '</span>' +
           '<span>下单后开始准备</span></div>' +
           '<div class="wm-check-shop" data-motif="' + XZ.takeoutMotif(shop) + '" style="' + wmToneStyle(shop) + '"><span class="wm-shop-ico" aria-hidden="true">' + XZ.esc(wmShopEmoji(shop)) + '</span>' +
           '<div><b>' + XZ.esc(shop.name) + '</b><small>' + XZ.esc(shop.note || '') + '</small></div></div>' +
@@ -14035,6 +14187,14 @@
             return '<button type="button" data-wmpick="' + XZ.esc(s) + '"' +
               (on ? ' class="on"' : '') + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + XZ.esc(s) + '</button>';
           }).join('') + '</div></div>' +
+          /* 随单悄悄话（2026-12-24）：与给店家的备注分开，不进小票的备注行，
+             送达时才在聊天小票上展开；自己吃或群聊没有这句。 */
+          (!group && wm.to !== 'me'
+            ? '<div class="wm-note-sec wm-whisper-sec"><label class="wm-field"><span class="rp-sec-t">给 ' + XZ.esc(XZ.taWord()) + ' 的一句话</span>' +
+              '<input class="rp-input" id="wmWhisper" type="text" maxlength="40" autocomplete="off"' +
+              ' placeholder="打开小票时才看得见……" value="' + XZ.esc(wm.whisper) + '"></label>' +
+              '<p class="wm-whisper-tip">这句不发给店家，等送到时再浮出来。</p></div>'
+            : '') +
           '<div class="wm-total"><span>合计</span><b>' + XZ.rpFen(fen) + '</b></div>' +
           (short
             ? '<p class="wm-warn">余额不够，差额会记在账上，这顿照点。</p>'
@@ -14058,13 +14218,15 @@
         });
         p.querySelectorAll('[data-wmto]').forEach(function (b) {
           b.addEventListener('click', function () {
-            wm.to = b.getAttribute('data-wmto') === 'me' ? 'me' : 'ta';
+            wm.to = ['ta', 'me', 'both'].indexOf(b.getAttribute('data-wmto')) >= 0 ? b.getAttribute('data-wmto') : 'ta';
             if (!XZ.isGroup()) wmSetPref(WM_TO_KEY, wm.to);
             paintCheckout();
           });
         });
         var note = p.querySelector('#wmNote');
         if (note) note.addEventListener('input', function () { wm.note = note.value || ''; wmSave(); });
+        var whisper = p.querySelector('#wmWhisper');
+        if (whisper) whisper.addEventListener('input', function () { wm.whisper = whisper.value || ''; wmSave(); });
         p.querySelectorAll('[data-wmpick]').forEach(function (b) {
           b.addEventListener('click', function () {
             var pick = b.getAttribute('data-wmpick') || '';
@@ -14213,20 +14375,23 @@
         lines.forEach(function (l) {
           var unit = Math.max(0, l.it.fen + l.extra);
           fen += unit * l.q;
-          items.push({ id: l.it.id, name: l.it.name, emoji: l.it.emoji, art: l.it.art || '', fen: unit, baseFen: l.it.fen, extra: l.extra, qty: l.q, spec: l.spec || '', imgRef: l.it.imgRef || '' });
+          items.push({ id: l.it.id, name: l.it.name, emoji: l.it.emoji, art: l.it.art || '', fen: unit, baseFen: l.it.fen, extra: l.extra, qty: l.q, spec: l.spec || '', imgRef: l.it.imgRef || '', who: l.who || '' });
         });
         var cid = XZ.contactId();
         var to = XZ.isGroup() ? 'me' : wm.to;
+        var whisper = (!XZ.isGroup() && to !== 'me') ? (wm.whisper || '').trim().slice(0, 40) : '';
         var stepAt = XZ.takeoutPlan();
         var o = XZ.takeoutAdd(cid, {
           id: XZ.uid('wm'), shopId: shop.id, shop: shop.name,
-          items: items, fen: fen, note: (wm.note || '').trim(), to: to,
+          items: items, fen: fen, note: (wm.note || '').trim(), whisper: whisper, to: to,
           placedAt: Date.now(), stepAt: stepAt, status: 'placed', replied: false
         });
         /* 余额不足也照点（可透支为负）——与礼物/红包同一条口径。 */
         XZ.rpWalletAdd('my', -fen, cid);
         wm.carts[shop.id] = {};
+        wm.myCarts[shop.id] = {};
         wm.note = '';
+        wm.whisper = '';
         wmSave();   /* 下单即清车与备注，本机也跟着清；下次重开不该见到已付的那单 */
         wm.page = 'list';
         /* 先收面板再落消息：贴底落在最终布局上（sendGift 同一条课）。 */
@@ -14236,14 +14401,15 @@
           kind: 'takeout',
           takeout: {
             id: o.id, shopId: shop.id, shop: shop.name, items: items, fen: fen,
-            note: o.note, to: to, stepAt: stepAt, status: 'placed',
+            note: o.note, whisper: whisper, to: to, stepAt: stepAt, status: 'placed',
             placedAt: o.placedAt, arrivedAt: 0
           }
         }, cid);
         XZ.touch();
         /* 下单卡片落定后，TA 按场景概率补一句：给 TA 点=out；自己点=me。 */
-        if (XZ.sceneSay) XZ.sceneSay('takeout', cid, { dir: to === 'ta' ? 'out' : 'me', delay: 1400 + Math.floor(Math.random() * 1600) });
-        XZ.toast(to === 'me' ? '下单了，等它送到' : '给' + XZ.taWord() + '点好了，等它送到');
+        if (XZ.sceneSay) XZ.sceneSay('takeout', cid, { dir: to === 'both' ? 'out' : (to === 'ta' ? 'out' : 'me'), delay: 1400 + Math.floor(Math.random() * 1600) });
+        XZ.toast(to === 'both' ? '一起点好了，等它送到'
+          : (to === 'me' ? '下单了，等它送到' : '给' + XZ.taWord() + '点好了，等它送到'));
       }
 
 
@@ -14258,7 +14424,8 @@
         state: function () {
           return {
             page: wm.page, shopId: wm.shopId, cat: wm.cat, q: wm.q,
-            searchOpen: wm.searchOpen, note: wm.note, cartOpen: wm.cartOpen, to: wm.to
+            searchOpen: wm.searchOpen, note: wm.note, whisper: wm.whisper,
+            cartOpen: wm.cartOpen, to: wm.to, pickSide: wm.pickSide
           };
         },
         restore: function (s) {
@@ -14268,8 +14435,10 @@
             wm.q = String(s.q || '');
             wm.searchOpen = !!s.searchOpen;
             wm.note = String(s.note || '').slice(0, 40);
+            wm.whisper = String(s.whisper || '').slice(0, 40);
+            wm.pickSide = s.pickSide === 'me' ? 'me' : 'ta';
             wm.cartOpen = !!s.cartOpen;
-            wm.to = s.to === 'me' ? 'me' : 'ta';
+            wm.to = ['ta', 'me', 'both'].indexOf(s.to) >= 0 ? s.to : 'ta';
             wm.page = s.page === 'check' ? 'check' : s.page === 'hist' ? 'hist'
               : s.page === 'mine' ? 'mine' : 'list';
           } else wm.page = 'list';

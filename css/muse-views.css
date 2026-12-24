@@ -1062,7 +1062,7 @@ html[data-theme="night"] .sheet-ft .pbtn.wide{background:var(--tint);color:var(-
 }
 @media (hover:hover){.stk:hover{box-shadow:inset 0 0 0 1.5px var(--text-3)}}
 .stk:active{transform:scale(.94)}
-.stk.thing{font-family:var(--f-sans);font-size:20px;padding:7px 0;filter:saturate(.78) contrast(.96)}
+.stk.thing{font-family:var(--f-sans);font-size:20px;padding:7px 0}
 /* 真图（表情包 / 图片两类）：格子要方，图铺满。
    一行几格**跟着面板宽度长**（2026-11-18 用户报「一行四个太少了」）：
    固定 4 列在 430 的壳里一格 100px、全屏后一格 150px，翻两屏才看完一组；
@@ -1767,13 +1767,6 @@ html[data-theme="night"] .sheet-ft .pbtn.wide{background:var(--tint);color:var(-
 
 /* ---------- 抽屉面板（2026-11-29 起只有一面：联系人目录就在列表顶上） ---------- */
 .dw-pane{display:flex;flex-direction:column;flex:1;min-height:0}
-.dw-add{
-  position:absolute;right:12px;top:calc(11px + var(--xzk-safe-top,0px));
-  appearance:none;border:0;background:transparent;cursor:pointer;
-  font-family:var(--f-sans);font-size:12px;letter-spacing:.04em;color:var(--text);
-  padding:5px 9px;border-radius:999px;
-}
-@media (hover:hover){.dw-add:hover{background:var(--tint)}}
 .dw-clist{
   flex:1;min-height:0;overflow-y:auto;
   display:flex;flex-direction:column;gap:6px;
@@ -1798,11 +1791,6 @@ html[data-theme="night"] .sheet-ft .pbtn.wide{background:var(--tint);color:var(-
   color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .c-sub{font-size:11px;color:var(--text-3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.c-now{
-  flex:0 0 auto;font-family:var(--f-sans);font-size:9.5px;letter-spacing:.06em;
-  color:var(--text);background:var(--tint);
-  padding:2px 8px;border-radius:999px;
-}
 .c-edit{
   appearance:none;border:0;background:transparent;cursor:pointer;flex:0 0 auto;
   width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--text-4);
@@ -2770,7 +2758,7 @@ html[data-theme="night"] .sheet-ft .pbtn.wide{background:var(--tint);color:var(-
 .pf-dc .t{display:flex;align-items:center;gap:8px}
 .pf-dc .t svg{width:17px;height:17px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;color:var(--text-3)}
 .pf-dc .t b{font-family:var(--f-serif);font-size:13.5px;font-weight:600;letter-spacing:.14em}
-.pf-dc .s{font-family:var(--f-sans);font-size:9.5px;letter-spacing:.06em;color:var(--text-4)}
+.pf-dc .s{font-family:var(--f-sans);font-size:11px;letter-spacing:.06em;color:var(--text-4)}
 .pf-dc.on{box-shadow:inset 0 0 0 1.5px var(--frost),var(--shadow-1),inset 0 1px 0 var(--paper-edge)}
 
 /* ---- 入口下面的面板：不换页，就地换内容 ----
@@ -3057,7 +3045,7 @@ textarea.input{min-height:56px;resize:none}
 }
 .pf-card2{background:linear-gradient(160deg,var(--tint),var(--paper) 64%);cursor:pointer}
 .pf-card-t{margin:0;font-family:var(--f-serif);font-size:16px;font-weight:600;letter-spacing:.08em;color:var(--text)}
-.pf-card-s{margin:4px 0 0;font-family:var(--f-sans);font-size:9.5px;letter-spacing:.06em;color:var(--text-4)}
+.pf-card-s{margin:4px 0 0;font-family:var(--f-sans);font-size:11px;letter-spacing:.06em;color:var(--text-4)}
 .pf-daily{
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;
   margin:12px 0 0;font-family:var(--f-fang);font-size:13px;line-height:1.85;color:var(--text-2);
@@ -10510,10 +10498,17 @@ html[data-weather="glow"] .cx[data-wx-bub="auto"],.cx[data-wx-bub="glow"],
 html[data-weather="clear"] .cx[data-wx-bub="auto"],.cx[data-wx-bub="clear"]{
   --wxb-tex:url('../assets/wxbub/glow.png')}
 
-/* 统一上墙：颜色吃 --bub-op，圆角仍吃色板那一档，字色按档给。 */
-html:not([data-bub-css="1"]):not([data-user-css="1"]) .cx[data-wx-bub] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
+/* 统一上墙：天气色相 ＋ 玻璃透明度（2026-12-24 修）。
+   透明玻璃开时，天气气泡只负责「底色色相＋纹理」，透明度/模糊吃玻璃令牌
+   --glass-bub-pct（玻璃浓度×气泡透明度滑杆）；关掉玻璃时 --glass-bub-pct 摘掉，
+   回落到 --bub-op（96%）＝原样实底。原来这里写死 --bub-op，配合下方
+   :not(#xz-no-such-id) 的高权重把 v491 玻璃整段盖掉，天气气泡就变成 96% 实底了
+   （用户实报「聊天页面和消息没有透明玻璃效果的了」）。
+   ⚠ 选择器里的 :not(#xz-no-such-id) 是为了压过 v491 的 #app 玻璃规则、保住天气色相与
+     纹理（玻璃的 backdrop-filter 仍从 v491 那层继承），别删。 */
+html:not([data-bub-css="1"]):not([data-user-css="1"]):not(#xz-no-such-id) .cx[data-wx-bub] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   position:relative;color:var(--wxb-ink,#292929);
-  background-color:color-mix(in srgb,var(--wxb-a,#fff) var(--bub-op,96%),transparent);
+  background-color:color-mix(in srgb,var(--wxb-a,#fff) var(--glass-bub-pct,var(--bub-op,96%)),transparent);
   background-image:var(--wxb-tex,none),var(--wxb-hi,none);
   background-size:220px 220px,auto;
   background-position:center,center;
@@ -10523,29 +10518,29 @@ html:not([data-bub-css="1"]):not([data-user-css="1"]) .cx[data-wx-bub] .msg-bubb
   box-shadow:inset 0 0 0 1px var(--wxb-line,rgba(48,58,64,.28)),
     inset 0 2px 0 -1px var(--wxb-glint,rgba(255,255,255,.5)),
     0 3px 14px var(--wxb-shadow,rgba(30,40,50,.1))}
-html:not([data-bub-css="1"]):not([data-user-css="1"]) .cx[data-wx-bub] .msg.msg-out .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
+html:not([data-bub-css="1"]):not([data-user-css="1"]):not(#xz-no-such-id) .cx[data-wx-bub] .msg.msg-out .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   color:var(--wxb-ink,#292929);
-  background-color:color-mix(in srgb,var(--wxb-b,#eee) var(--bub-op,96%),transparent)}
+  background-color:color-mix(in srgb,var(--wxb-b,#eee) var(--glass-bub-pct,var(--bub-op,96%)),transparent)}
 
 /* ⚠ 2026-11-28 用户实报「我的气泡还是有墨环，联系人的没有」：
    1px 环在灰底（我）上是一道明显白边、在白底（TA）上完全隐形——只要留环，
    两枚就永远不一致。无天气档＝默认外观，跟 winter.css 一样把环整条去掉，
    只留外阴影。天气主题各档的环保留（有底色时环是合理的描边）。
    夜里那条浅环照旧（深底上不留环气泡会糊成一片）。 */
-html:not([data-bub-css="1"]):not([data-user-css="1"]) .cx[data-wx-bub="none"] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
+html:not([data-bub-css="1"]):not([data-user-css="1"]):not(#xz-no-such-id) .cx[data-wx-bub="none"] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   box-shadow:0 3px 14px var(--wxb-shadow,rgba(30,40,50,.1))}
 
 /* 夜里：底色压到纸的暗端、字提亮、内环退成一层霜。
    混色比例按档给（--wxb-na/nb，雪 36% 最亮、雷雨 48% 最深），
    夜里切档也看得出来；仍守深色基调，不把夜页面点亮。 */
-html[data-theme="night"]:not([data-bub-css="1"]):not([data-user-css="1"]) .cx[data-wx-bub] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
+html[data-theme="night"]:not([data-bub-css="1"]):not([data-user-css="1"]):not(#xz-no-such-id) .cx[data-wx-bub] .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
   color:#ededed;
-  background-color:color-mix(in srgb,var(--wxb-a,#fff) var(--wxb-na,28%),#17191b);
+  background-color:color-mix(in srgb,color-mix(in srgb,var(--wxb-a,#fff) var(--wxb-na,28%),#17191b) var(--glass-bub-pct,100%),transparent);
   /* 夜里不叠素材纹理：白纹落在深底上会变成一张贴纸，留渐变就够。 */
   background-image:none,linear-gradient(180deg,rgba(255,255,255,.08),transparent 60%);
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 4px 18px rgba(0,0,0,.3)}
-html[data-theme="night"]:not([data-bub-css="1"]):not([data-user-css="1"]) .cx[data-wx-bub] .msg.msg-out .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
-  background-color:color-mix(in srgb,var(--wxb-b,#eee) var(--wxb-nb,25%),#191b1d)}
+html[data-theme="night"]:not([data-bub-css="1"]):not([data-user-css="1"]):not(#xz-no-such-id) .cx[data-wx-bub] .msg.msg-out .msg-bubble:is(:not(.pic):not(.voice):not(.divine):not(.stk):not(.dots):not(.askc):not(.cr-list):not(.svyc):not(.calmc):not(.invitec)){
+  background-color:color-mix(in srgb,color-mix(in srgb,var(--wxb-b,#eee) var(--wxb-nb,25%),#191b1d) var(--glass-bub-pct,100%),transparent)}
 
 /* 面板里那排小圆点：只作识别，别拿它当气泡预览。 */
 .dk-wxchip{padding:5px 10px}
@@ -12549,10 +12544,10 @@ html[data-theme="night"] .wf--caption{background:rgba(18,18,18,.95)}
 /* ============ v189 · 侧栏联系人目录：一行一位（2026-11-29） ============
    用户两句：「点击切换联系人的外框为什么是蓝色」「没有原来切换联系人的完整全部功能，
    不能设计成一行一个联系人吗」——v184 那排横头像撤掉，换回联系人本来的样子：
-   列表顶上直接一行一位（头像／名字／最后一句／当前／改），「＋ 新的」在节头右侧。
-   当前这一位**不用任何色相**：行底 `--accent-soft`（中性 8% 墨）＋名字 500＋「当前」小字，
+   列表顶上直接一行一位（头像／名字／最后一句／改）；2026-12-24 删掉「＋ 新的」与「当前」小字。
+   当前这一位**不用任何色相**：行底 `--accent-soft`（中性 8% 墨）＋名字 500，
    冰蓝在这块彻底退场（2026-11-21「底栏那枚蓝色很突兀」同一条口径）。
-   ⚠ 钩子全留：#dwClist / .c-row / .c-main / .c-now / .c-edit / .dw-add[data-act=add]；
+   ⚠ 钩子：2026-12-24 起 .c-now 随用户圈图删掉，.dw-add 只留「＋」图标；#dwClist / .c-row / .c-main / .c-edit 仍留。
      旧的联系人那一面（.dw-chd / .dw-back / 两面切换）随 v189 退场。
    ⚠ 行名无衬线 15.5/400（v56：本机宋体只有 Heavy，衬线 600 伤眼）；只有当前行抬到 500。 */
 .dw-topbar .who{cursor:default}
@@ -12567,12 +12562,6 @@ html[data-theme="night"] .wf--caption{background:rgba(18,18,18,.95)}
   font-family:var(--f-sans);font-size:11px;font-weight:500;
   letter-spacing:.12em;color:var(--text-3);
 }
-.dw-cbook-hd .dw-add{
-  top:auto;right:auto;
-  padding:4px 2px;border-radius:8px;background:none;
-  font-size:11px;letter-spacing:.02em;color:var(--text-2);
-}
-@media (hover:hover){.dw-cbook-hd .dw-add:hover{background:none;color:var(--text)}}
 
 .dw-cbook .dw-clist{
   flex:none;min-height:0;overflow:visible;
@@ -12585,10 +12574,6 @@ html[data-theme="night"] .wf--caption{background:rgba(18,18,18,.95)}
   letter-spacing:.01em;color:var(--text);
 }
 .dw-cbook .c-sub{font-size:11px;color:var(--text-4)}
-.dw-cbook .c-now{
-  font-family:var(--f-sans);font-size:9.5px;font-weight:400;letter-spacing:.04em;
-  color:var(--text-2);background:var(--tint);
-}
 /* 未读条数（2026-12-03）：跟浮窗 / 小球那枚 .wf-badge 同一副墨底白字，
    不引新色相；今天这一位在「当前」胶囊左边一枚，99+ 封顶。 */
 .dw-cbook .c-un{
@@ -12612,8 +12597,6 @@ html[data-theme="night"] .wf--caption{background:rgba(18,18,18,.95)}
 #takeoutPanel .gm-empty{font-size:12px;line-height:1.7}
 #takeoutPanel .gm-field > span:first-child{font-size:12px}
 #takeoutPanel .stk-hd .stk-t{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* 非当前行那枚 .c-now 是空节点：不给它留一枚空胶囊（旧面板里看着像一道灰杠）。 */
-.dw-cbook .c-now:empty{display:none}
 
 /* ===================== v170 · 虚拟精神体：灰底托白纸（2026-11-29） =====================
    用户：「这个页面 ui 太白了不好看」。真因不是白不够，是**底和纸被压成同一档近白**：
@@ -13038,8 +13021,6 @@ html:not([data-bg="user"]) body[data-view="spirit"] .app::before{background:var(
 .sppage .sp-rd-sep i{flex:1;height:1px;background:var(--edge-hair)}
 /* 触屏热区（v155 同一条）：字小、钮小，别让手指去点 11px 的字。
    扩的是 ::after 的命中区，不改排版与视觉。 */
-.dw-cbook-hd .dw-add{position:relative}
-.dw-cbook-hd .dw-add::after{content:'';position:absolute;inset:-9px -8px;border-radius:10px}
 .dw-cbook .c-edit{position:relative}
 .dw-cbook .c-edit::after{content:'';position:absolute;inset:-8px -4px;border-radius:14px}
 
@@ -24584,7 +24565,6 @@ html[data-theme="night"] .dw-hero-ava{filter:drop-shadow(0 6px 14px rgba(0,0,0,.
   font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:.08em;
   color:#6f6c72;
 }
-.dw-cbook-hd .dw-add{font-size:11px;letter-spacing:.02em;color:#7a777d}
 .dw-cbook .dw-clist{padding:0 6px 4px;gap:2px;flex:1 1 auto;min-height:0;overflow-y:auto}
 .drawer-list .dw-cbook .c-row{
   display:flex;align-items:center;gap:0;
@@ -24619,11 +24599,6 @@ html[data-theme="night"] .dw-hero-ava{filter:drop-shadow(0 6px 14px rgba(0,0,0,.
 .dw-cbook .c-gl.is-empty{background:transparent;box-shadow:none;color:var(--text-4)}
 .dw-cbook .c-gl:hover{background:transparent;box-shadow:none;color:var(--text)}
 .dw-cbook .c-row.on .c-gl{background:transparent;box-shadow:none;color:rgba(34,32,36,.62)}
-.dw-cbook .c-now{
-  font-size:9.5px;letter-spacing:.06em;padding:0;
-  background:transparent;box-shadow:none;color:var(--text-3);
-}
-.drawer-list .dw-cbook .c-row.on .c-now{color:rgba(34,32,36,.62)}
 .drawer-list .dw-cbook .c-edit{
   width:26px;height:36px;border-radius:12px;
   color:var(--text-3);background:transparent;
@@ -24636,7 +24611,6 @@ html[data-theme="night"] .drawer-list .dw-cbook .c-row.on{background:rgba(255,25
 html[data-theme="night"] .drawer-list .dw-cbook .c-row.on:hover{background:rgba(255,255,255,.24)}
 html[data-theme="night"] .dw-cbook .c-nm{color:var(--text)}
 html[data-theme="night"] .drawer-list .dw-cbook .c-row.on .c-gl,
-html[data-theme="night"] .drawer-list .dw-cbook .c-row.on .c-now,
 html[data-theme="night"] .drawer-list .dw-cbook .c-row.on .c-edit{color:rgba(255,255,255,.78)}
 
 /* —— 分组章题：与 .pcard-hd 同一副小字节奏，底线一根实线 —— */
@@ -25313,7 +25287,7 @@ html[data-feat-radio="0"] .drawer-item[data-k="radio"]{display:none!important}
 
 /* TA 的日记（监视页签） */
 .dia-people{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px}
-.dia-p{padding:6px 12px;border-radius:999px;border:1px solid var(--edge-hair);background:var(--card-2);color:var(--text);font:inherit;font-size:12.5px}
+.dia-p{padding:6px 12px;border-radius:999px;border:1px solid var(--edge-hair);background:var(--card-2);color:var(--text);font:inherit;font-size:12.5px;line-height:1.3;white-space:nowrap}
 .dia-p.on{background:var(--tint);border-color:transparent;font-weight:600}
 .dia-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .dia-nav .pbtn{padding:6px 10px;font-size:12px}
@@ -25322,11 +25296,11 @@ html[data-feat-radio="0"] .drawer-item[data-k="radio"]{display:none!important}
 .dia-sheet{min-height:220px}
 .dia-paper{position:relative;padding:18px 18px 20px;border-radius:12px;background:var(--paper,var(--card));border:1px solid var(--edge-hair);box-shadow:var(--shadow-1);font-family:var(--f-kai,var(--f-sans))}
 .dia-phd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-family:var(--f-sans)}
-.dia-mood{font-size:10.5px;letter-spacing:.14em;color:var(--text-3)}
-.dia-seen{font-size:10px;padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--text-3);letter-spacing:.08em}
+.dia-mood{font-size:11px;letter-spacing:.14em;color:var(--text-3)}
+.dia-seen{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--text-3);letter-spacing:.08em}
 .dia-title{margin:0 0 12px;font-size:17px;font-weight:600;letter-spacing:.02em;color:var(--text)}
 .dia-lines{display:flex;flex-direction:column;gap:10px}
-.dia-p{margin:0;font-size:14.5px;line-height:1.85;color:var(--text);word-break:break-word}
+.dia-line{margin:0;font-size:14.5px;line-height:1.85;color:var(--text);word-break:break-word}
 .dia-sign{margin-top:16px;text-align:right;font-size:13px;color:var(--text-3)}
 .dia-empty{margin:18px 0;font-size:13px;color:var(--text-3);text-align:center}
 .dia-foot{margin-top:10px}
@@ -28108,8 +28082,8 @@ html[data-glass="1"] :is(
   .sp-stage, .sp-idcard, .sp-set-card, .sp-hi, .sp-line-it, .gs-one,
   .shop-panel .gm-item, .share-card, .care-rest-card, .wv-card, .wish-card,
   .xz-upd-panel, .lk-cc-pv, .pt-paper-in, .calm-fog-hint, .askh-back, .askh-bank-form,
-  .gp-hero, .gp-chap, .paper-peek .paper-peek-in, .stk-panel .stk,
-  .lib-card, .lib-group, .sp-custom, .sp-tab, .pf-tab, .bf-row, .box-more-row,
+  .gp-hero, .gp-chap, .paper-peek .paper-peek-in,
+  .lib-card, .lib-group, .sp-custom, .bf-row, .box-more-row,
   .share-card .sc-in, .takeout-page .wm-cat, .takeout-page .wm-card
 ){
   background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
@@ -28121,8 +28095,22 @@ html[data-glass="1"] :is(
 }
 /* 小卡与细碎纸件只托一层浅影，别把整页压成一堆重投影 */
 html[data-glass="1"] :is(.box-more-row, .notice-card, .pf-lib, .dm-day, .lt-item, .mail-row,
-  .dmc-card, .sp-idcard, .sp-set-card, .sp-hi, .sp-line-it, .lib-card, .stk-panel .stk){
+  .dmc-card, .sp-idcard, .sp-set-card, .sp-hi, .sp-line-it, .lib-card){
   box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+/* v525（2026-12-24）表情面板每格不再各自 backdrop-filter：
+   旧版把 .stk-panel .stk 也塞进上面那张玻璃名单，一屏几十上百个格子＝几十上百层
+   blur(28px) saturate(190%)，外加外层 .stk-panel 自己的模糊；打开面板第一帧要同时
+   合成上百个模糊层，手机 WebView 上就是「点开卡一下」。整块面板已经模糊一次，
+   格内只吃半透纸面＋高光，感受与原来一致，但不另建模糊层。 */
+html[data-glass="1"] .stk-panel .stk{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] .stk-panel .stk{
+  background-image: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 62%);
 }
 @media (hover:hover){
   html[data-glass="1"] .stk-panel .stk:hover{
@@ -29164,6 +29152,18 @@ html[data-theme="night"][data-glass="1"] #app .rd-msg{
   }
 }
 
+/* ===================== v526 · 表情格同族去逐枚模糊：商城商品卡 / 外卖菜单卡（2026-12-24） =====================
+   跟表情包面板同一条课（用户：「还有缺陷吗」）：v502 给两列商品卡 .shop-panel .shop-item 与
+   外卖菜单卡 #takeoutPanel.wm-page .wm-item 逐枚挂了 backdrop-filter: var(--glass-blur-2)。
+   商城一次铺 70+ 枚商品卡＝70+ 个 blur(28px) 背景模糊层，点开/滚动都发涩；外卖一屏十枚同样。
+   只把每枚卡片自己的 backdrop-filter 摘掉（保留 v502 的半透纸面＋斜高光＋浅影/选中态），
+   外层 .shop-context / .takeout-context / .wm-shop-hd 仍模糊一次。 */
+html[data-glass="1"] .shop-panel .shop-item,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-item:not(:active){
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* ===================== v504 · 侧边栏文字长度统一（2026-12-24） =====================
    用户：「侧边栏里的功能名称和描述文字长度不统一，怎么统一？」
    文案统一到同一副尺（js/app.js GROUPS）：
@@ -29344,7 +29344,6 @@ html[data-lang="en"] .drawer-list > .dw-top .dw-relax .dwr-tx small{font-size:9.
   .dw-cbook .c-main{gap:9px;padding:9px 6px 9px 8px}
   .dw-cbook .c-ava{width:36px;height:36px;flex:0 0 36px}
   .dw-cbook .c-gl.is-empty{display:none}
-  .dw-cbook .c-now{display:none}
   .drawer-list .dw-cbook .c-edit{width:22px}
 }
 
@@ -30058,3 +30057,1072 @@ html[data-theme="night"][data-glass="1"] .view.lib .lib-body > .lib-list.stamped
 .view.lib .lib-note-tx{display:none}
 .view.lib .lib-note.is-open .lib-note-tx{display:block;margin-top:5px;padding:0 2px 2px 0;font-family:var(--f-sans);font-size:10.5px;line-height:1.7;color:var(--text-2);word-break:break-word}
 .view.lib .lib-note .lib-note-x{margin-top:1px}
+
+
+/* ===================== v511 · 电台 AI 节目：多期回切与转场呼吸（2026-12-24） =====================
+   配合 P0 三项：真实素材扩容、‖ 转场呼吸点、最近 3 期可翻看。
+   沿用 v509 玻璃卡与墨黑主角口径，不加圆点装饰、不靠 opacity 做禁用层级。 */
+.rd-page .rd-ainav{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:8px;padding:5px 8px;border-radius:10px;
+  background:var(--card-2);border:1px solid var(--edge-hair);
+}
+.rd-page .rd-ainav[hidden]{display:none}
+.rd-page .rd-aistep{
+  flex:0 0 auto;min-height:30px;padding:4px 10px;border:0;border-radius:8px;background:transparent;
+  font-family:var(--f-sans);font-size:11.5px;color:var(--text-2);cursor:pointer;
+}
+.rd-page .rd-aistep:hover:not(:disabled){background:var(--accent-soft);color:var(--text)}
+.rd-page .rd-aistep:disabled{color:var(--text-4);cursor:default}
+.rd-page .rd-aipage{flex:1 1 auto;text-align:center;font-size:11px;color:var(--text-3);letter-spacing:.03em}
+.rd-page .rd-queue .rd-qi.is-breath{
+  padding-bottom:10px;margin-bottom:4px;border-bottom:1px dashed var(--edge-hair);
+}
+
+/* ===================== v512 · 联系人主页页签：只玻璃外胶囊、页签本身保持素排（2026-12-24） =====================
+   用户圈图：「圈起来的地方ui显示很丑」。
+   病根：v491 的纸面卡玻璃名单里把 .pf-tab（每一枚页签）与 .sp-tab 也列进去了——
+   外层的 .pf-tabs 已被 v502 罩成玻璃胶囊，结果六枚页签各自又铺一层 72% 白玻璃＋28px 模糊＋
+   shadow-2，变成六个带重影的白药丸挤在胶囊里，选中态也被盖得一样白（`--tint` 压不过玻璃底）。
+   改法：v491 名单已摘掉 .pf-tab / .sp-tab；页签只保留自身透明底，选中态走 A 簇
+   （--tint 底＋墨字＋600），外胶囊由 v502 统一玻璃；bare / outline 三档外观与量具钩子不变。 */
+
+/* ===================== v506 · 小字号与细节修补（2026-12-24） =====================
+   用户：「还有什么缺陷，做」——量具 _smoke_page_layout 抓到字卡库多选框里的
+   ✓（.lib-dwck）只有 9px、字卡库标签/统计/抽屉条等 10.5px、联系人主页
+   .pf-dc .s / .pf-card-s / .gb-stat span 9.5px，手机上读起来太吃力；
+   统一提到 ≥11px（多选框圆跟着放大到 15px，窄屏 14px）。 */
+.lib-dwck{width:15px;height:15px;font-size:11px;line-height:1}
+@media (max-width:360px){
+  .lib-dwck{width:14px;height:14px;font-size:11px}
+}
+.lib-head .lib-tab .bc{font-size:11px}
+.lib-pctbtn .lb-k2,.lib-pctbtn .lb-who,.lib-pctbtn .lb-v i,.lib-pctbtn .lib-go{font-size:11px}
+.lib-note-hd .lib-note-arw,.lib-note-main .lib-note-tx{font-size:11px}
+.lib-dwbar .lib-dw-hdtxt small,.lib-dwbar .lib-dwmode button,.lib-dwbar .lib-dwset,.lib-dwbar .lib-dwhint{font-size:11px}
+.lib-sortrow .lib-sortdup,.lib-sortrow .lib-new{font-size:11px}
+.gb-stat span{font-size:11px}
+/* v506 补：透明玻璃页（data-glass=1）与 .view.lib 高特异选择器压着的几处小字也提到 11px */
+html[data-glass="1"] .view.lib .lib-sortrow .lib-sortdup{font-size:11px}
+.view.lib .lib-note-hd .lib-note-arw,
+.view.lib .lib-note-main .lib-note-tx,
+.view.lib .lib-note.is-open .lib-note-tx{font-size:11px}
+
+/* v512 追加（同日）：监视页 7 枚页签在 390~430 宽下原来折成两行、最后一枚「夜间」单独
+   吊在第二行（430 宽时 6+1 落单，看着像漏了一枚）。收紧按钮左右内距与缝，让 7 枚在
+   ≥390 宽回到同一行；<390 仍按原样折行（360 是 5+2、320 是 4+3，都不落单）。
+   不动吸顶 sticky / 玻璃底 / 圆角 / 选中态与 data-wtab 钩子。 */
+@media (min-width:390px){
+  .wv-tabs.wv-tabs{gap:2px}
+  .wv-tabs.wv-tabs > button{padding:6px 5px}
+}
+
+/* ===================== v513 · 侧边栏联系人节头与行尾收干净（2026-12-24） =====================
+   用户截图圈了两处：联系人节头「＋ 新的」里的「新的」二字、联系人行尾的「当前」小字。
+   改法：「＋」留成一枚 28px 圆形图标钮（去掉文字，aria-label/title 仍念「新的」，点开
+   还是原来的加联系人/拉群选择行）；行尾 .c-now 节点整个撤掉，当前位只留行底 --accent-soft
+   与名字 500 两档。触屏热区仍用 ::after 外扩到 ≥40px。 */
+.dw-cbook-hd .dw-add{
+  display:grid;place-items:center;flex:0 0 auto;
+  width:28px;height:28px;padding:0;border:0;border-radius:999px;
+  background:transparent;color:var(--text-2);
+  font-family:var(--f-sans);font-size:17px;line-height:1;letter-spacing:0;
+  cursor:pointer;position:relative;
+}
+.dw-cbook-hd .dw-add:hover{background:var(--tint);color:var(--text)}
+.dw-cbook-hd .dw-add::after{content:'';position:absolute;inset:-7px;border-radius:999px}
+html[data-theme="night"] .dw-cbook-hd .dw-add{color:var(--text-3)}
+html[data-theme="night"] .dw-cbook-hd .dw-add:hover{color:var(--text)}
+
+/* ===================== v514 · 更新公告 / 版本更新：玻璃材质收口（2026-12-24） =====================
+   用户：「更新公告的UI页面，里面很奇怪啊，有ui不符合现在的透明玻璃」。
+   逐块量过开屏公告卡（.hello）与版本更新页（.ver-wrap），还挂在旧材质上的有三处：
+     ① 公告卡底那条「下面还有内容，往下看」.hello-scrollhint 仍用
+        linear-gradient(..., var(--solid) 55%)——一块不透明的实白药膏贴在玻璃卡底，
+        把上半截玻璃和下半截白块切成两段；
+     ② 版本更新页顶上的「检查更新 / 拉取更新」卡 .ver-upd 还是 background:var(--card)
+        平面半透（无模糊、无高光、无亮边），跟下面已玻璃化的 .ver-day（.pcard）不是一套；
+     ③ 公告里的分类胶囊 .hello-upd-cat／展开钮 .hello-upd-fold、版本页的「展开全部」
+        .ver-all 与检查更新按钮还是平面 --card-2 底，压在玻璃上像贴纸。
+   口径沿用 v491/v502/v509：--paper × --glass-pct ＋ blur-2（小件 blur-1/无）＋ 斜高光 ＋
+   inset 亮边 ＋ shadow-1/2；夜里换低白高光；data-glass="0" 整段不命中（原样式原样留着）；
+   无 backdrop-filter 兜底 94%/90%。不动 DOM、字号、内距、圆角、开合与任何量具钩子。 */
+
+html[data-glass="1"] .hello-card{
+  border-color: color-mix(in srgb, var(--edge-line) 62%, transparent);
+  box-shadow: 0 16px 40px rgba(42,54,72,.14), var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+/* 公告底滚动提示：实白渐变改成与卡片同源的半透纸色，提示文字收成一枚玻璃小胶囊 */
+html[data-glass="1"] .hello-bd{padding-bottom:40px}
+html[data-glass="1"] .hello-scrollhint{
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--paper) 72%, transparent) 78%);
+}
+/* v520：玻璃卡上的小胶囊不再叠第二层模糊（卡片自己已 28px blur，小件只留纸底＋高光＋亮边） */
+html[data-glass="1"] .hello-scrollhint span{
+  display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
+  background-color: color-mix(in srgb, var(--paper) 84%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 76%, transparent), transparent 58%);
+  border: 1px solid color-mix(in srgb, var(--edge-line) 52%, transparent);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text-3);
+}
+/* 公告里的分类胶囊与展开钮：玻璃上的玻璃（半透纸底＋斜高光＋亮内缘，不再各自起大模糊） */
+html[data-glass="1"] .hello-upd-cat,
+html[data-glass="1"] .hello-upd-fold{
+  background-color: color-mix(in srgb, var(--paper) 54%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 70%, transparent), transparent 58%);
+  border-color: color-mix(in srgb, var(--edge-line) 58%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text-2);
+}
+html[data-glass="1"] .hello-upd-cat.on{
+  background-color: color-mix(in srgb, var(--paper) 88%, transparent);
+  border-color: var(--edge-strong);
+  box-shadow: 0 3px 10px rgba(42,54,72,.10), inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text);
+}
+/* 版本更新页顶上的检查/拉取更新卡：与下面 .ver-day 纸卡同一副玻璃 */
+html[data-glass="1"] .ver-upd{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 76%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: 0 10px 26px rgba(42,54,72,.10), var(--shadow-1),
+    inset 0 0 0 1px color-mix(in srgb, var(--edge-line) 60%, transparent),
+    inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .sheet-full .ver-wrap .ver-all{
+  background-color: color-mix(in srgb, var(--paper) 52%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 68%, transparent), transparent 58%);
+  border: 1px solid color-mix(in srgb, var(--edge-line) 56%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text-2);
+}
+@media (hover:hover){
+  html[data-glass="1"] .sheet-full .ver-wrap .ver-all:hover{
+    background-color: color-mix(in srgb, var(--paper) 72%, transparent);
+    color: var(--text);
+  }
+}
+html[data-glass="1"] .ver-upd .pbtn.ghost{
+  background-color: color-mix(in srgb, var(--paper) 54%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 68%, transparent), transparent 58%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge-line) 56%, transparent), inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text-2);
+}
+html[data-theme="night"][data-glass="1"] .hello-upd-cat,
+html[data-theme="night"][data-glass="1"] .hello-upd-fold,
+html[data-theme="night"][data-glass="1"] .hello-upd-cat.on,
+html[data-theme="night"][data-glass="1"] .hello-scrollhint span,
+html[data-theme="night"][data-glass="1"] .ver-upd,
+html[data-theme="night"][data-glass="1"] .sheet-full .ver-wrap .ver-all,
+html[data-theme="night"][data-glass="1"] .ver-upd .pbtn.ghost{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+html[data-theme="night"][data-glass="1"] .hello-card{
+  box-shadow: 0 16px 40px rgba(0,0,0,.38), var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.12);
+}
+html[data-theme="night"][data-glass="1"] .ver-upd{
+  box-shadow: 0 16px 40px rgba(0,0,0,.36), var(--shadow-1),
+    inset 0 0 0 1px color-mix(in srgb, var(--edge-line) 60%, transparent),
+    inset 0 1px 0 rgba(255,255,255,.12);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .ver-upd{
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+  html[data-glass="1"] .hello-scrollhint span,
+  html[data-glass="1"] .hello-upd-cat,
+  html[data-glass="1"] .hello-upd-fold,
+  html[data-glass="1"] .sheet-full .ver-wrap .ver-all,
+  html[data-glass="1"] .ver-upd .pbtn.ghost{
+    background-color: color-mix(in srgb, var(--paper) 90%, transparent);
+  }
+}
+
+/* ===================== v515 · 聊天系统提示行：长句铺满胶囊、不再配平成宽胶囊里的短行（2026-12-24） =====================
+   用户截图圈住三条旁白系统行（撒星星/飞吻等）：「ui 很奇怪，怎么那么长？」并指出打雪仗
+   结算等系统消息也是同一个毛病。
+   病根：v400 给 .msg.sys span 加了 text-wrap:balance 与 max-width:92%。短句本来一行就放得下；
+   长句（26 字以上，含打雪仗结算 / 吹泡泡结算 / 提醒 / 旁白）溢出版心时，balance 会把字数
+   硬配成两行等长，胶囊却仍撑到 92% 宽——文字只占胶囊一半、左右大片空白，读起来就是一排
+   又长又空的白胶囊。
+   改法：长句回到正常折断＋text-wrap:pretty（首行铺满、尽量不留孤字），胶囊不再空撑；
+   line-height 1.8→1.6 收紧行距；.pv-sys 设置预览同步同一副断行与行高。
+   单行短句（已读/撤回/红包到账）仍是 shrink-to-fit 胶囊，宽度口径 max-width:92% 不动。 */
+.msg.sys span{max-width:92%;text-wrap:pretty;line-height:1.6}
+.pv-sys{text-wrap:pretty;line-height:1.6}
+
+/* ===================== v513 · 侧边栏顶部电台钮（2026-12-24） =====================
+   用户：「帮我把电台功能的按钮也移动到侧边栏顶部 序字卡标识的右边。」
+   电台从「其他功能」列表行搬到 .dw-quickrow，放进 .dw-qleft 里紧跟 .dw-brand 右侧；
+   精神体/搜索仍在右侧一组。功能开关收起时同一道 CSS 闸藏掉。 */
+.dw-quickrow .dw-qleft{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto}
+.dw-quickrow .dw-qleft .dw-brand{margin-right:0}
+html[data-feat-radio="0"] .dw-qbtn[data-k="radio"]{display:none!important}
+
+/* ===================== v514 · 其余页面小字号补齐到 ≥11px（2026-12-24） =====================
+   承接 0.4.88 的小字号修补（当时只罩了 _smoke_page_layout 量到的页）：
+   逐页巡查又找出 9~10.5px 的正文/标签，统一提到 11px（mono 小戳也一并提到 11px）：
+     · 聊天顶栏天气小牌 .cx-wxchip（下雪）
+     · 美化设置：分组小标 .tab-glab、用法卡副标、预览「拖动」/「收起预览」、卡片行尾读数
+     · 商城：分类小标 .gi-cat、列表尾 .shop-grid-end
+     · 外卖：店头档位 .wm-shop-now、菜单小注（两列卡里的描述）、规格钮 .wm-spec-btn
+     · 精神体页：手记抬头/刊号/时间/状态/档案标签/观察侧标/「这一场偶遇」
+     · 电台：.rd-state / .rd-aistate；监视卡：.wv-pn small / .wv-scope b
+     · 回复设置页签里的条数角标；功能开关「仅对某位关」小胶囊
+     · 侧边栏：天气瓦片副标 .dw-wxg-sub、目录行描述、一起解压描述
+   不动字号以外的任何东西（颜色/字重/行高/布局钩子）。 */
+.cx-wxchip{font-size:11px}
+.ap-tabs-g .tab-glab{font-size:11px}
+.ap-guide-copy small{font-size:11px}
+.lk-pv-grip{font-size:11px}
+.lk-pv-fold{font-size:11px}
+.lk-card-s{font-size:11px}
+.shop-panel .gi-cat{font-size:11px}
+.shop-grid-end{font-size:11px}
+#takeoutPanel .wm-shop-now,
+#takeoutPanel.wm-page .wm-shop-hd .wm-shop-now{font-size:11px}
+#takeoutPanel.wm-page .wm-item .wm-main small{font-size:11px;line-height:1.4}
+#takeoutPanel.wm-page .wm-item .wm-spec-btn{font-size:11px}
+.sppage .sp-page-kicker{font-size:11px}
+.sppage .sp-page-time{font-size:11px}
+.sppage .sp-stamp span{font-size:11px}
+.sppage .sp-person-state{font-size:11px}
+.sppage .sp-mine-row b{font-size:11px}
+.sppage .sp-rd-t{font-size:11px}
+.sppage .sp-rd-sep span{font-size:11px}
+.sppage .sp-issue{font-size:11px}
+.rd-state{font-size:11px}
+.rd-page .rd-aistate{font-size:11px}
+.wv-pn small{font-size:11px}
+.wv-scope b{font-size:11px}
+body[data-view="ta"] .pc-groups button i{font-size:11px}
+.feat-row .ta-k .feat-per{font-size:11px}
+.dw-wxg-sub{font-size:11px}
+.dw-relax .dwr-tx small{font-size:11px}
+.drawer-list .drawer-item .dl small{font-size:11px}
+
+/* v517 · 拆礼物仪式（2026-12-24）：TA 送来的新礼先包成纸包，三条模糊线索
+   从品类派生；点「拆开看看」落 unwrapped 进 payload 重画，才露出礼物与拒收键。 */
+.gift-card .gift-wrap{
+  position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:9px;padding:18px 16px;
+  background:linear-gradient(155deg,var(--paper),var(--paper-2));text-align:center;
+}
+.gift-wrap-paper{
+  position:relative;width:70px;height:70px;border-radius:12px;
+  background:var(--card-2);border:1px solid var(--edge-line);
+  box-shadow:var(--shadow-2);transform:rotate(-3deg);
+}
+.gift-wrap-ribbon,.gift-wrap-bow{position:absolute;background:var(--text-3);opacity:.5}
+.gift-wrap-ribbon{left:50%;top:0;bottom:0;width:9px;transform:translateX(-50%)}
+.gift-wrap-ribbon::after{content:"";position:absolute;left:0;right:0;top:30px;height:9px}
+.gift-wrap-bow{left:50%;top:-7px;width:30px;height:13px;transform:translateX(-50%);border-radius:50% 50% 40% 40%;opacity:.32}
+.gift-wrap-copy b{display:block;font-family:var(--f-serif);font-size:15px;font-weight:500;color:var(--ink)}
+.gift-wrap-copy small{display:block;margin-top:3px;font-size:11px;color:var(--text-3)}
+.gift-wrap-clues{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:4px}
+.gift-wrap-clues li{font-size:11px;line-height:1.5;color:var(--text-2);font-family:var(--f-serif)}
+.gift-wrap-open{
+  margin-top:4px;padding:7px 18px;border-radius:999px;border:1px solid var(--edge-line);
+  background:var(--paper);color:var(--ink);font-size:12px;cursor:pointer;
+}
+.gift-wrap-open:active{background:var(--tint)}
+html[data-glass="1"] .gift-card .gift-wrap{
+  background:linear-gradient(155deg,color-mix(in srgb,var(--paper) 78%,transparent),color-mix(in srgb,var(--paper-2) 82%,transparent));
+  backdrop-filter:blur(12px);
+}
+
+/* v518 · 一起点 / 随单悄悄话（2026-12-24）：分栏、给谁挑、送达才浮出的那句话 */
+.wm-side{display:flex;gap:6px;margin:10px 0 2px}
+.wm-side button{flex:1;padding:7px 10px;border-radius:999px;border:1px solid var(--edge-line);background:var(--paper);color:var(--text-2);font-size:11.5px;cursor:pointer}
+.wm-side button.on{background:var(--accent-soft);border-color:var(--edge-line);color:var(--ink);font-weight:500}
+.wm-seat{display:flex;align-items:center;margin:10px 0 4px;font-size:11px;color:var(--text-3)}
+.wm-seat::after{content:"";flex:1;height:1px;margin-left:8px;background:var(--edge-hair)}
+.wm-who{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--accent-soft);font-style:normal;font-size:10px;color:var(--text-2)}
+.wm-whisper-seal{margin:8px 0 0;padding:6px 10px;border-radius:8px;background:var(--card-2);font-family:var(--f-serif);font-size:11.5px;color:var(--text-3)}
+.wm-whisper{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:var(--accent-soft);font-family:var(--f-serif);font-size:12px;line-height:1.6;color:var(--ink)}
+.wm-whisper-tip{margin:5px 2px 0;font-size:11px;line-height:1.5;color:var(--text-3)}
+/* 三档（点给 TA / 自己吃 / 咱俩各点各的）仍守一行，不把店卡顶出首屏 */
+#takeoutPanel .wm-seg-to{grid-template-columns:repeat(3,1fr)}
+#takeoutPanel .wm-seg-to button{white-space:nowrap;padding:0 4px}
+
+/* v519 · 常驻心愿册（2026-12-24）：和「现在正合适」同一行的小入口，
+   商品详情里「＋ 放进心愿册」，册子里看与撤；TA 按概率悄悄买下。 */
+.gf-nowline{gap:6px;align-items:center;flex-wrap:wrap}
+.gf-wishtag{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:999px;border:1px solid var(--edge-line);background:var(--paper);color:var(--text-2);font-family:var(--f-sans);font-size:11px;cursor:pointer}
+.gf-wishtag em{font-style:normal;font-family:var(--f-mono);color:var(--text-3)}
+.gf-wishadd{display:block;margin:8px auto 0;padding:6px 14px;border-radius:999px;border:1px solid var(--edge-line);background:var(--paper);color:var(--text-2);font-size:11.5px;cursor:pointer}
+.gf-wishadd:disabled{opacity:.55;cursor:default}
+.gf-wishlist{padding:12px 14px}
+.gf-wintro{margin:0 0 10px;font-family:var(--f-serif);font-size:12px;line-height:1.6;color:var(--text-2)}
+.gf-wrow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--edge-hair)}
+.gf-wemo{font-size:26px;line-height:1}
+.gf-wmain{flex:1;min-width:0}
+.gf-wmain b{display:block;font-size:13px;font-weight:500;color:var(--ink)}
+.gf-wmain small{display:block;margin-top:2px;font-size:11px;color:var(--text-3)}
+.gf-wdel{width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:var(--text-3);font-size:16px;cursor:pointer}
+.gf-wdone,.gf-wempty{margin-top:14px;font-size:11.5px;line-height:1.6;color:var(--text-3)}
+
+/* ===================== v514 · 侧边栏顶部记录与统计钮（2026-12-24） =====================
+   用户：「帮我把记录与统计功能的按钮也移动到侧边栏顶部 序字卡标识的右边。
+   放在搜索聊天记录的左边。」顶部右侧一排：精神体 → 记录与统计 → 搜索。
+   功能开关收起时同一道 CSS 闸藏掉。 */
+html[data-feat-records="0"] .dw-qbtn[data-k="records"]{display:none!important}
+
+/* v514 追加：两处被更高特异度规则压回 10.5px 的小字（聊天顶栏天气小牌 / 抽屉一起解压描述） */
+.cx-namecard .cx-wxchip{font-size:11px}
+html:not([data-lang="en"]) .drawer-list > .dw-top .dw-relax .dwr-tx small{font-size:11px}
+
+/* ===================== v518 · 健康提醒「吃饭」菜单输入框（2026-12-24） =====================
+   用户：「联系人提醒吃饭的时候直接就问你要不要吃什么？功能里要可以设置菜单，
+   用户文字输入、批量一行一个，在里面随机选择。」
+   吃饭卡里新增一块多行菜单输入框（一行一道菜，提醒时随机抽一道问「要不要吃X？」）：
+   沿用 .input 框体，只补全宽、内距与可竖向拉伸；说明行单独占满一行，窄屏不横溢。 */
+.wv-rem-mealmenurow{padding-bottom:2px}
+.wv-rem-mealmenurow .k{flex:1 1 100%}
+.wv-rem-mealmenu{display:block;width:100%;box-sizing:border-box;min-height:76px;
+  margin:2px 0 10px;padding:9px 11px;resize:vertical;line-height:1.55;font-size:13px}
+
+/* ===================== v519 · 经期记录：去掉发黑的大横杠与过重的今日黑框（2026-12-24） =====================
+   用户：「经期记录功能里的UI颜色很奇怪，为什么这么黑？」→「就是有黑色地方的丑。」（透光白天）
+   两处白天很扎眼的「黑块」：
+     ① 还没记过时，顶部大卡左边塞了一枚 46px 的 `—`，这枚字形在这种字体里摊成约 96×7px
+        的墨色粗横杠，像一块涂黑；底部「下次预计」的空占位也走墨色。
+     ② 月历的「今天」用 --text-2 描一圈 1px 深灰（落在经期实底上还叠 2px 内环），
+        站内日期选择器 .df-cell.today 同款——白底上就是一枚很重的黑框。
+   改法：空态大符换成小一号、--text-4 的浅灰细横杠；空的下次预计同档；
+   大数字本身从 --text 降到 --text-2；今日描边环从 --text-2 深黑降到 35% 墨色的浅灰细环
+   （1.5px），仍是灰描边环、认得出今天，但不再发黑。
+   经期/预测实底、布局、DOM 钩子与量具口径不动；纯灰阶口径照旧。 */
+.pd-big{color:var(--text-2)}
+.pd-big em.pd-big-none{font-size:24px;font-weight:400;color:var(--text-4);letter-spacing:0}
+.pd-stats > div > b.pd-stat-none{color:var(--text-4);font-weight:500}
+.pd-cell.today{border-color:color-mix(in srgb,var(--text) 35%,transparent)}
+.pd-cell.period.today,.pd-cell.predict.today{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--text) 35%,transparent)}
+.pd-lg.today{border-color:color-mix(in srgb,var(--text) 35%,transparent)}
+.df-cell.today{border-color:color-mix(in srgb,var(--text) 35%,transparent)}
+.df-cell.sel.today{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--text) 35%,transparent)}
+
+/* ===================== v519 · 吃饭菜单转盘（2026-12-24） =====================
+   用户：「菜单应该也可以设置成转盘。可以查看转盘，我可以主动使用这个功能。
+   选择随机抽和邀请联系人抽参考意见。」
+   吃饭卡多一枚「查看菜单转盘」；面板里把菜单画成扇区（SVG），顶上固定指针，
+   下面两枚动作：自己随机抽／请 TA 抽参考意见。转盘宽度随视口收，320 不横溢。 */
+.wv-rem-wheelrow .pbtn{flex:1 1 100%}
+.mealw{display:flex;flex-direction:column;gap:12px}
+.mealw-lead{margin:0;font-size:12.5px;line-height:1.65;color:var(--text-2);font-family:var(--f-fang)}
+.mealw-stage{display:flex;flex-direction:column;align-items:center;gap:12px}
+.mealw-wr{position:relative;width:min(224px,64vw);aspect-ratio:1/1;margin:2px auto 0}
+.mealw-rot{width:100%;height:100%;border-radius:50%;transition:transform 1.9s cubic-bezier(.16,.84,.24,1);
+  filter:drop-shadow(0 10px 20px rgba(90,70,50,.18))}
+.mealw-art{display:block;width:100%;height:100%;border-radius:50%;background:var(--paper)}
+.mealw-lb{font-family:var(--f-sans);font-size:10.5px;font-weight:600;fill:#3b3028;pointer-events:none}
+.mealw-ptr{position:absolute;left:50%;top:-5px;width:18px;height:24px;transform:translateX(-50%);
+  background:#3b3028;clip-path:polygon(50% 100%,0 0,100% 0);z-index:2;
+  filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}
+.mealw-hub{position:absolute;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%);
+  border-radius:50%;background:var(--paper);border:3px solid #3b3028;
+  box-shadow:0 2px 5px rgba(0,0,0,.18);z-index:1}
+.mealw-res{min-height:42px;display:flex;align-items:center;justify-content:center;text-align:center;
+  box-sizing:border-box;width:100%;padding:9px 14px;border-radius:14px;border:1px solid var(--edge-line);
+  background:var(--card-2);font-size:15px;font-weight:600;line-height:1.45;color:var(--ink)}
+.mealw-res.is-busy{color:var(--text-3);font-weight:500}
+.mealw-res.is-done{background:var(--paper);box-shadow:var(--shadow-1)}
+.mealw-acts{display:flex;gap:8px;flex-wrap:wrap}
+.mealw-acts .pbtn{flex:1 1 150px}
+.mealw-list{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.mealw-list-hd{flex:1 1 100%;font-size:11px;letter-spacing:.06em;color:var(--text-4)}
+.mealw-chip{display:inline-flex;align-items:center;min-height:30px;padding:5px 10px;border-radius:999px;
+  border:1px solid var(--edge-line);background:var(--card-2);font-size:12px;line-height:1.4;color:var(--text-2);
+  max-width:100%;word-break:break-word}
+.mealw-empty{margin:2px 0}
+@media (max-width:359px){
+  .mealw-wr{width:min(190px,70vw)}
+  .mealw-acts .pbtn{flex-basis:100%}
+}
+html[data-theme="night"] .mealw-wr{filter:drop-shadow(0 10px 22px rgba(0,0,0,.4))}
+
+/* ===================== v520 · 更新公告 / 版本更新：可读性与窄屏再收一档（2026-12-24） =====================
+   用户：「还能怎么优化吗？」逐块量过开屏公告与版本更新页（430/360/320 白天/夜里）：
+     ① 公告抬头「v0.4.94」下面那行版名（.hello-upd-name）和列表第一组「v0.4.94 版名」重复一遍；
+        多版时去掉顶部那行（JS 条件渲染，单版仍保留），版名只出现一次；
+     ② 公告里 9~10.5px、版本更新页 10~10.5px 的正文/标签（分类胶囊与计数、列表条目、版本组头、
+        展开钮、当天合计、看全部、检查更新行、签名、同意话术、滚动提示、版本状态/提示/日期计数/
+        版本号行/展开全部）统一抬到 ≥11px，与全站 0.4.93 口径一致，正文列表放到 11.5px；
+     ③ 320 宽分类胶囊原来 3+1 落单：≤350px 改 2×2 等宽网格，四枚齐整两行；
+     ④ 滚动提示胶囊不再叠第二层模糊（见 v514 改动），渐隐加深到 72%，压低下面的正文淡得更干净。
+   只动字号、文字去重与窄屏栅格，不改 DOM 钩子、开合、玻璃令牌（v514 仍管材质）。 */
+.hello-ver{font-size:11px}
+.hello-upd-v{font-size:11px}
+.hello-upd-cat{font-size:11px;height:28px}
+.hello-upd-cat i{font-size:11px}
+.hello-upd-fold{font-size:11px}
+.hello-upd-list li{font-size:11.5px;line-height:1.72}
+.hello-upd-list li::before{top:10px}
+.hello-upd-list li.hello-upd-ver{font-size:11px}
+.hello-upd-ver b{font-size:11px;line-height:1.6}
+.hello-upd-more{font-size:11px}
+.hello-upd-sum{font-size:11px}
+.hello-chk{font-size:11px}
+.hello-sig{font-size:11px}
+.hello-agree{font-size:11px}
+.hello-scrollhint,.hello-scrollhint span{font-size:11px}
+.sheet-full .ver-wrap .ver-tag{font-size:11px}
+.sheet-full .ver-wrap .ver-meta{font-size:11px}
+.sheet-full .ver-wrap .ver-day-n{font-size:11px}
+.sheet-full .ver-wrap .ver-v{font-size:11px}
+.sheet-full .ver-wrap .ver-all{font-size:11px}
+.sheet-full .ver-wrap .ver-more{font-size:11px}
+.ver-upd-st{font-size:11px}
+.ver-upd-hint{font-size:11px;line-height:1.55}
+@media (max-width:350px){
+  .hello-upd-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .hello-upd-cat{justify-content:center;width:100%}
+}
+
+/* ===================== v521 · 经期记录：紧凑大卡 + 柔和玫瑰强调色 + 月历四态 + 玻璃记录行（2026-12-24） =====================
+   用户：「这个页面的UI怎么设计才能更好看？」→「做」（选定「克制玻璃 + 一支柔和经期色」方案）。
+   原来三张白纸叠着：顶部大卡太高把月历顶到首屏外、主按钮是灰的像禁用、经期格与普通格对比
+   太弱、记录列表还停在旧 --card 没并入玻璃。本轮只做视觉与排版，不改数据/交互/文案口径：
+     ① 大卡收矮：数字 46→34px 转 --text-2，三格统计收成三枚浅玻璃小格，推算依据改小字左对齐；
+        空档那枚占位改成 48px 柔和玫瑰圆里的细横杠，不再是一条黑粗杠。
+     ② 主按钮「记一次」改成玫瑰实底胶囊 + 柔影；「基准」仍是玻璃小胶囊，齿轮改用玫瑰点缀。
+     ③ 月历主视觉：月份标题用衬线体，格子改 12px 圆角、普通格半透纸面；经期＝柔和玫瑰实底，
+        预测＝同色系浅底虚线，今天＝玫瑰细描边环（落在经期/预测上补 2px 内环）；
+        图例色块对齐同一套令牌。日期选择器（.pd-form .df-*）同步同一套玫瑰选中/今天。
+     ④ 记录列表并入全站玻璃（--paper×--glass-pct + blur-2 + 斜高光，夜里低白高光、无模糊兜底 94%）；
+        左端日期做成 46px 玫瑰柔底日期块，标题右侧挂「进行中 / 没收尾」小胶囊，箭头用玫瑰淡色。
+     ⑤ 全部新增色只走 --pd-* 六枚令牌（昼玫瑰 / 夜浅玫瑰），其余面仍是中性玻璃；
+        DOM 钩子（#pdAdd/#pdSet/#pdNextJump/#pdBasis/data-id/…）一个没动。 */
+
+html{
+  --pd-accent:#9f4f63;
+  --pd-accent-ink:#ffffff;
+  --pd-ink:#783a4a;
+  --pd-ink-2:#7d5360;
+  --pd-soft:#f6dfe5;
+  --pd-soft-2:#fbf2f4;
+  --pd-line:#d9a8b6;
+}
+html[data-theme="night"]{
+  --pd-accent:#d99aa8;
+  --pd-accent-ink:#2a1a1f;
+  --pd-ink:#f2cfd7;
+  --pd-ink-2:#e8c4cd;
+  --pd-soft:rgba(217,154,168,.22);
+  --pd-soft-2:rgba(217,154,168,.09);
+  --pd-line:rgba(217,154,168,.50);
+}
+
+/* ---------- 顶部状态大卡：收矮、三格统计收成浅玻璃小格 ---------- */
+.view.pdpage .pd-body{padding:12px 16px 36px}
+.view.pdpage .pd-hero{
+  padding:14px 16px 0;border-radius:18px;
+  background-image:radial-gradient(120% 140% at 100% 0%, rgba(159,79,99,.12), transparent 56%);
+}
+html[data-glass="1"] .view.pdpage .pd-hero{
+  background-image:
+    radial-gradient(120% 140% at 100% 0%, rgba(159,79,99,.13), transparent 56%),
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 74%, transparent), transparent 58%);
+}
+html[data-theme="night"] .view.pdpage .pd-hero{
+  background-image:radial-gradient(120% 140% at 100% 0%, rgba(217,154,168,.12), transparent 56%);
+}
+html[data-theme="night"][data-glass="1"] .view.pdpage .pd-hero{
+  background-image:
+    radial-gradient(120% 140% at 100% 0%, rgba(217,154,168,.14), transparent 56%),
+    linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+.view.pdpage .pd-hero-top{min-height:58px;gap:12px;padding-bottom:8px}
+.view.pdpage .pd-big{color:var(--text-2)}
+.view.pdpage .pd-big em{font-size:34px;font-weight:500;line-height:1}
+.view.pdpage .pd-big-u{font-size:12px;color:var(--text-3)}
+.view.pdpage .pd-big em.pd-big-none{
+  display:inline-flex;align-items:center;justify-content:center;align-self:center;
+  width:48px;height:48px;border-radius:999px;
+  background:var(--pd-soft);color:var(--pd-accent);
+  font-size:22px;font-weight:400;line-height:1;letter-spacing:0;
+}
+.view.pdpage .pd-hero-word b{font-size:14px}
+.view.pdpage .pd-hero-word small{margin-top:3px;font-size:11px;line-height:1.55}
+.view.pdpage .pd-stats{gap:6px;margin-top:4px}
+.view.pdpage .pd-stats > div,
+.view.pdpage .pd-stats .pd-nextjump{
+  padding:8px 4px 9px;border-radius:12px;
+  background:color-mix(in srgb, var(--paper) 42%, transparent);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.view.pdpage .pd-stats > div b,
+.view.pdpage .pd-nextjump b{font-size:15px;font-weight:600;color:var(--text)}
+.view.pdpage .pd-stats > div small,
+.view.pdpage .pd-nextjump small{margin-top:2px;font-size:11px;color:var(--text-3)}
+.view.pdpage .pd-stats > div > b.pd-stat-none{color:var(--text-4);font-weight:500}
+@media (hover:hover){.view.pdpage .pd-stats .pd-nextjump:hover{background:var(--pd-soft)}}
+.view.pdpage .pd-nextjump:active{background:var(--pd-soft)}
+.view.pdpage .pd-basis{
+  margin:8px 2px 12px;padding:0;text-align:left;
+  font-size:11px;line-height:1.55;color:var(--text-3);
+}
+
+/* ---------- 过期提醒条：沿用玫瑰边线，不抢主卡 ---------- */
+html[data-glass="1"] .view.pdpage .pd-nudge,
+html[data-theme="night"][data-glass="1"] .view.pdpage .pd-nudge{
+  border-color:var(--pd-line);
+  background-color:color-mix(in srgb, var(--pd-soft) 42%, transparent);
+}
+.view.pdpage .pd-nd-dot{background:var(--pd-accent)}
+
+/* ---------- 主操作：玫瑰实底胶囊；基准收成小玻璃胶囊 ---------- */
+.view.pdpage .pd-actions{margin-top:12px;gap:8px}
+.view.pdpage .send.pd-add{
+  min-height:46px;border-radius:999px;
+  background:var(--pd-accent);color:var(--pd-accent-ink);
+  border:1px solid color-mix(in srgb, var(--pd-accent) 72%, transparent);
+  box-shadow:0 8px 20px color-mix(in srgb, var(--pd-accent) 26%, transparent),
+    inset 0 1px 0 rgba(255,255,255,.26);
+  font-size:13.5px;font-weight:600;letter-spacing:.08em;text-indent:.08em;
+  transition:transform .12s var(--ease-out), filter .16s var(--ease-out);
+}
+@media (hover:hover){.view.pdpage .send.pd-add:hover{filter:brightness(1.05)}}
+.view.pdpage .send.pd-add:active{transform:translateY(1px) scale(.99)}
+.view.pdpage .pd-set{
+  width:58px;border-radius:999px;
+  background:color-mix(in srgb, var(--paper) 72%, transparent);
+  border-color:var(--edge-hair);color:var(--text-3);
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+  font-size:11px;
+}
+.view.pdpage .pd-set svg{width:18px;height:18px;color:var(--pd-accent)}
+
+/* ---------- 月历：主视觉，四态分明 ---------- */
+.view.pdpage .pd-cal{margin-top:14px;padding:13px 11px 10px;border-radius:18px}
+.view.pdpage .pd-cal-hd{padding:0 3px 10px;gap:6px}
+.view.pdpage .pd-cal-hd b{font-family:var(--f-serif);font-size:14.5px;font-weight:600;letter-spacing:.03em}
+.view.pdpage .pd-nav{
+  width:32px;height:32px;font-size:18px;color:var(--text-2);
+  background:color-mix(in srgb, var(--paper) 42%, transparent);
+  border:1px solid var(--edge-hair);
+}
+@media (hover:hover){.view.pdpage .pd-nav:hover{background:var(--pd-soft);color:var(--pd-ink)}}
+.view.pdpage .pd-today{
+  padding:5px 10px;font-size:11px;color:var(--text-2);
+  background:color-mix(in srgb, var(--paper) 52%, transparent);
+  border:1px solid var(--edge-hair);
+}
+.view.pdpage .pd-cal-grid{gap:5px}
+.view.pdpage .pd-wd{padding:2px 0 5px;font-size:11px;color:var(--text-4)}
+.view.pdpage .pd-cell{
+  border-radius:12px;font-size:12.5px;
+  background:color-mix(in srgb, var(--paper) 34%, transparent);
+  color:var(--text-2);border:1px solid transparent;
+  transition:background .16s var(--ease-out), box-shadow .16s var(--ease-out), transform .12s var(--ease-out);
+}
+.view.pdpage .pd-cell.blank{background:transparent;border:0}
+@media (hover:hover){
+  .view.pdpage .pd-cell:not(.blank):not(.period):not(.predict):not(.today):hover{
+    box-shadow:inset 0 0 0 1px var(--pd-line);background:var(--pd-soft-2);
+  }
+}
+.view.pdpage .pd-cell:not(.blank):active{transform:scale(.95)}
+.view.pdpage .pd-cell.period{
+  background:var(--pd-soft);color:var(--pd-ink);border-color:transparent;font-weight:600;
+}
+.view.pdpage .pd-cell.predict{
+  background:var(--pd-soft-2);border:1px dashed var(--pd-line);color:var(--pd-ink-2);font-weight:500;
+}
+.view.pdpage .pd-cell.today{
+  border:1.5px solid var(--pd-accent);color:var(--pd-accent);font-weight:700;
+  background:color-mix(in srgb, var(--paper) 46%, transparent);
+}
+.view.pdpage .pd-cell.period.today,
+.view.pdpage .pd-cell.predict.today{
+  border-color:transparent;box-shadow:inset 0 0 0 2px var(--pd-accent);
+}
+.view.pdpage .pd-legend{gap:12px;margin-top:7px;padding-top:0}
+.view.pdpage .pd-legend span{font-size:11px;color:var(--text-3)}
+.view.pdpage .pd-lg.period{background:var(--pd-soft);border-color:var(--pd-line)}
+.view.pdpage .pd-lg.predict{background:var(--pd-soft-2);border-color:var(--pd-line)}
+.view.pdpage .pd-lg.today{border-color:var(--pd-accent)}
+
+/* ---------- 记过的日子：并入玻璃，日期块 + 状态胶囊 ---------- */
+.view.pdpage .pd-list-wrap{
+  margin-top:14px;padding:14px 12px 6px;border-radius:18px;
+  background:var(--card);border:1px solid var(--edge-hair);box-shadow:var(--shadow-1);
+}
+html[data-glass="1"] .view.pdpage .pd-list-wrap{
+  background-color:color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] .view.pdpage .pd-list-wrap{
+  background-image:linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .view.pdpage .pd-list-wrap{
+    background-color:color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+}
+.view.pdpage .pd-sec-t{padding-bottom:8px;font-size:12.5px}
+.view.pdpage .pd-sec-t small{font-size:11px}
+.view.pdpage .pd-row{
+  gap:10px;padding:9px 4px;border-radius:13px;
+  transition:background .16s var(--ease-out);
+}
+@media (hover:hover){.view.pdpage .pd-row:hover{background:color-mix(in srgb, var(--pd-soft) 45%, transparent)}}
+.view.pdpage .pd-row:active{background:var(--pd-soft)}
+.view.pdpage .pd-row-d{
+  flex:0 0 46px;height:46px;display:grid;place-items:center;
+  border-radius:13px;background:var(--pd-soft);color:var(--pd-ink);
+  font-size:12.5px;font-weight:600;letter-spacing:.01em;
+}
+.view.pdpage .pd-row-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;row-gap:2px;min-width:0}
+.view.pdpage .pd-row-m b{font-size:13px;font-weight:600;color:var(--text)}
+.view.pdpage .pd-row-tag{
+  flex:0 0 auto;font-style:normal;font-size:11px;font-weight:500;line-height:1.5;
+  padding:1px 7px;border-radius:999px;white-space:nowrap;
+  background:var(--pd-soft);color:var(--pd-ink);
+}
+.view.pdpage .pd-row-m small{margin-top:3px;font-size:11px;color:var(--text-3)}
+.view.pdpage .pd-row-go{color:var(--pd-accent);opacity:.55;font-size:19px;padding-right:2px}
+@media (hover:hover){.view.pdpage .pd-row:hover .pd-row-m b{color:var(--pd-ink)}}
+
+/* ---------- 记一次 / 基准弹窗：日期选择器与保存键同步玫瑰口径 ---------- */
+.pd-form .df-cell{
+  border-radius:10px;background:color-mix(in srgb, var(--paper) 40%, transparent);
+}
+.pd-form .df-cell.today{border-color:var(--pd-accent);color:var(--pd-accent);font-weight:700}
+.pd-form .df-cell.sel{background:var(--pd-soft);color:var(--pd-ink);border-color:var(--pd-line);font-weight:600}
+.pd-form .df-cell.sel.today{box-shadow:inset 0 0 0 2px var(--pd-accent)}
+.sheet-ft .send#pdSave,
+.sheet-ft .send#pdSetSave,
+.send.pd-save-inline{
+  background:var(--pd-accent);color:var(--pd-accent-ink);
+  border-color:transparent;
+  box-shadow:0 8px 20px color-mix(in srgb, var(--pd-accent) 24%, transparent),
+    inset 0 1px 0 rgba(255,255,255,.24);
+}
+.pd-form .df-now,
+.pd-form .df-clear{background:var(--pd-soft);color:var(--pd-ink)}
+@media (hover:hover){
+  .pd-form .df-now:hover,
+  .pd-form .df-clear:hover{background:var(--pd-accent);color:var(--pd-accent-ink)}
+}
+
+/* ===================== v522 · 字卡库取卡比例：只摆有可用卡的书（2026-12-24） =====================
+   用户口径：「字卡库取卡比例无法自由调整；我现在没有专属字卡，那怎么调整还是取卡是三个位置？」
+   面板与列表那行只渲染有可用卡的书：没卡的那本不占滑杆位，改在 .bp-miss 里说明；
+   只有一本有卡时滑杆与数字框置灰、固定 100%。 */
+.bp-rows .bp-miss{margin:2px 0 8px;font-size:11px;line-height:1.55;color:var(--text-3)}
+.bp-row input[type=range]:disabled{opacity:.5;cursor:default}
+.bp-row .bp-num input:disabled{opacity:.7;cursor:default}
+
+/* ===================== v523 · 监视页：页签条不再吸顶盖住内容 · 二级分段收成紧凑胶囊（2026-12-24） =====================
+   用户：「监视功能里的页面UI设计的很奇怪，而且滑动顶部栏盖在上面很丑」。
+   病根：
+     ① .wv-tabs 是整站唯一还 sticky 的整页页签：往下一滑就钉在滚动口顶上，
+        半透玻璃底（78%）+ blur 让正文从条后面透出来；二级段条 .pg-bar 的 z-index 8
+        又压过 .wv-tabs 的 7，滑到顶上时「概览 / 节奏」直接叠在页签文字上。
+     ② 监视页（概览/节奏）与权限页（能做/能看见/能用）的段条是另一枚满宽胶囊，
+        跟主页签条叠了 30px 空隙，只装两枚按钮却占满一整行，看着像第二条导航。
+     ③ <390 宽页签折成两行时，外框还是 999px 圆角，被撑成一只高药丸。
+   改法（只动视觉与吸顶，DOM / data-* / 钩子一字未动）：
+     ① .wv-tabs 跟其它整页页签一样随页面滚走（static），吸顶用的模糊与阴影撤掉，
+        胶囊底回到统一的 --card-2（选中仍是浮起的白纸胶囊）。
+     ② .wv-page 里的段条 .pg-bar 一律不再 sticky（权限页 #wvpSegs 同一条）；
+        段条收成 fit-content 小胶囊，贴紧上面的页签条，不再空占一整行。
+     ③ <390 页签收紧内距，360/340 也能一行放下 7 枚；≤339 仍折两行时外框圆角改 18px。 */
+.wv-tabs.wv-tabs{
+  position:static;top:auto;z-index:auto;
+  margin:0;
+  background:var(--card-2);
+  box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+@media (max-width:389px){
+  .wv-tabs.wv-tabs{gap:2px}
+  .wv-tabs.wv-tabs > button{padding:6px 4px}
+}
+@media (max-width:339px){
+  .wv-tabs.wv-tabs{border-radius:18px;padding:4px;gap:1px}
+  .wv-tabs.wv-tabs > button{padding:6px 3px;font-size:11.5px}
+}
+.wv-page .pg-bar{
+  position:static;top:auto;z-index:auto;
+  margin:0;padding:0;background:none;
+}
+.wv-page .pg-tabs{
+  display:inline-flex;width:max-content;max-width:100%;
+  flex:0 0 auto;
+  margin:0;padding:3px;gap:3px;
+  border:1px solid var(--edge-hair);border-radius:999px;
+  background:var(--card-2);
+}
+.wv-page .pg-bar .pg-tabs .pg-tab,
+.wv-page .pg-bar.pg-tabs .pg-tab{
+  padding:6px 11px;font-size:12px;letter-spacing:.02em;
+}
+.wv-page .pg-bar .pg-tabs .pg-tab.on,
+.wv-page .pg-bar.pg-tabs .pg-tab.on{
+  font-weight:600;padding-bottom:6px;border-bottom-width:0;
+}
+
+/* ===================== v523 · 设置页：现代玻璃分组卡 + 紧凑行（2026-12-24） =====================
+   用户：「侧边栏打开的设置。页面UI好丑啊！怎么优化更合理？更美观。」
+   原来：两段长说明吃掉首屏；两组目录摊在灰纸上——没有卡、没有分隔、行高 64~83px、
+   图标是裸线、危险行与普通行长得一样；页面还铺了实底，玻璃完全透不出来。
+   本轮只动视觉与排版，不改 DOM 钩子 / data-k / 分组（float、dev）/ 交互与文案口径：
+     ① 页面让出实底，环境光从两张 20px 玻璃卡后面透上来（玻璃关掉回 --paper 实卡）；
+     ② 每组＝一张玻璃卡（头部 + 计数胶囊 + 行 + 行间发丝线），行收紧到 60px 上下；
+        图标进 36px 圆角浅玻璃砖，行名 14.5/500，副标 12px 贴一行；
+     ③ 顶部说明收成一行，备份提醒收成一条薄玻璃提示条（仍是 .st-body > .st-backup 直系）；
+     ④ 「清除全部数据」行上加一道结构分隔并降一档砖色，跟普通设置行分开；
+     ⑤ 窄屏（≤359）图标砖与内距再收半档，320 不横溢、行内文字一律 ≥11px。
+   夜里低白高光；data-glass="0" 整段回实纸、无模糊；@supports 无 backdrop-filter 兜底 94%。 */
+body[data-view="settings"] .view.stpage,
+html[data-theme="night"] body[data-view="settings"] .view.stpage{background:transparent}
+.view.stpage .st-body{padding:8px var(--page-pad) 34px}
+.view.stpage .st-body > .hint:not(.st-backup){
+  margin:0 4px 9px;padding:0;
+  font-size:12px;line-height:1.55;color:var(--text-3);letter-spacing:.01em;
+}
+/* 备份提醒：薄玻璃小条 + 左侧状态点 */
+.view.stpage .st-body > .st-backup{
+  display:flex;align-items:center;gap:9px;
+  margin:0 0 14px;padding:9px 12px;
+  border-radius:14px;border:1px solid var(--edge-line,var(--edge-hair));
+  background:var(--paper);box-shadow:var(--shadow-1);
+  font-size:11.5px;line-height:1.55;color:var(--text-2);letter-spacing:.005em;
+}
+.view.stpage .st-body > .st-backup::before{
+  content:"";flex:0 0 auto;width:7px;height:7px;border-radius:50%;
+  background:var(--text-4);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--text-4) 18%,transparent);
+}
+.view.stpage .st-body > .st-backup[data-backup="never"]::before,
+.view.stpage .st-body > .st-backup[data-backup="old"]::before{
+  background:var(--text-2);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--text-2) 14%,transparent);
+}
+html[data-glass="1"] .view.stpage .st-body > .st-backup{
+  background-color:color-mix(in srgb,var(--paper) 58%,transparent);
+  border-color:color-mix(in srgb,var(--edge-paper-hi) 58%,var(--edge-hair));
+  -webkit-backdrop-filter:var(--glass-blur-1,var(--glass-blur));
+  backdrop-filter:var(--glass-blur-1,var(--glass-blur));
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] .view.stpage .st-body > .st-backup{
+  background-color:rgba(255,255,255,.055);
+  border-color:rgba(255,255,255,.09);
+  box-shadow:0 8px 22px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.08);
+}
+/* 分组卡：玻璃面，头部与行收在同一张纸里 */
+.view.stpage .dv-list .dv-grp.pcard{
+  margin:0 0 16px;padding:4px 6px 6px;border-radius:20px;
+  background:var(--paper);
+  border:1px solid var(--edge-line,var(--edge-hair));
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--paper-edge,var(--edge-paper-hi));
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+html[data-glass="1"] .view.stpage .dv-list .dv-grp.pcard{
+  background-color:color-mix(in srgb,var(--paper) var(--glass-pct,72%),transparent);
+  background-image:linear-gradient(145deg,color-mix(in srgb,var(--edge-paper-hi) 72%,transparent),transparent 56%);
+  border-color:color-mix(in srgb,var(--edge-paper-hi) 58%,transparent);
+  -webkit-backdrop-filter:var(--glass-blur-2,var(--glass-blur));
+  backdrop-filter:var(--glass-blur-2,var(--glass-blur));
+  box-shadow:0 10px 26px rgba(32,32,32,.07),inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] .view.stpage .dv-list .dv-grp.pcard{
+  background-image:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,0) 58%);
+  border-color:rgba(255,255,255,.10);
+  box-shadow:0 12px 30px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.10);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .view.stpage .dv-list .dv-grp.pcard{
+    background-color:color-mix(in srgb,var(--paper) 94%,transparent);
+  }
+  html[data-glass="1"] .view.stpage .st-body > .st-backup{
+    background-color:color-mix(in srgb,var(--paper) 94%,transparent);
+  }
+}
+.view.stpage .dv-list .dv-grp .pcard-hd{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin:0;padding:8px 10px;border-bottom:1px solid var(--edge-hair);
+  font-size:12.5px;font-weight:600;line-height:1.4;letter-spacing:.05em;color:var(--text-2);
+}
+.view.stpage .dv-list .dv-grp .pcard-hd span{
+  flex:0 0 auto;padding:2px 8px;border-radius:999px;
+  background:color-mix(in srgb,var(--tint) 82%,transparent);
+  font-family:var(--f-sans);font-size:11px;font-weight:500;line-height:1.5;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;color:var(--text-3);
+}
+html[data-theme="night"] .view.stpage .dv-list .dv-grp .pcard-hd span{background:rgba(255,255,255,.06)}
+/* 行：紧凑、可点、hover 淡底 */
+.view.stpage .dv-list .dv-grp .dv-row{
+  position:relative;display:flex;align-items:center;gap:12px;
+  width:100%;margin:0;padding:10px;border-radius:14px;background:transparent;
+  transition:background .16s var(--ease-out);
+}
+.view.stpage .dv-list .dv-grp .dv-row::before{
+  content:"";position:absolute;left:58px;right:10px;top:0;height:1px;
+  background:var(--edge-hair);pointer-events:none;
+}
+.view.stpage .dv-list .dv-grp .pcard-hd + .dv-row::before{display:none}
+@media (hover:hover){
+  .view.stpage .dv-list .dv-grp .dv-row:hover{background:color-mix(in srgb,var(--tint) 78%,transparent)}
+  .view.stpage .dv-list .dv-grp .dv-row:hover .di{color:var(--text)}
+  .view.stpage .dv-list .dv-grp .dv-row:hover .dv-go{
+    color:var(--text-2);background:color-mix(in srgb,var(--text) 6%,transparent);transform:translateX(1px);
+  }
+}
+.view.stpage .dv-list .dv-grp .dv-row:active{background:var(--tint)}
+.view.stpage .dv-list .dv-grp .dv-row .di{
+  flex:0 0 36px;width:36px;height:36px;border-radius:12px;
+  display:grid;place-items:center;color:var(--text-2);
+  background:color-mix(in srgb,var(--paper) 66%,transparent);
+  border:1px solid var(--edge-hair);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--edge-paper-hi) 72%,transparent);
+  transition:color .16s var(--ease-out),background .16s var(--ease-out);
+}
+.view.stpage .dv-list .dv-grp .dv-row .di svg{width:19px;height:19px;stroke-width:1.5}
+html[data-theme="night"] .view.stpage .dv-list .dv-grp .dv-row .di{
+  background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.08);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
+}
+.view.stpage .dv-list .dv-grp .dv-row .dl{
+  flex:1;min-width:0;
+  font-size:14.5px;line-height:1.35;font-weight:500;letter-spacing:.01em;color:var(--text);
+}
+.view.stpage .dv-list .dv-grp .dv-row .dl small{
+  display:block;margin-top:2px;
+  font-size:12px;line-height:1.5;font-weight:400;letter-spacing:.005em;color:var(--text-3);
+  overflow-wrap:break-word;
+}
+.view.stpage .dv-list .dv-grp .dv-row .dv-info{
+  flex:0 0 auto;margin-left:2px;padding:2px 8px;border-radius:999px;
+  background:color-mix(in srgb,var(--tint) 86%,transparent);
+  font-family:var(--f-sans);font-size:11px;font-weight:500;line-height:1.5;letter-spacing:.02em;color:var(--text-2);
+  white-space:nowrap;
+}
+.view.stpage .dv-list .dv-grp .dv-row .dv-go{
+  flex:0 0 auto;width:24px;height:24px;margin-left:2px;display:grid;place-items:center;
+  border-radius:50%;font-size:17px;line-height:1;color:var(--text-4);
+  transition:color .16s var(--ease-out),background .16s var(--ease-out),transform .16s var(--ease-out);
+}
+/* 清除全部数据：结构分隔 + 一档砖色（全页唯一） */
+.view.stpage .dv-list .dv-grp .dv-row[data-k="wipe"]{margin-top:6px}
+.view.stpage .dv-list .dv-grp .dv-row[data-k="wipe"]::before{
+  left:10px;right:10px;background:var(--edge-line,var(--edge-hair));
+}
+.view.stpage .dv-list .dv-grp .dv-row[data-k="wipe"] .di{
+  color:#a04438;background:color-mix(in srgb,#a04438 8%,var(--paper));border-color:color-mix(in srgb,#a04438 16%,transparent);
+}
+.view.stpage .dv-list .dv-grp .dv-row[data-k="wipe"] .dl{color:#8f3f35}
+html[data-theme="night"] .view.stpage .dv-list .dv-grp .dv-row[data-k="wipe"] .di{
+  color:#e3a69d;background:rgba(227,166,157,.10);border-color:rgba(227,166,157,.18);
+}
+html[data-theme="night"] .view.stpage .dv-list .dv-grp .dv-row[data-k="wipe"] .dl{color:#e3a69d}
+@media (max-width:359px){
+  .view.stpage .st-body{padding-left:14px;padding-right:14px}
+  .view.stpage .dv-list .dv-grp .pcard-hd{padding:7px 8px;font-size:12px}
+  .view.stpage .dv-list .dv-grp .dv-row{gap:10px;padding:9px 8px}
+  .view.stpage .dv-list .dv-grp .dv-row::before{left:52px;right:8px}
+  .view.stpage .dv-list .dv-grp .dv-row .di{flex-basis:34px;width:34px;height:34px;border-radius:11px}
+  .view.stpage .dv-list .dv-grp .dv-row .di svg{width:18px;height:18px}
+  .view.stpage .dv-list .dv-grp .dv-row .dl{font-size:14px}
+  .view.stpage .dv-list .dv-grp .dv-row .dl small{font-size:11.5px}
+  .view.stpage .dv-list .dv-grp .dv-row[data-k="wipe"]::before{left:8px;right:8px}
+}
+
+/* ===================== v524 · 统计 / 通话记录 / 权限页 / 揉一揉：剩余小字补齐（2026-12-24） =====================
+   逐页巡查抓到的 10.5px 正文标签与榜句裁切：
+   ① 聊天统计：三格标签（消息条数等）与统计说明句、时间线副标提回 11px；柱底与坐标 mono 戳
+      的 8.5~9px 提到 9.5px（mono 小戳下限）；「字卡榜」句子去掉两行裁切、整句显示。
+   ② 通话记录：卡头类型与通话内容人名 10px 提到 11px。
+   ③ 这一位的权限页：能做／能看见／能用三格标签与受限说明 10.5px 提到 11px。
+   ④ 揉一揉：两只精神体胶囊副标 9.5px、提示与链接小字 10.5px 提到 11px。
+   只动字号／去裁切，不改布局与 DOM 钩子。 */
+.st-tile span,.st-tlsub,.st-note{font-size:11px}
+.st-col span,.st-hist-x{font-size:9.5px}
+.st-rrow p{display:block;overflow:visible;-webkit-line-clamp:unset}
+.cl-mn i,.cl-who{font-size:11px}
+.pp-stats small,.pp-gate{font-size:11px}
+.ru-chip-tx i,.ru-tip,.ru-link{font-size:11px}
+.chat-day span{font-size:11px}
+
+/* ===================== v524 · 监视页：现代玻璃视觉收口 + TA 的日记错类修复（2026-12-24） =====================
+   用户问「ui还能怎么优化更美观」。逐页看过监视七个页签，把旧纸卡气质收成现代玻璃：
+     ① 卡片圆角 18→20、内距 14→16，题头 15px；
+     ② .wv-now 状态条收成柔玻璃条（圆角 14＋发丝边），主句前加一枚中性灰状态点（不引报警色）；
+     ③ 监视名单 .wv-person 从裸行改成 15px 圆角行卡：未开是极淡玻璃行，开着的那位铺浅纸底＋
+        亮边＋轻影；头像 34→36px 带发丝边与内亮；「权限」小钮 28px 纸面胶囊；
+     ④ .wv-scope 信息块改柔玻璃＋三段发丝线分隔，标签保留小字距；
+     ⑤ 首卡「全部联系人收回 / 试一次敲门」竖排改成两列并排（.wv-acts，DOM 只多包一层），
+        两张全宽按钮不再把主卡撑长；钩子 #wvAllOff / [data-knock-test] 不动；
+     ⑥ TA 的日记：联系人选片 .dia-p 的胶囊样式收进 .dia-people 作用域（防与正文类名撞车），
+        正文保持 .dia-line 信纸段落口径（14.5px / 1.85 行高 / Kai，无边框/无底色），
+        .dia-lines 间距 10px 照旧。 */
+.wv-card{border-radius:20px;padding:16px 15px 14px}
+.wv-hd{margin-bottom:10px;align-items:center}
+.wv-hd>span:first-child{font-size:15px;letter-spacing:.05em}
+.wv-hd-s{color:var(--text-3)}
+.wv-now{
+  gap:4px;padding:10px 12px 11px;margin:2px 0 10px;
+  border:1px solid var(--edge-hair);border-radius:14px;
+  background:color-mix(in srgb,var(--card-2) 74%,transparent);
+}
+.wv-now b{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600}
+.wv-now b::before{
+  content:"";flex:0 0 auto;width:6px;height:6px;border-radius:50%;
+  background:var(--text-3);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--text-3) 14%,transparent);
+}
+.wv-now span{padding-left:13px;color:var(--text-3);line-height:1.5}
+.wv-people{gap:8px;margin-top:2px}
+.wv-person{
+  gap:10px;padding:10px 11px;
+  border:1px solid var(--edge-hair);border-radius:15px;
+  background:color-mix(in srgb,var(--card-2) 52%,transparent);
+  border-bottom:1px solid var(--edge-hair);
+  transition:background .18s var(--ease-out),border-color .18s var(--ease-out),box-shadow .18s var(--ease-out);
+}
+.wv-person:last-child{border-bottom:1px solid var(--edge-hair)}
+.wv-person.on{
+  background:color-mix(in srgb,var(--paper) 66%,transparent);
+  border-color:var(--edge-lit);
+  box-shadow:0 6px 16px -10px rgba(42,54,72,.22), inset 0 1px 0 var(--edge-paper-hi);
+}
+.wv-card.pp-over .wv-person{border:0;background:none;padding:0;box-shadow:none}
+.wv-ava{
+  width:36px;height:36px;
+  border:1px solid var(--edge-hair);
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi);
+}
+.wv-pn b{font-size:13.5px;font-weight:600}
+.wv-pn small{font-size:11px;line-height:1.5}
+.wv-person .wv-scope{
+  height:28px;padding:0 10px;margin:0;
+  background:color-mix(in srgb,var(--paper) 58%,transparent);
+  color:var(--text-2);
+}
+.wv-scope{
+  margin:10px 0 4px;padding:4px 12px 8px;
+  border:1px solid var(--edge-hair);border-radius:14px;
+  background:color-mix(in srgb,var(--card-2) 70%,transparent);
+}
+.wv-scope b{
+  margin-top:10px;padding-top:8px;border-top:1px solid var(--edge-hair);
+  letter-spacing:.08em;
+}
+.wv-scope b:first-child{margin-top:0;padding-top:8px;border-top:0}
+.wv-scope p{margin:3px 0 0;line-height:1.6}
+.wv-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.wv-acts .pbtn.wide{
+  width:100%;min-width:0;min-height:38px;margin:0;padding:8px 6px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:12.5px;letter-spacing:.02em;line-height:1.3;
+}
+html[data-theme="night"] .wv-person.on{
+  background:color-mix(in srgb, var(--paper) 54%, transparent);
+  border-color:rgba(255,255,255,.14);
+  box-shadow:0 6px 16px -10px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08);
+}
+@media (max-width:359px){
+  .wv-card{padding:13px 12px 11px}
+  .wv-acts .pbtn.wide{font-size:12px;padding:8px 4px}
+}
+/* TA 的日记：选片胶囊只作用于 .dia-people；正文走信纸段落，不会被胶囊样式碰到 */
+.dia-people .dia-p{
+  padding:6px 12px;border-radius:999px;border:1px solid var(--edge-hair);
+  background:var(--card-2);color:var(--text);
+  font:inherit;font-family:var(--f-sans);font-size:12.5px;line-height:1.3;white-space:nowrap;
+}
+.dia-people .dia-p.on{background:var(--tint);border-color:transparent;font-weight:600}
+.dia-lines .dia-line,
+.dia-lines .dia-p{
+  margin:0;padding:0;border:0;border-radius:0;background:none;
+  font-family:inherit;font-size:14.5px;line-height:1.85;color:var(--text);
+  white-space:normal;word-break:break-word;
+}
+
+/* ===================== v523 · UI 统一收口（2026-12-24） =====================
+   用户：「做，但是 iOS 可能会卡，也可以用户取消透明玻璃。」
+   ① 确认框并入玻璃：只在 html[data-glass="1"] 命中，吃 --sheet-glass + 亮边 + 柔影；
+      iOS 省性能用轻一档 --glass-blur-1；关掉玻璃（data-glass=0）整段不命中，回原 --sheet-bg 实底；
+      无 backdrop-filter 内核兜底回 --sheet-bg。
+   ② 商场分类胶囊选中态改回「纸白浮起＋轻影」，未选半透浅片；和外卖分类/回复设置分段同一副语言。
+   ③ 主按钮统一墨底纸字：占卜「开始抽牌」.dv-start、电台「播放」.rd-btn.main 吃 --ink-fill，
+      不再单开淡冰蓝/灰底；经期玫瑰色保留为功能色。
+   ④ 字卡库分类 7 枚胶囊去掉逐枚 backdrop-filter（iOS 上同屏 7 层模糊最重），
+      保留半透浅底/选中中性灰片；玻璃由外层主面承担。
+   不动 DOM/钩子/字号/间距。 */
+
+/* ① 确认框：与 .sheet 同一副玻璃（仅玻璃开时生效；轻档模糊省 iOS） */
+html[data-glass="1"] .confirm-box{
+  background-color: var(--sheet-glass);
+  background-image: var(--glass-sheen);
+  border: 1px solid var(--glass-edge-1);
+  box-shadow: var(--glass-shadow-2), var(--shadow-3);
+  -webkit-backdrop-filter: var(--glass-blur-1);
+  backdrop-filter: var(--glass-blur-1);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .confirm-box{
+    background-color: var(--sheet-bg);
+    background-image: none;
+  }
+}
+
+/* ② 商场分类：选中纸白浮起（原来选中的 --tint 灰比未选的透明白片还暗） */
+.gift-cats button{
+  background-color: var(--card-2);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.50), rgba(255,255,255,0) 62%);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--edge-hair);
+}
+.gift-cats button.on{
+  background-color: var(--paper);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.62), rgba(255,255,255,0) 68%);
+  border-color: transparent;
+  box-shadow: var(--shadow-1), inset 0 0 0 1px var(--edge-line);
+}
+.gift-cats .gf-more{
+  background-color: var(--sheet-bg);
+  background-image: none;
+  border-color: var(--edge-hair);
+  box-shadow: none;
+}
+html[data-theme="night"] .gift-cats button{
+  background-color: var(--card-2);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0) 62%);
+}
+html[data-theme="night"] .gift-cats button.on{
+  background-color: var(--paper);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,0) 68%);
+  box-shadow: var(--shadow-1), inset 0 0 0 1px var(--edge-line);
+}
+html[data-theme="night"] .gift-cats .gf-more{background-color:var(--sheet-bg)}
+
+/* ③ 主按钮统一：墨底纸字 + 烟熏高光（与 .send.cta 同源；不叠 backdrop，iOS 更稳） */
+.dv-start,
+html[data-theme="night"] .dv-start,
+.rd-page .rd-ctrl .rd-btn.main{
+  border: 1px solid color-mix(in srgb, var(--ink-fill) 72%, var(--text));
+  background-color: var(--ink-fill);
+  background-image: linear-gradient(158deg, rgba(255,255,255,.18), rgba(255,255,255,0) 46%, rgba(0,0,0,.14));
+  color: var(--bg);
+  box-shadow:
+    0 8px 22px color-mix(in srgb, var(--ink-fill) 26%, transparent),
+    inset 0 1px 0 rgba(255,255,255,.24),
+    inset 0 -1px 0 rgba(0,0,0,.12);
+}
+.dv-start:disabled{opacity:.42;pointer-events:none}
+.rd-page .rd-ctrl .rd-btn.main:disabled{opacity:.5}
+
+/* ④ 字卡库分类：去逐枚模糊（只留半透浅片），省 iOS 同时 7 层 backdrop */
+html[data-glass="1"] .view.lib .lib-body .lib-cats button{
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

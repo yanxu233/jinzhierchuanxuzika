@@ -1645,3 +1645,22 @@ html[data-theme="night"] .atmo-kick{
 .wx-auto-pick.on{background:var(--tint);border-color:var(--edge-strong);color:var(--text)}
 .wx-auto-pick:focus-visible{outline:2px solid var(--text-3);outline-offset:2px}
 html[data-theme="night"] .wx-auto-pick.on{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4);color:#fff}
+
+/* ===================== v469 · 天气页「关闭声音」总开关（2026-12-24） =====================
+   用户：「模拟天气功能缺少关闭天气声音但不关闭天气动画的功能」。
+   当前档那一行右侧添一枚小胶囊：点一下只静音这一套天气声（底噪／开屏音／
+   点雪花踩雪擦玻璃／按钮天气音），settings.weather 与 .atmo 动画一个字不碰。 */
+.wx-curline{align-items:center}
+.wx-curline > b,.wx-curline > span{min-width:0}
+.wx-curline .wx-mute{
+  margin-left:auto;flex:0 0 auto;min-height:26px;padding:0 10px;
+  border-radius:999px;border:1px solid var(--edge-line);background:var(--card-2);
+  color:var(--text-3);font-family:var(--f-sans);font-size:11px;font-weight:500;
+  letter-spacing:.02em;line-height:1;white-space:nowrap;cursor:pointer;
+  transition:background .18s ease,border-color .18s ease,color .18s ease;
+}
+.wx-curline .wx-mute:hover{background:var(--tint)}
+.wx-curline .wx-mute:active{transform:scale(.97)}
+.wx-curline .wx-mute.on{background:var(--tint);border-color:var(--edge-strong);color:var(--text)}
+.wx-curline .wx-mute:focus-visible{outline:2px solid var(--text-3);outline-offset:2px}
+html[data-theme="night"] .wx-curline .wx-mute.on{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4);color:#fff}

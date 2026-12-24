@@ -106,6 +106,8 @@
 
   function whisper(text) {
     if (!layer) return;
+    /* 只留一枚：手动试一下紧跟着排钟那一拍时，两枚「揉了揉」会钉在同一处叠死。 */
+    layer.querySelectorAll('.cx-bub-whisper').forEach(function (o) { if (o.parentNode) o.parentNode.removeChild(o); });
     var n = document.createElement('span');
     n.className = 'cx-bub-whisper';
     n.textContent = text;

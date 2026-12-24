@@ -110,7 +110,7 @@ const MEASURE = `(function(){
     await sleep(260);
     await ev(`XZ.go('shop')`); await sleep(600);
     await ev(ZOOM(1.35)); await sleep(300);
-    await ev(`(function(){var s=document.createElement('style');s.id='shOld';s.textContent='.gf-gridhd{flex-wrap:nowrap!important}.shop-grid-title{flex:0 1 auto!important;min-width:0!important}.gf-gridacts{flex-wrap:nowrap!important}';document.head.appendChild(s);return 1})()`);
+    await ev(`(function(){var s=document.createElement('style');s.id='shOld';s.textContent='.gf-gridhd{flex-wrap:nowrap!important}.shop-grid-title{flex:0 1 auto!important;min-width:0!important}.gf-gridacts{flex-wrap:nowrap!important;min-width:170px!important}';document.head.appendChild(s);return 1})()`);
     await sleep(200);
     const r = await ev(MEASURE);
     ok('反向：标题与按钮组确实相交（判据非空转）', r && r.inter > 0, r && ({ inter: r.inter, t: r.t, a: r.a }));

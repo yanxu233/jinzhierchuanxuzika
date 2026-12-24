@@ -10,7 +10,7 @@
 
    数据全部挂在消息上（kind:'survey' ＋ survey:{}），跟那本聊天一起存档/导出/清屏，
    「联系人答题」＝本机脚本代答，和 ask 的 judge() 同一套口径：
-     单选抽一个、多选抽 2~pickMax 个、文字题按题目设的区间从字卡池抽（默认 1~2 张、可设 1~99）用 XZ.joinCards 拼。
+     单选抽一个、多选按 pickMin~max 区间抽、文字题按题目设的区间从字卡池抽（默认 1~2 张、可设 1~99）用 XZ.joinCards 拼。
 
    面板草稿记本机 localStorage（xz.survey.draft），发出去后保留题目，方便再发一轮；
    ⚠ 每轮是**新消息**，答案只写在自己那条上，不与上一轮串。
@@ -64,6 +64,21 @@
   function textRangeTextQ(q) {
     var tr = textRangeOfQ(q);
     return tr.min === tr.max ? String(tr.min) : tr.min + '~' + tr.max;
+  }
+  /* 改成多选时由 TA 自己随机定「勾几个」的区间（2026-12-24，与 ask.js 同一套）：
+     至少 2 个、最多不超过选项数，左端不超过 n-1；区间落 q.pickMin/q.max，再随机取数。 */
+  function multiRangeRoll(total) {
+    var n = Math.max(2, Math.floor(Number(total) || 0));
+    var lo = n <= 2 ? 2 : 2 + Math.floor(Math.random() * (n - 2));
+    var hi = lo + Math.floor(Math.random() * (n - lo + 1));
+    return { min: lo, max: hi };
+  }
+  function multiRangeTextQ(q) {
+    if (!q || !q.pickMin) return '';
+    var hi = Math.round(Number(q.max) || 0);
+    if (!hi) return '';
+    var lo = Math.max(2, Math.min(Math.round(Number(q.pickMin) || 2), hi));
+    return lo === hi ? String(hi) : lo + '~' + hi;
   }
 
   var timers = {};     /* 消息 id → 定时器 */
@@ -232,9 +247,10 @@
         '<span class="svyc-tx">' + esc(q.text || '') + '</span>' +
         '<span class="svyc-kind">' + (type === 'text' ? '文字' : typeName(type)) + '</span></div>';
       if (q.changed) {
+        var chgRng = q.changed === 'multi' ? multiRangeTextQ(q) : '';
         html += '<div class="svyc-chgline"><span class="svyc-chg">改</span>' + esc(q.changed === 'text'
           ? '原题' + typeName(q.fromType) + ' → 文字题'
-          : q.changed === 'multi' ? '原题单选 → 多选' : '原题多选 → 单选') + '</div>';
+          : q.changed === 'multi' ? '原题单选 → 多选' + (chgRng ? '（随机定 ' + chgRng + ' 个）' : '') : '原题多选 → 单选') + '</div>';
       }
       if (type === 'sat') {
         /* 评分（2026-12-06 重做；2026-12-20 满分可设 5~100）：
@@ -375,8 +391,11 @@
     q.type = to;
     if (to === 'multi') {
       var n = (q.opts || []).filter(function (o) { return String(o || '').trim(); }).length;
-      q.max = Math.max(2, Math.min(3, n || 3));
+      var rg = multiRangeRoll(n);
+      q.pickMin = rg.min;
+      q.max = rg.max;
     } else {
+      q.pickMin = null;
       q.max = null;
     }
     /* 原输入的选项一直留在 opts 里；多选原来的上限也记着，重新提问时还原。 */
@@ -404,11 +423,13 @@
     var n = (q.opts || []).filter(function (o) { return String(o || '').trim(); }).length;
     if (!n) return null;
     if (q.type === 'multi') {
-      var hi = Math.max(2, Math.min(Number(q.max) || 2, n));
-      var cnt = 2 + Math.floor(Math.random() * (hi - 1));
+      var lo = Math.max(2, Math.min(Number(q.pickMin) || 2, n));
+      var hi = Math.max(lo, Math.min(Number(q.max) || lo, n));
+      var cnt = lo + Math.floor(Math.random() * (hi - lo + 1));
       var all = [], take = [];
       for (var j = 0; j < n; j++) all.push(j);
-      for (var k = 0; k < Math.min(cnt, all.length); k++) {
+      var wantCnt = Math.min(cnt, all.length);
+      for (var k = 0; k < wantCnt; k++) {
         take.push(all.splice(Math.floor(Math.random() * all.length), 1)[0]);
       }
       return { idx: take.sort(function (a, b) { return a - b; }) };

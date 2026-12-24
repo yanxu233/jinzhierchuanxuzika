@@ -13,6 +13,32 @@
 
   var TAB = 'monitor';
   var INTRO_KEY = 'xz-watch-intro';
+  /* TA 的日记：记住上次翻到哪一位、哪一天（2026-12-24）。存本机 localStorage，
+     重进监视页/刷新不再重置回「当前联系人 + 今天」。 */
+  var DIA_LAST_KEY = 'xz-diary-last-v1';
+  function diaLoadLast() {
+    try {
+      var o = JSON.parse(localStorage.getItem(DIA_LAST_KEY) || '{}');
+      return o && typeof o === 'object' ? o : {};
+    } catch (e) { return {}; }
+  }
+  function diaSaveLast(cid, day) {
+    try { localStorage.setItem(DIA_LAST_KEY, JSON.stringify({ cid: cid || '', day: day || '' })); } catch (e) {}
+  }
+  /* 已记下的日期 → 相对今天的偏移（未来日期或认不出回落今天 0；
+     过去能翻到多早由这位联系人最早一条记录决定，不再有固定天数上限）。 */
+  function diaOffFromDay(day) {
+    if (!day || typeof day !== 'string') return 0;
+    var p = day.split('-');
+    if (p.length < 3) return 0;
+    var a = new Date(); a.setHours(12, 0, 0, 0);
+    var b = new Date(Number(p[0]) || 1970, (Number(p[1]) || 1) - 1, Number(p[2]) || 1);
+    if (isNaN(b.getTime())) return 0;
+    b.setHours(12, 0, 0, 0);
+    var off = Math.round((b.getTime() - a.getTime()) / 86400000);
+    if (off > 0 || off < -36500) return 0;
+    return off;
+  }
   function introDone() {
     try { return localStorage.getItem(INTRO_KEY) === '1'; } catch (e) { return true; }
   }
@@ -137,10 +163,12 @@
       '<div class="wv-scope"><b>开启后能看到</b><p>全部单聊 · 聊天历史 · 跨会话 · 使用时长 · 作息</p>' +
       '<b>转发涵括</b><p>群聊里的记录能转来 · 单聊里的记录能转到群里</p>' +
       '<b>不包含</b><p>群聊本身 · 信箱 · 通话记录 · 商城/外卖订单 · 经期记录</p></div>' +
+      '<div class="wv-acts">' +
       '<button class="pbtn ghost wide" type="button" id="wvAllOff">全部联系人收回</button>' +
       /* 敲门试一次放第一屏（2026-12-05 用户：「现在没有测试敲门的按钮啊」——
          原来只在最下面「来敲门」那块，得滑两屏才看得到）。 */
       '<button class="pbtn ghost wide" type="button" data-knock-test>试一次敲门</button>' +
+      '</div>' +
       '</div>' +
       '<div class="wv-card">' +
       '<div class="wv-hd"><span>这台设备</span><span class="wv-hd-s">他们能看到的使用时长与作息</span></div>' +
@@ -155,11 +183,15 @@
       '<div class="row"><span class="k">一次露多久<small>一段露相窗的长度（分钟）</small></span>' +
       '<div class="num"><input class="input" id="wvDurMin" type="number" min="1" max="180" value="' + c.durMin + '"><span>~</span>' +
       '<input class="input" id="wvDurMax" type="number" min="1" max="180" value="' + c.durMax + '"><span>分</span></div></div>' +
-      '<div class="row"><span class="k">引用 / 转来<small>全天都可能：引用别处的话、把别处一段转来的概率（每轮各掷一次）</small></span>' +
-      '<div class="num"><input class="input" id="wvQuote" type="number" min="0" max="100" value="' + c.quotePct + '"><span>%</span>' +
-      '<input class="input" id="wvLeak" type="number" min="0" max="100" value="' + c.leakPct + '"><span>%</span></div></div>' +
+      '<div class="row"><span class="k">引用别处的话<small>全天都可能：TA 回话改成引用别处一句话的概率（每轮掷一次）；0＝从不，0~100 自由设（出厂 15%）</small></span>' +
+      '<div class="num"><input class="input" id="wvQuote" type="number" min="0" max="100" value="' + c.quotePct + '"><span>%</span></div></div>' +
+      '<div class="row"><span class="k">翻出旧对话 / 转来一段<small>全天都可能：翻出本会话的旧对话、把别处一段转来的概率（每轮掷一次）；0＝从不，0~100 自由设（出厂 10%）</small></span>' +
+      '<div class="num"><input class="input" id="wvLeak" type="number" min="0" max="100" value="' + c.leakPct + '"><span>%</span></div></div>' +
       '<div class="row"><span class="k">两次之间至少隔<small>引用或转来之后歇一会儿（分钟）；0＝无冷却（出厂默认）</small></span>' +
       '<div class="num"><input class="input" id="wvLeakCool" type="number" min="0" max="240" value="' + c.leakCoolMin + '"><span>分</span></div></div>' +
+      '<div class="row"><span class="k">翻出 / 转来几条<small>每次翻出旧对话或转来一段带几条的区间（1~9999 条，可自由设置，出厂 1~3）；两边都有旧话时优先一边一条</small></span>' +
+      '<div class="num"><input class="input" id="wvFwdMin" type="number" min="1" max="9999" value="' + c.fwdMin + '"><span>~</span>' +
+      '<input class="input" id="wvFwdMax" type="number" min="1" max="9999" value="' + c.fwdMax + '"><span>条</span></div></div>' +
       '<button class="pbtn ghost wide" type="button" id="wvPeek">现在露一次相</button>' +
       '</div>' +
       '<div class="wv-card">' +
@@ -217,6 +249,136 @@
       '<div class="wv-perm-list" id="wvPermList">' + permRows() + '</div>' +
       '</div></section>';
   }
+  /* 菜单转盘（2026-12-24 用户：「菜单应该也可以设置成转盘。可以查看转盘，
+     我可以主动使用这个功能。选择随机抽和邀请联系人抽参考意见。」）：
+     从吃饭卡的「查看菜单转盘」打开，把菜单里每一道画成扇区——只查看也行；
+     底下两枚动作：自己随机抽（结果留在面板与提示里）／请 TA 抽参考意见
+     （转完把「联系人 帮你转了一下菜单转盘：要不要吃X？」落进聊天）。
+     选哪一道仍走 XZ.careMealWheelSpin / XZ.careMealWheelAsk，与吃饭提醒同一份菜单。 */
+  var MEALW_COLORS = ['#f3b0aa', '#f7cd8f', '#a9d6b5', '#9fc6e8', '#c9b3e6', '#f3b2cd', '#efd59a', '#9bd4cf'];
+  function mealWheelSVG(menu) {
+    var n = menu.length;
+    if (!n) return '';
+    var R = 88, cx = 100, cy = 100, out = '';
+    if (n === 1) {
+      out += '<circle cx="100" cy="100" r="' + R + '" fill="' + MEALW_COLORS[0] + '"/>';
+      out += '<text x="100" y="40" text-anchor="middle" class="mealw-lb">' + esc(menu[0].slice(0, 8)) + '</text>';
+      return out;
+    }
+    var slice = 360 / n;
+    for (var i = 0; i < n; i++) {
+      var a0 = (-90 + i * slice) * Math.PI / 180;
+      var a1 = (-90 + (i + 1) * slice) * Math.PI / 180;
+      var x0 = cx + R * Math.cos(a0), y0 = cy + R * Math.sin(a0);
+      var x1 = cx + R * Math.cos(a1), y1 = cy + R * Math.sin(a1);
+      var large = slice > 180 ? 1 : 0;
+      out += '<path d="M' + cx + ' ' + cy + ' L' + x0.toFixed(2) + ' ' + y0.toFixed(2) +
+        ' A' + R + ' ' + R + ' 0 ' + large + ' 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2) +
+        ' Z" fill="' + MEALW_COLORS[i % MEALW_COLORS.length] + '" stroke="rgba(255,255,255,.78)" stroke-width="1"/>';
+    }
+    if (n <= 14) {
+      for (var j = 0; j < n; j++) {
+        var mid = -90 + (j + 0.5) * slice;
+        var label = menu[j].length > 8 ? menu[j].slice(0, 8) + '…' : menu[j];
+        out += '<text x="100" y="30" text-anchor="middle" class="mealw-lb" transform="rotate(' + (mid + 90) + ' 100 100)">' + esc(label) + '</text>';
+      }
+    }
+    return out;
+  }
+  function openMealWheel() {
+    var menu = (XZ.careMealMenu ? XZ.careMealMenu() : []).slice();
+    var n = menu.length;
+    var body = '<div class="mealw" id="mealWheel">' +
+      (n
+        ? '<p class="mealw-lead">菜单里有 ' + n + ' 道。转盘可以随便看；自己抽一道，或者请联系人帮你抽个参考意见。</p>' +
+          '<div class="mealw-stage">' +
+          '<div class="mealw-wr">' +
+          '<div class="mealw-rot" id="mealWheelRot"><svg class="mealw-art" viewBox="0 0 200 200" aria-hidden="true">' + mealWheelSVG(menu) + '</svg></div>' +
+          '<span class="mealw-ptr" aria-hidden="true"></span>' +
+          '<span class="mealw-hub" aria-hidden="true"></span>' +
+          '</div>' +
+          '<div class="mealw-res" id="mealWheelRes" aria-live="polite">转一下看看吃什么</div>' +
+          '</div>' +
+          '<div class="mealw-acts">' +
+          '<button class="pbtn wide" type="button" id="mealWheelSelf">随机抽</button>' +
+          '<button class="pbtn ghost wide" type="button" id="mealWheelAsk">请 TA 抽（参考意见）</button>' +
+          '</div>' +
+          '<div class="mealw-list"><span class="mealw-list-hd">菜单里的 ' + n + ' 道</span>' +
+          menu.map(function (d, i) { return '<span class="mealw-chip" data-dish-i="' + i + '">' + esc(d) + '</span>'; }).join('') +
+          '</div>' +
+          '<p class="hint">「随机抽」只在当前面板出结果；「请 TA 抽」会请当前这位联系人帮你转一下，把结果作为参考意见落进你们的聊天。</p>'
+        : '<p class="hint mealw-empty">菜单还是空的。先在 监视 → 提醒 → 吃饭 → 菜单 里一行一个写几道菜，再来转转盘。</p>') +
+      '</div>';
+    XZ.sheet('菜单转盘', body, function (bd) {
+      if (!n) return;
+      var rotEl = bd.querySelector('#mealWheelRot');
+      var resEl = bd.querySelector('#mealWheelRes');
+      var selfBtn = bd.querySelector('#mealWheelSelf');
+      var askBtn = bd.querySelector('#mealWheelAsk');
+      if (!rotEl || !resEl || !selfBtn || !askBtn) return;
+      var rot = 0, busy = false;
+      var reduce = false;
+      try {
+        reduce = !!(XZ.careMotionOff && XZ.careMotionOff()) ||
+          (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      } catch (e) {}
+      function spin(mode) {
+        if (busy) return;
+        var pick = XZ.careMealWheelSpin ? XZ.careMealWheelSpin() : null;
+        if (!pick || !pick.ok) {
+          resEl.textContent = '菜单是空的，先写几道菜';
+          return;
+        }
+        busy = true;
+        selfBtn.disabled = true; askBtn.disabled = true;
+        resEl.classList.add('is-busy');
+        resEl.textContent = '转盘转起来…';
+        var slice = 360 / pick.total;
+        var curMod = ((rot % 360) + 360) % 360;
+        var wantMod = ((-(pick.index + 0.5) * slice) % 360 + 360) % 360;
+        var delta = (wantMod - curMod + 360) % 360;
+        var target = rot + (reduce ? 0 : 360 * 4) + delta;
+        rot = target;
+        if (reduce) {
+          rotEl.style.transition = 'none';
+          rotEl.style.transform = 'rotate(' + target + 'deg)';
+          void rotEl.offsetWidth;
+        } else {
+          rotEl.style.transform = 'rotate(' + target + 'deg)';
+        }
+        var dur = reduce ? 20 : 1900;
+        setTimeout(function () {
+          busy = false;
+          if (!document.body.contains(bd)) return;
+          selfBtn.disabled = false; askBtn.disabled = false;
+          resEl.classList.remove('is-busy');
+          resEl.classList.add('is-done');
+          if (mode === 'ask') {
+            var r = XZ.careMealWheelAsk ? XZ.careMealWheelAsk({ index: pick.index, dish: pick.dish }) : null;
+            if (r && r.ok) {
+              resEl.textContent = r.name + ' 的参考意见：要不要吃' + r.dish + '？';
+              if (XZ.toast) XZ.toast(r.name + ' 帮你转到：' + r.dish);
+            } else {
+              resEl.textContent = '转到了：' + pick.dish;
+              if (XZ.toast) XZ.toast(r && r.why === 'nobody' ? '没有可以邀请的联系人' : '转盘还没准备好，稍后再试');
+            }
+          } else {
+            resEl.textContent = '转到：' + pick.dish;
+            if (XZ.toast) XZ.toast('转到了：' + pick.dish);
+          }
+          try {
+            document.dispatchEvent(new CustomEvent('xz:mealwheel', {
+              detail: { dish: pick.dish, index: pick.index, mode: mode }
+            }));
+          } catch (e) {}
+        }, dur);
+      }
+      selfBtn.addEventListener('click', function () { spin('self'); });
+      askBtn.addEventListener('click', function () { spin('ask'); });
+    });
+  }
+  XZ.openMealWheel = openMealWheel;
+
   /* 提醒页签（2026-12-20）：联系人到点提醒起来活动、喝水、吃饭。
      2026-12-24 再添护眼 / 伸展肩颈 / 深呼吸三类（用户：「更多类型关心文案」＋
      「吃饭喝水不该一直有弹窗，要概率触发，并可以自由修改频率概率」）。
@@ -316,6 +478,11 @@
       '<div class="num"><input class="input" id="wvRemMealGap" type="number" min="1" max="60" value="' + mealGap + '"><span>分</span></div></div>' +
       '<div class="row"><span class="k">每顿触发概率<small>0~100%；掷中才提醒，没中继续等，过时段就没了</small></span>' +
       '<div class="num"><input class="input" id="wvRemMealPct" type="number" min="0" max="100" value="' + mealPct + '"><span>%</span></div></div>' +
+      '<div class="row wv-rem-mealmenurow"><span class="k">菜单<small>一行一个，批量写饭菜名字；提醒时从菜单里随机挑一道，直接问「要不要吃…」；留空＝只用吃饭册的提醒文案</small></span></div>' +
+      '<textarea class="input wv-rem-mealmenu" id="wvRemMealMenu" rows="3" placeholder="一行一个，例如：&#10;番茄炒蛋&#10;牛肉面&#10;麻辣烫" aria-label="吃饭提醒菜单">' + esc((mc.menu || []).join('\n')) + '</textarea>' +
+      '<div class="wv-rem-acts wv-rem-wheelrow">' +
+      '<button class="pbtn ghost" type="button" id="wvRemMealWheel">查看菜单转盘</button>' +
+      '</div>' +
       slotRow('breakfast', 'B', '早饭', mc) +
       slotRow('lunch', 'L', '午饭', mc) +
       slotRow('dinner', 'D', '晚饭', mc) +
@@ -494,7 +661,11 @@
       }
 
       /* ---------- TA 的日记（2026-12-16）---------- */
-      var diaState = { cid: (XZ.contactId && XZ.contactId()) || '', off: 0 };
+      var diaRemember = diaLoadLast();
+      var diaState = {
+        cid: diaRemember.cid || (XZ.contactId && XZ.contactId()) || '',
+        off: diaOffFromDay(diaRemember.day)
+      };
       function diaContacts() {
         return (XZ.contacts ? XZ.contacts() : []).filter(function (c) {
           return c && c.id && c.kind !== 'group';
@@ -509,6 +680,8 @@
           if (pl0) pl0.innerHTML = '';
           var sh0 = host.querySelector('#diaSheet');
           if (sh0) sh0.innerHTML = '<p class="dia-empty">还没有单聊联系人。</p>';
+          var dd0 = host.querySelector('#diaDay'); if (dd0) dd0.textContent = '';
+          var df0 = host.querySelector('#diaFoot'); if (df0) df0.textContent = '';
           return;
         }
         var has = false;
@@ -522,7 +695,10 @@
               ' aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(c.name || 'TA') + '</button>';
           }).join('');
         }
+        var earliest = (XZ.Diary && XZ.Diary.earliestKey) ? XZ.Diary.earliestKey(diaState.cid) : '';
         var day = (XZ.Diary ? XZ.Diary.dayOffsetKey(diaState.off) : '');
+        if (earliest && day && day < earliest) { diaState.off = 0; day = XZ.Diary.dayOffsetKey(0); }
+        diaSaveLast(diaState.cid, day);
         var pg = (XZ.Diary && XZ.Diary.peek) ? XZ.Diary.peek(diaState.cid, day) : null;
         var elDay = host.querySelector('#diaDay');
         if (elDay) {
@@ -530,7 +706,7 @@
             (diaState.off === 0 ? ' · 今天' : '');
         }
         var prev = host.querySelector('#diaPrev'), next = host.querySelector('#diaNext');
-        if (prev) prev.disabled = diaState.off <= -6;
+        if (prev) prev.disabled = !day || !earliest || day <= earliest;
         if (next) next.disabled = diaState.off >= 0;
         var sheet = host.querySelector('#diaSheet');
         if (sheet) {
@@ -541,7 +717,7 @@
             '<span class="dia-seen">' + (pg.seen ? '已偷看' : '未翻过') + '</span></div>' +
             '<h3 class="dia-title">' + esc(pg.title || '一页日记') + '</h3>' +
             '<div class="dia-lines">' + (pg.lines || []).map(function (s) {
-              return '<p class="dia-p">' + esc(s) + '</p>';
+              return '<p class="dia-line">' + esc(s) + '</p>';
             }).join('') + '</div>' +
             '<div class="dia-sign">—— ' + esc((XZ.contact && (XZ.contact(diaState.cid) || {}).name) || 'TA') + '</div>' +
             '</div>';
@@ -549,7 +725,8 @@
         var foot = host.querySelector('#diaFoot');
         if (foot) {
           var n = (XZ.Diary && XZ.Diary.list) ? XZ.Diary.list(diaState.cid).length : 0;
-          foot.textContent = '这一本已经存下 ' + n + ' 页 · 只能往前翻 6 天，日记只在这台设备上。';
+          var eLabel = (XZ.Diary && XZ.Diary.dayLabel && earliest) ? XZ.Diary.dayLabel(earliest) : earliest;
+          foot.textContent = '这一本已经存下 ' + n + ' 页 · 最早到 ' + eLabel + ' · 日记只在这台设备上。';
         }
       }
       function wireDiary() {
@@ -564,7 +741,9 @@
         });
         var prev = host.querySelector('#diaPrev');
         if (prev) prev.addEventListener('click', function () {
-          if (diaState.off > -6) { diaState.off--; paintDiary(); }
+          var cur = (XZ.Diary && XZ.Diary.dayOffsetKey) ? XZ.Diary.dayOffsetKey(diaState.off) : '';
+          var e0 = (XZ.Diary && XZ.Diary.earliestKey) ? XZ.Diary.earliestKey(diaState.cid) : '';
+          if (cur && (!e0 || cur > e0)) { diaState.off--; paintDiary(); }
         });
         var next = host.querySelector('#diaNext');
         if (next) next.addEventListener('click', function () {
@@ -680,7 +859,7 @@
          区间那一头被带着改（下限顶过上限）也一起回写；只有真被夹过才说一句。 */
       var WATCH_FIELDS = [['wvMin', 'minMin'], ['wvMax', 'maxMin'], ['wvDurMin', 'durMin'],
         ['wvDurMax', 'durMax'], ['wvQuote', 'quotePct'], ['wvLeak', 'leakPct'],
-        ['wvLeakCool', 'leakCoolMin']];
+        ['wvLeakCool', 'leakCoolMin'], ['wvFwdMin', 'fwdMin'], ['wvFwdMax', 'fwdMax']];
       function syncWatchFields() {
         var c = XZ.watchCfg();
         WATCH_FIELDS.forEach(function (f) {
@@ -710,6 +889,8 @@
       wireNum('wvQuote', function (v) { return { quotePct: Math.max(0, Math.min(100, v)) }; });
       wireNum('wvLeak', function (v) { return { leakPct: Math.max(0, Math.min(100, v)) }; });
       wireNum('wvLeakCool', function (v) { return { leakCoolMin: Math.max(0, Math.min(240, v)) }; });
+      wireNum('wvFwdMin', function (v) { return { fwdMin: Math.max(1, Math.min(9999, v)) }; });
+      wireNum('wvFwdMax', function (v) { return { fwdMax: Math.max(1, Math.min(9999, v)) }; });
       /* 来敲门（2026-12-05）：概率与节奏落 settings.watch.knock。
          ⚠ watchSet 是「整格替换」，必须把四格一起递过去；只递一格会把其余清回出厂值。 */
       function knockPatch(patch) {
@@ -1018,6 +1199,19 @@
       if (remMealOn) remMealOn.addEventListener('change', function () {
         XZ.careSet({ remind: { meal: { on: remMealOn.checked } } });
         remindPaint();
+      });
+      var remMealMenu = bd.querySelector('#wvRemMealMenu');
+      if (remMealMenu) remMealMenu.addEventListener('change', function () {
+        var lines = String(remMealMenu.value == null ? '' : remMealMenu.value).split(/\r?\n/);
+        XZ.careSet({ remind: { meal: { menu: lines } } });
+        remMealMenu.value = (XZ.careCfg().remind.meal.menu || []).join('\n');
+        remindPaint();
+      });
+      var remMealWheel = bd.querySelector('#wvRemMealWheel');
+      if (remMealWheel) remMealWheel.addEventListener('click', function () {
+        /* 先把框里还没失焦的改动落账，再按最新菜单开转盘 */
+        if (remMealMenu && document.activeElement === remMealMenu) remMealMenu.dispatchEvent(new Event('change', { bubbles: true }));
+        if (XZ.openMealWheel) XZ.openMealWheel();
       });
       [['B', 'breakfast'], ['L', 'lunch'], ['D', 'dinner']].forEach(function (pair) {
         var id = pair[0], slot = pair[1];

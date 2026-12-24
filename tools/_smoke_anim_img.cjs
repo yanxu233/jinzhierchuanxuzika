@@ -96,8 +96,8 @@ ok('media.pickImage / pickImages 都透传 opts',
   /function pickImage\(cb, onErr, opts\)/.test(SRC_MEDIA) &&
   /function pickImages\(cb, onErr, opts\)/.test(SRC_MEDIA));
 ok('media 两条压缩调用都带上 opts', (SRC_MEDIA.match(/\}, opts\);/g) || []).length >= 2);
-ok('字卡库 pickPictures 传 { anim: true }',
-  /function pickPictures\(g\)[\s\S]{0,1200}\}, \{ anim: true \}\);/.test(SRC_CARDS));
+ok('字卡库 pickPictures 传 { anim: true, srcMenu: true }',
+  /function pickPictures\(g\)[\s\S]{0,1200}\}, \{ anim: true, srcMenu: true \}\);/.test(SRC_CARDS));
 ok('我的表情包添图传 { anim: true }',
   /readImageScaled\(file, XZ\.picPx[\s\S]{0,80}got, bad, \{ anim: true \}\)/.test(SRC_CX));
 ok('聊天发图 pickImages 传 { anim: true }',

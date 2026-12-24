@@ -849,13 +849,16 @@
          群没有今日留言，不在这排名单里；当前会话是群时先落第一位单聊。 */
       function pctLine() {
         var cid = libWho();
-        var p = XZ.bookPct(cid);
-        return '<button class="lib-pctbtn" type="button" id="libBookPctGo" ' +
+        /* 2026-12-24 用户口径：「我现在没有专属字卡，那怎么调整还是取卡是三个位置？」
+           只报现在有可用卡的书（没卡那本不占位置），有卡的几本归一成 100%。 */
+        var sh = XZ.bookPctShown(cid);
+        var rows = BOOK_ROWS.filter(function (r) { return sh.live.indexOf(r[0]) >= 0; });
+        return '<button class="lib-pctbtn" type="button" id="libBookPctGo" data-live="' + sh.live.join(',') + '" ' +
           'aria-label="调整' + XZ.esc(libWhoName()) + '的 TA 取卡概率">' +
           '<span class="lb-k"><b class="lb-k2">TA 取卡</b><i class="lb-who">· ' + XZ.esc(libWhoName()) + '</i></span>' +
-          '<span class="lb-v"><i>大众</i> ' + p.mass + '%</span>' +
-          '<span class="lb-v"><i>公用</i> ' + p.public + '%</span>' +
-          '<span class="lb-v"><i>专属</i> ' + p.own + '%</span>' +
+          rows.map(function (r) {
+            return '<span class="lb-v"><i>' + scopeShort(r[0]) + '</i> ' + (sh.pct[r[0]] || 0) + '%</span>';
+          }).join('') +
           '<span class="lib-go">改</span></button>';
       }
       function paintPct() { if (pctEl) pctEl.innerHTML = pctLine(); }
@@ -865,7 +868,44 @@
         if (!list.length) { XZ.toast('还没有联系人'); return; }
         var editCid = libWho();
         libWhoCid = editCid;
-        var vals = XZ.bookPct(editCid);
+        /* 2026-12-24：滑杆只摆「这一位现在有可用卡」的书——
+           没卡的（如还没建专属字卡）不占位置、不参与分摊，有卡的两本自由对半分。
+           一本有卡的都没有时回退三本都摆（存着的比例照旧看得到、改得了）。 */
+        function readState(cid) {
+          var sh = XZ.bookPctShown(cid);
+          var vals = { mass: sh.pct.mass || 0, public: sh.pct.public || 0, own: sh.pct.own || 0 };
+          var any = BOOK_ROWS.some(function (r) { return !!(sh.has && sh.has[r[0]]); });
+          return { live: sh.live.slice(), vals: vals, any: any, has: sh.has || {} };
+        }
+        var state = readState(editCid);
+        function footText() {
+          return '专属那本只对绑给' + (XZ.contactName(editCid) || '这一位') + '的卡生效。';
+        }
+        function rowsHTML() {
+          var one = state.live.length === 1;
+          var html = BOOK_ROWS.filter(function (r) { return state.live.indexOf(r[0]) >= 0; }).map(function (r) {
+            var k = r[0];
+            return '<div class="bp-row" data-b="' + k + '">' +
+              '<label for="bpR-' + k + '">' + r[1] + '</label>' +
+              '<input type="range" id="bpR-' + k + '" min="0" max="100" step="1" value="' + state.vals[k] + '"' + (one ? ' disabled' : '') + '>' +
+              /* 2026-12-04 用户口径：百分比要能直接敲数字，不能只会拖。
+                 边打边不重算（每敲一位都甩另外两本），blur／回车才落定。 */
+              '<b class="bp-num" id="bpV-' + k + '">' +
+              '<input type="text" inputmode="numeric" id="bpN-' + k + '" value="' + state.vals[k] + '" ' +
+              'maxlength="3" aria-label="' + r[1] + '的百分比"' + (one ? ' disabled' : '') + '><i>%</i></b></div>';
+          }).join('');
+          var miss = BOOK_ROWS.filter(function (r) { return state.live.indexOf(r[0]) < 0; });
+          var note = '';
+          if (!state.any) {
+            note = '<p class="hint bp-miss" id="bpMiss">库里还没有可用的字卡，先按存着的比例显示。</p>';
+          } else if (miss.length) {
+            note = '<p class="hint bp-miss" id="bpMiss">' +
+              miss.map(function (r) { return r[1]; }).join('、') +
+              '现在没有可用卡，不参与分摊：只按有卡的 ' + state.live.length + ' 本分（合计 100%）。' +
+              (one ? '只有这一本有卡，取卡只会用它。' : '') + '</p>';
+          }
+          return html + note;
+        }
         function whoHTML() {
           return '<div class="bp-who" id="bpWho" role="group" aria-label="改哪一位联系人的取卡占比">' +
             list.map(function (c) {
@@ -876,35 +916,22 @@
                 '<span class="bp-whonm">' + XZ.esc(c.name || '联系人') + '</span></button>';
             }).join('') + '</div>';
         }
-        function footText() {
-          return '专属那本只对绑给' + (XZ.contactName(editCid) || '这一位') + '的卡生效。';
-        }
-        var body = '<p class="hint bp-lead">三本合起来 100%。某一本这天没卡（空的、整组停用、抽屉没开），它的份额会让给还有卡的那几本。' +
+        var body = '<p class="hint bp-lead">只列现在有可用卡的书，几本合起来 100%；没卡的书（空的、整组停用、抽屉没开）不占位置、不参与分摊。' +
           'TA 回话、翻字卡、礼物卡上那句、今日留言、信箱回信、日程、状态都按这一份取' +
           '（日程／状态里，系统预设算「大众」，公用组算「公用」，专属组算「专属」）。</p>' +
           '<p class="bp-who-hd">' + (XZ.isGroup && XZ.isGroup() ? '改群里的哪一位' : '改哪一位') + '</p>' +
           whoHTML() +
-          BOOK_ROWS.map(function (r) {
-            return '<div class="bp-row" data-b="' + r[0] + '">' +
-              '<label for="bpR-' + r[0] + '">' + r[1] + '</label>' +
-              '<input type="range" id="bpR-' + r[0] + '" min="0" max="100" step="1" value="' + vals[r[0]] + '">' +
-              /* 2026-12-04 用户口径：百分比要能直接敲数字，不能只会拖。
-                 边打边不重算（每敲一位都甩另外两本），blur／回车才落定。 */
-              '<b class="bp-num" id="bpV-' + r[0] + '">' +
-              '<input type="text" inputmode="numeric" id="bpN-' + r[0] + '" value="' + vals[r[0]] + '" ' +
-              'maxlength="3" aria-label="' + r[1] + '的百分比"><i>%</i></b></div>';
-          }).join('') +
+          '<div class="bp-rows" id="bpRows">' + rowsHTML() + '</div>' +
           '<p class="hint bp-foot" id="bpFoot">' + XZ.esc(footText()) + '</p>';
         XZ.sheet('TA 取卡用哪本书', body, function (bd) {
-          var others = [];
+          var rowsEl = bd.querySelector('#bpRows');
           function paintRows() {
-            BOOK_ROWS.forEach(function (r) {
-              var k = r[0];
+            state.live.forEach(function (k) {
               var inp = bd.querySelector('#bpR-' + k);
               var num = bd.querySelector('#bpN-' + k);
-              if (inp && +inp.value !== vals[k]) inp.value = vals[k];
+              if (inp && +inp.value !== state.vals[k]) inp.value = state.vals[k];
               /* 数字框正被打着（还是焦点）就不覆盖，否则敲「5」想敲「50」会被甩回去 */
-              if (num && num !== document.activeElement && +num.value !== vals[k]) num.value = vals[k];
+              if (num && num !== document.activeElement && +num.value !== state.vals[k]) num.value = state.vals[k];
             });
             var foot = bd.querySelector('#bpFoot');
             if (foot) foot.textContent = footText();
@@ -914,19 +941,51 @@
               b.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
           }
+          /* 拖／敲一本：剩下的百分比只分给「有卡的另外几本」，没卡的书不占份额。
+             只有一本有卡时没什么可调的（只读 100%），别把存着的多本比例冲掉。 */
           function setBook(k, raw) {
+            if (state.live.indexOf(k) < 0) return;
+            if (state.live.length < 2) { paintRows(); return; }
             var v = Math.max(0, Math.min(100, Math.round(raw)));
             var rest = 100 - v;
-            others = ['mass', 'public', 'own'].filter(function (x) { return x !== k; });
-            var a = vals[others[0]], b = vals[others[1]];
-            var t = a + b;
-            if (t <= 0) { a = Math.floor(rest / 2); b = rest - a; }
-            else { a = Math.round(a * rest / t); b = rest - a; }
-            vals[k] = v; vals[others[0]] = a; vals[others[1]] = b;
+            var others = state.live.filter(function (x) { return x !== k; });
+            if (others.length === 1) {
+              state.vals[k] = v;
+              state.vals[others[0]] = rest;
+            } else if (others.length >= 2) {
+              var a = state.vals[others[0]] || 0, b = state.vals[others[1]] || 0;
+              var t = a + b;
+              var av, bv;
+              if (t <= 0) { av = Math.floor(rest / 2); bv = rest - av; }
+              else { av = Math.round(a * rest / t); bv = rest - av; }
+              state.vals[k] = v;
+              state.vals[others[0]] = av;
+              state.vals[others[1]] = bv;
+            } else {
+              state.vals[k] = 100;
+            }
+            BOOK_ROWS.forEach(function (r) { if (state.live.indexOf(r[0]) < 0) state.vals[r[0]] = 0; });
             paintRows();
-            XZ.bookPctSet(editCid, vals);
+            XZ.bookPctSet(editCid, state.vals);
+          }
+          function wireRows() {
+            state.live.forEach(function (k) {
+              var inp = bd.querySelector('#bpR-' + k);
+              var num = bd.querySelector('#bpN-' + k);
+              if (inp) inp.addEventListener('input', function () { setBook(k, +inp.value); });
+              if (num) {
+                num.addEventListener('focus', function () { num.select(); });
+                num.addEventListener('keydown', function (e) { if (e.key === 'Enter') num.blur(); });
+                num.addEventListener('change', function () {
+                  var raw = String(num.value).trim().replace(/%$/, '');
+                  if (raw === '' || !isFinite(+raw)) { num.value = state.vals[k]; return; }
+                  setBook(k, +raw);          /* setBook 里自己钳 0~100，paintRows 会归位 */
+                });
+              }
+            });
           }
           /* 换一位：只换「字卡库这一页在看谁」，不动「现在打开的聊天」（XZ.contactId）。
+             各本有没有卡跟着人走（专属／按人禁用／抽屉），所以换人时连滑杆一起重建。
              改过的已经一格一存（setBook → bookPctSet），切走不会丢。 */
           bd.querySelectorAll('[data-bpwho]').forEach(function (b) {
             b.addEventListener('click', function () {
@@ -934,26 +993,13 @@
               if (!id || id === editCid) return;
               editCid = id;
               libWhoCid = id;
-              var p = XZ.bookPct(editCid);
-              vals = { mass: p.mass, public: p.public, own: p.own };
+              state = readState(editCid);
+              rowsEl.innerHTML = rowsHTML();
+              wireRows();
               paintRows();
             });
           });
-          BOOK_ROWS.forEach(function (r) {
-            var k = r[0];
-            var inp = bd.querySelector('#bpR-' + k);
-            var num = bd.querySelector('#bpN-' + k);
-            if (inp) inp.addEventListener('input', function () { setBook(k, +inp.value); });
-            if (num) {
-              num.addEventListener('focus', function () { num.select(); });
-              num.addEventListener('keydown', function (e) { if (e.key === 'Enter') num.blur(); });
-              num.addEventListener('change', function () {
-                var raw = String(num.value).trim().replace(/%$/, '');
-                if (raw === '' || !isFinite(+raw)) { num.value = vals[k]; return; }
-                setBook(k, +raw);          /* setBook 里自己钳 0~100，paintRows 会归位 */
-              });
-            }
-          });
+          wireRows();
           paintRows();
         }, {
           /* 专属书背后还挂着「这一位从哪儿取卡」与抽屉张数，换过人关面板要把正文
@@ -2963,7 +3009,7 @@
           });
         }, function () {
           XZ.toast('这张图读不出来，换一张试试');
-        }, { anim: true });
+        }, { anim: true, srcMenu: true });
       }
 
       /* 选音频文件进组（2026-12-01）：一段一张卡，名字取文件名、秒数当场记，

@@ -76,7 +76,7 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
   ok('permApply 顺带挂一次功能属性', /XZ\.permApply = function \(\) \{[\s\S]{0,220}XZ\.featsApply\(\)/.test(CORE));
   ok('CSS 藏底栏那几枚（带 !important）', /html\[data-feat-cards="0"\] \[data-navkey="cards"\][\s\S]{0,900}display:none!important/.test(CSS));
   ok('CSS 藏联系人页签', /html\[data-feat-sched="0"\] \.pf-tab\[data-k="sched"\]/.test(CSS));
-  ok('CSS 藏侧边栏新收的几行', /html\[data-feat-divine="0"\] \.drawer-item\[data-k="divine"\]/.test(CSS) && /html\[data-feat-lib="0"\]\[data-feat-cardlib="0"\] \.drawer-item\[data-k="cards"\]/.test(CSS) && /html\[data-feat-minimax="0"\]\[data-feat-callset="0"\] \.drawer-item\[data-k="callvoice"\]/.test(CSS) && /html\[data-feat-search="0"\] \.dw-qbtn\[data-k="search"\]/.test(CSS) && /html\[data-feat-spirit="0"\] \.dw-qbtn\[data-k="spirit"\]/.test(CSS));
+  ok('CSS 藏侧边栏新收的几行', /html\[data-feat-divine="0"\] \.drawer-item\[data-k="divine"\]/.test(CSS) && /html\[data-feat-lib="0"\]\[data-feat-cardlib="0"\] \.drawer-item\[data-k="cards"\]/.test(CSS) && /html\[data-feat-minimax="0"\]\[data-feat-callset="0"\] \.drawer-item\[data-k="callvoice"\]/.test(CSS) && /html\[data-feat-search="0"\] \.dw-qbtn\[data-k="search"\]/.test(CSS) && /html\[data-feat-spirit="0"\] \.dw-qbtn\[data-k="spirit"\]/.test(CSS) && /html\[data-feat-radio="0"\] \.dw-qbtn\[data-k="radio"\]/.test(CSS) && /html\[data-feat-records="0"\] \.dw-qbtn\[data-k="records"\]/.test(CSS));
   ok('联系人页按 feat 生成页签（带 cid）', /TABS_ALL\.filter\(function \(t\) \{[\s\S]{0,80}XZ\.featOn\(t\.k, cid\)/.test(PF));
   /* 2026-12-04：app.js 一度是压缩版、现已恢复可读源码——两套写法都收（引号、`XZ.` 或短别名）。 */
   ok('抽屉里有一行「功能开关」', /\{ k: ["']feats["'], ic: [\w$]+\.feats, name: ["']功能开关["']/.test(APP));

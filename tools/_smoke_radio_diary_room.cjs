@@ -57,14 +57,34 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
   ok('core FEATS 有 radio / defaults 有 diary / load 白名单有 diary',
     /id:\s*'radio'[\s\S]{0,80}name:\s*'电台'/.test(core) &&
     /diary:\s*\{\}/.test(core) && core.indexOf("'diary'") >= 0);
-  ok('侧边栏 GROUPS 有电台行、DRAWER_FEAT 挂 radio、路由有 ViewRadio',
-    /k:\s*'radio'[\s\S]{0,80}name:\s*'电台'/.test(app) &&
+  ok('侧边栏顶部有电台按钮（不再占列表行）、DRAWER_FEAT 挂 radio、路由有 ViewRadio',
+    /data-k="radio"[\s\S]{0,160}DI\.radio/.test(app) && !/\{ k: 'radio', ic: DI\.radio/.test(app) &&
     /radio:\s*'radio'/.test(app) && /radio:\s*'ViewRadio'/.test(app) && /radio:\s*'js\/view-radio\.js'/.test(app));
-  ok('CSS 有功能开关隐藏闸 html[data-feat-radio="0"]',
-    css.indexOf('html[data-feat-radio="0"] .drawer-item[data-k="radio"]') >= 0);
+  ok('CSS 有功能开关隐藏闸 html[data-feat-radio="0"] .dw-qbtn[data-k="radio"]',
+    css.indexOf('html[data-feat-radio="0"] .dw-qbtn[data-k="radio"]') >= 0);
   ok('监视页有「TA 的日记」页签与 diaryHTML',
     watch.indexOf('data-wtab="diary"') >= 0 && watch.indexOf('function diaryHTML') >= 0 &&
     watch.indexOf('paintDiary') >= 0);
+  ok('日记正文与联系人胶囊不再撞名：正文走 .dia-line、胶囊 .dia-p 单独一条，小字 ≥11px',
+    watch.indexOf('<p class="dia-line">') >= 0 && watch.indexOf('class="dia-p') >= 0 &&
+    /\.dia-line\{margin:0;font-size:14\.5px/.test(css) &&
+    /\.dia-mood\{font-size:11px/.test(css) && /\.dia-seen\{font-size:11px/.test(css));
+  const diary = read('js/diary.js');
+  ok('diary.js：系统旁白不计入聊天句数、事实收口到 5 句保留收尾',
+    diary.indexOf("m.from !== 'me' && m.from !== 'ta'") >= 0 &&
+    diary.indexOf('chatOut') >= 0 && diary.indexOf('factsOf(cid, day).slice(0, 5)') >= 0);
+  ok('diary.js：写过的页全部保留（不再按 14 天删），能算最早记录日',
+    diary.indexOf('KEEP_DAYS') < 0 && diary.indexOf('earliestKey') >= 0);
+  ok('watch.js：按最早记录翻页并记住上次联系人与日期',
+    watch.indexOf('earliestKey') >= 0 && watch.indexOf('DIA_LAST_KEY') >= 0 &&
+    watch.indexOf('diaSaveLast(diaState.cid, day)') >= 0 && watch.indexOf('diaMaxBack') < 0);
+  ok('英文壳词表补齐日记 UI（引导语 / 印章 / 空态 / 页脚 / 今天）',
+    (function () {
+      var le = read('js/lang-en.js');
+      return le.indexOf("'已偷看': 'Peeked'") >= 0 && le.indexOf("'未翻过': 'Unopened'") >= 0 &&
+        le.indexOf("'这里收着 TA 自己写下的日记") >= 0 && le.indexOf("'一页日记': 'A diary page'") >= 0 &&
+        le.indexOf('pages saved · back to $2 · diary stays on this device') >= 0 && le.indexOf('· Today') >= 0;
+    })());
   ok('联系人主页已撤掉 room 小屋（页签表/painters/JS/CSS 都没了）',
     prof.indexOf("k: 'room'") < 0 && prof.indexOf('paneRoom') < 0 && prof.indexOf('XZ.pfRoomOf') < 0 &&
     css.indexOf('.rm-scene') < 0);
@@ -196,9 +216,9 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     /* ---------- [1] 电台 ---------- */
     console.log('\n[1] 电台：入口 / 播放 / 频道 / 点播');
     await ev(`XZ.openDrawer(); 1`); await sleep(300);
-    ok('抽屉「其他功能」里有电台行',
-      await ev(`!!document.querySelector('.drawer-item[data-k="radio"]')`));
-    await ev(`document.querySelector('.drawer-item[data-k="radio"]').click(); 1`);
+    ok('抽屉顶部有电台按钮（序字卡字标右侧），列表里不再重复摆一行',
+      await ev(`!!document.querySelector('.dw-qbtn[data-k="radio"]') && !document.querySelector('.drawer-item[data-k="radio"]')`));
+    await ev(`document.querySelector('.dw-qbtn[data-k="radio"]').click(); 1`);
     ok('点电台进 #/radio 且页面在', await waitFor(`location.hash.indexOf('#/radio')===0 && !!document.querySelector('.view.rd-page')`, 8000));
     await sleep(250);
     ok('六枚频道按钮都在', await ev(`document.querySelectorAll('.rd-chan').length === 6`));
@@ -604,13 +624,48 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     await sleep(300);
     ok('页签条含「TA 的日记」且共七枚',
       await ev(`(function(){var bs=[].map.call(document.querySelectorAll('.wv-tab'),function(b){return b.textContent;});return bs.indexOf('TA 的日记')>=0 && bs.length===7;})()`));
-    ok('纸页有标题与 >=3 段',
-      await ev(`(function(){var s=document.querySelector('#diaSheet');return !!s.querySelector('.dia-paper') && !!s.querySelector('.dia-title').textContent.trim() && s.querySelectorAll('.dia-p').length>=3;})()`));
+    ok('纸页有标题与 >=3 段（正文走 .dia-line，不再与联系人胶囊 .dia-p 撞名）',
+      await ev(`(function(){var s=document.querySelector('#diaSheet');return !!s.querySelector('.dia-paper') && !!s.querySelector('.dia-title').textContent.trim() && s.querySelectorAll('.dia-line').length>=3 && s.querySelectorAll('p.dia-p').length===0;})()`));
+    const sty = await ev(`(function(){
+        var ln=document.querySelector('#diaSheet .dia-line'), ch=document.querySelector('#diaPeople .dia-p');
+        if(!ln||!ch) return { miss: true };
+        var a=getComputedStyle(ln), b=getComputedStyle(ch);
+        return { lb: a.borderTopWidth, lp: a.paddingLeft, cb: b.borderTopWidth, cp: b.paddingLeft, cf: b.fontSize };
+      })()`);
+    ok('正文段落无胶囊边框/内距，联系人胶囊保留药丸形与 12.5px',
+      !!sty && sty.lb === '0px' && sty.lp === '0px' && parseFloat(sty.cb) > 0 && parseFloat(sty.cp) >= 10 &&
+      parseFloat(sty.cf) >= 12 && parseFloat(sty.cf) <= 13, JSON.stringify(sty));
     const cid = await ev(`XZ.contactId()`);
     const todayK = await ev(`XZ.Diary.todayKey()`);
-    const todayTxt = await ev(`document.querySelector('#diaSheet .dia-paper').textContent`);
+    let todayTxt = await ev(`document.querySelector('#diaSheet .dia-paper').textContent`);
+    ok('收尾句固定排最后一段（忙日也不会被 slice 切掉）',
+      await ev(`(function(){var ls=document.querySelectorAll('#diaSheet .dia-line');if(ls.length<3)return false;
+        var last=ls[ls.length-1].textContent;
+        var tails=['剩下的就不写了，明天再说。','写完这一页，就该关灯了。','字写得有点歪，你看到也别笑。','今天到这儿吧。','要是你正好翻到这一页，就当我在跟你说话。','明天也照常过。'];
+        return tails.indexOf(last)>=0;})()`));
     ok('今天那一页落进 data.diary[cid] 且 seen=true',
       await ev(`(function(){var b=(XZ.data.diary||{})[${JSON.stringify(cid)}]||{};var p=b[${JSON.stringify(todayK)}];return !!p && p.seen===true && Array.isArray(p.lines) && p.lines.length>=3;})()`));
+    /* 系统旁白不再被算进聊天句数：先落两句真话，再塞 3 条 system 旁白，删缓存重织后句数应不变 */
+    await ev(`(function(){var cid=${JSON.stringify(cid)};XZ.push('me','小字测试一句',{},cid);XZ.push('me','小字测试二句',{},cid);return 1;})()`);
+    const cntBefore = await ev(`(function(){var cid=${JSON.stringify(cid)}, day=${JSON.stringify(todayK)};
+      var b=(XZ.data.diary||{})[cid]||{}; delete b[day]; if(XZ.touch)XZ.touch();
+      var p=XZ.Diary.peek(cid,day); var m=(p.lines.join(' ').match(/说了 (\\d+) 句话/)||[]); return m?Number(m[1]):-1;})()`);
+    await ev(`(function(){for(var i=0;i<3;i++)XZ.push('system','旁白测试'+i,{},${JSON.stringify(cid)});return 1;})()`);
+    const cntAfter = await ev(`(function(){var cid=${JSON.stringify(cid)}, day=${JSON.stringify(todayK)};
+      var b=(XZ.data.diary||{})[cid]||{}; delete b[day]; if(XZ.touch)XZ.touch();
+      var p=XZ.Diary.peek(cid,day); var m=(p.lines.join(' ').match(/说了 (\\d+) 句话/)||[]); return m?Number(m[1]):-1;})()`);
+    ok('系统旁白不计入「今天你找我说了 N 句话」', cntBefore === 2 && cntBefore === cntAfter, JSON.stringify({ cntBefore, cntAfter }));
+    await ev(`XZ.go('home'); 1`); await sleep(400);
+    await ev(`XZ.go('watch?tab=diary'); 1`);
+    await waitFor(`!!document.querySelector('.view.wv-page') && !document.querySelector('[data-wtab-body="diary"]').hidden`, 8000);
+    await sleep(300);
+    todayTxt = await ev(`document.querySelector('#diaSheet .dia-paper').textContent`);
+    /* 造一条 20 天前的旧聊天记录：翻页下界应能越过旧的 14 天，保留全部历史 */
+    await ev(`(function(){XZ.push('me','很久以前的一句',{t:Date.now()-20*86400000},${JSON.stringify(cid)});return 1;})()`);
+    await ev(`XZ.go('home'); 1`); await sleep(400);
+    await ev(`XZ.go('watch?tab=diary'); 1`);
+    await waitFor(`!!document.querySelector('.view.wv-page') && !document.querySelector('[data-wtab-body="diary"]').hidden`, 8000);
+    await sleep(300);
     await ev(`document.querySelector('#diaPrev').click(); 1`); await sleep(200);
     const yK = await ev(`XZ.Diary.dayOffsetKey(-1)`);
     ok('往前翻一天 → 生成昨天那一页、不覆盖今天',
@@ -618,6 +673,51 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     await ev(`document.querySelector('#diaNext').click(); 1`); await sleep(200);
     ok('翻回今天同一页内容不变',
       await ev(`document.querySelector('#diaSheet .dia-paper').textContent === ${JSON.stringify(todayTxt)}`));
+    /* 翻页下界＝这位联系人最早记录那天（20 天前）；写过的页全部保留，不再按 14 天删 */
+    const oldDay = await ev(`XZ.Diary.dayOffsetKey(-20)`);
+    const earliest = await ev(`XZ.Diary.earliestKey(${JSON.stringify(cid)})`);
+    ok('earliestKey 认出最早记录日（20 天前）', earliest === oldDay, earliest + ' vs ' + oldDay);
+    await ev(`(function(){for(var i=0;i<60;i++){var b=document.querySelector('#diaPrev');if(!b||b.disabled)break;b.click();}return 1;})()`);
+    await sleep(700);
+    const keptAll = await ev(`(function(){var b=(XZ.data.diary||{})[${JSON.stringify(cid)}]||{};var ks=Object.keys(b);return { n: ks.length, hasOld: !!b[${JSON.stringify(oldDay)}], hasNew: !!b[${JSON.stringify(todayK)}] };})()`);
+    ok('能一路翻到最早记录那天（20 天前）并停在最早一天',
+      await ev(`document.querySelector('#diaPrev').disabled === true &&
+        document.querySelector('#diaDay').textContent.trim() === XZ.Diary.dayLabel(${JSON.stringify(oldDay)})`));
+    ok('超过 14 天的历史页全部保留（>=21 页，不再按 14 天删）', keptAll.n >= 21 && keptAll.hasOld && keptAll.hasNew, JSON.stringify(keptAll));
+    ok('页脚写最早日期与页数（不再写固定天数上限）',
+      await ev(`(function(){var t=document.querySelector('#diaFoot').textContent;return t.indexOf('最早到') >= 0 && t.indexOf(XZ.Diary.dayLabel(${JSON.stringify(oldDay)})) >= 0 && t.indexOf('天') < 0;})()`));
+    await ev(`(function(){for(var i=0;i<60;i++){var b=document.querySelector('#diaNext');if(!b||b.disabled)break;b.click();}return 1;})()`);
+    await sleep(300);
+    ok('一路翻回今天', await ev(`document.querySelector('#diaNext').disabled === true && document.querySelector('#diaDay').textContent.indexOf('今天') >= 0`));
+    /* 记住上次看的日期与联系人（离开监视页再进来不重置） */
+    await ev(`document.querySelector('#diaPrev').click(); 1`); await sleep(120);
+    await ev(`document.querySelector('#diaPrev').click(); 1`); await sleep(120);
+    const keptLabel = await ev(`document.querySelector('#diaDay').textContent.trim()`);
+    await ev(`XZ.go('home'); 1`); await sleep(450);
+    await ev(`XZ.go('watch?tab=diary'); 1`);
+    await waitFor(`!!document.querySelector('.view.wv-page') && !document.querySelector('[data-wtab-body="diary"]').hidden`, 8000);
+    await sleep(300);
+    ok('重进监视页记住上次看的日期（停在前天，不重置回今天）',
+      await ev(`document.querySelector('#diaDay').textContent.trim() === ${JSON.stringify(keptLabel)}`));
+    const c2id = await ev(`XZ.addContact({name:'记忆测试'}).id`);
+    await ev(`XZ.go('home'); 1`); await sleep(450);
+    await ev(`XZ.go('watch?tab=diary'); 1`);
+    await waitFor(`!!document.querySelector('.view.wv-page') && !document.querySelector('[data-wtab-body="diary"]').hidden`, 8000);
+    await sleep(300);
+    await ev(`(function(){var b=document.querySelector('#diaPeople .dia-p[data-dcid="${c2id}"]');if(b)b.click();return b?1:0;})()`);
+    await sleep(150);
+    await ev(`XZ.go('home'); 1`); await sleep(450);
+    await ev(`XZ.go('watch?tab=diary'); 1`);
+    await waitFor(`!!document.querySelector('.view.wv-page') && !document.querySelector('[data-wtab-body="diary"]').hidden`, 8000);
+    await sleep(300);
+    ok('重进监视页记住上次看的联系人（仍选中第二位）',
+      await ev(`(function(){var on=document.querySelector('#diaPeople .dia-p.on');return !!on && on.getAttribute('data-dcid') === ${JSON.stringify(c2id)};})()`));
+    /* 还原：选回 c0、翻回今天、删掉测试联系人 */
+    await ev(`(function(){var b=document.querySelector('#diaPeople .dia-p[data-dcid="${cid}"]');if(b)b.click();return 1;})()`);
+    await sleep(150);
+    await ev(`(function(){for(var i=0;i<60;i++){var b=document.querySelector('#diaNext');if(!b||b.disabled)break;b.click();}return 1;})()`);
+    await sleep(250);
+    await ev(`XZ.delContact(${JSON.stringify(c2id)}); 1`);
 
     /* ---------- [3] 小屋已撤场 ---------- */
     console.log('\n[3] 小屋已撤场：联系人主页只剩六枚页签');

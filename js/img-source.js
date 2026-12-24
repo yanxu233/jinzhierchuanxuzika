@@ -9,9 +9,12 @@
      相册里用户自建的相簿也是相册 App 的私有分组，系统选择器按设计不暴露，
      Web 侧没有任何 API 能读到它。网页能改的只有自己那枚 input 的属性。
 
-   做法（全站一处收口，所有 accept 是 image/* 的文件框都走这条路）：
-     ① document 捕获层拦下「图片文件框」的 click，preventDefault 关掉原生那条路；
-     ② 弹一层站内菜单：系统相册／浏览文件。**只在触屏设备拦**，桌面保持原样零变化；
+   做法（2026-12-24 收窄：只在字卡库批量添图时弹菜单）：
+     ① document 捕获层只拦带 `data-srcmenu` 标记的图片文件框（字卡库分组详情
+        「＋ 选图片（可多选）」经 XZ.media.pickImages(..., { srcMenu: true }) 打上）；
+        聊天「添加图片」、头像/背景等其余选图入口一律不拦——手机上直接就是系统
+        相册，少一步中转。桌面保持原样零变化；
+     ② 弹一层站内菜单：系统相册／浏览文件。**只在触屏设备拦**；
      ③ 「系统相册」＝放行，让原 input 照常开（老路径一个字节没动）；
         「浏览文件」＝新起一枚**不写 accept** 也不写 capture 的 input——类型限制一撤，
         Android 才会给出带「浏览／内部存储／下载」的标准选择器，iOS 才给出含
@@ -44,6 +47,8 @@
     if (el.hasAttribute('capture')) return false;
     return (el.getAttribute('accept') || '').trim().toLowerCase().indexOf('image/') === 0;
   }
+  /* 只给显式点名要菜单的入口看（字卡库批量添图）；聊天加图等其余入口直接走系统相册。 */
+  function wantsMenu(el) { return isImgInput(el) && el.hasAttribute('data-srcmenu'); }
   /* 文件管理给出来的文件常常没有 type（尤其 HEIC／一堆网盘下载件）：按扩展名再认一次。 */
   function isImage(f) {
     if (!f) return false;
@@ -173,7 +178,7 @@
     /* 放行那一发排在最前面：「系统相册」是我们自己点原 input 的，必须让它落地。 */
     if (passOnce && passOnce === e.target) { passOnce = null; return; }
     if (!isCoarse()) return;
-    if (!isImgInput(e.target)) return;
+    if (!wantsMenu(e.target)) return;
     if (!e.cancelable) return;      /* 合成事件／非可信点击不拦，交给浏览器 */
     e.preventDefault();
     open(e.target);
@@ -185,7 +190,7 @@
     /* 公开给量具：直接开菜单、直接量过滤与转发，不必依赖真机触屏判定。 */
     XZ.imgSource = {
       open: open, close: close, isImage: isImage, deliver: deliver,
-      isCoarse: isCoarse, isImgInput: isImgInput
+      isCoarse: isCoarse, isImgInput: isImgInput, wantsMenu: wantsMenu
     };
   }
   init();

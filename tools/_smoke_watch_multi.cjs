@@ -223,7 +223,9 @@ function getJSON(port, p) {
     ok('页签文字不被压扁（高度够、字都在）', await ev(`[].every.call(document.querySelectorAll('[data-wtab]'), function(b){return b.scrollHeight <= b.clientHeight + 1 && b.textContent.trim().length > 0;})`));
     await ev(`document.querySelector('.wv-body').scrollTop = 220`);
     await sleep(180);
-    ok('滚动后页签仍在且可点（不被顶栏盖住）', await ev(`(function(){var b=document.querySelector('[data-wtab="rest"]');var r=b.getBoundingClientRect();var e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.top >= -1 && (e===b || b.contains(e));})()`));
+    /* 2026-12-24 v523 改判：用户「滑动顶部栏盖在上面很丑」——页签条不再吸顶，
+       滚下去后随内容一起滚走（不再钉在顶上盖住正文），滚动区顶那片也不压页签/段条。 */
+    ok('滚动后页签随内容滚走（不吸顶盖内容）', await ev(`(function(){var b=document.querySelector('[data-wtab="rest"]');var r=b.getBoundingClientRect();var vb=document.querySelector('.wv-body').getBoundingClientRect();var e=document.elementFromPoint(Math.round(vb.left+vb.width/2),Math.round(vb.top+20));var cls=e?(e.className||''):'';return r.bottom <= vb.top + 2 && !/wv-tab|pg-bar|pg-tab/.test(String(cls));})()`));
     await ev(`document.querySelector('.wv-body').scrollTop = 0`);
     await ev(`XZ.careSet({ eyes: { mode: 'on' } }); document.querySelector('[data-wtab="eyes"]').click()`);
     await sleep(180);

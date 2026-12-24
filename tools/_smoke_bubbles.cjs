@@ -79,6 +79,16 @@ function getJSON(p) {
   ok('原因池至少十句、每句都带「吹」与「泡泡」',
     whyLines.length >= 10 && whyLines.every(function (x) { return x.indexOf('吹') >= 0 && x.indexOf('泡泡') >= 0; }),
     String(whyLines.length));
+  /* 2026-12-24 用户：「联系人吹泡泡触发，在聊天里放了泡泡。但是聊天里没有系统消息，
+     关于泡泡的」——没换成 TA 吹那一串（自己飘）也要落一条泡泡系统消息（bubAmb）。 */
+  const ambBlock = (bub.match(/var AMB_LINES = \[([\s\S]*?)\n  \];/) || ['', ''])[1];
+  const ambLines = ambBlock.match(/'[^']*'/g) || [];
+  ok('bubbles：自己飘那串也有系统消息（AMB_LINES 每句带泡泡）',
+    ambLines.length >= 2 && ambLines.every(function (x) { return x.indexOf('泡泡') >= 0; }),
+    String(ambLines.length));
+  ok('bubbles：ambientBatch 落 bubAmb 消息并导出 ambient 口',
+    /XZ\.push\('system',\s*pick\(AMB_LINES\),\s*\{\s*toy:\s*'bubbles',\s*bubAmb:\s*true\s*\}/.test(bub) &&
+    /ambient:\s*ambientBatch/.test(bub));
   /* 2026-12-07：手动预览绕过「平时飘」开关，但仍认权限与群聊。 */
   ok('bubbles：taBlow 有 force 口（手动预览）', /function taBlow\(cid, force\)/.test(bub) && /!force && \(!on\(\) \|\| !hasCopy\(cid\)\)/.test(bub));
   const cx = fs.readFileSync(path.join(__dirname, '..', 'js', 'view-chuanxun.js'), 'utf8');
@@ -97,6 +107,7 @@ function getJSON(p) {
   ok('CSS 层与会摆', /\.cx-bubbles\{[\s\S]{0,160}z-index:1/.test(css));
   ok('CSS 上升关键帧', /@keyframes xz-bub-rise/.test(css));
   ok('CSS TA 泡泡与小条', /\.cx-bub\.is-ta\{/.test(css) && /\.cx-bub-whisper\{/.test(css) && /@keyframes xz-bub-whisper/.test(css));
+  ok('小条不叠：同侧已有小条时往上错一行（不再钉死 bottom:88）', /querySelectorAll\('\.cx-bub-whisper'[\s\S]{0,300}style\.bottom/.test(bub));
   ok('CSS 吹气小团', /\.cx-bub-puff\{/.test(css) && /@keyframes xz-bub-puff/.test(css));
   ok('CSS 摆动关键帧', /@keyframes xz-bub-sway/.test(css));
   ok('CSS 圈破关键帧', /@keyframes xz-bub-burst/.test(css));
@@ -426,6 +437,34 @@ function getJSON(p) {
       return {r0:r0, r1:r1, add1:add1, pct:XZ.Bubbles.taPct(cid)};
     })()`);
     ok('概率 0 不换他吹，100 真吹（自动那一路）', tb5.r0 === false && tb5.r1 === true && tb5.add1 === 1 && tb5.pct === 30, tb5);
+
+    console.log('[3d] 没换成 TA 吹的那一串：聊天里也落一条泡泡系统消息');
+    const tb6 = await ev(`(function(){
+      var cid=XZ.contactId();
+      function once(pct, perm){
+        XZ.permSet('bubTa', perm !== false);
+        XZ.behaviorOf(cid).taBubPct = pct; XZ.behaviorOf(cid).bubGapMin = 60; XZ.save();
+        var n0 = XZ.chat(cid).msgs.length;
+        var keep = Math.random; Math.random = function(){ return .99; };
+        try { Object.defineProperty(navigator,'webdriver',{configurable:true,value:false}); } catch(e){}
+        try { XZ.Bubbles.ambient(); } finally {
+          Math.random = keep; try { delete navigator.webdriver; } catch(e) {}
+        }
+        var ms = XZ.chat(cid).msgs; var last = ms[ms.length-1];
+        return {add: ms.length - n0, from: last&&last.from, text: last&&last.text, amb: !!(last&&last.bubAmb), toy: last&&last.toy};
+      }
+      var a = once(50, true);
+      var z = once(0, true);
+      var off = once(50, false);
+      XZ.behaviorOf(cid).taBubPct = 30; XZ.permSet('bubTa', true); XZ.save();
+      return {a:a, z:z, off:off};
+    })()`);
+    ok('没掷中换他吹：泡泡照样飘，也落一条关于泡泡的系统消息', tb6.a.add === 1 && tb6.a.from === 'system' && tb6.a.toy === 'bubbles' && tb6.a.amb === true && /泡泡/.test(String(tb6.a.text)), JSON.stringify(tb6.a));
+    ok('换他吹填 0（只想自己飘）也落泡泡说明', tb6.z.add === 1 && tb6.z.amb === true, JSON.stringify(tb6.z));
+    ok('TA 吹泡泡关着（平时自己飘）也落泡泡说明', tb6.off.add === 1 && tb6.off.amb === true, JSON.stringify(tb6.off));
+    await sleep(360);
+    const tb6dom = await ev(`(function(){ var a=[].slice.call(document.querySelectorAll('#chatList .msg.sys')).map(function(x){return x.textContent}); return {has:a.some(function(t){return /泡泡/.test(t)}), n:document.querySelectorAll('.cx-bub').length}; })()`);
+    ok('聊天 DOM 能看到这条泡泡系统消息', tb6dom.has === true, JSON.stringify(tb6dom));
 
     console.log('[4] 小册那一行：长按开关、点按开局');
     await ev(`XZ.openDrawer()`);

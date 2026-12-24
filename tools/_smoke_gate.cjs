@@ -251,7 +251,8 @@ const ok = (name, cond, extra) => {
       var btn = b.querySelector('[data-upd-cat="fix"]'); if (!btn) return null;
       btn.click();
       var items = b.querySelectorAll('.hello-upd-list li[data-cat]');
-      var onlyFix = items.length === fix;
+      /* 分类筛选后仍按默认预览 4 条（fix>4 时 shown=4），判据别写死整类条数 */
+      var onlyFix = items.length === Math.min(4, fix);
       for (var i = 0; i < items.length && onlyFix; i++) {
         if (items[i].getAttribute('data-cat') !== 'fix') onlyFix = false;
       }

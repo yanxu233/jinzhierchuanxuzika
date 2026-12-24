@@ -430,8 +430,13 @@ function getJSON(p) {
     await longPress(`.msg[data-mid="${myPend}"] .gift-card`, 650);
     const its7 = await menuItems();
     /* 菜单项跟着「常驻监视」走（2026-12-03）：开着的那一位能跨会话引用，
-       长按菜单里就会多一枚「从别处引用」，别把清单钉死成四项。 */
-    const xq7 = await ev(`!!(XZ.watchAlways && XZ.watchAlways(XZ.contactId()))`);
+       长按菜单里就会多一枚「从别处引用」，别把清单钉死成四项。
+       2026-12-24 起单联系人（没有第二段对话可挑）不摆这一项。 */
+    const xq7 = await ev(`(function(){
+      var cur = XZ.contactId();
+      var other = (XZ.contacts ? XZ.contacts() : []).some(function (c) { return c && c.id && c.id !== cur; });
+      return !!(XZ.watchAlways && XZ.watchAlways(cur) && other);
+    })()`);
     ok('礼物卡长按仍出消息菜单（复制/引用/(从别处引用)/多选/撤回）',
       Array.isArray(its7) && its7.join() === (xq7 ? '复制,引用,从别处引用,多选,撤回' : '复制,引用,多选,撤回'),
       JSON.stringify(its7));

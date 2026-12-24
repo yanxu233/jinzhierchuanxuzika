@@ -124,8 +124,8 @@ let PORT = 0;
 
     console.log('\n[1] 默认（精简入口关）：整组在，痕迹行不渲染');
     await openDrawer();
-    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,radio,letter,cards,period,records',
-      '其他功能六行照旧（2026-12-16 加电台；搜索聊天记录搬到顶部）');
+    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,letter,cards,period',
+      '其他功能四行照旧（电台、记录统计与搜索都搬到顶部快捷行）');
     pass(await ev(`!document.querySelector('.dw-lean')`), '反向对照：lean 关时痕迹行一个字节都不渲染');
     pass(await ev(`document.documentElement.getAttribute('data-perm-lean')`) === '0', 'html 属性 data-perm-lean=0');
 
@@ -140,8 +140,8 @@ let PORT = 0;
       '监视仍常驻（收起也不消失）；功能开关已搬进设置');
     pass(await ev(`(function(){var b=document.querySelector('.dw-lean');if(!b)return '';return b.textContent.indexOf('其他功能收着')>=0 && b.textContent.indexOf('精简入口开着')>=0 ? 'y' : b.textContent;})()`) === 'y',
       '痕迹行文案：其他功能收着 · 精简入口开着 · 点一下全部展开');
-    pass(await ev(`(function(){var b=document.querySelector('.dw-lean');if(!b)return '';var i=b.querySelector('.dw-rowinfo');      return i?i.textContent:'';})()`) === '6 项',
-      '痕迹行尾报「6 项」（收起的入口数）');
+    pass(await ev(`(function(){var b=document.querySelector('.dw-lean');if(!b)return '';var i=b.querySelector('.dw-rowinfo');      return i?i.textContent:'';})()`) === '4 项',
+      '痕迹行尾报「4 项」（收起的入口数）');
 
     console.log('\n[3] 真点痕迹行：整组当场回来＋落盘');
     await ev(`(function(){var e=document.querySelector('.dw-lean');if(e)e.scrollIntoView({block:'center'});return 1;})()`);
@@ -159,8 +159,8 @@ let PORT = 0;
       '落盘：byCid[cid].perm.lean === false（重开 App 也在）');
     pass(await ev(`[].filter.call(document.querySelectorAll('.dw-gt'),function(x){return x.textContent==='其他功能';}).length`) === 1,
       '重开后的抽屉里「其他功能」组回来了');
-    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,radio,letter,cards,period,records',
-      '组内六行齐全（电台、字卡库也在）');
+    pass(await ev(`[].map.call(document.querySelectorAll('.dw-grp')[0].querySelectorAll('.drawer-item'),e=>e.dataset.k).join(',')`) === 'divine,letter,cards,period',
+      '组内四行齐全（字卡库也在）');
     pass(await ev(`!document.querySelector('.dw-lean')`), '痕迹行随之撤场');
 
     console.log('\n[4] 信息诊断报状态');

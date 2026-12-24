@@ -3,9 +3,12 @@
    没法浏览文件」。病根是 accept="image/*" 被系统读成「只要图片」，把相册网格端出来。
    改法：js/img-source.js 那层捕获，触屏上拦下图片文件框，弹一张两行的菜单；
    「浏览文件」另起一枚**不带 accept** 的 input（类型限制一撤，系统才给文件管理）。
-   本量具 **真鼠标点** 菜单行（CDP Input），并带两条反向对照：
-     · 桌面档（无触屏）点图片文件框必须不弹菜单、不 preventDefault；
-     · 触屏档点**非图片**的文件框（导入 JSON 那类）同样不拦。
+   2026-12-24 收窄：只有字卡库批量添图（带 data-srcmenu 的图片框）才弹这张菜单；
+   聊天「添加图片」等普通选图入口一律不拦、直接开系统相册。
+   本量具 **真鼠标点** 菜单行（CDP Input），并带反向对照：
+     · 触屏档普通图片框（聊天加图/头像）不拦、不弹菜单、不 preventDefault；
+     · 桌面档（无触屏）点图片文件框同样不弹菜单、不 preventDefault；
+     · 触屏档点**非图片**的文件框（导入 JSON 那类）不拦。
    交回这一段不碰真系统选择器：把「浏览文件」新建的那枚 input 记下来，
    自己塞一张 File 再派 change——等于模拟用户挑完文件。 */
 'use strict';
@@ -29,6 +32,13 @@ const src = read('js/img-source.js');
 const css = read('css/muse-views.css');
 const shell = JSON.parse(read('tools/shell-manifest.json'));
 chk('源码：触屏才拦（桌面零变化）', /if \(!isCoarse\(\)\) return;/.test(src) && /matchMedia\('\(pointer: coarse\)'\)/.test(src));
+const cardsSrc = read('js/view-cards.js');
+const mediaSrc = read('js/media.js');
+const cxSrc = read('js/view-chuanxun.js');
+chk('源码：只拦点名要菜单的图片框（data-srcmenu）', /function wantsMenu\(el\) \{ return isImgInput\(el\) && el\.hasAttribute\('data-srcmenu'\)/.test(src) && /if \(!wantsMenu\(e\.target\)\) return;/.test(src));
+chk('源码：字卡库批量添图点名要菜单', /function pickPictures\(g\)[\s\S]{0,1200}\}, \{ anim: true, srcMenu: true \}\);/.test(cardsSrc));
+chk('源码：聊天加图不点名（直接开系统相册）', /function sendImage\(\)[\s\S]{0,900}\}, \{ anim: true \}\);/.test(cxSrc) && !/function sendImage\(\)[\s\S]{0,900}srcMenu/.test(cxSrc));
+chk('源码：媒体选择器按 opts.srcMenu 挂/摘标记（复用同一枚 input 不串台）', /opts && opts\.srcMenu\) input\.setAttribute\('data-srcmenu', '1'\)/.test(mediaSrc) && /else input\.removeAttribute\('data-srcmenu'\)/.test(mediaSrc));
 chk('源码：带 capture 的（拍照）一律放行', /hasAttribute\('capture'\)/.test(src) && /return false/.test(src));
 chk('源码：「浏览文件」那枚 input 不写 accept', (() => {
   const seg = src.slice(src.indexOf('function fromFiles'), src.indexOf('function onClick'));
@@ -78,6 +88,7 @@ chk('CSS：v276 菜单形制在', /v276 · 选图来源/.test(css) && /\.imgsrc-
     /* 复刻 media.js 那枚常驻隐藏 input（表情包 / 图片 / 头像全走它） */
     await ev(`(function(){
       var i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.multiple=true;
+      i.setAttribute('data-srcmenu','1');   /* 2026-12-24：只有字卡库批量添图点名要这张菜单 */
       i.style.display='none'; document.body.appendChild(i);
       i.__got=null; i.addEventListener('change',function(){ i.__got=Array.prototype.map.call(i.files||[],function(f){return f.name;}); });
       window.__pick=i; window.__prevented=null;
@@ -94,6 +105,31 @@ chk('CSS：v276 菜单形制在', /v276 · 选图来源/.test(css) && /\.imgsrc-
       return t==='选择图片来源' && rows[0]==='系统相册' && rows[1]==='浏览文件' && !!o.querySelector('.imgsrc-tip');
     })()`), await ev(`(function(){var o=document.querySelector('.ov-imgsrc');return o?o.textContent.replace(/\\s+/g,''):null})()`));
     chk('两行都带一句副标题', await ev(`document.querySelectorAll('.ov-imgsrc .imgsrc-row small').length === 2`));
+    await ev(`XZ.imgSource.close(); 1`);
+
+    /* 反向对照：普通图片框（聊天「添加图片」/头像）不再拦——直接交给系统相册 */
+    chk('触屏档普通图片框不拦、不弹菜单', await ev(`(function(){
+      var i=document.createElement('input'); i.type='file'; i.accept='image/*';
+      i.style.display='none'; document.body.appendChild(i);
+      var pre=null; i.addEventListener('click',function(e){pre=e.defaultPrevented;});
+      i.click();
+      var opened=!!document.querySelector('.ov-imgsrc');
+      i.remove();
+      return pre===false && opened===false && XZ.imgSource.wantsMenu(i)===false;
+    })()`), await ev(`!!document.querySelector('.ov-imgsrc')`));
+    chk('媒体选择器：srcMenu 才挂标记、下一发自动摘掉', await ev(`(function(){
+      var proto=HTMLInputElement.prototype, orig=proto.click, log=[];
+      proto.click=function(){ if(this.type==='file' && this.accept==='image/*'){ log.push(this.hasAttribute('data-srcmenu')); return; } return orig.call(this); };
+      try {
+        XZ.media.pickImages(function(){}, function(){}, { anim: true, srcMenu: true });
+        XZ.media.pickImages(function(){}, function(){}, { anim: true });
+      } finally { proto.click=orig; }
+      return JSON.stringify(log)==='[true,false]';
+    })()`));
+    /* 并把菜单重新开起来，接着量后面的「浏览文件」与层栈 */
+    await ev(`window.__pick.click(); 1`);
+    await sleep(280);
+    chk('菜单再次弹出', await ev(`!!document.querySelector('.ov-imgsrc')`));
     chk('进了层栈（返回键 / Esc 撤得动）', await ev(`(function(){var t=XZ.topLayer();return !!t && typeof t.close==='function'})()`));
 
     /* 「浏览文件」：记下它新建的那枚 input，量它到底有没有 accept */
@@ -152,7 +188,7 @@ chk('CSS：v276 菜单形制在', /v276 · 选图来源/.test(css) && /\.imgsrc-
        手指点的是 label，浏览器把这一下转发给 input——捕获层得在转发的那一发上拦住。 */
     await ev(`(function(){var l=document.createElement('label');
       l.style.cssText='position:fixed;left:8px;top:8px;z-index:99;padding:6px 10px;background:#fff';
-      l.innerHTML='选 图<input type="file" accept="image/*" style="display:none">';
+      l.innerHTML='选 图<input type="file" accept="image/*" data-srcmenu="1" style="display:none">';
       l.id='__lab'; document.body.appendChild(l); return 1})()`);
     chk('真点 label 包着的选图钮', await tap('#__lab'));
     chk('label 那一发也被拦下并弹菜单', await ev(`!!document.querySelector('.ov-imgsrc')`));
