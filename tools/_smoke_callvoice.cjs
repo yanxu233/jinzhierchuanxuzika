@@ -42,8 +42,8 @@ const LANG = fs.readFileSync(path.join(ROOT, 'js/lang-en.js'), 'utf8');
 
 (async () => {
   console.log('\n[A] 源码');
-  ok('抽屉「这一位」有 callvoice 合并行、旧的 minimax/callset 行不在 GROUPS',
-    /k: 'callvoice'[^}]*name: '通话设置与 MiniMax 语音'/.test(APP) &&
+  ok('抽屉「这一位」有 callvoice 合并行（短名「通话与语音」）、旧的 minimax/callset 行不在 GROUPS',
+    /k: 'callvoice'[^}]*name: '通话与语音'/.test(APP) &&
     !/\{ k: 'minimax', ic:/.test(APP) && !/\{ k: 'callset', ic:/.test(APP));
   ok('DRAWER_FEAT 映射 + 两枚任一开着才摆',
     /callvoice: 'callset'/.test(APP) &&
@@ -56,9 +56,10 @@ const LANG = fs.readFileSync(path.join(ROOT, 'js/lang-en.js'), 'utf8');
     /k: 'call', n: '通话设置'/.test(APP) && /k: 'voice', n: 'MiniMax 语音'/.test(APP));
   ok('CSS v421 用合并选择器（callset 与 minimax 都收着才藏）',
     /html\[data-feat-minimax="0"\]\[data-feat-callset="0"\] \.drawer-item\[data-k="callvoice"\]/.test(CSS));
-  ok('英译表有合并后的名字与副标',
-    /'通话设置与 MiniMax 语音': 'Calls & MiniMax voice'/.test(LANG) &&
-    /'接不接、打多久 · 音色、Key 与模型': 'Answer or not, how long · voice, key & model'/.test(LANG));
+  ok('英译表有合并后的名字与副标（含抽屉短名）',
+    /'通话与语音': 'Calls & voice'/.test(LANG) &&
+    /'接不接 · 打多久 · 音色模型': 'Answer or not · length · voice'/.test(LANG) &&
+    /'通话设置与 MiniMax 语音': 'Calls & MiniMax voice'/.test(LANG));
 
   /* ---------- 起服务与浏览器（临时端口，别抢别的量具） ---------- */
   const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
@@ -144,9 +145,9 @@ const LANG = fs.readFileSync(path.join(ROOT, 'js/lang-en.js'), 'utf8');
       var b=document.querySelector('.drawer-item[data-k="callvoice"]');
       return {keys:keys, has:!!b, txt:b?b.textContent.trim():''};
     })()`);
-    ok('抽屉「这一位」只有一行 callvoice，名字写着「通话设置与 MiniMax 语音」',
+    ok('抽屉「这一位」只有一行 callvoice，名字写着短名「通话与语音」（副标带音色）',
       rowInfo.keys === 'appearance,perm,sound,callvoice,askai' && rowInfo.has &&
-      rowInfo.txt.indexOf('通话设置与 MiniMax 语音') >= 0 && rowInfo.txt.indexOf('音色') >= 0, JSON.stringify(rowInfo));
+      rowInfo.txt.indexOf('通话与语音') >= 0 && rowInfo.txt.indexOf('音色') >= 0, JSON.stringify(rowInfo));
     ok('反向：抽屉里没有旧的 minimax/callset 两行',
       await ev(`!document.querySelector('.drawer-item[data-k="minimax"]') && !document.querySelector('.drawer-item[data-k="callset"]')`));
 

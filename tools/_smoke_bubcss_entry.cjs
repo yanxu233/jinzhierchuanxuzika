@@ -39,7 +39,7 @@ const clSrc = fs.readFileSync(path.join(ROOT, 'js/custom-look.js'), 'utf8');
 const cssSrc = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
 ok('聊天页有「气泡 CSS」小节与独立 file 口',
   /id="lkBubCssSec"/.test(appSrc) && /id="lkBubCssUp"/.test(appSrc) &&
-  /id="lkBubCssFile"[^>]*accept="\.css,text\/css"/.test(appSrc));
+  /id="lkBubCssFile"[^>]*accept="\.css,text\/css/.test(appSrc));
 ok('上传写的是 CustomLook 那一份（c.css + c.on = true）',
   /c\.css = css;[\s\S]{0,80}c\.on = true;/.test(appSrc));
 ok('卡片层认 key=css（摘要 / 折叠 / ↺）',

@@ -379,7 +379,9 @@ const museCss = read('css/muse.css');
       }
       const longAt = Date.now() - tLong + 250;
       const longState = await ev("(function(){return {ended: !!(window.__longPlay && window.__longPlay.ended), stops: window.__stopCalls};})()");
-      ok('C5b 自动寄语要念 3.2s：开屏仍按 minMs 退场（不等语音念完）', longOut === true && longAt < 2900, { atMs: longAt });
+      /* 余量按 minMs 2600（2026-12-20 用户「动画做长了一点，开屏可以默认时间长一点点」）给到 3.3s：
+         要点是「不等 3.2s 的语音念完就退」，不是卡某个毫秒数。 */
+      ok('C5b 自动寄语要念 3.2s：开屏仍按 minMs（2600）退场（不等语音念完）', longOut === true && longAt < 3300, { atMs: longAt });
       ok('C5b 开屏退场不掐断自动寄语（stop 未调用、音频还没念完）', longState.stops === 0 && longState.ended === false, JSON.stringify(longState));
 
       /* 被拦路径（网页冷启动没手势的写照）：stub play 只调 onError——

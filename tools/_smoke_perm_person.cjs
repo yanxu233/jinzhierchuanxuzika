@@ -88,6 +88,9 @@ function serve() {
   ok('同一页两个名字（不复制实现）', /XZ\.ViewPermPerson = XZ\.ViewWatchPerson/.test(watch));
   ok('权限页三段与两组权限', /data-pseg-body="act"/.test(watch) && /data-pseg-body="see"/.test(watch) && /data-pseg-body="use"/.test(watch) && /PERM_GROUPS/.test(watch));
   ok('权限页按人写 permSet / featSet', /XZ\.permSet\(inp\.getAttribute\('data-pperm'\), inp\.checked, cid\)/.test(watch) && /XZ\.featSet\(inp\.getAttribute\('data-pfeat'\), inp\.checked, cid\)/.test(watch));
+  ok('权限页有翻字卡动画卡：开关/概率/冷却/打开按钮', /id="wvpCardAnim"/.test(watch) && /id="wvpCardAuto"/.test(watch) &&
+    /id="wvpCardPct"/.test(watch) && /id="wvpCardCool"/.test(watch) && /id="wvpCardPlay"/.test(watch) &&
+    /XZ\.cxCardSearchPreview/.test(watch) && /cardSearchAutoOn/.test(watch) && /cardSearchPct/.test(watch));
   ok('主页页签按 cid 过滤', /XZ\.featOn\(t\.k, cid\)/.test(profile));
   ok('CSS v421 藏抽屉行', /data-feat-divine="0"\] \.drawer-item\[data-k="divine"\]/.test(css));
   ok('CSS v421 藏一起解压里的精神体', /data-feat-spirit="0"\] \[data-toy="spirit"\]/.test(css));
@@ -213,6 +216,36 @@ function serve() {
     await ev(`(function(){var i=document.querySelector('input[data-pfeat="sched"]');i.checked=true;i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await sleep(260);
     ok('在权限页把 A 的日程开回来', (await ev(`XZ.featOn('sched', ${JSON.stringify(ids.a)})`)) === true);
+
+    /* ---------- C2. 权限页里的翻字卡动画（2026-12-24） ---------- */
+    console.log('\n[C2] 权限页里的翻字卡动画');
+    const animCard = await ev(`({card:!!document.querySelector('#wvpCardAnim'), play:!!document.querySelector('#wvpCardPlay'), auto:!!document.querySelector('#wvpCardAuto'), pct:!!document.querySelector('#wvpCardPct'), cool:!!document.querySelector('#wvpCardCool')})`);
+    ok('能做段有翻字卡动画卡（开关/概率/冷却/打开按钮）', animCard.card && animCard.play && animCard.auto && animCard.pct && animCard.cool, JSON.stringify(animCard));
+    await ev(`(function(){var i=document.querySelector('#wvpCardPct'); i.value='40'; i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await sleep(260);
+    ok('改自动翻开概率写进这一位', (await ev(`XZ.settingsOf(${JSON.stringify(ids.a)}).cardSearchPct`)) === 40);
+    ok('另一位概率不受影响（反向）', (await ev(`!(XZ.data.settings.byCid[${JSON.stringify(ids.b)}] && XZ.data.settings.byCid[${JSON.stringify(ids.b)}].cardSearchPct != null)`)) === true);
+    await ev(`(function(){var i=document.querySelector('#wvpCardCool'); i.value='9999'; i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await sleep(260);
+    ok('冷却越界夹到 1440 分', (await ev(`XZ.settingsOf(${JSON.stringify(ids.a)}).cardSearchCoolMin`)) === 1440);
+    await ev(`(function(){var i=document.querySelector('#wvpCardCool'); i.value='5'; i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await sleep(260);
+    ok('冷却改回 5 分', (await ev(`XZ.settingsOf(${JSON.stringify(ids.a)}).cardSearchCoolMin`)) === 5);
+    await ev(`(function(){var i=document.querySelector('#wvpCardAuto'); i.checked=false; i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await sleep(260);
+    ok('权限页可以关掉 TA 自己翻字卡', (await ev(`XZ.settingsOf(${JSON.stringify(ids.a)}).cardSearchAutoOn`)) === false);
+    ok('关掉后卡片提示只保留手动点开', /只保留你手动点开/.test(await ev(`(document.querySelector('#wvpCardAnim')||{}).textContent||''`)));
+    await ev(`(function(){var i=document.querySelector('#wvpCardAuto'); i.checked=true; i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await sleep(260);
+    ok('再打开写回这一位', (await ev(`XZ.settingsOf(${JSON.stringify(ids.a)}).cardSearchAutoOn`)) === true);
+    await ev(`document.querySelector('#wvpCardPlay').click()`);
+    const playedOk = await until(`XZ.view==='chuanxun' && !!XZ.cxCardSearchProbe && XZ.cxCardSearchProbe().open`, 5000);
+    const played = await ev(`({view:XZ.view, cid:XZ.contactId(), open:!!(XZ.cxCardSearchProbe && XZ.cxCardSearchProbe().open)})`);
+    ok('点打开翻字卡动画回聊天页并按这一位打开', playedOk && played.view === 'chuanxun' && played.cid === ids.a && played.open, JSON.stringify(played));
+    ok('手动打开不落自动提示', (await ev(`XZ.chat(${JSON.stringify(ids.a)}).msgs.filter(function(m){return m && m.from==='system' && m.cardSearch;}).length`)) === 0);
+    await ev(`XZ.cxCardSearchClose(true)`);
+    await ev(`XZ.go('perm?cid=' + encodeURIComponent(${JSON.stringify(ids.a)}))`);
+    await until(`!!document.querySelector('#wvpCardAnim') && !!document.querySelector('[data-ppall="0"]')`, 6000);
 
     /* 全部关 / 全部开 */
     await ev(`document.querySelector('[data-ppall="0"]').click()`);

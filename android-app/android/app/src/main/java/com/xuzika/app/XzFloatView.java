@@ -105,7 +105,11 @@ public final class XzFloatView {
     }
 
     /** payload: { state, name, video, startAt, avatar, night, style: classic|deco|bubble } */
-    static void show(Context c, String json) { get(c).apply(json); }
+    static void show(Context c, String json) {
+        /* 原生小窗（画中画）开着时整个应用已经在系统小窗里，别再叠一层通话悬浮窗。 */
+        if (MainActivity.pipOn) { hide(c); return; }
+        get(c).apply(json);
+    }
     static void hide(Context c) { if (inst != null) inst.remove(); }
 
     private int dp(float v) {

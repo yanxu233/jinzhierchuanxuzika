@@ -56,6 +56,60 @@
     catch (e) { return false; }
   }
 
+  /* 2026-12-21（红米 K70 APK「撒小爱心永远看不见 · 吹泡泡也看不见，烟花小纸条不受影响」）：
+     原来爱心/泡泡的升降全是 CSS animation；系统开着「减少动画」（WebView 命中
+     prefers-reduced-motion:reduce）时，muse.css 那条全局闸把所有 CSS 动画压成
+     0.001ms——爱心瞬间跳到透明末帧、泡泡瞬间移出屏外再被 animationend 收走，
+     于是永远看不见；烟花/纸飞机走 WAAPI 不受影响。
+     现在爱心的漂浮/倾斜改由 WAAPI（el.animate）驱动——同一套关键帧、同一组
+     变量在 JS 里现算；没有 el.animate 的老 WebView 仍退回 CSS 那套 keyframes。 */
+  function heartVars(el) {
+    function v(name, def) {
+      var n = parseFloat(el.style.getPropertyValue(name));
+      return isFinite(n) ? n : def;
+    }
+    return {
+      dur: v('--dur', 6), op: v('--op', .82), d10: v('--d10', 0), r10: v('--r10', -26),
+      drift: v('--drift', 0), riseNeg: v('--riseneg', -320),
+      tilt: v('--tilt', 6), tiltNeg: v('--tiltn', -6), sway: v('--sway', 2.8)
+    };
+  }
+  function floatHeart(el, inner) {
+    if (!el || typeof el.animate !== 'function') return null;
+    inner = inner || el.querySelector('.cx-ht-in');
+    var v = heartVars(el);
+    var rm = el.classList.contains('is-rm');
+    var op = Math.max(0, Math.min(1, v.op));
+    var an;
+    if (rm) {
+      an = el.animate([
+        { opacity: 0, transform: 'translate3d(0,8px,0) scale(.92)' },
+        { opacity: op, transform: 'none', offset: .28 },
+        { opacity: op, offset: .74 },
+        { opacity: 0, transform: 'translate3d(0,-16px,0) scale(.98)' }
+      ], { duration: 1400, easing: 'ease-out', fill: 'forwards' });
+      if (inner) { try { inner.style.animation = 'none'; } catch (e) {} }
+    } else {
+      an = el.animate([
+        { opacity: 0, transform: 'translate3d(0,0,0) scale(.5)' },
+        { opacity: op, transform: 'translate3d(' + v.d10 + 'px,' + v.r10 + 'px,0) scale(1)', offset: .10 },
+        { opacity: op, offset: .86 },
+        { opacity: 0, transform: 'translate3d(' + v.drift + 'px,' + v.riseNeg + 'px,0) scale(.9)' }
+      ], { duration: Math.max(1, v.dur) * 1000, easing: 'cubic-bezier(.24,.08,.4,.94)', fill: 'forwards' });
+      if (inner) {
+        try {
+          inner.animate([
+            { transform: 'rotate(' + v.tiltNeg + 'deg) scale(.98)' },
+            { transform: 'rotate(' + v.tilt + 'deg) scale(1.03)' }
+          ], { duration: Math.max(1, v.sway) * 1000, easing: 'ease-in-out', iterations: Infinity, direction: 'alternate' });
+          inner.style.animation = 'none';
+        } catch (e) {}
+      }
+    }
+    try { el.style.animation = 'none'; } catch (e) {}
+    return an;
+  }
+
   function later(fn, ms) {
     var t = setTimeout(function () {
       /* 自摘（2026-12-07 复查触发逻辑时补）：长会话里 timers 数组不许无界涨——
@@ -148,7 +202,8 @@
     el.style.setProperty('--d10', (inward * 0.1).toFixed(1) + 'px');
     el.style.setProperty('--r10', (-riseV * 0.08).toFixed(0) + 'px');
     /* 远的那一档更淡：纵深靠「更小＋更淡＋一点点虚」三件事一起做 */
-    el.style.setProperty('--op', (far ? (0.44 + Math.random() * 0.18) : (0.66 + Math.random() * 0.28)).toFixed(2));
+    var opV = far ? (0.44 + Math.random() * 0.18) : (0.66 + Math.random() * 0.28);
+    el.style.setProperty('--op', opV.toFixed(2));
     el.style.setProperty('--sway', (2.2 + Math.random() * 1.2).toFixed(2) + 's');
     var tiltV = 4 + Math.random() * 6;
     el.style.setProperty('--tilt', tiltV.toFixed(1) + 'deg');
@@ -161,9 +216,15 @@
       gone = true;
       if (el.parentNode) el.parentNode.removeChild(el);
     }
-    el.addEventListener('animationend', function (e) {
-      if (e.target === el) kill();
-    });
+    var wa = null;
+    try { wa = floatHeart(el); } catch (err) { wa = null; }
+    if (wa) {
+      try { wa.onfinish = kill; } catch (err) {}
+    } else {
+      el.addEventListener('animationend', function (e) {
+        if (e.target === el) kill();
+      });
+    }
     later(kill, dur * 1000 + 500);   /* 兜底钟：不派 animationend 的 WebView 也不许留残渣 */
   }
 
@@ -177,6 +238,17 @@
     if (n) e.style.bottom = (88 + Math.min(n, 3) * 24) + 'px';
     e.textContent = text;
     layer.appendChild(e);
+    if (typeof e.animate === 'function') {
+      try {
+        e.animate([
+          { opacity: 0, transform: 'translateY(5px)' },
+          { opacity: 1, transform: 'none', offset: .12 },
+          { opacity: 1, transform: 'none', offset: .72 },
+          { opacity: 0, transform: 'translateY(-3px)' }
+        ], { duration: 2500, easing: 'ease-out', fill: 'forwards' });
+        e.style.animation = 'none';
+      } catch (err) {}
+    }
     later(function () { if (e.parentNode) e.parentNode.removeChild(e); }, 2500);
   }
 
@@ -188,6 +260,11 @@
     { l: '翻到一张你的照片，心里一软，放了几颗爱心。' }
   ];
 
+  /* 这一册有没有可抽的句子：整册关着/全句关掉且没自添＝空，自动触发直接停手
+     （2026-12-23 用户：「我把小玩意，健康提醒都关了，网站还是能发」）。 */
+  function toyReady(kind, cid) {
+    try { return !XZ.toyHas || XZ.toyHas(kind, cid); } catch (e) { return true; }
+  }
   /* 先从小玩意字卡库抽一句（系统预设 + 用户添/上传），库空才退回内置兜底。 */
   function sparkWhy(kind, cid, lines) {
     try {
@@ -216,7 +293,7 @@
     if (!layer) return false;
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     if (!cid) return false;
-    if (!mine && (!force && !heartOn(cid))) return false;
+    if (!mine && !force && (!heartOn(cid) || !toyReady('heart', cid))) return false;
     if (!mine && (XZ.isGroup && XZ.isGroup(cid))) return false;
     noteAt('xz-heart-gap-at', cid);
     /* 我自己连点：1.2 秒里再点只补 3 颗、不再落第二条系统行（小条也错位挂上去）。 */
@@ -375,7 +452,7 @@
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     if (!cid) return false;
     if (!mine && (XZ.isGroup && XZ.isGroup(cid))) return false;
-    if (!mine && !force && !fireOn(cid)) return false;
+    if (!mine && !force && (!fireOn(cid) || !toyReady('fire', cid))) return false;
     noteAt('xz-fire-gap-at', cid);
     /* 我自己连点：1.2 秒里再点只补一发、不再落第二条系统行。 */
     var merge = false;
@@ -424,7 +501,7 @@
     var isHeart = kind === 'heart';
     function gapOf(cid) { return isHeart ? heartGap(cid) : fireGap(cid); }
     function pctOf(cid) { return isHeart ? heartPct(cid) : firePct(cid); }
-    function onOf(cid) { return isHeart ? heartOn(cid) : fireOn(cid); }
+    function onOf(cid) { return (isHeart ? heartOn(cid) : fireOn(cid)) && toyReady(isHeart ? 'heart' : 'fire', cid); }
     function showOf(cid) { return isHeart ? heartShow : fireShow; }
     var t = 0;
     function schedule(ms) {
@@ -486,6 +563,7 @@
     if (!autoGate(cid)) return;
     if (cid !== ((XZ.contactId && XZ.contactId()) || '')) return;
     var kind = Math.random() < .5 ? 'heart' : 'fire';
+    if (!toyReady(kind, cid)) return;
     /* 间隔拨 0＝从不放（与「隔多久掷一次」那格的说明同一把尺）：两路一起停。 */
     var kindGap = kind === 'heart' ? heartGap(cid) : fireGap(cid);
     if (!kindGap) return;
@@ -547,6 +625,8 @@
     heartOn: heartOn,
     fireOn: fireOn,
     refresh: refresh,
+    /* 揉精神体（ta-rua.js）的小爱心共用同一条 WAAPI 漂浮路。 */
+    floatHeart: floatHeart,
     /* 量具用：层里活着的爱心/火星残渣计数。 */
     count: function () {
       return layer ? layer.querySelectorAll('.cx-ht,.cx-fw-shell,.cx-fw-sp,.cx-fw-flash').length : 0;

@@ -148,6 +148,41 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
     await ev(`(function(){XZ.MiniMax.setVoice(XZ.contactId(),'voice_alpha');XZ.MiniMax.set({on:false});var m=XZ.push('ta','关掉之后的一句',{},XZ.contactId());window.__mmMid3=m.id;XZ.touch();return 1;})()`);
     await sleep(200);
     pass(await ev(`!document.querySelector('[data-mm-speak="'+window.__mmMid3+'"]')`), '总闸关掉就不显示朗读键');
+
+    console.log('\n[5b] 关掉总闸后：缓存里的句子也不许再播（通话/消息自动播报）');
+    const mmOffCache = await ev(`(async function(){
+      XZ.MiniMax.set({on:true,key:'sk-test'});
+      var cid=XZ.contactId();
+      var words='缓存里的一句';
+      var timbre=XZ.MiniMax.voiceFor(cid)||'voice_alpha';
+      if(!XZ.MiniMax.voiceFor(cid)) XZ.MiniMax.setVoice(cid,timbre);
+      var v=XZ.MiniMax.cfg();
+      var st=XZ.MiniMax._stamp(words,timbre,XZ.MiniMax.emotionOf(words),v.speed,v.model||'speech-02-turbo');
+      XZ.MiniMax._cachePut(st,'data:audio/mpeg;base64,AAAA');
+      var played=0, orig=window.Audio;
+      window.Audio=function(){ played++; return { play:function(){ return Promise.resolve(); }, pause:function(){}, addEventListener:function(){}, removeEventListener:function(){} }; };
+      XZ.MiniMax.set({on:false});
+      var ended=0;
+      var r=XZ.MiniMax.speak(cid, words, function(){ ended++; });
+      await new Promise(function(res){ setTimeout(res, 100); });
+      window.Audio=orig;
+      XZ.MiniMax.set({on:true});
+      return {r:r, played:played, ended:ended, usable:XZ.MiniMax.usable()};
+    })()`);
+    pass(mmOffCache.r === false && mmOffCache.played === 0 && mmOffCache.ended === 1 && mmOffCache.usable === true,
+      '总闸关掉后 callSpeak 直接停手：缓存命中也不播，onEnded 照常回', JSON.stringify(mmOffCache));
+    const mmStop = await ev(`(async function(){
+      var paused=0, orig=window.Audio;
+      window.Audio=function(){ return { play:function(){ return Promise.resolve(); }, pause:function(){ paused++; }, addEventListener:function(){}, removeEventListener:function(){} }; };
+      XZ.MiniMax.set({on:true,key:'sk-test'});
+      XZ.MiniMax.play('data:audio/mpeg;base64,AAAA', null);
+      await new Promise(function(res){ setTimeout(res, 40); });
+      XZ.MiniMax.set({on:false});
+      window.Audio=orig;
+      XZ.MiniMax.set({on:true});
+      return {paused:paused};
+    })()`);
+    pass(mmStop.paused === 1, '关掉总闸当场停掉正在播的那一句', JSON.stringify(mmStop));
     await ev(`XZ.MiniMax.set({on:true}); 1`);
 
     console.log('\n[6] 设置面板入口');
@@ -219,7 +254,8 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
       chatOk.got.url === 'https://api.minimaxi.com/v1/chat/completions' &&
       chatOk.got.method === 'POST' && chatOk.got.auth === 'Bearer sk-test' &&
       chatOk.got.body.model === 'MiniMax-M4' && chatOk.got.body.messages.length === 2 &&
-      chatOk.got.body.max_completion_tokens === 200 && chatOk.got.body.thinking === 'disabled', 'chat() 发到 MiniMax 兼容接口、带 Key/模型/消息并关 thinking 取正文', JSON.stringify(chatOk));
+      chatOk.got.body.max_completion_tokens === 200 && chatOk.got.body.temperature === 1 &&
+      chatOk.got.body.reasoning_effort === 'low' && !('thinking' in chatOk.got.body), 'chat() 发到 MiniMax 兼容接口、带 Key/模型/消息；M4 不传 disabled thinking（官方 2013）改走 low 思考', JSON.stringify(chatOk));
     const chatFallback = await ev(`(async function(){
       var orig = window.fetch, n = 0, hosts = [];
       XZ.MiniMax.set({chatModel:''});
@@ -240,7 +276,23 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
       try { var msg = ''; try { await XZ.MiniMax.chat([{role:'user',content:'你好'}]); } catch(e){ msg = String((e && e.message) || e); } return { n:n, msg:msg }; }
       finally { window.fetch = orig; }
     })()`);
-    pass(chatAuth.n === 1 && chatAuth.msg.length > 0, 'Key 不对时只试一次、把错误交出来', JSON.stringify(chatAuth));
+    pass(chatAuth.n >= 2 && /不通用/.test(chatAuth.msg), '一台 401 不判 Key 错、换域名继续试；全试完给「国内/国际站 Key 不通用」提示', JSON.stringify(chatAuth));
+    const chat2013 = await ev(`(async function(){
+      var orig = window.fetch, n = 0, bodies = [];
+      XZ.MiniMax.set({chatModel:''});
+      window.fetch = function(url, opt){
+        n++; bodies.push(JSON.parse((opt && opt.body) || '{}'));
+        return Promise.resolve().then(function(){
+          if (n === 1) return { ok:false, status:400, text:function(){ return Promise.resolve(JSON.stringify({ base_resp:{status_code:2013, status_msg:'model "MiniMax-M4" requires adaptive thinking; thinking.type="disabled" is not allowed'} })); } };
+          return { ok:true, status:200, text:function(){ return Promise.resolve(JSON.stringify({ choices:[{message:{content:'换模型后正常回话'}}] })); } };
+        });
+      };
+      try { var t = await XZ.MiniMax.chat([{role:'user',content:'你好'}]); return { t:t, n:n, bodies:bodies }; }
+      finally { window.fetch = orig; XZ.MiniMax.set({chatModel:'MiniMax-M4'}); }
+    })()`);
+    pass(chat2013.t === '换模型后正常回话' && chat2013.n >= 2 &&
+      !('thinking' in chat2013.bodies[0]) && chat2013.bodies[0].reasoning_effort === 'low',
+      '反向对照：官方 2013（不允许 disabled thinking）不再出现，首发就是 low 思考且失败能换模型', JSON.stringify(chat2013));
     const chatOff = await ev(`(async function(){
       XZ.MiniMax.set({on:false});
       var msg = ''; try { await XZ.MiniMax.chat([{role:'user',content:'你好'}]); } catch(e){ msg = String((e && e.message) || e); }
@@ -297,7 +349,7 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
         return { n:n, msg:msg, ms:Date.now() - t0, timeout: /等太久/.test(msg) };
       } finally { window.fetch = orig; }
     })()`);
-    pass(chatTimeout.n === 1 && chatTimeout.timeout && chatTimeout.ms < 3000, '总超时到点即停、不再拖多个域名');
+    pass(chatTimeout.n === 1 && chatTimeout.timeout && chatTimeout.ms < 3000, '总超时到点即停、不再拖多个域名', JSON.stringify(chatTimeout));
 
     console.log('\n控制台异常：' + errs.length);
     if (errs.length) errs.slice(0, 5).forEach(e => console.log('  ! ' + e.slice(0, 200)));

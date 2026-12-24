@@ -189,6 +189,8 @@ const server = http.createServer((req, res) => {
     await ev(`XZ.Survey.close(); true`);
 
     console.log('\n[C] 发送：三题卷落成一张聊天卡');
+    /* 答题换题型默认开着：这一节量的是原题型作答，先关掉免得掷中换题型（专项量具另测）。 */
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on: false }); true`);
     await ev(`XZ.Survey.close(); XZ.Survey.setDraft({ gap: 3600, unit: 's', qs: [
       { type:'choice', text:'今晚吃什么？', opts:['火锅','寿司','烧烤'], max:3 },
       { type:'multi', text:'想带什么？', opts:['伞','外套','耳机'], max:2 },

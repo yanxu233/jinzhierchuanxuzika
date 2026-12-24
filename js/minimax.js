@@ -48,7 +48,8 @@
     noWords: '这条消息里没有能念的文字。',
     noNet: '连不上 MiniMax：要么这台设备没网，要么网页不让请求这个地址。',
     noAudio: 'MiniMax 连上了，但这次没传回来声音。',
-    allMiss: '试了几个 MiniMax 服务器地址，都没连上。'
+    allMiss: '试了几个 MiniMax 服务器地址，都没连上。',
+    keyAtHost: '这几台 MiniMax 地址都没认这把 Key：国内站（platform.minimax.cn）和国际站（platform.minimaxi.com）的 Key 不通用，确认你填的是哪一站的。'
   };
 
   /* ---------- 配置：data.minimax 一处账 ---------- */
@@ -77,6 +78,16 @@
   function set(patch) {
     var v = cfg();
     Object.keys(patch || {}).forEach(function (k) { v[k] = patch[k]; });
+    if (patch && patch.on === false) stop();
+    /* 开屏寄语在 XZ.load() 之前读 xz-boot 里的 minimax：这里当场同步一份，
+       别等 120ms 尾随落盘——关掉语音后马上重开也不会被旧快照再念一次。 */
+    try {
+      var raw = JSON.parse(localStorage.getItem('xz-boot') || 'null');
+      if (raw && typeof raw === 'object') {
+        raw.minimax = JSON.parse(JSON.stringify(v));
+        localStorage.setItem('xz-boot', JSON.stringify(raw));
+      }
+    } catch (e) {}
     XZ.touch();
     return v;
   }
@@ -160,6 +171,7 @@
   function why(e) {
     var m = String((e && e.message) || e || '');
     var low = m.toLowerCase();
+    if (/不通用/.test(m)) return m;
     /* 具体的先认：GroupId 不匹配的回话里也含 token，落到下面那句「Key 不对」就指错了地方。
        网络判断放末尾——像 "authentication failed" 这种英文错误里带 failed，
        先按网络报会把 Key 错说成断网。 */
@@ -331,8 +343,10 @@
     btn.classList.add('busy');
     var got = force ? Promise.resolve(null) : cacheGet(st);
     got.then(function (url) {
+      if (!usable()) { btn.classList.remove('busy'); return null; }
       if (url) { btn.classList.remove('busy'); play(url, btn); return null; }
       return synth(words, timbre, emo).then(function (u) {
+        if (!usable()) { btn.classList.remove('busy'); return null; }
         cachePut(st, u);
         btn.classList.remove('busy');
         play(u, btn);
@@ -417,10 +431,11 @@
     });
   }
   function liveTest(cid) {
+    if (!usable()) return Promise.reject(errOf(cfg().on ? TEXTS.noKey : TEXTS.off));
     var v = cfg(), timbre = voiceFor(cid);
     if (!timbre) return Promise.reject(errOf(TEXTS.noTimbre));
     return synth('你好，这是序字卡的一句话试听。', timbre, '').then(function (u) {
-      play(u, null);
+      if (usable()) play(u, null);
       return '已经念了一句，听听看。';
     });
   }
@@ -631,7 +646,9 @@
      由调用方按自己的 hold 排下一句。返回 true＝接了这单（调用方等 onEnded）；
      没接（正文没可念的字）＝立刻回了 onEnded。 */
   function callSpeak(cid, text, onEnded) {
-    if (XZ.featOn && !XZ.featOn('minimax')) { if (onEnded) onEnded(); return false; }
+    /* 总闸关着（或功能开关收起）就整条停手——包括缓存里念过的句子，不能再播出来。
+       2026-12-23 用户：「minimax语音我也关了，有时候对方发消息还是能听到他的声音」。 */
+    if (!usable()) { if (onEnded) onEnded(); return false; }
     var words = speakable(text);
     if (!words) { if (onEnded) onEnded(); return true; }
     var timbre = voiceFor(cid);
@@ -646,15 +663,20 @@
       if (onEnded) onEnded();
       return true;
     }
+    function offNow() {
+      if (usable()) return false;
+      if (onEnded) onEnded();
+      return true;
+    }
     cacheGet(st).then(function (url) {
-      if (stale()) return;
+      if (stale() || offNow()) return;
       if (url) { play(url, null, onEnded); return; }
       synth(words, timbre, emo).then(function (u) {
-        if (stale()) return;
+        if (stale() || offNow()) return;
         cachePut(st, u);
         play(u, null, onEnded);
-      }).catch(function () { if (!stale() && onEnded) onEnded(); });
-    }).catch(function () { if (!stale() && onEnded) onEnded(); });
+      }).catch(function () { if (!stale() && !offNow()) onEnded && onEnded(); });
+    }).catch(function () { if (!stale() && !offNow()) onEnded && onEnded(); });
     return true;
   }
 
@@ -724,8 +746,17 @@
         url += (url.indexOf('?') >= 0 ? '&' : '?') + 'GroupId=' + encodeURIComponent(v.group.trim());
       }
       var body = { model: model, messages: messages, temperature: temp, max_completion_tokens: maxTokens, stream: false };
-      /* 电台聊天要一句人话，不让推理模型的思考吃光额度或回空正文。 */
-      if (/^MiniMax-/i.test(model)) body.thinking = 'disabled';
+      /* 2026-12-20：官方明确 MiniMax-M4 / M4-Highspeed / M3.1-Flash 不接受
+         thinking:"disabled"（返回 2013 requires adaptive thinking）——昨天那句把前两个
+         候选模型全打成了 400，电台因此「接了 Key 还是用不了」。官方口径：MiniMax
+         系列 temperature 固定 1，思考深度走 reasoning_effort（low 最省）；只有
+         DeepSeek-Flash 才能关思考，且要对象写法。 */
+      if (/^MiniMax-/i.test(model)) {
+        body.temperature = 1;
+        body.reasoning_effort = 'low';
+      } else if (/^DeepSeek-Flash/i.test(model)) {
+        body.thinking = { type: 'disabled' };
+      }
       var timer = null, ac = null, timedOut = false, aborted = false;
       function clean() {
         if (timer) { clearTimeout(timer); timer = null; }
@@ -764,7 +795,9 @@
             var msg = (j && ((j.error && (j.error.message || j.error)) || (j.base_resp && j.base_resp.status_msg))) || ('HTTP ' + res.status);
             var e = errOf(String(msg));
             e.status = res.status;
-            if (res.status === 401 || res.status === 403) { e.auth = true; e.noRetry = true; }
+            /* 国内站 api.minimax.cn 与国际站 api.minimaxi.com 的 Key 不通用：
+               一台 401 不代表 Key 错，继续换下一台，全试完才报 Key 问题。 */
+            if (res.status === 401 || res.status === 403) { e.auth = true; e.authFail = true; e.noRetry = true; }
             else if (res.status === 400 || res.status === 404) e.tryNext = true;
             throw e;
           }
@@ -789,14 +822,19 @@
         throw errOf(TEXTS.noNet, 'net');
       });
     }
-    var last = null;
+    var last = null, anyAuth = false;
     function next(hi, mi) {
       if (ext && ext.aborted) return Promise.reject(cancelledErr());
       if (Date.now() >= deadline) return Promise.reject(last && last.timeout ? last : timeoutErr());
-      if (hi >= hosts.length) return Promise.reject(last || errOf(TEXTS.allMiss, 'net'));
+      if (hi >= hosts.length) {
+        if (anyAuth) return Promise.reject(errOf(TEXTS.keyAtHost, 'noRetry'));
+        return Promise.reject(last || errOf(TEXTS.allMiss, 'net'));
+      }
       var host = hosts[hi].host;
       return one(host, models[mi]).catch(function (e) {
         last = e;
+        /* 鉴权失败：这台不认 Key，换下一台——国内/国际站 Key 不通用。 */
+        if (e && e.authFail) { anyAuth = true; return next(hi + 1, 0); }
         if (e && e.noRetry) throw e;
         if (e && e.tryNext) {
           if (mi + 1 < models.length) return next(hi, mi + 1);

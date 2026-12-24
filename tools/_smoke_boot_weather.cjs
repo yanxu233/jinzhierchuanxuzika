@@ -1,6 +1,7 @@
 /* 开屏天气窗景（2026-12-04 双模式口径）
    这一支验：
-     ① scene 模式冷启动 wx() 落在用户十类天气内，零件真的画到玻璃 canvas 上；
+     ① scene 模式冷启动 wx() 落在用户十类天气内，窗外 canvas 上真的画着窗景
+        （云、星、太阳在 .boot-out 上；贴着玻璃的雨珠／雪花／花瓣画在 .boot-glass 上，只有带这些零件的档才有像素）；
      ② 窗景模式不显示图片上传引导，开屏层标记当前天气；
      ③ again(type) 强制档：storm 雨丝数、snow 雪数、fog 纱带、wind 风线、clear 光斑各自对上；
      ④ 不带参 again() 多次能掷出不止一档（随机换的判据）；
@@ -80,15 +81,28 @@ function chk(name, ok, got) {
     const glassPixels = `((function(){var c=document.querySelector('.boot-glass');if(!c)return -1;
       var d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,n=0;
       for(var i=3;i<d.length;i+=4){if(d[i]>8)n++;}return n;})())`;
+    /* 窗外 canvas 上非透明像素数：2026-12-20 起窗景（天、云、太阳）整张画在 .boot-out 上，
+       晴天这类「没有贴玻璃零件」的档玻璃 canvas 可以是空的——窗外必须满。 */
+    const outPixels = `((function(){var c=document.querySelector('.boot-out');if(!c)return {n:0,tot:1};
+      var d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,n=0;
+      for(var i=3;i<d.length;i+=4){if(d[i]>200)n++;}return {n:n,tot:c.width*c.height};})())`;
 
     /* ① 冷启动：十档内、有零件、空窗也画 */
     const w0 = await ev('XZ.splash.wx()');
     chk('冷启动天气落在十档里', WX.indexOf(w0) >= 0, w0);
     chk('冷启动天气不是「停」', w0 !== 'none', w0);
-    chk('冷启动天气有零件画出来', (await ev('XZ.splash.parts()')) > 0, await ev('XZ.splash.parts()'));
+    /* 冷启动掷到哪一档是随机的：晴天玻璃是空的、日落有暖光斑、雪花走 flakes 不计入 parts，
+       parts() 天然因档而异（旧版无脑 >0 会在晴天假红，2026-12-21 实测 20 次红 5 次）。
+       这里只验读数是合法整数；各档「真的有零件」由后面强制档用例逐档实验。 */
+    const parts0 = await ev('XZ.splash.parts()');
+    chk('冷启动天气零件读数合法（各档实验见后面的强制档用例）',
+      Number.isInteger(parts0) && parts0 >= 0, { wx: w0, parts: parts0 });
     const p0 = JSON.parse((await ev('JSON.stringify(XZ.splash.pic())')) || '{}');
     chk('这台干净机器没传壁纸（空窗档）', p0.count === 0 && p0.hasPic === false, p0);
-    chk('空窗玻璃 canvas 上有天气像素', (await ev(glassPixels)) > 0, await ev(glassPixels));
+    const outN = await ev(outPixels), glassN = await ev(glassPixels);
+    chk('空窗的窗外 canvas 整张画着窗景（≥95% 像素是实的）', outN.n > outN.tot * .95, outN);
+    chk('玻璃 canvas：带雨丝／雪花／花瓣／风线的档才有像素，别的档是空的（云星太阳不画在玻璃上）',
+      /^(rain|storm|afterrain|snow|flake|sleet|spring|wind)$/.test(w0) ? glassN > 0 : glassN === 0, { wx: w0, glass: glassN });
     const guideVisible = await ev('(function(){var g=document.querySelector("#bootGuide");return !!g && !g.hidden})()');
     chk('天气窗景模式不显示图片上传引导', guideVisible === false, guideVisible);
     const sceneLabel = await ev('(function(){var b=document.getElementById("boot");return b?b.getAttribute("data-boot-scene"):""})()');

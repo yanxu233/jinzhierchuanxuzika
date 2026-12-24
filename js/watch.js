@@ -218,7 +218,11 @@
       '</div></section>';
   }
   /* 提醒页签（2026-12-20）：联系人到点提醒起来活动、喝水、吃饭。
-     文案在字卡库 → 小玩意（系统预设 + 我的添加）；这里只管开关、间隔/饭点与试一次。 */
+     2026-12-24 再添护眼 / 伸展肩颈 / 深呼吸三类（用户：「更多类型关心文案」＋
+     「吃饭喝水不该一直有弹窗，要概率触发，并可以自由修改频率概率」）。
+     文案在字卡库 → 小玩意（系统预设 + 我的添加）；这里只管开关、间隔/概率/冷却/
+     每日上限/饭点与试一次。除吃饭按饭点外，其余五类每次到检查点只按概率掷签，
+     掷中才弹。 */
   function remindHTML() {
     var r = XZ.careCfg().remind || {};
     function cap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
@@ -229,17 +233,17 @@
         '<input type="checkbox" class="sw" id="wvRemMeal' + id + 'On" aria-label="提醒' + label + '"' + (mc[slot + 'On'] ? ' checked' : '') + '></div></div>';
     }
     function gapCard(kind, title, sub) {
-      var kc = r[kind] || { on: true, gapMin: 10, pct: 25, coolMin: 25, dailyMax: 16 };
-      var pct = kc.pct != null ? kc.pct : 25;
-      var cool = kc.coolMin != null ? kc.coolMin : 25;
-      var daily = kc.dailyMax != null ? kc.dailyMax : 16;
+      var kc = r[kind] || { on: true, gapMin: 30, pct: 12, coolMin: 60, dailyMax: 5 };
+      var pct = kc.pct != null ? kc.pct : 12;
+      var cool = kc.coolMin != null ? kc.coolMin : 60;
+      var daily = kc.dailyMax != null ? kc.dailyMax : 5;
       return '<div class="wv-card wv-rem-card" data-rem-card="' + kind + '">' +
         '<div class="wv-hd"><span>' + title + '</span><span class="wv-hd-s" id="wvRemSt_' + kind + '">' +
         esc(XZ.careRemindStatus ? XZ.careRemindStatus(kind) : '') + '</span></div>' +
         '<div class="row"><span class="k">让联系人提醒我<small>' + sub + ' · 关掉＝这一类完全不提醒</small></span>' +
         '<input type="checkbox" class="sw" id="wvRem' + cap(kind) + 'On" aria-label="' + title + '提醒"' +
         (kc.on ? ' checked' : '') + '></div>' +
-        '<div class="row"><span class="k">隔多久检查一次<small>1~360 分钟；每这么久掷一次签，提醒时间随机；23:00~06:00 不打扰</small></span>' +
+        '<div class="row"><span class="k">隔多久检查一次<small>1~360 分钟；每这么久掷一次签，提醒时间随机；夜里按夜间规则降档/静默</small></span>' +
         '<div class="num"><input class="input" id="wvRem' + cap(kind) + 'Gap" type="number" min="1" max="360" value="' + kc.gapMin + '"><span>分</span></div></div>' +
         '<div class="row"><span class="k">每次触发概率<small>0~100%；掷中才提醒，没中继续等下一次</small></span>' +
         '<div class="num"><input class="input" id="wvRem' + cap(kind) + 'Pct" type="number" min="0" max="100" value="' + pct + '"><span>%</span></div></div>' +
@@ -257,6 +261,8 @@
     var mc = r.meal || { on: true, breakfastOn: true, lunchOn: true, dinnerOn: true,
       breakfastFrom: '06:30', breakfastTo: '09:30', lunchFrom: '11:00', lunchTo: '13:30',
       dinnerFrom: '17:00', dinnerTo: '19:30', gapMin: 4, pct: 2 };
+    var ng = r.night || { from: '23:00', deepFrom: '01:00', to: '06:00', pct: 15, coolMin: 45, dailyMax: 2, awakeMin: 20 };
+    var muteOn = !!(XZ.careRemindMuted && XZ.careRemindMuted());
     var mealPct = mc.pct != null ? mc.pct : 2;
     var mealGap = mc.gapMin != null ? mc.gapMin : 4;
     var apkRem = !!(XZ.native && XZ.native.remindNative && XZ.native.remindNative());
@@ -275,13 +281,32 @@
     return '<section class="wv-sec" data-wtab-body="remind" hidden>' +
       '<div class="wv-card">' +
       '<div class="wv-hd"><span>健康提醒</span><span class="wv-hd-s">开着的监视者随机提醒你</span></div>' +
-      '<p class="hint">不是在固定时间弹：每过一阵（或饭点时段里）按概率掷一次签，掷中才从开着监视的联系人里挑一位，用这一位的口气提醒你，同时在你们聊天里留一条系统消息；没有联系人开着监视时不提醒。检查间隔、概率、饭点时段都能自己调。文案在「字卡库 → 小玩意 → 健康提醒」里可以自己添、上传，也有系统预设。</p>' +
-      '<div class="row"><span class="k">提醒总开关<small>关掉＝活动、喝水、吃饭都不提醒</small></span>' +
+      '<p class="hint">不是在固定时间弹：每过一阵（或饭点时段里）先掷一次概率签，掷中才从开着监视的联系人里挑一位，用这一位的口气提醒你，同时在你们聊天里留一条系统消息；没掷中就不弹、接着等下一次。现在有活动、喝水、护眼、伸展肩颈、深呼吸、吃饭六类，前五类每一类都能单独调检查间隔、每次概率、冷却和每日上限，吃饭可调饭点时段和每顿概率；觉得太频繁就把概率调低、间隔调长，甚至可以整类关掉。没有联系人开着监视时不提醒。夜里默认 23:00 起只按夜间规则走：23:00~01:00 只在最近碰过手机（还醒着）时低概率提醒、用「夜里轻提醒」那组文案；01:00~06:00 完全静默。文案在「字卡库 → 小玩意 → 健康提醒」里可以自己添、上传，也有系统预设。</p>' +
+      '<div class="row"><span class="k">提醒总开关<small>关掉＝活动、喝水、护眼、伸展、深呼吸、吃饭都不提醒</small></span>' +
       '<input type="checkbox" class="sw" id="wvRemOn"' + (r.on !== false ? ' checked' : '') + ' aria-label="健康提醒总开关"></div>' +
       apkHint +
+      '<div class="row wv-rem-muterow"><span class="k">今晚不提醒<small id="wvRemMuteTip">' + (muteOn ? '今晚已静音 · 明早自动恢复' : '夜里不想被打扰？点右边今晚静音，明早自动恢复') + '</small></span>' +
+      '<button class="pbtn ghost" type="button" id="wvRemMuteBtn">' + (muteOn ? '恢复提醒' : '今晚不提醒') + '</button></div>' +
+      '<div class="wv-rem-night">' +
+      '<div class="row wv-rem-nightrow"><span class="k">夜间时段<small>默认 23:00~06:00；这段只按夜间规则走（降档或静默），06:00 后恢复日间</small></span>' +
+      '<div class="num wv-rem-time"><input class="input" id="wvRemNightFrom" type="time" value="' + esc(ng.from) + '" aria-label="夜间开始时间"><span>~</span><input class="input" id="wvRemNightTo" type="time" value="' + esc(ng.to) + '" aria-label="夜间结束时间"></div></div>' +
+      '<div class="row wv-rem-nightrow"><span class="k">深夜完全静默从<small>从这里到夜间结束完全不提醒；放在夜间时段之内</small></span>' +
+      '<div class="num wv-rem-time"><input class="input" id="wvRemDeepFrom" type="time" value="' + esc(ng.deepFrom) + '" aria-label="深夜静默开始时间"></div></div>' +
+      '<div class="row"><span class="k">夜间触发概率<small>0~100%；取它和日间概率里较小的，出厂 15%</small></span>' +
+      '<div class="num"><input class="input" id="wvRemNightPct" type="number" min="0" max="100" value="' + ng.pct + '"><span>%</span></div></div>' +
+      '<div class="row"><span class="k">夜间两次至少隔<small>0~240 分钟；取它和日间冷却里较大的，出厂 45</small></span>' +
+      '<div class="num"><input class="input" id="wvRemNightCool" type="number" min="0" max="240" value="' + ng.coolMin + '"><span>分</span></div></div>' +
+      '<div class="row"><span class="k">夜间最多几次<small>0~99 次；0＝不限，出厂 2</small></span>' +
+      '<div class="num"><input class="input" id="wvRemNightDaily" type="number" min="0" max="99" value="' + ng.dailyMax + '"><span>次</span></div></div>' +
+      '<div class="row"><span class="k">多久没碰手机算睡了<small>0~120 分钟；0＝不判断；夜里降档时只有这段时间内碰过手机才提醒</small></span>' +
+      '<div class="num"><input class="input" id="wvRemAwakeMin" type="number" min="0" max="120" value="' + ng.awakeMin + '"><span>分</span></div></div>' +
+      '</div>' +
       '</div>' +
       gapCard('move', '起来活动', '坐久了，由联系人偶尔提醒你起身走走') +
       gapCard('water', '喝水', '由联系人偶尔提醒你喝口水') +
+      gapCard('eyes', '护眼', '盯屏幕久了，偶尔提醒你远眺、眨眼歇一歇') +
+      gapCard('stretch', '伸展肩颈', '坐僵了，偶尔提醒你松松肩颈、伸个懒腰') +
+      gapCard('breath', '深呼吸', '忙了一阵，偶尔提醒你停下来慢慢呼吸几下') +
       '<div class="wv-card wv-rem-card" data-rem-card="meal">' +
       '<div class="wv-hd"><span>吃饭</span><span class="wv-hd-s" id="wvRemSt_meal">' +
       esc(XZ.careRemindStatus ? XZ.careRemindStatus('meal') : '') + '</span></div>' +
@@ -845,17 +870,31 @@
       careBool('wvRead', function (v) { return { eyes: { read: v } }; });
 
       /* 健康提醒（2026-12-20） */
+      function remMutePaint() {
+        var tip = bd.querySelector('#wvRemMuteTip'), btn = bd.querySelector('#wvRemMuteBtn');
+        if (!tip || !btn) return;
+        var on = !!(XZ.careRemindMuted && XZ.careRemindMuted());
+        tip.textContent = on ? '今晚已静音 · 明早自动恢复' : '夜里不想被打扰？点右边今晚静音，明早自动恢复';
+        btn.textContent = on ? '恢复提醒' : '今晚不提醒';
+      }
       function remindPaint() {
-        ['move', 'water', 'meal'].forEach(function (k) {
+        ['move', 'water', 'eyes', 'stretch', 'breath', 'meal'].forEach(function (k) {
           var st = bd.querySelector('#wvRemSt_' + k);
           if (st) st.textContent = XZ.careRemindStatus ? XZ.careRemindStatus(k) : '';
         });
+        remMutePaint();
       }
       var REM_LIMITS = [
-        ['wvRemMoveCool', 'wvRemMoveCoolOff', 'move', 'coolMin', 25],
-        ['wvRemMoveDaily', 'wvRemMoveDailyOff', 'move', 'dailyMax', 16],
-        ['wvRemWaterCool', 'wvRemWaterCoolOff', 'water', 'coolMin', 25],
-        ['wvRemWaterDaily', 'wvRemWaterDailyOff', 'water', 'dailyMax', 12]
+        ['wvRemMoveCool', 'wvRemMoveCoolOff', 'move', 'coolMin', 60],
+        ['wvRemMoveDaily', 'wvRemMoveDailyOff', 'move', 'dailyMax', 6],
+        ['wvRemWaterCool', 'wvRemWaterCoolOff', 'water', 'coolMin', 60],
+        ['wvRemWaterDaily', 'wvRemWaterDailyOff', 'water', 'dailyMax', 5],
+        ['wvRemEyesCool', 'wvRemEyesCoolOff', 'eyes', 'coolMin', 60],
+        ['wvRemEyesDaily', 'wvRemEyesDailyOff', 'eyes', 'dailyMax', 5],
+        ['wvRemStretchCool', 'wvRemStretchCoolOff', 'stretch', 'coolMin', 60],
+        ['wvRemStretchDaily', 'wvRemStretchDailyOff', 'stretch', 'dailyMax', 5],
+        ['wvRemBreathCool', 'wvRemBreathCoolOff', 'breath', 'coolMin', 60],
+        ['wvRemBreathDaily', 'wvRemBreathDailyOff', 'breath', 'dailyMax', 5]
       ];
       function remOffSync() {
         var c = XZ.careCfg().remind;
@@ -892,26 +931,78 @@
         XZ.careSet({ remind: { on: remOn.checked } });
         remindPaint();
       });
-      var remMoveOn = bd.querySelector('#wvRemMoveOn');
-      if (remMoveOn) remMoveOn.addEventListener('change', function () {
-        XZ.careSet({ remind: { move: { on: remMoveOn.checked } } });
+      ['move', 'water', 'eyes', 'stretch', 'breath'].forEach(function (k) {
+        var sw = bd.querySelector('#wvRem' + (k.charAt(0).toUpperCase() + k.slice(1)) + 'On');
+        if (!sw) return;
+        sw.addEventListener('change', function () {
+          var p = {}; p[k] = { on: sw.checked };
+          XZ.careSet({ remind: p });
+          remindPaint();
+        });
+      });
+      remNumField('wvRemMoveGap', 'move', 'gapMin', 1, 360, 30);
+      remNumField('wvRemMovePct', 'move', 'pct', 0, 100, 15);
+      remNumField('wvRemMoveCool', 'move', 'coolMin', 0, 240, 60);
+      remNumField('wvRemMoveDaily', 'move', 'dailyMax', 0, 99, 6);
+      remNumField('wvRemWaterGap', 'water', 'gapMin', 1, 360, 30);
+      remNumField('wvRemWaterPct', 'water', 'pct', 0, 100, 12);
+      remNumField('wvRemWaterCool', 'water', 'coolMin', 0, 240, 60);
+      remNumField('wvRemWaterDaily', 'water', 'dailyMax', 0, 99, 5);
+      remNumField('wvRemEyesGap', 'eyes', 'gapMin', 1, 360, 30);
+      remNumField('wvRemEyesPct', 'eyes', 'pct', 0, 100, 12);
+      remNumField('wvRemEyesCool', 'eyes', 'coolMin', 0, 240, 60);
+      remNumField('wvRemEyesDaily', 'eyes', 'dailyMax', 0, 99, 5);
+      remNumField('wvRemStretchGap', 'stretch', 'gapMin', 1, 360, 30);
+      remNumField('wvRemStretchPct', 'stretch', 'pct', 0, 100, 12);
+      remNumField('wvRemStretchCool', 'stretch', 'coolMin', 0, 240, 60);
+      remNumField('wvRemStretchDaily', 'stretch', 'dailyMax', 0, 99, 5);
+      remNumField('wvRemBreathGap', 'breath', 'gapMin', 1, 360, 30);
+      remNumField('wvRemBreathPct', 'breath', 'pct', 0, 100, 12);
+      remNumField('wvRemBreathCool', 'breath', 'coolMin', 0, 240, 60);
+      remNumField('wvRemBreathDaily', 'breath', 'dailyMax', 0, 99, 5);
+      remNumField('wvRemMealGap', 'meal', 'gapMin', 1, 60, 5);
+      remNumField('wvRemMealPct', 'meal', 'pct', 0, 100, 1);
+      /* 夜间规则（2026-12-20）：时刻可调，概率/冷却/上限/多久没碰手机算睡了都可调。 */
+      function remNightNum(id, key, lo, hi, dflt) {
+        var el = bd.querySelector('#' + id);
+        if (!el) return;
+        el.addEventListener('change', function () {
+          var typed = String(el.value == null ? '' : el.value).trim();
+          var v = Math.max(lo, Math.min(hi, num(el.value, dflt)));
+          var p = { night: {} }; p.night[key] = v;
+          XZ.careSet({ remind: p });
+          var c = XZ.careCfg().remind.night;
+          el.value = c[key];
+          if (isFinite(num(typed, NaN)) && num(typed, NaN) !== num(el.value, NaN) && XZ.toast) {
+            XZ.toast('已保存 · 这里只能填 ' + lo + '~' + hi + '，已改成 ' + el.value);
+          }
+          remindPaint();
+        });
+      }
+      function remNightTime(id, key) {
+        var tm = bd.querySelector('#' + id);
+        if (!tm) return;
+        tm.addEventListener('change', function () {
+          var p = { night: {} }; p.night[key] = tm.value;
+          XZ.careSet({ remind: p });
+          tm.value = XZ.careCfg().remind.night[key];
+          remindPaint();
+        });
+      }
+      remNightTime('wvRemNightFrom', 'from');
+      remNightTime('wvRemNightTo', 'to');
+      remNightTime('wvRemDeepFrom', 'deepFrom');
+      remNightNum('wvRemNightPct', 'pct', 0, 100, 15);
+      remNightNum('wvRemNightCool', 'coolMin', 0, 240, 45);
+      remNightNum('wvRemNightDaily', 'dailyMax', 0, 99, 2);
+      remNightNum('wvRemAwakeMin', 'awakeMin', 0, 120, 20);
+      var remMuteBtn = bd.querySelector('#wvRemMuteBtn');
+      if (remMuteBtn) remMuteBtn.addEventListener('click', function () {
+        if (XZ.careRemindMuted && XZ.careRemindMuted()) XZ.careRemindUnmute();
+        else if (XZ.careRemindMuteTonight) XZ.careRemindMuteTonight();
+        remMutePaint();
         remindPaint();
       });
-      var remWaterOn = bd.querySelector('#wvRemWaterOn');
-      if (remWaterOn) remWaterOn.addEventListener('change', function () {
-        XZ.careSet({ remind: { water: { on: remWaterOn.checked } } });
-        remindPaint();
-      });
-      remNumField('wvRemMoveGap', 'move', 'gapMin', 1, 360, 10);
-      remNumField('wvRemMovePct', 'move', 'pct', 0, 100, 25);
-      remNumField('wvRemMoveCool', 'move', 'coolMin', 0, 240, 25);
-      remNumField('wvRemMoveDaily', 'move', 'dailyMax', 0, 99, 16);
-      remNumField('wvRemWaterGap', 'water', 'gapMin', 1, 360, 8);
-      remNumField('wvRemWaterPct', 'water', 'pct', 0, 100, 25);
-      remNumField('wvRemWaterCool', 'water', 'coolMin', 0, 240, 25);
-      remNumField('wvRemWaterDaily', 'water', 'dailyMax', 0, 99, 12);
-      remNumField('wvRemMealGap', 'meal', 'gapMin', 1, 60, 4);
-      remNumField('wvRemMealPct', 'meal', 'pct', 0, 100, 2);
       REM_LIMITS.forEach(function (f) {
         var chk = bd.querySelector('#' + f[1]);
         if (!chk) return;
@@ -1150,6 +1241,29 @@
           '<button class="pbtn ghost wide" type="button" id="wvpGoFeats">去功能开关 ›</button>' +
           '</div>';
       }
+      /* 翻字卡动画（2026-12-24 用户：「有概率联系人自己打开这个动画，可以调整概率
+         或关闭，也可以由用户自己点击动画按钮打开页面」→「在联系人的权限里」）：
+         这一位的权限页里多一张卡——自动翻开关、概率、冷却与「打开翻字卡动画」按钮。
+         读写与回复设置同一本账（settings.byCid[cid] 的 cardSearchAutoOn / cardSearchPct /
+         cardSearchCoolMin），不另存；按钮回聊天页按这一位开试看（XZ.cxCardSearchPreview）。 */
+      function cardAnimHTML() {
+        var s = XZ.settingsOf ? XZ.settingsOf(cid) : {};
+        var on = s.cardSearchAutoOn !== false;
+        var pct = s.cardSearchPct == null ? 25 : Math.max(0, Math.min(100, Math.round(Number(s.cardSearchPct) || 0)));
+        var cool = s.cardSearchCoolMin == null ? 10 : Math.max(0, Math.min(1440, Math.round(Number(s.cardSearchCoolMin) || 0)));
+        return '<div class="wv-card" id="wvpCardAnim">' +
+          '<div class="wv-hd"><span>翻字卡动画</span><span class="wv-hd-s">回复前自己翻几张字卡</span></div>' +
+          '<div class="row"><span class="k">让 TA 自己翻字卡<small>准备回复时有概率自己打开翻字卡动画；关掉＝只保留你手动点开</small></span>' +
+          '<input type="checkbox" class="sw" id="wvpCardAuto" aria-label="让 TA 自己翻字卡"' +
+          (on ? ' checked' : '') + '></div>' +
+          '<div class="row"><span class="k">自动翻开概率<small>0~100%；0＝从不自动翻开</small></span>' +
+          '<div class="num"><input class="input" id="wvpCardPct" type="number" min="0" max="100" value="' + pct + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">两次至少隔<small>0~1440 分钟；0＝不冷却</small></span>' +
+          '<div class="num"><input class="input" id="wvpCardCool" type="number" min="0" max="1440" value="' + cool + '"><span>分</span></div></div>' +
+          (!on || pct <= 0 ? '<p class="hint">自动翻开关着或概率是 0：TA 不会自己打开，只保留你手动点开。</p>' : '') +
+          '<button class="pbtn ghost wide" type="button" id="wvpCardPlay">打开翻字卡动画</button>' +
+          '</div>';
+      }
       function body() {
         var ps = XZ.permSummary ? XZ.permSummary(cid) : { on: 0 };
         return '<div class="wv-card pp-over" id="wvPersonCard">' +
@@ -1172,7 +1286,9 @@
             return '<div class="pp-sub">' + g.n + '</div>' + permRows(g.k);
           }).join('') +
           '<p class="hint">这里只有开／关；概率、等待、条数仍在回复设置里调。</p>' +
-          '</div></section>' +
+          '</div>' +
+          cardAnimHTML() +
+          '</section>' +
           '<section class="pg-seg" data-pseg-body="see">' + watchHTML() + '</section>' +
           '<section class="pg-seg" data-pseg-body="use">' + useHTML() + '</section>';
       }
@@ -1233,6 +1349,38 @@
             XZ.featSet(inp.getAttribute('data-pfeat'), inp.checked, cid);
             paint();
           });
+        });
+        var cardAuto = bd.querySelector('#wvpCardAuto');
+        if (cardAuto) cardAuto.addEventListener('change', function () {
+          XZ.settingSet(cid, 'cardSearchAutoOn', !!this.checked);
+          XZ.touch();
+          paint();
+        });
+        [['#wvpCardPct', 'cardSearchPct', 100], ['#wvpCardCool', 'cardSearchCoolMin', 1440]].forEach(function (it) {
+          var el = bd.querySelector(it[0]);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            var v = Math.max(0, Math.min(it[2], Math.round(+this.value || 0)));
+            this.value = v;
+            XZ.settingSet(cid, it[1], v);
+            XZ.touch();
+            paint();
+          });
+        });
+        var cardPlay = bd.querySelector('#wvpCardPlay');
+        if (cardPlay) cardPlay.addEventListener('click', function () {
+          if (XZ.switchContact) XZ.switchContact(cid);
+          if (XZ.go) XZ.go('home'); else location.hash = '#/home';
+          var tries = 0;
+          var run = function () {
+            if (XZ.cxCardSearchPreview && XZ.contactId && XZ.contactId() === cid) {
+              XZ.cxCardSearchPreview();
+              return;
+            }
+            if (++tries < 24) { setTimeout(run, 150); return; }
+            if (XZ.toast) XZ.toast('聊天页还没准备好，稍后再试');
+          };
+          setTimeout(run, 320);
         });
         bd.querySelectorAll('[data-ppall]').forEach(function (b) {
           b.addEventListener('click', function () {

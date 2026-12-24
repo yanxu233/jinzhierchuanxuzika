@@ -80,7 +80,7 @@ function getJSON(p) {
     whyLines.length >= 10 && whyLines.every(function (x) { return x.indexOf('吹') >= 0 && x.indexOf('泡泡') >= 0; }),
     String(whyLines.length));
   /* 2026-12-07：手动预览绕过「平时飘」开关，但仍认权限与群聊。 */
-  ok('bubbles：taBlow 有 force 口（手动预览）', /function taBlow\(cid, force\)/.test(bub) && /!force && !on\(\)/.test(bub));
+  ok('bubbles：taBlow 有 force 口（手动预览）', /function taBlow\(cid, force\)/.test(bub) && /!force && \(!on\(\) \|\| !hasCopy\(cid\)\)/.test(bub));
   const cx = fs.readFileSync(path.join(__dirname, '..', 'js', 'view-chuanxun.js'), 'utf8');
   ok('聊天页 mount 调 XZ.Bubbles.mount', /XZ\.Bubbles\s*&&\s*XZ\.Bubbles\.mount/.test(cx));
   ok('聊天页 cleanup 调 XZ.Bubbles.leave', /XZ\.Bubbles\s*&&\s*XZ\.Bubbles\.leave/.test(cx));
@@ -100,6 +100,7 @@ function getJSON(p) {
   ok('CSS 吹气小团', /\.cx-bub-puff\{/.test(css) && /@keyframes xz-bub-puff/.test(css));
   ok('CSS 摆动关键帧', /@keyframes xz-bub-sway/.test(css));
   ok('CSS 圈破关键帧', /@keyframes xz-bub-burst/.test(css));
+  ok('bubbles：泡泡/小条/白气/残影走 WAAPI（减少动画下不被 CSS 全局闸冻没）', /typeof el\.animate === 'function'/.test(bub) && /typeof n\.animate === 'function'/.test(bub) && /typeof ring\.animate === 'function'/.test(bub) && /el\._wa/.test(bub));
 })();
 
 (async () => {
@@ -200,14 +201,17 @@ function getJSON(p) {
       var a=[].slice.call(document.querySelectorAll('.cx-bubble, .cx-bub'));
       if(!a.length) return {n:0};
       var b=a[0], i=b.querySelector('.cx-bub-in'), cs=getComputedStyle(b), ci=i?getComputedStyle(i):null;
+      var an=b.getAnimations?b.getAnimations():[], ian=i&&i.getAnimations?i.getAnimations():[];
       return { n:a.length, radius:cs.borderRadius, anim:cs.animationName, dur:cs.animationDuration,
+        wa:an.length, waState:an[0]?an[0].playState:'', waInner:ian.length, waInnerState:ian[0]?ian[0].playState:'',
+        opv:parseFloat(cs.opacity)||0,
         pe:cs.pointerEvents, innerAnim: ci?ci.animationName:'', w:b.offsetWidth, h:b.offsetHeight,
         left:b.style.left, rise:b.style.getPropertyValue('--rise') };
     })()`);
     ok('spawn(3) 画了三枚', bubbleInfo.n === 3, String(bubbleInfo.n));
     ok('泡泡是圆的、可点', bubbleInfo.radius === '50%' && bubbleInfo.pe === 'auto', JSON.stringify(bubbleInfo));
-    ok('外层在上升（xz-bub-rise）', bubbleInfo.anim === 'xz-bub-rise', bubbleInfo.anim);
-    ok('内层在左右摆（xz-bub-sway）', bubbleInfo.innerAnim === 'xz-bub-sway', bubbleInfo.innerAnim);
+    ok('外层在上升（WAAPI 上升，CSS 动画让位）', bubbleInfo.wa >= 1 && bubbleInfo.waState === 'running' && bubbleInfo.anim === 'none' && bubbleInfo.opv > 0, JSON.stringify({ wa: bubbleInfo.wa, state: bubbleInfo.waState, anim: bubbleInfo.anim, opv: bubbleInfo.opv }));
+    ok('内层在左右摆（WAAPI 摆动）', bubbleInfo.waInner >= 1 && bubbleInfo.waInnerState === 'running' && bubbleInfo.innerAnim === 'none', JSON.stringify({ waInner: bubbleInfo.waInner, state: bubbleInfo.waInnerState, innerAnim: bubbleInfo.innerAnim }));
     ok('--rise 是按层高算的 px', /^\d+(\.\d+)?px$/.test(String(bubbleInfo.rise)), String(bubbleInfo.rise));
 
     /* 真点一枚：由 CDP 发鼠标事件（不是 el.click()，走的才是真实 pointerdown）。
@@ -483,6 +487,41 @@ function getJSON(p) {
         }, null, 2));
       } catch (e) { console.log('  截图失败：' + e.message); }
     }
+
+    console.log('\n[5b] 减少动态下泡泡/爱心仍看得见（红米 K70 APK 修复）');
+    await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await sleep(320);
+    await ev(`(function(){ XZ.Bubbles.spawn(2, { x: 30 }); if (XZ.Sparks && XZ.Sparks.hearts) XZ.Sparks.hearts(XZ.contactId(), true); })()`);
+    await sleep(320);
+    const rmB = await ev(`(function(){
+      var b = document.querySelector('.cx-bub'), h = document.querySelector('.cx-sparks .cx-ht');
+      var out = { rm: !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) };
+      if (b) {
+        var cs = getComputedStyle(b), rr = b.getBoundingClientRect();
+        out.bub = { op: parseFloat(cs.opacity) || 0, wa: b.getAnimations ? b.getAnimations().length : 0,
+          state: b.getAnimations && b.getAnimations()[0] ? b.getAnimations()[0].playState : '',
+          anim: cs.animationName, tr: cs.transform, top: rr.top, h: rr.height };
+      }
+      if (h) {
+        var hs = getComputedStyle(h), hr = h.getBoundingClientRect();
+        out.heart = { op: parseFloat(hs.opacity) || 0, wa: h.getAnimations ? h.getAnimations().length : 0,
+          state: h.getAnimations && h.getAnimations()[0] ? h.getAnimations()[0].playState : '',
+          anim: hs.animationName, cls: h.className, h: hr.height };
+      }
+      return out;
+    })()`);
+    await sleep(400);
+    const rmB2 = await ev(`(function(){
+      var b = document.querySelector('.cx-bub'), h = document.querySelector('.cx-sparks .cx-ht');
+      return { bubAlive: document.querySelectorAll('.cx-bub').length, heartAlive: document.querySelectorAll('.cx-sparks .cx-ht').length,
+        bubTr: b ? getComputedStyle(b).transform : '', heartOp: h ? parseFloat(getComputedStyle(h).opacity) || 0 : 0 };
+    })()`);
+    ok('减少动态时系统媒体真的命中（模拟红米关闭动画）', rmB.rm === true, JSON.stringify(rmB.rm));
+    ok('泡泡在减少动态下仍升起可见（WAAPI，不被 CSS 全局闸冻没）', !!rmB.bub && rmB.bub.op > 0 && rmB.bub.wa >= 1 && rmB.bub.state === 'running' && rmB.bub.anim === 'none' && rmB.bub.h > 0, JSON.stringify(rmB.bub));
+    ok('减少动态下泡泡没有被瞬间收走、还在往上飘', rmB2.bubAlive >= 1 && rmB2.bubTr !== '' && rmB2.bubTr !== 'none' && rmB2.bubTr !== (rmB.bub && rmB.bub.tr), JSON.stringify({ alive: rmB2.bubAlive, tr: rmB2.bubTr, before: rmB.bub && rmB.bub.tr }));
+    ok('爱心在减少动态下仍可见（原地淡 · WAAPI）', !!rmB.heart && rmB.heart.op > 0 && rmB.heart.wa >= 1 && rmB.heart.state === 'running' && /is-rm/.test(rmB.heart.cls) && rmB.heart.anim === 'none', JSON.stringify(rmB.heart));
+    ok('减少动态下爱心也没有被瞬间收走', rmB2.heartAlive >= 1 && rmB2.heartOp > 0, JSON.stringify({ alive: rmB2.heartAlive, op: rmB2.heartOp }));
+    await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
 
     console.log('\n[6] 零异常');
     const realErr = errors.filter(e => !/favicon|net::ERR|Failed to load resource/i.test(e));

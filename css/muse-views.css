@@ -18,7 +18,24 @@
    消息滚上来全被那层白吃掉——用户说的「透不出聊天记录」就是这么来的。
    头图结点留着（JS 仍往里写图），只是不画；矢量图（头像／两枚圆钮／名字胶囊）
    一律保持原样——它们遮住的地方照旧是它们，没遮住的地方透出底下的消息。 */
-.cx{position:relative}
+.cx{position:relative;isolation:isolate}
+/* 聊天壁纸单独一层（2026-12-23，iPhone 17 Pro Max · iOS 27.2.1 · Safari 添加到桌面：
+   「聊天功能使用键盘后壁纸会缩小（？壁纸两边有白边」）：
+   以前背景图直接铺在 .cx 上，背景盒高度跟着 .app 一起被键盘压矮；
+   「完整」档的 contain 按盒高缩，键盘一弹整张图跟着缩、两边露出大块白边。
+   现在壁纸挂在这层绝对定位的 .cx-wall 上，高度认 100dvh（独立窗口里它不跟键盘缩），
+   键盘开着时只是 .cx 把下面截掉，图的比例/大小不变；z-index:-1 + isolation
+   让它仍垫在所有消息、输入栏和顶栏下面。 */
+.cx > .cx-wall{
+  position:absolute;left:0;top:0;width:100%;height:100%;
+  z-index:-1;pointer-events:none;
+}
+@supports (height:100dvh){
+  .cx > .cx-wall{height:100dvh}
+}
+/* 美化预览样张 / 悬浮小窗（带 zoom）里仍按所在框高走，别拿整屏 dvh 去铺。 */
+.lk-real .cx > .cx-wall,
+html[data-float] .cx > .cx-wall{height:100%!important}
 .cx-hero{
   position:absolute;top:0;left:0;right:0;z-index:5;
   /* 顶栏别的页（写信页眉、抽屉）都补了安全区内距，聊天页以前没补：
@@ -182,7 +199,7 @@ html[data-theme="night"] .cx-name{background:var(--chrome-bg)}
      玻璃功能钮蒙在灰底上就成了「第三层灰板」（用户报「底栏变三层、下面
      透不出背景图」）。现在整页铺：挂到 .cx，照片从顶铺到底，胶囊缝里、
      玻璃底下透出来的都是这张图；压暗跟背景照共用 --veil 那一档。 */
-html[data-cx="user"] .cx{
+html[data-cx="user"] .cx > .cx-wall{
   background-image:linear-gradient(180deg,var(--veil),var(--veil)),var(--cx-img,none);
   background-size:cover,cover;background-position:center,center;background-repeat:no-repeat;
 }
@@ -3813,7 +3830,7 @@ img.arrive{animation:imgin .22s ease both}
 .dk-addrow .input{flex:1 1 120px}
 /* TA 换上的那张背景只染聊天这一页：与 html[data-cx="user"] .cx 同一条规则，
    挂在 .cx 自己身上（变量也挂它身上），别的页照旧走全局那套。 */
-.view.cx.deco-cx{
+.view.cx.deco-cx > .cx-wall{
   background-image:linear-gradient(180deg,var(--veil),var(--veil)),var(--cx-img,none);
   background-size:cover,cover;background-position:center,center;background-repeat:no-repeat;
 }
@@ -4615,7 +4632,7 @@ body.xz-topadj .cx-fab,body.xz-topadj .cx-ava{touch-action:none;cursor:ns-resize
    用户口径是「我自己从精神体里观察，不需要你多嘴」，解释性文案整段删，
    .sp-foot 规则一并退场——别再挂回去。 */
 
-/* 设定面板：色卡 + 自由取色 + 花纹四档，沿用 .input 的书写线。 */
+/* 设定面板：色卡 + 自由取色 + 形态，沿用 .input 的书写线。 */
 .sp-set{}
 .sp-set-row{display:flex;align-items:center;gap:12px;margin-bottom:18px}
 .sp-set-row label{flex:0 0 66px;font-family:var(--f-sans);font-size:12px;color:var(--text-2)}
@@ -5749,7 +5766,7 @@ html[data-theme="night"] .drawer-item:hover{}
 /* 底栏抬一档，浮条压在它下面：打开面板/附件条把底栏撑高时，浮条自然被盖住 */
 .cx .composer{position:relative;z-index:2}
 .cx-findbar{
-  position:absolute;left:50%;bottom:calc(132px + env(safe-area-inset-bottom,0px));
+  position:absolute;left:50%;bottom:var(--cx-float-b,calc(132px + env(safe-area-inset-bottom,0px)));
   transform:translateX(-50%);z-index:1;width:max-content;
   display:flex;align-items:center;gap:2px;max-width:calc(100% - 32px);
   padding:4px 5px 4px 12px;border-radius:999px;
@@ -5781,7 +5798,7 @@ html[data-theme="night"] .drawer-item:hover{}
    跟命中小条同一副纸面浮物（--sheet-bg + 发丝边 + 轻影 + 玻璃模糊），
    无彩色、不铺色；两者同时出现时把命中小条往上抬一档，不叠。 ---- */
 .cx-tonew{
-  position:absolute;right:14px;bottom:calc(132px + env(safe-area-inset-bottom,0px));
+  position:absolute;right:14px;bottom:var(--cx-float-b,calc(132px + env(safe-area-inset-bottom,0px)));
   z-index:1;display:flex;align-items:center;gap:5px;
   appearance:none;cursor:pointer;padding:7px 12px 7px 9px;border-radius:999px;
   background:var(--sheet-bg);border:1px solid var(--edge-hair);box-shadow:var(--shadow-float);
@@ -5792,7 +5809,7 @@ html[data-theme="night"] .drawer-item:hover{}
 .cx-tonew[hidden]{display:none}
 .cx-tonew svg{width:14px;height:14px;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 @media (hover:hover){.cx-tonew:hover{color:var(--text);background:var(--solid)}}
-.cx.tonew-on .cx-findbar{bottom:calc(182px + env(safe-area-inset-bottom,0px))}
+.cx.tonew-on .cx-findbar{bottom:var(--cx-float-on-b,calc(182px + env(safe-area-inset-bottom,0px)))}
 
 /* ---- ② 结果筛选：两行，行首一枚小字；类目一多就横滚（全站滚动条默认藏） ---- */
 .cs-filters{margin-top:10px;display:flex;flex-direction:column;gap:6px}
@@ -7252,22 +7269,28 @@ html[data-ph-hide="1"] .cx .composer-row input::placeholder{color:transparent}
   background:color-mix(in srgb,var(--chrome-bg) var(--chrome-input-op,100%),transparent);
 }
 
-/* ---- 聊天壁纸：铺满方式四档 + 位置/缩放（图由 core.applyChatPic 挂上） ---- */
-html[data-cx-fit="contain"] .cx{
+/* ---- 聊天壁纸：铺满方式四档 + 位置/缩放（图由 core.applyChatPic 挂上；铺在 .cx-wall 上） ---- */
+html[data-cx-fit="contain"] .cx > .cx-wall{
   background-size:contain,contain;background-repeat:no-repeat;
   background-position:var(--cx-pos-x,50%) var(--cx-pos-y,50%),center;
 }
-html[data-cx-fit="tile"] .cx{
+html[data-cx-fit="tile"] .cx > .cx-wall{
   background-size:auto,auto;background-repeat:repeat;
   background-position:var(--cx-pos-x,50%) var(--cx-pos-y,50%),center;
 }
-html[data-cx-fit="stretch"] .cx{
+html[data-cx-fit="stretch"] .cx > .cx-wall{
   background-size:100% 100%,cover;background-repeat:no-repeat;
   background-position:var(--cx-pos-x,50%) var(--cx-pos-y,50%),center;
 }
-html[data-cx-fit="cover"] .cx{
+html[data-cx-fit="cover"] .cx > .cx-wall{
   background-size:cover,cover;background-repeat:no-repeat;
   background-position:var(--cx-pos-x,50%) var(--cx-pos-y,50%),center;
+}
+/* 宽屏「桌上摆一台手机」时壳高是 100dvh − 36px，壁纸层跟着同一档。 */
+@media (min-width:520px) and (hover:hover){
+  @supports (height:100dvh){
+    .cx > .cx-wall{height:calc(100dvh - 36px)}
+  }
 }
 
 /* ===================== v88 · 红包＝一张待写的礼帖（2026-11-21 重排） =====================
@@ -13645,13 +13668,18 @@ html:not([data-bg="user"]) body[data-view="spirit"] .app::before{background:var(
   display:flex;align-items:center;justify-content:center;
   width:54px!important;height:54px!important;border-radius:50%!important;
   padding:0;overflow:visible;
+  /* 2026-12-24：收成圆形小球后整颗球是拖动把手——touch-action:none 收掉浏览器滚动/手势，
+     不然手机上一滑就被判成滚页、pointercancel 把拖动掐断（各机型浏览器口径还不一样）；
+     user-select/callout 收掉，长按头像不会起选择/存图菜单把拖动顶掉。 */
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab;
 }
 .wf--ball .wf-chat,
 .wf--ball .wf-caption,
 .wf--ball .wf-card{display:none!important}
-.wf-ball{display:none;position:relative;align-items:center;justify-content:center;width:100%;height:100%}
+.wf-ball{display:none;position:relative;align-items:center;justify-content:center;width:100%;height:100%;touch-action:none}
 .wf--ball .wf-ball{display:flex}
 .wf-ball .wf-ava{width:40px;height:40px}
+.wf-ball .wf-ava,.wf-ball .wf-badge{pointer-events:none;-webkit-user-drag:none;user-drag:none}
 .wf-ball .wf-badge{
   position:absolute;top:-2px;right:-2px;min-width:17px;height:17px;line-height:17px;
   padding:0 4px;border-radius:99px;font-size:9.5px;
@@ -15568,8 +15596,11 @@ html[data-avshape="square"] .lk-pv .mav{border-radius:10px}
   .confirm{display:block}
   .confirm-box{margin:0 auto}
 }
+/* 门与 .app 同级挂在 body 上，吃不到 .app 那条 min(...,100%) 钳制；
+   故自己钳一道 100%（＝固定包含块高）：键盘动画里 dvh 比 ICB 慢一两帧时
+   也不会先撑出屏幕再拉回（2026-12-23，与 .app 同一条不变量）。 */
 .gate{
-  height:calc(100vh - var(--xzk-kb,0px));
+  height:min(calc(100vh - var(--xzk-kb,0px)),100%);
   box-sizing:border-box;
   overflow-x:hidden;overflow-y:auto;
   -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
@@ -15578,7 +15609,7 @@ html[data-avshape="square"] .lk-pv .mav{border-radius:10px}
 /* dvh 只给认识它的内核：老内核里这条带 var()，计算期整条作废 → height:auto
    （门会跟着内容塌／撑），与 .app 那条同一个病（2026-12-04 真我 GT Neo）。 */
 @supports (height:100dvh){
-  .gate{height:calc(100dvh - var(--xzk-kb,0px))}
+  .gate{height:min(calc(100dvh - var(--xzk-kb,0px)),100%)}
 }
 .gate-card{margin:auto}
 @media (max-height:560px){
@@ -18330,8 +18361,13 @@ textarea.dlc-addin:focus{border-color:var(--text-3);outline:none}
   background:radial-gradient(ellipse at 50% 42%,var(--paper-2),var(--goods-plate) 78%);
   border-top:1px solid var(--edge-hair);border-bottom:1px solid var(--edge-hair);
 }
-.wish-stage .wish-art-img{font-size:56px;line-height:1}
-.wish-stage svg{width:132px;height:auto;display:block}
+.wish-stage > .wish-art-img,.wish-stage > .wish-tk-art{font-size:56px;line-height:1}
+.wish-stage > .wish-tk-art{display:block}
+.wish-stage svg{width:auto;height:96px;max-width:100%;display:block}
+/* 整店分享卡（v497 · 2026-12-24）：.wish-stage 高 112px、overflow:hidden，
+   通用 svg 规则曾把 24 管线稿店招撑成 132×132，连店名一起被上下裁掉
+   （用户：「分享外卖店铺，聊天里卡片里的内容显示不全」）。
+   店招收到 44px，菜品的兜底 SVG 96px 高也收进舞台。 */
 .wish-userimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 /* 多行档（外卖一单／整店几样）：舞台变列表，行与行之间一道发丝，不铺三行大图 */
 .wish-stage-list{display:block;height:auto;padding:4px 13px}
@@ -18539,13 +18575,16 @@ textarea.dlc-addin:focus{border-color:var(--text-3);outline:none}
 @media (hover:hover){.wm-shop-share:hover{background:var(--tint);color:var(--text-2)}}
 .wish-stage-shop{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  height:auto;min-height:112px;padding:8px 12px;
 }
-.wish-shop-ico{font-size:34px;line-height:1}
+.wish-shop-ico{display:grid;place-items:center;width:44px;height:44px;font-size:34px;line-height:1}
+.wish-shop-ico svg{width:44px;height:44px;max-width:none}
 .wish-shop-nm{
+  max-width:100%;text-align:center;overflow-wrap:anywhere;word-break:break-word;
   font-family:var(--f-serif);font-size:15px;font-weight:600;
   letter-spacing:.06em;color:var(--text);
 }
-.wish-shop-mt{font-family:var(--f-sans);font-size:10px;color:var(--text-4)}
+.wish-shop-mt{max-width:100%;text-align:center;overflow-wrap:anywhere;font-family:var(--f-sans);font-size:10px;color:var(--text-4)}
 
 /* ===================== v326 · 键盘起手那 34px：安全区与键盘一起让位，别再「先向下跳一下」（2026-12-04） =====================
    用户（iPhone 15 Pro Max）：「点输入框时输入框和底部会有明显的分离跳动感」。
@@ -25190,41 +25229,8 @@ html[data-float] .msg-menu.cx-msgmenu{width:min(360px,calc(100vw - 12px))}
 html[data-float] .confirm-box{max-width:calc(100vw - 24px)}
 html[data-float] .toast{max-width:calc(100vw - 24px)}
 
-/* v451 · 小玩意字卡库与纸飞机纸条（2026-12-16）
-   用户：「纸飞机要真的有纸条，显示抽字卡一样的显示纸上的字卡」。
-   .pt-amb 身上夹一张小纸条（随飞机一起飞）；接住后 .pt-note-card 在层里摊开成一张字卡。 */
-.pt-amb .pt-note{
-  position:absolute;left:58px;top:-10px;width:122px;pointer-events:auto;
-  font-family:var(--f-sans);color:var(--text);
-}
-.pt-amb.from-r .pt-note{left:auto;right:58px}
-.pt-note-f{
-  display:block;position:relative;padding:7px 9px 8px;
-  background:var(--paper,var(--card-2));
-  border:1px solid color-mix(in srgb,var(--text) 16%,transparent);
-  border-radius:5px;
-  box-shadow:0 5px 12px rgba(60,80,110,.16);
-  transform:rotate(-2deg);
-}
-.pt-note-f::after{
-  content:'';position:absolute;right:-1px;top:-1px;width:12px;height:12px;
-  background:linear-gradient(225deg,transparent 48%,color-mix(in srgb,var(--text) 13%,transparent) 50%);
-  border-bottom-left-radius:2px;
-}
-.pt-note-f b{
-  display:block;margin:0 0 3px;font-family:var(--f-kai,var(--f-sans));font-size:9.5px;
-  font-weight:500;letter-spacing:.12em;color:var(--text-3);
-}
-.pt-note-tx{
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
-  font-family:var(--f-kai,var(--f-sans));font-style:normal;font-size:10.5px;line-height:1.45;
-  color:var(--text);word-break:break-word;
-}
-html[data-theme="night"] .pt-note-f{
-  background:color-mix(in srgb,#fff 8%,var(--paper));
-  border-color:rgba(255,255,255,.16);
-  box-shadow:0 6px 14px rgba(0,0,0,.4);
-}
+/* v451 · 小玩意字卡库与纸飞机纸条（2026-12-16；2026-12-24 飞过来的飞机身上不再挂纸条或提示字，
+   只是一架纸飞机，点它接住后 .pt-note-card 才在层里摊开成一张字卡） */
 .pt-note-card{
   position:absolute;left:50%;top:42%;z-index:5;transform:translate(-50%,-50%);
   pointer-events:none;width:min(264px,72%);
@@ -25237,11 +25243,6 @@ html[data-theme="night"] .pt-note-f{
   border-radius:10px;
   box-shadow:0 14px 34px rgba(50,65,90,.22),0 2px 6px rgba(50,65,90,.10);
   text-align:center;
-}
-.pt-note-card-in::before{
-  content:'';position:absolute;right:-1px;top:-1px;width:22px;height:22px;
-  background:linear-gradient(225deg,transparent 48%,color-mix(in srgb,var(--text) 12%,transparent) 50%);
-  border-bottom-left-radius:4px;
 }
 .pt-note-card-in b{
   display:block;margin-bottom:10px;font-family:var(--f-kai,var(--f-sans));font-size:10.5px;
@@ -27930,4 +27931,1229 @@ html[data-theme="night"] .np-perm-dot.bad{background:#e28a7f}
 }
 @media (prefers-reduced-motion:reduce){
   .np-ask{transition:none}
+}
+
+/* ===================== v486 · 评分满分可设 5~100（2026-12-20） =====================
+   用户：「关于提问功能。里面的评分需要新增。可以由用户自己设置，满分是多少？
+   设计一个区间。然后联系人随机打分，就是按这个区间里随机出。」
+   满分区间 5~100（出厂 10）；满分 ≤10 仍用评分格，>10 改滑杆＋「就这个分」。 */
+.ask-fill{flex-wrap:wrap}
+.askc-sat-slide{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.askc-sat-big{display:flex;align-items:baseline;gap:5px}
+.askc-sat-big b{font-family:var(--f-sans);font-size:32px;font-weight:700;line-height:.95;letter-spacing:-.02em;color:var(--text)}
+.askc-sat-big span{font-family:var(--f-mono);font-size:11px;color:var(--text-4)}
+.askc-sat-range{width:100%;height:28px;margin:0;accent-color:var(--text);touch-action:manipulation}
+.askc-sat-ends{display:flex;justify-content:space-between;font-family:var(--f-mono);font-size:10px;color:var(--text-4)}
+.askc-sat-slide .askc-ok{width:100%;min-height:36px;border-radius:999px}
+.svyc-satslide{display:flex;flex-direction:column;gap:6px;margin:8px 0 3px}
+.svyc-sat-big{display:flex;align-items:baseline;gap:4px}
+.svyc-sat-big b{font-family:var(--f-sans);font-size:26px;font-weight:700;line-height:.95;color:var(--text)}
+.svyc-sat-big span{font-family:var(--f-mono);font-size:10.5px;color:var(--text-4)}
+.svyc-sat-range{width:100%;height:28px;margin:0;accent-color:var(--text);touch-action:manipulation}
+.svyc-sat-ends{display:flex;justify-content:space-between;font-family:var(--f-mono);font-size:10px;color:var(--text-4)}
+.svyc-satgo{
+  align-self:flex-end;min-height:32px;padding:0 14px;border:0;border-radius:999px;
+  background:var(--card-2);box-shadow:inset 0 0 0 1px var(--edge-hair);
+  font-family:var(--f-sans);font-size:12px;font-weight:600;color:var(--text);cursor:pointer;
+}
+.svyc-satgo:active{background:var(--tint)}
+.svy-satmax{display:flex;align-items:center;gap:6px;margin:8px 0 2px;font-family:var(--f-sans);font-size:12px;color:var(--text-2)}
+.svy-satmax-in{
+  width:56px;height:32px;padding:0 6px;border:1px solid var(--edge-hair);border-radius:10px;
+  background:var(--card);font-family:var(--f-sans);font-size:13px;color:var(--text);text-align:center;
+}
+
+/* ===================== v487 · 开屏：空窗引导改成玻璃胶囊，窗外不再是一张灰纸（2026-12-20） =====================
+   用户：「开屏的默认图片那些还是太丑了，帮我重新设计」→「唯美一点，要有动画」。
+   图片模式没照片时，窗外现在是一幅会动的晴窗景（js/boot.js 的 ensureFallback），
+   引导那行字浮在景上，得自己带一层底才读得清。
+   · 底吃 v475 的玻璃令牌（--sheet-glass 掺透明、--glass-blur-1、--glass-edge-1、--glass-shadow-1），
+     夜档自动是深玻璃；实底档（data-chrome="solid"）照旧不模糊、底色给足；
+   · 字色：昼档墨色、夜档浅字，两档都按落在自己那层玻璃上算到 4.5:1 以上；
+   · 位置（窗正中）、可点区域、[hidden] 口径都不动——那些在 css/muse.css 开屏段。
+   零新色相：只有白玻璃与墨字两样。 */
+.boot[data-boot-mode="image"] .boot-guide{
+  /* width:max-content：它是 left:50% 的绝对定位件，写 auto 只能用得上右半边，标题会被拆成两行。 */
+  width:max-content;max-width:min(86%,300px);padding:13px 20px 14px;border-radius:18px;
+  background:color-mix(in oklab,var(--sheet-glass) 68%,transparent);
+  -webkit-backdrop-filter:var(--glass-blur-1);backdrop-filter:var(--glass-blur-1);
+  box-shadow:inset 0 0 0 1px var(--glass-edge-1),var(--glass-shadow-1);
+  color:#2f353c;
+  transition:transform .16s ease;
+}
+.boot[data-boot-mode="image"] .boot-guide:active{transform:translate(-50%,-50%) scale(.975)}
+.boot[data-boot-mode="image"] .boot-guide .boot-guide-tt{white-space:nowrap}
+.boot[data-boot-mode="image"] .boot-guide .boot-guide-sub{margin-top:4px;color:#5b636c}
+@media (max-width:360px){
+  .boot[data-boot-mode="image"] .boot-guide{padding:11px 14px 12px;border-radius:16px}
+  .boot[data-boot-mode="image"] .boot-guide .boot-guide-tt{font-size:14px}
+  .boot[data-boot-mode="image"] .boot-guide .boot-guide-sub{font-size:10.5px}
+}
+html[data-chrome="solid"] .boot[data-boot-mode="image"] .boot-guide{background:var(--sheet-glass)}
+html[data-theme="night"] .boot[data-boot-mode="image"] .boot-guide{color:#e9edf2}
+html[data-theme="night"] .boot[data-boot-mode="image"] .boot-guide .boot-guide-sub{color:#b4bcc6}
+@media (prefers-reduced-motion:reduce){
+  .boot[data-boot-mode="image"] .boot-guide{transition:none}
+}
+
+/* ===================== v488 · 看图灯箱会缩放：双指／双击放大、拖动看局部（2026-12-20） =====================
+   用户：「用户在聊天里发送的图片无法点击查看。放大」。
+   灯箱骨架没动（.wf-light > img ＋ .wf-light-x：fixed、z 90、点暗底收起都照旧，
+   _smoke_overlay_css_fallback 那四条判据不受影响），这里只给缩放态补三样：
+   · 整层 touch-action:none——双指捏合交给 JS（js/view-chuanxun.js 的 imgvOpen），
+     不让浏览器拿去缩放整页；图不给选、不给拖（长按不出系统拖影）；
+   · 右上读数 .imgv-zoom：放大后才亮，写「150%」；底下一句 .imgv-hint「双指缩放 · 双击放大」
+     只在触屏机第一次开灯时提示 2 秒；
+   · 双击那一下带 .is-anim 过渡（手指捏合时不挂，跟手）；系统开了「减少动效」就不过渡。
+   零新色相：只有灯箱原有的白与半透黑。 */
+.wf-light.imgv{touch-action:none;-webkit-user-select:none;user-select:none;overflow:hidden}
+.wf-light.imgv img{
+  display:block;transform-origin:center center;will-change:transform;
+  -webkit-user-drag:none;cursor:zoom-in;
+}
+.wf-light.imgv.is-zoomed img{cursor:zoom-out;box-shadow:none}
+.wf-light.imgv img.is-anim{transition:transform .22s cubic-bezier(.22,.8,.3,1)}
+.imgv-zoom{
+  position:absolute;left:50%;top:calc(14px + var(--xzk-safe-top,env(safe-area-inset-top,0px)));transform:translateX(-50%);
+  padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.16);
+  color:#f7f7f7;font-family:var(--f-sans);font-size:12px;line-height:16px;letter-spacing:.02em;
+  opacity:0;transition:opacity .15s;pointer-events:none;
+}
+.wf-light.imgv.is-zoomed .imgv-zoom{opacity:1}
+.imgv-hint{
+  position:absolute;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);
+  padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.46);
+  color:#f7f7f7;font-family:var(--f-sans);font-size:12px;line-height:16px;white-space:nowrap;
+  opacity:0;transition:opacity .3s;pointer-events:none;
+}
+.wf-light.imgv.is-hint .imgv-hint{opacity:1}
+@media (prefers-reduced-motion:reduce){
+  .wf-light.imgv img,.imgv-zoom,.imgv-hint{transition:none!important}
+}
+
+/* ===================== v489 · 健康提醒夜间三态：降档/深夜静默与「今晚不提醒了」（2026-12-20） =====================
+   用户：「关于提醒用户起来活动一下，晚上不该提醒。可能已经上床在床上啊。
+   但是也有可能因为还没上床，怎么设计好？」→ 1 2 3 4 全做：
+   夜间不再按钟点一刀切：23:00~01:00 降档（只在最近碰过手机＝还醒着时低概率提醒，用夜间文案），
+   01:00~06:00 深夜硬静默；提醒卡与提醒页各有一枚「今晚不提醒了」（明早自动恢复）。
+   · 提醒卡：多一枚 ghost 假键，排在「知道了／过 10 分钟再说」下面；
+   · 提醒页：总卡里多「今晚不提醒」与夜间规则几行，时间输入在 360 以下折行、数字框不挤出卡。 */
+.care-remind-mute{margin-bottom:8px}
+.wv-rem-muterow .pbtn{flex:0 0 auto;white-space:nowrap}
+.wv-rem-night{display:flex;flex-direction:column}
+.wv-rem-night .row:last-child{border-bottom:0}
+.wv-rem-muterow .k small,#wvRemMuteTip{display:block}
+.row.wv-rem-nightrow{flex-wrap:wrap;row-gap:6px}
+.row.wv-rem-nightrow .num{margin-left:auto}
+@media (max-width:360px){
+  .row.wv-rem-nightrow .k{flex:1 1 100%}
+  .row.wv-rem-nightrow .num{flex:1 1 auto;justify-content:flex-end;gap:6px}
+  .wv-rem-nightrow .wv-rem-time .input[type="time"]{min-width:0;flex:1 1 84px}
+  .wv-rem-muterow{flex-wrap:wrap;row-gap:6px}
+  .wv-rem-muterow .k{flex:1 1 100%}
+  .wv-rem-muterow .pbtn{margin-left:auto}
+}
+
+/* v490 · 纸飞机纸条不直接摊开（2026-12-23 用户：「纸飞机飞过来直接显示了里面的内容，
+   而不是打开才能看……已错过纸飞机，显示的系统消息，都是直接显示了」；2026-12-24 起
+   飞过来的飞机身上连合着的纸条/提示字也不挂，点一下飞机接住才摊开字卡）；
+   聊天里那条「折了一张纸条飞过来」的系统行也改成可点：点一下在下面摊开 .paper-peek，
+   再点收起；纸条原文仍原样显示（不替换称呼）。 */
+.msg.sys.sys-paper{cursor:pointer}
+.msg.sys.sys-paper span{color:var(--text-2);transition:color .16s}
+.msg.sys.sys-paper:active span{opacity:.62}
+@media (hover:hover){.msg.sys.sys-paper:hover span{color:var(--text)}}
+.msg.paper-peek{
+  opacity:.92;margin-top:-2px;
+}
+.msg.paper-peek .paper-peek-in{
+  position:relative;display:block;max-width:min(264px,78%);margin:0 auto;
+  padding:14px 18px 15px;background:var(--paper,var(--card));
+  border:1px solid color-mix(in srgb,var(--text) 16%,transparent);
+  border-radius:9px;box-shadow:0 8px 20px rgba(50,65,90,.14),0 1px 4px rgba(50,65,90,.08);
+  text-align:center;
+}
+.msg.paper-peek .paper-peek-in b{
+  display:block;margin-bottom:7px;font-family:var(--f-kai,var(--f-sans));
+  font-size:10px;font-weight:500;letter-spacing:.2em;color:var(--text-3);
+}
+.msg.paper-peek .paper-peek-tx{
+  display:block;font-family:var(--f-kai,var(--f-sans));font-style:normal;
+  font-size:14px;line-height:1.7;color:var(--text);word-break:break-word;white-space:pre-wrap;
+}
+html[data-theme="night"] .msg.paper-peek .paper-peek-in{
+  background:color-mix(in srgb,#fff 7%,var(--paper));
+  border-color:rgba(255,255,255,.16);
+  box-shadow:0 10px 24px rgba(0,0,0,.44);
+}
+
+/* ===================== v491 · 全站透明玻璃：卡片 / 消息 / 顶栏按钮（2026-12-23） =====================
+   用户：「聊天页面的卡片和消息要是透明玻璃的效果，全站都是透明玻璃的效果。
+          但是也需要可以在美化里自由设置透明度和关闭这个透明玻璃效果。
+          聊天的顶部栏的按钮，是看起来是透明玻璃效果，但是不要可以透出聊天消息。」
+   ① 默认全站玻璃：主要纸面卡（信箱/字卡库/占卜/礼物/外卖/主页/监视/精神体等）与
+      聊天气泡、提问/问卷/红包/邀请/擦雾/占卜/外卖/纸飞机这些卡，统一铺半透玻璃：
+      background＝--paper 按 --glass-pct 掺透明，叠高光斜光＋背景模糊＋软影。
+      值由 app.js 的 applyLook 写：html[data-glass="1"] 开，--glass-pct 默认 72%（0~100）；
+      气泡另乘 --bub-op → --glass-bub-pct，所以「气泡透明度」滑杆与玻璃浓度同时生效。
+   ② 关掉（html[data-glass="0"]）：这一整段选择器全部不命中，自动回到原来的实色纸面与既有规则；
+      不需要在每个组件里再写一份 off 兜底。
+   ③ 顶栏两枚圆钮（.cx-fab）：看起来像玻璃（斜高光＋内亮边＋细边＋软影），但底是实色
+      --chrome-head-bg / --solid，不挂 backdrop-filter——聊天消息不会从钮里透出来；
+      深色材质（data-chrome=dark）与夜里给对应深底，字色仍跟 --chrome-head-ink。
+   ④ 老内核无 backdrop-filter：@supports 兜底把玻璃底抬到 94% 不透明，字压得住。
+   ⚠ 不变量：玻璃只改材质/高光，不改任何组件的内距、圆角、字号、布局钩子与 DOM。 */
+
+html[data-glass="1"] :is(
+  .lt-paper, .mail-row, .lt-item, .lt-today, .lt-urge, .letter-full.lt-read,
+  .lib-list.stamped, .lib-cards, .lib-preview,
+  .daily:not(.msg), .dl-card, .dm-day, .dmc-card, .an-form-in, .an-card, .cs-row,
+  .dv-face, .dv-face.noart, .dv-face.is-text, .dv-read, .dv-today, .dv-setup, .dvdx-detail,
+  .dv-pk > .f.noart, .dv-art-face, .dv-back,
+  .glyph-card, .box-card, .gift-card, .shop-stub, .box-more-row, .notice-card,
+  .pf-card, .pf-sheet, .pf-lib, .bank-card, .rp-list, .gb-card, .gb-stat,
+  .sp-stage, .sp-idcard, .sp-set-card, .sp-hi, .sp-line-it, .gs-one,
+  .shop-panel .gm-item, .share-card, .care-rest-card, .wv-card, .wish-card,
+  .xz-upd-panel, .lk-cc-pv, .pt-paper-in, .calm-fog-hint, .askh-back, .askh-bank-form,
+  .gp-hero, .gp-chap, .paper-peek .paper-peek-in, .stk-panel .stk,
+  .lib-card, .lib-group, .sp-custom, .sp-tab, .pf-tab, .bf-row, .box-more-row,
+  .share-card .sc-in, .takeout-page .wm-cat, .takeout-page .wm-card
+){
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
+}
+/* 小卡与细碎纸件只托一层浅影，别把整页压成一堆重投影 */
+html[data-glass="1"] :is(.box-more-row, .notice-card, .pf-lib, .dm-day, .lt-item, .mail-row,
+  .dmc-card, .sp-idcard, .sp-set-card, .sp-hi, .sp-line-it, .lib-card, .stk-panel .stk){
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+@media (hover:hover){
+  html[data-glass="1"] .stk-panel .stk:hover{
+    box-shadow: inset 0 0 0 1.5px var(--text-3), inset 0 1px 0 var(--edge-paper-hi), 0 4px 12px rgba(32,32,32,.08);
+  }
+}
+
+/* ---------- 聊天：气泡与卡片同族玻璃 ---------- */
+html[data-glass="1"] #app .msg-bubble:not(.dots):not(.big-emoji){
+  background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) var(--glass-bub-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, rgba(255,255,255,.42), rgba(255,255,255,0) 56%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] #app .msg-bubble:not(.dots):not(.big-emoji){
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+html[data-glass="1"] #app .msg.msg-out .msg-bubble{
+  background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) var(--glass-bub-pct, 72%), transparent);
+  color: var(--msg-out-ink, #272727);
+}
+/* 图片/表情包/文字表情气泡也回到气泡色玻璃（大 emoji 保持纯透明，不套框） */
+html[data-glass="1"] #app .msg-bubble.pic,
+html[data-glass="1"] #app .msg-bubble.stk:not(.big-emoji){
+  background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) var(--glass-bub-pct, 72%), transparent);
+}
+html[data-glass="1"] #app .msg.msg-out .msg-bubble.pic,
+html[data-glass="1"] #app .msg.msg-out .msg-bubble.stk:not(.big-emoji){
+  background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) var(--glass-bub-pct, 72%), transparent);
+}
+html[data-glass="1"] #app .msg-bubble.big-emoji{background:transparent;background-image:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+
+/* 聊天卡片（提问/问卷/红包/邀请/擦雾/占卜/外卖/纸飞机）：统一纸面玻璃，布局一律不动 */
+html[data-glass="1"] #app :is(
+  .msg .msg-bubble.askc,
+  .msg .msg-bubble.askc .askc-draw,
+  .msg .msg-bubble.svyc,
+  .rp-card,
+  .msg-bubble.invitec,
+  .msg .msg-bubble.calmc,
+  .msg-bubble.divine,
+  .msg.takeout .wm-card,
+  .msg.takeout .wm-card.wm-card-a,
+  .msg .msg-bubble.askc.answered,
+  .msg .rp-card.pend
+){
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 74%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
+}
+/* 外卖小票卡：保留细纸纹，叠在玻璃高光下（v464 那副语汇不丢） */
+html[data-glass="1"] #app .msg.takeout .wm-card,
+html[data-glass="1"] #app .msg.takeout .wm-card.wm-card-a,
+html[data-glass="1"] .takeout-page .wm-card{
+  background-image:
+    repeating-linear-gradient(135deg, rgba(255,255,255,.055) 0 2px, transparent 2px 7px),
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 74%, transparent), transparent 58%);
+}
+/* 夜里的四张聊天卡原有深色玻璃值收回到统一纸色（--paper 已是夜间深灰） */
+html[data-theme="night"][data-glass="1"] #app :is(
+  .msg .msg-bubble.askc, .msg .msg-bubble.askc .askc-draw, .msg .msg-bubble.svyc,
+  .rp-card, .msg-bubble.invitec, .msg .msg-bubble.calmc, .msg-bubble.divine,
+  .msg.takeout .wm-card, .msg.takeout .wm-card.wm-card-a
+){
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+
+/* 网页版小窗的气泡吃同一套玻璃令牌 */
+html[data-glass="1"] .wf-bub{
+  background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) var(--glass-bub-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, rgba(255,255,255,.42), rgba(255,255,255,0) 56%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+html[data-glass="1"] .wf-row--me .wf-bub{
+  background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) var(--glass-bub-pct, 72%), transparent);
+}
+
+/* ---------- 顶栏两枚圆钮：玻璃观感，实底兜住不透聊天消息 ---------- */
+html .cx .cx-hero .cx-fab{
+  background-color: var(--chrome-head-bg, var(--solid));
+  background-image: linear-gradient(145deg, rgba(255,255,255,.94), rgba(255,255,255,.46) 44%, rgba(255,255,255,0) 72%);
+  border: 1px solid var(--chrome-line, rgba(255,255,255,.58));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(255,255,255,.46);
+}
+html[data-theme="night"] .cx .cx-hero .cx-fab{
+  background-color: var(--chrome-head-bg, var(--solid));
+  background-image: linear-gradient(145deg, rgba(255,255,255,.16), rgba(255,255,255,0) 60%);
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.10);
+}
+html[data-chrome="dark"] .cx .cx-hero .cx-fab{
+  background-color: var(--chrome-head-bg, #18181a);
+}
+/* 名字胶囊同样不希望透出消息：--chrome-head-src 那层保持不透明，玻璃只靠高光，
+   但用户主动把顶栏不透明度压到 100% 以下时仍由原有 --chrome-head-op 规则接管。 */
+html .cx .cx-hero-mid .cx-namecard{
+  box-shadow: var(--shadow-sm, 0 2px 6px rgba(32,32,32,.08)), inset 0 1px 0 var(--edge-paper-hi);
+}
+
+/* ---------- 关闭透明玻璃：所有新玻璃面回实底、不挂模糊（原有 snow 霜玻璃也收掉） ---------- */
+html[data-glass="0"] #app .msg-bubble:not(.dots):not(.big-emoji),
+html[data-glass="0"] #app .msg.msg-out .msg-bubble,
+html[data-glass="0"] #app .msg-bubble.pic,
+html[data-glass="0"] #app .msg-bubble.stk:not(.big-emoji){
+  background-color: var(--paper);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-1);
+}
+html[data-glass="0"] #app .msg.msg-out .msg-bubble{
+  background-color: var(--msg-out-bg, #f4f4f5);
+  color: var(--msg-out-ink, #272727);
+}
+html[data-glass="0"] #app .msg .msg-bubble.askc,
+html[data-glass="0"] #app .msg .msg-bubble.askc .askc-draw,
+html[data-glass="0"] #app .msg .msg-bubble.svyc,
+html[data-glass="0"] #app .rp-card,
+html[data-glass="0"] #app .msg-bubble.invitec,
+html[data-glass="0"] #app .msg .msg-bubble.calmc,
+html[data-glass="0"] #app .msg-bubble.divine,
+html[data-glass="0"] #app .msg.takeout .wm-card,
+html[data-glass="0"] #app .msg.takeout .wm-card.wm-card-a{
+  background-color: var(--paper);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-2);
+}
+html[data-glass="0"] #app .msg-bubble.big-emoji{
+  background: transparent; background-image: none; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+/* 抽屉 / 半屏弹层 / 页签条这些原本就挂玻璃的导航面也一并收成实底 */
+html[data-glass="0"] .drawer,
+html[data-glass="0"] .sheet,
+html[data-glass="0"] .sheet-ft{
+  background-color: var(--solid);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-glass="0"] .drawer-list > .dw-top,
+html[data-glass="0"] .drawer-list .dw-cbook,
+html[data-glass="0"] .drawer-list .dw-fn,
+html[data-glass="0"] .drawer .dw-foot{
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-glass="0"] .wf-bub{
+  background: var(--paper);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 不支持背景模糊：玻璃退成 92~94% 近实底，字必须压得住 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] :is(
+    .lt-paper, .mail-row, .lt-item, .lt-today, .lt-urge, .letter-full.lt-read,
+    .lib-list.stamped, .lib-cards, .lib-preview, .daily:not(.msg), .dl-card, .dm-day, .dmc-card,
+    .dv-face, .dv-read, .dv-setup, .glyph-card, .box-card, .gift-card, .shop-stub,
+    .pf-card, .pf-sheet, .bank-card, .gb-card, .sp-stage, .sp-idcard, .wv-card,
+    .pt-paper-in, .msg .msg-bubble.askc, .rp-card, .msg-bubble.invitec, .msg .msg-bubble.calmc,
+    .msg-bubble.divine, .msg.takeout .wm-card
+  ){
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+  html[data-glass="1"] #app .msg-bubble:not(.dots):not(.big-emoji){
+    background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) 92%, transparent);
+  }
+  html[data-glass="1"] #app .msg.msg-out .msg-bubble,
+  html[data-glass="1"] #app .msg.msg-out .msg-bubble.pic,
+  html[data-glass="1"] #app .msg.msg-out .msg-bubble.stk:not(.big-emoji){
+    background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) 92%, transparent);
+  }
+}
+
+/* ---------- 美化设置首页的「透明玻璃」快捷卡（2026-12-23） ---------- */
+.ap-glass{
+  margin:0 16px 14px;padding:0 16px 4px;
+}
+.ap-glass .lk-sec{margin:12px 0 2px}
+.ap-glass .lk-range{flex:1 1 auto;min-width:0}
+/* 滑杆行上下排（标签＋说明在上、滑杆在下），别把说明挤成三行窄条 */
+.ap-glass .row.lk-col,
+.pcard .row.lk-col{display:block;padding:11px 0}
+.ap-glass .row.lk-col .k,
+.pcard .row.lk-col .k{display:block;width:auto;flex:none;white-space:normal;margin:0 0 8px}
+.ap-glass .row.lk-col .k small,
+.pcard .row.lk-col .k small{display:block;margin-top:3px;line-height:1.5}
+.ap-glass .row.lk-col .lk-range{display:flex;align-items:center;gap:8px}
+@media (max-width:360px){
+  .ap-glass .row{flex-wrap:wrap;row-gap:6px}
+  .ap-glass .row .k{flex:1 1 100%}
+  .ap-glass .row .lk-range{flex:1 1 100%}
+}
+
+/* ===================== v492 · 占卜：四屏独立 · 自由张数 · 随机张数区间（2026-12-23） =====================
+   用户：「输入文案的地方功能还能缩略起来。而且抽牌页面也不是独立。反而全部挤在
+          同一个里面。也不能自由设置要抽多少张牌？也不能随机设置一个区间，
+          让联系人抽牌」。
+   ① 起卦卡不再折叠：卡头只是静态标题（无按钮／无箭头），想问的事永远摊开；
+      洗牌／挑牌／结果三屏各自占整屏，收起起卦卡与今日牌，不再挤在同一页。
+   ② 抽几张不再钉死 1~3：保留 1/2/3 快捷胶囊，另加自由输入 #dvCount（1~整副牌数）。
+   ③ 随机张数区间：勾上 #dvRangeOn 后填 #dvRangeMin/#dvRangeMax，每次开抽现掷
+      一个张数（「让 TA 抽」时就是 TA 在这个区间里定几张，每次可能不同）。
+   ④ 结果页底部给一枚安静的「改设置」回到起卦屏（不再藏在折叠卡头里）。
+   ⚠ 钩子：#dvSetup/#dvSetupBody/#dvSetupMeta/#dvDecks/#dvWho/#dvCounts/#dvCount/
+     #dvRangeOn/#dvRangeMin/#dvRangeMax/#dvAsk/#dvAskN/#dvAskClr/#dvStart/#dvModeUse/
+     #dvFoot/#dvToday/#dvBox/.dv-slot/.dv-face/.dv-reading/.dv-acts/.dv-tosetup 全在。 */
+
+/* ---- ① 四屏独立：非起卦屏收起起卦卡与今日牌 ---- */
+.dv-page[data-dv-stage="wash"] #dvSetup,
+.dv-page[data-dv-stage="pick"] #dvSetup,
+.dv-page[data-dv-stage="result"] #dvSetup,
+.dv-page[data-dv-stage="wash"] #dvToday,
+.dv-page[data-dv-stage="pick"] #dvToday,
+.dv-page[data-dv-stage="result"] #dvToday{display:none}
+
+/* ---- ② 静态卡头：问句输入永远摊开，不再折成摘要行 ---- */
+.dv-page .dv-setup-hd{display:flex;align-items:baseline;gap:8px;padding:13px 0 8px}
+.dv-page .dv-setup-hd .dv-setup-lab{flex:0 0 auto}
+.dv-page .dv-setup-hd .dv-setup-meta{flex:1 1 auto;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---- ③ 抽几张：1/2/3 快捷胶囊 + 自由输入张数 ---- */
+.dv-page .dv-setup .dv-countctl{display:flex;align-items:center;gap:8px;min-width:0}
+.dv-page .dv-setup .dv-countctl #dvCounts{flex:1 1 auto;min-width:0}
+.dv-page .dv-setup .dv-count-free{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;min-height:44px;
+  font-family:var(--f-sans);font-size:11.5px;color:var(--text-2);
+}
+.dv-page .dv-setup .dv-count-in{
+  width:56px;min-width:0;height:44px;padding:0 4px;margin:0;text-align:center;
+  border:1px solid transparent;border-radius:12px;background:var(--tint);
+  font-family:var(--f-mono);font-size:14px;font-variant-numeric:tabular-nums;color:var(--text);
+  appearance:textfield;-moz-appearance:textfield;
+}
+.dv-page .dv-setup .dv-count-in:focus{outline:0;border-color:var(--edge-strong);background:var(--paper)}
+.dv-page .dv-setup .dv-count-in:disabled{opacity:.46}
+.dv-page .dv-setup .dv-count-in::-webkit-outer-spin-button,
+.dv-page .dv-setup .dv-count-in::-webkit-inner-spin-button,
+.dv-page .dv-setup .dv-range-in::-webkit-outer-spin-button,
+.dv-page .dv-setup .dv-range-in::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+
+/* ---- ④ 随机张数区间：勾选框 + 最少~最多（范围随牌副夹到整副牌数） ---- */
+.dv-page .dv-setup .dv-rangebar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px 10px;flex-wrap:wrap;margin:-2px 0 0;
+}
+.dv-page .dv-setup .dv-range-on{
+  display:inline-flex;align-items:center;gap:6px;min-height:36px;flex:0 0 auto;
+  font-family:var(--f-sans);font-size:11.5px;font-weight:500;color:var(--text-2);cursor:pointer;
+}
+.dv-page .dv-setup .dv-range-on input{width:16px;height:16px;margin:0;accent-color:var(--text);cursor:pointer}
+.dv-page .dv-setup .dv-range-ip{
+  display:inline-flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;
+  font-family:var(--f-sans);font-size:11.5px;color:var(--text-2);
+}
+.dv-page .dv-setup .dv-range-in{
+  width:52px;min-width:0;height:36px;padding:0 4px;margin:0;text-align:center;
+  border:1px solid transparent;border-radius:10px;background:var(--tint);
+  font-family:var(--f-mono);font-size:13px;font-variant-numeric:tabular-nums;color:var(--text);
+  appearance:textfield;-moz-appearance:textfield;
+}
+.dv-page .dv-setup .dv-range-in:focus{outline:0;border-color:var(--edge-strong);background:var(--paper)}
+.dv-page .dv-setup .dv-range-in:disabled{opacity:.46}
+html[data-theme="night"] .dv-page .dv-setup .dv-count-in,
+html[data-theme="night"] .dv-page .dv-setup .dv-range-in{background:rgba(255,255,255,.08)}
+html[data-theme="night"] .dv-page .dv-setup .dv-count-in:focus,
+html[data-theme="night"] .dv-page .dv-setup .dv-range-in:focus{background:rgba(255,255,255,.14)}
+
+/* ---- ⑤ 结果页：动作下方一枚安静的「改设置」回起卦屏 ---- */
+.dv-page .dv-stage .dv-tosetup{
+  display:block;margin:10px auto 0;appearance:none;-webkit-appearance:none;
+  border:0;border-radius:999px;background:none;cursor:pointer;
+  min-height:36px;padding:0 14px;
+  font-family:var(--f-sans);font-size:12px;letter-spacing:.03em;color:var(--text-3);
+}
+.dv-page .dv-stage .dv-tosetup:active{color:var(--text)}
+@media (hover:hover){.dv-page .dv-stage .dv-tosetup:hover{color:var(--text-2)}}
+
+/* ---- ⑥ 多张大牌阵：纸位保持 4 列，整块在舞台里可滚 ---- */
+.dv-page .dv-pile.many{margin-top:8px}
+
+@media (max-width:360px){
+  .dv-page .dv-setup .dv-count-in{width:48px}
+  .dv-page .dv-setup .dv-range-in{width:46px}
+}
+
+
+/* ---------- 小玩意字卡库：本册开关（2026-12-23） ---------- */
+.dlc-now-hd .dlc-now-acts{display:flex;align-items:center;gap:8px;flex:0 0 auto;min-width:0}
+.dlc-now-hd .dlc-now-acts .dlc-master{gap:4px}
+@media (max-width:360px){
+  .dlc-now-hd{flex-wrap:wrap;row-gap:4px}
+  .dlc-now-hd .dlc-now-acts{flex:1 1 100%;justify-content:flex-end}
+}
+
+/* ---------- 互动后随机回话设置行（2026-12-23）：三枚情境字卡入口并排、窄屏折行 ---------- */
+.ta-scene-libs{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
+.ta-scene-libs .pbtn{min-height:34px;padding:0 10px;font-size:12px}
+@media (max-width:360px){
+  .ta-scene-libs{width:100%;justify-content:flex-start}
+}
+
+/* ===================== v493 · 小游戏难度：打雪仗 / 吹泡泡（2026-12-23） =====================
+   用户：「打雪仗和吹泡泡功能都无法设置难度。那完全是我在碾压」。
+   ① 局内 HUD 各一枚难度钮（.sf-diff / .cx-bub-diff），点一下按 简单 → 普通 → 困难 → 地狱 循环；
+   ② 一起解压小册「小游戏」下面两行分段开关（.calm-diffbox）；
+   ③ 回复设置 → 小玩意 新增两行（.ta-seg，沿用行上常驻四档分段）。 */
+
+/* 打雪仗页头：标题旁那枚难度钮（不占计分条宽度，窄屏也不横溢） */
+.sf-hd{pointer-events:auto}
+.sf-hd b{display:flex;align-items:center;gap:6px;min-width:0}
+.sf-diff{
+  pointer-events:auto;
+  appearance:none;-webkit-appearance:none;border:1px solid var(--edge-hair);
+  border-radius:999px;background:var(--chrome-chip);color:var(--text-2);
+  font-family:var(--f-sans);font-size:10.5px;font-weight:500;line-height:1.35;
+  padding:2px 7px;cursor:pointer;white-space:nowrap;
+}
+.sf-diff:active{color:var(--text)}
+html[data-theme="night"] .sf-diff{background:rgba(255,255,255,.10)}
+
+/* 吹泡泡计分条：难度钮（样式与收工同族，但更轻，不抢计分） */
+.cx-bub-diff{
+  appearance:none;-webkit-appearance:none;border:0;cursor:pointer;
+  padding:4px 8px;border-radius:999px;background:transparent;
+  color:var(--text-2);font-family:var(--f-sans);font-size:10.5px;line-height:1.4;
+  white-space:nowrap;
+}
+.cx-bub-diff:active{background:var(--chrome-chip);color:var(--chrome-fg)}
+@media (max-width:360px){
+  .cx-bub-hud{gap:5px;padding:4px 4px 4px 9px;right:10px}
+  .cx-bub-hud-t{min-width:36px;font-size:10px}
+  .cx-bub-diff{padding:4px 6px;font-size:10px}
+  .cx-bub-x{padding:4px 8px;font-size:10.5px}
+}
+
+/* 一起解压小册：小游戏难度两行 */
+.calm-diffbox{
+  display:flex;flex-direction:column;gap:6px;margin-top:2px;padding:9px 11px;
+  border-radius:12px;background:var(--tint);border:1px solid var(--edge-hair);
+}
+.calm-diffrow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.calm-diffrow>span{display:flex;flex-direction:column;min-width:0;font-family:var(--f-sans);font-size:11.5px;color:var(--text-2)}
+.calm-diffrow>span small{font-size:9.5px;line-height:1.4;color:var(--text-3);margin-top:1px}
+.calm-diffrow .seg{flex:0 0 auto;margin:0;padding:2px}
+.calm-diffrow .seg button{min-width:40px;padding:4px 7px;font-size:11px}
+@media (max-width:360px){
+  .calm-diffrow{flex-wrap:wrap;row-gap:5px}
+  .calm-diffrow>span{flex:1 1 100%}
+  .calm-diffrow .seg{flex:1 1 100%}
+  .calm-diffrow .seg button{flex:1 1 0;min-width:0;padding:4px 2px}
+}
+
+/* ===================== v494 · 精神体自定义展示 + 精神体文案进字卡库（2026-12-23） =====================
+   用户：「关于精神体文案。还需要可以由用户自由设置，在字卡库里添加。也可以取消这个功能里原有的
+   动物不显示。而是由用户自由设置输入文字。也可以放图片在这个页。设计自由点。」
+   ① 设定面板多了「自 定 义」卡：不显示原来的动物 + 文字 + 图片；
+   ② 精神体页 / 揉一揉页那一侧改成自定义文字/图片，仍可按住揉；③ 字卡库精神体册的自添组选抽用范围。 */
+
+/* ---- 设定面板：自定义卡 ---- */
+.sp-cust-hiderow{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;font-family:var(--f-sans);
+  font-size:12.5px;color:var(--text);cursor:pointer;padding:2px 0 6px}
+.sp-cust-hiderow input{margin:2px 0 0;accent-color:var(--ink-fill);width:16px;height:16px;flex:0 0 auto}
+.sp-cust-hiderow small{flex:1 1 100%;font-size:10.5px;line-height:1.5;color:var(--text-3);padding-left:24px}
+.sp-cust-row{display:flex;flex-direction:column;gap:5px;margin:2px 0 8px}
+.sp-cust-row label{font-family:var(--f-sans);font-size:11px;color:var(--text-3)}
+.sp-cust-text{width:100%;min-height:52px;resize:vertical;line-height:1.55;font-family:var(--f-serif);
+  font-size:13.5px;white-space:pre-wrap}
+.sp-cust-imrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sp-cust-imrow .pbtn{min-height:34px;padding:0 11px;font-size:12px}
+.sp-cust-imtip{font-family:var(--f-sans);font-size:10.5px;color:var(--text-3)}
+.sp-cust-prev{margin-top:9px;padding:9px 11px;border-radius:12px;background:var(--tint);border:1px solid var(--edge-hair)}
+.sp-cust-prev-k{display:block;font-family:var(--f-sans);font-size:10px;letter-spacing:.08em;color:var(--text-3);margin-bottom:6px}
+.sp-cust-prev-b{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;min-height:54px}
+.sp-cust-prev-b .sp-cust-img{max-height:90px}
+
+/* ---- 自定义展示的正文 / 图片（两个页面共用） ---- */
+.sp-cust-img{display:block;max-width:100%;max-height:150px;width:auto;height:auto;border-radius:12px;
+  object-fit:contain;background:var(--card-2);box-shadow:var(--shadow-1);pointer-events:none}
+.sp-cust-tx{margin:0;font-family:var(--f-serif);font-size:15px;line-height:1.75;color:var(--text);
+  white-space:pre-wrap;word-break:break-word;text-align:center}
+.sp-cust-empty{margin:0;font-family:var(--f-sans);font-size:11.5px;line-height:1.6;color:var(--text-3);text-align:center}
+.sp-cust-in{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;width:100%;height:100%;padding:8px}
+
+/* ---- 精神体页：某一侧自定义时的双列舞台 ---- */
+.sp-cust-pair{display:flex;align-items:stretch;justify-content:center;gap:10px;width:100%;height:100%;min-height:150px}
+.sp-cust-side{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;padding:6px;cursor:default}
+.sp-cust-side.is-pet{cursor:grabbing}
+.sp-cust-side.sp-cust-in,
+.sp-cust-side .sp-cust-in{transform-box:fill-box;transform-origin:50% 50%;transition:transform .15s var(--ease-out)}
+.sp-cust-side.is-pet .sp-cust-in{transform:scale(1.04,.94)}
+.sp-animal-side svg{display:block;width:100%;height:auto;max-height:176px}
+.sp-cust-side.sp-cust-ta,
+.sp-cust-side.sp-cust-me{background:var(--paper);border:1px solid var(--edge-hair);border-radius:14px;
+  box-shadow:var(--shadow-1);overflow:hidden}
+.sp-cust-side .sp-cust-img{max-height:120px}
+@media (max-width:360px){
+  .sp-cust-pair{gap:6px}
+  .sp-cust-side{padding:4px}
+  .sp-cust-tx{font-size:13px;line-height:1.6}
+}
+@media (prefers-reduced-motion:reduce){
+  .sp-cust-side .sp-cust-in{transition:none}
+}
+
+/* ---- 揉一揉页：自定义展示仍走 .ru-g / .sp-squish 手势骨架 ---- */
+.ru-custom{width:100%;min-height:190px;display:flex;align-items:center;justify-content:center;cursor:grab}
+.ru-custom .sp-squish{width:100%;max-width:300px;padding:14px 16px;border-radius:18px;
+  background:var(--paper);border:1px solid var(--edge-hair);box-shadow:var(--shadow-1);
+  transition:transform .15s var(--ease-out);transform-origin:50% 100%}
+.ruapage .ru-stage.is-petting .ru-custom .sp-squish{transform:translateY(6px) scale(1.08,.87)}
+.ruapage .ru-stage.is-pat .ru-custom .sp-squish{transform:translateY(4px) scale(1.05,.92)}
+.ruapage .ru-stage.is-purr .ru-custom .sp-squish{transform:translateY(10px) scale(1.13,.80)}
+.ru-custom .sp-cust-img{max-height:150px}
+@media (prefers-reduced-motion:reduce){
+  .ru-custom .sp-squish{transition:none}
+}
+.ru-chip-cust{display:inline-flex;align-items:center;justify-content:center;overflow:hidden;
+  font-family:var(--f-serif);font-size:14px;color:var(--text-2);background:var(--tint)}
+.ru-chip-cust img{display:block;width:100%;height:100%;object-fit:cover}
+
+/* ---- 字卡库：精神体册的自添组「抽用范围」 ---- */
+.dlc-spdir{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px}
+.dlc-spdir label{font-family:var(--f-sans);font-size:11px;color:var(--text-3);flex:0 0 auto}
+.dlc-spdir select{flex:0 1 190px;min-width:0;height:34px;padding:0 8px;font-size:12px;border-radius:10px}
+.dlc-spdir span{font-family:var(--f-sans);font-size:10px;line-height:1.45;color:var(--text-3);flex:1 1 100%}
+
+/* ===================== v493 · 占卜收尾：张数两态切换 · 返回层级 · 随机结果标注（2026-12-23） =====================
+   用户：「还能怎么优化优化？」→ 选 1/2/3：
+   ① 张数控件收成两态（固定张数／随机区间），同一时刻只露一套控件，去掉重复的
+      「1 张」与整行灰输入框；固定态带 −/＋ 步进，随机态露最少~最多两格。
+   ② 抽牌／结果屏的左下与系统返回先回起卦屏（再退才回聊天页）。
+   ③ 随机区间抽出来的一手：结果抬头、历史记录与导出文本写「随机 X~Y 张 ·
+      实际抽到 N 张」，再抽按钮叫「再随机一手/一张」。 */
+
+/* ---- ① 张数两态 ---- */
+.dv-page .dv-setup .dv-countctl{flex-wrap:wrap;gap:8px}
+.dv-page .dv-setup .dv-countmode{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;padding:2px;
+  border-radius:999px;background:var(--tint);box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.dv-page .dv-setup .dv-countmode button{
+  flex:0 0 auto;min-height:36px;padding:0 9px;border:0;border-radius:999px;background:none;
+  font-family:var(--f-sans);font-size:11.5px;font-weight:500;letter-spacing:.01em;
+  color:var(--text-3);white-space:nowrap;cursor:pointer;
+  appearance:none;-webkit-appearance:none;
+}
+.dv-page .dv-setup .dv-countmode button.on{
+  background:var(--paper);color:var(--text);font-weight:600;box-shadow:var(--shadow-1);
+}
+.dv-page .dv-setup .dv-count-set,
+.dv-page .dv-setup .dv-range-ip{
+  flex:1 1 auto;display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0;
+}
+.dv-page .dv-setup .dv-count-set[hidden],
+.dv-page .dv-setup .dv-range-ip[hidden]{display:none}
+.dv-page .dv-setup .dv-step{
+  flex:0 0 34px;width:34px;height:40px;padding:0;border:1px solid transparent;border-radius:12px;
+  background:var(--tint);color:var(--text-2);
+  font-family:var(--f-sans);font-size:16px;line-height:1;
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+}
+.dv-page .dv-setup .dv-step:active{background:var(--card-2)}
+.dv-page .dv-setup .dv-step:disabled{opacity:.38;cursor:default}
+.dv-page .dv-setup .dv-count-in{width:50px;height:40px;border-radius:12px;font-size:14px}
+.dv-page .dv-setup .dv-unit{flex:0 0 auto;font-family:var(--f-sans);font-size:11.5px;color:var(--text-2)}
+html[data-theme="night"] .dv-page .dv-setup .dv-countmode,
+html[data-theme="night"] .dv-page .dv-setup .dv-step{background:rgba(255,255,255,.08)}
+html[data-theme="night"] .dv-page .dv-setup .dv-countmode button.on{background:rgba(255,255,255,.18)}
+
+/* ---- ② 结果抬头与历史记录：随机区间标注 ---- */
+.dv-page .dv-rand{
+  display:block;margin:3px 0 0;
+  font-family:var(--f-sans);font-size:11px;line-height:1.55;letter-spacing:.01em;color:var(--text-3);
+}
+.dv-reading-hd .dv-rand,.dv-face-hd .dv-rand{text-align:left}
+.dvhist-rand{
+  display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;
+  background:var(--tint);vertical-align:middle;
+  font-family:var(--f-sans);font-size:11px;line-height:1.45;color:var(--text-3);
+}
+
+@media (max-width:360px){
+  .dv-page .dv-setup .dv-countmode button{padding:0 6px;font-size:11px;min-height:34px}
+  .dv-page .dv-setup .dv-step{flex-basis:30px;width:30px;height:38px}
+  .dv-page .dv-setup .dv-count-in{width:42px;height:38px}
+  .dv-page .dv-setup .dv-range-in{width:42px}
+}
+
+/* ===================== v495 · 原生小窗 / 极窄视口：整页等比缩小（2026-12-23） =====================
+   手机上把整个应用缩成系统小窗（原生画中画）、分屏、或系统侧边栏小窗时，
+   窗口可能比 320 还窄。js/app.js 的 miniFit() 按「宽 / 320」写 --mini-z（夹 0.45~1）
+   与 --mini-avail（可用高 / z）；这里把 .app 整块缩放，按钮、字号、输入栏、面板一起缩，
+   相当于把设计宽 320 的页面原样塞进小窗。
+   ⚠ zoom 后百分比宽按缩放后口径算，vh 仍按未缩放视口算 → 高度必须用 --mini-avail。
+   ⚠ 只认 html[data-mini="1"]：首页在 320 以上不命中；浮窗页（data-float）有自己的
+     --fl-z 缩放，miniFit 会跳过，不会叠两层。 */
+html[data-mini="1"] .app{zoom:var(--mini-z,1);width:100%;height:var(--mini-avail,100%);max-width:none}
+
+/* ===================== v496 · 聊天页「正在翻看」小标：实底不透色（2026-12-24） =====================
+   用户（截图圈住聊天页左上「小猫咪 正在翻看」那枚胶囊）：「圈起来的地方莫名其妙可以吸色」。
+   病根：v491 已把顶栏两枚圆钮（.cx-fab）改成实底＋高光、不挂 backdrop-filter，
+   可这枚 .cx-watch 是 .cx-hero 的兄弟节点，没被那条规则罩住——它的底仍是
+   --chrome-bg（出厂 rgba(255,255,255,.66)）＋ backdrop-filter:blur(22px)，
+   压在聊天卡/壁纸上会把底下的颜色吸上来，看着一块半透灰；长按还会起文字选择。
+   这里跟浮钮同一副材质：实底 --chrome-head-bg / --solid ＋ 斜高光 ＋ 细边软影，
+   不挂背景模糊；夜里与 data-chrome=dark 换深底浅字；同时关掉长按选字。 */
+html .cx .cx-watch{
+  background-color: var(--chrome-head-bg, var(--solid));
+  background-image: linear-gradient(145deg, rgba(255,255,255,.94), rgba(255,255,255,.46) 44%, rgba(255,255,255,0) 72%);
+  border: 1px solid var(--chrome-line, rgba(255,255,255,.58));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(255,255,255,.46);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+html[data-theme="night"] .cx .cx-watch{
+  background-color: var(--chrome-head-bg, var(--solid));
+  background-image: linear-gradient(145deg, rgba(255,255,255,.16), rgba(255,255,255,0) 60%);
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.10);
+  color: var(--chrome-head-ink, var(--chrome-fg-2));
+}
+html[data-theme="night"] .cx .cx-watch .cwx-ic{color: var(--chrome-head-ink, var(--chrome-fg-2))}
+html[data-chrome="dark"] .cx .cx-watch{
+  background-color: var(--chrome-head-bg, #18181a);
+  color: var(--chrome-head-ink, var(--chrome-fg-2));
+}
+html[data-chrome="dark"] .cx .cx-watch .cwx-ic{color: var(--chrome-head-ink, var(--chrome-fg-2))}
+
+/* ===================== v497 · 聊天页其余浮件同族实底：通话菜单/展开收起/顶栏浮标/小游戏计分条（2026-12-24） =====================
+   用户问「还有类似问题吗」——复查了聊天页所有浮在消息上的 chrome 件。
+   v491 只罩了 .cx-hero 里的两枚 .cx-fab，v496 补了 .cx-watch；同一条病根下还漏着：
+     · .cx-callopt（点话筒摊开的语音/视频两枚圆钮）——跟 .cx-fab 同尺寸同位置，
+       底还是 --chrome-bg(.66)＋backdrop-filter，透出底下消息的颜色；
+     · .cvs-expand / .cvs-fold（视频通话台右上两枚圆钮）——底是 --chrome-bg(.66)
+       连模糊都没挂，底下的字与颜色直接透上来；
+     · .cx-hero-reveal（顶栏藏起来后顶部中央那枚「⌄」小胶囊）——同 .cx-watch 一样
+       是 .cx-hero 的兄弟，漏在实底规则外；
+     · .cx-bub-hud / .pt-hud / .inv-hud（吹泡泡/纸飞机/一起两分钟顶在右上角的计分条）
+       ——底也是 --chrome-bg(.66)＋模糊，浮在消息上会吸底色。
+   全部照 .cx-fab 的材质：实底 --chrome-head-bg / --solid ＋ 斜高光 ＋ 细边软影，
+   不挂 backdrop-filter；夜里与 data-chrome=dark 换对应深底；顺手关掉长按选字。
+   底栏 .composer-row/.cx-nav/.cx-selbar 与 97% 的 .cx-findbar/.cx-tonew 不动
+   （底栏半透是用户可调的输入栏设置，findbar/tonew 近乎实色）。 */
+html .cx-callopt,
+html .cvs-expand,
+html .cvs-fold,
+html .cx-hero-reveal,
+html .cx-bub-hud,
+html .pt-hud,
+html .inv-hud{
+  background-color: var(--chrome-head-bg, var(--solid));
+  background-image: linear-gradient(145deg, rgba(255,255,255,.94), rgba(255,255,255,.46) 44%, rgba(255,255,255,0) 72%);
+  border: 1px solid var(--chrome-line, rgba(255,255,255,.58));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(255,255,255,.46);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+html[data-theme="night"] .cx-callopt,
+html[data-theme="night"] .cvs-expand,
+html[data-theme="night"] .cvs-fold,
+html[data-theme="night"] .cx-hero-reveal,
+html[data-theme="night"] .cx-bub-hud,
+html[data-theme="night"] .pt-hud,
+html[data-theme="night"] .inv-hud{
+  background-color: var(--chrome-head-bg, var(--solid));
+  background-image: linear-gradient(145deg, rgba(255,255,255,.16), rgba(255,255,255,0) 60%);
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.10);
+}
+html[data-chrome="dark"] .cx-callopt,
+html[data-chrome="dark"] .cvs-expand,
+html[data-chrome="dark"] .cvs-fold,
+html[data-chrome="dark"] .cx-hero-reveal,
+html[data-chrome="dark"] .cx-bub-hud,
+html[data-chrome="dark"] .pt-hud,
+html[data-chrome="dark"] .inv-hud{
+  background-color: var(--chrome-head-bg, #18181a);
+}
+
+/* ===================== v498 · 引用发图 / 表情包也画引用块（2026-12-24） =====================
+   用户：「聊天里引用联系人的消息发送表情包或图片，无法显示出引用」。
+   病根两处：① sendPic/sendSticker 直发没带 pendingQuote，send() 那条文字才带；
+   ② bodyOf 的纯图（无正文）与文字表情（kind:'sticker'）分支没调 quoteHTML。
+   引用块沿用同一个 .msg-quote（样式 0~4 全认），这里只补图/表情气泡里的留白：
+   .pic 原本 5px 内距，塞引用会贴边；文字表情原本已有气泡内距，只收一下底距。
+   大 emoji（.big-emoji）带引用时不再透明浮空——退回普通气泡底，免得引文悬在表情上。 */
+.msg-bubble.pic.has-quote{padding:9px 10px 5px}
+.msg-bubble.pic.has-quote .msg-quote{margin:0 0 7px}
+.msg-bubble.pic:not(.photo).has-quote .msg-quote{max-width:min(220px,72vw)}
+.msg-bubble.pic.photo.has-quote .msg-quote{max-width:min(220px,calc(100vw - 110px))}
+.msg-bubble.stk.has-quote .msg-quote{margin:0 0 6px}
+.cx .msg .msg-bubble.stk.big-emoji.has-quote{
+  padding:var(--chat-bubble-pad,11px 14px)!important;
+  background:color-mix(in srgb,var(--msg-in-bg,rgba(255,255,255,.92)) var(--bub-op,100%),transparent)!important;
+  border-radius:var(--chat-bubble-radius,18px)!important;
+  filter:none;
+  max-width:none;
+}
+.cx .msg.msg-out .msg-bubble.stk.big-emoji.has-quote{
+  background:color-mix(in srgb,var(--msg-out-bg,#e9e9e9) var(--bub-op,100%),transparent)!important;
+}
+
+/* ===================== v499 · 提问文字题：回复字卡张数区间可自定义（2026-12-24） =====================
+   用户：「提问的文字题要可以自定义回复字卡数量的区间」。
+   单题出题卷与批量问卷的「文字题」都能设「回复字卡 [最少] ~ [最多] 张」（1~99、出厂 1~2），
+   TA 在区间里随机抽几张答你；题库编辑器同步多这一格。窄屏折行不横溢。 */
+.ask-fill-sep{font-family:var(--f-mono);color:var(--text-4)}
+.ask-fill-num{width:44px}
+.ask-fill-num:focus{border-color:var(--edge-strong);box-shadow:0 0 0 3px var(--accent-soft)}
+.svy-textrange{flex-wrap:wrap}
+.svy-textrange .svy-max-in{width:48px;text-align:center}
+.svy-tilde{font-family:var(--f-mono);color:var(--text-4)}
+.askh-bank-max{flex-wrap:wrap}
+@media (max-width:360px){
+  .ask-fill{font-size:11px;gap:5px}
+  .ask-fill-num{width:40px}
+  .svy-textrange .svy-max-in{width:44px}
+}
+
+/* ===================== v499 · 翻字卡动画：聊天小字提示 + 联系人权限入口（2026-12-24） =====================
+   用户：「这个打开的功能页面的翻抽字卡动画没有小字提示？有概率联系人自己打开这个动画，
+   可以调整概率或关闭，也可以由用户自己点击动画按钮打开页面」。
+   自动打开时落一条 .msg.sys.sys-cardsearch（整枚胶囊可点，点一下重看动画），
+   样式跟 sys-letter / sys-cards 同一族；权限页那张卡沿用 .wv-card / .row 原骨架。 */
+.msg.sys.sys-cardsearch{cursor:pointer}
+.msg.sys.sys-cardsearch span{color:var(--text-2);transition:color .16s}
+.msg.sys.sys-cardsearch:active span{opacity:.62}
+@media (hover:hover){.msg.sys.sys-cardsearch:hover span{color:var(--text)}}
+
+/* ===================== v500 · 答题换题型：提问记录设置页三格概率（2026-12-24） =====================
+   你发的单选题 / 多选题，TA 作答前按概率换成文字题 / 多选 / 单选答。
+   三格沿用 .askh-back-types 那套（开关关掉时一起灰），第三格占满一行；窄屏收内距不横溢。 */
+.askh-ans-tset .askh-back-tf:last-child{grid-column:1/-1}
+@media (max-width:360px){
+  .askh-ans-tset{gap:5px}
+  .askh-ans-tset .askh-back-tf{padding:5px 6px;font-size:9px}
+  .askh-ans-tset .askh-back-pct input{width:38px}
+}
+
+/* ===================== v498 · 聊天页玻璃收口：系统一行 / 日期 / 转发卡 / 礼盒卡 / 正在输入（2026-12-24） =====================
+   用户：「为什么透明玻璃效果时有时无，比如聊天里中间的系统消息 不统一」。
+   病根：v491 的玻璃只罩了气泡、纸面卡与四张聊天卡，聊天页还有几类留在旧材质：
+     · .msg.sys span（系统提示／撤回／拍一拍／抽字符／信箱来信／纸飞机纸条／一起听）
+       底仍是 --card-2（半透白、不挂模糊、没有高光与软影）—— 就是用户看见的「时有时无」；
+     · .chat-day span 日期胶囊吃的是雪天主题霜玻璃（blur 10px / 另一副浓度），
+       开没开玻璃、换没换主题都不一样；
+     · .fwd-card 转发卡底是 --solid 实白、.giftbox-card 礼盒卡底是 --paper 实白，都没上玻璃；
+     · .msg-bubble.dots（正在输入）被 v491 的 :not(.dots) 排除在外。
+   收口口径（跟 v491 同一套令牌，不另造新色）：
+     · 小胶囊（系统一行、日期）：--paper × --glass-pct ＋ blur-2 ＋ 高光＋轻影；
+     · 聊天卡（转发、礼盒）：--paper × --glass-pct ＋ blur-2 ＋ shadow-2 ＋ 高光（同红包/礼物/外卖卡）；
+     · 正在输入：跟 TA 的气泡同族（--msg-in-bg × --glass-bub-pct ＋ blur ＋ 高光）。
+   关掉玻璃（data-glass="0"）时整段不命中，各自回到原来的实底／原有霜玻璃；
+   夜里用 --paper 深灰与低白高光，不另写死颜色。
+   ⚠ 不动字号、内距、圆角、雪天日期两枚雪花伪元素与一切交互钩子；
+     大表情气泡（.big-emoji）继续纯透明不套框（那是它本来的形，不是漏玻璃）。 */
+
+html[data-glass="1"] #app .msg.sys span,
+html[data-glass="1"] #app .chat-day span{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] #app .msg.sys span,
+html[data-theme="night"][data-glass="1"] #app .chat-day span{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+
+html[data-glass="1"] #app .fwd-card,
+html[data-glass="1"] #app .giftbox-card{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 74%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] #app .fwd-card,
+html[data-theme="night"][data-glass="1"] #app .giftbox-card{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+
+html[data-glass="1"] #app .msg-bubble.dots{
+  background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) var(--glass-bub-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, rgba(255,255,255,.42), rgba(255,255,255,0) 56%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] #app .msg-bubble.dots{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+
+/* 不支持背景模糊：玻璃退成 94% / 92% 近实底，字必须压得住 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] #app .msg.sys span,
+  html[data-glass="1"] #app .chat-day span,
+  html[data-glass="1"] #app .fwd-card,
+  html[data-glass="1"] #app .giftbox-card{
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+  html[data-glass="1"] #app .msg-bubble.dots{
+    background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) 92%, transparent);
+  }
+}
+
+
+/* ===================== v500 · 字卡库长按卡片进批量多选（2026-12-24） =====================
+   用户：「字卡库里长按字卡无法进入批量管理模式」。
+   组内文字卡／图片卡长按 500ms（桌面右键同路）＝进多选并挑上这一张；
+   语音条长按仍是改名／删除。长按期间别让系统起文字选择与原生菜单。 */
+.lib-cards .lib-card,.lib-cards .lib-img,.lib-cards .lib-voice{
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;
+}
+
+/* ===================== v501 · 美化设置与装扮权限收拾（2026-12-24） =====================
+   用户：「美化设置里的【装扮权限】和美化设置这个页面都设计的非常杂乱不方便使用」。
+   病根：① 首页专用的「透明玻璃」大卡与「怎么用」卡被 placeApHead 搬进滚动区后，
+   切到每一个页签（页面/主题/方案/装扮权限…）都顶在最上面，首屏几乎全是它们；
+   ② 九枚页签挤在一个大胶囊里，组线/组名偏重；③ 装扮权限 hero 三行行高偏松、
+   节题与卡片间距大、说明字太长。
+   改法：只动排布与密度，DOM / id / data-tk / 文案语义与折叠钩子都留着：
+     · 透明玻璃与用法卡只在首页（聊天页签）出现（.ap-not-home 收起）；
+       玻璃卡收成两行（开关一行、滑杆一行）；
+     · 页签条去掉组间横线、收小 padding 与按钮高度，仍保持 5+4 两行；
+     · 装扮权限 hero 概率/间隔并排紧凑，节题/卡片/池子/输入区间距收紧；
+       360 以下概率/间隔改单列，320 以下加行说明折满一行，不横溢。 */
+.pane-page .sheet-tabs.ap-tabs-g{
+  margin:0 12px 8px;padding:4px 5px;gap:2px;row-gap:2px;border-radius:14px;align-items:center;
+}
+.ap-tabs-g .tab-brk{flex:0 0 100%;height:0;border-top:0;margin:0}
+.ap-tabs-g .tab-glab{min-height:30px;padding:0 4px 0 3px;font-size:10px;letter-spacing:.06em}
+.ap-tabs-g > button{min-height:30px;padding:5px 9px;font-size:12px}
+.pane-page.ap-not-home #apGlassCard,
+.pane-page.ap-not-home #apGuide,
+.pane-page.ap-not-home #apGuideMore{display:none!important}
+.ap-glass{margin:0 12px 10px;padding:0 12px 2px;border-radius:12px}
+.ap-glass .row{padding:9px 0;gap:10px;align-items:center}
+.ap-glass .ap-glass-on .k{flex:1 1 auto;min-width:0}
+.ap-glass .ap-glass-pct .k{flex:0 0 auto;white-space:nowrap;color:var(--text-2);font-size:12px}
+.ap-glass .ap-glass-pct .lk-range{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px}
+.ap-glass .ap-glass-pct .lk-rv{flex:0 0 auto;min-width:34px;text-align:right}
+.pane-page .ap-tab-desc{margin:0 14px 8px;font-size:11.5px}
+.pane-page .ap-guide,.pane-page .ap-guide-more{margin:0 12px 10px}
+.sheet-full .lk-top{gap:6px;margin-bottom:8px}
+.sheet-full .lk-pv{margin-bottom:10px}
+.dk-hero{padding:2px 12px 4px;border-radius:14px}
+.dk-hero > .row{padding:10px 0}
+.dk-knobs{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:0 12px}
+.dk-knobs .row{padding:8px 0;border-bottom:0!important}
+.dk-knobs .k{display:block;font-size:11.5px;line-height:1.35}
+.dk-knobs .k small{display:block;margin-top:1px}
+.dk-knobs .num{gap:4px}
+.dk-knobs .num .input{width:52px;min-width:0;padding-left:6px;padding-right:4px;text-align:center}
+.dk-testrow{padding:10px 0 8px;gap:8px}
+.dk-testrow .hint{flex:1 1 120px;font-size:10.5px}
+#dkWrap > .dm-sec{margin:16px 0 8px;font-size:13px;letter-spacing:.04em}
+.dk-item{padding:11px 13px 12px;margin-top:10px;border-radius:14px}
+.dk-head{padding-bottom:8px;gap:8px}
+.dk-pool{gap:8px}
+.dk-thumb .dk-use{width:50px;height:50px}
+.dk-sub{margin:11px 0 6px;font-size:10.5px;letter-spacing:.05em}
+.dk-addrow{margin-top:10px;gap:6px}
+.dk-addrow.dk-batchrow .dk-batch{min-height:52px}
+@media (max-width:360px){
+  .dk-knobs{grid-template-columns:1fr}
+  .dk-knobs .row{padding:6px 0}
+  .ap-glass .ap-glass-on .k small{display:block}
+}
+@media (max-width:340px){
+  #dkWrap .dk-addrow .hint{flex:1 1 100%;margin-top:0}
+}
+
+/* ===================== v502 · 题库单选/多选答案可快捷存入字卡库（2026-12-24） =====================
+   用户：「提问功能题库里的单选多选题答案要可以快捷存入字卡库」（侧边栏里聊天用的字卡库）。
+   列表行「存字卡」一键把整题答案存进公用字卡·主字卡组「题库答案」；摊开的只读答案里
+   每句带一枚「存」（只挑其中一句），底下再给一枚「全部存进字卡库」。
+   小钮都压在 10px 以内进窄行，320 下不把题面/答案撑出横溢。 */
+.askh-bank-opt{align-items:flex-start}
+.askh-bank-opt > span{flex:1 1 auto;min-width:0}
+.askh-bank-optb{
+  flex:0 0 auto;appearance:none;border:0;background:var(--card);border-radius:6px;
+  padding:1px 6px;margin:-1px 0 0 2px;font-family:var(--f-sans);font-size:9.5px;
+  line-height:1.4;color:var(--text-3);cursor:pointer;-webkit-tap-highlight-color:transparent;
+}
+.askh-bank-optb:active{background:var(--tint);color:var(--text)}
+.askh-bank-optfoot{
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding-top:5px;margin-top:2px;border-top:1px solid var(--edge-hair);
+}
+.askh-bank-optfoot > span{
+  flex:1 1 auto;min-width:0;font-family:var(--f-sans);font-size:9.5px;line-height:1.4;color:var(--text-4);
+}
+.askh-bank-optfoot .askh-bank-b{flex:0 0 auto;white-space:nowrap}
+@media (max-width:360px){
+  .askh-bank-l2{gap:6px}
+  .askh-bank-b{padding:2px 5px}
+  .askh-bank-optb{padding:1px 4px}
+  .askh-bank-optfoot > span{font-size:9px}
+}
+
+/* ===================== 语音气泡带引用（2026-12-24，v498 同族） =====================
+   引用后录语音 / TA 自动引用落到语音回复上：语音气泡是 flex 横排，
+   引用块必须独占第一行，否则会挤在播放键前面。 */
+.msg-bubble.voice.has-quote{flex-wrap:wrap;min-width:150px}
+.msg-bubble.voice.has-quote .msg-quote{flex:0 0 100%;width:100%;margin:0}
+
+
+/* ===================== v503 · 字卡库：抽屉条常显 · 列表头部收顺（2026-12-24） =====================
+   用户：「字卡库的 UI 还是设计的非常杂乱，不方便使用，也不方便查看不同抽屉，
+   因为现在的 UI，用户根本就不知道还有其他抽屉」。
+   改法：① 抽屉条不再折叠进摘要卡——标题、只数、当前用法、切换/同时、管理抽屉、
+   所有抽屉芯片与「＋ 新建抽屉」一路常显；只有一个抽屉时再说明怎么新建。
+   ② 专属书先放「这一位」与取卡总闸，再往下才是抽屉与分类。③「＋ 新建分组」挪到
+   列表上方工具条，长列表也不用滚到底。④ 取卡比例收成轻一行，不再与抽屉抢「TA 取卡」。 */
+.lib-dwbar{margin:12px 0 0;padding:10px 12px 10px;border:1px solid var(--edge-hair);border-radius:14px;background:var(--paper);box-shadow:var(--shadow-1)}
+.lib-dw-hd{display:flex;align-items:center;justify-content:space-between;gap:8px 10px;flex-wrap:wrap}
+.lib-dw-hdtxt{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.lib-dw-hdtxt b{font-family:var(--f-sans);font-size:13px;font-weight:600;letter-spacing:.08em;color:var(--text)}
+.lib-dw-num{display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:var(--tint);font-family:var(--f-mono);font-size:10px;color:var(--text-2)}
+.lib-dw-hdtxt small{font-family:var(--f-sans);font-size:11px;line-height:1.5;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.lib-dwtools{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:nowrap;margin-left:auto}
+.lib-dwbar .lib-dwmode{background:var(--card-2);border-radius:999px;padding:2px;box-shadow:inset 0 0 0 1px var(--edge-hair)}
+.lib-dwbar .lib-dwmode button{border-radius:999px;padding:4px 9px;font-size:11px}
+.lib-dwbar .lib-dwset{min-height:30px;padding:4px 10px;border-radius:999px;background:var(--card-2);box-shadow:inset 0 0 0 1px var(--edge-hair);font-size:11px;color:var(--text-2)}
+.lib-dwbar .lib-dwset:active{background:var(--tint);color:var(--text)}
+.lib-dwbar .lib-dwlist{margin-top:10px;padding:2px 2px 4px;gap:8px}
+.lib-dwbar .lib-dw{min-height:46px;padding:7px 12px;border-radius:12px;background:var(--card-2);border-color:var(--edge-hair);display:block;flex:0 0 auto;transition:background .16s var(--ease-out),border-color .16s var(--ease-out),box-shadow .16s var(--ease-out)}
+.lib-dwbar .lib-dw .n{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--text-2);white-space:nowrap}
+.lib-dwbar .lib-dw small{margin-top:3px;font-family:var(--f-mono);font-size:10px;letter-spacing:.02em;color:var(--text-3)}
+.lib-dwck{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--paper);font-style:normal;font-size:9px;color:var(--text)}
+.lib-dwbar .lib-dw.on{background:var(--tint);border-color:var(--edge-strong);color:var(--text);box-shadow:inset 0 0 0 1px var(--edge-strong),var(--shadow-1)}
+.lib-dwbar .lib-dw.on .n{color:var(--text);font-weight:600}
+.lib-dwbar .lib-dw.on small{color:var(--text-2)}
+.lib-dwbar .lib-dwadd{min-width:92px;border-style:dashed;border-color:var(--edge-strong);background:transparent;color:var(--text-2);text-align:center}
+.lib-dwbar .lib-dwadd .n{justify-content:center;font-size:11.5px;font-weight:500}
+.lib-dwbar .lib-dwhint{margin:7px 0 0;font-family:var(--f-sans);font-size:11px;line-height:1.7;color:var(--text-3)}
+
+/* 专属书：先选「这一位」与取卡总闸，再往下看抽屉 */
+.lib-whorow{padding:12px 2px 0}
+.lib-src{padding:9px 2px 0}
+.lib-body .lib-cats{margin-top:14px}
+.lib-sortrow{margin:10px 0 0;flex-wrap:wrap;row-gap:6px}
+.lib-sortrow .lib-new{margin:0 0 0 auto;width:auto;min-height:30px;padding:5px 11px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;background:var(--paper);border:1px solid var(--edge-hair);box-shadow:var(--shadow-1);font-size:11px;letter-spacing:.03em;color:var(--text-2)}
+.lib-sortrow .lib-new:active{background:var(--tint);color:var(--text)}
+.lib-body .lib-blist{margin-top:10px}
+/* 取卡比例那一行收成轻一点的一行字，别跟「抽屉」抢标题 */
+.lib-bookpct{margin:8px 0 0}
+.lib-pctbtn{background:transparent;border:0;padding:3px 2px;box-shadow:none;color:var(--text-3);gap:8px}
+@media (hover:hover){.lib-pctbtn:hover{background:var(--tint)}}
+@media (max-width:360px){
+  .lib-dw-hdtxt small{white-space:normal}
+  .lib-sortrow .lib-new{padding:5px 9px;font-size:10.5px}
+}
+
+/* ===================== v502 · 全站玻璃再收口：设置卡 / 商城 / 外卖 / 电台 / 记录卡（2026-12-24） =====================
+   用户：「你查一下还有哪里的UI不像透明玻璃需要优化」。
+   前两轮（v491/v498）罩住了聊天气泡、主要纸面卡与几张聊天卡；逐页扫了一遍，
+   还留着一批「实白纸卡／半透但没模糊」的组件：
+     · 设置页与弹层里的 .pcard（回复设置、外观九页、权限、功能开关、免打扰、备份…），
+       连美化首页的「透明玻璃」卡自己都是实白底（.ap-glass 也是 .pcard）；
+     · 外观页的用法卡 .ap-guide 与迷你预览壳 .lk-pvp；
+     · 字卡库三本册子页签 .lib-head .lib-tab 与批量操作条 .lib-dwbar；
+     · 商城页 .shop-context / .shop-search / 两列商品卡 .shop-item、详情 .gd-hero/.shop-detail-main；
+     · 外卖页 .takeout-context / 菜单卡 #takeoutPanel.wm-page .wm-item / 底栏 .wm-foot / 空态卡；
+     · 精神体手账 .sp-papers、联络人页页签条 .pf-tabs、电台页 .rd-hero/.rd-chan/.rd-host-edit/.rd-msg；
+     · 占卜历史 .dvhist-item、装扮权限 .dk-item、聊天统计 .st-tile/.st-sec/.st-rank、通话记录 .cl-rec、
+       经期 .pd-hero/.pd-cal/.pd-set/.pd-nudge、导出聊天 .ex-chat-row、开屏须知 .hello-card、敲门卡。
+   口径还是 v491/v498 同一套令牌：--paper × --glass-pct ＋ blur-2 ＋ 斜高光 ＋ shadow-2/highlight；
+   小卡与胶囊行用 shadow-1；电台消息气泡跟聊天气泡同族（--glass-bub-pct）；
+   外卖店头保留品牌暖色（--shop-soft 掺进玻璃底），不丢店的颜色。
+   夜里换低白高光；@supports 无 backdrop-filter 兜底 94%/92%；
+   data-glass="0" 时整段不命中，照旧回到各组件原来的实底/半透底。
+   ⚠ 只用 html[data-glass="1"] :is(...)（不挂 #app）——裸页签样式（如 .pfpage[data-pf-tabs="bare"]）
+     和整页壳里的去底规则（.sheet-full #dkWrap > .dk-hero）要能继续压过它；
+     不动字号/内距/圆角/布局钩子。 */
+
+html[data-glass="1"] :is(
+  .pcard, .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
+  .shop-context, .shop-search, .shop-panel .shop-item,
+  .shop-detail .gd-hero, .shop-detail-main,
+  .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
+  #takeoutPanel.wm-page .wm-now > .wm-now-empty,
+  .sp-papers, .pf-tabs,
+  .rd-hero, .rd-chan, .rd-host-edit,
+  .dvhist-item, .dk-item,
+  .st-tile, .st-sec, .st-rank, .cl-rec,
+  .pd-hero, .pd-cal, .pd-set, .pd-nudge,
+  .ex-chat-row, .hello-card, .cx-knock-card, .df-cal
+){
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
+}
+/* 小卡、胶囊行、列表卡只托一层轻影，不把整页压成重投影 */
+html[data-glass="1"] :is(
+  .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
+  .shop-context, .shop-search, .shop-panel .shop-item,
+  .shop-detail .gd-hero,
+  .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
+  .pf-tabs, .rd-chan, .rd-host-edit,
+  .dvhist-item, .dk-item,
+  .st-tile, .st-sec, .st-rank, .cl-rec,
+  .pd-set, .pd-nudge, .ex-chat-row, .hello-card
+){
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+
+/* 夜里：高光收成低白一档（纸底已由 --paper 深灰给出） */
+html[data-theme="night"][data-glass="1"] :is(
+  .pcard, .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
+  .shop-context, .shop-search, .shop-panel .shop-item,
+  .shop-detail .gd-hero, .shop-detail-main,
+  .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
+  #takeoutPanel.wm-page .wm-now > .wm-now-empty,
+  .sp-papers, .pf-tabs,
+  .rd-hero, .rd-chan, .rd-host-edit,
+  .dvhist-item, .dk-item,
+  .st-tile, .st-sec, .st-rank, .cl-rec,
+  .pd-hero, .pd-cal, .pd-set, .pd-nudge,
+  .ex-chat-row, .hello-card, .cx-knock-card, .df-cal
+){
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+
+/* 外卖店头：品牌暖色不丢，掺进玻璃底（不是纯白纸面） */
+html[data-glass="1"] #takeoutPanel .wm-shop-hd,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-shop-hd{
+  background-color: color-mix(in srgb, var(--shop-soft, var(--paper-2)) 30%,
+    color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent));
+  background-image:
+    radial-gradient(120% 140% at 0% 0%, rgba(255,255,255,.45), rgba(255,255,255,0) 56%),
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 74%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] #takeoutPanel .wm-shop-hd,
+html[data-theme="night"][data-glass="1"] #takeoutPanel.wm-page .wm-shop-hd{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.08), rgba(255,255,255,0) 58%);
+}
+
+/* 电台页的对话气泡：跟聊天气泡同一副玻璃（我这一侧吃 --msg-out-bg） */
+html[data-glass="1"] #app .rd-msg{
+  background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) var(--glass-bub-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, rgba(255,255,255,.42), rgba(255,255,255,0) 56%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] #app .rd-msg.is-me{
+  background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) var(--glass-bub-pct, 72%), transparent);
+  color: var(--msg-out-ink, #272727);
+}
+html[data-theme="night"][data-glass="1"] #app .rd-msg{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+
+/* 不支持背景模糊：玻璃退成 94% / 92% 近实底，字必须压得住 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] :is(
+    .pcard, .ap-guide, .lib-dwbar, .lib-head .lib-tab, .lk-pvp,
+    .shop-context, .shop-search, .shop-panel .shop-item,
+    .shop-detail .gd-hero, .shop-detail-main,
+    .takeout-context, #takeoutPanel.wm-page .wm-item, #takeoutPanel.wm-page .wm-foot,
+    #takeoutPanel.wm-page .wm-now > .wm-now-empty,
+    .sp-papers, .pf-tabs,
+    .rd-hero, .rd-chan, .rd-host-edit,
+    .dvhist-item, .dk-item,
+    .st-tile, .st-sec, .st-rank, .cl-rec,
+    .pd-hero, .pd-cal, .pd-set, .pd-nudge,
+    .ex-chat-row, .hello-card, .cx-knock-card, .df-cal
+  ){
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+  html[data-glass="1"] #takeoutPanel .wm-shop-hd,
+  html[data-glass="1"] #takeoutPanel.wm-page .wm-shop-hd{
+    background-color: color-mix(in srgb, var(--shop-soft, var(--paper-2)) 30%,
+      color-mix(in srgb, var(--paper) 94%, transparent));
+  }
+  html[data-glass="1"] #app .rd-msg{
+    background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) 92%, transparent);
+  }
+  html[data-glass="1"] #app .rd-msg.is-me{
+    background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) 92%, transparent);
+  }
+}
+
+/* ===================== v504 · 侧边栏文字长度统一（2026-12-24） =====================
+   用户：「侧边栏里的功能名称和描述文字长度不统一，怎么统一？」
+   文案统一到同一副尺（js/app.js GROUPS）：
+     · 名称 2~5 个字（含英文/数字按半字宽算，视觉宽度 ≤ 6 字）；
+     · 描述 8~11 个字（汉字宽），两段用「 · 」隔开、至多两段，不写长句；
+     · 一条描述一行能读全，三四百宽的抽屉里不折行、不截断。
+   这里再补一道版式兜底：名称与描述都锁单行，真遇到超长（英文/用户字体放大）
+   就省略号截尾而不是换行把行撑高，行高与箭头位置才永远齐。
+   ⚠ 只认抽屉里的行（.drawer-list）；「设置 → 这台设备」的 .dv-row 不吃这一条。 */
+.drawer-list .drawer-item .dl{
+  display:block;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.drawer-list .drawer-item .dl small{
+  display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }

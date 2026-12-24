@@ -32,7 +32,12 @@
      每 60ms 重合成一遍整页（渐变底＋雪层＋毛玻璃）就是纯掉帧。
      用户（iPhone 15 Pro Max）「点输入框掉帧」——这一路在 iOS 上关掉。 */
   var ANDROID = /Android/i.test(String(navigator.userAgent || ''));
-  var layoutCache = 0;   /* 布局视口高（dvh）的缓存：键盘动画里它不变，别每帧量一遍 */
+  /* 2026-12-23（iPhone 17 Pro Max · iOS 27.2.1 主屏 PWA，言字卡／序字卡／yanio 同一病根）：
+     布局视口高（100dvh）**每帧现读**，不再缓存。resizes-content 内核弹键盘时会把
+     100dvh 一起缩掉；缓存着旧高度去减当前 visualViewport，会先算出一份假 --xzk-kb
+     （≈键盘高），等缓存失效又归零 —— 壳高一上一下，肉眼就是「页面上拉抽搐一下」。
+     现读之后 --xzk-kb 恒等于「可视区收缩 − 布局视口收缩」，只补浏览器没让出的那一截；
+     转屏／工具栏伸缩靠探针本身跟着变，不需要缓存与手工失效。 */
   /* 「有输入焦点时版面有没有矮掉」用的基准（2026-12-03）。
      adjustResize 型 ROM（不少安卓 WebView／APK）会把布局视口与
      visualViewport 一起缩小：底栏本来就被顶到键盘上方，px 恒为 0、
@@ -66,10 +71,8 @@
   (document.body || root).appendChild(probe);
 
   function dynamicHeight() {
-    if (layoutCache > 0) return layoutCache;
     var h = probe.getBoundingClientRect().height;
-    layoutCache = h > 0 ? h : (window.innerHeight || 0);
-    return layoutCache;
+    return h > 0 ? h : (window.innerHeight || 0);
   }
 
   /* 安卓 WebView 的老毛病（2026-11-26 红米 K80 APK）：键盘弹起／收起之后
@@ -102,6 +105,25 @@
     requestAnimationFrame(function () {
       requestAnimationFrame(restore);
     });
+  }
+  /* 重画兜底改成「停稳后补一次」（2026-12-20，用户：「点击底部输入栏，打开手机键盘时，
+     屏幕左上方会闪屏」）：键盘起落里 --xzk-kb 会连着变好几拍（浏览器逐帧、原生探针
+     分拍报），以前每一拍都 kick 一次 —— body 反复被抬成独立合成层再拆回去，整棵树
+     每遍都要重新光栅化，GPU 机上每一遍都可能冒一帧（顶栏那几枚毛玻璃钮 / 左上角先
+     重建那块最显眼）。现在只在最后一拍读数落定 180ms 后补一次；读数一直不停（个别
+     ROM 来回抖）最多 700ms 也强制补一次，K80 那条「键盘起落之后整页只剩底色」的
+     兜底不落空。 */
+  var kickT = 0, kickDue = 0;
+  function queueKick() {
+    var now = Date.now();
+    if (!kickDue) kickDue = now + 700;
+    clearTimeout(kickT);
+    var wait = Math.max(0, Math.min(180, kickDue - now));
+    kickT = setTimeout(function () {
+      kickT = 0;
+      kickDue = 0;
+      kickRepaint();
+    }, wait);
   }
 
   /* 补偿像素真变了才广播给挂在键盘上的就地面板，让它们按新可见高重画；
@@ -138,14 +160,15 @@
       var inner = innerAll;
       var vh = Number(vv.height) || layoutH;
       var off = Number(vv.offsetTop) || 0;
-      /* ① 老口径：可视区下缘到布局视口下缘的那一截（被键盘盖住的）。
-         ② iPhone 独立窗口（加到主屏）：iOS 26 下 100dvh 不跟键盘缩，
-            innerHeight 缩了而 dvh 没缩 —— 这时 ① 恒等于 0（键盘明明弹着，
-            算出来 0，壳不缩，「写给 X 的话」连同页脚被键盘压住）。
-            只有差得明显（>90px）才认它，浏览器工具栏动画、捏合缩放都在几十像素里。
-         ⚠ 两条取最大；别把 ① 换成 dvh−vv.height（没减 offsetTop）——
-           iOS 把页面往上推时那一式会多扣一整屏，壳底下凭空空出一块。 */
-      px = Math.round(layoutH - vh - off);
+      /* ① 统一不变量：--xzk-kb 只补「可视区收缩 − 布局视口收缩」＝浏览器没让出的那截。
+         layoutH 是本帧现读的 100dvh；resizes-content 内核已经把 100dvh 缩到可视带，
+         这一式恒 0，CSS 的 min(100dvh - --xzk-kb, 100%) 自己就位，绝不双扣。
+         ⚠ 别把 ① 换成 dvh−vv.height（没减 offsetTop）——
+           iOS 把页面往上推时那一式会多扣一整屏，壳底下凭空空出一块。
+         ② iPhone 独立窗口（加到主屏）：100dvh 不跟键盘缩、innerHeight 缩了 ——
+            这时 ① 恒等于 0（键盘明明弹着，壳不缩，「写给 X 的话」连同页脚被键盘压住）。
+            只有差得明显（>90px）才认它，浏览器工具栏动画、捏合缩放都在几十像素里。 */
+      px = Math.max(0, Math.round(layoutH - vh - off));
       var byInner = Math.round(layoutH - Math.min(layoutH, inner));
       if (byInner > 90) px = Math.max(px, byInner);
       /* ③ 原生报的键盘高（荣耀 MagicOS／Nova13 APK：①②都量不到差）。
@@ -230,7 +253,7 @@
       }
       scheduleSettle();
     }
-    if (was >= 0 && ANDROID) kickRepaint();
+    if (was >= 0 && ANDROID) queueKick();
   }
 
   /* 停稳后的补滚＋光标归位（合并同一拍的多次变化） */
@@ -314,8 +337,14 @@
      说明这一块由 --xzk-kb 的壳高负责（弹层都长在 .app 里），什么都不做。
      visibleBottom 只有量具会传：真机上取 visualViewport 的下缘。 */
   function visibleBottomNow() {
-    if (vv) return vv.height + (vv.offsetTop || 0);
-    return window.innerHeight || 0;
+    var bot = vv ? (vv.height + (vv.offsetTop || 0)) : (window.innerHeight || 0);
+    /* 原生报了键盘高（--xzk-kb）但 visualViewport 没跟着缩的 ROM（荣耀 X50／Nova13 那批）：
+       vv 下缘还是整屏底，照它算「框露着」就不会往上滚——再拿布局高扣掉键盘夹一道。 */
+    if (kb > 0) {
+      var full = dynamicHeight();
+      if (full > 0) bot = Math.min(bot, full - kb);
+    }
+    return bot;
   }
   function ensureVisible(el, visibleBottom) {
     el = el || document.activeElement;
@@ -419,14 +448,11 @@
       try {
         /* vv 的 scroll 在键盘动画／滚聊天时一帧好几发，喂给同一个 scheduler
            只会把量测排满；高度变化 resize 一定报，scroll 这条索性不挂。 */
-        vv.addEventListener('resize', function () {
-          layoutCache = 0;   /* 转屏／浏览器工具栏伸缩时布局高真会变 */
-          schedule();
-        });
+        vv.addEventListener('resize', schedule);
       } catch (e) {
-        vv.onresize = function () { layoutCache = 0; schedule(); };
+        vv.onresize = schedule;
       }
-      window.addEventListener('resize', function () { layoutCache = 0; schedule(); });
+      window.addEventListener('resize', schedule);
       /* iOS 独立窗口里键盘弹起后页面会被往上推（只有 visualViewport 的 scroll，
          高度可能不再变）：不挂这一路，measure 就停在「没键盘」那一拍上。
          schedule 自带一帧去重、measure 读数没变就不写入，连发也不会抖。 */
@@ -456,7 +482,6 @@
         else if (editable(document.activeElement)) startTrack();
       });
       window.addEventListener('orientationchange', function () {
-        layoutCache = 0;
         setTimeout(schedule, 250);
       });
       /* ---------- 浏览器全屏模式的键盘（2026-12-04 红米 K80 Chrome）----------

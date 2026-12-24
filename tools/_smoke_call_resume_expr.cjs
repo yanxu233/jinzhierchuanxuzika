@@ -169,6 +169,7 @@ function getJSON(p) {
        这里把档位钉在 follow（chatMode=boost → classic），测的仍是「点一下小卡展开」；
        deco 档的行为由 A11b 那条反向对照单独守。 */
     await ev(`XZ.callFloatSetStyle ? XZ.callFloatSetStyle('follow') : 'classic'`);
+    await ev(`XZ.callSet({ chatMode: 'boost' })`);   /* 2026-12-23 出厂默认改回 decor（不主动开口）；follow 要 classic 得钉在说话档 */
 
     /* ================= A. 刷新接回：落聊天页＋浮标小卡 ================= */
     console.log('  -- A. 刷新接回落聊天页 --');

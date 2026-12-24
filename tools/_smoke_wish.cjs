@@ -501,6 +501,98 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
     ok('整店：form=shop、没有菜、卡上画店招', f3 && f3.m.wish.form === 'shop' && f3.m.wish.items.length === 0 &&
       await ev(`!!document.querySelector('.wish-stage-shop')`), f3 && JSON.stringify({ f: f3.m.wish.form }));
 
+    /* 2026-12-24 用户：「分享外卖店铺，聊天里卡片里的内容显示不全」——
+       通用 .wish-stage svg 把 24 格店招撑成 132×132，112px 舞台上下都裁。 */
+    const fitShop = await ev(`(function(){
+      var cards=document.querySelectorAll('.view.cx .wish-card');
+      var c=cards[cards.length-1];
+      var st=c&&c.querySelector('.wish-stage-shop');
+      var svg=st&&st.querySelector('.wish-shop-ico svg');
+      var nm=st&&st.querySelector('.wish-shop-nm'), mt=st&&st.querySelector('.wish-shop-mt');
+      if(!st||!svg||!nm||!mt) return null;
+      var sr=st.getBoundingClientRect(), vr=svg.getBoundingClientRect(),
+          nr=nm.getBoundingClientRect(), mr=mt.getBoundingClientRect();
+      function inside(r){ return r.top>=sr.top-0.5 && r.bottom<=sr.bottom+0.5; }
+      return { sw:Math.round(vr.width), sh:Math.round(vr.height),
+        sc:st.scrollHeight, ch:st.clientHeight,
+        inSvg:inside(vr), inNm:inside(nr), inMt:inside(mr),
+        nm:nm.textContent, mt:mt.textContent };
+    })()`);
+    ok('整店店招完整不裁：图标 44px、店名与菜数都在舞台内',
+      fitShop && fitShop.sw === 44 && fitShop.sh === 44 && fitShop.inSvg && fitShop.inNm && fitShop.inMt &&
+      fitShop.sc <= fitShop.ch + 1, JSON.stringify(fitShop));
+
+    const fitDish = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.push('ta', '给你看看 · 粥', { kind:'wish', wish:{ domain:'takeout',
+        items:[{ name:'皮蛋瘦肉粥', art:'congee', fen:1800, qty:1 }],
+        shopId:'wms_porridge', shop:'阿婆粥铺', fen:1800, ask:0, status:'open', ts:Date.now() } }, cid);
+      XZ.touch();
+      return new Promise(function(res){
+        setTimeout(function(){
+          var cards=document.querySelectorAll('.view.cx .wish-card');
+          var c=cards[cards.length-1];
+          var st=c&&c.querySelector('.wish-stage'), svg=st&&st.querySelector('svg');
+          if(!st||!svg) return res(null);
+          var sr=st.getBoundingClientRect(), vr=svg.getBoundingClientRect();
+          res({ sw:Math.round(vr.width), sh:Math.round(vr.height),
+            inSvg:vr.top>=sr.top-0.5 && vr.bottom<=sr.bottom+0.5,
+            sc:st.scrollHeight, ch:st.clientHeight });
+        }, 500);
+      });
+    })()`);
+    ok('单菜兜底 SVG 也收进 112px 舞台（不再上下裁）',
+      fitDish && fitDish.sh === 96 && fitDish.inSvg && fitDish.sc <= fitDish.ch + 1, JSON.stringify(fitDish));
+
+    const tkEmoji = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.push('ta', '给你看看 · 粥 emoji', { kind:'wish', wish:{ domain:'takeout', form:'item',
+        items:[{ name:'皮蛋瘦肉粥', emoji:'🥣', fen:1800, qty:1 }],
+        shopId:'wms_porridge', shop:'阿婆粥铺', fen:1800, ask:0, status:'open', ts:Date.now() } }, cid);
+      XZ.touch();
+      return new Promise(function(res){
+        setTimeout(function(){
+          var cards=document.querySelectorAll('.view.cx .wish-card');
+          var c=cards[cards.length-1];
+          var st=c&&c.querySelector('.wish-stage'), art=st&&st.querySelector('.wish-tk-art');
+          if(!st||!art) return res(null);
+          var cs=getComputedStyle(art);
+          res({ fs: parseFloat(cs.fontSize), lh: cs.lineHeight, text: art.textContent.trim(),
+            h: Math.round(art.getBoundingClientRect().height) });
+        }, 500);
+      });
+    })()`);
+    ok('单菜 emoji 舞台按 56px 摆（不再继承正文 13.5px 缩成一点）',
+      tkEmoji && tkEmoji.fs === 56 && tkEmoji.text === '🥣' && tkEmoji.h >= 50, JSON.stringify(tkEmoji));
+
+    const longShop = await ev(`(function(){
+      var cid=XZ.contactId();
+      var nm='SupercalifragilisticexpialidociousRestaurantNameWithoutAnySpace';
+      XZ.push('ta', '给你看看 · 长店名', { kind:'wish', wish:{ domain:'takeout', form:'shop',
+        shop:nm, shopId:'wms_porridge', items:[], fen:0, ask:0, status:'open', ts:Date.now() } }, cid);
+      XZ.touch();
+      return new Promise(function(res){
+        setTimeout(function(){
+          var cards=document.querySelectorAll('.view.cx .wish-card');
+          var c=cards[cards.length-1];
+          var st=c&&c.querySelector('.wish-stage-shop'), name=c&&c.querySelector('.wish-shop-nm');
+          if(!st||!name) return res(null);
+          var cr=c.getBoundingClientRect(), nr=name.getBoundingClientRect();
+          var over=false;
+          c.querySelectorAll('*').forEach(function(el){
+            var r=el.getBoundingClientRect();
+            if(r.width>0 && (r.right>cr.right+1 || r.left<cr.left-1)) over=true;
+          });
+          res({ inCard:nr.left>=cr.left-0.5 && nr.right<=cr.right+0.5,
+            lines:Math.round(nr.height/24), h:Math.round(st.getBoundingClientRect().height), over:over,
+            sw:c.scrollWidth, cw:c.clientWidth });
+        }, 500);
+      });
+    })()`);
+    ok('整店长店名换行不出卡、舞台跟着撑高、无横溢',
+      longShop && longShop.inCard && longShop.lines >= 2 && longShop.h > 112 && !longShop.over &&
+      longShop.sw <= longShop.cw, JSON.stringify(longShop));
+
     console.log('\n=== [G] 群聊只给分享，不给求购 ===');
     const gid = await ev(`(function(){
       var g = XZ.addContact({ kind: 'group', name: '小群', members: [{ id: 'g1', name: '甲' }, { id: 'g2', name: '乙' }] });

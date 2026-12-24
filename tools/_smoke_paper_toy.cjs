@@ -85,7 +85,7 @@ function getJSON(p) {
   ok('paper：频率间隔＋关闭闸＋refresh', /function gapMin\(/.test(paper) && /GAP_KEY/.test(paper) && /function taOn\(/.test(paper) && /refresh: refresh/.test(paper));
   ok('paper：冷却按联系人各记一格', /GAP_KEY \+ ':' \+ \(cid/.test(paper));
   /* 2026-12-07：手动预览绕过「平时偶尔飞」，仍认权限与群聊。 */
-  ok('paper：ambientPlane 有 force 口，群聊不飞', /function spawnAmbientPlane\(force\)/.test(paper) && /!force && !on\(\)/.test(paper) && /isGroup/.test(paper));
+  ok('paper：ambientPlane 有 force 口，群聊不飞', /function spawnAmbientPlane\(force\)/.test(paper) && /!force && \(!on\(\) \|\| !hasCopy\(cid\)\)/.test(paper) && /isGroup/.test(paper));
   ok('app：「TA 折纸飞机」行＋间隔格＋试飞', /id:\s*'taPaper', name:\s*'TA 折纸飞机'/.test(app) && /id="stPaperGapMin"/.test(app) && /id="stPaperTry"/.test(app));
   ok('app：「TA 折纸飞机」行＋概率格接 paperPct', /id="stPaperPct"/.test(app) && /stPaperPct:\s*'paperPct'/.test(app));
   ok('app：拨这一行的开关就重排钟', /r\.id === 'taPaper'[\s\S]{0,80}PaperToy\.refresh/.test(app));
@@ -97,6 +97,8 @@ function getJSON(p) {
   ok('CSS 折痕随 --f 浮出', /\.pt-crease\{[\s\S]{0,260}opacity:var\(--f,0\)/.test(css));
   ok('CSS 纸圈与接住弹动', /\.pt-hoop\{/.test(css) && /@keyframes ptHoopCatch/.test(css));
   ok('CSS 进篓关键帧', /@keyframes ptBasketHit/.test(css));
+  /* 2026-12-24 用户圈出摊开纸条卡右上角「ui 很奇怪」：去掉假折角灰三角（::before）。 */
+  ok('CSS 纸条卡无假折角灰三角（只留干净圆角纸面）', /\.pt-note-card-in\{/.test(css) && !/\.pt-note-card-in::before/.test(css));
 })();
 
 (async () => {
@@ -338,18 +340,31 @@ function getJSON(p) {
     await ev(`(function(){ var c=XZ.contact(XZ.contactId()); window.__ptGender=c.gender||''; c.gender='she'; window.__ptG=XZ.data.groups; XZ.data.groups=[{id:'g-pt-main', name:'纸飞机测试', category:'主字卡', scope:'public', cards:['【主字卡纸条】他今天也要好好吃饭。'], offCards:[], off:false}]; XZ.save(); })()`);
     const amb0 = await ev(`XZ.PaperToy.ambientPlane()`);
     ok('没有对局时能飞一架他的纸飞机', amb0 === true && (await ev(`XZ.PaperToy.ambientCount()`)) === 1);
-    const ambNote = await ev(`(function(){ var n=document.querySelector('.pt-amb .pt-note-tx'); var t=n?n.textContent:''; var p=XZ.pool('main', XZ.contactId(), XZ.contactId()); return {t:t,inMain:p.indexOf(t)>=0}; })()`);
-    ok('纸条内容从主字卡池抽', ambNote && ambNote.inMain === true && ambNote.t === '【主字卡纸条】他今天也要好好吃饭。', JSON.stringify(ambNote));
-    const ambSys = await ev(`(function(){ var ms=XZ.chat().msgs; var m=ms[ms.length-1]; return m?{from:m.from,text:m.text,toy:m.toy||'',noTa:m.noTa||0}:null; })()`);
-    ok('飞过来就在聊天落一条系统消息（没接住也看得到）',
+    const ambNote = await ev(`(function(){ var ms=XZ.chat().msgs; var m=ms[ms.length-1];
+      var b=document.querySelector('.pt-amb');
+      var p=XZ.pool('main', XZ.contactId(), XZ.contactId());
+      return {t:m.paperNote||'', inMain:p.indexOf(m.paperNote||'')>=0,
+        planeHas:!!b && (b.textContent.indexOf(m.paperNote||'')>=0 || b.innerHTML.indexOf(m.paperNote||'')>=0),
+        planeTxt:b?b.textContent:'',
+        planeNoNote:!!b && !b.querySelector('.pt-note, .pt-note-tx, .pt-note-hint')}; })()`);
+    ok('纸条内容从主字卡池抽（存在系统消息里）', ambNote && ambNote.inMain === true && ambNote.t === '【主字卡纸条】他今天也要好好吃饭。', JSON.stringify(ambNote));
+    ok('飞过来的纸飞机只是一架飞机（不挂纸条、不露任何字），点它才摊开纸条', ambNote && ambNote.planeHas === false && ambNote.planeTxt === '' && ambNote.planeNoNote === true, JSON.stringify(ambNote));
+    const ambSys = await ev(`(function(){ var ms=XZ.chat().msgs; var m=ms[ms.length-1]; return m?{from:m.from,text:m.text,toy:m.toy||'',noTa:m.noTa||0,paperNote:m.paperNote||''}:null; })()`);
+    ok('飞过来就在聊天落一条系统消息（没接住也看得到，但不直接露内容）',
       ambSys && ambSys.from === 'system' && /折了一张纸条飞过来/.test(ambSys.text) && ambSys.toy === 'paper' && ambSys.noTa === 1 &&
-      ambSys.text.indexOf(ambNote.t) >= 0, JSON.stringify(ambSys));
+      ambSys.text.indexOf(ambNote.t) < 0 && ambSys.paperNote === ambNote.t, JSON.stringify(ambSys));
     const ambWhy = await ev(`(function(){ var s=document.querySelector('.pt-say'); return s?s.textContent:''; })()`);
     ok('飞过来时说一句为什么折', /(折|飞)/.test(String(ambWhy)), String(ambWhy));
     await sleep(1600);
-    const ambDom = await ev(`(function(){ var ns=document.querySelectorAll('.msg.sys'); for(var i=0;i<ns.length;i++){ if(ns[i].textContent.indexOf('折了一张纸条飞过来')>=0) return ns[i].textContent; } return ''; })()`);
-    ok('系统消息真的显示在聊天里（没接住也在）', /折了一张纸条飞过来/.test(ambDom) && ambDom.indexOf(ambNote.t) >= 0, ambDom);
-    ok('系统行不改纸条原文里的「他」（标 noTa）', /她折了一张纸条飞过来/.test(ambDom) && ambDom.indexOf('「【主字卡纸条】他今天也要好好吃饭。」') >= 0, ambDom);
+    const ambDom = await ev(`(function(){ var ns=document.querySelectorAll('.msg.sys'); for(var i=0;i<ns.length;i++){ if(ns[i].textContent.indexOf('折了一张纸条飞过来')>=0) return {txt:ns[i].textContent,cls:ns[i].className,paper:ns[i].getAttribute('data-paper')||''}; } return null; })()`);
+    ok('系统消息真的显示在聊天里（没接住也在）', !!ambDom && /折了一张纸条飞过来/.test(ambDom.txt) && ambDom.txt.indexOf(ambNote.t) < 0 && /sys-paper/.test(ambDom.cls) && !!ambDom.paper, JSON.stringify(ambDom));
+    ok('系统行不改纸条原文里的「他」（标 noTa）', !!ambDom && /她折了一张纸条飞过来/.test(ambDom.txt), JSON.stringify(ambDom));
+    const ambPeek = await ev(`(function(){ var row=document.querySelector('.msg.sys.sys-paper[data-paper]'); if(!row) return null;
+      row.click(); var tx=row.nextElementSibling && row.nextElementSibling.querySelector('.paper-peek-tx');
+      var first=tx?tx.textContent:''; row.click();
+      var still=row.nextElementSibling && row.nextElementSibling.classList && row.nextElementSibling.classList.contains('paper-peek');
+      return {first:first,still:!!still}; })()`);
+    ok('点系统消息才摊开纸条原文，再点收起', ambPeek && ambPeek.first === ambNote.t && ambPeek.first.indexOf('他今天') >= 0 && !ambPeek.still, JSON.stringify(ambPeek));
     const ar = await ev(`(function(){ var b=document.querySelector('.pt-amb'); if(!b) return null; var r=b.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`);
     if (ar) { await mousePressed(ar.x, ar.y); await mouseReleased(ar.x, ar.y); }
     await sleep(180);
@@ -357,6 +372,10 @@ function getJSON(p) {
     ok('点一下接住，他说一句', /折的/.test(String(ambSay)), String(ambSay));
     const ambCardTx = await ev(`(function(){ var n=document.querySelector('.pt-note-card-tx'); return n?n.textContent:''; })()`);
     ok('接住摊开的纸条原文也不被称呼替换', ambCardTx === ambNote.t && ambCardTx.indexOf('他今天') >= 0, String(ambCardTx));
+    const ambCardCorner = await ev(`(function(){ var c=document.querySelector('.pt-note-card-in'); if(!c) return null;
+      var cs=getComputedStyle(c), ps=getComputedStyle(c,'::before');
+      return {radius:cs.borderTopRightRadius, before:ps.content}; })()`);
+    ok('摊开纸条卡右上角干净圆角、无 ::before 折角灰块', !!ambCardCorner && ambCardCorner.radius === '10px' && (ambCardCorner.before === 'none' || ambCardCorner.before === 'normal'), JSON.stringify(ambCardCorner));
     await sleep(620);
     ok('接住后自己收走', (await ev(`XZ.PaperToy.ambientCount()`)) === 0);
     await ev(`(function(){ XZ.data.groups=window.__ptG; delete window.__ptG; var c=XZ.contact(XZ.contactId()); c.gender=window.__ptGender||''; delete window.__ptGender; XZ.save(); })()`);

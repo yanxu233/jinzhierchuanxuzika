@@ -83,8 +83,8 @@ console.log('=== A. 源码判据 ===');
   ok('app：搜索类别与小窗摘要认擦雾', /if \(k === 'calm'\) return '擦雾';/.test(app) && /k === 'calm' \? '\[擦雾\] ' \+ \(m\.text \|\| ''\)/.test(app));
   ok('CSS：muse-views v361 段（卡与雾层）', /v361 · TA 陪你解压/.test(mvc) && /\.msg \.msg-bubble\.calmc\{/.test(mvc) && /\.calm-fog\{/.test(mvc));
   ok('CSS：winter v139 段（TA 那一圈与爪印）', /v139 · TA 也在雪里/.test(wcss) && /\.atmo \.atmo-pop\.atmo-ta\{/.test(wcss) && /\.atmo \.atmo-paw\{/.test(wcss));
-  ok('CSS：气泡皮肤排除名单补了 .calmc（winter 4 处 ＋ muse ≥7 处）', count(wcss, /:not\(\.calmc\)\)/g) === 4 && count(mvc, /:not\(\.calmc\)\)/g) >= 7,
-    { winter: count(wcss, /:not\(\.calmc\)\)/g), muse: count(mvc, /:not\(\.calmc\)\)/g) });
+  ok('CSS：气泡皮肤排除名单补了 .calmc（winter 4 处 ＋ muse ≥7 处）', count(wcss, /:not\(\.calmc\)/g) === 4 && count(mvc, /:not\(\.calmc\)/g) >= 7,
+    { winter: count(wcss, /:not\(\.calmc\)/g), muse: count(mvc, /:not\(\.calmc\)/g) });
   ok('calm.js：群聊／权限／夜间三道闸都在判定里', /if \(!cid \|\| groupOf\(cid\)\) return false;/.test(calm) && /XZ\.permOn\('calm', cid\)/.test(calm) && /XZ\.nightOn && XZ\.nightOn\(\)/.test(calm));
   ok('calm.js：点卡收口在 document 捕获段（与问卷卡同一课）', /document\.addEventListener\('click', function \(e\) \{[\s\S]*?closest\('\[data-calm-open\]'\)[\s\S]*?\}, true\);/.test(calm));
   /* ---- 通话里点卡被收掉（2026-12-05 用户：「玻璃点开会自动关闭啊，无法正常显示」） ----
@@ -613,11 +613,13 @@ const HELPERS = `(function(){
     console.log('\n=== E. 触发闸 ===');
     await ev(`localStorage.removeItem('xz-calm')`);
     const g1 = await ev(`(function(){ XZ.season.setWeather('clear'); return new Promise(function (res) { setTimeout(function () { res(XZ.Calm.fogNow()); }, 500); }); })()`);
-    ok('暖天写不了（雾只在冷天）', g1 === false, g1);
+    const g1k = await ev(`(function(){ var ms = XZ.chat().msgs, m = ms[ms.length - 1]; return { kind: m && m.calm && m.calm.kind, status: m && m.calm && m.calm.status }; })()`);
+    ok('暖天也能写（不再挑天气）：落的是雾玻璃', g1 === true && g1k.kind === 'fog' && g1k.status === 'wait', { g1: g1, g1k: g1k });
+    await ev(`(function(){ XZ.Calm.fogClose(); var ms = XZ.chat().msgs; for (var i = 0; i < ms.length; i++) if (ms[i].calm && ms[i].calm.status === 'wait') ms[i].calm.status = 'done'; localStorage.removeItem('xz-calm'); XZ.touch(); return 1; })()`);
     await ev(`XZ.season.setWeather('snow')`); await sleep(550);
     const g0 = await ev(`XZ.Calm.fogNow()`);
     await ev(`XZ.Calm.fogClose(); localStorage.removeItem('xz-calm'); var ms = XZ.chat().msgs, m = ms[ms.length - 1]; if (m.calm && m.calm.status === 'wait') { m.calm.status = 'done'; XZ.touch(); }`);
-    ok('正向对照：同一个冷天、账清了，写得下来', g0 === true, g0);
+    ok('正向对照：雪天、账清了，写得下来', g0 === true, g0);
     await ev(`XZ.permSet('calm', false, XZ.contactId())`);
     const g2 = await ev(`XZ.Calm.fogNow()`);
     await ev(`XZ.permSet('calm', true, XZ.contactId())`);
@@ -817,17 +819,19 @@ const HELPERS = `(function(){
     ok('点「写一句」：落一张擦雾卡（等着擦、库里那句在）', gFog.sheet === false && gFog.kind === 'calm' && gFog.status === 'wait' && gFog.hasText, gFog);
     await ev(`XZ.Calm.fogClose(); (function(){ var m = XZ.chat().msgs.filter(function(x){ return x.id === ${JSON.stringify(gFog.mid)}; })[0]; if (m && m.calm && m.calm.status === 'wait') { m.calm.status = 'done'; XZ.touch(); } return 1; })()`);
     await sleep(260);
-    /* 反向 1：晴天踩不到——按钮灰着，底下一句说为什么 */
+    /* 不挑天气：晴天小册按钮不灰；真点「踩一脚」自动切雪天并直接进场 */
     await ev(`XZ.season.setWeather('clear')`); await sleep(420);
     await ev(`XZ.openDrawer()`); await sleep(320);
     await ev(`document.querySelector('.drawer .dw-relax').click()`); await sleep(460);
     const gSun = await ev(`(function(){
-      var b = document.querySelector('.calm-sheet [data-calm-act="step"]');
-      var why = b && b.nextElementSibling;
-      return { dis: !!(b && b.disabled), why: why ? why.textContent : '' };
+      var acts = [].slice.call(document.querySelectorAll('.calm-sheet [data-calm-act]'));
+      return { n: acts.length, dis: acts.map(function (b) { return b.disabled; }), w: XZ.weather.weather() };
     })()`);
-    ok('反向：晴天「踩一脚」灰着，并写明没有可踩的', gSun.dis === true && /\u6ca1\u6709\u53ef\u8e29/.test(gSun.why), gSun);
-    await ev(`XZ.closeSheet()`); await sleep(200);
+    ok('晴天小册四行都不灰（不再按天气禁用）', gSun.n === 4 && gSun.dis.every(function (d) { return d === false; }) && gSun.w === 'clear', gSun);
+    await ev(`document.querySelector('.calm-sheet [data-calm-act="step"]').click()`); await sleep(420);
+    const gSun2 = await ev(`(function(){ return { w: XZ.weather.weather(), st: XZ.Calm.stepState(), sheet: !!document.querySelector('.calm-sheet') }; })()`);
+    ok('晴天真点「踩一脚」：自动切到雪天并直接进场', gSun2.w === 'snow' && gSun2.st.on === true && gSun2.sheet === false, gSun2);
+    await ev(`XZ.Calm.reset()`); await sleep(220);
     /* 反向 2：字卡库空着——写不了，写明「库还是空的」 */
     await ev(`XZ.season.setWeather('snow')`); await sleep(420);
     await ev(`(function(){ window.__keepGroups = XZ.data.groups; XZ.data.groups = []; XZ.openDrawer(); return 1; })()`);

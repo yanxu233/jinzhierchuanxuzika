@@ -154,11 +154,16 @@ function ok(name, cond, extra) {
 
     /* ---------- B. 占卜页：背景数据不重播牌面入场 ---------- */
     console.log('\n[B] 占卜页：背景 xz:data 不重播');
-    await ev(`(function(){ var c=XZ.contactId(); var s=XZ.xinxunOf(c);
-      s.divine={deck:'tarot', cards:[{deck:'tarot',i:'',name:'愚者',u:false},{deck:'tarot',i:'',name:'魔术师',u:true}]};
-      return 1; })()`);
     await ev(`location.hash='#/divine'; 1`);
-    await sleep(1400);
+    await sleep(1200);
+    /* v492：进页先到起卦屏，抽一手 2 张牌（挑两张）进结果屏 */
+    await ev(`(function(){var c=document.querySelector('#dvCount');c.value='2';c.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#dvStart').click();return 1;})()`);
+    for (let i = 0; i < 60 && !(await ev(`!!document.querySelector('.dv-slot')`)); i++) await sleep(100);
+    await ev(`(function(){var a=document.querySelectorAll('.dv-slot');a[0].click();return 1;})()`);
+    await sleep(120);
+    await ev(`(function(){var a=document.querySelectorAll('.dv-slot');a[1].click();return 1;})()`);
+    for (let i = 0; i < 80 && !(await ev(`!!document.querySelector('.dv-hand')`)); i++) await sleep(100);
+    await sleep(500);
     await ev(`(function(){ window.__mini = Array.prototype.slice.call(document.querySelectorAll('.dv-mini'));
       window.__an.length = 0; return window.__mini.length; })()`);
     await ev(`XZ.touch(); 1`);

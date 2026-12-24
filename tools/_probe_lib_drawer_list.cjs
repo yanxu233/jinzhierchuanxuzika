@@ -135,8 +135,8 @@ function ok(name, cond, extra) {
     /* 进字卡库 */
     await ev(`XZ.go('cards'); 1`);
     await waitReady(`!!document.querySelector('.view.lib .lib-blist')`);
-    /* 摊开抽屉条 */
-    await ev(`var t=document.querySelector('#libDwToggle'); if(t&&!t.closest('[hidden]')) t.click(); 1`);
+    /* 抽屉条常显，不必展开（旧折叠钮已撤） */
+    await ev(`(function(){ return !!document.querySelector('#libDwList .lib-dw[data-dw]'); })()`);
 
     const rows = () => ev(`JSON.stringify([].map.call(document.querySelectorAll('.lib-blist .lib-row .nm'), function(e){ return e.textContent.replace(/\\s+/g,'').replace(/置顶|可问/g,''); }))`).then(JSON.parse);
     const catN = () => ev(`(function(){var b=document.querySelector('#libCats button.on i'); return b?b.textContent:'';})()`);
@@ -185,7 +185,7 @@ function ok(name, cond, extra) {
     await ev(`document.querySelector('#libCats button[data-c="主字卡"]').click(); 1`);
     ok('点丙屉芯片', (await chip(ID.c)) === 'ok');
     const em2 = await emptyText();
-    ok('空抽屉空态', em2.indexOf('抽屉还是空的') >= 0 && em2.indexOf('改抽屉') >= 0, em2);
+    ok('空抽屉空态', em2.indexOf('抽屉还是空的') >= 0 && em2.indexOf('管理抽屉') >= 0, em2);
     ok('列表一行都没有', (await rows()).length === 0);
 
     console.log('\n[7] 页脚提示');

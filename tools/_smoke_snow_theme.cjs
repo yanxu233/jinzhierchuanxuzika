@@ -173,7 +173,7 @@ function getJSON(p) {
 
     const bubble = `document.querySelector('.msg.msg-in .msg-bubble')`;
     const outBub = `document.querySelector('.msg.msg-out .msg-bubble')`;
-    const viewBg = `getComputedStyle(document.querySelector('.view.cx')).backgroundImage`;
+    const viewBg = `getComputedStyle(document.querySelector('.view.cx > .cx-wall')).backgroundImage`;
     const bf = (sel) => `getComputedStyle(${sel}).backdropFilter || getComputedStyle(${sel}).webkitBackdropFilter`;
     const chipMask = `getComputedStyle(document.querySelector('.chat-day span'),'::before').maskImage || getComputedStyle(document.querySelector('.chat-day span'),'::before').webkitMaskImage`;
     const avaStyle = (sel) => `(function(){
@@ -185,6 +185,7 @@ function getJSON(p) {
     console.log('\nA 原样主题：不许有雪景与霜玻璃');
     await night(false);
     await ev(`XZ.skinSet('plain')`);
+    await ev(`XZ.glassSet({ on: false })`); await sleep(200);
     await setWx('none');
     const plainMavDay = String(await ev(avaStyle('.mav')));
     const plainTopAvaDay = String(await ev(avaStyle('.cx-ava')));
@@ -196,6 +197,7 @@ function getJSON(p) {
     ok('出厂缺键＝雪天', (await ev(`(function(){var had=('skin' in XZ.data.settings); var old=XZ.data.settings.skin; delete XZ.data.settings.skin; var v=XZ.skinOf(); if(had) XZ.data.settings.skin=old; else delete XZ.data.settings.skin; return v})()`)) === 'snow');
 
     console.log('\nB 雪天主题（昼）：霜林 + 霜玻璃气泡（跟天气解耦）');
+    await ev(`XZ.glassSet({ on: true })`); await sleep(200);
     await ev(`XZ.skinSet('snow')`);
     await sleep(250);
     const snowMavDay = String(await ev(avaStyle('.mav')));
@@ -213,11 +215,11 @@ function getJSON(p) {
        没有这一条，「none」可能只是选择器写错导致整段 CSS 没生效（量具空转）。 */
     const rev = JSON.parse(await ev(`(function(){
       var s=document.createElement('style'); s.id='xzOldBgProbe';
-      s.textContent='html[data-skin="snow"] .view.cx{background-image:url("/assets/winter/chat-snow.webp")!important}';
+      s.textContent='html[data-skin="snow"] .view.cx > .cx-wall{background-image:url("/assets/winter/chat-snow.webp")!important}';
       document.head.appendChild(s);
-      var withRule=getComputedStyle(document.querySelector('.view.cx')).backgroundImage;
+      var withRule=getComputedStyle(document.querySelector('.view.cx > .cx-wall')).backgroundImage;
       s.remove();
-      var without=getComputedStyle(document.querySelector('.view.cx')).backgroundImage;
+      var without=getComputedStyle(document.querySelector('.view.cx > .cx-wall')).backgroundImage;
       return JSON.stringify({withRule:withRule,without:without});
     })()`));
     ok('反向对照：旧铺图规则一注入就量到图', rev.withRule.includes('chat-snow.webp'), rev.withRule.slice(0, 80));
@@ -301,7 +303,7 @@ function getJSON(p) {
       var e=document.querySelector('.view.cx');
       e.style.setProperty('--cx-img','url("/icon-192.png")');
       document.documentElement.setAttribute('data-cx','user');
-      var v=getComputedStyle(e).backgroundImage;
+      var v=getComputedStyle(e.querySelector('.cx-wall')).backgroundImage;
       document.documentElement.removeAttribute('data-cx');
       e.style.removeProperty('--cx-img');
       return v;
@@ -332,6 +334,7 @@ function getJSON(p) {
     await ev(`document.documentElement.setAttribute('data-bg','user')`) ;
     await ev(`document.documentElement.removeAttribute('data-bg')`);
     await ev(`XZ.skinSet('plain')`);
+    await ev(`XZ.glassSet({ on: false })`); await sleep(250);
     ok('背景图撤干净', (await ev(viewBg)) === 'none', await ev(viewBg));
     ok('气泡模糊撤干净', (await ev(bf(bubble))) === 'none', await ev(bf(bubble)));
 
@@ -352,6 +355,7 @@ function getJSON(p) {
     await sleep(300);
 
     console.log('\nG 透明度滑杆（2026-11-21 用户：「现在的气泡无法调整透明度」）');
+    await ev(`XZ.glassSet({ on: true })`); await sleep(200);
     const setOpacity = async (v) => ev(`(function(){
       XZ.data.settings.look = XZ.data.settings.look || {};
       XZ.data.settings.look.ext = XZ.data.settings.look.ext || {};
@@ -360,16 +364,16 @@ function getJSON(p) {
       return 1;
     })()`);
     await setOpacity(100);
-    /* 100% ＝「用主题给的那个色原样」——它本身就是半透的（rgba .92），
-       所以这里只能比相对值：滑杆是在这个基准上再乘一档。 */
+    /* 2026-12-23 全站透明玻璃默认开：滑杆在玻璃浓度上再乘一档，
+       100% ＝ 默认玻璃那档（--msg-in-bg .92 × 72% ≈ .66）。 */
     const a100 = alphaOf(String(await ev(`getComputedStyle(${bubble}).backgroundColor`)));
-    ok('滑到 100% ⇒ 回到主题底色那一档', a100 > .85, String(a100));
+    ok('滑到 100% ⇒ 回到默认玻璃那一档', a100 > .55 && a100 < .80, String(a100));
     await setOpacity(60);
     const a60 = alphaOf(String(await ev(`getComputedStyle(${bubble}).backgroundColor`)));
     ok('滑到 60% ⇒ 是 100% 那一档的 0.6 倍', Math.abs(a60 / a100 - .60) < .05, String(a60));
     await setOpacity(null);
     const aBack = alphaOf(String(await ev(`getComputedStyle(${bubble}).backgroundColor`)));
-    ok('回到「随主题」⇒ 霜玻璃那层 .84 回来', Math.abs(aBack / a100 - .84) < .03, String(aBack));
+    ok('回到「随主题」⇒ 默认玻璃那层回来', Math.abs(aBack - a100) < .03, String(aBack));
     await ev(`(function(){try{XZ.data.settings.look={};XZ.applyLook();}catch(e){}return 1})()`);
 
     ok('无脚本异常', errors.length === 0, errors.slice(0, 2).join(' | '));

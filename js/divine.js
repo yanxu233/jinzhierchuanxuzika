@@ -182,12 +182,12 @@
     return c.deck === 'tarot' ? withU(c) : c;
   };
 
-  /* 一次抽 1~3 张（2026-11-20 用户口径「可以抽1~3张牌」）：同一手牌里不重复，
+  /* 一次随便抽几张（v492：张数按设置走，1~整副牌数；同一手牌里不重复，
      逐张从剩下的牌堆里抽——不是连抽三次再剔重，那样张数会不足。
      塔罗当场定正逆（u=true 逆位），雷诺曼不带这一格。 */
   XZ.drawDivineN = function (deck, n) {
     var pile = (XZ.DIVINE[deck] || TAROT).slice();
-    var k = Math.max(1, Math.min(3, parseInt(n, 10) || 1));
+    var k = Math.max(1, Math.min(pile.length, parseInt(n, 10) || 1));
     var out = [];
     while (out.length < k && pile.length) {
       var c = pile.splice(Math.floor(Math.random() * pile.length), 1)[0];

@@ -34,10 +34,10 @@ const en = fs.readFileSync(path.join(ROOT, 'js/lang-en.js'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
 
 console.log('\n[0] 源码');
-ok('抽屉行改叫「音效设置与通话铃声」', /k: 'sound', ic: DI\.sound, name: '音效设置与通话铃声'/.test(app));
-ok('面板标题同名', /XZ\.sheet\('音效设置与通话铃声', body/.test(app));
-ok('功能清单名字同步', /id: 'sound',\s+g: 'tool',\s+name: '音效设置与通话铃声'/.test(core));
-ok('英文词条有对应翻译', /'音效设置与通话铃声': 'Sounds & ringtones'/.test(en));
+ok('抽屉行用统一短名「音效与铃声」', /k: 'sound', ic: DI\.sound, name: '音效与铃声'/.test(app));
+ok('面板标题仍是全名「音效设置与通话铃声」', /XZ\.sheet\('音效设置与通话铃声', body/.test(app));
+ok('功能清单名字同步成短名「音效与铃声」', /id: 'sound',\s+g: 'tool',\s+name: '音效与铃声'/.test(core));
+ok('英文词条有对应翻译', /'音效与铃声': 'Sounds & ringtones'/.test(en) && /'音效设置与通话铃声': 'Sounds & ringtones'/.test(en));
 ok('CSS v447 段在位（页签 / 隐藏栏 / 音色操作分行）',
   /v450 · 音效设置与通话铃声/.test(css) && /\.snd-tabs\{/.test(css) &&
   /\.snd-pane\[hidden\],\.snd-pane\.is-off\{display:none!important\}/.test(css) &&

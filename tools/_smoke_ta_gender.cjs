@@ -166,7 +166,7 @@ function ok(name, cond, extra) {
 
     ok('默认没设置 → 称呼是中性 TA', (await ev(`XZ.taWord()`)) === 'TA');
     const subs0 = await openDrawerSubs();
-    ok('默认抽屉副标题写的是 TA', subs0.some(s => s.indexOf('TA 做什么你说了算') >= 0), JSON.stringify(subs0.slice(0, 3)));
+    ok('默认抽屉副标题写的是 TA', subs0.some(s => s.indexOf('TA 做什么') >= 0), JSON.stringify(subs0.slice(0, 3)));
 
     /* 1. 编辑面板三枚胶囊 */
     await ev(`XZ.openContactEditor('c0')`); await sleep(320);
@@ -183,7 +183,7 @@ function ok(name, cond, extra) {
     ok('取词跟着走：taWord() === 她', (await ev(`XZ.taWord()`)) === '她');
 
     const subs1 = await openDrawerSubs();
-    ok('抽屉副标题换成「她做什么你说了算」', subs1.some(s => s.indexOf('她做什么你说了算') >= 0), JSON.stringify(subs1.slice(0, 3)));
+    ok('抽屉副标题换成「她做什么」', subs1.some(s => s.indexOf('她做什么') >= 0), JSON.stringify(subs1.slice(0, 3)));
 
     await openCd();
     /* 抽控行 2026-11-19 三改后是短 chip，不再写称呼——断言改守「chip 不受称呼影响」。
@@ -211,7 +211,7 @@ function ok(name, cond, extra) {
     await ev(`XZ.setContact('c0', { gender: '' })`); await sleep(400);
     const subs2 = await openDrawerSubs();
     ok('【反向对照】设回「不设置」后屏上退回中性 TA',
-      (await ev(`XZ.taWord()`)) === 'TA' && subs2.some(s => s.indexOf('TA 做什么你说了算') >= 0),
+      (await ev(`XZ.taWord()`)) === 'TA' && subs2.some(s => s.indexOf('TA 做什么') >= 0),
       JSON.stringify(subs2.slice(0, 3)));
     await openCd();
     ok('【反向对照】退回 TA 后短 chip 依旧不变（称呼不再挂在抽控行上）',

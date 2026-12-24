@@ -323,24 +323,67 @@
       tabsHTML +
       '<div class="pf-pane">' + (tabs.length ? pfPreviewPane(cid, firstK) : '') + '</div>' +
       '</div></div>';
-    return '<div class="lk-pv pf-pv" id="pfPv"><div class="pf-real" aria-hidden="true">' + pageHTML + '</div></div>';
+    /* 预览框的关键几何也写一份行内（2026-12-21）：SV 壳缓存可能把旧 CSS 与新 JS 混在一起，
+       缺了 .pf-pv 那几条时也得是「相对框 + 裁边」，别让缩放样张溢出或跑去跟别的层对齐。 */
+    return '<div class="lk-pv pf-pv" id="pfPv"><div class="pf-real" aria-hidden="true" style="position:relative;overflow:hidden;min-height:0">' + pageHTML + '</div></div>';
   }
   XZ.pfPreviewHTML = pfPreviewHTML;
   /* 真样张等比缩放：虚拟页 430×510（顶栏＋名片＋页签＋第一张卡），按预览框宽度缩。
      ⚠ 用 transform 缩，不改内部 px（头像 112、名字 21px、页签 38 那套不能动）。 */
-  function fitPfPv(bd) {
-    var pv = (bd || document).querySelector ? (bd || document).querySelector('#pfPv') : document.getElementById('pfPv');
-    if (!pv) return;
+  function fitPfPvEl(pv, tries) {
+    if (!pv || !pv.isConnected) return;
     var box = pv.querySelector('.pf-real');
     if (!box) return;
     var inner = box.querySelector('.pfpage');
     if (!inner) return;
+    var bw = box.clientWidth;
+    if (bw < 40) {
+      /* 面板刚挂上／还在隐藏态时时宽可能读到 0（旧代码会退成 0.45 缩成一条）：
+         等一两帧到它有真宽再算，最多试 30 帧。 */
+      tries = (tries || 0) + 1;
+      if (tries <= 30) requestAnimationFrame(function () { fitPfPvEl(pv, tries); });
+      return;
+    }
     var W = 430, H = 510;
-    var k = Math.max(0.45, Math.min(1, (box.clientWidth || 360) / W));
+    var k = Math.max(0.45, Math.min(1, bw / W));
+    /* 2026-12-21（iPhone 17 Pro Max · iOS 27.2.1 · Safari 添加到主屏「美化主页偏移」）：
+       缩放原点原来只写在 CSS 的 .pf-pv .pf-real .pfpage 里；壳缓存新旧混着（或规则没跟上）时
+       会退回默认 50% 50%，430 宽的样张按中心缩完整体右移半截、右侧被裁掉。
+       行内再钉一次 transform-origin/top/left，原点不靠外部样式；宽变了按新宽重缩。 */
+    inner.style.position = 'absolute';
+    inner.style.left = '0';
+    inner.style.top = '0';
+    inner.style.transformOrigin = 'top left';
     inner.style.width = W + 'px';
     inner.style.height = H + 'px';
     inner.style.transform = 'scale(' + k + ')';
     box.style.height = Math.round(H * k) + 'px';
+    pv.__pfFitW = bw;
+  }
+  function refitPfPvs() {
+    var list = document.querySelectorAll('#pfPv');
+    for (var i = 0; i < list.length; i++) {
+      var pv = list[i];
+      if (!pv.isConnected) continue;
+      var box = pv.querySelector('.pf-real');
+      if (!box || box.clientWidth < 40) continue;
+      if (pv.__pfFitW === box.clientWidth) continue;
+      fitPfPvEl(pv);
+    }
+  }
+  var pfFitBound = false;
+  function bindPfFit() {
+    if (pfFitBound) return;
+    pfFitBound = true;
+    window.addEventListener('resize', function () { requestAnimationFrame(refitPfPvs); });
+    /* 键盘起落／可视区变化也走 xz:vp；宽没变时 refitPfPvs 自己跳过 */
+    document.addEventListener('xz:vp', function () { requestAnimationFrame(refitPfPvs); });
+  }
+  function fitPfPv(bd) {
+    var pv = (bd || document).querySelector ? (bd || document).querySelector('#pfPv') : document.getElementById('pfPv');
+    if (!pv) return;
+    bindPfFit();
+    fitPfPvEl(pv);
   }
   XZ.fitPfPv = fitPfPv;
   /* 预览滚到控件区时收成一条（与聊天预览同一副口径：只有真吸到滚动口顶才收，
@@ -348,6 +391,9 @@
   function wirePfPv(bd) {
     var pvEl = bd.querySelector('#pfPv');
     if (!pvEl) return;
+    bindPfFit();
+    /* 挂上后再补一拍：路由页刚切过来／面板展开动画还没完时第一拍量到的宽可能不是最终宽 */
+    requestAnimationFrame(function () { fitPfPvEl(pvEl); });
     bd.classList.add('lk-no-anchor');
     var pbody = bd.closest ? bd.closest('.pane-body') : null;
     var miniBlocked = false, miniDelta = -1;

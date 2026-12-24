@@ -15,7 +15,10 @@ const ROOT = path.resolve(__dirname, '..');
 const PORT = 8851, BASE = 'http://127.0.0.1:' + PORT + '/index.html';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const PROFILE = path.join(os.tmpdir(), 'xz-splash-sound-' + Date.now());
-const WX = ['rain', 'sleet', 'snow', 'flake', 'fog', 'glow', 'storm', 'wind', 'afterrain', 'clear'];
+/* 开屏自己的十档（2026-12-04 起晴天／多云／下雨／雷雨／下雪／日落／夜晚／雾天／雨后／春日）；
+   其中多云／日落／春日在 boot.js 的 soundWx() 里借用「晴天」那条音（没单独的音色）。 */
+const BOOT_WX = ['clear', 'cloudy', 'rain', 'storm', 'snow', 'sunset', 'night', 'fog', 'afterrain', 'spring'];
+const SND_OF = t => ({ cloudy: 'clear', sunset: 'clear', spring: 'clear' })[t] || t;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 let pass = 0, fail = 0;
@@ -79,7 +82,7 @@ function chk(name, ok, got) {
     /* 冷启动（没手势）不许硬出声：探针记到档，但 played 为 false，无异常 */
     const cold = JSON.parse((await ev('JSON.stringify(XZ.sound.splashProbe())')) || '{}');
     chk('冷启动没手势时不硬出声', cold.played === false, cold);
-    chk('冷启动记下了这一发天气档', WX.indexOf(cold.lastType) >= 0, cold);
+    chk('冷启动记下了这一发天气档（开屏自己的十档之一）', BOOT_WX.indexOf(cold.lastType) >= 0, cold);
 
     /* 一次真实手势解锁音频（浏览器自动播放策略），之后各档才可能真响 */
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 215, y: 700, button: 'left', clickCount: 1 });
@@ -92,16 +95,21 @@ function chk(name, ok, got) {
     }
     chk('手势后音频上下文跑起来了', unlocked.ctx === 'running', unlocked);
 
-    /* ① 十档按开屏自己的档各响一段 */
+    /* ① 开屏自己的十档各响一段（多云／日落／春日走「晴天」那条音） */
     const played = [];
-    for (const t of WX) {
-      const ok = await ev('XZ.sound.splash(' + JSON.stringify(t) + ')');
+    for (const t of BOOT_WX) {
+      const ok = await ev('XZ.sound.splash(' + JSON.stringify(SND_OF(t)) + ')');
       const p = JSON.parse((await ev('JSON.stringify(XZ.sound.splashProbe())')) || '{}');
       played.push({ t, ok, last: p.lastType, played: p.played });
       await sleep(80);
     }
     chk('十档都真响了一段', played.every(x => x.ok === true && x.played === true), played);
-    chk('探针记的是当次抽到的档', played.every(x => x.last === x.t), played);
+    chk('探针记的是当次抽到的档落到的那条音', played.every(x => x.last === SND_OF(x.t)), played);
+    /* 开屏重放「多云」：boot.js 把它记成晴天那条音，照旧真响 */
+    await ev('XZ.bootModeSet("scene"); XZ.splash.again("cloudy"); true');
+    await sleep(150);
+    const cv = JSON.parse((await ev('JSON.stringify(XZ.sound.splashProbe())')) || '{}');
+    chk('开屏重放多云档：背景音挂的是晴天那条且真响', cv.lastType === 'clear' && cv.played === true && cv.loop === true, cv);
 
     /* ② 静音、天气音关掉、该档音量 0 都不响 */
     await ev('XZ.sound.setMuted(true); true');

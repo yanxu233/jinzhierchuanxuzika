@@ -586,8 +586,8 @@ const server = http.createServer((req, res) => {
       var it=g&&g.querySelector('[data-k="askai"]');
       return it?{text:(it.querySelector('.dl')||{}).textContent}:null;
     })()`);
-    ok('「这一位」里有「AI 出题」一行（副标提到世界观与人设）',
-      row && /提问的题库与AI出题扩充题库/.test(row.text || '') && /世界观/.test(row.text || '') && /人设/.test(row.text || ''), row);
+    ok('「这一位」里有「题库与 AI 出题」一行（副标提到世界观与人设）',
+      row && /题库与 AI 出题/.test(row.text || '') && /世界观/.test(row.text || '') && /人设/.test(row.text || ''), row);
     if (process.env.XZ_SHOT) {
       try {
         const it = await ev(`(function(){var e=document.querySelector('[data-k="askai"]'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); return true;})()`);

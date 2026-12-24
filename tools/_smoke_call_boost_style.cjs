@@ -7,7 +7,7 @@
    联系人自行选择使用哪种」）：
      S1. 解析层：出厂 boostStyle='auto'（各挑各的）；callBoostPick 懒签——
          加权随机落 data.callBoostBy[cid] 并落盘、重读不重挑、两位互不串；
-         XZ.callBoostOf 按档报数（chatty 25~60/70、steady 60~150/50、quiet 180~480/25）；
+         XZ.callBoostOf 按档报数（chatty 60~150/50、steady 120~300/35、quiet 240~600/20）；
          钉全局档＝大家都这档；回 auto 各回各签；怪话归 auto（反向对照）。
      S2. 按人钉档：单独设置里 boostStyle 只动这一位；关掉单独设置回跟随全局。
      S3. 真通话（带反向对照）：钉 custom＋1s/100%＝2026-11-28 旧行为，7 秒 ≥2 句；
@@ -211,7 +211,7 @@ function getJSON(p) {
       var b = XZ.callBoostOf(window.__cidB), a = XZ.callBoostOf(window.__cidA);
       return [b.style, b.min, b.max, b.prob, a.style, a.min, a.max, a.prob].join(',');
     })()`);
-    ok('callBoostOf 按档报数（chatty 25~60/70 · steady 60~150/50）', nums === 'chatty,25,60,70,steady,60,150,50', nums);
+    ok('callBoostOf 按档报数（chatty 60~150/50 · steady 120~300/35）', nums === 'chatty,60,150,50,steady,120,300,35', nums);
     /* 刷新持久：签跟着存档走 */
     await nav();
     await reseed();
@@ -222,9 +222,9 @@ function getJSON(p) {
     })()`));
     /* 钉全局档＝大家都这档；回 auto 各回各签 */
     await ev(`XZ.callSet({ boostStyle: 'quiet' })`);
-    ok('钉全局 quiet：两位都安静档（180~480/25）', await ev(`(function(){
+    ok('钉全局 quiet：两位都安静档（240~600/20）', await ev(`(function(){
       var a = XZ.callBoostOf(window.__cidA), b = XZ.callBoostOf(window.__cidB);
-      return a.style === 'quiet' && b.style === 'quiet' && a.min === 180 && a.max === 480 && a.prob === 25;
+      return a.style === 'quiet' && b.style === 'quiet' && a.min === 240 && a.max === 600 && a.prob === 20;
     })()`));
     await ev(`XZ.callSet({ boostStyle: 'auto' })`);
     ok('回 auto：各回自己挑的档', await ev(`(function(){
@@ -271,15 +271,15 @@ function getJSON(p) {
     await ev(`document.querySelector('.call-ov [data-act="end"]').click()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
 
-    /* 正向：同一位钉 quiet 档（180~480s/25%）→ 10 秒窗 0 句、记录不加行 */
+    /* 正向：同一位钉 quiet 档（240~600s/20%）→ 10 秒窗 0 句、记录不加行 */
     await ev(`(function(){
       XZ.callOwnSet(window.__cidA, true);
       XZ.callSet({ boostStyle: 'quiet' }, window.__cidA);
       return XZ.callBoostOf(window.__cidA).style;
     })()`);
-    ok('甲钉 quiet：callBoostOf 报 180~480/25', await ev(`(function(){
+    ok('甲钉 quiet：callBoostOf 报 240~600/20', await ev(`(function(){
       var b = XZ.callBoostOf(window.__cidA);
-      return b.style === 'quiet' && b.min === 180 && b.prob === 25;
+      return b.style === 'quiet' && b.min === 240 && b.prob === 20;
     })()`));
     await ev(`window.__t1 = Date.now(); XZ.openCall()`);
     await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000);
@@ -298,7 +298,7 @@ function getJSON(p) {
 
     /* ===================== S4. 面板与模式中心 ===================== */
     console.log('  -- S4. 设置面板与模式中心 --');
-    await ev(`(function(){ XZ.callReset(); XZ.callOwnSet(window.__cidA, false); return 1; })()`);   /* 回出厂：auto；甲的钉档与单独账一并收掉，懒签留着 */
+    await ev(`(function(){ XZ.callReset(); XZ.callOwnSet(window.__cidA, false); XZ.callSet({ chatMode: 'boost' }); return 1; })()`);   /* 回出厂：auto；出厂默认 decor 不显示频率档，这里钉说话档看频率档 */
     await ev(`XZ.openCallSettings()`);
     ok('档位 seg 在（五枚）', await until(`(function(){
       var s = document.querySelector('#ckBoostStyle');

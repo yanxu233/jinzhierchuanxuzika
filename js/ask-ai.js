@@ -1179,7 +1179,10 @@
       var q = {
         type: it.type, text: it.text,
         opts: (it.type === 'text' || it.type === 'sat') ? [] : (it.opts || []),
-        max: it.type === 'multi' ? (it.max || null) : null
+        max: it.type === 'multi' ? (it.max || null) : null,
+        satMax: it.type === 'sat' ? (it.satMax || 10) : null,
+        textMin: it.type === 'text' ? (it.textMin || 1) : null,
+        textMax: it.type === 'text' ? (it.textMax || 2) : null
       };
       /* 题库里那份同步挂上：之后「整份收进题库」认得已收过，不重复落账。 */
       if (byText[it.text]) { q.bankId = byText[it.text]; q.backOn = false; }
@@ -1664,7 +1667,9 @@
         : '「' + XZ.contactName(cid) + '」的人设';
       var max = isWorld || isMem || isEx || isHb || isAv ? 1200 : 600;
       var el = document.createElement('div');
-      el.className = 'ov ov-full ai-tx-ov';
+      /* 整屏写作层也是 .sheet-full：跟 XZ.sheet 的整页面板同口径静默铺满，
+         别重播 shfull 半透明滑入（2026-12-23，同类闪屏预防）。 */
+      el.className = 'ov ov-full ov-quiet ai-tx-ov';
       el.innerHTML =
         '<div class="sheet sheet-full ai-tx-sheet">' +
         '<div class="sheet-hd"><button class="sheet-back" type="button" aria-label="返回">' +

@@ -40,6 +40,16 @@
   var SHOW_PCT = 100;           /* 出厂「到点这一回真飘」概率（按人可调，落 bubPct；2026-12-18 加，100＝保持原行为） */
   var ENTRY_PCT = 0.04;         /* 进聊天页那一拍的小概率彩蛋（2026-12-16 由 8% 下调） */
   var GAP_KEY = 'xz-bub-gap-at';/* 上一次真飘泡泡的时刻；按联系人各记一格（本机全局存储） */
+  /* 吹泡泡小游戏难度（2026-12-23 用户：「打雪仗和吹泡泡功能都无法设置难度。那完全是我在碾压」）：
+     四档按人记在 byCid.bubDiff（出厂 normal）。难度越高 TA 伸指头戳得越勤、泡泡冒得越密、升得越快；
+     平时自己飘的那一路不受它管。 */
+  var DIFF_ORDER = ['easy', 'normal', 'hard', 'hell'];
+  var BUB_DIFFS = {
+    easy:   { key: 'easy',   name: '简单', taMin: 6000, taMax: 9000,  spawnMul: 1.15, durMul: 1.15 },
+    normal: { key: 'normal', name: '普通', taMin: 1400, taMax: 2400,  spawnMul: 1,    durMul: 1 },
+    hard:   { key: 'hard',   name: '困难', taMin: 750,  taMax: 1250,  spawnMul: .85,  durMul: .88 },
+    hell:   { key: 'hell',   name: '地狱', taMin: 320,  taMax: 620,   spawnMul: .7,   durMul: .78 }
+  };
 
   var layer = null, cxEl = null;
   var hud = null, hudN = null, hudT = null, hudTa = null, hudTv = null, hudTaSep = null, endEl = null;
@@ -57,6 +67,10 @@
     var s = (XZ.data && XZ.data.settings) || {};
     var c = s.bubToy;
     return !(c && c.on === false);
+  }
+  /* 这一册有没有可抽的句子：整册关着/全句关掉且没自添＝空，自动吹泡泡直接停手。 */
+  function hasCopy(cid) {
+    try { return !XZ.toyHas || XZ.toyHas('bubble', cid); } catch (e) { return true; }
   }
   /* TA 吹泡泡（2026-12-05）：平时偶尔飘的那几串，按概率改由 TA 吹。
      开关是权限中心「TA 吹泡泡」（settings.byCid[cid].taBubOn，出厂开），
@@ -84,6 +98,52 @@
     var v = NaN;
     try { v = Number((XZ.settingsOf(cid) || {}).bubPct); } catch (e) { v = NaN; }
     return isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : SHOW_PCT;
+  }
+  /* 吹泡泡难度：按人记一格 bubDiff（easy／normal／hard／hell），读不到就退回 normal。 */
+  function diffOf(cid) {
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    var v = '';
+    try {
+      var s = XZ.settingsOf ? XZ.settingsOf(cid) : ((XZ.data && XZ.data.settings && XZ.data.settings.byCid && XZ.data.settings.byCid[cid]) || {});
+      v = s && s.bubDiff;
+    } catch (e) { v = ''; }
+    return BUB_DIFFS[v] ? v : 'normal';
+  }
+  function diffCfg(cid) { return BUB_DIFFS[diffOf(cid)]; }
+  function diffName(cid) { return diffCfg(cid).name; }
+  function curDiffCfg() { return (game && game.diff) || diffCfg(); }
+  function paintDiffBtn() {
+    if (!hud) return;
+    var db = hud.querySelector('.cx-bub-diff');
+    if (db) db.textContent = '难度·' + ((game && game.diff && game.diff.name) || diffName());
+  }
+  function applyGameDiff(level) {
+    if (game) {
+      var cfg = BUB_DIFFS[level] || BUB_DIFFS.normal;
+      game.diff = cfg;
+      game.diffKey = cfg.key;
+      if (game.taT) clearTimeout(game.taT);
+      taPopLoop();
+    }
+    paintHud();
+  }
+  function setDiff(cid, level) {
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    if (!BUB_DIFFS[level]) level = 'normal';
+    try {
+      if (XZ.settingSet) XZ.settingSet(cid, 'bubDiff', level);
+      else { XZ.data.settings.byCid = XZ.data.settings.byCid || {}; XZ.data.settings.byCid[cid] = XZ.data.settings.byCid[cid] || {}; XZ.data.settings.byCid[cid].bubDiff = level; }
+      if (XZ.save) XZ.save();
+    } catch (e) {}
+    if (game && (!game.cid || game.cid === cid)) applyGameDiff(level);
+    else paintDiffBtn();
+    return level;
+  }
+  function cycleDiff(cid) {
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    var cur = diffOf(cid);
+    var i = DIFF_ORDER.indexOf(cur);
+    return setDiff(cid, DIFF_ORDER[(i < 0 ? 1 : i + 1) % DIFF_ORDER.length]);
   }
   function lastAt(cid) {
     try { return Number(localStorage.getItem(GAP_KEY + ':' + (cid || ''))) || 0; } catch (e) { return 0; }
@@ -123,6 +183,9 @@
     var size = o.size || (26 + rand(20));
     var dur = o.dur || (5.6 + Math.random() * 2.6);
     var x = (o.x == null) ? (6 + Math.random() * 86) : o.x;   /* 左缘百分比，留 6% 不贴边 */
+    var rise = h + size + 70;
+    var sway = 2.6 + Math.random() * 2.4;
+    var swayx = 5 + Math.random() * 9;
     var el = document.createElement('span');
     el.className = 'cx-bub' + (o.ta ? ' is-ta' : '');
     el.setAttribute('aria-hidden', 'true');
@@ -130,10 +193,11 @@
     el.style.width = size + 'px';
     el.style.height = size + 'px';
     el.style.setProperty('--dur', dur.toFixed(2) + 's');
-    el.style.setProperty('--rise', (h + size + 70) + 'px');
-    el.style.setProperty('--sway', (2.6 + Math.random() * 2.4).toFixed(2) + 's');
-    el.style.setProperty('--swayx', (5 + Math.random() * 9).toFixed(1) + 'px');
+    el.style.setProperty('--rise', rise + 'px');
+    el.style.setProperty('--sway', sway.toFixed(2) + 's');
+    el.style.setProperty('--swayx', swayx.toFixed(1) + 'px');
     el.innerHTML = '<span class="cx-bub-in"></span>';
+    var inner = el.firstChild;
     layer.appendChild(el);
     if (alive) alive.add(el);
     var gone = false;
@@ -143,9 +207,38 @@
       if (alive) alive.delete(el);
       if (el.parentNode) el.parentNode.removeChild(el);
     }
-    el.addEventListener('animationend', function (e) {
-      if (e.target === el) kill();
-    });
+    /* 2026-12-21（红米 K70 APK「吹泡泡永远看不见，烟花小纸条不受影响」）：
+       上升与左右摆改由 WAAPI 驱动——系统开着「减少动画」时 muse.css 的全局
+       CSS 闸会把 animation-duration 压成 0.001ms，纯 CSS 泡泡瞬间移到屏外再被
+       animationend 收走；WAAPI 不受影响。没有 el.animate 的老内核仍走 CSS。 */
+    var waOK = false;
+    if (typeof el.animate === 'function') {
+      try {
+        var anim = el.animate([
+          { transform: 'translate3d(0,0,0)' },
+          { transform: 'translate3d(0,' + (-rise) + 'px,0)' }
+        ], { duration: Math.max(1, dur) * 1000, easing: 'linear', fill: 'forwards' });
+        el._wa = anim;
+        el.style.animation = 'none';
+        try { anim.onfinish = kill; } catch (e) {}
+        waOK = true;
+        if (inner) {
+          try {
+            var ian = inner.animate([
+              { transform: 'translate3d(' + (-swayx) + 'px,0,0)' },
+              { transform: 'translate3d(' + swayx + 'px,0,0)' }
+            ], { duration: Math.max(1, sway) * 1000, easing: 'ease-in-out', iterations: Infinity, direction: 'alternate' });
+            inner._wa = ian;
+            inner.style.animation = 'none';
+          } catch (e) {}
+        }
+      } catch (e) { waOK = false; }
+    }
+    if (!waOK) {
+      el.addEventListener('animationend', function (e) {
+        if (e.target === el) kill();
+      });
+    }
     /* 兜底钟：个别 WebView 不派 animationend，泡泡不许永远挂在层里。 */
     setTimeout(kill, dur * 1000 + 400);
     return el;
@@ -160,6 +253,17 @@
     n.className = 'cx-bub-whisper' + (right ? ' is-r' : '');
     n.textContent = text;
     layer.appendChild(n);
+    if (typeof n.animate === 'function') {
+      try {
+        n.animate([
+          { opacity: 0, transform: 'translateY(5px)' },
+          { opacity: 1, transform: 'none', offset: .12 },
+          { opacity: 1, transform: 'none', offset: .72 },
+          { opacity: 0, transform: 'translateY(-3px)' }
+        ], { duration: 2500, easing: 'ease-out', fill: 'forwards' });
+        n.style.animation = 'none';
+      } catch (e) {}
+    }
     setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 2500);
   }
   /* 他为什么吹（2026-12-06 用户：「缺少冒泡泡和原因」）：
@@ -190,6 +294,16 @@
     n.className = 'cx-bub-puff' + (right ? ' is-r' : '');
     n.setAttribute('aria-hidden', 'true');
     layer.appendChild(n);
+    if (typeof n.animate === 'function') {
+      try {
+        n.animate([
+          { opacity: 0, transform: 'translate(0,3px) scale(.35)' },
+          { opacity: .78, offset: .22 },
+          { opacity: 0, transform: 'translate(' + (right ? -13 : 13) + 'px,-24px) scale(1.9)' }
+        ], { duration: 900, easing: 'ease-out', fill: 'forwards' });
+        n.style.animation = 'none';
+      } catch (e) {}
+    }
     setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 900);
   }
   /* 真吹一串：泡泡从他那一侧（左边）冒上来，聊天里同时落一条系统消息。
@@ -201,7 +315,7 @@
     if (!layer || game) return false;
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return false;
-    if ((!force && !on()) || !taOn(cid)) return false;
+    if ((!force && (!on() || !hasCopy(cid))) || !taOn(cid)) return false;
     noteAt(cid);
     /* 这一批的 4~7 枚是错开 300ms 冒的：先把层记下来，切人／换页之后
        旧层的定时器别把泡泡冒到新会话里（系统消息已经落在旧会话）。 */
@@ -305,7 +419,7 @@
      ⚠ navigator.webdriver 里不掷：几十支量具都在数聊天消息条数，随机插一条系统行会假红。
      量具要量就临时把 webdriver 按成 false（_smoke_bubbles 这么做），或直接调 taBlow。 */
   function taMaybe(cid) {
-    if (!layer || game || !on() || !taOn(cid)) return false;
+    if (!layer || game || !on() || !hasCopy(cid) || !taOn(cid)) return false;
     if (typeof navigator !== 'undefined' && navigator.webdriver) return false;
     if (Math.random() * 100 >= taPct(cid)) return false;
     return taBlow(cid);
@@ -315,7 +429,7 @@
   function ambientBatch() {
     if (!layer || game || !on()) return;
     var cid = XZ.contactId && XZ.contactId();
-    if (!gapMin(cid)) return;
+    if (!hasCopy(cid) || !gapMin(cid)) return;
     noteAt(cid);
     if (taMaybe(cid)) return;
     var ly = layer, n = 2 + rand(3);
@@ -337,28 +451,32 @@
     popBubble(arr[rand(arr.length)], true);
     return true;
   }
-  /* TA 的节奏：开局先让你三秒，之后每 6.5~11 秒伸一次手。 */
+  /* TA 的节奏按难度：简单 6~9 秒、普通 1.4~2.4 秒、困难 0.75~1.25 秒、地狱 0.32~0.62 秒伸一次手。 */
   function taPopLoop() {
     if (!game) return;
+    var cfg = game.diff || BUB_DIFFS.normal;
     game.taT = setTimeout(function () {
       if (!game) return;
       taPop();
       taPopLoop();
-    }, 6500 + Math.random() * 4500);
+    }, cfg.taMin + Math.random() * (cfg.taMax - cfg.taMin));
   }
   function popBubble(el, byTa) {
     if (!el || !el.parentNode) return false;
     if (game) { if (byTa) game.ta = (game.ta || 0) + 1; else game.score++; paintHud(); }
-    /* 冻住当前位置再收：外层上升、内层摆动都在这一拍停掉，泡泡不会跳回底边。 */
+    /* 冻住当前位置再收：外层上升、内层摆动都在这一拍停掉，泡泡不会跳回底边。
+       WAAPI 的动画要先记住当前 transform 再 cancel（取消后回到无位移状态）。 */
     try {
       var cs = getComputedStyle(el), ci = el.firstChild ? getComputedStyle(el.firstChild) : null;
-      var m = cs.transform;
+      var m = cs.transform, mi = ci ? ci.transform : '';
+      if (el._wa) { try { el._wa.cancel(); } catch (e) {} el._wa = null; }
+      var ch = el.firstChild;
+      if (ch && ch._wa) { try { ch._wa.cancel(); } catch (e) {} ch._wa = null; }
       el.style.animation = 'none';
       if (m && m !== 'none') el.style.transform = m;
-      if (el.firstChild && ci) {
-        var mi = ci.transform;
-        el.firstChild.style.animation = 'none';
-        if (mi && mi !== 'none') el.firstChild.style.transform = mi;
+      if (ch && ci) {
+        ch.style.animation = 'none';
+        if (mi && mi !== 'none') ch.style.transform = mi;
       }
     } catch (e) {}
     /* 圈破：在同一位置放一枚扩散的细圈，300ms 自己收。 */
@@ -371,6 +489,15 @@
       ring.style.width = r.width + 'px';
       ring.style.height = r.height + 'px';
       layer.appendChild(ring);
+      if (typeof ring.animate === 'function') {
+        try {
+          ring.animate([
+            { transform: 'scale(.55)', opacity: .95 },
+            { transform: 'scale(1.85)', opacity: 0 }
+          ], { duration: 340, easing: 'ease-out', fill: 'forwards' });
+          ring.style.animation = 'none';
+        } catch (e) {}
+      }
       setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 360);
       if (game) {
         var plus = document.createElement('span');
@@ -379,6 +506,16 @@
         plus.style.left = (r.left - lr.left + r.width / 2) + 'px';
         plus.style.top = (r.top - lr.top) + 'px';
         layer.appendChild(plus);
+        if (typeof plus.animate === 'function') {
+          try {
+            plus.animate([
+              { opacity: 0, transform: 'translate(-50%,-120%) scale(.9)' },
+              { opacity: .9, transform: 'translate(-50%,-141%) scale(.93)', offset: .3 },
+              { opacity: 0, transform: 'translate(-50%,-190%) scale(1)' }
+            ], { duration: 600, easing: 'ease-out', fill: 'forwards' });
+            plus.style.animation = 'none';
+          } catch (e) {}
+        }
         setTimeout(function () { if (plus.parentNode) plus.parentNode.removeChild(plus); }, 620);
       }
     } catch (e) {}
@@ -397,6 +534,7 @@
     if (ambTimer) { clearTimeout(ambTimer); ambTimer = 0; }
     if (!layer || !on()) return;
     var cid = XZ.contactId && XZ.contactId();
+    if (!hasCopy(cid)) return;
     var gap = gapMin(cid);
     if (!gap) return;
     var gapMs = gap * 60000;
@@ -409,6 +547,7 @@
       if (!layer) return;
       if (document.hidden || game || !on()) { scheduleAmbient(); return; }
       var c2 = XZ.contactId && XZ.contactId();
+      if (!hasCopy(c2)) { scheduleAmbient(); return; }
       var p = showPct(c2);
       if (p > 0 && Math.random() * 100 < p) ambientBatch();
       /* 没掷中也按完整间隔再排下一回（不拿「上次真飘」的旧时刻算短钟） */
@@ -420,6 +559,7 @@
   function entryMaybe() {
     if (!layer || !on() || game) return;
     var cid = XZ.contactId && XZ.contactId();
+    if (!hasCopy(cid)) return;
     var gap = gapMin(cid);
     if (!gap) return;
     if (now() - lastAt(cid) < gap * 60000) return;
@@ -428,6 +568,7 @@
     setTimeout(function () {
       /* 切人／换页之后旧层的钟别把泡泡冒进新会话。 */
       if (!layer || layer !== ly || !on() || game) return;
+      if (!hasCopy(XZ.contactId && XZ.contactId())) return;
       ambientBatch();
     }, 4500 + Math.random() * 7000);
   }
@@ -437,6 +578,7 @@
   /* ---------- 小游戏 ---------- */
   function paintHud() {
     if (!hud) return;
+    paintDiffBtn();
     if (hudN) hudN.textContent = String(game ? game.score : 0);
     /* TA 也戳了几个（2026-12-05「他在场」）：他只在自己的账上，不占你的分。 */
     var ta = game ? (game.ta || 0) : 0;
@@ -505,10 +647,11 @@
   }
   function spawnGame() {
     if (!game) return;
+    var dc = game.diff || BUB_DIFFS.normal;
     var left = Math.max(0, game.endAt - now());
     var t = 1 - left / GAME_MS;                    /* 0→1，越到后面越密、升得越快 */
-    spawnOne({ size: 30 + rand(25), dur: 4.6 - t * 1.4 + Math.random() * .8 });
-    var gap = 560 - t * 250 + rand(90);
+    spawnOne({ size: 30 + rand(25), dur: (4.6 - t * 1.4 + Math.random() * .8) * dc.durMul });
+    var gap = (560 - t * 250 + rand(90)) * dc.spawnMul;
     game.spawnT = setTimeout(spawnGame, gap);
   }
   function tickGame() {
@@ -530,7 +673,8 @@
     endGame(false);
     var cid0 = XZ.contactId && XZ.contactId();
     best = bestNow(cid0);
-    game = { cid: cid0, score: 0, ta: 0, beganAt: now(), endAt: now() + GAME_MS, spawnT: 0, tt: 0, taT: 0, alive: new Set() };
+    var dcfg = diffCfg(cid0);
+    game = { cid: cid0, score: 0, ta: 0, diff: dcfg, diffKey: dcfg.key, beganAt: now(), endAt: now() + GAME_MS, spawnT: 0, tt: 0, taT: 0, alive: new Set() };
     if (layer) layer.classList.add('is-game');
     if (hud) hud.hidden = false;
     if (endEl) endEl.hidden = true;
@@ -549,6 +693,7 @@
       '<span class="cx-bub-hud-ta" hidden>TA <b class="cx-bub-hud-tv">0</b></span>' +
       '<i class="cx-bub-sep cx-bub-sep-ta" hidden aria-hidden="true"></i>' +
       '<span class="cx-bub-hud-t">60.0s</span>' +
+      '<button type="button" class="cx-bub-diff" data-bub="diff" aria-label="切换难度">难度·' + XZ.esc(diffName()) + '</button>' +
       '<button type="button" class="cx-bub-x" data-bub="stop" aria-label="结束这一局">收工</button>' +
       '</div>' +
       '<div class="cx-bub-end" hidden>' +
@@ -573,6 +718,7 @@
     var act = b.getAttribute('data-bub');
     if (act === 'stop' || act === 'done') endGame(false, true);
     else if (act === 'again') start();
+    else if (act === 'diff') cycleDiff(game ? game.cid : undefined);
   }
 
   function mount(root) {
@@ -667,6 +813,13 @@
     gapMin: function (cid) { return gapMin(cid); },
     /* 2026-12-18：到点这一回真飘的概率（0~100，按人可调，落 bubPct）。 */
     showPct: function (cid) { return showPct(cid); },
+    /* 2026-12-23：小游戏难度（easy／normal／hard／hell，按人记 bubDiff）。 */
+    diffOf: diffOf,
+    diffCfg: diffCfg,
+    diffName: diffName,
+    setDiff: setDiff,
+    cycleDiff: cycleDiff,
+    diffs: DIFF_ORDER.map(function (k) { return { key: k, name: BUB_DIFFS[k].name }; }),
     refresh: refresh,
     /* 量具与调试用：当前层里活着的泡泡数（不含圈破残影）。 */
     count: function () { return layer ? layer.querySelectorAll('.cx-bub').length : 0; }

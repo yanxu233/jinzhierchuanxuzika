@@ -266,13 +266,35 @@
     if (floatMode()) return cid === floatCidOf();
     return XZ.view === 'chuanxun' && typeof XZ.contactId === 'function' && XZ.contactId() === cid;
   }
+  /* 浮窗页里的原生通知桥（2026-12-24）：浮窗页没有 Capacitor 桥，只挂了 XZFloatNative；
+     收成圆形小球时，浮窗页还在后台跑自己的回话钟，必须能把通知交给同一个 XzNotifier。 */
+  function floatBridgeNotify() {
+    try {
+      return !!(typeof window !== 'undefined' && window.XZFloatNative
+        && typeof window.XZFloatNative.notify === 'function');
+    } catch (e) { return false; }
+  }
+  function floatCollapsedNow() {
+    try {
+      return !!(typeof window !== 'undefined' && window.XZFloatNative
+        && typeof window.XZFloatNative.collapsed === 'function'
+        && window.XZFloatNative.collapsed());
+    } catch (e) { return false; }
+  }
   /* 浮窗页里「这一条该不该弹」——答案与小窗是同一件事：
      小窗自己画得出来的（同一位会话）就是 in-view；画不出来的（别人、信件、提问）
-     在这么小的窗里也不该压横幅，一律 none（主页面那一份照旧走自己的判断，
-     浮窗页没挂系统通知桥，轮不到它去弹）。
+     在这么小的窗里也不该压横幅，一律 none（主页面那一份照旧走自己的判断）。
+     ⚠ 收成圆形小球时（2026-12-24，用户：「有桌面悬浮小框为圆形时，无法触发后台通知弹窗」）：
+     浮窗页里的聊天树留着、回话钟照样走，可内容已经看不见了——不能按 in-view / none
+     吞掉，照常按后台通知开关与来源筛选走 bg()（bg 走 XZFloatNative.notify）。
      返回 '' 表示「不是浮窗页，照旧往下走」。 */
   function floatVerdict(o) {
     if (!floatMode()) return '';
+    if (floatCollapsedNow()) {
+      if (!bgOn()) return 'off';
+      if (!srcOn('bg', o.src)) return 'off';
+      return bg(o) ? 'bg' : 'none';
+    }
     return watching(o) ? 'in-view' : 'none';
   }
 
@@ -591,9 +613,17 @@
     /* 原生通道：APK 里直接交给系统通知，不要求 document.hidden——通知本来就能在
        任意时刻弹，测试钮也不用先切后台才按得动。 cid 带着，点头条直达那一位。
        头像与缩略图的字节要异步取，但这里照旧同步返回 true（send() 靠它判 'bg'），
-       取到后再交给原生桥画；老包没有那枚桥方法时原生桥自己回落到纯文字通知。 */
-    if (XZ.native && XZ.native.available) {
-      if (XZ.native.permCache() !== 'granted') return false;
+       取到后再交给原生桥画；老包没有那枚桥方法时原生桥自己回落到纯文字通知。
+       2026-12-24：浮窗页（?float=1，收成小球时）没有 Capacitor 桥，走 XZFloatNative.notify
+       交给同一个 XzNotifier——载荷与设置口径一字不差。 */
+    var natMode = '';
+    if (XZ.native && XZ.native.available) natMode = 'cap';
+    else if (floatBridgeNotify()) natMode = 'float';
+    if (natMode) {
+      if (natMode === 'cap' && XZ.native.permCache() !== 'granted') return false;
+      if (natMode === 'float') {
+        try { if (window.XZFloatNative.canNotify && !window.XZFloatNative.canNotify()) return false; } catch (e) {}
+      }
       var dispNative = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
       var cid = cidOf(o);
       var key = thumbKeyOf(o);
@@ -609,7 +639,7 @@
         var ct = cid && XZ.contact ? XZ.contact(cid) : null;
         var pm = ct && ct.notifyMode ? ct.notifyMode
           : ((S().notifyMode === 'vibrate' || S().notifyMode === 'silent') ? S().notifyMode : 'all');
-        XZ.native.notify({
+        var payload = {
           title: dispNative(o.title || '序字卡'),
           body: text,
           cid: cid,
@@ -624,7 +654,9 @@
           /* 锁屏隐私档（2026-11-28）：只在 APK 系统通知里生效；浏览器那条路
              摸不到锁屏，设了也是空转，不让设置页为它多一层平台判断。 */
           lock: S().notifyLock === 'name' || S().notifyLock === 'hidden' ? S().notifyLock : 'full'
-        });
+        };
+        if (natMode === 'cap') XZ.native.notify(payload);
+        else { try { window.XZFloatNative.notify(JSON.stringify(payload)); } catch (e) {} }
       }
       var avatar = avatarDataOf(o, cid);
       if (!avatar && cid && XZ.isGroup && XZ.isGroup(cid)) {

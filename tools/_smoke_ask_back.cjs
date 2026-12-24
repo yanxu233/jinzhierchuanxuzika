@@ -169,7 +169,7 @@ function ok(name, cond, extra) {
     /* 本支只量单题反问：把「TA 出问卷」关掉，免得 10% 概率插一份问卷进来
        （第六轮起 judge() 先掷问卷、没中再掷单题）；换题型也关掉，
        本支按原题型断言，换题型另有 _smoke_ask_bank 守。 */
-    await ev(`XZ.askSurveySet(0); XZ.askTypesSet(XZ.contactId(),{on:false,text:0,single:0}); true`);
+    await ev(`XZ.askSurveySet(0); XZ.askTypesSet(XZ.contactId(),{on:false,text:0,single:0}); XZ.askAnsTypesSet(XZ.contactId(),{on:false}); true`);
     const mkAsk = async (text, type, opts, mode) => ev(`(function(){
       var a = {
         type: ${JSON.stringify(type)}, opts: ${JSON.stringify(opts)}, optImgs: null, imgs: [],

@@ -387,8 +387,8 @@ ok('together：雪仗挂在 #app（不是 .view.cx 里那层薄纱）＋进层�
       c1 === true && c2.skip === true && c2.cool === true && c2.again.ok === false, c2);
     ok('群聊里邀不起来（why＝group）',
       await ev(`(function(){ var cur = XZ.contactId(); var G = XZ.addContact({kind:'group', name:'一起测试群', members:[{id:cur, name:'甲'}]}).id; var w = XZ.Together.inviteWhy(G); XZ.data.contacts = XZ.data.contacts.filter(function(c){ return c.id !== G; }); XZ.touch(); return w; })()`) === 'group');
-    ok('晴天邀不起来（why＝weather）',
-      await ev(`(function(){ XZ.season.setWeather('clear'); return new Promise(function(res){ setTimeout(function(){ var w = XZ.Together.inviteWhy(XZ.contactId()); XZ.season.setWeather('snow'); res(w); }, 400); }); })()`) === 'weather');
+    ok('晴天也能来邀你（不再挑天气）：手动点自动切雪天、落卡',
+      await ev(`(function(){ var cid = XZ.contactId(); XZ.season.setWeather('clear'); var w0 = XZ.Together.inviteWhy(cid); var r = XZ.Together.inviteNow(cid, true); var w = XZ.weather.weather(); var ms = XZ.chat().msgs, m = ms[ms.length - 1]; var out = { w0: w0, ok: r && r.ok, w: w, kind: m && m.kind, st: m && m.invite && m.invite.state }; if (m && m.invite && m.invite.state === 'wait') m.invite.state = 'ignored'; XZ.touch(); return out; })()`).then(r => r.w0 === '' && r.ok === true && r.w === 'snow' && r.kind === 'invite' && r.st === 'wait'));
     ok('权限关（TA 陪你解压）：why＝perm',
       await ev(`(function(){ var cid = XZ.contactId(); XZ.permSet('calm', false, cid); var w = XZ.Together.inviteWhy(cid); XZ.permSet('calm', true, cid); return w; })()`) === 'perm');
     await ev(`XZ.Together.reset()`);
@@ -479,21 +479,22 @@ ok('together：雪仗挂在 #app（不是 .view.cx 里那层薄纱）＋进层�
     await sleep(360);
     const d5 = await ev(`(function(){ var f0 = XZ.Together.fight(); XZ.Together.endFight('stop'); var ms = XZ.chat().msgs, sys = ''; for (var i = ms.length - 1; i >= 0; i--) { if (ms[i].from === 'system' && /雪仗 /.test(ms[i].text || '')) { sys = ms[i].text; break; } } return { f0: f0, layer: !!document.querySelector('.cx-sf'), sys: sys, last: ms[ms.length-1] && ms[ms.length-1].text }; })()`);
     ok('收工：层收走、聊天里留一条比分（系统行）与一句他的收场', d5.layer === false && /雪仗 \d+ : \d+/.test(d5.sys || '') && /不打了|雪仗/.test(d5.last || ''), d5);
-    ok('雪仗的反向：晴天打不了／群聊打不了／会话开着打不了',
+    ok('雪仗不再挑天气：晴天自动切雪天直接开；群聊仍打不了',
       await ev(`(function(){
         var cid = XZ.contactId();
         XZ.season.setWeather('clear');
-        var a = new Promise(function(res){ setTimeout(function(){ res(XZ.Together.fightWhy(cid)); }, 400); });
-        return a.then(function(w1){
-          XZ.season.setWeather('snow');
-          var cur = XZ.contactId();
-          var G = XZ.addContact({kind:'group', name:'雪仗测试群', members:[{id:cur, name:'甲'}]}).id;
-          var w2 = XZ.Together.fightWhy(G);
-          XZ.data.contacts = XZ.data.contacts.filter(function(c){ return c.id !== G; });
-          XZ.touch();
-          return { weather: w1, group: w2 };
-        });
-      })()`).then(r => r.weather === 'weather' && r.group === 'group'));
+        var w1 = XZ.Together.fightWhy(cid);
+        var r = XZ.Together.startFight(cid);
+        var w = XZ.weather.weather();
+        var layer = !!document.querySelector('.cx-sf');
+        XZ.Together.endFight('stop');
+        var cur = XZ.contactId();
+        var G = XZ.addContact({kind:'group', name:'雪仗测试群', members:[{id:cur, name:'甲'}]}).id;
+        var w2 = XZ.Together.fightWhy(G);
+        XZ.data.contacts = XZ.data.contacts.filter(function(c){ return c.id !== G; });
+        XZ.touch();
+        return { weather: w1, ok: r && r.ok, w: w, layer: layer, group: w2 };
+      })()`).then(r => r.weather === '' && r.ok === true && r.w === 'snow' && r.layer === true && r.group === 'group'));
 
     await sweepHello();
     console.log('\n=== D. 泡泡里「他在场」 ===');

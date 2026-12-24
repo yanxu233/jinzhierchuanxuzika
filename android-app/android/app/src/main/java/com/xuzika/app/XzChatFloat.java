@@ -184,6 +184,14 @@ public final class XzChatFloat {
        42/76dp——系统字体放大时头行会长高，写死就会被盖住。按它的实际高度算。 */
     private LinearLayout webTop;
     private TextView callText, callPriText, callSecText;
+    /* 顶栏胶囊里的通话状态（2026-12-23，用户：「挂的通话时长为什么不显示在圈起来的地方，
+       反而在下面一排挡住了小框原本的大小长度形状」）：名字右边常驻「语音 · 17:47／来电／呼叫中」，
+       下面那条通话条只在点状态文字时才摊出来放接听/拒绝/展开/挂断，平时 GONE 不占位。 */
+    private TextView callHeadText;
+    /* 顶栏跟随小窗等比缩小（2026-12-23）：之前只有网页那层会按 --fl-z 缩，
+       原生胶囊头/头像/名字/按钮一直是固定 dp，框缩小后头显得又大又挤。
+       fitWebHead() 用与网页同一条尺（min(宽/320, 高/300)，夹 0.75~1）把整条头一起缩。 */
+    private float webHeadZ = -1f;
     /* 通话条左端的小头像（2026-12-04 四轮）：头行收起后仍认得出是谁。 */
     private ImageView callAvaImg;
     private TextView callAvaTxt;
@@ -354,6 +362,8 @@ public final class XzChatFloat {
 
     /** payload: { cid, name, last, lines?, unread?, avatar?, night?, mode?, size?, safeTop? }。 */
     static void show(Context c, String json) {
+        /* 原生小窗（画中画）开着时整个应用已经在系统小窗里，别再叠一层自制悬浮窗。 */
+        if (MainActivity.pipOn) { hide(c); return; }
         if (json == null || json.trim().isEmpty()) { hide(c); return; }
         try {
             JSONObject o = new JSONObject(json);
@@ -625,6 +635,8 @@ public final class XzChatFloat {
            WindowManager 的坐标是物理 px。高密度机（K80 2.75x）直接当 px 用，
            浮窗顶部上限会小一倍多，能拖到状态栏/挖孔底下。 */
         minY = dp(Math.max(0, safeTop)) + dp(4);
+        callHeadText = null;
+        webHeadZ = -1f;
         if ("card".equals(mode)) buildCard();
         else if ("watch".equals(mode) || "breathe".equals(mode) || "night".equals(mode)) buildCompanion();
         else if ("chat".equals(mode)) buildChat();
@@ -977,6 +989,22 @@ public final class XzChatFloat {
             nameText.setEllipsize(TextUtils.TruncateAt.END);
             try { nameText.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)); } catch (Throwable ignored) {}
             head.addView(nameText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            /* 通话状态就写在名字右边的空白里（用户圈的正是这一格），不另起一行、
+               不撑高胶囊，也不盖住消息。点它才摊出通话条上的按钮。 */
+            callHeadText = new TextView(ctx);
+            callHeadText.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 10.5f : 11.5f);
+            callHeadText.setTextColor(ink2);
+            callHeadText.setSingleLine(true);
+            callHeadText.setEllipsize(TextUtils.TruncateAt.END);
+            callHeadText.setGravity(Gravity.CENTER_VERTICAL);
+            callHeadText.setPadding(dp(4), dp(2), dp(4), dp(2));
+            callHeadText.setVisibility(View.GONE);
+            callHeadText.setOnClickListener(v -> toggleCallActions());
+            LinearLayout.LayoutParams chl = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            chl.gravity = Gravity.CENTER_VERTICAL;
+            chl.leftMargin = dp(4);
+            head.addView(callHeadText, chl);
             chatBadge = new TextView(ctx);
             chatBadge.setGravity(Gravity.CENTER);
             chatBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
@@ -1309,6 +1337,31 @@ public final class XzChatFloat {
         @JavascriptInterface public void setDraft(final boolean d) {
             if (root != null) root.post(() -> { draft = d; });
         }
+        /* 小窗是不是收成了圆形小球（2026-12-24，用户：「有桌面悬浮小框为圆形时，
+           无法触发后台通知弹窗」）：浮窗页（?float=1）自己就是聊天页，收球后网页树还留着，
+           里面的回话钟照样走；它必须知道现在看不见内容，别把新消息按「正看着」吞掉。 */
+        @JavascriptInterface public boolean collapsed() {
+            return XzChatFloat.this.collapsed;
+        }
+        /* 浮窗页没有 Capacitor 桥（只挂了 XZFloatNative）：收成小球时把已经折好的通知载荷
+           直接交给同一个 XzNotifier，与主界面 XZAndroid.notify 同一条通道。 */
+        @JavascriptInterface public boolean canNotify() {
+            try {
+                android.app.NotificationManager nm = (android.app.NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm == null) return false;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) return nm.areNotificationsEnabled();
+                return true;
+            } catch (Throwable e) { return true; }
+        }
+        @JavascriptInterface public boolean notify(final String json) {
+            if (!canNotify()) return false;
+            try {
+                final Context c = (hostCtx != null ? hostCtx : ctx);
+                postToFloat(() -> { try { XzNotifier.show(c, json); } catch (Throwable ignored) {} });
+                return true;
+            } catch (Throwable e) { return false; }
+        }
     }
 
     /** 请键盘：只给浮窗页真正点进输入框时用（网页 focusin → XZFloatNative.showKb）。
@@ -1533,6 +1586,21 @@ public final class XzChatFloat {
         nameText.setSingleLine(true);
         nameText.setEllipsize(TextUtils.TruncateAt.END);
         head.addView(nameText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        /* 回落简版的头行同样把通话状态摆在名字右边（与网页版胶囊同一口径）。 */
+        callHeadText = new TextView(ctx);
+        callHeadText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        callHeadText.setTextColor(ink2);
+        callHeadText.setSingleLine(true);
+        callHeadText.setEllipsize(TextUtils.TruncateAt.END);
+        callHeadText.setGravity(Gravity.CENTER_VERTICAL);
+        callHeadText.setPadding(dp(4), dp(2), dp(4), dp(2));
+        callHeadText.setVisibility(View.GONE);
+        callHeadText.setOnClickListener(v -> toggleCallActions());
+        LinearLayout.LayoutParams chl = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chl.gravity = Gravity.CENTER_VERTICAL;
+        chl.leftMargin = dp(4);
+        head.addView(callHeadText, chl);
         chatBadge = new TextView(ctx);
         chatBadge.setGravity(Gravity.CENTER);
         chatBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
@@ -2092,6 +2160,7 @@ public final class XzChatFloat {
             pickBox.setVisibility(View.VISIBLE);
             /* 通话条压在列表上还挡点击（2026-12-15 小米 13）：开列表时先藏，收起再按通话态回来。 */
             if (callBar != null) callBar.setVisibility(View.GONE);
+            if (callHeadText != null) callHeadText.setVisibility(View.GONE);
             if (plusRow != null) plusRow.setVisibility(View.GONE);
             if (stickerBar != null) stickerBar.setVisibility(View.GONE);
             try { root.setContentDescription("换一位：选择要看的会话"); } catch (Exception ignored) {}
@@ -2253,6 +2322,81 @@ public final class XzChatFloat {
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) fitTextTree(g.getChildAt(i), fs);
+        }
+    }
+
+    /** 网页版小窗的胶囊顶栏也跟着窗口等比缩（2026-12-23）：与网页 --fl-z 同一条尺
+        （min(宽/320, 高/300)，夹 0.75~1），胶囊、头像、名字、通话状态、未读角标、
+        收起/更多两枚按钮一起缩，框小时不再出现「网页缩了、头还是原大」的错位。 */
+    private void fitWebHead(float wd, float hd) {
+        if (webTop == null || headBar == null) return;
+        float z = Math.min(1f, Math.min(wd / 320f, hd / 300f));
+        z = Math.max(0.75f, Math.min(1f, z));
+        z = Math.round(z * 1000) / 1000f;
+        if (Math.abs(z - webHeadZ) < 0.002f) return;
+        webHeadZ = z;
+        boolean compact = hd <= 380f;
+        float baseHead = compact ? 34f : 40f;
+        float baseAv = compact ? 22f : 26f;
+        float baseName = compact ? 13.5f : 14.5f;
+        float baseCall = compact ? 10.5f : 11.5f;
+        float baseBtn = compact ? 28f : 32f;
+        float baseMinT = compact ? 13.5f : 15f;
+        float baseMoreT = compact ? 15f : 17f;
+        float baseAvT = compact ? 11f : 12f;
+        if (webBox != null) webBox.setPadding(0, dp(Math.round((compact ? 44f : 52f) * z)), 0, dp(4));
+        webTop.setPadding(dp(Math.round((compact ? 6f : 8f) * z)), dp(Math.round((compact ? 4f : 6f) * z)),
+            dp(Math.round((compact ? 6f : 8f) * z)), 0);
+        headBar.setMinimumHeight(dp(Math.round(baseHead * z)));
+        headBar.setPadding(dp(Math.round((compact ? 5f : 6f) * z)), 0,
+            dp(Math.round((compact ? 3f : 4f) * z)), 0);
+        int av = dp(Math.round(baseAv * z));
+        if (avatarImg != null) {
+            ViewGroup.LayoutParams p = avatarImg.getLayoutParams();
+            p.width = av; p.height = av;
+            if (p instanceof LinearLayout.LayoutParams) ((LinearLayout.LayoutParams) p).rightMargin = dp(Math.round(8 * z));
+            avatarImg.setLayoutParams(p);
+        }
+        if (avatarText != null) {
+            ViewGroup.LayoutParams p = avatarText.getLayoutParams();
+            p.width = av; p.height = av;
+            avatarText.setLayoutParams(p);
+            avatarText.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseAvT * z);
+        }
+        if (nameText != null) nameText.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseName * z);
+        if (callHeadText != null) {
+            callHeadText.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseCall * z);
+            callHeadText.setPadding(dp(Math.round(4 * z)), dp(Math.round(2 * z)),
+                dp(Math.round(4 * z)), dp(Math.round(2 * z)));
+        }
+        if (chatBadge != null) {
+            chatBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f * z);
+            chatBadge.setPadding(dp(Math.round(5 * z)), dp(Math.round(1 * z)),
+                dp(Math.round(5 * z)), dp(Math.round(1 * z)));
+            chatBadge.setMinimumWidth(dp(Math.round(16 * z)));
+            chatBadge.setMinimumHeight(dp(Math.round(16 * z)));
+            ViewGroup.LayoutParams bl = chatBadge.getLayoutParams();
+            if (bl instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams ll = (LinearLayout.LayoutParams) bl;
+                ll.leftMargin = dp(Math.round(6 * z));
+                ll.rightMargin = dp(Math.round(2 * z));
+                chatBadge.setLayoutParams(ll);
+            }
+        }
+        int btn = dp(Math.round(baseBtn * z));
+        if (minText != null) {
+            ViewGroup.LayoutParams p = minText.getLayoutParams();
+            p.width = btn; p.height = btn;
+            minText.setLayoutParams(p);
+            minText.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseMinT * z);
+            minText.setPadding(dp(Math.round(8 * z)), 0, dp(Math.round(8 * z)), 0);
+        }
+        if (moreText != null) {
+            ViewGroup.LayoutParams p = moreText.getLayoutParams();
+            p.width = btn; p.height = btn;
+            moreText.setLayoutParams(p);
+            moreText.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseMoreT * z);
+            moreText.setPadding(dp(Math.round(6 * z)), 0, dp(Math.round(6 * z)), 0);
         }
     }
 
@@ -2425,6 +2569,7 @@ public final class XzChatFloat {
         }
         if ("chat".equals(mode)) {
             fitBubbleText();
+            if (webChat) fitWebHead(wd, hd);
             return;
         }
         int avatar = Math.round(Math.max(28f, Math.min(60f, wd * .133f)) * density);
@@ -3636,16 +3781,27 @@ public final class XzChatFloat {
             }
         }
         if (callText != null) callText.setTextColor(night ? 0xFFEDEDED : 0xFF202020);
+        if (callHeadText != null) callHeadText.setTextColor(night ? 0xFFA8A8A8 : 0xFF6B6B6B);
         if (callMore != null) callMore.setTextColor(night ? 0xFFA8A8A8 : 0xFF6B6B6B);
     }
 
-    /** 按当前通话态画/收这一条（2026-12-08 改）：
-        默认只报一行状态（来电 / 呼叫中 / 3:24）＋一枚 ▾，**不摆按钮、也不排进顶栏**；
-        它浮在消息上方，所以多两枚按钮也不会把聊天内容挤下去。
-        点条子（或 ▾）才摊出「接听/拒绝」或「展开/挂断」，再点收起。 */
+    /** 通话状态写两处：顶栏胶囊里常驻那一枚，和摊开的通话条里那行字。 */
+    private void setCallStatusText(String txt) {
+        if (txt == null) return;
+        if (callText != null && !txt.equals(String.valueOf(callText.getText()))) callText.setText(txt);
+        if (callHeadText != null && !txt.equals(String.valueOf(callHeadText.getText()))) callHeadText.setText(txt);
+    }
+
+    /** 按当前通话态画/收（2026-12-23 改）：
+        状态（来电 / 呼叫中 / 语音 · 3:24）直接写在顶栏胶囊名字右边那一格；
+        下面那条通话条只在 callActionsOpen 时才摊出来放「接听/拒绝」或「展开/挂断」，
+        平时 GONE——既不压住聊天内容，也不改小框的高矮形状。
+        点顶栏状态字（或摊开后的条子/▾）开合按钮，状态一换 apply() 折回收起。 */
     private void paintCallBar() {
         boolean on = "chat".equals(mode) && callState != null && !callState.isEmpty() && !pickOpen;
-        if (callBar != null) callBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        boolean open = callActionsOpen;
+        if (callHeadText != null) callHeadText.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (callBar != null) callBar.setVisibility(on && open ? View.VISIBLE : View.GONE);
         placeCallBar();
         if (!on) { stopCallTicker(); return; }
         paintCallTheme();
@@ -3666,21 +3822,21 @@ public final class XzChatFloat {
         }
         boolean incoming = "incoming".equals(callState);
         if (incoming) {
-            callText.setText(callVideo ? lbVideo + lbIncoming : lbIncoming);
+            setCallStatusText(callVideo ? lbVideo + lbIncoming : lbIncoming);
             callPriText.setText(lbAnswer); callPriAction = "answer";
             callSecText.setText(lbReject); callSecAction = "reject";
             stopCallTicker();
         } else if ("calling".equals(callState)) {
-            callText.setText((callVideo ? lbVideo + " · " : "") + lbCalling);
+            setCallStatusText((callVideo ? lbVideo + " · " : "") + lbCalling);
             callPriText.setText(lbExpand); callPriAction = "expand";
             callSecText.setText(lbHangup); callSecAction = "hangup";
             stopCallTicker();
         } else {
+            setCallStatusText((callVideo ? lbVideo : lbVoice) + " · " + callClock());
             callPriText.setText(lbExpand); callPriAction = "expand";
             callSecText.setText(lbHangup); callSecAction = "hangup";
             startCallTicker();
         }
-        boolean open = callActionsOpen;
         if (callPriText != null) callPriText.setVisibility(open ? View.VISIBLE : View.GONE);
         if (callSecText != null) callSecText.setVisibility(open ? View.VISIBLE : View.GONE);
         if (callMore != null) {
@@ -3692,7 +3848,7 @@ public final class XzChatFloat {
         paintCallBtn(callSecText, true);
     }
 
-    /** 点条子/▾：就地开合按钮。状态一换 apply() 会把它折回默认（callActionsOpen=false）。 */
+    /** 点顶栏状态字/条子/▾：就地开合按钮。状态一换 apply() 会把它折回默认（callActionsOpen=false）。 */
     private void toggleCallActions() {
         callActionsOpen = !callActionsOpen;
         paintCallBar();
@@ -3810,23 +3966,27 @@ public final class XzChatFloat {
 
     private void startCallTicker() {
         stopCallTicker();
-        if (callText == null) return;
+        if (callText == null && callHeadText == null) return;
+        final View host = root != null ? root : (callHeadText != null ? callHeadText : callText);
+        if (host == null) return;
         callTicker = new Runnable() {
             @Override public void run() {
-                if (callText == null || !"connected".equals(callState)) return;
-                long ms = callStartAt > 0 ? System.currentTimeMillis() - callStartAt : 0;
-                long s = Math.max(0, ms / 1000);
-                String txt = (callVideo ? lbVideo : lbVoice) + " · "
-                        + (s / 60) + ":" + String.format(Locale.ROOT, "%02d", s % 60);
-                if (!txt.equals(callText.getText().toString())) callText.setText(txt);
-                if (callText != null) callText.postDelayed(this, 1000);
+                if (callText == null && callHeadText == null) return;
+                if (!"connected".equals(callState)) return;
+                /* 走秒同时写顶栏状态字与摊开条子那行字。 */
+                setCallStatusText((callVideo ? lbVideo : lbVoice) + " · " + callClock());
+                host.postDelayed(this, 1000);
             }
         };
-        callText.post(callTicker);
+        host.post(callTicker);
     }
 
     private void stopCallTicker() {
-        if (callTicker != null && callText != null) callText.removeCallbacks(callTicker);
+        if (callTicker != null) {
+            if (root != null) root.removeCallbacks(callTicker);
+            if (callText != null) callText.removeCallbacks(callTicker);
+            if (callHeadText != null) callHeadText.removeCallbacks(callTicker);
+        }
         callTicker = null;
     }
 
@@ -3967,6 +4127,7 @@ public final class XzChatFloat {
         webTop = null;
         headBar = null;
         callText = null;
+        callHeadText = null;
         callAvaImg = null;
         callAvaTxt = null;
         callPriText = null;

@@ -38,10 +38,30 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
 
   console.log('[A] 源码');
   ok('v467 段存在', v467.length > 400);
+  const v492 = css.slice(css.indexOf('v492 · 占卜：四屏独立'));
+  ok('v492 段存在（四屏独立／自由张数／随机区间）', v492.length > 500);
   ok('起卦卡里问句排在牌副/谁来抽/抽几张之前（照言字卡那一叠）',
     vxi.indexOf("'<div class=\"dv-askbar\">'") >= 0 &&
     vxi.indexOf("'<div class=\"dv-askbar\">'") < vxi.indexOf("'<div class=\"dv-deckbar dv-row\"><span class=\"dv-lb\">牌副</span>") &&
     vxi.indexOf('<div class="dv-decks" id="dvDecks">') >= 0);
+  ok('起卦卡不再折叠：卡头静态、无折叠按钮／箭头／摘要钩子',
+    !/id="dvSetupToggle"/.test(vxi) && !/class="dv-setup-arw"/.test(vxi) && !/id="dvSetupSum"/.test(vxi) &&
+    /<div class="dv-setup-hd">/.test(vxi) && /id="dvSetupMeta"/.test(vxi));
+  ok('四屏独立 CSS：wash/pick/result 收起起卦卡与今日牌',
+    /data-dv-stage="pick"\] #dvSetup/.test(v492) && /data-dv-stage="result"\] #dvSetup/.test(v492) &&
+    /data-dv-stage="pick"\] #dvToday/.test(v492) && /data-dv-stage="result"\] #dvToday/.test(v492));
+  const v493 = css.slice(css.indexOf('v493 · 占卜收尾'));
+  ok('v493 段存在（张数两态／随机结果标注／历史标签）', v493.length > 300);
+  ok('自由张数与随机区间两态：#dvCount/#dvRangeMin/#dvRangeMax + #dvCountMode 接线',
+    /id="dvCount"/.test(vxi) && /id="dvCountMode"/.test(vxi) &&
+    /id="dvRangeMin"/.test(vxi) && /id="dvRangeMax"/.test(vxi) &&
+    /id="dvCountSet"/.test(vxi) && /id="dvRangeSet"/.test(vxi) &&
+    /function rollDrawCount/.test(vxi) && /Math\.random\(\)/.test(vxi) &&
+    /deckMax\(\)/.test(vxi));
+  ok('张数两态与返回/随机结果标注接线（无旧快捷胶囊/勾选框）',
+    !/id="dvCounts"/.test(vxi) && !/id="dvRangeOn"/.test(vxi) &&
+    /function randText/.test(vxi) && /XZ\.backIntercept = myBack/.test(vxi) &&
+    /dvhist-rand/.test(vxi) && /再随机一手/.test(vxi));
   ok('说明句与通栏主按钮接线（#dvModeUse / #dvStart / syncGo / 点它开抽）',
     /id="dvModeUse"/.test(vxi) && /id="dvStart"/.test(vxi) && /function syncGo\(\)/.test(vxi) &&
     /startBtn\.addEventListener\('click'[\s\S]{0,140}startDraw\(drawer === 'ta' \? 'ta' : 'me'\)/.test(vxi) &&
@@ -129,7 +149,7 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
         btnTexts:[].map.call(document.querySelectorAll('#dvDecks button'),function(b){return b.textContent.trim();}) };
       return o;
     })()`);
-    ok('起卦卡顺序：问句 → 牌副 → 谁来抽 → 抽几张 → 说明 → 主按钮 → 脚注',
+    ok('起卦卡顺序：问句 → 牌副 → 谁来抽 → 抽几张（两态）→ 说明 → 主按钮 → 脚注',
       JSON.stringify(idle.order) === JSON.stringify(['.dv-askbar', '.dv-deckbar.dv-row', '.dv-deckbar.dv-row', '.dv-deckbar.dv-countbar.dv-row', '#dvModeUse', '#dvStart', '#dvFoot']),
       JSON.stringify(idle.order));
     ok('起卦屏下面不挂牌背、舞台收掉（v468）',
@@ -151,21 +171,78 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
       await ev(`(function(){
         var d=document.querySelectorAll('#dvDecks button');
         var w=document.querySelectorAll('#dvWho button');
-        var c=document.querySelectorAll('#dvCounts button');
+        var m=document.querySelectorAll('#dvCountMode button');
         return d.length===2 && d[0].getAttribute('aria-pressed')==='false' && d[1].getAttribute('aria-pressed')==='true' &&
           w.length===2 && w[0].getAttribute('aria-pressed')==='true' && w[1].getAttribute('aria-pressed')==='false' &&
-          c.length===3 && [].every.call(c,function(b){return b.getAttribute('aria-pressed')==='true'||b.getAttribute('aria-pressed')==='false';});
+          m.length===2 && m[0].getAttribute('aria-pressed')==='true' && m[1].getAttribute('aria-pressed')==='false';
       })()`));
     await ev(`(function(){document.querySelector('#dvDecks [data-d="tarot"]').click();return 1;})()`); await sleep(180);
     ok('切回塔罗', await ev(`document.querySelectorAll('#dvDecks .dv-deck-opt')[0].classList.contains('on')`));
 
-    await ev(`(function(){document.querySelector('#dvCounts [data-c="3"]').click();return 1;})()`); await sleep(150);
+    await ev(`(function(){var c=document.querySelector('#dvCount');c.value='3';c.dispatchEvent(new Event('change',{bubbles:true}));return 1;})()`); await sleep(150);
     const m3 = await ev(`(document.querySelector('#dvModeUse')||{}).textContent||''`);
     ok('改抽 3 张：说明句跟着改成每张给一段牌意', /^抽 3 张 · 每张给一段牌意$/.test(m3), m3);
     await ev(`(function(){document.querySelector('#dvWho [data-w="ta"]').click();return 1;})()`); await sleep(150);
     const ta = await ev(`(function(){return {m:(document.querySelector('#dvModeUse')||{}).textContent||'', s:(document.querySelector('#dvStart')||{}).textContent||'', f:(document.querySelector('#dvFoot')||{}).textContent||''};})()`);
     ok('改让 TA 抽：说明、主按钮与脚注一起换词', /TA 来洗牌、抽牌/.test(ta.m) && ta.s === '让 TA 开始抽' && /当场发进聊天/.test(ta.f), JSON.stringify(ta));
-    await ev(`(function(){document.querySelector('#dvWho [data-w="me"]').click();document.querySelector('#dvCounts [data-c="1"]').click();return 1;})()`); await sleep(150);
+    await ev(`(function(){document.querySelector('#dvWho [data-w="me"]').click();var c=document.querySelector('#dvCount');c.value='1';c.dispatchEvent(new Event('change',{bubbles:true}));return 1;})()`); await sleep(150);
+
+    /* v492/v493：固定张数（自由输入＋步进）／随机张数区间两态 */
+    await ev(`(function(){
+      var c=document.querySelector('#dvCount'); c.value='8'; c.dispatchEvent(new Event('input',{bubbles:true})); c.dispatchEvent(new Event('change',{bubbles:true})); return 1;
+    })()`); await sleep(160);
+    const free = await ev(`(function(){
+      return { mode:(document.querySelector('#dvModeUse')||{}).textContent||'', n:XZ.data.xinxun.divCount,
+               val:document.querySelector('#dvCount').value,
+               fixedOn:!!document.querySelector('#dvCountMode [data-m="fixed"].on'),
+               cHidden:document.querySelector('#dvCountSet').hidden,
+               rHidden:document.querySelector('#dvRangeSet').hidden };
+    })()`);
+    ok('自由填 8 张：说明句与存档跟着走、仍停在固定张数态',
+      free.mode === '抽 8 张 · 每张给一段牌意' && free.n === 8 && free.val === '8' &&
+      free.fixedOn && !free.cHidden && free.rHidden, JSON.stringify(free));
+    await ev(`(function(){document.querySelector('#dvCountInc').click();return 1;})()`); await sleep(120);
+    ok('步进 ＋ 把 8 张加到 9 张', (await ev(`document.querySelector('#dvCount').value`)) === '9' && (await ev(`XZ.data.xinxun.divCount`)) === 9);
+    await ev(`(function(){document.querySelector('#dvCountDec').click();return 1;})()`); await sleep(120);
+    ok('步进 − 把 9 张减回 8 张', (await ev(`document.querySelector('#dvCount').value`)) === '8');
+    await ev(`(function(){
+      var c=document.querySelector('#dvCount'); c.value='999'; c.dispatchEvent(new Event('change',{bubbles:true})); return 1;
+    })()`); await sleep(140);
+    ok('自由输入越界夹到整副牌数 78', (await ev(`document.querySelector('#dvCount').value`)) === '78' && (await ev(`XZ.data.xinxun.divCount`)) === 78);
+    await ev(`(function(){
+      var mn=document.querySelector('#dvRangeMin'), mx=document.querySelector('#dvRangeMax');
+      mn.value='2'; mn.dispatchEvent(new Event('change',{bubbles:true}));
+      mx.value='5'; mx.dispatchEvent(new Event('change',{bubbles:true}));
+      document.querySelector('#dvCountMode [data-m="rand"]').click(); return 1;
+    })()`); await sleep(160);
+    const rangeOn = await ev(`(function(){
+      var mn=document.querySelector('#dvRangeMin'), mx=document.querySelector('#dvRangeMax'), c=document.querySelector('#dvCount');
+      return { mode:(document.querySelector('#dvModeUse')||{}).textContent||'',
+               cHidden:document.querySelector('#dvCountSet').hidden,
+               rHidden:document.querySelector('#dvRangeSet').hidden,
+               countDisabled:c.disabled, minDisabled:mn.disabled, maxDisabled:mx.disabled,
+               randOn:!!document.querySelector('#dvCountMode [data-m="rand"].on'),
+               fixedOn:!!document.querySelector('#dvCountMode [data-m="fixed"].on'),
+               meta:(document.querySelector('#dvSetupMeta')||{}).textContent||'',
+               r:XZ.data.xinxun.divRange };
+    })()`);
+    ok('切到随机区间 2~5：说明句/卡头改随机、固定张数整块收掉、区间可填',
+      rangeOn.mode === '每次在 2~5 张里随机抽 · 每张给一段牌意' &&
+      rangeOn.cHidden && !rangeOn.rHidden && rangeOn.randOn && !rangeOn.fixedOn &&
+      rangeOn.countDisabled && !rangeOn.minDisabled && !rangeOn.maxDisabled &&
+      /随机 2~5 张/.test(rangeOn.meta) && rangeOn.r && rangeOn.r.on && rangeOn.r.min === 2 && rangeOn.r.max === 5,
+      JSON.stringify(rangeOn));
+    await ev(`(function(){document.querySelector('#dvWho [data-w="ta"]').click();return 1;})()`); await sleep(140);
+    ok('让 TA 抽 + 随机区间：说明句写明每次在 2~5 张里随机',
+      (await ev(`(document.querySelector('#dvModeUse')||{}).textContent||''`)) === 'TA 来洗牌、抽牌 · 每次在 2~5 张里随机 · 抽完直接发进聊天');
+    await ev(`(function(){
+      document.querySelector('#dvWho [data-w="me"]').click();
+      document.querySelector('#dvCountMode [data-m="fixed"]').click();
+      var c=document.querySelector('#dvCount'); c.value='1'; c.dispatchEvent(new Event('change',{bubbles:true}));
+      return 1;
+    })()`); await sleep(180);
+    ok('切回固定张数并不露区间：1 张', (await ev(`(document.querySelector('#dvModeUse')||{}).textContent||''`)) === '抽 1 张 · 就这一张说的' &&
+      await ev(`document.querySelector('#dvRangeSet').hidden && !document.querySelector('#dvCountSet').hidden`));
 
     const fit430 = await ev(`(function(){
       function r(sel){var e=document.querySelector(sel); if(!e) return null; var b=e.getBoundingClientRect(); return {l:Math.round(b.left), r:Math.round(b.right), w:Math.round(b.width), t:Math.round(b.top), b:Math.round(b.bottom)};}
@@ -207,8 +284,8 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
         overflow:(function(){var out=0;[].forEach.call(a,function(e){var r=e.getBoundingClientRect();if(r.left<-1||r.right>innerWidth+1)out++;});return out;})() };
     })()`);
     ok('挑牌 12 张 3 行不出页', pick.n === 12 && pick.rows === 3 && pick.overflow === 0 && pick.stage === 'pick', JSON.stringify(pick));
-    ok('折叠态起卦卡底不留空拖尾（padding-bottom=0）',
-      await ev(`getComputedStyle(document.querySelector('#dvSetup')).paddingBottom==='0px'`));
+    ok('挑牌屏把起卦卡与今日牌整块收起（各屏独立）',
+      await ev(`(function(){var s=document.querySelector('#dvSetup'),t=document.querySelector('#dvToday'),st=document.querySelector('.dv-stage');return getComputedStyle(s).display==='none' && getComputedStyle(t).display==='none' && getComputedStyle(st).display!=='none';})()`));
     ok('牌背倾角挂在 .dv-deal 上（不碰槽位矩形）', pick.tf && pick.tf !== 'none' && /matrix\(/.test(pick.tf), pick.tf);
 
     console.log('\n[D] 点一张 → 结果页读数纸与 2×2 动作');
@@ -224,6 +301,8 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
         stage:document.querySelector('.dv-page').getAttribute('data-dv-stage') };
     })()`);
     ok('结果读数纸 20px 圆角、阶段 result', res.face && res.radius === '20px' && res.stage === 'result', JSON.stringify({ r: res.radius, s: res.stage }));
+    ok('结果页起卦卡收起、下方有「改设置」回起卦屏',
+      await ev(`(function(){var s=document.querySelector('#dvSetup'),b=document.querySelector('[data-a="setup"]');return getComputedStyle(s).display==='none' && !!b && /改设置/.test(b.textContent||'');})()`));
     ok('主作（记进聊天）与次作（ghost）视觉不同档',
       await ev(`(function(){var p=document.querySelector('.dv-acts .pbtn:not(.ghost)'), g=document.querySelector('.dv-acts .pbtn.ghost'); if(!p||!g)return false; var a=getComputedStyle(p), b=getComputedStyle(g); return a.backgroundImage!==b.backgroundImage || a.boxShadow!==b.boxShadow;})()`));
     ok('动作条 2×2：再抽一张／记进聊天 先，复制牌意／导出文本 后',
@@ -237,7 +316,12 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
       s.divToday={ day:new Date(Date.now()-86400000).toDateString(), deck:'tarot', by:'me', q:'',
         cards:[{deck:'tarot',i:'t00',name:'愚人',u:false,kw:'新开始',text:'先迈出去'}] };
       XZ.touch(); return 1;
-    })()`); await sleep(350);
+    })()`); await sleep(300);
+    ok('结果屏不显示今日牌卡（各屏独立）',
+      await ev(`(function(){var t=document.querySelector('#dvToday');return getComputedStyle(t).display==='none' && t.innerHTML==='';})()`));
+    await ev(`(function(){document.querySelector('[data-a="setup"]').click();return 1;})()`); await sleep(360);
+    ok('点「改设置」回起卦屏、今日牌卡重新出现',
+      await ev(`(function(){var s=document.querySelector('#dvSetup'),t=document.querySelector('#dvToday .dv-today-lab');return getComputedStyle(s).display!=='none' && !!t;})()`));
     const today = await ev(`(function(){
       var t=document.querySelector('#dvToday .dv-today-lab');
       if(!t) return { none:true };

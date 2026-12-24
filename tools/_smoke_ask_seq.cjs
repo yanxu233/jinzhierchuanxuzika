@@ -300,6 +300,7 @@ function ok(name, cond, extra) {
 
     /* ---- 7. 老题型回归（防新支把旧支碰坏） ---- */
     await ev(`(function(){
+      XZ.askAnsTypesSet(XZ.contactId(), { on: false });
       XZ.push('me', '回归-单选', { kind:'ask', ask:{ type:'choice', opts:['a','b','c'], optImgs:null, imgs:[], pickMax:null, status:'waiting', pickIdx:null, picksIdx:null, order:null, parts:null, noAns:false, dueAt:Date.now()-1 } });
       XZ.push('me', '回归-多选', { kind:'ask', ask:{ type:'multi', opts:['a','b','c','d'], optImgs:null, imgs:[], pickMax:3, status:'waiting', pickIdx:null, picksIdx:null, order:null, parts:null, noAns:false, dueAt:Date.now()-1 } });
       XZ.push('me', '回归-文字题', { kind:'ask', ask:{ type:'text', opts:null, optImgs:null, imgs:[], pickMax:null, status:'waiting', pickIdx:null, picksIdx:null, order:null, parts:null, noAns:false, dueAt:Date.now()-1 } });

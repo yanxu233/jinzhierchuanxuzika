@@ -12,7 +12,7 @@ let pass=0,fail=0;function ok(n,c,x){if(c){pass++;console.log('  PASS '+n)}else{
 const css=fs.readFileSync(path.join(ROOT,'css/muse-views.css'),'utf8');
 const cards=fs.readFileSync(path.join(ROOT,'js/view-cards.js'),'utf8');
 const glyph=fs.readFileSync(path.join(ROOT,'js/view-glyph.js'),'utf8');
-ok('字卡库抽屉有摘要与详情结构', /lib-dw-summary/.test(cards)&&/libDwDetail/.test(cards)&&/drawerOpen = false/.test(cards));
+ok('字卡库抽屉条常显（无折叠摘要；标题＋芯片＋新建都在 DOM 里）', /lib-dw-hd/.test(cards)&&/lib-dwlist/.test(cards)&&/libDwNew/.test(cards)&&!/libDwToggle/.test(cards)&&!/drawerOpen = false/.test(cards));
 ok('抽字符图案放大到 30px 且带中文名', /glyphEmblemHTML\(o, 30\)/.test(glyph)&&/class="zh"/.test(glyph));
 ok('CSS 有三列大格与 11px 中文名', /\.gp-grid\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/.test(css)&&/\.gp-c \.zh\{[^}]*font-size:11px/.test(css));
 (async()=>{
@@ -31,10 +31,19 @@ ok('CSS 有三列大格与 11px 中文名', /\.gp-grid\{grid-template-columns:re
     await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:430,height:920,deviceScaleFactor:2,mobile:true});
     await send('Page.navigate',{url:URL+'#/home'});await sleep(1000);await ev(`if(XZ.splash)XZ.splash.hide()`);await sleep(300);
     await ev(`XZ.go('cards')`);await sleep(700);
-    ok('抽屉摘要存在',await ev(`!!document.querySelector('#libDwToggle')`));
-    ok('抽屉详情默认隐藏',await ev(`document.querySelector('#libDwDetail').hidden`));
-    await ev(`document.querySelector('#libDwToggle').click()`);await sleep(150);
-    ok('点摘要展开详情',await ev(`!document.querySelector('#libDwDetail').hidden&&document.querySelector('#libDwToggle').getAttribute('aria-expanded')==='true'`));
+    ok('抽屉条常显（旧折叠摘要钮已撤）',await ev(`!!document.querySelector('#libDwBar') && !document.querySelector('#libDwToggle') && !document.querySelector('#libDwDetail')`));
+    const dwVis = await ev(`(function(){
+      var bar=document.querySelector('#libDwBar');
+      var b=bar.querySelector('.lib-dw[data-dw]');
+      var n=bar.querySelector('#libDwNew');
+      var r=b?b.getBoundingClientRect():null;
+      var rn=n?n.getBoundingClientRect():null;
+      return {n:bar.querySelectorAll('.lib-dw[data-dw]').length, h:r?Math.round(r.height):0,
+        add:!!n, addH:rn?Math.round(rn.height):0, txt:bar.textContent||''};
+    })()`);
+    ok('所有抽屉芯片默认可见（≥1 枚，主芯片≥44px 好点）',dwVis.n>=1 && dwVis.h>=44,JSON.stringify(dwVis));
+    ok('常显「＋ 新建抽屉」与「管理抽屉」',dwVis.add && dwVis.addH>=44 && /新建抽屉/.test(dwVis.txt) && /管理抽屉/.test(dwVis.txt));
+    ok('标题写明「抽屉」且只有一个时说明可新建',/抽屉/.test(dwVis.txt) && /现在只有「全部」/.test(dwVis.txt));
     ok('书脊高度收紧到 54px',await ev(`Math.round(document.querySelector('.lib-head .lib-tab').getBoundingClientRect().height)`)===54);
     ok('书脊计数字号 11.5px',await ev(`getComputedStyle(document.querySelector('.lib-head .lib-tab .bc')).fontSize`)==='11.5px');
     await ev(`XZ.go('glyph')`);await sleep(700);

@@ -373,6 +373,7 @@ function getJSON(p) {
     /* ---------- 7. 纯图选项也能被勾到 ---------- */
     console.log('\n[7] judge 走 optCount：纯图那一项也在抽签池里');
     const picks = await ev(`(function(){
+      XZ.askAnsTypesSet(XZ.contactId(), { on: false });
       var hit = { 0:0, 1:0 }, other = 0;
       for (var i = 0; i < 24; i++) {
         var m = XZ.push('me', '抽签' + i, {

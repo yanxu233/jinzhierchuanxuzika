@@ -69,6 +69,10 @@ function getJSON(p) {
       /Number\(c\.boostMax\) === 60\) \{ c\.boostMax = 150/.test(coreSrc) &&
       /Number\(c\.boostProb\) === 70\) \{ c\.boostProb = 50/.test(coreSrc) &&
       /Number\(c\.modeFlipProb\) === 10\) \{ c\.modeFlipProb = 2/.test(coreSrc));
+    ok('老档二次迁移：60/150/50 → 120/300/35（2026-12-23）',
+      /xz-call-freq-20261223/.test(coreSrc) &&
+      /Number\(c\.boostMin\) === 60 && Number\(c\.boostMax\) === 150 && Number\(c\.boostProb\) === 50\)/.test(coreSrc) &&
+      /c\.boostMin = 120; c\.boostMax = 300; c\.boostProb = 35/.test(coreSrc));
   }
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);
@@ -256,13 +260,13 @@ function getJSON(p) {
       var s = ms[i + 1];
       return !!s && s.from === 'system' && s.callFlip === true && s.mode === 'decor' && s.cause === 'me' && !!s.text;
     })()`));
-    ok('胶囊跟随翻面：不亮、写「正常聊」（不用手动点）', await ev(`(function(){
+    ok('胶囊跟随翻面：不亮、写「装饰挂机」（不用手动点）', await ev(`(function(){
       var m = document.querySelector('.call-ov .call-mode');
-      return !m.classList.contains('is-on') && m.querySelector('.cm-t1').textContent === '正常聊';
+      return !m.classList.contains('is-on') && m.querySelector('.cm-t1').textContent === '装饰挂机';
     })()`));
 
     /* ===================== F4b. 三档循环：decor → normal → boost ===================== */
-    console.log('  -- F4b. 三档循环：普通 / 高频 / 不加频都能换到 --');
+    console.log('  -- F4b. 三档循环：装饰挂机 / 普通 / 高频都能换到 --');
     ok('decor + 强制口 → normal', await ev(`XZ.callFlipDo(window.__cidA, 'me') === 'normal' && XZ.callCfg(window.__cidA).chatMode === 'normal'`));
     ok('系统消息 mode=normal、胶囊回到「普通通话」亮着', await ev(`(function(){
       var ms = XZ.data.chats[window.__cidA].msgs;

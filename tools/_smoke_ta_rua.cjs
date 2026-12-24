@@ -71,6 +71,11 @@ function getJSON(p) {
   ok('ta-rua：webdriver 里自动那一路不掷', /navigator\.webdriver/.test(tr));
   ok('ta-rua：群聊不放', /XZ\.isGroup/.test(tr));
   ok('ta-rua：不写设定（只揉，不改精神体）', !/setCfgMe?\(/.test(tr));
+  const seed = readSrc('js/seed.js');
+  const ruaSeed = seed.slice(seed.indexOf('rua: ['), seed.indexOf('/* 提醒文案'));
+  const whyBlock = tr.slice(tr.indexOf('var WHY'), tr.indexOf('/* ---------- 零件'));
+  const ruaCopy = ruaSeed + whyBlock;
+  ok('ta-rua：文案不串物种（{p} 通用句不写死猫/兔/狐、不写猫专属呼噜）', /\{p\}/.test(ruaCopy) && !/猫|兔|狐|呼噜/.test(ruaCopy));
   const cx = readSrc('js/view-chuanxun.js');
   ok('聊天页 mount 调 XZ.TaRua.mount', /XZ\.TaRua\s*&&\s*XZ\.TaRua\.mount/.test(cx));
   ok('聊天页 cleanup 调 XZ.TaRua.leave', /XZ\.TaRua\s*&&\s*XZ\.TaRua\.leave/.test(cx));
@@ -197,16 +202,20 @@ function getJSON(p) {
       var rings=[].slice.call(document.querySelectorAll('.cx-tarua .cx-tr-ring'));
       var hts=[].slice.call(document.querySelectorAll('.cx-tarua .cx-ht'));
       var hp=paws[0], hi=hts[0]&&hts[0].querySelector('.cx-ht-in');
+      var han=hts[0]&&hts[0].getAnimations?hts[0].getAnimations():[];
+      var ian=hi&&hi.getAnimations?hi.getAnimations():[];
       return {paw:paws.length, ring:rings.length, heart:hts.length,
         pawSvg:!!(hp&&hp.querySelector('svg')),
         pawAnim:hp?getComputedStyle(hp).animationName:'',
         heartAnim:hts[0]?getComputedStyle(hts[0]).animationName:'',
-        heartInner:hi?getComputedStyle(hi).animationName:''};
+        heartInner:hi?getComputedStyle(hi).animationName:'',
+        heartWa:han.length, heartWaInner:ian.length,
+        heartOp:hts[0]?parseFloat(getComputedStyle(hts[0]).opacity)||0:0};
     })()`);
     ok('爪印真的按出来了（≥3 枚，带爪印矢量）', fx.paw >= 3 && fx.pawSvg === true, JSON.stringify(fx));
     ok('呼噜圈漾开了（≥2 圈）', fx.ring >= 2, String(fx.ring));
     ok('小爱心飘起来了（≥4 枚）', fx.heart >= 4, String(fx.heart));
-    ok('爱心外层漂浮、内层轻倾（xz-ht-float/xz-ht-tilt）', fx.heartAnim === 'xz-ht-float' && fx.heartInner === 'xz-ht-tilt', JSON.stringify(fx));
+    ok('爱心外层漂浮、内层轻倾（WAAPI，CSS 动画让位）', fx.heartAnim === 'none' && fx.heartInner === 'none' && fx.heartWa >= 1 && fx.heartWaInner >= 1 && fx.heartOp > 0, JSON.stringify({ anim: fx.heartAnim, inner: fx.heartInner, wa: fx.heartWa, waInner: fx.heartWaInner, op: fx.heartOp }));
 
     console.log('\n[3] 设过名字就用名字');
     const r2 = await ev(`(function(){

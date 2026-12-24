@@ -1,12 +1,14 @@
 package com.xuzika.app;
 
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.PowerManager;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -445,7 +447,13 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
             }
             sp.edit().putString(REMIND_PLAN, keep.toString()).apply();
             if (hit != null) {
-                if (XzBridge.hasWeb()) {
+                /* 夜里三态（2026-12-20）：夜里降档的条目带 night=1（或当前正是夜间时段），
+                   到点先看屏幕——息屏/锁屏就是人已经睡了，这条直接吞掉、排下一条，
+                   不弹通知也不叫醒网页；亮着屏才照常叫网页或弹通知。 */
+                boolean nightHit = hit.optInt("night", 0) == 1 || isNightHour();
+                if (nightHit && !isScreenActive(ctx)) {
+                    Log.i(TAG, "fireRemind: night entry skipped (screen off/locked)");
+                } else if (XzBridge.hasWeb()) {
                     /* 网页还活着：叫网页跑一拍 careTick（它自己判、自己提醒/弹通知），原生不重复弹。 */
                     try { XzBridge.wake(ctx, "remind", ""); } catch (Throwable ignored) {}
                 } else {
@@ -457,6 +465,25 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
             }
             armNextRemind(ctx);
         } catch (Exception e) { Log.w(TAG, "fireRemind: " + e.getMessage()); }
+    }
+
+    /** 夜间时段（23:00~06:00，默认口径）：只作界面外兜底，主判定由网页计划打 night 标记。 */
+    private static boolean isNightHour() {
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        return h >= 23 || h < 6;
+    }
+
+    /** 屏幕亮着且未锁屏＝人在用手机；息屏/锁屏按已上床处理。 */
+    private static boolean isScreenActive(Context ctx) {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) return false;
+            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return false;
+            return true;
+        } catch (Throwable e) {
+            return true;
+        }
     }
 
     private static PendingIntent remindPi(Context ctx) {

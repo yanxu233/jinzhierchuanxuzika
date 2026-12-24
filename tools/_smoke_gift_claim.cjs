@@ -189,8 +189,8 @@ function getJSON(p) {
       /joinCards\(parts, false, cid\)/.test(coreSrc));
     ok('cardPct 进夹取、出厂 40',
       /cardPct: isFinite\(cardPct\) \? Math\.max\(0, Math\.min\(100, cardPct\)\) : 40/.test(coreSrc));
-    ok('设置面板有「收礼后留言用字卡」一格并接线',
-      /id="stGiftCardPct"/.test(appSrc) && /stGiftCardPct: \{ k: 'cardPct'/.test(appSrc));
+    ok('回复设置有「互动后随机回话」礼物格并接线（替代旧收礼字卡格）',
+      /id: 'sceneReply'/.test(appSrc) && /stSceneGiftPct/.test(appSrc) && /stSceneGiftPre/.test(appSrc));
     ok('出厂 cardPct=40、可真改', await ev(`(function(){var a=XZ.giftAutoCfg();return a.cardPct;})()`) === 40);
     /* 预设话术那几段（[2]/[4]）要把字卡概率钉成 0，否则 stubRand(0) 全走字卡分支。 */
     await ev(`XZ.giftAutoCfg().cardPct = 0; XZ.save()`);

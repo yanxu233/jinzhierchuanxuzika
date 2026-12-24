@@ -76,6 +76,10 @@
     var c = s.paperToy;
     return !(c && c.on === false);
   }
+  /* 这一册有没有可抽的句子：整册关着/全句关掉且没自添＝空，平时自动飞直接停手。 */
+  function hasCopy(cid) {
+    try { return !XZ.toyHas || XZ.toyHas('paper', cid); } catch (e) { return true; }
+  }
   /* 「TA 折纸飞机」这一枚（2026-12-06）：权限中心按人可关，与「TA 吹泡泡」同一把尺。
      关掉只停平时偶尔飞过来的那一架；小册里手动开一局照常。 */
   function taOn(cid) {
@@ -692,8 +696,8 @@
     });
   }
 
-  /* 接住纸飞机后把纸条摊成一张字卡（2026-12-16）：纸面、折角、字卡正文，
-     样式像字卡库翻出来的一张纸卡；几秒后自己收走。 */
+  /* 接住纸飞机后把纸条摊成一张字卡（2026-12-16；2026-12-24 去掉右上角假折角灰色三角，
+     只留干净圆角纸面与字卡正文）：样式像字卡库翻出来的一张纸卡；几秒后自己收走。 */
   function showNoteCard(text) {
     if (!layer || !text) return;
     layer.querySelectorAll('.pt-note-card').forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
@@ -724,7 +728,7 @@
     if (!layer || game) return false;
     var cid = XZ.contactId && XZ.contactId();
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return false;
-    if (!force && !on()) return false;
+    if (!force && (!on() || !hasCopy(cid))) return false;
     if (!taOn(cid)) return false;
     noteAt(cid);
     var lr = rect();
@@ -737,20 +741,22 @@
     el.style.width = '74px';
     el.style.height = '50px';
     el.style.top = Math.round(214 + Math.random() * Math.max(60, lr.height - 500)) + 'px';
-    el.innerHTML = PLANE_SVG + '<span class="pt-note" aria-hidden="true"><span class="pt-note-f"><b>纸条</b><i class="pt-note-tx"></i></span></span>';
-    var ntx = el.querySelector('.pt-note-tx');
-    if (ntx) ntx.textContent = note;
+    /* 2026-12-24 用户：「纸飞机直接显示了内容，而不是点击纸飞机后出现」：
+       飞过来的飞机只是一架纸飞机，身上什么都不挂、不露出任何纸条或提示字；
+       点一下接住，才摊开那张写着纸条原文的字卡。 */
+    el.innerHTML = PLANE_SVG;
     layer.appendChild(el);
     /* 2026-12-19 用户：「错过会直接什么也不显示，无法显示在聊天的系统消息里」——
        飞过来这一拍就往聊天落一条系统消息（跟吹泡泡/爱心同一口径），接不接得住
-       都留一行，并把纸条上的字写出来，没接住也看得到写了什么。不弹通知、不催回复。 */
+       都留一行。2026-12-23 用户：「系统消息也是直接显示了里面的内容，而不是打开才能看」——
+       正文不再写纸条内容，纸条原文另存在 paperNote 里，点那行系统消息摊开再看。 */
     try {
       var w = taWord();
       /* 2026-12-19 修补：纸条是主字卡原文（用户自己写的字），标 noTa 让聊天页渲染系统行时
          整句原样显示，不把原文里的「他／她／TA」当称呼改掉；单字称呼与「折」之间不留空格。 */
       var lead = w === 'TA' ? 'TA ' : w;
-      var sys = lead + '折了一张纸条飞过来' + (note ? '——「' + note + '」' : '。');
-      XZ.push('system', sys, { toy: 'paper', noTa: 1 }, cid);
+      var sys = lead + '折了一张纸条飞过来' + (note ? ' · 点一下看纸条。' : '。');
+      XZ.push('system', sys, { toy: 'paper', noTa: 1, paperNote: note || '' }, cid);
       if (XZ.touch) XZ.touch();
     } catch (e) {}
     /* 2026-12-06：飞过来时小声说一句「为什么」——之前只有一架飞机掠过，
@@ -795,7 +801,7 @@
     if (!layer || !on()) return;
     var cid = XZ.contactId && XZ.contactId();
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return;
-    if (!taOn(cid)) return;
+    if (!taOn(cid) || !hasCopy(cid)) return;
     var gap = gapMin(cid);
     if (!gap) return;
     var gapMs = gap * 60000;
@@ -819,7 +825,7 @@
     if (!layer || !on() || game) return;
     var cid = XZ.contactId && XZ.contactId();
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return;
-    if (!taOn(cid)) return;
+    if (!taOn(cid) || !hasCopy(cid)) return;
     var gap = gapMin(cid);
     if (!gap) return;
     if (now() - lastAt(cid) < gap * 60000) return;

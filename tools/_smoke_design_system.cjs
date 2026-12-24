@@ -144,9 +144,10 @@ srv = http.createServer((req, res) => {
         fs:st('fs'),preset:st('preset'),color:st('color'),shape:st('shape'),time:st('time'),group:st('group'),av:st('av'),
         groupCtl:!!p.querySelector('#lkMsgGroup'),groupSeg:p.querySelectorAll('.lk-seg[data-sk="msgGroupMin"] button').length};
     })()`);
-    /* 2026-12-08 起气泡页用分段条（字号 / 气泡 / 其它）取代旧的「常用设置／更多设置」两枚分组题。 */
-    ok('分段条取代了常用／更多分组题（字号 / 气泡 / 其它）', cards && !cards.common && !cards.more &&
-      cards.subTabs.length === 3 && cards.subTabs.join('|') === '字号|气泡|其它',
+    /* 2026-12-08 起气泡页用分段条取代旧的「常用设置／更多设置」两枚分组题；
+       2026-12-23 把段名写得更直白：字号 / 气泡与卡片 / 时间与头像。 */
+    ok('分段条取代了常用／更多分组题（字号 / 气泡与卡片 / 时间与头像）', cards && !cards.common && !cards.more &&
+      cards.subTabs.length === 3 && cards.subTabs.join('|') === '字号|气泡与卡片|时间与头像',
       JSON.stringify(cards && { common: cards.common, more: cards.more, subTabs: cards.subTabs }));
     ok('字号、样式、颜色默认摊开', cards && cards.fs.open && cards.preset.open && cards.color.open, JSON.stringify(cards));
     ok('形状、时间戳、消息分组、头像默认收起', cards && !cards.shape.open && !cards.time.open && !cards.group.open && !cards.av.open, JSON.stringify(cards));

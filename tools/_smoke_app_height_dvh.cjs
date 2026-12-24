@@ -109,13 +109,15 @@ function unwrapGuards(css) {
   ok('muse-views.css 没有裸的 dvh＋var()', badV.length === 0, badV.join(' | '));
   ok('基段 .app 先给 100vh', /\.app\{[^}]*height:100vh;[^}]*\}/.test(stripComments(muse)));
   ok('基段 .app 的 dvh 在 @supports 里',
-    /@supports \(height:100dvh\)\{\s*\.app\{height:calc\(100dvh - var\(--xzk-kb,0px\)\)\}/.test(stripComments(muse)));
+    /@supports \(height:100dvh\)\{\s*\.app\{height:min\(calc\(100dvh - var\(--xzk-kb,0px\)\),100%\)\}/.test(stripComments(muse)));
   ok('桌面档 .app 的 dvh 在 @supports 里',
-    /@supports \(height:100dvh\)\{\s*\.app\{height:calc\(100dvh - 36px - var\(--xzk-kb,0px\)\)\}/.test(stripComments(muse)));
+    /@supports \(height:100dvh\)\{\s*\.app\{height:min\(calc\(100dvh - 36px - var\(--xzk-kb,0px\)\),100%\)\}/.test(stripComments(muse)));
   ok('xz-fs 档的 dvh 在 @supports 里',
-    /@supports \(height:100dvh\)\{\s*html\.xz-fs \.app\{height:calc\(100dvh - var\(--xzk-kb,0px\)\)\}/.test(stripComments(muse)));
+    /@supports \(height:100dvh\)\{\s*html\.xz-fs \.app\{height:min\(calc\(100dvh - var\(--xzk-kb,0px\)\),100%\)\}/.test(stripComments(muse)));
   ok('面板上限先给 100vh 兜底', /max-height:min\(var\(--cx-panel-h,48vh\),calc\(100vh - var\(--xzk-kb,0px\) - 150px\)\)/.test(stripComments(views)));
-  ok('.gate 先给 100vh 兜底', /\.gate\{\s*height:calc\(100vh - var\(--xzk-kb,0px\)\);/.test(stripComments(views)));
+  ok('.gate 先给 100vh 兜底并钳进包含块',
+    /\.gate\{\s*height:min\(calc\(100vh - var\(--xzk-kb,0px\)\),100%\);/.test(stripComments(views)) &&
+    /\.gate\{height:min\(calc\(100dvh - var\(--xzk-kb,0px\)\),100%\)\}/.test(stripComments(views)));
 
   const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });

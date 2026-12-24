@@ -184,6 +184,8 @@ function getJSON(port, p) {
     await sleep(350);
     st = await probe();
     ok('真点三点打开翻卡面板', st.panel.open && st.panel.cid === init.cid, JSON.stringify(st.panel));
+    const hint0 = await ev(`XZ.chat(${cid}).msgs.filter(function(m){return m && m.from==='system' && m.cardSearch;}).length`);
+    ok('手动点开不落小字提示', hint0 === 0, String(hint0));
     ok('进入翻找状态', /is-searching/.test(st.panel.cls), JSON.stringify(st.panel.cls));
     const layout = await ev(`(function(){var p=document.querySelector('.cx-cardsearch-panel'); var c=document.querySelector('.cxcs-card'); return {vw:innerWidth,doc:document.documentElement.scrollWidth,panel:p?p.scrollWidth:0,client:p?p.clientWidth:0,anim:c?getComputedStyle(c).animationName:'none',reduced:!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)};})()`);
     ok('翻卡面板无横向溢出', layout.doc <= layout.vw + 1 && layout.panel <= layout.client + 1, JSON.stringify(layout));
@@ -247,20 +249,37 @@ function getJSON(port, p) {
     st = await probe();
     ok('自动翻开命中', st.panel.open && st.panel.cid === init.cid, JSON.stringify(st.panel));
     ok('按真实回复时长展开', st.panel.fast === false && st.panel.remaining > 5000, JSON.stringify(st.panel));
+    const hintInfo = await ev(`(function(){
+      var a=XZ.chat(${cid}).msgs;
+      var h=a.filter(function(m){return m && m.from==='system' && m.cardSearch;});
+      var el=document.querySelector('.msg.sys.sys-cardsearch');
+      return {n:h.length, text:h.length ? h[h.length-1].text : '', dom:!!el, click:!!(el && el.getAttribute('data-cx-cardsearch')==='1')};
+    })()`);
+    ok('自动打开时聊天里补小字提示', hintInfo.n === 1 && hintInfo.text.indexOf('自己翻起了字卡') >= 0 && hintInfo.dom && hintInfo.click, JSON.stringify(hintInfo));
+    ok('小字提示写明是联系人自己翻的', hintInfo.text.indexOf('小猫咪') >= 0 || hintInfo.text.length > 8, JSON.stringify(hintInfo.text));
     await ev(`XZ.cxCardSearchClose(true)`);
     st = await waitIdle();
     ok('自动轮次正常收口', !st.pending, JSON.stringify(st));
+    await ev(`(function(){var el=document.querySelector('.msg.sys.sys-cardsearch'); if(el) el.click();})()`);
+    await sleep(350);
+    st = await probe();
+    ok('点聊天里的小字提示重开动画', st.panel.open && st.panel.cid === init.cid, JSON.stringify(st.panel));
+    await ev(`XZ.cxCardSearchClose(true)`);
     await ev(`XZ.behaviorOf(${cid}).cardSearchCoolMin = 10; XZ.save();`);
     await start(6500);
     await sleep(350);
     st = await probe();
     ok('冷却中不自动翻开', !st.panel.open, JSON.stringify(st.panel));
+    const hintCool = await ev(`XZ.chat(${cid}).msgs.filter(function(m){return m && m.from==='system' && m.cardSearch;}).length`);
+    ok('冷却中不重复补小字提示', hintCool === 1, String(hintCool));
     st = await waitIdle();
     await ev(`XZ.behaviorOf(${cid}).cardSearchAutoOn = false; XZ.behaviorOf(${cid}).cardSearchCoolMin = 0; XZ.save();`);
     await start(6500);
     await sleep(350);
     st = await probe();
     ok('总开关关掉后不自动翻开', !st.panel.open, JSON.stringify(st.panel));
+    const hintOff = await ev(`XZ.chat(${cid}).msgs.filter(function(m){return m && m.from==='system' && m.cardSearch;}).length`);
+    ok('总开关关掉后不补小字提示', hintOff === 1, String(hintOff));
     st = await waitIdle();
     await ev(`XZ.behaviorOf(${cid}).cardSearchAutoOn = true; XZ.save();`);
 

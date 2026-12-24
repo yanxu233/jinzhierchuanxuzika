@@ -59,7 +59,7 @@ ok('CSS v332 三件套（导语行 / 卡 / 胶囊）',
 ok('导览卡与导语不在 #apTabs 里（tabsHTML 里是页签条的兄弟）',
   /<\/div>' \+\s*\n\s*'<p class="ap-tab-desc" id="apDesc">/.test(appSrc));
 ok('路由版有 placeApHead（切页签后把引导层搬进滚动区 #paneBd）',
-  /function placeApHead/.test(appSrc) && /#apGuide', '#apGuideMore', '#apDesc'/.test(appSrc));
+  /function placeApHead/.test(appSrc) && /#apDesc', '#apGlassCard', '#apGuide', '#apGuideMore'/.test(appSrc));
 ok('弹层版导语插进 .sheet-bd 开头（不钉在页头）',
   /bdEl\.insertBefore\(dEl, bdEl\.firstChild\)/.test(appSrc));
 

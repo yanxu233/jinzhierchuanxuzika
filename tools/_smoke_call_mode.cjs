@@ -239,11 +239,12 @@ function getJSON(p) {
         b.querySelector('.cb-sub').textContent==='不念 TA 的话';
     })()`));
     await ev(`document.querySelector('.call-ov [data-act="taudio"]').click()`);   /* 开回来 */
-    ok('胶囊亮着、写「高频通话」＋「TA 会连说几句整卡」', await ev(`(function(){
+    ok('胶囊亮着、写「高频通话」＋「偶尔主动整卡 · 回复很快」', await ev(`(function(){
       var m=document.querySelector('.call-ov .call-mode');
       return m.classList.contains('is-on') && m.getAttribute('aria-pressed')==='true' &&
         m.querySelector('.cm-t1').textContent==='高频通话' &&
-        m.querySelector('.cm-t2').textContent.indexOf('连说几句整卡') >= 0;
+        m.querySelector('.cm-t2').textContent.indexOf('偶尔主动整卡') >= 0 &&
+        m.querySelector('.cm-t2').textContent.indexOf('回复很快') >= 0;
     })()`));
 
     /* ===================== M2. 就地切档：只写这一位 ===================== */
@@ -254,19 +255,20 @@ function getJSON(p) {
     const after = await ev(`JSON.stringify({ a: XZ.callCfg(window.__cidA).chatMode, g: XZ.callCfg().chatMode, own: XZ.callOwn(window.__cidA), b: XZ.callCfg(window.__cidB).chatMode })`);
     ok('按一下＝这一位 decor，顺手开单独账；全局与小乙照旧 boost',
       after === '{"a":"decor","g":"boost","own":true,"b":"boost"}', after);
-    ok('胶囊翻面：不亮、写「正常聊」＋「不加电话增频」', await ev(`(function(){
+    ok('胶囊翻面：不亮、写「装饰挂机」＋「不主动开口 · 回复按平时等待」', await ev(`(function(){
       var m=document.querySelector('.call-ov .call-mode');
       return !m.classList.contains('is-on') && m.getAttribute('aria-pressed')==='false' &&
-        m.querySelector('.cm-t1').textContent==='正常聊' &&
-        m.querySelector('.cm-t2').textContent.indexOf('不加电话增频') >= 0;
+        m.querySelector('.cm-t1').textContent==='装饰挂机' &&
+        m.querySelector('.cm-t2').textContent.indexOf('不主动开口') >= 0 &&
+        m.querySelector('.cm-t2').textContent.indexOf('回复按平时等待') >= 0;
     })()`));
     await hangup();
     await nav();
     await reseed();
-    ok('刷新后仍是「正常聊天」（记在这一位名下）', await ev(`XZ.callCfg(window.__cidA).chatMode==='decor' && XZ.callOwn(window.__cidA)`));
+    ok('刷新后仍是「装饰挂机」（记在这一位名下）', await ev(`XZ.callCfg(window.__cidA).chatMode==='decor' && XZ.callOwn(window.__cidA)`));
 
     /* ===================== M3. 行为：decor 真压住增频那一口钟 ===================== */
-    console.log('  -- M3. 行为：decor 八秒 0 句；切回增频十二秒内开口 --');
+    console.log('  -- M3. 行为：decor 八秒 0 句；切回说话档三十秒内开口 --');
     /* 反向基线档：custom＋1s/100%，若还在 boost 必会立刻开口 */
     await ev(`XZ.callSet({ boostStyle: 'custom', boostMin: 1, boostMax: 1, boostProb: 100 }, window.__cidA)`);
     await ev(`XZ.callSet({ boostStyle: 'custom', boostMin: 1, boostMax: 1, boostProb: 100 })`);
@@ -281,13 +283,13 @@ function getJSON(p) {
       var r = (XZ.data.calls || [])[XZ.data.calls.length - 1];
       return (r.lines || []).length === 0;
     })()`));
-    /* 点回说话档：三态循环 decor→normal（普通档，也说话、只是限字），胶囊先给一拍 5~12 秒的短间隔，12 秒内必须开口 */
+    /* 点回说话档：三态循环 decor→normal（普通档，也说话、只是限字），胶囊先给一拍 15~30 秒的间隔，35 秒内必须开口 */
     await ev(`document.querySelector('.call-ov .call-mode').click()`);
     ok('点回说话档：这一位回到 normal（全局照旧 boost）', await ev(`XZ.callCfg(window.__cidA).chatMode==='normal' && XZ.callCfg().chatMode==='boost'`));
-    ok('切回说话档后 12 秒内 ≥1 句（不用等一个完整周期）', await until(`(function(){
+    ok('切回说话档后 35 秒内 ≥1 句（不用等一个完整周期）', await until(`(function(){
       var ms = XZ.data.chats[window.__cidA].msgs;
       return ms.filter(function(m){return m.from==='ta' && m.t>window.__t2;}).length >= 1;
-    })()`, 13000));
+    })()`, 36000));
     ok('记录跟着落 ≥1 行', await ev(`(function(){
       var r = (XZ.data.calls || [])[XZ.data.calls.length - 1];
       return (r.lines || []).length >= 1;
@@ -346,16 +348,16 @@ function getJSON(p) {
     ok('收成悬浮小框', await until(`!!document.querySelector('.call-mini') && (XZ.callState()||{}).view === 'mini'`, 3000));
     await ev(`window.__mt0 = Date.now()`);
     await sleep(3000);
-    ok('正常聊天档：小框 3 秒 0 句（talkEnable/talkMin=1 也压住）', await ev(`(function(){
+    ok('装饰挂机档：小框 3 秒 0 句（talkEnable/talkMin=1 也压住）', await ev(`(function(){
       var ms = XZ.data.chats[window.__cidA].msgs;
       return !ms.some(function(m){ return m.from === 'ta' && m.t >= window.__mt0; });
     })()`));
     await ev(`document.querySelector('.call-ov .call-mode').click()`);
     ok('收起态也能用胶囊切回说话档 normal（只写这一位）', await ev(`XZ.callCfg(window.__cidA).chatMode === 'normal'`));
-    ok('普通档：小框 14 秒内开口（切档先给一拍 5~12 秒的短间隔）', await until(`(function(){
+    ok('普通档：小框 35 秒内开口（切档先给一拍 15~30 秒的间隔）', await until(`(function(){
       var ms = XZ.data.chats[window.__cidA].msgs;
       return ms.some(function(m){ return m.from === 'ta' && m.t >= window.__mt0; });
-    })()`, 14000));
+    })()`, 36000));
     await ev(`document.querySelector('.call-mini .cm-hang').click()`);
     await until(`!document.querySelector('.call-ov') && !document.querySelector('.call-mini')`, 3000);
 

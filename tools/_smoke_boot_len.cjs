@@ -4,12 +4,16 @@
 
    原来 minMs = 3200ms（＋700ms 淡出）：首页常常 0.9~1.2 秒就挂好了，
    却还要在窗景里干等两秒多——冷启动到能点约 4 秒。
-   现在 1800ms：窗景仍完整演一段，「最短」语义与 7s 兜底都没变。
+   2026-12-08 收到 1800ms；同月 20 日窗外照用户初版重画成「小窗＋蓝天白云」后，
+   用户：「如果你把动画做长了一点，那开屏动画可以默认时间长一点点。但的时间也是要几秒，
+   不要过长过离谱」——提到 2600ms（云要飘一阵才看得见），仍比最早的 3200 短；
+   「最短」语义与 7s 兜底都没变。
 
-   守三件事：
-     ① 源码：minMs=1800（不是 3200），兜底 7s 与 sayHold 让路那几处原样；
+   守四件事：
+     ① 源码：minMs=2600（不是 3200、也不是旧的 1800），兜底 7s 与 sayHold 让路那几处原样；
      ② 运行期：1.0 秒时开屏仍在（不是直接跳过，窗景还在演）；
-     ③ 运行期：3.0 秒内已经退完（boot 节点不在、或已进 boot--out）。
+     ③ 运行期：2.2 秒时还没开始退（最短停留没到）；
+     ④ 运行期：4.2 秒内已经退完（boot 节点不在、或已进 boot--out）。
    跑法：node tools/_smoke_boot_len.cjs        （加 XZ_SERVE=dist 量产物）
    =========================================================== */
 'use strict';
@@ -33,7 +37,8 @@ function ok(name, cond, extra) {
 
 console.log('\n[0] 源码');
 const boot = fs.readFileSync(path.join(ROOT, 'js/boot.js'), 'utf8');
-ok('minMs 收到 1800（不是 3200）', /minMs = 1800/.test(boot) && !/minMs = 3200/.test(boot));
+ok('minMs 是 2600（用户 2026-12-20「可以默认时间长一点点，但也是要几秒」；不是 3200 也不是旧的 1800）',
+  /minMs = 2600/.test(boot) && !/minMs = 3200/.test(boot) && !/minMs = 1800/.test(boot));
 ok('「最短停留」语义仍在（force 时才 0）', /var wait = force \? 0 : Math\.max\(0, minMs - \(Date\.now\(\) - t0\)\)/.test(boot));
 ok('兜底钟都在（4.5s／sayOut）且自动寄语不拦退场（2026-12-19）',
   /bootTimer = setTimeout\(function \(\) \{ hide\(true\); \}, 4500\)/.test(boot) &&
@@ -107,17 +112,26 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     })()`);
     ok('1.0 秒时开屏仍在（窗景还在演，不是直接跳过）', at1s.has === true && at1s.out === false, at1s);
 
+    /* 再等到 2.2 秒：最短停留 2600 还没到，不许提前退 */
+    await sleep(1200);
+    const at22 = await ev(`(function(){
+      var b=document.getElementById('boot')||document.querySelector('.boot');
+      return { has:!!b, out:!!b&&b.classList.contains('boot--out') };
+    })()`);
+    ok('2.2 秒时还没开始退（最短停留 2600 未到）', at22.has === true && at22.out === false, at22);
+
     let mark = null;
     const t0 = Date.now();
-    for (let i = 0; i < 30 && mark === null; i++) {
+    for (let i = 0; i < 45 && mark === null; i++) {
       const s = await ev(`(function(){
         var b=document.getElementById('boot')||document.querySelector('.boot');
         return { has:!!b, out:!!b&&b.classList.contains('boot--out') };
       })()`);
-      if (!s.has || s.out) mark = Date.now() - t0 + 1000;
+      if (!s.has || s.out) mark = Date.now() - t0 + 2200;
       else await sleep(100);
     }
-    ok('3.0 秒内已经退场（1800ms ＋ 淡出）', mark !== null && mark < 3200, { atMs: mark });
+    ok('不早于 2600ms 开始退场', mark !== null && mark >= 2550, { atMs: mark });
+    ok('4.2 秒内已经退场（2600ms ＋ 淡出）', mark !== null && mark < 4200, { atMs: mark });
 
     const view = await ev(`(document.body.dataset.view||'')`);
     ok('退场后落在聊天页', view === 'chuanxun', view);

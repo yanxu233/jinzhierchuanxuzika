@@ -2,8 +2,10 @@ package com.xuzika.app;
 
 import android.app.AlarmManager;
 import android.app.KeyguardManager;
+import android.app.PictureInPictureParams;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -19,6 +21,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.util.Rational;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.Window;
@@ -68,11 +71,21 @@ public class MainActivity extends BridgeActivity {
        让 WebView 的 visibilityState 一直停在 visible，网页据此会把后台消息当成
        「正在看着」吞掉。通知桥读这一枚，不再依赖 document.hidden。 */
     private volatile boolean activityForeground = false;
+    /* 系统原生小窗（画中画，2026-12-23）：整个 Activity 交给系统缩成浮动小窗。
+       pipOn 给 XzChatFloat / XzFloatView 看——原生小窗开着时别再叠一层自制悬浮窗；
+       inPip 给网页桥读（html[data-pip] / 窄视口等比缩小）。 */
+    static volatile boolean pipOn = false;
+    private volatile boolean inPip = false;
     /* 悬浮小窗里的语音播放/其它原生按钮要回网页执行；这里留一个静态出口。 */
     private static MainActivity inst;
     private volatile boolean statusBarShown = false;
     private volatile int safeTopPx = 0;
     private volatile int barColor = 0xFFF1F2F2;
+    /* 上一次交给 content 的左右/上让位与状态栏显隐（见 onCreate 的 inset 回调）：
+       只有这几样真变了才回调网页重涂；键盘（IME）只改下 padding，不必重走
+       状态栏那圈原生重涂（2026-12-20）。 */
+    private int padSigL = -1, padSigT = -1, padSigR = -1;
+    private boolean padSigSb = false;
     /* 软键盘高（物理 px）与最后一次推给网页的 CSS px（见 installKeyboardProbe）：
        Honor/MagicOS 那批 ROM 不把键盘算进布局视口，网页量不到差，只能原生量。
        kbPx＝原生量到的键盘总高；kbAppliedPx＝内容层已经吃掉的 padding（只给诊断看）。 */
@@ -130,11 +143,20 @@ public class MainActivity extends BridgeActivity {
                         types |= WindowInsetsCompat.Type.ime();
                     }
                     Insets boxes = insets.getInsets(types);
-                    v.setPadding(boxes.left, statusBarShown ? boxes.top : 0, boxes.right, boxes.bottom);
+                    int pl = boxes.left, pt = statusBarShown ? boxes.top : 0, pr = boxes.right;
+                    v.setPadding(pl, pt, pr, boxes.bottom);
                     updateSafeTop(insets);
                     /* 状态栏显隐时 safeTopPx 可能不变，但 WebView 的顶部 padding 已变；
-                       必须等这次 inset 真正落到 content 后再通知网页，避免先归零/先让位一帧。 */
-                    postWebPaint();
+                       必须等这次 inset 真正落到 content 后再通知网页，避免先归零/先让位一帧。
+                       ⚠ 2026-12-20（用户：「点击底部输入栏，打开手机键盘时，屏幕左上方会闪屏」）：
+                       只在「左右/上让位或状态栏显隐」真变时才回调网页（postWebPaint → JS
+                       paint() → 原生状态栏/导航栏/底色/图标明暗整圈重涂）。键盘（IME）只改
+                       下 padding，网页那头的 --xzk-kb 由 viewport.js / 原生键盘探针自己量，
+                       不用每次弹收键盘都多走一轮 JS↔原生往返——那一拍最容易冒闪帧。 */
+                    if (pl != padSigL || pt != padSigT || pr != padSigR || statusBarShown != padSigSb) {
+                        padSigL = pl; padSigT = pt; padSigR = pr; padSigSb = statusBarShown;
+                        postWebPaint();
+                    }
                 } catch (Throwable e) {
                     XzLog.mark("insets 回调异常: " + e);
                 }
@@ -662,6 +684,57 @@ public class MainActivity extends BridgeActivity {
         super.onPause();
     }
 
+    /** 系统原生小窗（画中画，2026-12-23）：把整个应用交给系统缩成浮动小窗。
+        安卓 8 以上、系统带画中画能力才可用；3:4 竖比例比 9:16 宽一点，窄框里还读得清。 */
+    private boolean canNativePip() {
+        try {
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+        } catch (Throwable e) { return false; }
+    }
+
+    private boolean enterPipNow() {
+        if (!canNativePip()) return false;
+        try {
+            PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+            b.setAspectRatio(new Rational(3, 4));
+            if (Build.VERSION.SDK_INT >= 31) b.setSeamlessResizeEnabled(true);
+            boolean ok = enterPictureInPictureMode(b.build());
+            if (ok) { pipOn = true; inPip = true; }
+            return ok;
+        } catch (Throwable e) { return false; }
+    }
+
+    /** 进出原生小窗都告诉网页：挂 data-pip 并重算窄视口等比缩小。 */
+    private void notifyPipWeb(final boolean on) {
+        WebView w = webView;
+        if (w == null) return;
+        w.post(() -> {
+            try {
+                w.evaluateJavascript(
+                    "try{var _r=document.documentElement;if(_r)_r.setAttribute('data-pip','" + (on ? "1" : "0") + "');"
+                    + "try{if(XZ&&XZ.miniFit)XZ.miniFit();}catch(e){}"
+                    + "document.dispatchEvent(new CustomEvent('xz:pip',{detail:{on:" + (on ? "true" : "false") + "}}));}catch(e){}",
+                    null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        inPip = isInPictureInPictureMode;
+        pipOn = isInPictureInPictureMode;
+        if (isInPictureInPictureMode) {
+            /* 整个应用已经在系统小窗里了，别再把自制悬浮小窗叠上来。 */
+            try { XzChatFloat.hide(this); } catch (Throwable ignored) {}
+            try { XzFloatView.hide(this); } catch (Throwable ignored) {}
+        }
+        applySystemBars();
+        postWebPaint();
+        notifyPipWeb(isInPictureInPictureMode);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -732,6 +805,8 @@ public class MainActivity extends BridgeActivity {
         try { XzFloatView.hide(this); } catch (Throwable ignored) {}
         try { XzChatFloat.hide(this); } catch (Throwable ignored) {}
         XzBridge.detach();
+        pipOn = false;
+        inPip = false;
         if (inst == this) inst = null;
         if (webView != null) {
             try { XzBackNav.release(webView); } catch (Throwable ignored) {}
@@ -1560,6 +1635,25 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void showFloatImage(final String data) {
             ui("showFloatImage", () -> XzImageView.show(MainActivity.this, data));
+        }
+
+        /* ---------- 系统原生小窗（画中画，2026-12-23）---------- */
+        @JavascriptInterface
+        public boolean nativePipSupported() {
+            return canNativePip();
+        }
+
+        @JavascriptInterface
+        public boolean enterNativePip() {
+            runOnUiThread(() -> {
+                if (!enterPipNow()) toastText("当前系统不支持原生小窗");
+            });
+            return canNativePip();
+        }
+
+        @JavascriptInterface
+        public boolean inPip() {
+            return inPip;
         }
 
 

@@ -16,7 +16,7 @@
    随机口径照 XZ.pick：均匀 Math.random + 最近若干条不重复（recent 窗口），
    页面只调 XZ.Spirit.scene / pick，不自己 Math.random 翻池。
 
-   设定（名字／毛色／瞳色／花纹／形态／体型）按联系人各存一份在 data.spirit；
+   设定（名字／毛色／瞳色／形态／体型）按联系人各存一份在 data.spirit；
    毛色瞳色是「用户给精神体设定的形象」，属用户内容（同头像/背景图），
    不走全站去色相那条规矩；UI 骨架仍守灰阶＋冰蓝。 */
 (function () {
@@ -42,13 +42,6 @@
     { k: 'ice', n: '冰', c: '#7fa9b8' },
     { k: 'dark', n: '墨', c: '#3b3b3f' }
   ];
-  var PATTERNS = [
-    { k: 'solid', n: '纯色' },
-    { k: 'tabby', n: '条纹' },
-    { k: 'calico', n: '花斑' },
-    { k: 'tuxedo', n: '白肚皮' }
-  ];
-
   /* 神态：决定眼型 / 耳位 / 尾形 / 实体化程度，不决定颜色——颜色由用户定。
      ⚠ 名字用**身体说法**，不用人类情绪词（2026-11-21 用户：「我本来就是
        自己从这个虚拟精神体里观察联系人的状态，而不需要你多嘴」）——
@@ -599,36 +592,81 @@
     var extra = SPECIES_BEHAVIOR[sp] && SPECIES_BEHAVIOR[sp][k];
     return c ? c.pool.concat(extra || []) : [];
   }
-  function speciesText(k, species) {
-    var sp = spValid(species) ? species : 'cat';
-    var pool = SPECIES_BEHAVIOR[sp] && SPECIES_BEHAVIOR[sp][k];
-    if (pool && pool.length) return XZ.Spirit.pick('species:' + k + ':' + sp, pool);
-    if (k === 'taSelf') return XZ.Spirit.pick('line:taSelf', TA_SELF_ACTIONS);
-    if (k === 'me') return XZ.Spirit.pick('line:me', ME_ACTIONS);
-    return XZ.Spirit.pick('line:' + k, BY_K[k] ? BY_K[k].pool : []);
+  /* ---------- 精神体文案走字卡库（2026-12-23）----------
+     预设与内置兜底池逐句同文，宿在 SEED_TOY.spirit；这里优先抽字卡库（含用户
+     自添/关句），库空或整册关掉才回落内置池。dirs：common:*＝通用句，
+     cat:/rabbit:/fox:*＝物种专属动作，manifest/purr/pat/pet＝对应场景。 */
+  function spToyPool(dir, cid) {
+    try {
+      if (XZ.toyPool) return XZ.toyPool('spirit', cid || XZ.contactId(), dir) || [];
+    } catch (e) {}
+    return [];
   }
-  /* 我的精神体只朝向联系人或对方的精神体；名字按这一页的 cid 现取。 */
-  function myAction(cid) {
+  function spToyPick(dir, fallback, cid) {
+    var pool = spToyPool(dir, cid);
+    if (!pool.length) pool = fallback || [];
+    return pool.length ? XZ.Spirit.pick('toy:' + dir, pool) : '';
+  }
+  function spToyCombined(dirSp, dirCommon, cid) {
+    var out = [], seen = {};
+    function put(arr) {
+      (arr || []).forEach(function (x) {
+        var t = String(x == null ? '' : x).trim();
+        if (t && !seen[t]) { seen[t] = 1; out.push(t); }
+      });
+    }
+    put(spToyPool(dirSp, cid));
+    put(spToyPool(dirCommon, cid));
+    return out;
+  }
+  function fillNames(s, cid) {
     var id = cid || XZ.contactId();
-    return String(speciesText('me', XZ.Spirit.cfgMe(id).species) || '')
+    return String(s == null ? '' : s)
       .replace(/\{ta\}/g, XZ.contactName(id))
       .replace(/\{a\}/g, XZ.Spirit.name(id))
       .replace(/\{b\}/g, XZ.Spirit.nameMe(id));
   }
-  function lineOf(k, species) {
+  function speciesText(k, species, cid) {
+    var sp = spValid(species) ? species : 'cat';
+    var toy = spToyPool(sp + ':' + k, cid);
+    if (toy.length) return fillNames(XZ.Spirit.pick('toy:' + k + ':' + sp, toy), cid);
+    var pool = SPECIES_BEHAVIOR[sp] && SPECIES_BEHAVIOR[sp][k];
+    if (pool && pool.length) return fillNames(XZ.Spirit.pick('species:' + k + ':' + sp, pool), cid);
+    if (k === 'taSelf') {
+      var tc = BY_K.taSelf;
+      return tc ? fillNames(XZ.Spirit.pick('line:taSelf', tc.pool), cid) : '';
+    }
+    if (k === 'me') return fillNames(XZ.Spirit.pick('line:me', ME_ACTIONS), cid);
+    return fillNames(XZ.Spirit.pick('line:' + k, BY_K[k] ? BY_K[k].pool : []), cid);
+  }
+  /* 我的精神体只朝向联系人或对方的精神体；名字按这一页的 cid 现取。 */
+  function myAction(cid) {
+    var id = cid || XZ.contactId();
+    return String(speciesText('me', XZ.Spirit.cfgMe(id).species, id) || '')
+      .replace(/\{ta\}/g, XZ.contactName(id))
+      .replace(/\{a\}/g, XZ.Spirit.name(id))
+      .replace(/\{b\}/g, XZ.Spirit.nameMe(id));
+  }
+  function lineOf(k, species, cid) {
     var c = BY_K[k];
-    return c ? { k: c.k, n: c.n, text: XZ.Spirit.pick('line:' + k + ':' + (spValid(species) ? species : 'cat'), behaviorPool(k, species)) } : null;
+    if (!c) return null;
+    var sp = spValid(species) ? species : 'cat';
+    var pool = k === 'manifest'
+      ? spToyPool('manifest', cid)
+      : spToyCombined(sp + ':' + k, 'common:' + k, cid);
+    if (!pool.length) pool = k === 'manifest' ? MANIFEST : behaviorPool(k, species);
+    return { k: c.k, n: c.n, text: fillNames(XZ.Spirit.pick('line:' + k + ':' + sp, pool), cid) };
   }
   /* 一场显现带哪两条语境：四类里随机取两类（各抽一句），同一场不重类。
      forceSep＝太久没来，先把「离 合」那一类放进来（旧版是页脚单摆一句）。 */
-  function ctxDraw(forceSep, species, kinds) {
+  function ctxDraw(forceSep, species, kinds, cid) {
     /* kinds 由日定场给（当天带哪两类、次序也定）；没给就现抽（老路，量具走这条）。
        forceSep＝太久没来，先把「离 合」放进第一位，再补够两类。 */
     var given = Array.isArray(kinds) && kinds.length > 0;
     var ks = (given ? kinds : CTX_KEYS).slice();
     var out = [];
     if (forceSep) {
-      var sep = lineOf('separation', species);
+      var sep = lineOf('separation', species, cid);
       if (sep) out.push(sep);
       ks = ks.filter(function (k) { return k !== 'separation'; });
     }
@@ -636,7 +674,7 @@
       /* 有给定次序就照次序取；没有就现抽（均匀 + recent 不连重，跟老口径一致）。 */
       var k = given ? ks[0] : XZ.Spirit.pick('ctxcat', ks);
       ks = ks.filter(function (x) { return x !== k; });
-      var it = lineOf(k, species);
+      var it = lineOf(k, species, cid);
       if (it) out.push(it);
     }
     return out.slice(0, CTX_PER_SCENE);
@@ -653,10 +691,11 @@
     return /^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v) : fallback;
   }
   XZ.Spirit = {
-    COATS: COATS, EYES: EYES, PATTERNS: PATTERNS, MOODS: MOODS, CATS: CATS,
+    COATS: COATS, EYES: EYES, MOODS: MOODS, CATS: CATS,
     SPECIES: SPECIES, SIZES: SIZES, CTX_KEYS: CTX_KEYS, speciesName: spName, moodName: moodName,
     defaults: function () {
-      return { name: '', coat: '#b9b8b6', eye: '#6d8b9c', pattern: 'solid', species: 'cat', sizeMode: 'ta', lastAt: 0 };
+      return { name: '', coat: '#b9b8b6', eye: '#6d8b9c', pattern: 'solid', species: 'cat', sizeMode: 'ta', lastAt: 0,
+        hide: false, text: '', img: '', imgInline: '' };
     },
     cfg: function (cid) {
       var id = cid || XZ.contactId();
@@ -666,10 +705,14 @@
       f.name = String(d.name == null ? '' : d.name).slice(0, 12);
       f.coat = hex(d.coat, f.coat);
       f.eye = hex(d.eye, f.eye);
-      f.pattern = PATTERNS.some(function (p) { return p.k === d.pattern; }) ? d.pattern : 'solid';
+      f.pattern = 'solid';   /* 花纹已删（2026-12-24）：老档值一律不再采用 */
       f.species = spValid(d.species) ? d.species : 'cat';
       f.sizeMode = sizeValid(d.sizeMode) ? d.sizeMode : 'ta';
       f.lastAt = Number(d.lastAt) || 0;
+      f.hide = !!d.hide;
+      f.text = String(d.text == null ? '' : d.text).slice(0, 300);
+      f.img = typeof d.img === 'string' ? d.img : '';
+      f.imgInline = typeof d.imgInline === 'string' ? d.imgInline : '';
       return f;
     },
     setCfg: function (cid, patch) {
@@ -680,10 +723,13 @@
       if (p.name !== undefined) cur.name = String(p.name == null ? '' : p.name).trim().slice(0, 12);
       if (p.coat !== undefined) cur.coat = hex(p.coat, cur.coat);
       if (p.eye !== undefined) cur.eye = hex(p.eye, cur.eye);
-      if (p.pattern !== undefined && PATTERNS.some(function (x) { return x.k === p.pattern; })) cur.pattern = p.pattern;
       if (p.species !== undefined && spValid(p.species)) cur.species = p.species;
       if (p.sizeMode !== undefined && sizeValid(p.sizeMode)) cur.sizeMode = p.sizeMode;
       if (p.lastAt !== undefined) cur.lastAt = Number(p.lastAt) || 0;
+      if (p.hide !== undefined) cur.hide = !!p.hide;
+      if (p.text !== undefined) cur.text = String(p.text == null ? '' : p.text).slice(0, 300);
+      if (p.img !== undefined) cur.img = typeof p.img === 'string' ? p.img : '';
+      if (p.imgInline !== undefined) cur.imgInline = typeof p.imgInline === 'string' ? p.imgInline : '';
       /* 我的精神体设定也存在同一位名下（data.spirit[cid].me），改 TA 的猫别把它冲掉 */
       if (r[id] && r[id].me && typeof r[id].me === 'object') cur.me = r[id].me;
       /* 历史账同理：setCfg 是从 defaults 重建的，不显式挂回来就会被冲掉 */
@@ -705,13 +751,18 @@
       var id = cid || XZ.contactId();
       var r = root();
       var d = r[id] && typeof r[id] === 'object' ? r[id].me : null;
-      var f = { name: '', coat: '#cfd3d6', eye: '#7fa9b8', pattern: 'solid', species: 'cat' };
+      var f = { name: '', coat: '#cfd3d6', eye: '#7fa9b8', pattern: 'solid', species: 'cat',
+        hide: false, text: '', img: '', imgInline: '' };
       if (!d || typeof d !== 'object') return f;
       f.name = String(d.name == null ? '' : d.name).slice(0, 12);
       f.coat = hex(d.coat, f.coat);
       f.eye = hex(d.eye, f.eye);
-      f.pattern = PATTERNS.some(function (p) { return p.k === d.pattern; }) ? d.pattern : 'solid';
+      f.pattern = 'solid';   /* 花纹已删（2026-12-24）：老档值一律不再采用 */
       f.species = spValid(d.species) ? d.species : 'cat';
+      f.hide = !!d.hide;
+      f.text = String(d.text == null ? '' : d.text).slice(0, 300);
+      f.img = typeof d.img === 'string' ? d.img : '';
+      f.imgInline = typeof d.imgInline === 'string' ? d.imgInline : '';
       return f;
     },
     setCfgMe: function (cid, patch) {
@@ -723,8 +774,11 @@
       if (p.name !== undefined) cur.name = String(p.name == null ? '' : p.name).trim().slice(0, 12);
       if (p.coat !== undefined) cur.coat = hex(p.coat, cur.coat);
       if (p.eye !== undefined) cur.eye = hex(p.eye, cur.eye);
-      if (p.pattern !== undefined && PATTERNS.some(function (x) { return x.k === p.pattern; })) cur.pattern = p.pattern;
       if (p.species !== undefined && spValid(p.species)) cur.species = p.species;
+      if (p.hide !== undefined) cur.hide = !!p.hide;
+      if (p.text !== undefined) cur.text = String(p.text == null ? '' : p.text).slice(0, 300);
+      if (p.img !== undefined) cur.img = typeof p.img === 'string' ? p.img : '';
+      if (p.imgInline !== undefined) cur.imgInline = typeof p.imgInline === 'string' ? p.imgInline : '';
       r[id].me = cur;
       XZ.touch();
       return cur;
@@ -781,12 +835,17 @@
     resetRecent: function () { XZ.Spirit._recent = {}; },
 
     /* 一条呈现：key 是类别名（manifest/link/…）或 'all'；species 决定特征动作。 */
-    line: function (key, species) {
+    line: function (key, species, cid) {
       var sp = species || XZ.Spirit.species();
       if (key === 'play') key = 'heart';   /* 旧类别名留一条路（量具/老调用方） */
       var pool = key === 'all' ? CATS : (BY_K[key] ? [BY_K[key]] : [BY_K.manifest]);
       var item = XZ.Spirit.pick('cat', pool);
-      return item ? { k: item.k, n: item.n, text: XZ.Spirit.pick('line:' + item.k + ':' + sp, behaviorPool(item.k, sp)) } : null;
+      if (!item) return null;
+      var tp = item.k === 'manifest'
+        ? spToyPool('manifest', cid)
+        : spToyCombined(sp + ':' + item.k, 'common:' + item.k, cid);
+      if (!tp.length) tp = item.k === 'manifest' ? MANIFEST : behaviorPool(item.k, sp);
+      return { k: item.k, n: item.n, text: fillNames(XZ.Spirit.pick('line:' + item.k + ':' + sp, tp), cid) };
     },
     /* 抽一个心情 */
     mood: function () { return XZ.Spirit.pick('mood', MOODS); },
@@ -811,7 +870,9 @@
       var id = cid || XZ.contactId();
       var a = XZ.Spirit.cfg(id).species, b = XZ.Spirit.cfgMe(id).species;
       var sp = a === b || Math.random() < 0.5 ? a : b;
-      var tpl = XZ.Spirit.pick('mutual:' + sp, SPECIES_BEHAVIOR[sp].mutual);
+      var tplPool = spToyPool(sp + ':mutual', id);
+      if (!tplPool.length) tplPool = SPECIES_BEHAVIOR[sp].mutual;
+      var tpl = XZ.Spirit.pick('mutual:' + sp, tplPool);
       return sp === b && sp !== a ? tpl.replace(/\{([ab])\}/g, function (_, who) {
         return who === 'a' ? '{b}' : '{a}';
       }) : tpl;
@@ -828,12 +889,12 @@
       return {
         /* 两只各自的小动作不再共用一池：TA 那行观察用户；我的只亲近联系人或
            对方的精神体。同一物种时 recent 窗口会让两句不重样。 */
-        ta: { act: speciesText('taSelf', taSp) },
+        ta: { act: speciesText('taSelf', taSp, id) },
         me: { mood: meMood || XZ.Spirit.mood(), act: myAction(id) },
-        read: speciesText('link', taSp),
+        read: speciesText('link', taSp, id),
         mutualTpl: mt,
         mutual: XZ.Spirit.mutualOf(id, mt),
-        ctx: ctxDraw(!!forceSeparation, taSp, ctxKinds)
+        ctx: ctxDraw(!!forceSeparation, taSp, ctxKinds, id)
       };
     },
     /* 当前场景：TA 的精神体（心情/显现/靠近/信号）+ 我的（me）+ 双向互动 + 两条随机语境。
@@ -858,7 +919,7 @@
       }
       return {
         mood: m,
-        manifest: XZ.Spirit.pick('line:manifest', MANIFEST),
+        manifest: spToyPick('manifest', MANIFEST, id),
         /* 两枚信号独立掷：页面按 TA / 我各画一排（历史里 sig 仍记 TA 那枚，老档照旧读）。 */
         signal: signal,
         signalMe: signalMe,
@@ -909,13 +970,12 @@
     /* ---------- 程序化猫 v3：圆萌坐猫（2026-11-20 用户定稿 1 号）----------
        大头小身、圆耳粉内耳、圆瞳高光眼、W 嘴、腮红、胡须、卷尾、四周光点。
        无手（用户砍）、无渐变（实底色）；精神体感靠光点浓度＋整体透明度随心情变。
-       心情只动眼型／耳位／尾巴／泪滴怒眉；毛色瞳色花纹照旧取用户设定。
+       心情只动眼型／耳位／尾巴／泪滴怒眉；毛色瞳色照旧取用户设定。
        深色毛自动换浅色线稿，墨猫白猫五官都看得清。 */
     catG: function (cfg, mood, gid) {
       gid = gid || 'spMist';
       var coat = hex(cfg.coat, '#b9b8b6');
       var eye = hex(cfg.eye, '#6d8b9c');
-      var pat = cfg.pattern || 'solid';
       var m = mood || MOODS[1];
       var solid = m.solid;
       var e = m.eye, ear = m.ear, tailK = m.tail;
@@ -926,7 +986,7 @@
       var dark = lum(coat) < 0.42;
       var lineC = dark ? 'rgba(255,255,255,.72)' : 'rgba(74,58,50,.78)';
       var moteC = lum(coat) > 0.85 ? '#cfc9bf' : coat;
-      var pink = '#f2b3b3', cream = '#fff6ea';
+      var pink = '#f2b3b3';
       var CX = 145;
 
       /* 眼：圆瞳高光为底，按心情换形——弯弯（开心/害羞闭成弧）／圆瞪（紧张）／
@@ -1040,20 +1100,6 @@
         }
         return '<g class="sp-tail"><path d="' + d + '" fill="' + coat + '"/>' + fur + '</g>';
       }
-      /* 花纹两段：身上斑（画在头之前）＋脸上纹（画在头之后），都淡淡的 */
-      function patBody() {
-        if (pat === 'calico') return '<ellipse cx="178" cy="170" rx="15" ry="11" fill="' + eye + '" opacity=".24"/>';
-        if (pat === 'tuxedo') return '<ellipse cx="' + CX + '" cy="192" rx="25" ry="20" fill="' + cream + '" opacity=".85"/>';
-        return '';
-      }
-      function patFace() {
-        if (pat === 'tabby') {
-          return '<g stroke="' + lineC + '" stroke-width="2.4" opacity=".3" fill="none" stroke-linecap="round">' +
-            '<path d="M128 56 v11 M140 53 v13 M152 56 v11"/></g>';
-        }
-        if (pat === 'calico') return '<ellipse cx="170" cy="60" rx="16" ry="12" fill="' + eye + '" opacity=".28"/>';
-        return '';
-      }
       function face() {
         var nose = '<ellipse class="sp-nose" cx="' + CX + '" cy="113" rx="4.2" ry="3" fill="' + pink + '" stroke="' + lineC + '" stroke-width=".8"/>';
         if (m.k === 'angry') {
@@ -1094,15 +1140,13 @@
         '<circle cx="258" cy="70" r="2"/><circle cx="272" cy="140" r="1.6"/><circle cx="250" cy="210" r="1.4"/>' +
         '<circle cx="160" cy="26" r="1.8"/><circle cx="40" cy="220" r="1.4"/><circle cx="268" cy="240" r="1.5"/>' +
         '</g>';
-      /* 组装顺序：尾（根部被身体盖）→ 身 → 身上斑 → 耳 → 头 → 脸纹 → 胡须 → 眼 → 嘴鼻 → 腮红 */
+      /* 组装顺序：尾（根部被身体盖）→ 身 → 耳 → 头 → 胡须 → 眼 → 嘴鼻 → 腮红 */
       var body =
         '<g class="sp-cat-body" style="opacity:' + (0.55 + solid * 0.45).toFixed(2) + '">' +
         tail() +
         '<ellipse cx="' + CX + '" cy="182" rx="54" ry="42" fill="' + coat + '"/>' +
-        patBody() +
         ears() +
         '<ellipse cx="' + CX + '" cy="98" rx="58" ry="50" fill="' + coat + '"/>' +
-        patFace() +
         whiskers() +
         eyes() +
         face() +
@@ -1116,6 +1160,42 @@
         bodySVG(cfg, mood, 'spMist') + '</svg>';
     },
     bodyG: function (cfg, mood, gid) { return bodySVG(cfg, mood, gid); },
+    /* 自定义展示（2026-12-23）：勾了「不显示原来的动物」后，用这里的文字/图片
+       顶替原形态；两个页面（精神体页、揉一揉页）共用同一段 DOM 与加载口径。
+       图片字节走 XZ.media（本机 IndexedDB），cfg.img 是钥匙、cfg.imgInline 是写不进时的兜底。 */
+    customHTML: function (cfg) {
+      var c = cfg || {};
+      var out = '';
+      if (c.img) {
+        out += '<img class="sp-cust-img" alt="" data-sp-img="' + XZ.esc(c.img) + '"' +
+          (c.imgInline ? ' data-sp-img-inline="' + XZ.esc(c.imgInline) + '"' : '') + '>';
+      }
+      if (c.text) out += '<p class="sp-cust-tx">' + XZ.esc(c.text) + '</p>';
+      if (!out) out = '<p class="sp-cust-empty">这里先空着 · 在设定里写点字或放张图</p>';
+      return out;
+    },
+    hydrateCustom: function (rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      var imgs = rootEl.querySelectorAll('[data-sp-img]');
+      for (var i = 0; i < imgs.length; i++) {
+        (function (img) {
+          if (img.__spHyd) return;
+          img.__spHyd = 1;
+          var k = img.getAttribute('data-sp-img');
+          var inl = img.getAttribute('data-sp-img-inline') || '';
+          function set(u) {
+            if (!u || !img.isConnected) return;
+            try { img.src = u; } catch (e) {}
+            if (XZ.media && XZ.media.armImg) { try { XZ.media.armImg(img, u); } catch (e) {} }
+          }
+          try {
+            if (XZ.media && XZ.media.src) {
+              Promise.resolve(XZ.media.src(k, inl)).then(set, function () { if (inl) set(inl); });
+            } else if (inl) set(inl);
+          } catch (e) { if (inl) set(inl); }
+        })(imgs[i]);
+      }
+    },
     /* 双形态同框：大的一只在左上（后），小的一只在右下（前）。
        2026-11-20 用户报「体型差距过大」→ 比值钉在 ≈0.71；
        2026-11-21 七改：体型变成用户可选项（一样大／TA 大／我 大／随机），
@@ -1280,7 +1360,6 @@
     var pink = '#f2b3b3';
     var cream = '#fff6ea';
     var muzzleC = lumOf(coat) > 0.86 ? '#e7e0d5' : cream;
-    var pat = cfg.pattern || 'solid';
 
     /* 2026-11-21 十改重画：狗/狐/鹿/狼的吻部一律收到兔那档（mw 17 / mh 12 上下），
        深色鼻头缩小一档——旧版 mw 24~27 + nr 5 的大深色块把半张脸糊成猴子/白胡子。
@@ -1353,32 +1432,14 @@
         (dark ? 'rgba(255,255,255,.42)' : '#6b5b52') + '" opacity=".7"/>';
     }
 
-    function patBody() {
-      if (pat === 'calico') return '<ellipse cx="' + (G.cx + 33) + '" cy="' + (bodyCy - 8) + '" rx="15" ry="11" fill="' + eye + '" opacity=".24"/>';
-      if (pat === 'tuxedo') return '<ellipse cx="' + G.cx + '" cy="' + (bodyCy + 6) + '" rx="24" ry="22" fill="' + cream + '" opacity=".85"/>';
-      return '';
-    }
-    function patFace() {
-      if (pat === 'tabby') {
-        return '<g stroke="' + lineC + '" stroke-width="2.2" opacity=".28" fill="none" stroke-linecap="round">' +
-          '<path d="M' + (G.cx - 16) + ' ' + (G.cy - 42) + ' v10 M' + (G.cx - 4) + ' ' + (G.cy - 45) + ' v12 M' +
-          (G.cx + 8) + ' ' + (G.cy - 42) + ' v10"/></g>';
-      }
-      if (pat === 'calico') return '<ellipse cx="' + (G.cx + 24) + '" cy="' + (G.cy - 34) + '" rx="14" ry="10" fill="' + eye + '" opacity=".26"/>';
-      return '';
-    }
-
     var torso = '<ellipse' + (sp === 'rabbit' ? ' class="sp-haunch"' : '') + ' cx="' + G.cx + '" cy="' + bodyCy + '" rx="' + bodyRx + '" ry="' + bodyRy + '" fill="' + coat + '"/>';
     var head = '<ellipse cx="' + G.cx + '" cy="' + G.cy + '" rx="' + G.rx + '" ry="' + G.ry + '" fill="' + coat + '"/>';
     var body =
       '<g class="sp-cat-body" style="opacity:' + (0.55 + solid * 0.45).toFixed(2) + '">' +
-      tail() + torso + patBody() +
-      (sp === 'deer' ? '<g fill="#fff" opacity=".32"><circle cx="126" cy="170" r="3"/><circle cx="141" cy="161" r="2.6"/>' +
-        '<circle cx="156" cy="170" r="3"/><circle cx="170" cy="178" r="2.4"/></g>' : '') +
+      tail() + torso +
       ears() +
       (sp === 'deer' ? antlers() : '') +
       head +
-      patFace() +
       /* 十改：旧狐的大白吻（从 y112 盖到 y154＝半张脸）与狼的额头白纹（臭鼬感）全撤。
          狐靠尖耳＋尾尖那一点浅色认，狼靠竖耳深耳尖认；脸交给共用的小吻部（mw 17）。 */
       eyesOf(G, m, lineC, eye) +

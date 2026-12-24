@@ -13,7 +13,7 @@
      ③ 三种形态（猫／兔／狐）＋ 开场 22% 概率被联系人把两只一起换形
         ＋ 体型四档（一样大／TA 大／我 大／随机）。形态/体型落 data.spirit。
    页面不自己 Math.random 翻池，只调 XZ.Spirit.scene / line / pairSVG。
-   ⚠ 设定（名字/毛色/瞳色/花纹/形态）是用户内容：TA 的与我的各按 cid
+   ⚠ 设定（名字/毛色/瞳色/形态）是用户内容：TA 的与我的各按 cid
      存在 data.spirit[cid] 与 data.spirit[cid].me。 */
 (function () {
   'use strict';
@@ -134,6 +134,23 @@
         /* 期号取真实历史条数（v174）：这是这一页唯一「越看越多」的数字，
            放在抬头当一期手记的刊号，比再添一枚装饰图形有内容。 */
         var issueNo = Math.max(1, XZ.Spirit.histOf(cid).length);
+        /* 自定义展示（2026-12-23）：某一侧勾了「不显示原来的动物」，那一侧就换成
+           用户写的文字 / 放的图片；另一侧若仍是动物，就单画那一只。 */
+        function pairSideHTML(tag, c, mood) {
+          if (c.hide) {
+            return '<div class="sp-cust-side sp-cust-' + tag + '" data-who="' + tag + '">' +
+              '<div class="sp-squish sp-cust-in">' + XZ.Spirit.customHTML(c) + '</div></div>';
+          }
+          return '<div class="sp-cust-side sp-animal-side">' +
+            '<svg class="sp-cat-svg" viewBox="0 0 300 260" aria-hidden="true">' +
+            '<g data-sp="' + XZ.esc(c.species) + '" data-mood="' + mood.k + '" data-who="' + tag + '" ' +
+            'transform="translate(15,14) scale(0.9)"><g class="sp-squish">' +
+            XZ.Spirit.bodyG(c, mood, tag === 'ta' ? 'spMistA' : 'spMistB') +
+            '</g></g></svg></div>';
+        }
+        var pairArt = (cfg.hide || cfgMe.hide)
+          ? '<div class="sp-cust-pair">' + pairSideHTML('ta', cfg, m) + pairSideHTML('me', cfgMe, mm) + '</div>'
+          : XZ.Spirit.pairSVG(cfg, m, cfgMe, mm, scene.size);
         stageEl.innerHTML =
           /* 两层包壳留在 DOM（v172 暗窗已由 v173 撤回，这里只作结构用），钩子一个没动。 */
           '<div class="sp-window">' +
@@ -149,7 +166,7 @@
           '</div>' +
           '<div class="sp-cat-wrap" id="spCatWrap">' +
           '<div class="sp-presence" aria-hidden="true"></div>' +
-          XZ.Spirit.pairSVG(cfg, m, cfgMe, mm, scene.size) +
+          pairArt +
           /* 揉一揉的入门提示（2026-12-05）：只给第一次来的人看一眼，
              真揉过一下就写本机旗标，之后不再占版面。 */
           (petHintOn() ? '<span class="sp-pet-tip" id="spPetTip">按住揉一揉</span>' : '') +
@@ -189,6 +206,7 @@
           signalHTML(scene.signalMe || scene.signal) + '</span></span>' +
           '</span></div>' +
           '</div>'; /* /sp-readout */
+        if (XZ.Spirit.hydrateCustom) XZ.Spirit.hydrateCustom(stageEl);
       }
 
       /* 这一场摊开的几行：三行固定（显现／靠近／双向）＋当场抽到的两条语境。
@@ -276,7 +294,7 @@
       }
 
       /* 设定面板：整页壳，顶部两枚页签切「TA 的猫 / 我的猫」，两张表单同一副骨架。
-         毛色/瞳色给预设色卡 + 自由取色；花纹四档；名字一行。
+         毛色/瞳色给预设色卡 + 自由取色；名字一行（花纹已删）。
          first＝先摊哪一只（'me' 从「我的」名字点进来时为 'me'；齿轮进来仍是 TA 那只）。 */
       function openSettings(first) {
         var pick = first === 'me' ? 'me' : 'ta';
@@ -288,16 +306,10 @@
                 'aria-label="' + XZ.esc(o.n) + '"><i style="background:' + o.c + '"></i></button>';
             }).join('');
           }
-          function segPatterns(sel) {
-            return XZ.Spirit.PATTERNS.map(function (p) {
-              return '<button class="sp-pat' + (sel === p.k ? ' sel' : '') + '" type="button" ' +
-                'data-v="' + p.k + '">' + p.n + '</button>';
-            }).join('');
-          }
           function segSpecies(sel) {
             return XZ.Spirit.SPECIES.map(function (p) {
               var preview = {
-                name: cfg.name, coat: cfg.coat, eye: cfg.eye, pattern: cfg.pattern, species: p.k
+                name: cfg.name, coat: cfg.coat, eye: cfg.eye, species: p.k
               };
               return '<button class="sp-pat sp-sp' + (sel === p.k ? ' sel' : '') + '" type="button" ' +
                 'data-v="' + p.k + '"><span class="sp-sp-art">' +
@@ -325,8 +337,17 @@
             '<input type="color" data-role="eyeX" value="' + cfg.eye + '" aria-label="瞳色取色盘">' +
             '<input class="input sp-hex" data-role="eyeHex" maxlength="7" spellcheck="false" ' +
             'aria-label="瞳色色值" placeholder="#RRGGBB" value="' + cfg.eye + '"></div></div></section>' +
-            '<section class="sp-set-card"><div class="sp-card-hd"><span>花 纹</span><small>留一点自己的记号</small></div>' +
-            '<div class="sp-pats" data-role="pats">' + segPatterns(cfg.pattern) + '</div></section>';
+            '<section class="sp-set-card sp-custcard"><div class="sp-card-hd"><span>自 定 义</span><small>隐藏原动物，换成文字或图片</small></div>' +
+            '<label class="sp-cust-hiderow"><input type="checkbox" data-role="hide"' + (cfg.hide ? ' checked' : '') + '> ' +
+            '<span>不显示原来的动物</span><small>勾上后，两只页面里这一侧都显示下面的文字/图片</small></label>' +
+            '<div class="sp-cust-row"><label for="spCustText-' + tag + '">文字</label>' +
+            '<textarea class="input sp-cust-text" id="spCustText-' + tag + '" data-role="text" maxlength="300" rows="2" ' +
+            'placeholder="想写什么就写什么（可留空）">' + XZ.esc(cfg.text) + '</textarea></div>' +
+            '<div class="sp-cust-imrow">' +
+            '<button class="pbtn ghost" type="button" data-role="imgPick">放一张图片</button>' +
+            '<button class="pbtn ghost" type="button" data-role="imgDel">移除图片</button>' +
+            '<span class="sp-cust-imtip">图片存在本机，不上传</span></div>' +
+            '<div class="sp-cust-prev" data-role="customPrev" hidden></div></section>';
         }
         function sizeHTML(sel) {
           return XZ.Spirit.SIZES.map(function (s) {
@@ -359,23 +380,31 @@
           function formEl(tag) {
             return bd.querySelector(tag === 'ta' ? '#spFormTa' : '#spFormMe');
           }
+          function paintCustPrev(tag) {
+            var f = formEl(tag), d = drafts[tag];
+            var pv = f.querySelector('[data-role="customPrev"]');
+            if (!pv) return;
+            pv.hidden = !d.hide;
+            if (!d.hide) { pv.innerHTML = ''; return; }
+            pv.innerHTML = '<span class="sp-cust-prev-k">自定义展示预览</span>' +
+              '<div class="sp-cust-prev-b">' + XZ.Spirit.customHTML(d) + '</div>';
+            if (XZ.Spirit.hydrateCustom) XZ.Spirit.hydrateCustom(pv);
+          }
           function paintSel(tag) {
             var f = formEl(tag), d = drafts[tag];
             f.querySelectorAll('.sp-sw').forEach(function (b) {
               b.classList.toggle('sel', b.dataset.v.toLowerCase() === d[b.dataset.k].toLowerCase());
             });
-            f.querySelectorAll('.sp-pat[data-v]').forEach(function (b) {
-              if (b.classList.contains('sp-sp')) {
-                var picked = b.dataset.v === d.species;
-                b.classList.toggle('sel', picked);
-                var art = b.querySelector('.sp-sp-art');
-                if (art) {
-                  var preview = {
-                    name: d.name, coat: d.coat, eye: d.eye, pattern: d.pattern, species: b.dataset.v
-                  };
-                  art.innerHTML = XZ.Spirit.catSVG(preview, XZ.Spirit.MOODS[1]);
-                }
-              } else b.classList.toggle('sel', b.dataset.v === d.pattern);
+            f.querySelectorAll('.sp-sp[data-v]').forEach(function (b) {
+              var picked = b.dataset.v === d.species;
+              b.classList.toggle('sel', picked);
+              var art = b.querySelector('.sp-sp-art');
+              if (art) {
+                var preview = {
+                  name: d.name, coat: d.coat, eye: d.eye, species: b.dataset.v
+                };
+                art.innerHTML = XZ.Spirit.catSVG(preview, XZ.Spirit.MOODS[1]);
+              }
             });
             var live = f.querySelector('[data-role="preview"]');
             if (live) {
@@ -386,6 +415,11 @@
             f.querySelector('[data-role="eyeX"]').value = d.eye;
             f.querySelector('[data-role="coatHex"]').value = d.coat;
             f.querySelector('[data-role="eyeHex"]').value = d.eye;
+            var hdEl = f.querySelector('[data-role="hide"]');
+            if (hdEl) hdEl.checked = !!d.hide;
+            var txEl = f.querySelector('[data-role="text"]');
+            if (txEl && document.activeElement !== txEl) txEl.value = d.text || '';
+            paintCustPrev(tag);
           }
           function commit(tag) {
             var beforeSp = tag === 'ta' ? XZ.Spirit.cfg(cid).species : XZ.Spirit.cfgMe(cid).species;
@@ -440,6 +474,46 @@
             nameEl.addEventListener('change', function () {
               drafts[tag].name = this.value;
               commit(tag);
+            });
+            /* 自定义展示（2026-12-23）：不显示原动物 · 文字 · 图片（本机 IDB） */
+            function saveCustom(fields) {
+              if (tag === 'ta') XZ.Spirit.setCfg(cid, fields);
+              else XZ.Spirit.setCfgMe(cid, fields);
+            }
+            var hideEl = f.querySelector('[data-role="hide"]');
+            hideEl.addEventListener('change', function () {
+              drafts[tag].hide = this.checked;
+              commit(tag); paintSel(tag);
+            });
+            var txEl = f.querySelector('[data-role="text"]');
+            txEl.addEventListener('input', function () {
+              drafts[tag].text = this.value;
+              saveCustom({ text: drafts[tag].text });
+              paintCustPrev(tag);
+            });
+            txEl.addEventListener('change', function () {
+              drafts[tag].text = this.value;
+              commit(tag); paintSel(tag);
+            });
+            f.querySelector('[data-role="imgPick"]').addEventListener('click', function () {
+              if (!XZ.media || !XZ.media.pickImage) { if (XZ.toast) XZ.toast('这里不能选图片'); return; }
+              XZ.media.pickImage(function (r) {
+                var old = drafts[tag].img;
+                if (old && old !== r.key && XZ.media.forget) { try { XZ.media.forget(old); } catch (err) {} }
+                drafts[tag].img = r.key;
+                drafts[tag].imgInline = r.inline || '';
+                saveCustom({ img: drafts[tag].img, imgInline: drafts[tag].imgInline });
+                commit(tag); paintSel(tag);
+                if (XZ.toast) XZ.toast('图片放好了');
+              }, function () { if (XZ.toast) XZ.toast('这张图读不进来'); });
+            });
+            f.querySelector('[data-role="imgDel"]').addEventListener('click', function () {
+              var old = drafts[tag].img;
+              if (old && XZ.media && XZ.media.forget) { try { XZ.media.forget(old); } catch (err) {} }
+              drafts[tag].img = '';
+              drafts[tag].imgInline = '';
+              saveCustom({ img: '', imgInline: '' });
+              commit(tag); paintSel(tag);
             });
             ['coat', 'eye'].forEach(function (role) {
               f.querySelector('[data-role="' + role + '"]').addEventListener('click', function (e) {
@@ -498,12 +572,6 @@
               drafts[tag].species = b.dataset.v;
               paintSel(tag); commit(tag);
             });
-            f.querySelector('[data-role="pats"]').addEventListener('click', function (e) {
-              var b = e.target.closest ? e.target.closest('.sp-pat') : null;
-              if (!b) return;
-              drafts[tag].pattern = b.dataset.v;
-              paintSel(tag); commit(tag);
-            });
             paintSel(tag);
           }
           bd.querySelector('#spSetTabs').addEventListener('click', function (e) {
@@ -531,8 +599,10 @@
              有的 WebView 不派 change。写的是 drafts，不碰颜色形态（它们点了就存了）。 */
           onClose: function () {
             if (!drafts) return;
-            XZ.Spirit.setCfg(cid, { name: drafts.ta.name });
-            XZ.Spirit.setCfgMe(cid, { name: drafts.me.name });
+            XZ.Spirit.setCfg(cid, { name: drafts.ta.name, hide: drafts.ta.hide, text: drafts.ta.text,
+              img: drafts.ta.img, imgInline: drafts.ta.imgInline });
+            XZ.Spirit.setCfgMe(cid, { name: drafts.me.name, hide: drafts.me.hide, text: drafts.me.text,
+              img: drafts.me.img, imgInline: drafts.me.imgInline });
             if (stageEl && stageEl.isConnected) { paintStage(); paintRead(); }
           }
         });
@@ -711,16 +781,18 @@
         if (old && old.parentNode) old.parentNode.removeChild(old);
         var ta = XZ.taWordOf(cid);
         var lines = who === 'ta'
-          ? [ta + '：好了，再揉就秃了。', ta + '：…再揉一会儿。', ta + '：手拿开。', ta + '：呼噜。']
+          ? ['{ta}：好了，再揉就秃了。', '{ta}：…再揉一会儿。', '{ta}：手拿开。', '{ta}：…轻一点。']
           : ['它翻了个身，把肚子露出来。', '它眯起眼睛，尾巴慢慢扫了一下。', '它把脑袋往你手心里顶。'];
+        var pool = [];
+        try { if (XZ.toyPool) pool = XZ.toyPool('spirit', cid, 'pet:' + who) || []; } catch (err) {}
         var n = document.createElement('span');
         n.className = 'sp-pet-say';
-        n.textContent = petPick(lines);
+        n.textContent = String(petPick(pool.length ? pool : lines)).replace(/\{ta\}/g, ta);
         wrap.appendChild(n);
         setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 3200);
       }
       stageEl.addEventListener('pointerdown', function (e) {
-        var g = e.target && e.target.closest ? e.target.closest('g[data-who]') : null;
+        var g = e.target && e.target.closest ? e.target.closest('#spCatWrap [data-who]') : null;
         if (!g) return;
         e.preventDefault();
         pet.down = true; pet.g = g;

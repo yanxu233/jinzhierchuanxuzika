@@ -161,7 +161,9 @@ const variablesGradle = fs.readFileSync(path.join(ROOT,
       for (let i = 0; i < 80; i++) {
         const ready = await ev(`location.search.indexOf(${JSON.stringify(token)}) >= 0 && typeof XZ === 'object' && !!document.querySelector('.view')`);
         if (ready) {
-          await ev(`(function(){var b=document.querySelector('#boot'); if(b) b.remove(); return true;})()`);
+          /* 23 点后本地钟会弹「夜里免打扰」确认框盖住整页，把这页的点击全吃掉（同 _smoke_redpacket）：
+             跑量具不分昼夜，先把这档关掉、浮层摘掉。 */
+          await ev(`(function(){var b=document.querySelector('#boot'); if(b) b.remove(); if(window.XZ&&XZ.nightSetMode)XZ.nightSetMode('off'); var c=document.querySelector('.confirm'); if(c&&c.parentNode)c.parentNode.removeChild(c); return true;})()`);
           await sleep(350);
           return;
         }

@@ -9,7 +9,7 @@
    ② 外观·页面 → 底色 / 顶栏与底栏 / 发送与输入
    ③ 外观·装扮权限 → TA 的 / 我 / 气泡与背景；外观·主题 → 明暗 / 配色与主色
    ④ 监视 → 概览 / 节奏，逐位名单点进独立页 #/watch/contact?cid=
-   ⑤ 回复设置 → 五组（聊天11 / 信箱8 / 主动8 / 小玩意9 / 其它5）
+   ⑤ 回复设置 → 五组（聊天11 / 信箱8 / 主动9 / 小玩意13 / 其它5）
 
    量这些：
    0. 静态：XZ.sectionSeg 在、五处调用在位、VIEWS 有 watch/contact、TA_GROUPS 五组
@@ -188,7 +188,7 @@ function serve() {
     console.log('\n[5] 回复设置五组');
     await ev(`location.hash='#/ta';1`); await sleep(1800);
     const tabs = JSON.parse(await ev(`JSON.stringify([].slice.call(document.querySelectorAll('#pcGroups button[data-tg]')).map(function(b){return b.textContent}))`));
-    ok('五组 11/8/8/11/5', tabs.join('|') === '聊天11|信箱8|主动8|小玩意11|其他5', tabs.join('|'));
+    ok('五组 11/8/9/13/5', tabs.join('|') === '聊天11|信箱8|主动9|小玩意13|其他5', tabs.join('|'));
 
     /* ---------- [6] 320 宽 ---------- */
     console.log('\n[6] 320 宽');

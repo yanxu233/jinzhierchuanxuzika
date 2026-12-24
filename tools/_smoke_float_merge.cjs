@@ -219,6 +219,18 @@ function getJSON(p) {
     /fn\.ready\(\)/.test(appJs) && /fn\.fail\(/.test(appJs) &&
     /xz-float-early/.test(read('index.html')) &&
     /html\.xz-float-early #boot/.test(read('index.html')));
+  /* 2026-12-23（用户：「挂的通话时长为什么不显示在圈起来的地方，反而在下面一排挡住了
+     小框原本的大小长度形状」）：通话状态写进顶栏胶囊名字右边那一格；下面那条通话条
+     平时 GONE，只在点状态字摊开接听/拒绝/展开/挂断时才出现。 */
+  ok('A40 通话状态写进顶栏胶囊（名字右边），通话条只在摊开按钮时才露',
+    /private TextView callHeadText;/.test(chatJava) &&
+    /callHeadText = new TextView\(ctx\)/.test(chatJava) &&
+    /callHeadText\.setOnClickListener\(v -> toggleCallActions\(\)\)/.test(chatJava) &&
+    /private void setCallStatusText\(String txt\)/.test(chatJava) &&
+    /callHeadText\.setVisibility\(on \? View\.VISIBLE : View\.GONE\)/.test(chatJava) &&
+    /callBar\.setVisibility\(on && open \? View\.VISIBLE : View\.GONE\)/.test(chatJava) &&
+    /setCallStatusText\(\(callVideo \? lbVideo : lbVoice\) \+ " · " \+ callClock\(\)\)/.test(chatJava) &&
+    /host\.postDelayed\(this, 1000\)/.test(chatJava));
 
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);

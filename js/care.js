@@ -24,17 +24,19 @@
     send: '发消息', call: '通话', ask: '问答'
   };
   /* 健康提醒（2026-12-20）：监视里的联系人到点提醒起来活动、喝水、吃饭。
-     文案从字卡库「小玩意」三册抽（系统预设 + 我的添加），库空时退回内置兜底。 */
+     2026-12-24 再添护眼 / 伸展肩颈 / 深呼吸三类（用户：「需要更多类型关心文案并添加进入
+     字卡的系统预设字卡和自行添加字卡」）；除吃饭按饭点时段外，其余五类都是
+     「检查间隔 + 每次概率 + 冷却 + 每日上限」四格自由调，到点掷签、中了才弹。
+     文案从字卡库「小玩意」各册抽（系统预设 + 我的添加），库空时不提醒（也不退回兜底句）。 */
+  var REMIND_GAP_KINDS = ['move', 'water', 'eyes', 'stretch', 'breath'];
   var REMIND_SLOTS = ['breakfast', 'lunch', 'dinner'];
   var REMIND_SLOT_NAME = { breakfast: '早饭', lunch: '午饭', dinner: '晚饭' };
-  var REMIND_FALLBACK = {
-    move: '坐太久了，起来活动活动吧。',
-    water: '记得喝口水。',
-    meal: '到点了，记得吃饭。'
-  };
-  var REMIND_ICON = { move: '🚶', water: '💧', meal: '🍚' };
-  var REMIND_QUIET_FROM = 23 * 60;   /* 23:00 之后不再提醒（同 mochi 静默期 23:00~06:00） */
-  var REMIND_QUIET_TO = 6 * 60;      /* 次日 06:00 之后恢复 */
+  var REMIND_ICON = { move: '🚶', water: '💧', meal: '🍚', eyes: '👀', stretch: '🧘', breath: '🌬️' };
+  function remindLastKey(kind) { return 'lastFire' + kind.charAt(0).toUpperCase() + kind.slice(1); }
+  /* 夜间规则（2026-12-20）：夜里不再按钟点一刀切——
+     23:00~01:00 降档（只有最近碰过手机＝还醒着才可能提醒，用夜间文案、低概率、长冷却、少次数）；
+     01:00~06:00 深夜硬静默；06:00~23:00 照日间规则。
+     三个时刻、夜间概率/冷却/上限、多久没碰手机算睡了都在 settings.care.remind.night。 */
   var REST_OPEN = null;      /* { el, layer, timer, ... } */
   var REMIND_UI = null;
   var NIGHT_UI = null;
@@ -101,7 +103,11 @@
     var rem = (raw.remind && typeof raw.remind === 'object' && !Array.isArray(raw.remind)) ? raw.remind : {};
     var rmv = (rem.move && typeof rem.move === 'object') ? rem.move : {};
     var rwt = (rem.water && typeof rem.water === 'object') ? rem.water : {};
+    var rme = (rem.eyes && typeof rem.eyes === 'object') ? rem.eyes : {};
+    var rst = (rem.stretch && typeof rem.stretch === 'object') ? rem.stretch : {};
+    var rbr = (rem.breath && typeof rem.breath === 'object') ? rem.breath : {};
     var rml = (rem.meal && typeof rem.meal === 'object') ? rem.meal : {};
+    var rmn = (rem.night && typeof rem.night === 'object' && !Array.isArray(rem.night)) ? rem.night : {};
     return {
       rest: {
         on: rest.on !== false,
@@ -143,24 +149,48 @@
         }
       },
       remind: {
-        ver: 3,
+        ver: 4,
         on: rem.on !== false,
-        /* 活动 / 喝水（随机触发）：每 gapMin 分钟掷一次签，概率 pct 掷中才提醒；
-           两次至少隔 coolMin 分钟、一天最多 dailyMax 次（0＝不限）。
-           2026-12-20 用户：「正常人肯定是很多次啊」——出厂放宽到 25% / 隔 25 分 / 日上限 16 与 12。 */
+        /* 活动 / 喝水 / 护眼 / 伸展 / 深呼吸（概率触发）：每 gapMin 分钟掷一次签，
+           概率 pct 掷中才提醒；两次至少隔 coolMin 分钟、一天最多 dailyMax 次（0＝不限）。
+           2026-12-24 用户：「联系人提醒吃饭喝水不该一直有弹窗，要概率触发，并且可以
+           自由修改频率概率」——出厂从 25% 高频下调到「偶尔才弹」：活动 30/15/60/6，
+           喝水 / 护眼 / 伸展 / 深呼吸 都 30/12/60/5。
+           老档里还停在上一版出厂值的在 careBoot 一次性迁到这一版，自己改过的不碰。 */
         move: {
           on: rmv.on !== false,
-          gapMin: num(rmv.gapMin, 1, 360, 10),
-          pct: num(rmv.pct, 0, 100, 25),
-          coolMin: num(rmv.coolMin, 0, 240, 25),
-          dailyMax: num(rmv.dailyMax, 0, 99, 16)
+          gapMin: num(rmv.gapMin, 1, 360, 30),
+          pct: num(rmv.pct, 0, 100, 15),
+          coolMin: num(rmv.coolMin, 0, 240, 60),
+          dailyMax: num(rmv.dailyMax, 0, 99, 6)
         },
         water: {
           on: rwt.on !== false,
-          gapMin: num(rwt.gapMin, 1, 360, 8),
-          pct: num(rwt.pct, 0, 100, 25),
-          coolMin: num(rwt.coolMin, 0, 240, 25),
-          dailyMax: num(rwt.dailyMax, 0, 99, 12)
+          gapMin: num(rwt.gapMin, 1, 360, 30),
+          pct: num(rwt.pct, 0, 100, 12),
+          coolMin: num(rwt.coolMin, 0, 240, 60),
+          dailyMax: num(rwt.dailyMax, 0, 99, 5)
+        },
+        eyes: {
+          on: rme.on !== false,
+          gapMin: num(rme.gapMin, 1, 360, 30),
+          pct: num(rme.pct, 0, 100, 12),
+          coolMin: num(rme.coolMin, 0, 240, 60),
+          dailyMax: num(rme.dailyMax, 0, 99, 5)
+        },
+        stretch: {
+          on: rst.on !== false,
+          gapMin: num(rst.gapMin, 1, 360, 30),
+          pct: num(rst.pct, 0, 100, 12),
+          coolMin: num(rst.coolMin, 0, 240, 60),
+          dailyMax: num(rst.dailyMax, 0, 99, 5)
+        },
+        breath: {
+          on: rbr.on !== false,
+          gapMin: num(rbr.gapMin, 1, 360, 30),
+          pct: num(rbr.pct, 0, 100, 12),
+          coolMin: num(rbr.coolMin, 0, 240, 60),
+          dailyMax: num(rbr.dailyMax, 0, 99, 5)
         },
         /* 吃饭（照 mochi 饭点提醒）：每顿是一个可调时段（默认早 06:30~09:30、
            午 11:00~13:30、晚 17:00~19:30），时段内每 gapMin 分钟按 pct 掷一次签，
@@ -180,10 +210,21 @@
             lunchTo: timeNorm(rml.lunchTo, l[1]),
             dinnerFrom: timeNorm(rml.dinnerFrom, dn[0]),
             dinnerTo: timeNorm(rml.dinnerTo, dn[1]),
-            gapMin: num(rml.gapMin, 1, 60, 4),
-            pct: num(rml.pct, 0, 100, 2)
+            gapMin: num(rml.gapMin, 1, 60, 5),
+            pct: num(rml.pct, 0, 100, 1)
           };
-        })()
+        })(),
+        /* 夜间规则：from~deepFrom 降档（醒着才提醒、用夜间文案、低概率/长冷却/少次数），
+           deepFrom~to 深夜硬静默；awakeMin＝多久没碰手机算睡了（0＝不判断）。 */
+        night: {
+          from: timeNorm(rmn.from, '23:00'),
+          deepFrom: timeNorm(rmn.deepFrom, '01:00'),
+          to: timeNorm(rmn.to, '06:00'),
+          pct: num(rmn.pct, 0, 100, 15),
+          coolMin: num(rmn.coolMin, 0, 240, 45),
+          dailyMax: num(rmn.dailyMax, 0, 99, 2),
+          awakeMin: num(rmn.awakeMin, 0, 120, 20)
+        }
       }
     };
   }
@@ -212,8 +253,9 @@
     var rp = patch && patch.remind;
     if (rp) {
       var nr = XZ.careCfg().remind;
-      if (rp.move || rp.on === false) L.remind.moveNextAt = Date.now() + nr.move.gapMin * 60000;
-      if (rp.water || rp.on === false) L.remind.waterNextAt = Date.now() + nr.water.gapMin * 60000;
+      REMIND_GAP_KINDS.forEach(function (k) {
+        if (rp.on === false || rp[k]) L.remind[k + 'NextAt'] = Date.now() + nr[k].gapMin * 60000;
+      });
       if (rp.meal) L.remind.mealCheckAt = 0;
       L.remind.snoozeKind = '';
       L.remind.snoozeUntil = 0;
@@ -255,16 +297,19 @@
     if (!o.nightScopes || typeof o.nightScopes !== 'object' || Array.isArray(o.nightScopes)) o.nightScopes = null;
     if (!o.remind || typeof o.remind !== 'object' || Array.isArray(o.remind)) o.remind = {};
     var rm = o.remind;
-    ['moveNextAt', 'waterNextAt', 'mealCheckAt', 'lastAt', 'lastFireMove', 'lastFireWater', 'snoozeUntil'].forEach(function (k) {
+    ['moveNextAt', 'waterNextAt', 'eyesNextAt', 'stretchNextAt', 'breathNextAt', 'mealCheckAt', 'lastAt',
+     'lastFireMove', 'lastFireWater', 'lastFireEyes', 'lastFireStretch', 'lastFireBreath', 'snoozeUntil', 'muteUntil'].forEach(function (k) {
       if (typeof rm[k] !== 'number' || !isFinite(rm[k])) rm[k] = 0;
     });
-    ['mealDay', 'countDay', 'lastKind', 'lastSlot', 'lastText', 'lastBy', 'snoozeKind'].forEach(function (k) {
+    ['mealDay', 'countDay', 'lastKind', 'lastSlot', 'lastText', 'lastBy', 'snoozeKind', 'nightDay'].forEach(function (k) {
       if (typeof rm[k] !== 'string') rm[k] = '';
     });
     if (!rm.mealDone || typeof rm.mealDone !== 'object' || Array.isArray(rm.mealDone)) rm.mealDone = {};
     if (!rm.count || typeof rm.count !== 'object' || Array.isArray(rm.count)) rm.count = {};
-    ['move', 'water'].forEach(function (k) {
+    if (!rm.nightCount || typeof rm.nightCount !== 'object' || Array.isArray(rm.nightCount)) rm.nightCount = {};
+    REMIND_GAP_KINDS.forEach(function (k) {
       if (typeof rm.count[k] !== 'number' || !isFinite(rm.count[k]) || rm.count[k] < 0) rm.count[k] = 0;
+      if (typeof rm.nightCount[k] !== 'number' || !isFinite(rm.nightCount[k]) || rm.nightCount[k] < 0) rm.nightCount[k] = 0;
     });
     return o;
   }
@@ -827,10 +872,69 @@
     var d = new Date(now);
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
-  function remindQuiet(now) {
+  /* 夜间三态：day＝日间照常；low＝夜间降档（只在最近碰过手机＝还醒着时掷签，用夜间文案/低概率/长冷却/少次数）；
+     deep＝深夜硬静默（完全不提醒）。时刻都来自 settings.care.remind.night，不再写死。 */
+  function remindMinOfDay(now) {
     var d = new Date(now);
-    var cur = d.getHours() * 60 + d.getMinutes();
-    return cur >= REMIND_QUIET_FROM || cur < REMIND_QUIET_TO;
+    return d.getHours() * 60 + d.getMinutes();
+  }
+  function remindInMinWin(a, b, cur) {
+    a = parseTime(a); b = parseTime(b);
+    if (a === b) return false;
+    if (a < b) return cur >= a && cur < b;
+    return cur >= a || cur < b;
+  }
+  function remindNightCfg() {
+    var c = XZ.careCfg().remind;
+    return (c && c.night) || { from: '23:00', deepFrom: '01:00', to: '06:00', pct: 15, coolMin: 45, dailyMax: 2, awakeMin: 20 };
+  }
+  function remindPhase(now, ng) {
+    ng = ng || remindNightCfg();
+    var cur = remindMinOfDay(now);
+    if (!remindInMinWin(ng.from, ng.to, cur)) return 'day';
+    if (remindInMinWin(ng.deepFrom, ng.to, cur)) return 'deep';
+    return 'low';
+  }
+  /* 属于哪一晚：早上 12 点以前还算前一晚（跨零点用）。 */
+  function remindNightKey(now) {
+    var d = new Date(now);
+    if (d.getHours() < 12) d.setDate(d.getDate() - 1);
+    return remindDayKey(d.getTime());
+  }
+  /* 「今晚」静音到什么时候：夜里＝今天/明早的 to；白天＝下一次夜里的 to。 */
+  function remindNightEnd(now, ng) {
+    ng = ng || remindNightCfg();
+    now = now == null ? Date.now() : now;
+    var end = new Date(now);
+    var toMin = parseTime(ng.to);
+    if (remindPhase(now, ng) !== 'day') {
+      end.setHours(Math.floor(toMin / 60), toMin % 60, 0, 0);
+      if (end.getTime() <= now) end.setDate(end.getDate() + 1);
+      return end.getTime();
+    }
+    var fromMin = parseTime(ng.from);
+    end.setHours(Math.floor(fromMin / 60), fromMin % 60, 0, 0);
+    if (end.getTime() <= now) end.setDate(end.getDate() + 1);
+    end.setHours(Math.floor(toMin / 60), toMin % 60, 0, 0);
+    if (parseTime(ng.to) <= parseTime(ng.from)) end.setDate(end.getDate() + 1);
+    return end.getTime();
+  }
+  /* 最近 awakeMin 分钟内碰过手机＝还醒着（→ 夜里降档才有资格提醒）；0＝不判断。 */
+  function remindActive(now, ng) {
+    ng = ng || remindNightCfg();
+    if (!(ng.awakeMin > 0)) return true;
+    var last = L.lastInputAt || 0;
+    if (!last) return false;
+    return Math.abs(now - last) <= ng.awakeMin * 60000;
+  }
+  function remindCanFire(now, phase, ng, st) {
+    st = st || L.remind;
+    ng = ng || remindNightCfg();
+    if (st.muteUntil > now) return false;
+    if (L.nightUntil > now) return false;
+    if (phase === 'deep') return false;
+    if (phase === 'low' && !remindActive(now, ng)) return false;
+    return true;
   }
   function remindMorning(now) {
     var d = new Date(now);
@@ -849,13 +953,20 @@
   function remindTitle(kind, slot) {
     if (kind === 'move') return '该起来活动一下了';
     if (kind === 'water') return '该喝口水了';
+    if (kind === 'eyes') return '让眼睛歇一歇吧';
+    if (kind === 'stretch') return '该松松肩颈了';
+    if (kind === 'breath') return '该深呼吸一下了';
     if (kind === 'meal') return (slot && REMIND_SLOT_NAME[slot]) ? ('该吃' + REMIND_SLOT_NAME[slot] + '了') : '该吃饭了';
     return '提醒你一下';
   }
-  function remindCopy(kind, by) {
+  /* 文案只从字卡库抽（2026-12-23）：整册关掉 / 全句关掉且没自添时返回空串，
+     调用方据此直接停手——不再退回内置兜底句继续发提醒。 */
+  function remindCopy(kind, by, night) {
     var t = '';
-    try { if (XZ.toyPick) t = XZ.toyPick(kind, by) || ''; } catch (e) {}
-    if (!t) t = REMIND_FALLBACK[kind] || '歇一会儿，照顾好自己。';
+    try {
+      if (night && XZ.toyPickNight) t = XZ.toyPickNight(kind, by) || '';
+      if (!t && XZ.toyPick) t = XZ.toyPick(kind, by) || '';
+    } catch (e) {}
     return t;
   }
   function remindClose() {
@@ -876,6 +987,7 @@
       '<p class="care-remind-tx">' + esc(o.copy) + '</p>' +
       '<button class="pbtn wide care-remind-ok" type="button" id="careRemindOk">知道了</button>' +
       (o.kind !== 'meal' ? '<button class="pbtn ghost wide" type="button" id="careRemindSnooze">过 10 分钟再说</button>' : '') +
+      '<button class="pbtn ghost wide care-remind-mute" type="button" id="careRemindMute">今晚不提醒了</button>' +
       '<p class="care-remind-foot">文案可以在 字卡库 → 小玩意 里改</p>' +
       '</div>';
     document.body.appendChild(el);
@@ -892,8 +1004,7 @@
     var sn = el.querySelector('#careRemindSnooze');
     if (sn) sn.addEventListener('click', function () {
       var next = Date.now() + 10 * 60000;
-      if (o.kind === 'move') L.remind.moveNextAt = next;
-      else if (o.kind === 'water') L.remind.waterNextAt = next;
+      if (REMIND_GAP_KINDS.indexOf(o.kind) >= 0) L.remind[o.kind + 'NextAt'] = next;
       L.remind.snoozeKind = o.kind;
       L.remind.snoozeUntil = next;
       saveLocal();
@@ -901,6 +1012,12 @@
       close();
       if (XZ.toast) XZ.toast('好 · 10 分钟后再提醒你。');
       try { document.dispatchEvent(new CustomEvent('xz:care')); } catch (e) {}
+    });
+    var mt = el.querySelector('#careRemindMute');
+    if (mt) mt.addEventListener('click', function () {
+      XZ.careRemindMuteTonight(Date.now());
+      close();
+      if (XZ.toast) XZ.toast('好 · 今晚不再提醒你，明早自动恢复。');
     });
   }
   function remindFire(kind, slot, opts) {
@@ -911,7 +1028,8 @@
     var by = opts.by || pickEnforcer(people);
     if (!by) return null;
     var nm = byName(by) || '联系人';
-    var copy = remindCopy(kind, by);
+    var copy = remindCopy(kind, by, !!opts.night);
+    if (!copy) return null;
     var title = remindTitle(kind, slot || '');
     var msg = nm + ' 提醒你：' + copy;
     try {
@@ -942,45 +1060,67 @@
     if (!cfg || !cfg.on) return;
     var people = XZ.watchPeople ? XZ.watchPeople() : [];
     if (!people.length) return;
+    var by = pickEnforcer(people);
+    if (!by) return;
+    var ng = cfg.night || remindNightCfg();
     var roll = typeof rng === 'function' ? rng : Math.random;
     var st = L.remind;
     var day = remindDayKey(now);
-    var quiet = remindQuiet(now);
+    var phase = remindPhase(now, ng);
+    var nKey = remindNightKey(now);
     var dirty = false;
-    if (st.countDay !== day) { st.countDay = day; st.count = { move: 0, water: 0 }; dirty = true; }
-    ['move', 'water'].forEach(function (kind) {
+    function zeroCounts() {
+      var o = {};
+      REMIND_GAP_KINDS.forEach(function (k) { o[k] = 0; });
+      return o;
+    }
+    if (st.countDay !== day) { st.countDay = day; st.count = zeroCounts(); dirty = true; }
+    if (st.nightDay !== nKey) { st.nightDay = nKey; st.nightCount = zeroCounts(); dirty = true; }
+    REMIND_GAP_KINDS.forEach(function (kind) {
       var kc = cfg[kind];
       var key = kind + 'NextAt';
       if (!kc || !kc.on) { if (st[key]) { st[key] = 0; dirty = true; } return; }
+      if (!XZ.toyHas || !XZ.toyHas(kind, by)) return;   /* 这一册全关着：不提醒、不掷签 */
       if (!(st[key] > 0)) { st[key] = now + kc.gapMin * 60000; dirty = true; return; }
       if (now < st[key]) return;
       /* 随机触发（照 mochi 喝水）：每 gapMin 分钟掷一次签；掷中才提醒。
-         两次至少隔 coolMin、一天最多 dailyMax（0＝不限）都是掷签前的闸。 */
+         两次至少隔 coolMin、一天最多 dailyMax（0＝不限）都是掷签前的闸。
+         夜间（low）：只在最近碰过手机时才有资格；概率取 min(日间, 夜间)、
+         冷却取 max(日间, 夜间)、次数按夜间上限、文案走夜间组。deep 完全静默。 */
       st[key] = now + kc.gapMin * 60000;
       dirty = true;
-      if (quiet) return;
       var snoozed = st.snoozeKind === kind && st.snoozeUntil > 0 && now >= st.snoozeUntil;
+      if (!remindCanFire(now, phase, ng, st)) {
+        if (snoozed) { st.snoozeKind = ''; st.snoozeUntil = 0; dirty = true; }
+        return;
+      }
+      var night = phase === 'low';
       if (!snoozed) {
-        if (kc.dailyMax > 0 && (st.count[kind] || 0) >= kc.dailyMax) return;
-        var lastFire = kind === 'move' ? st.lastFireMove : st.lastFireWater;
-        if (kc.coolMin > 0 && lastFire > 0 && now - lastFire < kc.coolMin * 60000) return;
-        if (roll() * 100 >= kc.pct) return;
+        var effPct = night ? Math.min(kc.pct, ng.pct) : kc.pct;
+        var effCool = night ? Math.max(kc.coolMin || 0, ng.coolMin || 0) : (kc.coolMin || 0);
+        var effDaily = night ? ng.dailyMax : kc.dailyMax;
+        var used = night ? (st.nightCount[kind] || 0) : (st.count[kind] || 0);
+        if (effDaily > 0 && used >= effDaily) return;
+        var lastFire = st[remindLastKey(kind)] || 0;
+        if (effCool > 0 && lastFire > 0 && now - lastFire < effCool * 60000) return;
+        if (roll() * 100 >= effPct) return;
       } else {
         st.snoozeKind = '';
         st.snoozeUntil = 0;
       }
       st.count[kind] = (st.count[kind] || 0) + 1;
-      if (kind === 'move') st.lastFireMove = now;
-      else st.lastFireWater = now;
-      remindFire(kind, '', { now: now });
+      if (night) st.nightCount[kind] = (st.nightCount[kind] || 0) + 1;
+      st[remindLastKey(kind)] = now;
+      remindFire(kind, '', { now: now, night: night });
     });
     var mc = cfg.meal;
     if (st.mealDay !== day) { st.mealDay = day; st.mealDone = {}; st.mealCheckAt = 0; dirty = true; }
-    if (mc && mc.on) {
+    if (mc && mc.on && (!XZ.toyHas || XZ.toyHas('meal', by))) {
       if (!(st.mealCheckAt > 0) || now >= st.mealCheckAt) {
         st.mealCheckAt = now + mc.gapMin * 60000;
         dirty = true;
-        if (!quiet) {
+        /* 吃饭只在日间（day）掷签；夜里降档/深夜静默都不打扰。 */
+        if (phase === 'day' && remindCanFire(now, phase, ng, st)) {
           for (var i = 0; i < REMIND_SLOTS.length; i++) {
             var slot = REMIND_SLOTS[i];
             if (!mc[slot + 'On']) continue;
@@ -1001,13 +1141,44 @@
       try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
     }
   }
+  /* 今晚不再提醒（手动，明早自动恢复）。 */
+  XZ.careRemindMuted = function () {
+    var u = L.remind.muteUntil || 0;
+    return u > Date.now();
+  };
+  XZ.careRemindMuteUntil = function () {
+    var u = L.remind.muteUntil || 0;
+    return u > Date.now() ? u : 0;
+  };
+  XZ.careRemindMuteTonight = function (now) {
+    now = now == null ? Date.now() : now;
+    var until = remindNightEnd(now, remindNightCfg());
+    L.remind.muteUntil = until;
+    saveLocal();
+    try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
+    try { document.dispatchEvent(new CustomEvent('xz:care')); } catch (e) {}
+    return until;
+  };
+  XZ.careRemindUnmute = function () {
+    L.remind.muteUntil = 0;
+    saveLocal();
+    try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}
+    try { document.dispatchEvent(new CustomEvent('xz:care')); } catch (e) {}
+    return true;
+  };
+  XZ.careRemindPhase = function (now) { return remindPhase(now == null ? Date.now() : now, remindNightCfg()); };
+  XZ.careRemindActive = function (ts) { L.lastInputAt = ts == null ? Date.now() : ts; saveLocal(); return L.lastInputAt; };
   XZ.careRemindTest = function (kind, slot) {
-    kind = (kind === 'water' || kind === 'meal') ? kind : 'move';
+    kind = (kind === 'meal' || REMIND_GAP_KINDS.indexOf(kind) >= 0) ? kind : 'move';
     var people = XZ.watchPeople ? XZ.watchPeople() : [];
     if (!people.length) { if (XZ.toast) XZ.toast('没有联系人开着监视，提醒不生效。'); return false; }
     if (kind === 'meal' && !slot) {
       var h = new Date().getHours();
       slot = h < 10 ? 'breakfast' : (h < 15 ? 'lunch' : 'dinner');
+    }
+    if (!XZ.toyHas || !XZ.toyHas(kind, pickEnforcer(people))) {
+      if (XZ.toast) XZ.toast('这一册的文案都关着，先打开至少一句再试。');
+      return false;
     }
     var res = remindFire(kind, kind === 'meal' ? slot : '');
     if (!res) return false;
@@ -1031,10 +1202,15 @@
     var people = XZ.watchPeople ? XZ.watchPeople() : [];
     if (!people.length) return '没有联系人开着监视';
     var now = Date.now();
+    var ng = c.night || remindNightCfg();
     var st = L.remind;
+    if (st.muteUntil > now) return '今晚已静音';
+    if (remindPhase(now, ng) === 'deep') return '深夜静默中 · ' + ng.to + ' 恢复';
+    var byNow = pickEnforcer(people);
     if (kind === 'meal') {
       var mc = c.meal;
       if (!mc || !mc.on) return '关着';
+      if (!XZ.toyHas || !XZ.toyHas(kind, byNow)) return '文案全关着 · 不提醒';
       var day = remindDayKey(now);
       var done = (st.mealDay === day && st.mealDone) ? st.mealDone : {};
       var d = new Date(now);
@@ -1059,6 +1235,7 @@
     }
     var kc = c[kind];
     if (!kc || !kc.on) return '关着';
+    if (!XZ.toyHas || !XZ.toyHas(kind, byNow)) return '文案全关着 · 不提醒';
     var next = st[kind + 'NextAt'];
     var pct = kc.pct != null ? kc.pct : 25;
     var todayKey = remindDayKey(now);
@@ -1084,44 +1261,66 @@
     var by = pickEnforcer(people);
     if (!by) return out;
     var nm = byName(by) || '联系人';
+    var ng = cfg.night || remindNightCfg();
     var horizon = now + 48 * 3600000;
     var limit = 100;
     var dayNow = remindDayKey(now);
-    function copyOf(kind) {
-      var arr = [];
-      try { if (XZ.toyPool) arr = XZ.toyPool(kind, by) || []; } catch (e) { arr = []; }
-      if (arr.length) return arr[Math.floor(Math.random() * arr.length)];
-      return REMIND_FALLBACK[kind] || '歇一会儿，照顾好自己。';
+    var muteUntil = L.remind.muteUntil || 0;
+    var lockUntil = L.nightUntil > now ? L.nightUntil : 0;
+    function copyOf(kind, night) {
+      var t = '';
+      try {
+        if (night && XZ.toyPickNight) t = XZ.toyPickNight(kind, by) || '';
+        if (!t && XZ.toyPick) t = XZ.toyPick(kind, by) || '';
+      } catch (e) {}
+      return t;
     }
-    function put(at, kind, slot) {
+    function put(at, kind, slot, night) {
       if (at <= now + 1000 || at > horizon || out.length >= limit) return false;
-      var copy = copyOf(kind);
-      out.push({
+      var copy = copyOf(kind, !!night);
+      if (!copy) return false;
+      var ev = {
         at: Math.round(at), cid: by,
         title: remindTitle(kind, slot || ''),
         body: nm + ' 提醒你：' + copy
-      });
+      };
+      if (night) ev.night = 1;
+      out.push(ev);
       return true;
     }
-    ['move', 'water'].forEach(function (kind) {
+    REMIND_GAP_KINDS.forEach(function (kind) {
       var kc = cfg[kind];
       if (!kc || !kc.on) return;
+      if (!XZ.toyHas || !XZ.toyHas(kind, by)) return;
       var nextAt = L.remind[kind + 'NextAt'];
       var checkAt = nextAt > now ? nextAt : now + kc.gapMin * 60000;
-      var lastFire = kind === 'move' ? L.remind.lastFireMove : L.remind.lastFireWater;
+      var lastFire = L.remind[remindLastKey(kind)] || 0;
       var dk = dayNow;
       var count = (L.remind.countDay === dayNow && L.remind.count)
         ? (L.remind.count[kind] || 0) : 0;
+      var nk = remindNightKey(now);
+      var ncount = (L.remind.nightDay === nk && L.remind.nightCount)
+        ? (L.remind.nightCount[kind] || 0) : 0;
       var guard = 0;
       while (checkAt <= horizon && out.length < limit && guard++ < 20000) {
         var curDay = remindDayKey(checkAt);
         if (curDay !== dk) { dk = curDay; count = 0; }
-        if (!remindQuiet(checkAt)) {
-          var blocked = (kc.dailyMax > 0 && count >= kc.dailyMax) ||
-            (kc.coolMin > 0 && lastFire > 0 && checkAt - lastFire < kc.coolMin * 60000);
-          if (!blocked && Math.random() * 100 < kc.pct) {
-            if (!put(checkAt, kind, '')) break;
+        var curNK = remindNightKey(checkAt);
+        if (curNK !== nk) { nk = curNK; ncount = 0; }
+        var ph = remindPhase(checkAt, ng);
+        var skip = ph === 'deep' || checkAt <= muteUntil || (lockUntil && checkAt <= lockUntil);
+        if (!skip) {
+          var night = ph === 'low';
+          var effPct = night ? Math.min(kc.pct, ng.pct) : kc.pct;
+          var effCool = night ? Math.max(kc.coolMin || 0, ng.coolMin || 0) : (kc.coolMin || 0);
+          var effDaily = night ? ng.dailyMax : kc.dailyMax;
+          var used = night ? ncount : count;
+          var blocked = (effDaily > 0 && used >= effDaily) ||
+            (effCool > 0 && lastFire > 0 && checkAt - lastFire < effCool * 60000);
+          if (!blocked && Math.random() * 100 < effPct) {
+            if (!put(checkAt, kind, '', night)) break;
             count++;
+            if (night) ncount++;
             lastFire = checkAt;
           }
         }
@@ -1129,7 +1328,7 @@
       }
     });
     var mc = cfg.meal;
-    if (mc && mc.on) {
+    if (mc && mc.on && (!XZ.toyHas || XZ.toyHas('meal', by))) {
       var base = new Date(now);
       base.setHours(0, 0, 0, 0);
       for (var di = 0; di <= 2; di++) {
@@ -1150,8 +1349,9 @@
           if (t < now) t += Math.ceil((now - t) / step) * step;
           var hit = false;
           while (t <= end && t <= horizon && t > now && !hit) {
-            if (!remindQuiet(t) && Math.random() * 100 < mc.pct) {
-              if (put(t, 'meal', slot)) hit = true; else break;
+            var okTime = t > muteUntil && !(lockUntil && t <= lockUntil) && remindPhase(t, ng) === 'day';
+            if (okTime && Math.random() * 100 < mc.pct) {
+              if (put(t, 'meal', slot, false)) hit = true; else break;
             }
             t += step;
           }
@@ -1292,7 +1492,7 @@
     try {
       var cs = XZ.data && XZ.data.settings && XZ.data.settings.care;
       var cr = cs && cs.remind;
-      if (cr && cr.ver !== 3) {
+      if (cr && cr.ver !== 4) {
         var isOldDef = function (kc, g, p, c, d) {
           return kc && kc.gapMin === g && kc.pct === p && kc.coolMin === c && kc.dailyMax === d;
         };
@@ -1300,9 +1500,7 @@
           if (isOldDef(cr.move, 10, 12, 45, 6)) cr.move = { on: cr.move.on !== false, gapMin: 10, pct: 25, coolMin: 25, dailyMax: 16 };
           if (isOldDef(cr.water, 8, 15, 50, 4)) cr.water = { on: cr.water.on !== false, gapMin: 8, pct: 25, coolMin: 25, dailyMax: 12 };
           cr.ver = 3;
-          XZ.data.settings.care = norm(cs);
-          if (XZ.save) XZ.save();
-        } else {
+        } else if (cr.ver !== 3) {
           var om = cr.meal || {};
           cs.remind = {
             ver: 3,
@@ -1317,9 +1515,18 @@
               breakfast: om.breakfast || '', lunch: om.lunch || '', dinner: om.dinner || ''
             }
           };
-          XZ.data.settings.care = norm(cs);
-          if (XZ.save) XZ.save();
+          cr = cs.remind;
         }
+        if (cr.ver === 3) {
+          /* 2026-12-24：上一版出厂太密（25% / 10 或 8 分 / 日 16 与 12；饭点 4 分 2%），
+             还停在旧出厂值的整类挪到新出厂（更稀、仍按概率）；自己改过的不碰。 */
+          if (isOldDef(cr.move, 10, 25, 25, 16)) cr.move = { on: cr.move.on !== false, gapMin: 30, pct: 15, coolMin: 60, dailyMax: 6 };
+          if (isOldDef(cr.water, 8, 25, 25, 12)) cr.water = { on: cr.water.on !== false, gapMin: 30, pct: 12, coolMin: 60, dailyMax: 5 };
+          if (cr.meal && cr.meal.gapMin === 4 && cr.meal.pct === 2) { cr.meal.gapMin = 5; cr.meal.pct = 1; }
+          cr.ver = 4;
+        }
+        XZ.data.settings.care = norm(cs);
+        if (XZ.save) XZ.save();
       }
     } catch (e) {}
     try { if (XZ.careRemindNativeSync) XZ.careRemindNativeSync(true); } catch (e) {}

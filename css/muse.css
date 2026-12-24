@@ -149,7 +149,12 @@ a{color:inherit;text-decoration:none;touch-action:manipulation}
        → 整页滑不动（下面几行永远看不到）。
    量具 tools/_smoke_app_height_dvh.cjs。⚠ 别把 dvh 写回不带守卫的那一行。 */
 @supports (height:100dvh){
-  .app{height:calc(100dvh - var(--xzk-kb,0px))}
+  /* 2026-12-21（iPhone 17 Pro Max · iOS 27.2.1 · Safari 添加到主屏「用键盘后上方抽搐」）：
+     独立窗口里 100dvh 不跟键盘缩、布局视口（innerHeight／100%）却会缩；.app 若只认 dvh
+     又只靠 JS 每帧写 --xzk-kb，键盘动画那几拍 .app 会比布局视口高一截 → 页面溢出 → iOS
+     把根滚动层推上去再被拉回，顶栏跟着一上一下抽。min(…,100%) 让壳同时不超过布局视口：
+     原生缩多少它就矮多少（同一帧、不用等 JS），JS 只负责补 100% 没缩下去的那一截。 */
+  .app{height:min(calc(100dvh - var(--xzk-kb,0px)),100%)}
 }
 @media (hover:hover){
   .app{max-width:430px;margin:0 auto}
@@ -183,7 +188,7 @@ html[data-kb]{overflow:hidden}
   }
   /* 同上：dvh 只给认识它的内核（见 .app 基段那条注释） */
   @supports (height:100dvh){
-    .app{height:calc(100dvh - 36px - var(--xzk-kb,0px))}
+    .app{height:min(calc(100dvh - 36px - var(--xzk-kb,0px)),100%)}
   }
   /* 屏内那层底：设备自己的底色＋一点天光。
      ⚠ 2026-11-28：这层是**不透明**的，body 上那道 --veil 压暗层原本到壳里就断了，
@@ -234,7 +239,7 @@ html.xz-fs .app{
   border:0;border-radius:0;box-shadow:none;
 }
 @supports (height:100dvh){
-  html.xz-fs .app{height:calc(100dvh - var(--xzk-kb,0px))}
+  html.xz-fs .app{height:min(calc(100dvh - var(--xzk-kb,0px)),100%)}
 }
 .stage{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1}
 .view{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -878,15 +883,17 @@ html[data-theme="night"] .pbtn:not(.ghost){
 }
 
 /* ===================== 开屏（窗景）=====================
-   一扇窗：室内永远一样（窗、窗帘、窗台、一点暖光），窗外是**用户自己传的照片**
-   （2026-11-24 十五改：内置霜枝景撤掉，settings.bootPic 存 'idb:bootbg-…'，
-   入口「这台设备 → 开屏图片」；没传＝空窗＋引导）。玻璃 canvas 画四角凝雾 ＋
-   2026-11-27 起每发随机抽中的一档天气（十档，空窗也播，雪系档复用原来那两层飘雪）；
+   一扇窗：室内永远一样（窗、窗帘、窗台、一点暖光），窗外按三档模式走（2026-12-04）：
+   · image：**用户自己传的照片**（2026-11-24 十五改：内置霜枝景撤掉，settings.bootPic 存
+     'idb:bootbg-…'；2026-11-26 十六改升成一组，入口「美化 → 屏幕 → 开屏」）；
+   · scene：程序画的「一扇小窗＋蓝天白云」——2026-12-20 照用户初版重画，窗外只有天（js/boot.js「窗外窗景」段注）；
+   · mix：按比例二选一。
+   没传照片＝窗景垫底＋一句引导（玻璃胶囊，muse-views.css v487），不再是一张灰纸。
+   天气：每发随机抽中的一档天气（十档），雪雨花瓣贴着玻璃画在玻璃 canvas；
+   云、星、太阳光晕、暖光斑、薄纱在窗外，画在 .boot-out 上，每帧一整张。
    每天那句寄语（HI 25 句按日期取模，js/boot.js）逐字浮在窗户下方。
-   引擎与分层见 js/boot.js 头注——窗外照片由 backdrop canvas 画（cover 铺满＋
-   一层很淡的中性压暗），凝雾与天气都走玻璃 canvas。
    ⚠ 天气不搬 winter.js 那层 .atmo（它在 z-index:120 的开屏背后，根本看不见）；
-     .boot-guide 的 z-index:4 高于 .boot-glass 的 3，空窗播天气时引导仍可读可点。
+     .boot-guide 的 z-index:4 高于 .boot-glass 的 3，引导仍可读可点。
 
    规矩：
      ① 这是**壳**，不是页面：它盖住 .app，等首页挂好了再退场。
@@ -969,6 +976,23 @@ html[data-theme="night"] .boot-lamp{
   box-shadow:var(--shadow-boot-sheen);
 }
 
+/* 一整扇玻璃（2026-12-22：用户「窗户中间的线还是没删掉」——把对开两扇并成一整扇，中线整条拿掉）。
+   曾经是两扇白框、右扇微开留一道中缝；云/太阳/云都被那条线劈过，绕来绕去用户要的还是「线别有」。
+   现在整块玻璃：天空照见，云／太阳／星都在；只留极淡的一道斜反光（玻璃质感，不是分隔线）与四边光边，
+   不写字、不加装饰、不堆天气元素（用户方案一口径）。
+   z-index 4：在玻璃反光(5)下、窗框收口(6)下；.boot-guide 同为 4 但 DOM 在后，仍压在玻璃上可读可点。 */
+.boot-sashes{
+  position:absolute;inset:0;z-index:4;pointer-events:none;
+  overflow:hidden;
+}
+.boot-sash{
+  position:absolute;inset:0;
+  background:linear-gradient(118deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 30%, rgba(255,255,255,.055) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.85),
+    inset 0 -1px 0 rgba(20,28,38,.08);
+}
+
 
 /* 窗台：比窗宽出一截，木色，下面一点投影 */
 .boot-sill{
@@ -1030,8 +1054,8 @@ html[data-theme="night"] .boot-lamp{
    音色仍会自动念（js/boot.js 的 sayPlay auto 那一发，合成在 js/minimax.js），
    但页面不再摆按钮，原来 .boot-note .boot-say 那一段样式一并摘掉了。 */
 
-/* 空窗引导（2026-11-26 十六改）：没传照片时窗外只有一张中性纸和这一句，
-   点一下关掉开屏直接进「开屏图片」面板批量传图。传了照片 js 会把 hidden 打开。
+/* 空窗引导（2026-11-26 十六改；2026-12-20 改成浮在窗景上的玻璃胶囊，样式在 muse-views.css v487）：
+   图片模式没传照片时点一下关掉开屏直接进「开屏图片」面板批量传图。传了照片 js 会把 hidden 打开。
    ⚠ 这是开屏壳里唯一可点的东西（.boot 是 aria-hidden 的壳），role 用按钮语义但
      tabindex=-1——开屏几秒就退场，不占键盘焦点。字色走 --note 一族，不加色相。 */
 .boot-guide{

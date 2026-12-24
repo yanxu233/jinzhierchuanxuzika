@@ -350,7 +350,6 @@
     if (!(XZ.permOn && XZ.permOn('calm', cid))) return false;
     if (XZ.nightOn && XZ.nightOn()) return false;
     if (callBusy()) return false;
-    if (!coldNow()) return false;
     if (pendingFog(cid)) return false;
     var lg = logGet();
     var f = lg.fog[cid] || (lg.fog[cid] = { n: 0, at: 0 });
@@ -384,27 +383,47 @@
   /* ---------- 手动入口（2026-12-05 用户：「没有用户主动用这个功能的按钮」） ----------
      抽屉顶上那枚「一起解压」点开的两个动作。⚠ 手动**不看**概率／两回间隔／一天几回——
      那几道闸拦的是「TA 自己来」，不该拦你亲手叫他；所以手动也不写那本自动节奏账
-     （不占「TA 今天自己来过几回」的额度）。仍然守：群聊不参与、踩要当前天气踩得到、
-     雾要冷天、一次只挂一张、字卡库空着不硬编。
-     返回 {ok:true,…} 或 {ok:false, why:'group'|'perm'|'nopage'|'weather'|'pending'|'empty'}。 */
+     （不占「TA 今天自己来过几回」的额度）。仍然守：群聊不参与、一次只挂一张、
+     字卡库空着不硬编。不再挑天气：踩一脚在当前不是可踩天气时自动切到雪天再踩，
+     擦玻璃任何天气都能擦（雪天落雪玻璃，其余档位起雾玻璃）。
+     返回 {ok:true,…} 或 {ok:false, why:'group'|'perm'|'nopage'|'pending'|'empty'}。 */
+  function stepWeatherOk(t) { return snowStepOk(t) || wetStepOk(t); }
+  /* 手动踩一脚/踩水花：不能踩的天气直接切到雪天（用户 2026-12-23：不要因为天气点不了）。 */
+  function ensureStepWeather() {
+    if (stepWeatherOk(weatherNow())) return false;
+    try {
+      if (XZ.weather && XZ.weather.setWeather) {
+        XZ.weather.setWeather('snow');
+        /* 自动天气（跟真实天气／昼夜）会盖掉手动档：切回手动再设一次，动作才能真踩得到。 */
+        if (!stepWeatherOk(weatherNow()) && XZ.weather.setAuto) {
+          XZ.weather.setAuto('manual');
+          XZ.weather.setWeather('snow');
+        }
+      }
+    } catch (e) {}
+    return true;
+  }
   function stepWhy(cid) {
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     if (!cid) return 'nocid';
     if (groupOf(cid)) return 'group';
     if (!(XZ.permOn && XZ.permOn('calm', cid))) return 'perm';
-    if (!inChat(cid) || !atmoEl()) return 'nopage';
-    if (!STEP_KIND[weatherNow()]) return 'weather';
+    if (!inChat(cid)) return 'nopage';
     return '';
   }
   function stepManual(cid) {
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     var why = stepWhy(cid);
     if (why) return { ok: false, why: why };
+    ensureStepWeather();
+    if (!atmoEl()) return { ok: false, why: 'nopage' };
     var r = atmoEl().getBoundingClientRect();
     /* 落点给屏幕中下部：底栏上方、名片下面，看得见又不压字（join 自己再偏到一侧）。 */
     var x = r.left + r.width * (0.34 + Math.random() * 0.26);
     var y = r.top + r.height * (0.56 + Math.random() * 0.16);
-    var kind = weatherNow();
+    var wt = weatherNow();
+    /* 天气名归一到踩踏音/判定的四种：雷雨、雨后走雨那一套，雪光、小雪、雨夹雪走雪那一套。 */
+    var kind = STEP_KIND[wt] ? wt : (snowStepOk(wt) ? 'snow' : 'rain');
     /* 人已经在跟着走：再按一下＝他又踩一脚（走过去的距离短，不重开一场）。 */
     if (st.on) { queueFollow(kind, x, y); return { ok: true, kind: kind, again: true }; }
     join(cid, kind, x, y);
@@ -415,7 +434,6 @@
     if (!cid) return 'nocid';
     if (groupOf(cid)) return 'group';
     if (!(XZ.permOn && XZ.permOn('calm', cid))) return 'perm';
-    if (!coldNow()) return 'weather';
     /* 挂着一张「还没擦开」的卡时照旧拦；只有通话中例外（2026-12-07 用户：
        「擦玻璃在打电话时打不开」）：通话里 maybeAutoOpen 让位，卡会一直停在 wait，
        这时点这一行该把那一张直接擦开，而不是报「上一张还没擦开」。 */
@@ -428,7 +446,6 @@
     if (!XZ.data || !XZ.data.settings || !XZ.chat || !XZ.planReply) return { ok: false, why: 'off' };
     if (groupOf(cid)) return { ok: false, why: 'group' };
     if (!(XZ.permOn && XZ.permOn('calm', cid))) return { ok: false, why: 'perm' };
-    if (!coldNow()) return { ok: false, why: 'weather' };
     /* 整页通话压着时先把这一通收成小卡（2026-12-07）：玻璃页 z100 在通话页 z140 之下，
        不收就只会「点开又没了」。小卡继续接着打，玻璃也能用。 */
     if (callCovering() && XZ.callFold) { try { XZ.callFold(); } catch (e) {} }

@@ -163,8 +163,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('[6] 原生通知的分组与渠道');
   const java = fs.readFileSync(path.join(ROOT,
     'android-app/android/app/src/main/java/com/xuzika/app/XzNotifier.java'), 'utf8');
-  ok('同一位的通知进同一个 group', /setGroup\(/.test(java));
-  ok('每条 group 配一条摘要通知', /setGroupSummary\(true\)/.test(java));
+  /* 2026-12-21：撤掉显式 setGroup / setGroupSummary 摘要——部分 ROM 会把整叠只画一条时间；
+     现在每条独立通知显式带 when/showWhen(true)，由系统自己按应用分组。 */
+  ok('不再显式 setGroup', !/setGroup\(/.test(java));
+  ok('不再发 groupSummary 摘要条', !/setGroupSummary\(/.test(java));
+  ok('每条通知显式带 when/showWhen', /\.setWhen\(/.test(java) && /\.setShowWhen\(true\)/.test(java));
   ok('静音/震动各有独立渠道', /CHANNEL_VIB/.test(java) && /CHANNEL_SILENT/.test(java));
   ok('静音渠道不发声', /setSound\(null, null\)/.test(java));
   const appjs = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');

@@ -65,6 +65,9 @@
     try { if (XZ.permOn) return !!XZ.permOn('ruaTa', cid); } catch (e) {}
     try { return (XZ.settingsOf(cid) || {}).taRuaOn !== false; } catch (e) { return true; }
   }
+  function hasCopy(cid) {
+    try { return !XZ.toyHas || XZ.toyHas('rua', cid); } catch (e) { return true; }
+  }
   function gapMin(cid) { return num(cid, 'ruaGapMin', GAP_DEF, 240); }
   function pct(cid) { return num(cid, 'ruaPct', PCT_DEF, 100); }
   function lastAt(cid) {
@@ -91,7 +94,7 @@
   /* 为什么揉（一句原因）：只写动物身体做得出来的事（与精神体页同一口径）。 */
   var WHY = [
     { l: '看见{p}趴在脚边，弯下腰伸手揉了揉它的头，它把下巴搁在{ta}手心里不动了。' },
-    { l: '路过时顺手揉了揉{p}的耳朵，它眯起眼，喉咙里滚出一串呼噜。' },
+    { l: '路过时顺手揉了揉{p}的耳朵，它眯起眼，喉咙里滚出一串轻轻的声响。' },
     { l: '把{p}捞到腿上揉了一会儿，它翻过身，把最软的肚子露给{ta}。' },
     { l: '低头看见{p}，从后颈一直揉到尾巴根，它整只都软了下去。' }
   ];
@@ -107,6 +110,17 @@
     n.className = 'cx-bub-whisper';
     n.textContent = text;
     layer.appendChild(n);
+    if (typeof n.animate === 'function') {
+      try {
+        n.animate([
+          { opacity: 0, transform: 'translateY(5px)' },
+          { opacity: 1, transform: 'none', offset: .12 },
+          { opacity: 1, transform: 'none', offset: .72 },
+          { opacity: 0, transform: 'translateY(-3px)' }
+        ], { duration: 2500, easing: 'ease-out', fill: 'forwards' });
+        n.style.animation = 'none';
+      } catch (e) {}
+    }
     later(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 2500);
   }
   /* 一枚爪印：从 TA 那一侧（左下）轻轻按下去，慢慢浮起来淡掉。 */
@@ -134,7 +148,8 @@
     layer.appendChild(n);
     later(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 1700 + delay * 1000);
   }
-  /* 小爱心：复用泡泡的上升/摆动两套 keyframes（外层升、内层摆）。 */
+  /* 小爱心：复用 sparks.js 那条 WAAPI 漂浮路（与烟花/纸飞机同一条路，
+     系统「减少动画」把 CSS 全局闸压成 0.001ms 时也照样看得见）。 */
   function heart(x) {
     if (!layer) return;
     var lr = layer.getBoundingClientRect();
@@ -161,7 +176,13 @@
       gone = true;
       if (el.parentNode) el.parentNode.removeChild(el);
     }
-    el.addEventListener('animationend', function (e) { if (e.target === el) kill(); });
+    var wa = null;
+    try { if (XZ.Sparks && XZ.Sparks.floatHeart) wa = XZ.Sparks.floatHeart(el); } catch (e) { wa = null; }
+    if (wa) {
+      try { wa.onfinish = kill; } catch (e) {}
+    } else {
+      el.addEventListener('animationend', function (e) { if (e.target === el) kill(); });
+    }
     later(kill, dur * 1000 + 500);   /* 兜底钟：不派 animationend 的 WebView 也不许留残渣 */
   }
 
@@ -173,7 +194,7 @@
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return false;
     if (XZ.featOn && !XZ.featOn('spirit', cid)) return false;
-    if (!force && !on(cid)) return false;
+    if (!force && (!on(cid) || !hasCopy(cid))) return false;
     noteAt(cid);
     var ly = layer;
     var pet = petOf(cid);
@@ -225,7 +246,7 @@
     if (!layer) return;
     var cid = XZ.contactId && XZ.contactId();
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return;
-    if (!on(cid)) return;
+    if (!on(cid) || !hasCopy(cid)) return;
     var gap = gapMin(cid);
     if (!gap) return;
     var gapMs = gap * 60000;
@@ -238,7 +259,7 @@
       if (!layer) return;
       if (document.hidden) { schedule(); return; }
       var c2 = XZ.contactId && XZ.contactId();
-      if (c2 && c2 === cid && on(c2) && gapMin(c2) && Math.random() * 100 < pct(c2)) {
+      if (c2 && c2 === cid && on(c2) && hasCopy(c2) && gapMin(c2) && Math.random() * 100 < pct(c2)) {
         /* 到点再核一次「隔了多久」：进页彩蛋可能刚揉过，别让排好的钟紧跟其后再来一回。 */
         if (now() - lastAt(c2) < gapMin(c2) * 60000) { schedule(); return; }
         show(c2);   /* show 自己记 lastAt——掷中才记，没掷中不占钟 */
@@ -253,7 +274,7 @@
     if (!cid || (XZ.isGroup && XZ.isGroup(cid))) return;
     if (typeof navigator !== 'undefined' && navigator.webdriver) return;
     if (document.hidden) return;
-    if (!on(cid)) return;
+    if (!on(cid) || !hasCopy(cid)) return;
     var gap = gapMin(cid);
     if (!gap) return;
     if (now() - lastAt(cid) < gap * 60000) return;
@@ -264,7 +285,7 @@
       if (document.hidden) return;
       var c2 = XZ.contactId && XZ.contactId();
       if (!c2 || c2 !== cid) return;
-      if (!on(c2) || !gapMin(c2)) return;
+      if (!on(c2) || !hasCopy(c2) || !gapMin(c2)) return;
       show(c2);
     }, 5000 + Math.random() * 6000);
   }

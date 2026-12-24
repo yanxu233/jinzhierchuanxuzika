@@ -32,6 +32,17 @@
   var FIGHT_MS = 60000;           /* 雪仗一局 60 秒 */
   var FIGHT_ROUNDS = 3;           /* 雪仗三回合计分（每回 20 秒） */
   var FIGHT_ROUND_MS = FIGHT_MS / FIGHT_ROUNDS;
+  /* 打雪仗难度（2026-12-23 用户：「打雪仗和吹泡泡功能都无法设置难度。那完全是我在碾压」）：
+     四档按人记在 byCid.fightDiff（出厂 normal）；越难 TA 扔得越勤、飞得越快、命中圈越大、
+     挪得越快，还会躲你的雪球。shift 是叠在「准头」性格参数（taAim，出厂 55）上的偏移，
+     normal 时偏移 0＝完全保留原来的准头口径。 */
+  var DIFF_ORDER = ['easy', 'normal', 'hard', 'hell'];
+  var FIGHT_DIFFS = {
+    easy:   { key: 'easy',   name: '简单', shift: -35, gapMin: 3000, gapMax: 4200, ballDur: 1250, hitR: 32,   moveMin: 2300, moveMax: 3600, windup: 300, first: 3000, dodge: 0,   pick: 84, land: 64 },
+    normal: { key: 'normal', name: '普通', shift: 0,   gapMin: 1850, gapMax: 2950, ballDur: 960,  hitR: 42,   moveMin: 1250, moveMax: 2200, windup: 220, first: 2050, dodge: 0,   pick: 68, land: 50 },
+    hard:   { key: 'hard',   name: '困难', shift: 30,  gapMin: 1150, gapMax: 1950, ballDur: 780,  hitR: 50,   moveMin: 900,  moveMax: 1600, windup: 160, first: 1400, dodge: .35, pick: 62, land: 46 },
+    hell:   { key: 'hell',   name: '地狱', shift: 45,  gapMin: 620,  gapMax: 1080, ballDur: 600,  hitR: 56,   moveMin: 500,  moveMax: 1000, windup: 100, first: 850,  dodge: .6,  pick: 52, land: 38 }
+  };
   var IDLE_LINE_MS = 14000;       /* 你停手多久他催一句（一场只催一次） */
   var INV_WAIT_MS = 150000;       /* 邀请卡放多久没人接就自己变成「没接上」 */
   var SKIP_COOL_MS = 20 * 60000;  /* 「等会儿」之后 20 分钟内不再来邀 */
@@ -79,6 +90,22 @@
     var t = weatherNow();
     return (t === 'snow' || t === 'flake' || t === 'sleet' || t === 'glow') ? 'snow' : '';
   }
+  /* 手动入口点了就作数：当前不是雪天（含停/晴/雨）时自动切到雪天再开，
+     不再让小册因为天气把按钮灰掉（用户 2026-12-23）。 */
+  function ensureSnow() {
+    if (stepKindNow()) return false;
+    try {
+      if (XZ.weather && XZ.weather.setWeather) {
+        XZ.weather.setWeather('snow');
+        /* 自动天气（跟真实天气／昼夜）会盖掉手动档：切回手动再设一次，雪地动作才真有雪。 */
+        if (!stepKindNow() && XZ.weather.setAuto) {
+          XZ.weather.setAuto('manual');
+          XZ.weather.setWeather('snow');
+        }
+      }
+    } catch (e) {}
+    return true;
+  }
   function speciesOf(cid) {
     var sp = '';
     try { if (XZ.Spirit && XZ.Spirit.cfg) sp = XZ.Spirit.cfg(cid).species; } catch (e) { sp = ''; }
@@ -113,8 +140,56 @@
       else { XZ.data.settings.byCid = XZ.data.settings.byCid || {}; XZ.data.settings.byCid[cid] = XZ.data.settings.byCid[cid] || {}; XZ.data.settings.byCid[cid].taAim = n; }
       if (XZ.save) XZ.save();
     } catch (e) {}
-    if (fight && fight.cid === cid) fight.aim = n;
+    if (fight && fight.cid === cid) {
+      fight.aim = Math.max(0, Math.min(100, Math.round(n + ((fight.diff && fight.diff.shift) || 0))));
+    }
     return n;
+  }
+  /* 打雪仗难度：按人记一格 fightDiff（easy／normal／hard／hell），读不到就退回 normal。 */
+  function diffOf(cid) {
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    var v = '';
+    try {
+      var s = XZ.settingsOf ? XZ.settingsOf(cid) : ((XZ.data && XZ.data.settings && XZ.data.settings.byCid && XZ.data.settings.byCid[cid]) || {});
+      v = s && s.fightDiff;
+    } catch (e) { v = ''; }
+    return FIGHT_DIFFS[v] ? v : 'normal';
+  }
+  function diffCfg(cid) { return FIGHT_DIFFS[diffOf(cid)]; }
+  function diffName(cid) { return diffCfg(cid).name; }
+  function effAimFor(cid, level) {
+    var cfg = FIGHT_DIFFS[level] || FIGHT_DIFFS.normal;
+    return Math.max(0, Math.min(100, Math.round(aimOf(cid) + cfg.shift)));
+  }
+  function applyFightDiff(f, level) {
+    if (!f) return null;
+    var cfg = FIGHT_DIFFS[level] || FIGHT_DIFFS.normal;
+    f.diff = cfg;
+    f.diffKey = cfg.key;
+    f.aim = effAimFor(f.cid, cfg.key);
+    paintFight();
+    return cfg;
+  }
+  function setDiff(cid, level) {
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    if (!FIGHT_DIFFS[level]) level = 'normal';
+    try {
+      if (XZ.settingSet) XZ.settingSet(cid, 'fightDiff', level);
+      else { XZ.data.settings.byCid = XZ.data.settings.byCid || {}; XZ.data.settings.byCid[cid] = XZ.data.settings.byCid[cid] || {}; XZ.data.settings.byCid[cid].fightDiff = level; }
+      if (XZ.save) XZ.save();
+    } catch (e) {}
+    if (fight && fight.cid === cid) {
+      applyFightDiff(fight, level);
+      if (fight.taT) { clearTimeout(fight.taT); fight.taT = setTimeout(taThrowLoop, 500); }
+      if (fight.wanderT) { clearTimeout(fight.wanderT); fight.wanderT = setTimeout(wanderTa, 120); }
+    }
+    return level;
+  }
+  function cycleDiff(cid) {
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    var cur = diffOf(cid);
+    var i = DIFF_ORDER.indexOf(cur);
+    return setDiff(cid, DIFF_ORDER[(i < 0 ? 1 : i + 1) % DIFF_ORDER.length]);
   }
   /* 连胜账（本机、按联系人各一格）：{ streak, best, at }。 */
   var STREAK_KEY = 'xz-fight-streak';
@@ -245,7 +320,6 @@
     if (!permOk(cid)) return 'perm';
     if (nightOn()) return 'night';
     if (callOn()) return 'call';
-    if (!stepKindNow()) return 'weather';
     if (sess) return 'busy';
     if (pendingInvite(cid)) return 'pending';
     return '';
@@ -255,10 +329,11 @@
     var why = inviteWhy(cid);
     if (why) return { ok: false, why: why };
     if (!manual) {
+      if (!stepKindNow()) return { ok: false, why: 'weather' };
       var cool = cooling(cid);
       if (cool) return { ok: false, why: cool };
       if (Math.random() * 100 >= pctOf(cid)) return { ok: false, why: 'miss' };
-    }
+    } else ensureSnow();
     var m = place(cid, true);
     return { ok: true, mid: m.id, text: m.text };
   }
@@ -293,6 +368,7 @@
       if (wd) return;
       if (!inChat(cid)) return;                       /* 人已经切走了：这张卡不该落在别处 */
       if (XZ.cxPending && XZ.cxPending(cid)) { sendT = setTimeout(roll, 1600); return; }
+      if (!stepKindNow()) return;
       if (inviteWhy(cid)) return;
       if (cooling(cid)) return;
       if (Math.random() * 100 >= pctOf(cid)) return;
@@ -592,12 +668,12 @@
     if (!cid) return 'nocid';
     if (groupOf(cid)) return 'group';
     if (!permOk(cid)) return 'perm';
-    if (!stepKindNow()) return 'weather';
     if (fight) return 'busy';
     if (sess) return 'busy';
     return '';
   }
-  function fightHTML() {
+  function fightHTML(diffCfg) {
+    var dname = (diffCfg && diffCfg.name) || FIGHT_DIFFS.normal.name;
     /* 天上那层飘雪：固定 18 片，每片自己的落速／起点／大小／透明度（都走 CSS 变量）。
        不用 canvas：这一页只要「看得见在下雪」，雪球与脚印另有各自的节点。 */
     var flakes = '';
@@ -610,7 +686,7 @@
     /* 页头：标题＋玩法＋计分条（收工同一排）。
        ⚠ 注释别写在 return 与表达式之间：含换行的块注释会被 ASI 当成行终止符，整个函数返回 undefined。 */
     return '<header class="sf-head">' +
-      '<div class="sf-hd"><b>打雪仗</b><small>点上半屏扔 · 下半屏按住拖 · 点圈挡下</small></div>' +
+      '<div class="sf-hd"><b>打雪仗 <button type="button" class="sf-diff" data-sf="diff" aria-label="切换难度">难度 · ' + XZ.esc(dname) + '</button></b><small>点上半屏扔 · 下半屏按住拖 · 点圈挡下</small></div>' +
       '<div class="sf-hud">' +
       '<span class="sf-score">你 <b class="sf-me">0</b> : <b class="sf-him">0</b> TA</span>' +
       '<i class="sf-sep" aria-hidden="true"></i>' +
@@ -648,13 +724,15 @@
     cid = cid || (XZ.contactId && XZ.contactId()) || '';
     var why = fightWhy(cid);
     if (why) return { ok: false, why: why };
+    ensureSnow();
     if (!inChat(cid)) { XZ.switchContact && XZ.switchContact(cid); }
     /* 挂在 #app 上：一整页（absolute inset 0、z-index 100），聊天记录／顶栏／输入栏都在它下面。
        以前挂在 .view.cx 里那层半透明压暗上，字透上来，用户当场问「为什么没有隐藏聊天记录」。 */
     var host = document.getElementById('app') || document.body;
+    var dKey = diffOf(cid), dCfg = FIGHT_DIFFS[dKey];
     var layer = document.createElement('div');
     layer.className = 'cx-sf';
-    layer.innerHTML = fightHTML();
+    layer.innerHTML = fightHTML(dCfg);
     host.appendChild(layer);
     var ta = layer.querySelector('.sf-ta'), ava = layer.querySelector('.sf-ta-ava');
     if (ava) ava.innerHTML = (XZ.faceHTML ? XZ.faceHTML(cid) : '');
@@ -669,7 +747,7 @@
       streakEl: layer.querySelector('.sf-streak'), roundPopEl: layer.querySelector('.sf-roundpop'),
       startedAt: startedAt, endAt: startedAt + FIGHT_MS, mine: 0, theirs: 0, dodges: 0,
       round: 1, roundMine: 0, roundTheirs: 0, rounds: [], roundWins: { me: 0, ta: 0 },
-      nextRoundAt: startedAt + FIGHT_ROUND_MS, aim: aimOf(cid), blocks: 0,
+      nextRoundAt: startedAt + FIGHT_ROUND_MS, aim: effAimFor(cid, dKey), diff: dCfg, diffKey: dKey, blocks: 0,
       tt: 0, taT: 0, markT: 0, wanderT: 0, sayT: 0, pushed: false, onResize: null,
       x: 0, y: 0, px: Math.round(a0.w / 2), py: Math.round(a0.h * .78), mark: null, drag: false, footAt: null };
     if (you) you.style.transform = 'translate(' + fight.px + 'px,' + fight.py + 'px)';
@@ -687,8 +765,8 @@
     paintSnowTrace(cid);
     tingFight();
     wanderTa();
-    /* 头一颗雪球晚两秒：刚开局那一下人还在看计分条，扔早了只会白挨一下。 */
-    fight.taT = setTimeout(taThrowLoop, 2300);
+    /* 头一颗雪球按难度推迟：刚开局那一下人还在看计分条，扔早了只会白挨一下。 */
+    fight.taT = setTimeout(taThrowLoop, dCfg.first);
     return { ok: true };
   }
   function paintFight() {
@@ -701,6 +779,10 @@
     if (rn) rn.textContent = String(fight.round);
     if (rs) rs.textContent = fight.roundMine + ':' + fight.roundTheirs;
     if (cl) cl.textContent = clockTxt(fight.endAt - now());
+    if (fight.layer) {
+      var dfb = fight.layer.querySelector('.sf-diff');
+      if (dfb) dfb.textContent = '难度 · ' + ((fight.diff && fight.diff.name) || '普通');
+    }
   }
   /* 三回合计分：到点把这一回的比分记进 rounds（平局两边都不加胜场），
      然后进下一回。time 到账时最后半回由 finalizeRounds 补记。 */
@@ -807,7 +889,8 @@
     try {
       fight.ta.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
     } catch (e) {}
-    fight.wanderT = setTimeout(wanderTa, 1800 + Math.random() * 1200);
+    var mcfg = fight.diff || FIGHT_DIFFS.normal;
+    fight.wanderT = setTimeout(wanderTa, mcfg.moveMin + Math.random() * (mcfg.moveMax - mcfg.moveMin));
   }
   function taSay(txt) {
     if (!fight) return;
@@ -860,6 +943,7 @@
   /* TA 扔过来：蓄力一缩 → 瞄着**你现在站的地方**扔（脚下亮一个暖圈）→ 1.15 秒后看你还在不在那儿。 */
   function taThrow() {
     if (!fight) return;
+    var tcfg = fight.diff || FIGHT_DIFFS.normal;
     var mk0 = document.createElement('span');
     mk0.className = 'sf-ta-wind';
     fight.ta.appendChild(mk0);
@@ -881,9 +965,9 @@
       ball.style.top = Math.round(fight.y) + 'px';
       fight.shotsEl.appendChild(ball);
       trail(fight.x, fight.y, tx, ty, 3, 60);
-      /* 准头越高：雪球飞得越快、挡的窗口越短；越低飞得越飘。 */
-      var dur = Math.max(760, Math.round(1220 - fight.aim * 3));
-      var hitR = 24 + fight.aim * 0.30;
+      /* 难度定节奏与命中圈（准头仍在此基础上微调：越高飞得越快、圈越大）。 */
+      var dur = Math.max(460, Math.round(tcfg.ballDur - (fight.aim - 55) * 2.4));
+      var hitR = Math.max(18, tcfg.hitR + (fight.aim - 55) * 0.10);
       try {
         ball.animate([{ transform: 'translate(0,0) scale(.62)' },
           { transform: 'translate(' + Math.round(tx - fight.x) + 'px,' + Math.round(ty - fight.y) + 'px) scale(1)' }],
@@ -910,15 +994,16 @@
       };
       fight.mark = { x: tx, y: ty, finish: finish, mkEl: mk, ballEl: ball };
       fight.markT = setTimeout(finish, dur);
-    }, 240);
+    }, tcfg.windup || 240);
   }
   function taThrowLoop() {
     if (!fight) return;
     /* 上一颗还没落地（圈还亮着）就这一拍不扔：两个圈叠在一起，跑开这个躲不掉那个。 */
     if (!fight.mark) taThrow();
-    /* 准头越高扔得越勤（55 时约 2.5~3.7 秒一颗；0 最慢、100 最快）。 */
-    var gap = 2900 + Math.random() * 1200 - (fight.aim - 55) * 8;
-    gap = Math.max(1600, Math.min(4300, gap));
+    /* 难度定节奏（简单 3~4.2 秒、普通 1.85~2.95 秒、困难 1.15~1.95 秒、地狱 0.6~1.1 秒）；准头再微调。 */
+    var cfg = fight.diff || FIGHT_DIFFS.normal;
+    var gap = cfg.gapMin + Math.random() * (cfg.gapMax - cfg.gapMin) + (55 - fight.aim) * 6;
+    gap = Math.max(420, Math.min(5200, gap));
     fight.taT = setTimeout(taThrowLoop, gap);
   }
   function cancelMark(f) {
@@ -971,6 +1056,29 @@
     taSay(pick(TAUNT_HIT));
     try { XZ.sound.tapVariant('wood', .9); } catch (e) {}
   }
+  /* 高难度里他会躲你扔过来的雪球：落点报下去那一拍换到别处去（离落点至少 140px）。 */
+  function taDodge(x, y) {
+    if (!fight) return;
+    var a = area();
+    var y0 = 180;
+    if (fight.headEl && a.r) {
+      var hr = fight.headEl.getBoundingClientRect();
+      y0 = Math.max(150, Math.round(hr.bottom - a.r.top + 26));
+    }
+    var y1 = Math.max(y0 + 60, a.h * FIGHT_SPLIT - 40);
+    var nx = fight.x, ny = fight.y, tries = 0;
+    while (tries++ < 12) {
+      nx = 52 + Math.random() * Math.max(1, a.w - 104);
+      ny = y0 + Math.random() * Math.max(1, y1 - y0);
+      var dx = nx - x, dy = ny - y;
+      if (dx * dx + dy * dy > 140 * 140) break;
+    }
+    fight.x = nx; fight.y = ny;
+    try { fight.ta.style.transform = 'translate(' + Math.round(nx) + 'px,' + Math.round(ny) + 'px)'; } catch (e) {}
+    puff(x, y, false, 'is-snow');
+    taSay(pick(TAUNT_DODGE));
+    try { XZ.sound.tapVariant('bubble', .45); } catch (e) {}
+  }
   /* 你扔：从你站的地方飞向 (x,y)。落点在扔出去这一拍就定（他挪得快）。 */
   function myThrow(x, y) {
     if (!fight) return;
@@ -1005,14 +1113,17 @@
       fight.you.classList.add('is-throw');
     }
     try { XZ.sound.cardSearch('flip'); } catch (e) {}
+    var cfg0 = fight.diff || FIGHT_DIFFS.normal;
     var dx0 = x - fight.x, dy0 = y - fight.y;
-    var aimed = (dx0 * dx0 + dy0 * dy0) <= 76 * 76;   /* 手指那点误差留够 */
+    var aimed = (dx0 * dx0 + dy0 * dy0) <= cfg0.pick * cfg0.pick;   /* 手指那点误差留够 */
     setTimeout(function () {
       if (ball.parentNode) ball.parentNode.removeChild(ball);
       if (!fight) return;
-      if (aimed) { hitTa(x, y); return; }
+      var dc = fight.diff || FIGHT_DIFFS.normal;
+      var dodged = dc.dodge > 0 && Math.random() < dc.dodge;
+      if (aimed) { if (dodged) { taDodge(x, y); return; } hitTa(x, y); return; }
       var dx = x - fight.x, dy = y - fight.y;
-      if (dx * dx + dy * dy <= 56 * 56) { hitTa(x, y); return; }
+      if (dx * dx + dy * dy <= dc.land * dc.land) { if (dodged) { taDodge(x, y); return; } hitTa(x, y); return; }
       puff(x, y, false, 'is-snow');
       if (Math.random() < .3) taSay(pick(TAUNT_DODGE));
       try { XZ.sound.tapVariant('bubble', .5); } catch (e) {}
@@ -1075,6 +1186,9 @@
     var b = e.target && e.target.closest ? e.target.closest('[data-sf]') : null;
     if (!b) return;
     if (b.getAttribute('data-sf') === 'stop') endFight('stop');
+    else if (b.getAttribute('data-sf') === 'diff') {
+      if (fight) cycleDiff(fight.cid);
+    }
   }
   function endFight(reason) {
     var f = fight;
@@ -1214,6 +1328,12 @@
     fightWhy: fightWhy,
     aimOf: aimOf,
     setAim: setAim,
+    diffOf: diffOf,
+    diffCfg: diffCfg,
+    diffName: diffName,
+    setDiff: setDiff,
+    cycleDiff: cycleDiff,
+    diffs: DIFF_ORDER.map(function (k) { return { key: k, name: FIGHT_DIFFS[k].name }; }),
     streak: function (cid) { return streakGet(cid); },
     snowTrace: paintSnowTrace,
     fight: function () { return fight ? { on: true, cid: fight.cid, mine: fight.mine, theirs: fight.theirs,
@@ -1221,7 +1341,8 @@
       round: fight.round, roundMine: fight.roundMine, roundTheirs: fight.roundTheirs,
       rounds: fight.rounds.map(function (r) { return { n: r.n, mine: r.mine, theirs: r.theirs }; }),
       roundWins: { me: fight.roundWins.me, ta: fight.roundWins.ta },
-      aim: fight.aim, blocks: fight.blocks,
+      aim: fight.aim, diff: fight.diffKey || (fight.diff && fight.diff.key) || 'normal',
+      diffName: (fight.diff && fight.diff.name) || '普通', blocks: fight.blocks,
       mark: fight.mark ? { x: fight.mark.x, y: fight.mark.y } : null,
       left: Math.max(0, fight.endAt - now()) } : { on: false }; },
     /* 量具钩子：雪仗里「朝他扔」「跑开」「挡圈」——和真手指同一条路。 */

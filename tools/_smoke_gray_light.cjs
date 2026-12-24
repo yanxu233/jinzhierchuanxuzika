@@ -80,7 +80,7 @@ const src = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
     ok('外观页画布 = --bg（rgb(244,243,245)），不再 #f2f3f2', apBg === 'rgb(244, 243, 245)', apBg);
     const chip = await ev(`(function(){var e=document.querySelector('.ap-guide-ico,#paneBd .lk-live-btn');return e?getComputedStyle(e).backgroundColor:null})()`);
     ok('选中/图标底块 = rgb(244,244,245)（同抽屉行）', chip === 'rgb(244, 244, 245)', chip);
-    const sw = await ev(`(function(){var e=document.querySelector('.sw');return e?getComputedStyle(e).backgroundColor:null})()`);
+    const sw = await ev(`(function(){var e=document.querySelector('.sw:not(:checked)');if(!e){e=document.createElement('input');e.type='checkbox';e.className='sw';document.body.appendChild(e);var c=getComputedStyle(e).backgroundColor;e.remove();return c}return getComputedStyle(e).backgroundColor})()`);
     ok('开关轨道 = rgb(232,232,234)（浅灰，不是 #dde1e1）', sw === 'rgb(232, 232, 234)', sw);
 
     console.log('\n[4] 我的气泡跟着变浅');

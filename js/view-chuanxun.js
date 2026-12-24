@@ -247,6 +247,18 @@
     cardSearchPrepare(cid, planned, false, null);
     XZ.cxCardSearchOpen(cid, { auto: true, fast: delay < 7500, endsAt: planned ? planned.at : Date.now() + delay });
     cardSearchAutoMark(cid);
+    /* 自动打开时在聊天里补一行小字（2026-12-24 用户：「打开的功能页面的翻抽字卡
+       动画没有小字提示？有概率联系人自己打开这个动画」）：让用户知道是联系人
+       自己翻起了字卡，而不是自己误触；整行可点，点一下还能重看动画。
+       只跟着「真打开了 + 真抽到了卡」走——手动试看/点三点不落这一行，也不写存档外的账。 */
+    if (XZ.cxCardSearchActive && XZ.cxCardSearchActive() === cid && cardSearchPickByCid[cid]) {
+      var csWho = XZ.contactName(cid) || 'TA';
+      if (XZ.isGroup && XZ.isGroup(cid) && planned && planned.primary) {
+        csWho = XZ.memberName(cid, planned.primary) || csWho;
+      }
+      XZ.push('system', csWho + ' 自己翻起了字卡 · 点一下看',
+        { toy: 'cardSearch', cardSearch: 1 }, cid);
+    }
   }
   /* 在途的「回话轮」按会话各记各的（2026-12-05）：
      以前 pending / activeReply 是**全局单飞**——A 还在等回话（默认 1~40 秒）时
@@ -480,6 +492,12 @@
       m.pokeFmt, m.pokeTpl);
     else if (k === 'rp') t = '[红包]';
     else if (k === 'gift') t = '[礼物] ' + ((m.gift && m.gift.name) || '礼物');
+    /* 礼盒（2026-12-24 补）：m.text 是留言，没写留言时引用块不能空着 */
+    else if (k === 'giftbox') {
+      var gbNames = (m.giftbox && Array.isArray(m.giftbox.items) ? m.giftbox.items : [])
+        .map(function (x) { return (x && x.name) || ''; }).filter(Boolean);
+      t = '[礼盒] ' + (gbNames.length ? gbNames.join('、') : '礼物');
+    }
     else if (k === 'wish') t = (m.wish && m.wish.ask ? '[想让你买] ' : '[橱窗] ') + XZ.wishWhatOf(m.wish);
     else if (k === 'takeout') t = '[外卖] ' + ((m.takeout && m.takeout.shop) || '外卖') +
       ((m.takeout && m.takeout.items && m.takeout.items.length)
@@ -1252,6 +1270,32 @@
     return !members.length || members.every(function (m) { return XZ.pool('main', m.id, cid).length === 0; });
   }
 
+  /* 通话接通时我发消息的回话节奏跟着这一位的三档走：
+     · 装饰挂机 decor：通话不改变聊天行为——不增加主动消息，你发消息也按平时聊天的
+       等待时间回（replyMin~replyMax），不压成 1~2 秒（2026-12-24 用户报「装饰挂机也
+       和普通通话一样 1~2 秒回复」）；视频里亲手点「实时回复」才临时快回。
+     · 普通通话 normal / 高频通话 boost：对讲快回（0.6~2 秒）；视频那枚「实时回复」
+       亲手关掉（videoRealTime=false）仍按正常回话节奏等。
+     · 群通话没有档位胶囊，保持原有快回，不拿群名去套某一位的 decor。
+     sess.videoRealTime：null＝自动（按档位定），true/false＝本通亲手开关。
+     只认当前这一通的会话与聊天对象：通话中切去别的联系人，那边照平时节奏走。 */
+  function callModeTalks(cs) {
+    if (!cs) return false;
+    if (XZ.isGroup && XZ.isGroup(cs.cid)) return true;
+    var who = cs.member || cs.cid;
+    var cm = (XZ.callCfg && XZ.callCfg(who).chatMode) || 'decor';
+    return XZ.callTalks ? XZ.callTalks(cm) : (cm === 'normal' || cm === 'boost');
+  }
+  function callFastReply(cid) {
+    if (!(sess && sess.st === 'connected')) return false;
+    if (cid != null && String(cid) !== String(sess.cid)) return false;
+    if (sess.video) {
+      if (sess.videoRealTime === true) return true;    /* 视频里亲手点开「实时回复」 */
+      if (sess.videoRealTime === false) return false;  /* 亲手关掉 */
+      return callModeTalks(sess);                      /* 自动：普通/高频快回，装饰挂机按平时 */
+    }
+    return callModeTalks(sess);
+  }
   /* 把正常回复的等待与「回不回」一次算清。排队中的消息也用发送这一刻的
      计划，不能等前一轮结束才重新掷签、重新计算 5 秒上限。
      2026-12-01 群聊：发送这一刻就把主答定下来（等待时长按他在本群的设置算），
@@ -1269,7 +1313,7 @@
       var hi = Math.max(lo, Math.min(600, Number(s.replyMax) || 40));
       delay = (lo + Math.random() * (hi - lo)) * 1000;
     }
-    if (sess && sess.video && sess.st === 'connected' && sess.videoRealTime !== false) delay = Math.min(delay, 600 + Math.random() * 1400);
+    if (callFastReply(cid)) delay = Math.min(delay, 600 + Math.random() * 1400);
     if (emptyText) delay = Math.min(delay, 1200);
     /* 群聊不掷整群那一次「已读不回」（群里说不出是谁已读）；单聊照旧。 */
     var rnBase = isG ? 0 : (s.rnOn !== false ? Math.max(0, Math.min(100, s.rnProb == null ? 20 : s.rnProb)) : 0);
@@ -1307,7 +1351,7 @@
           var gLo = Math.max(1, Math.min(600, memBh.replyMin || 1));
           var gHi = Math.max(gLo, Math.min(600, memBh.replyMax || gLo));
           delay = (gLo + Math.random() * (gHi - gLo)) * 1000;
-          if (sess && sess.video && sess.st === 'connected' && sess.videoRealTime !== false) delay = Math.min(delay, 600 + Math.random() * 1400);
+          if (callFastReply(cid)) delay = Math.min(delay, 600 + Math.random() * 1400);
           if (emptyText) delay = Math.min(delay, 1200);
         }
       } else if (live.length) {
@@ -2209,6 +2253,274 @@
   var stkRowX = {};
   var stkRowKey = '';
 
+  /* ---------------- 看图灯箱（聊天页 / 转发详情 / 网页小窗共用） ----------------
+     （2026-12-20，用户：「用户在聊天里发送的图片无法点击查看。放大」）
+     原先只是一张按屏宽摆开的图：点开是点开了，却只有「看」没有「放大」——
+     截图里的字、照片里的细节看不清，也挪不动。现在这一盏自己会缩放：
+       · 双指捏合缩放（1~6 倍，捏回 1 自动归位）；放大后单指拖动看局部；
+       · 双击（桌面双击／滚轮）在「适应屏幕」与 2.5 倍之间切换，缩放对准手指点的位置；
+         在聊天里连点两下的第二下落进来，也按双击算（放大，不是「开了又关」）；
+       · 没放大时点图、点暗底＝收起；放大后点图不收（看细节时别误触），点暗底照收；
+       · 右上角 ×、Esc、安卓返回键（走全站层栈 XZ.pushLayer）都关；
+       · 路由离开聊天页时由 mount 的 cleanup 收走，不在 body 上留一盏。
+     DOM 骨架与老版一致（div.wf-light > img ＋ .wf-light-x）：#xzChatLight / #xzFwdLight /
+     #xzWfLight 三个 id、类名 wf-light、点暗底收起、d.querySelector('img') 就是那张图——
+     老量具（_smoke_media_size / _smoke_watch_forward / _smoke_overlay_css_fallback）照旧认得。
+     ES5 写到底（不用 Map／箭头／Math.hypot）：这盏灯不挑 WebView 年纪。 */
+  var imgvLights = Object.create(null);   /* id → close()：同一种同一时刻只开一盏 */
+  var imgvHinted = false;                 /* 「双指缩放 · 双击放大」只提示一次 */
+  var imgvHasPE = typeof window.PointerEvent === 'function';   /* 老内核没有指针事件：退回 click */
+  var IMGV_MAX = 6, IMGV_DBL = 2.5, IMGV_EDGE = 56;
+  var IMGV_SEED_MS = 420;                 /* 开灯那一下到第二下的窗口（比灯内双击宽一档） */
+  function imgvReduced() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  function imgvCoarse() {
+    try { if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true; } catch (e) {}
+    return (navigator.maxTouchPoints || 0) > 0;
+  }
+  /* u＝图的地址（blob:／data:）；id＝灯箱节点 id；seed＝{x,y} 开灯那一下点在哪（可空）。 */
+  function imgvOpen(u, id, seed) {
+    if (!u) { XZ.toast('这张图已经不在本机上了。'); return null; }
+    var old = imgvLights[id];
+    if (old) old();
+    var stale = document.getElementById(id);
+    if (stale) stale.remove();
+    var lastFocus = document.activeElement;
+    var d = document.createElement('div');
+    d.id = id;
+    d.className = 'wf-light imgv';
+    d.setAttribute('role', 'dialog');
+    d.setAttribute('aria-modal', 'true');
+    d.setAttribute('aria-label', '查看图片');
+    d.setAttribute('tabindex', '-1');
+    d.innerHTML = '<img alt="图片" draggable="false">' +
+      '<span class="imgv-zoom" aria-live="polite"></span>' +
+      '<span class="imgv-hint" aria-hidden="true">双指缩放 · 双击放大</span>' +
+      '<button type="button" class="wf-light-x" aria-label="关闭">×</button>';
+    var im = d.querySelector('img');
+    var zoomEl = d.querySelector('.imgv-zoom');
+    im.src = u;
+    document.body.appendChild(d);
+
+    var s = 1, tx = 0, ty = 0;                 /* 缩放与平移（以屏心为原点） */
+    var ptrs = [];                             /* 按着的指针 {id,x,y,onImg} */
+    var gest = null;                           /* 当前手势：pan／pinch */
+    var tapT = 0, animT = 0, hintT = 0, closed = false;
+    var lastTap = 0, lastTapX = 0, lastTapY = 0, seeded = false;
+    if (seed && isFinite(seed.x) && isFinite(seed.y)) {
+      lastTap = Date.now(); lastTapX = seed.x; lastTapY = seed.y;   /* 开灯那一下也算第一下 */
+      seeded = true;
+    }
+    function stage() { return { w: window.innerWidth || 0, h: window.innerHeight || 0 }; }
+    function clamp() {
+      var st = stage();
+      var w = im.offsetWidth || 0, h = im.offsetHeight || 0;
+      /* 图比屏大：最多拖到边贴屏缘再让出 IMGV_EDGE；图比屏小：只许在屏心附近挪 */
+      var mx = Math.max(0, (w * s - st.w) / 2) + IMGV_EDGE;
+      var my = Math.max(0, (h * s - st.h) / 2) + IMGV_EDGE;
+      tx = Math.max(-mx, Math.min(mx, tx));
+      ty = Math.max(-my, Math.min(my, ty));
+    }
+    function paint() {
+      var fit = (s === 1 && !tx && !ty);
+      im.style.transform = fit ? '' : ('translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')');
+      d.classList.toggle('is-zoomed', s > 1.001);
+      if (s > 1.001) zoomEl.textContent = Math.round(s * 100) + '%';
+    }
+    function stopAnim() {
+      if (animT) { clearTimeout(animT); animT = 0; }
+      im.classList.remove('is-anim');
+    }
+    /* 缩到 ns 倍，(px,py) 底下那个点尽量不动；anim＝双击那种带一拍过渡的 */
+    function zoomTo(ns, px, py, anim) {
+      var s0 = s;
+      var st = stage(), cx = st.w / 2, cy = st.h / 2;
+      ns = Math.max(1, Math.min(IMGV_MAX, ns));
+      if (ns > s0) {
+        tx = px - cx - (ns / s0) * (px - cx - tx);
+        ty = py - cy - (ns / s0) * (py - cy - ty);
+      } else {
+        tx *= ns / s0;
+        ty *= ns / s0;
+      }
+      s = ns;
+      if (s <= 1.001) { s = 1; tx = 0; ty = 0; }
+      clamp();
+      if (anim && !imgvReduced()) {
+        stopAnim();
+        im.classList.add('is-anim');
+        paint();
+        animT = setTimeout(function () { animT = 0; im.classList.remove('is-anim'); }, 260);
+      } else {
+        stopAnim();
+        paint();
+      }
+    }
+    function dist(a, b) {
+      var dx = a.x - b.x, dy = a.y - b.y;
+      return Math.sqrt(dx * dx + dy * dy) || 1;
+    }
+    function idxOf(id) {
+      for (var i = 0; i < ptrs.length; i++) if (ptrs[i].id === id) return i;
+      return -1;
+    }
+    function beginPinch() {
+      var a = ptrs[0], b = ptrs[1];
+      gest = { kind: 'pinch', d0: dist(a, b), mx0: (a.x + b.x) / 2, my0: (a.y + b.y) / 2, s0: s, tx0: tx, ty0: ty, moved: true };
+    }
+    function onDown(e) {
+      if (closed) return;
+      if (e.target && e.target.closest && e.target.closest('.wf-light-x')) return;   /* 关闭钮走它自己的 click */
+      if (e.button && e.button !== 0) return;
+      ptrs.push({ id: e.pointerId, x: e.clientX, y: e.clientY, onImg: e.target === im });
+      stopAnim();
+      if (ptrs.length === 1) {
+        gest = { kind: 'pan', x0: e.clientX, y0: e.clientY, tx0: tx, ty0: ty, moved: false };
+      } else if (ptrs.length === 2) {
+        beginPinch();
+      } else {
+        gest = null;
+      }
+      try { d.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    function onMove(e) {
+      var i = idxOf(e.pointerId);
+      if (i < 0) return;
+      ptrs[i].x = e.clientX;
+      ptrs[i].y = e.clientY;
+      if (!gest) return;
+      if (gest.kind === 'pan') {
+        var dx = e.clientX - gest.x0, dy = e.clientY - gest.y0;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) gest.moved = true;
+        if (s > 1.001 && gest.moved) { tx = gest.tx0 + dx; ty = gest.ty0 + dy; clamp(); paint(); }
+      } else if (gest.kind === 'pinch' && ptrs.length >= 2) {
+        var a = ptrs[0], b = ptrs[1];
+        var st = stage(), cx = st.w / 2, cy = st.h / 2;
+        var dd = dist(a, b), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        var ns = Math.max(1, Math.min(IMGV_MAX, gest.s0 * dd / gest.d0));
+        /* 两指中点底下那个点跟着中点走：松手前它一直钉在中点上 */
+        tx = mx - cx - (ns / gest.s0) * (gest.mx0 - cx - gest.tx0);
+        ty = my - cy - (ns / gest.s0) * (gest.my0 - cy - gest.ty0);
+        s = ns;
+        if (s <= 1.001) { s = 1; tx = 0; ty = 0; }
+        clamp();
+        paint();
+      }
+    }
+    function onUp(e) {
+      var i = idxOf(e.pointerId);
+      if (i < 0) return;
+      var p = ptrs[i];
+      ptrs.splice(i, 1);
+      try { d.releasePointerCapture(e.pointerId); } catch (err) {}
+      if (ptrs.length === 1 && gest && gest.kind === 'pinch') {
+        var rest = ptrs[0];          /* 双指抬了一根：剩下那根接着拖 */
+        gest = { kind: 'pan', x0: rest.x, y0: rest.y, tx0: tx, ty0: ty, moved: true };
+        return;
+      }
+      var g = gest;
+      if (!ptrs.length) gest = null;
+      if (e.type === 'pointercancel') { lastTap = 0; seeded = false; return; }
+      if (!g || g.moved) return;     /* 拖过／捏过＝不是点 */
+      var now = Date.now();
+      var near = (now - lastTap) < (seeded ? IMGV_SEED_MS : 300) &&
+        Math.abs(e.clientX - lastTapX) < 36 && Math.abs(e.clientY - lastTapY) < 36;
+      /* 双击＝放大／切回。开灯那一下也算第一下（seeded）：聊天里的图多半不在屏心，
+         灯一开原图位置成了暗底——连点两下的第二下正落在那儿，不能读成「点暗底收」。 */
+      if (near && (p.onImg || seeded)) {
+        clearTimeout(tapT); tapT = 0; lastTap = 0; seeded = false;
+        zoomTo(s > 1.001 ? 1 : IMGV_DBL, e.clientX, e.clientY, true);
+        return;
+      }
+      seeded = false;
+      lastTap = now; lastTapX = e.clientX; lastTapY = e.clientY;
+      if (!p.onImg) { close(); return; }            /* 点暗底：当场收 */
+      if (s <= 1.001) {
+        /* 没放大时点图＝收起；先等一拍，看是不是双击（双击＝放大） */
+        var stamp = now;
+        tapT = setTimeout(function () { tapT = 0; if (lastTap === stamp && s <= 1.001) close(); }, 260);
+      }
+    }
+    function onWheel(e) {
+      if (closed) return;
+      e.preventDefault();
+      zoomTo(s * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY, false);
+    }
+    function onKey(e) {
+      if (closed) return;
+      var st = stage(), cx = st.w / 2, cy = st.h / 2, step = 48, used = true;
+      if (e.key === 'Escape' || e.key === 'Esc') close();
+      else if (e.key === '+' || e.key === '=') zoomTo(s * 1.25, cx, cy, false);
+      else if (e.key === '-' || e.key === '_') zoomTo(s / 1.25, cx, cy, false);
+      else if (e.key === '0') zoomTo(1, cx, cy, true);
+      else if (e.key === 'ArrowLeft') { tx += step; clamp(); paint(); }
+      else if (e.key === 'ArrowRight') { tx -= step; clamp(); paint(); }
+      else if (e.key === 'ArrowUp') { ty += step; clamp(); paint(); }
+      else if (e.key === 'ArrowDown') { ty -= step; clamp(); paint(); }
+      else used = false;
+      if (used) e.preventDefault();
+    }
+    function onClick(ev) {
+      /* × 上面的 click（键盘回车／读屏激活）＝收；程序 .click() 与没有指针事件的老内核
+         认「点暗底＝收」。⚠ 真·手指那一路不走这里：设了指针捕获之后浏览器会把 click
+         改派到 d 身上，拿它当「点暗底」的话，点图那一下就变成「开了又关」。 */
+      if (closed) return;
+      if (ev.target && ev.target.closest && ev.target.closest('.wf-light-x')) { close(); return; }
+      if (ev.isTrusted && imgvHasPE) return;
+      if (ev.target === d || ev.target === im) close();
+    }
+    function onResize() { if (closed) return; clamp(); paint(); }
+    d.addEventListener('pointerdown', onDown);
+    d.addEventListener('pointermove', onMove);
+    d.addEventListener('pointerup', onUp);
+    d.addEventListener('pointercancel', onUp);
+    d.addEventListener('wheel', onWheel, { passive: false });
+    d.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    function close() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(tapT); tapT = 0;
+      clearTimeout(animT); animT = 0;
+      clearTimeout(hintT); hintT = 0;
+      d.removeEventListener('pointerdown', onDown);
+      d.removeEventListener('pointermove', onMove);
+      d.removeEventListener('pointerup', onUp);
+      d.removeEventListener('pointercancel', onUp);
+      d.removeEventListener('wheel', onWheel);
+      d.removeEventListener('click', onClick);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+      try { d.remove(); } catch (e) {}
+      if (imgvLights[id] === close) delete imgvLights[id];
+      if (XZ.dropLayer) XZ.dropLayer(close);
+      /* 焦点还给开它的地方——输入框不还：一还键盘就弹出来，看完图只想回聊天 */
+      var f = lastFocus;
+      lastFocus = null;
+      if (f && f !== document.body && f !== d && f.isConnected && !f.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) {
+        try { f.focus({ preventScroll: true }); } catch (e) {}
+      }
+    }
+    imgvLights[id] = close;
+    /* 安卓返回键／Esc 认全站层栈：这盏灯是模态，压在最上面 */
+    if (XZ.pushLayer) XZ.pushLayer(close, d);
+    try { d.focus({ preventScroll: true }); } catch (e) {}
+    if (!imgvHinted && imgvCoarse()) {
+      imgvHinted = true;
+      d.classList.add('is-hint');
+      hintT = setTimeout(function () { hintT = 0; d.classList.remove('is-hint'); }, 2200);
+    }
+    return d;
+  }
+  /* 换页／换视图时把这一页开出去的灯全收了 */
+  function imgvCloseAll() {
+    Object.keys(imgvLights).forEach(function (k) { var c = imgvLights[k]; if (c) c(); });
+  }
+  XZ.imgLight = imgvOpen;
+  XZ.imgLightCloseAll = imgvCloseAll;
+
 
   /* ---------------- 视图 ---------------- */
   XZ.ViewChuanxun = {
@@ -2321,13 +2633,29 @@
       /* 贴底只认「跟随态」，不认死阈值（AGENTS.md 红线 9）。
          软键盘一弹，容器矮 340px 但 scrollTop 没动，同一份内容的 gap 立刻
          变成 340——旧代码拿它当「人在翻历史」，连自己发的那条都不拉到底。 */
-      var follow = true, seenLast = '', room = null, resizeWatch = null, lastSetTop = -1;
+      var follow = true, seenLast = '', room = null, resizeWatch = null, floatWatch = null, lastSetTop = -1;
       /* 回到最新（2026-12-05）：不在贴底态就露出这枚浮钮。
          跟着 flushScroll / paintList 走，不另立滚动监听——
          跳引用（focusMsg 摘了 follow）与手翻历史都落到同一个判据。 */
       var toNewEl = null;
+      /* 回到最新／命中小条贴着输入行顶边（2026-12-24）：原来 bottom 写死 132px
+         是按「输入行＋常驻功能栏」两行算的；功能栏出厂即收起，单行时浮钮就悬在
+         半空。改成按输入行实际顶边量：栏顶上方 8px，配置栏开着、输入框长高、
+         键盘起落（底距随安全区收放）都跟着重算。offsetTop 是本层布局 px，
+         不吃 zoom/transform，和 bottom 同一套口径。 */
+      function placeCxFloat() {
+        var cxEl = root.querySelector('.view.cx');
+        var comp = root.querySelector('.composer');
+        var row = comp && comp.querySelector('.composer-row');
+        if (!cxEl || !comp || !row) return;
+        var dist = cxEl.clientHeight - (comp.offsetTop + row.offsetTop);
+        if (!(dist > 0)) return;
+        cxEl.style.setProperty('--cx-float-b', (dist + 8) + 'px');
+        cxEl.style.setProperty('--cx-float-on-b', (dist + 58) + 'px');
+      }
       function paintToNew() {
         if (!toNewEl || !toNewEl.isConnected) toNewEl = root.querySelector('#cxToNew');
+        placeCxFloat();
         if (!toNewEl) return;
         var show = !follow;
         toNewEl.hidden = !show;
@@ -2398,6 +2726,9 @@
       var navRightTail = navRightAll.slice(-1);
       root.innerHTML =
         '<div class="view cx">' +
+        /* 聊天壁纸专用层（2026-12-23）：壁纸不再直接铺在 .cx 上，另起这层绝对定位、
+           高度吃 100dvh 的底图，键盘压矮 .cx 时图不跟着缩（见 CSS .cx > .cx-wall）。 */
+        '<div class="cx-wall" aria-hidden="true"></div>' +
 
         /* ---------- 头部：头图 + 头像 + 名字 ----------
            那一句话（签名）以前就压在名字底下，长句会盖住下面第一条消息
@@ -3436,6 +3767,8 @@
         var pop = root.querySelector('#cxNavPop');
         var hidden = !!(XZ.cxNavHidden && XZ.cxNavHidden());
         if (nav) nav.hidden = hidden;
+        /* 常驻功能栏显隐直接改输入行离底距离，浮钮跟着重贴 */
+        if (typeof placeCxFloat === 'function') placeCxFloat();
         /* 每次套用出厂/收纳态都把弹出行收回：换人或刷新后不该残留上一次的展开 */
         if (pop) pop.hidden = true;
         /* 收纳态那枚「+」开的是功能行不是相册：手型之外的 title / aria-label 也要跟着改，
@@ -3999,7 +4332,7 @@
              点「排好了」才落。只认 TA 的卡（ask.by==='ta'），
              我自己的题卡上没有任何 data-ask-* 钩子。 */
           var askTap = e.target && e.target.closest
-            ? e.target.closest('[data-ask-pick],[data-ask-toggle],[data-ask-ok],[data-ask-ord],[data-ask-seqdone],[data-ask-seqclear]') : null;
+            ? e.target.closest('[data-ask-pick],[data-ask-toggle],[data-ask-ok],[data-ask-ord],[data-ask-seqdone],[data-ask-seqclear],[data-ask-satgo]') : null;
           if (askTap) {
             var askRow = askTap.closest('.msg[data-mid]');
             var askMid = askRow && askRow.getAttribute('data-mid');
@@ -4018,6 +4351,11 @@
                 if (XZ.Ask && XZ.Ask.answerSeqClear) XZ.Ask.answerSeqClear(XZ.contactId(), askMid);
               } else if (askTap.hasAttribute('data-ask-pick')) {
                 if (XZ.Ask) XZ.Ask.answer(XZ.contactId(), askMid, [Number(askTap.getAttribute('data-ask-pick'))]);
+              } else if (askTap.hasAttribute('data-ask-satgo')) {
+                var satBoxEl = askTap.closest('.askc-sat-slide');
+                var satRng = satBoxEl && satBoxEl.querySelector('[data-ask-satrange]');
+                var satVal = Math.round(Number(satRng && satRng.value) || 1);
+                if (XZ.Ask) XZ.Ask.answer(XZ.contactId(), askMid, [satVal - 1]);
               } else if (askTap.hasAttribute('data-ask-toggle')) {
                 var askMax = Math.max(1, Number(askMsg.ask.pickMax) || 99);
                 if (!askTap.classList.contains('is-pick') &&
@@ -4057,17 +4395,22 @@
           if (e.target && e.target.closest && e.target.closest('[data-fwd-native]')) return;
           /* 聊天里的图点开看全图（2026-12-19，摩托罗拉 G100 用户报「不能在聊天里点开看原图」）：
              气泡里的图（引用小缩略图 .q-thumb 除外）点一下弹全屏灯箱，按本机存的整张图
-             原比例铺满（.wf-light，与转发详情点大图同一副）。多选态上面已经 return，
-             勾选时不会误开；长按菜单走 pointerdown，不吃这一下 click。 */
-          var cxPicTap = e.target && e.target.closest ? e.target.closest('.msg-bubble.pic img') : null;
-          if (cxPicTap && !cxPicTap.classList.contains('q-thumb') &&
-              !(cxPicTap.closest && cxPicTap.closest('.msg-quote'))) {
+             原比例铺满（.wf-light，与转发详情点大图同一副），2026-12-20 起灯里可以缩放。
+             多选态上面已经 return，勾选时不会误开；长按菜单走 pointerdown，不吃这一下 click。
+             ⚠ 这一条只是**第二条路**（程序 .click()／辅助技术／没有指针事件的老内核）：
+             真手指那一下由下面 picTap* 的指针通道在松手那一拍就开了（合成 click 被谁吞了
+             也不怕），400ms 内再来同一下 click 不重开。 */
+          var cxPicTap = bubblePicOf(e.target);
+          if (cxPicTap) {
             e.preventDefault();
-            openChatLight(cxPicTap);
+            if (Date.now() - picOpenedAt > 400) openChatLight(cxPicTap, { x: e.clientX, y: e.clientY });
             return;
           }
           var cardsGo = e.target && e.target.closest ? e.target.closest('[data-empty-cards],.msg.sys[data-cards]') : null;
           if (cardsGo) { XZ.go('cards'); return; }
+          /* 纸飞机纸条系统行（2026-12-23）：点一下摊开纸条原文，再点收起。 */
+          var ppLine = e.target && e.target.closest ? e.target.closest('.msg.sys[data-paper]') : null;
+          if (ppLine) { togglePaperPeek(ppLine); return; }
           /* 列表顶上那行「上滑查看更早的消息 · 还有 N 条」（2026-12-04）：
              滑到顶会自动补，点它也一样补一格；补不到更早的就什么也不做。 */
           var olderGo = e.target && e.target.closest ? e.target.closest('[data-oldmore]') : null;
@@ -4142,6 +4485,13 @@
            打字只记草稿、只翻「答」的可用态，**不重画**（重画会把焦点甩掉）；
            回车提交（组合输入时按回车是在选候选字，不拦），Shift+Enter 换行。 */
         chatListEl.addEventListener('input', function (e) {
+          var srng = e.target && e.target.closest ? e.target.closest('[data-ask-satrange]') : null;
+          if (srng) {
+            var sbox = srng.closest('.askc-sat-slide');
+            var sval = sbox && sbox.querySelector('[data-ask-satval]');
+            if (sval) sval.textContent = String(Math.round(Number(srng.value) || 1));
+            return;
+          }
           var ta = e.target && e.target.closest ? e.target.closest('[data-ask-text]') : null;
           if (!ta) return;
           var mid = ta.getAttribute('data-ask-text');
@@ -4182,6 +4532,64 @@
       /* 引用条挂着的那笔（{from, text}）：发送时一次写定进 m.quote */
       var pendingQuote = null;
       var MENU_MS = 500, MENU_SLOP = 8;
+
+      /* ---------- 点图看大图：指针通道（2026-12-20，用户：「用户在聊天里发送的图片
+         无法点击查看。放大」） ----------
+         以前只认浏览器合成的那一下 click。真机上它会静默丢：长按菜单刚吞过一下、
+         按住那一拍整表重画换了节点（click 改派到公共祖先）、个别 WebView 手势一抖
+         就不合成——表现都是「点了没反应」，我方 TA 方都一样。
+         现在按下→松手这一段自己认：按在气泡图上、没蹭出 10px、不到 450ms（再久归长按
+         菜单）＝点图，松手那一拍就开灯。之后浏览器补来的 click 在 400ms 内不重开。 */
+      var picTap = null, picOpenedAt = 0;
+      var PIC_TAP_MS = 450, PIC_TAP_SLOP = 10, PIC_DEDUPE_MS = 400;
+      /* 这一拍点的是不是气泡里的图：是就回那枚 <img>。
+         引用块里的小缩略图不算（点引用＝跳回原消息）；纯图气泡的留白与圆角边缘也算
+         （气泡里没有正文，点它就是点里面那张图，手指好按）。 */
+      function bubblePicOf(t) {
+        if (!t || !t.closest) return null;
+        var img = t.closest('.msg-bubble.pic img');
+        if (img) return (img.classList.contains('q-thumb') || img.closest('.msg-quote')) ? null : img;
+        var bub = t.closest('.msg-bubble.pic');
+        if (!bub || bub.classList.contains('with-txt') || t.closest('.msg-quote')) return null;
+        return bub.querySelector('img:not(.q-thumb)') || null;
+      }
+      function picTapDown(e) {
+        picTap = null;
+        if (fwdSel.on) return;                         /* 多选态：点一下＝勾选 */
+        if (e.isPrimary === false) return;             /* 第二根手指不另起一按 */
+        if (e.button && e.button !== 0) return;        /* 鼠标右键归长按菜单那一路 */
+        var img = bubblePicOf(e.target);
+        if (!img) return;
+        var row = img.closest('.msg[data-mid]');
+        var idx = -1;
+        if (row) {
+          var all = row.querySelectorAll('.msg-bubble.pic img');
+          for (var i = 0; i < all.length; i++) if (all[i] === img) { idx = i; break; }
+        }
+        picTap = { img: img, mid: row ? (row.getAttribute('data-mid') || '') : '', idx: idx,
+          x: e.clientX, y: e.clientY, t: Date.now() };
+      }
+      function picTapMove(e) {
+        if (!picTap) return;
+        if (Math.abs(e.clientX - picTap.x) > PIC_TAP_SLOP || Math.abs(e.clientY - picTap.y) > PIC_TAP_SLOP) picTap = null;
+      }
+      function picTapUp(e) {
+        var p = picTap;
+        picTap = null;
+        if (!p || fwdSel.on) return;
+        if (Date.now() - p.t >= PIC_TAP_MS) return;    /* 按久了＝长按菜单，不是点图 */
+        var img = p.img;
+        if (!img.isConnected && p.mid) {
+          /* 按住那一拍整表重画了：按消息 id＋第几张找回现在这张（长按菜单同一手） */
+          var list = root.querySelector('#chatList');
+          var row = list && list.querySelector('.msg[data-mid="' + (window.CSS && CSS.escape ? CSS.escape(p.mid) : p.mid) + '"]');
+          var now = row ? row.querySelectorAll('.msg-bubble.pic img') : null;
+          if (now && now.length > p.idx) img = now[p.idx];
+        }
+        if (!img || !img.isConnected) return;
+        picOpenedAt = Date.now();
+        openChatLight(img, { x: p.x, y: p.y });
+      }
 
       function closeMsgMenu() {
         if (msgMenu && msgMenu.parentNode) msgMenu.parentNode.removeChild(msgMenu);
@@ -4290,6 +4698,12 @@
         if (m && m.kind === 'ask' && m.ask && m.ask.by === 'ta') {
           its.push({ act: 'askecho', label: '反问 TA', icon: I.ask });
         }
+        /* 我发出的题卡 / 问卷：长按可以快捷重新提问，让 TA 再答一次
+           （旧卡与答案留在聊天里不动；被答题换题型改过的按原题还原）。 */
+        if (m && ((m.kind === 'ask' && m.ask && m.ask.by !== 'ta') ||
+                  (m.kind === 'survey' && m.survey && m.survey.by !== 'ta'))) {
+          its.push({ act: 'reask', label: '重新提问', icon: I.ask });
+        }
         /* 常驻监视（2026-12-03）：开着的这一位随时可以从别处引用——
            监视不再分随机窗口，跨会话引用也不再只在「翻看期」里出现。 */
         if (XZ.watchAlways && XZ.watchAlways(XZ.contactId())) its.push({ act: 'xquote', label: '从别处引用', icon: I.where });
@@ -4306,6 +4720,12 @@
         else if (act === 'askecho') {
           var echoed = (XZ.Ask && XZ.Ask.echoToTa) ? XZ.Ask.echoToTa(m && m.id) : null;
           XZ.toast(echoed ? '已反问 TA 这道题' : '这道题反问不了');
+        }
+        else if (act === 'reask') {
+          var again = (m && m.kind === 'survey')
+            ? (XZ.Survey && XZ.Survey.reask ? XZ.Survey.reask(m.id) : null)
+            : (XZ.Ask && XZ.Ask.reask ? XZ.Ask.reask(m.id) : null);
+          XZ.toast(again ? '已重新提问，等 TA 再答一次' : '这道题重新提问不了');
         }
         else if (act === 'sel') enterSel(m);
         else if (act === 'revoke') revokeMsg(m);
@@ -4643,6 +5063,12 @@
           hit: msgRowOf,
           fire: function (h) { openMsgMenu(h.m, h.row); }
         });
+        /* 点图的指针通道（捕获）：长按菜单同一层，各认各的时长——450ms 内松手是点图，
+           到 500ms 是长按。滚动被系统接走会来 pointercancel，那就不算点。 */
+        chatListEl.addEventListener('pointerdown', picTapDown, true);
+        chatListEl.addEventListener('pointermove', picTapMove, true);
+        chatListEl.addEventListener('pointerup', picTapUp, true);
+        chatListEl.addEventListener('pointercancel', function () { picTap = null; }, true);
       }
       var cxInputEl = root.querySelector('#cxInput');
       /* 2026-12-03 七轮（用户：「输入栏里还是无法粘贴消息，并且文字强制显示在
@@ -5235,7 +5661,13 @@
           if (box2) box2.hidden = true;
           recording = null;
           XZ.media.put(XZ.media.keyOf('voice'), blob).then(function (key) {
-            var sentMsg = XZ.push('me', '', { kind: 'voice', media: key, dur: Math.round(dur * 10) / 10 }, recCid);
+            /* 引用条挂着的那笔随这条语音一起寄出（与文字/图/表情同一口径） */
+            var pq = pendingQuote;
+            pendingQuote = null;
+            var exVoice = { kind: 'voice', media: key, dur: Math.round(dur * 10) / 10 };
+            if (pq) exVoice.quote = pq;
+            var sentMsg = XZ.push('me', '', exVoice, recCid);
+            if (pq) paintQuoteBar();
             if (XZ.haptic) XZ.haptic(8);
             XZ.touch();
             reply({ cid: recCid, trigger: sentMsg });
@@ -5380,6 +5812,7 @@
           m.invite ? payloadSig(m.invite) : '',
           m.cardRetracted ? payloadSig(m.cardRetracted) : '',
           m.emptyCards ? 1 : '',
+          m.paperNote ? payloadSig(m.paperNote) : '',
 
           m.quote ? payloadSig(m.quote) : '',
           m.fwd ? payloadSig(m.fwd) : ''].join('|');
@@ -5507,11 +5940,14 @@
             items.push({
               k: keyOf(m),
               /* data-smid：给「搜索聊天记录」定位用（这行不进长按菜单，
-                 所以不能用 data-mid——msgRowOf 认的是它）。 */
-              h: '<div class="msg sys' + (m.letter ? ' sys-letter' : '') + (m.emptyCards ? ' sys-cards' : '') + '"' +
+                 所以不能用 data-mid——msgRowOf 认的是它）。
+                 纸飞机纸条（2026-12-23）：挂 data-paper 认点击，点开才摊开纸条原文。 */
+              h: '<div class="msg sys' + (m.letter ? ' sys-letter' : '') + (m.emptyCards ? ' sys-cards' : '') + (m.paperNote ? ' sys-paper' : '') + (m.cardSearch ? ' sys-cardsearch' : '') + '"' +
                 ' data-smid="' + XZ.esc(m.id) + '"' +
                 (m.letter ? ' data-letter="' + XZ.esc(m.letter) + '"' : '') +
-                (m.emptyCards ? ' data-cards="1"' : '') + '>' +
+                (m.emptyCards ? ' data-cards="1"' : '') +
+                (m.paperNote ? ' data-paper="' + XZ.esc(m.id) + '"' : '') +
+                (m.cardSearch ? ' data-cx-cardsearch="1"' : '') + '>' +
                 '<span>' + XZ.esc(sysLine(m)) + '</span></div>'
             });
             return;
@@ -5685,7 +6121,13 @@
                 return '<img class="wish-userimg" data-media="' +
                   XZ.esc(it.imgRef.slice(XZ.IDB_PREFIX.length)) + '" alt="">';
               }
-              if (wi.domain === 'takeout') return XZ.TakeoutPanel.artHTML(it);
+              if (wi.domain === 'takeout') {
+                var tkArt = XZ.TakeoutPanel.artHTML(it);
+                /* 外卖菜品插画是裸 emoji/SVG 字符串；包一层 .wish-tk-art，
+                   单菜舞台才吃得到 56px，列表行仍随 .wl-art 的 19px。 */
+                return /^<img/i.test(tkArt) ? tkArt
+                  : '<span class="wish-tk-art" aria-hidden="true">' + tkArt + '</span>';
+              }
               return XZ.shopArtHTML(it, 'wish-art-img');
             };
             var wStage, wTitle, wPrice;
@@ -6488,6 +6930,28 @@
         if (list) hydrateMedia(list, false);   /* 图与语音的字节还在本机，展开才取 */
       }
 
+      /* 纸飞机系统行的纸条（2026-12-23，用户：「系统消息也是直接显示了里面的内容，
+         而不是打开才能看」）：点那行在下面摊开一张纸条，原文原样显示（不替换称呼）；
+         再点收起。与 rv-peek 同一家折叠手法，临时展开、不落库。 */
+      function paperPeekHTML(m) {
+        var note = (m && m.paperNote) || '';
+        if (!note) return '';
+        return '<div class="msg msg-in paper-peek"><div class="paper-peek-in">' +
+          '<b>纸条上的字</b><em class="paper-peek-tx">' + XZ.esc(note) + '</em></div></div>';
+      }
+      function togglePaperPeek(line) {
+        var next = line.nextElementSibling;
+        if (next && next.classList && next.classList.contains('paper-peek')) {
+          next.parentNode.removeChild(next);
+          return;
+        }
+        var id = line.getAttribute('data-paper') || '';
+        var m = null;
+        XZ.chat().msgs.forEach(function (x) { if (x && x.id === id) m = x; });
+        if (!m || !m.paperNote) { XZ.toast('纸条已经找不到了。'); return; }
+        line.insertAdjacentHTML('afterend', paperPeekHTML(m));
+      }
+
       /* 撤字卡的撤件清单（2026-11-19，言字卡 card-recall-detail 同款）：
          按钮在气泡里，点开在**这一行**（.msg）后面插一行灰显气泡，逐张列
          「（已撤回）原文」——撤掉的原文只在这里看得见（正文与取词口径都已剥掉）。
@@ -6654,37 +7118,14 @@
         if (key && XZ.media && XZ.media.src) return XZ.media.src(key);
         return Promise.resolve('');
       }
-      function openImgLight(u, id) {
-        if (!u) { XZ.toast('这张图已经不在本机上了。'); return; }
-        var old = document.getElementById(id);
-        if (old) old.remove();
-        var d = document.createElement('div');
-        d.id = id;
-        d.className = 'wf-light';
-        d.setAttribute('role', 'dialog');
-        d.setAttribute('aria-label', '查看图片');
-        d.innerHTML = '<img alt="图片"><button type="button" class="wf-light-x" aria-label="关闭">×</button>';
-        d.querySelector('img').src = u;
-        function onKey(ev) {
-          if (ev.key === 'Escape' || ev.key === 'Esc') close();
-        }
-        function close() {
-          try { d.remove(); } catch (e) {}
-          document.removeEventListener('keydown', onKey);
-        }
-        d.addEventListener('click', function (ev) {
-          if (ev.target === d || (ev.target.closest && ev.target.closest('.wf-light-x'))) close();
-        });
-        document.addEventListener('keydown', onKey);
-        document.body.appendChild(d);
+      /* 灯箱本体在模块层（imgvOpen，文件头「看图灯箱」那段）：聊天页、转发详情、
+         网页小窗共用同一盏会缩放的灯；这里只是给各自记上 id，互不串台。
+         seed＝开灯那一下点在屏幕哪儿：在聊天里连点两下，第二下落进灯里按双击（放大）算。 */
+      function openFwdLight(img, seed) {
+        fwdImgSrc(img).then(function (u) { imgvOpen(u, 'xzFwdLight', seed); });
       }
-      /* 转发详情里点图看大图（xzFwdLight）；聊天页里点气泡图看全图（xzChatLight），
-         同一副灯箱，各自记 id 互不串台。 */
-      function openFwdLight(img) {
-        fwdImgSrc(img).then(function (u) { openImgLight(u, 'xzFwdLight'); });
-      }
-      function openChatLight(img) {
-        fwdImgSrc(img).then(function (u) { openImgLight(u, 'xzChatLight'); });
+      function openChatLight(img, seed) {
+        fwdImgSrc(img).then(function (u) { imgvOpen(u, 'xzChatLight', seed); });
       }
       /* 转发详情里每一条的「脸」：TA 侧用它在这一段对话里的头像（群聊按发言人），
          我这一侧用「我在这段对话里的头像」。来源会话被删了就落默认人形——
@@ -6833,9 +7274,9 @@
             var crBtn = e.target && e.target.closest ? e.target.closest('[data-card-recall]') : null;
             if (crBtn && bd.contains(crBtn)) { toggleFwdCr(crBtn); return; }
             var v = e.target && e.target.closest ? e.target.closest('[data-voice]') : null;
-            if (v && bd.contains(v)) { playVoice(v); return; }
+            if (v && bd.contains(v) && !(e.target.closest('.msg-quote'))) { playVoice(v); return; }
             var img = e.target && e.target.closest ? e.target.closest('.fwd-detail-body img') : null;
-            if (img && bd.contains(img)) openFwdLight(img);
+            if (img && bd.contains(img)) openFwdLight(img, { x: e.clientX, y: e.clientY });
           });
         }, {
           full: true,
@@ -6900,7 +7341,8 @@
         }
         if (m.kind === 'sticker') {
           var g = XZ.findSticker ? XZ.findSticker(m.text) : 'face';
-          return '<div class="msg-bubble stk ' + g + (m.big ? ' big-emoji' : '') + '">' + XZ.esc(m.text) + '</div>';
+          return '<div class="msg-bubble stk ' + g + (m.big ? ' big-emoji' : '') + (m.quote ? ' has-quote' : '') + '">' +
+            quoteHTML(m) + XZ.esc(m.text) + '</div>';
         }
         /* 拍一拍不在这里画：paintList 里已经截成居中的系统一行，走不到 bodyOf。 */
         if (m.kind === 'image') {
@@ -6926,14 +7368,20 @@
               '<span class="pic-txt">' + markedText(m) + '</span>' +
               grid + '</div>';
           }
-          return '<div class="msg-bubble pic' + (photo ? ' photo' : '') + '">' + grid + '</div>';
+          /* 纯图/表情包也可能带着引用（长按引用后直发、或附件条不写字直接发）：
+             引用块放图上面，与图文并发的 with-txt 同一位置。 */
+          var qHtml = quoteHTML(m);
+          return '<div class="msg-bubble pic' + (photo ? ' photo' : '') + (qHtml ? ' has-quote' : '') + '">' +
+            qHtml + grid + '</div>';
         }
         if (m.kind === 'voice') {
           /* 时长是外来的一个字段（导入/老档都可能塞进字串或 NaN），
              先收成有限正数再落 DOM，别让原始值直接进 innerHTML。 */
           var dur = Number(m.dur);
           if (!isFinite(dur) || dur <= 0) dur = 1;
-          return '<div class="msg-bubble voice" data-voice="' + XZ.esc(m.media || '') + '">' +
+          var vq = quoteHTML(m);
+          return '<div class="msg-bubble voice' + (vq ? ' has-quote' : '') + '" data-voice="' + XZ.esc(m.media || '') + '">' +
+            vq +
             '<span class="vplay">' + I.play + '</span>' +
             '<span class="vwave"><i></i><i></i><i></i><i></i></span>' +
             '<span class="vdur">' + XZ.esc(String(dur)) + '"</span></div>';
@@ -7132,7 +7580,11 @@
         list.querySelectorAll('[data-voice]').forEach(function (el) {
           if (el.getAttribute('data-wired')) return;
           el.setAttribute('data-wired', '1');
-          el.addEventListener('click', function () { playVoice(el); });
+          el.addEventListener('click', function (e) {
+            /* 语音气泡里挂着的引用块：点引用是「看原话」，不是播语音 */
+            if (e.target && e.target.closest && e.target.closest('.msg-quote')) return;
+            playVoice(el);
+          });
         });
         /* MiniMax 朗读键：绑定与「正在朗读」态接回来都交给模块自己。 */
         if (XZ.MiniMax && XZ.MiniMax.wire) XZ.MiniMax.wire(list);
@@ -8367,11 +8819,17 @@
         if (!ref) return;
         var hasKey = ref.indexOf(XZ.IDB_PREFIX) === 0;
         var k = kind === 'sticker' ? 'sticker' : 'image';
+        /* 引用条挂着的那笔随这张图一起寄出（与 send() 同一条账：发送时一次写定，发完收起） */
+        var pq = pendingQuote;
+        pendingQuote = null;
         /* 发送后关闭（默认开）：关掉这枚偏好时面板留在原地，方便连发。 */
         if (!XZ.stkAutoClose || XZ.stkAutoClose()) hidePanels(); /* 先收面板再落消息：贴底落在最终布局上（sendRp 同口径） */
-        var sentMsg = XZ.push('me', '', hasKey
+        var exPic = hasKey
           ? { kind: 'image', imgKind: k, media: ref.slice(XZ.IDB_PREFIX.length) }
-          : { kind: 'image', imgKind: k, media: '', inline: ref });
+          : { kind: 'image', imgKind: k, media: '', inline: ref };
+        if (pq) exPic.quote = pq;
+        var sentMsg = XZ.push('me', '', exPic);
+        if (pq) paintQuoteBar();
         XZ.touch();
         /* 只收钥匙不 collect 内联 dataURL：那种卡塞进架子＝把一张大图钉进 localStorage。
            面板里的卡都是 idb: 钥匙（导入时就落库了），走不到这一支。 */
@@ -8383,11 +8841,16 @@
         if (XZ.featGuard && !XZ.featGuard('sticker')) return;
         if (XZ.careGuard && !XZ.careGuard('send')) return;
         if (!t) return;
+        /* 引用条挂着的那笔随这条文字表情一起寄出（sendPic / send() 同一口径） */
+        var pq = pendingQuote;
+        pendingQuote = null;
         if (!XZ.stkAutoClose || XZ.stkAutoClose()) hidePanels(); /* 先收面板再落消息（sendPic 同口径） */
         var extra = { kind: 'sticker', sticker: t };
+        if (pq) extra.quote = pq;
         /* 大 emoji：emoji 类打开这枚偏好时，发出去那条标 big:1（渲染成不带气泡的大透明表情）。 */
         if (cat === 'emoji' && XZ.stkBigEmoji && XZ.stkBigEmoji()) extra.big = 1;
         var sentSticker = XZ.push('me', t, extra);
+        if (pq) paintQuoteBar();
         XZ.touch();
         collectMine(cat, t, book);
         reply({ cid: XZ.contactId(), trigger: sentSticker });
@@ -9455,24 +9918,22 @@
         XZ.touch();
       }
       XZ.rpRespond = rpRespond; /* 量具钩子：不靠 3~8 秒定时器也能驱动流转 */
-      /* 红包领后捎一句（mochi rpCollectFeedback 同口径）：
-         dir='out'＝TA 领了我的红包（道谢），dir='in'＝我领了 TA 的红包（TA 搭话）。
-         六成走预设话术、四成从主字卡抽一张，固定只发一条、不经回复管线。 */
-      function rpFeedback(dir, cid) {
-        if (Math.random() >= 0.6) return;
+      /* 红包领后/发时捎一句（2026-12-23 场景互动引擎）：
+         dir='out'＝TA 领了我的红包（道谢）、dir='in'＝我领了 TA 的红包（TA 搭话）、
+         dir='send'＝TA 发出红包后补一句。触发概率与来源（红包字卡 / 聊天主字卡·
+         颜文字·emoji）都读 settings.sceneReply.rp，可在回复设置里调。
+         固定只发一条、不经回复管线。 */
+      function rpFeedback(dir, cid, delayMs) {
         var cid2 = cid || XZ.contactId();
+        var msg = XZ.scenePick ? XZ.scenePick('rp', cid2, { dir: dir === 'send' ? 'send' : (dir === 'in' ? 'in' : 'out') }) : '';
+        if (!msg) return '';
+        var wait = (typeof delayMs === 'number' && isFinite(delayMs)) ? delayMs : (600 + Math.random() * 1200);
         setTimeout(function () {
-          var msg;
-          if (Math.random() < 0.6) {
-            var pool = dir === 'in' ? RP_THX_IN : RP_THX;
-            msg = pickOf(pool);
-          } else {
-            msg = XZ.pick('main') || '';
-          }
-          if (!msg) return;
-          XZ.push('ta', msg, null, cid2);
+          if (!XZ.contact(cid2)) return;
+          XZ.push('ta', msg, { scene: 'rp', sceneDir: dir }, cid2);
           XZ.touch();
-        }, 600 + Math.random() * 1200);
+        }, wait);
+        return msg;
       }
 
       function rpNotifyRp(cid, amtTxt) {
@@ -9522,6 +9983,8 @@
           XZ.push('ta', wish, { kind: 'rp', rp: rpP }, cid);
           XZ.touch();
           rpNotifyRp(cid, XZ.rpFen(fen));
+          /* 联系人发红包后，按场景概率再补一句（可能是红包字卡或聊天字卡）。 */
+          rpFeedback('send', cid, 900 + Math.random() * 1200);
         }, 800 + Math.random() * 1400);
       }
       XZ.rpAutoTry = rpAutoTry; /* 量具钩子：概率与定时器都由量具定，别靠等 */
@@ -9589,6 +10052,21 @@
           if (listEl) resizeWatch.observe(listEl);
         }
       }
+
+      /* 浮钮（回到最新／命中小条）贴住输入行：底栏自身高低变化（面板、输入框长高、
+         常驻功能栏开关）由 ResizeObserver 补量；键盘起落改底距或安全区时 composer
+         盒高不一定变，xz:vp 再补一拍。mount 里先量一次。 */
+      document.addEventListener('xz:vp', placeCxFloat);
+      if (typeof ResizeObserver !== 'undefined') {
+        floatWatch = new ResizeObserver(placeCxFloat);
+        var compWatch = root.querySelector('.composer');
+        if (compWatch) {
+          floatWatch.observe(compWatch);
+          var rowWatch = compWatch.querySelector('.composer-row');
+          if (rowWatch) floatWatch.observe(rowWatch);
+        }
+      }
+      placeCxFloat();
 
       /* ---------- 顶栏调整态（2026-11-20）：上下挪位置 / 隐藏顶栏 ----------
          两个入口：长按顶栏的钮 500ms（头像不在此列——头像长按归虚拟精神体，
@@ -10123,6 +10601,8 @@
         document.removeEventListener('xz:skin', onSkin);
         document.removeEventListener('xz:panel-hidden', onPanelHidden);
         if (resizeWatch) resizeWatch.disconnect();
+        if (floatWatch) floatWatch.disconnect();
+        document.removeEventListener('xz:vp', placeCxFloat);
         if (bubbleWatch) bubbleWatch.disconnect();
         bubbleFx = false;
         if (bubbleFxEl) bubbleFxEl.classList.remove('xz-bubble-fx');
@@ -10178,6 +10658,9 @@
         XZ.cxPendingQuote = null;
         fwdRenderHook = null;   /* 转发卡的原生渲染器只在这一页挂载期间有效 */
         XZ.openForwardDetail = null;
+        /* 看图灯箱挂在 body 上（fixed）：换页一并收，层栈跟着 drop，不留一盏挡在新页上 */
+        imgvCloseAll();
+        picTap = null;
         /* 多选（2026-11-30）：离开聊天页**不清**账（sessionStorage 接着保存），
            只把 DOM 出口摘掉；回来照旧接着勾，取消/转发完成才清。 */
         fwdSelPrune();
@@ -10446,7 +10929,7 @@
     app.appendChild(ov);
     liveOv = ov;
     scheduleCallFit();
-    sess = { cid: cid, member: member, name: name, video: video, incoming: incoming, ov: ov, rec: rec, st: resumeIncoming ? 'incoming' : (resumed ? 'connected' : (incoming ? 'incoming' : 'calling')), view: 'full', videoRealTime: true, fold: minimize };   /* videoRealTime＝视频通话是否走实时回复节奏（false＝按正常回复等待）；fold＝让别的页（擦玻璃）把整页通话收成小卡 */
+    sess = { cid: cid, member: member, name: name, video: video, incoming: incoming, ov: ov, rec: rec, st: resumeIncoming ? 'incoming' : (resumed ? 'connected' : (incoming ? 'incoming' : 'calling')), view: 'full', videoRealTime: null, fold: minimize };   /* videoRealTime：null＝自动按档位（装饰挂机按平时等待，普通/高频快回），true/false＝本通亲手开关；fold＝让别的页（擦玻璃）把整页通话收成小卡 */
     /* 系统悬浮窗这一通的静态信息：头像走联系人的 dataURL（原生解不开 svg，没图就回退首字）。 */
     var ct = XZ.contact && XZ.contact(cid);
     var av = ct && typeof ct.avatar === 'string' && /^data:image\//i.test(ct.avatar) ? ct.avatar : '';
@@ -10657,6 +11140,12 @@
          的来源；也撤掉「更多」那一层收纳。台面只留四枚真按钮，每枚图标下面补一行
          9px 小字（.cb-sub），把「TA 语音＝自动念 TA 说的话」这种意思写在脸上。
        键名 taudio / vsw / min / end 一个没改（量具与舞台转发照旧按 data-act 找）。 */
+    function videoRtNow() {
+      if (!sess || !sess.video) return false;
+      if (sess.videoRealTime === true) return true;
+      if (sess.videoRealTime === false) return false;
+      return callModeTalks(sess);
+    }
     function planFor() {
       var btns = [
         { k: 'taudio', ic: I.volOff, off: I.vol, lb: '已静音', on: 'TA 语音',
@@ -10668,23 +11157,29 @@
         { k: 'end', ic: I.hang, lb: '挂断', sub: '结束这通', end: true }
       ];
       /* 视频通话才有「实时回复」：关掉＝恢复正常回复节奏（按回话节奏等待），
-         默认开着＝视频通话近零点几秒快回。语音通话没有这一格（不调 planNormal 的 video 分支）。
+         开着＝视频通话近零点几秒快回。默认自动跟着三档走——普通/高频开着，装饰挂机
+         关着（按平时聊天的等待时间回）；视频里亲手点一下才临时改这一通（toggleMode 切档
+         时 paintRt 会一起刷新）。语音通话没有这一格，接通后同样按档位走（见 callFastReply）。
          ⚠ 2026-12-03：小字只写「现在是什么节奏」，不再写「点一下改成…」那半句——
            视频档一共五枚，原先二十来字的小字把整排顶出屏幕（用户：「飞出屏幕了」）。
            开关是亮/灭两态，点一下的语义由 aria-label 与上方胶囊承担。 */
       if (video) {
-        btns.splice(1, 0, { k: 'rt', ic: I.rt, lb: '实时回复', startOn: !(sess && sess.videoRealTime === false),
+        btns.splice(1, 0, { k: 'rt', ic: I.rt, lb: '实时回复', startOn: videoRtNow(),
           sub: '按正常回复节奏', subOn: '快到近零点几秒' });
       }
       return btns;
     }
     /* 三档映射：必须在 buildActs()（下方同步调用）之前就位——paintMode 首次绘制就要读它。
        ⚠ var 只提升声明不提升赋值，放 paintMode 下面会让开拨第一拍读到 undefined。 */
-    var MODE_NEXT = { normal: 'boost', boost: 'decor', decor: 'normal' };
+    /* 2026-12-23 第一档回到装饰挂机（用户：「装饰挂机模式就是通话并不会增加主动发消息的
+       频率。应该放在默认的第一档。原来的其他两个模式不是删除，而是修改为合理的模式」）：
+       三档都保留：装饰挂机 decor（默认第一档、不增加主动消息）→ 普通通话 normal
+       （偶尔主动说一句）→ 高频通话 boost（偶尔主动说整张字卡）。 */
+    var MODE_NEXT = { decor: 'normal', normal: 'boost', boost: 'decor' };
     var MODE_LABEL = {
-      normal: ['普通通话', '像聊天一样一句句说 · 点一下改高频'],
-      boost: ['高频通话', 'TA 会连说几句整卡 · 点一下改不加频'],
-      decor: ['正常聊', '不加电话增频 · 点一下回普通通话']
+      decor: ['装饰挂机', '不主动开口 · 回复按平时等待'],
+      normal: ['普通通话', '偶尔主动一句 · 回复很快'],
+      boost: ['高频通话', '偶尔主动整卡 · 回复很快']
     };
     var PLAN = planFor();
     /* 一枚按钮：图标＋主标签＋一行小字。来电面（拒绝／接听）也走它，只是没有小字。 */
@@ -10739,18 +11234,19 @@
       var ct = XZ.contact && XZ.contact(cid);
       return !!(ct && ct.kind === 'group');
     }
-    /* 2026-12-12 三档：normal 普通通话频率（出厂，限字数像聊天）/ boost 高频通话模式
-       （原增频，整卡照吐）/ decor 不加频。胶囊三态循环：普通 → 高频 → 不加频 → 普通。 */
+    /* 2026-12-12 三档：decor 装饰挂机（默认第一档，不增加主动消息）/ normal 普通通话
+       （偶尔说一句，限字数像聊天）/ boost 高频通话（偶尔说整张字卡）。
+       胶囊三态循环：装饰挂机 → 普通通话 → 高频通话 → 装饰挂机；档位值 normal/boost/decor。 */
     function chatModeNow() {
       var cc = XZ.callCfg(modeCallCid());
-      return ['normal', 'boost', 'decor'].indexOf(cc.chatMode) >= 0 ? cc.chatMode : 'normal';
+      return ['normal', 'boost', 'decor'].indexOf(cc.chatMode) >= 0 ? cc.chatMode : 'decor';
     }
     function modeHTML() {
       if (isGroupCall()) return '';
       return '<button type="button" class="call-mode" data-act="mode" aria-pressed="true">' +
         '<span class="cm-led" aria-hidden="true"></span>' +
-        '<span class="cm-tx"><span class="cm-t1">普通通话</span>' +
-        '<span class="cm-t2">像聊天一样一句句说 · 点一下改高频</span></span>' +
+        '<span class="cm-tx"><span class="cm-t1">装饰挂机</span>' +
+        '<span class="cm-t2">不主动开口 · 回复按平时等待</span></span>' +
         '</button>';
     }
     /* 两个台面（全屏页／聊天页半屏舞台）的胶囊一起刷新；舞台这时可能还没建（null）。
@@ -10758,7 +11254,7 @@
     function paintMode() {
       var mode = chatModeNow();
       var on = XZ.callTalks(mode);
-      var lb = MODE_LABEL[mode] || MODE_LABEL.normal;
+      var lb = MODE_LABEL[mode] || MODE_LABEL.decor;
       var list = [ov.querySelector('.call-mode')];
       if (stage) list.push(stage.querySelector('.call-mode'));
       list.forEach(function (b) {
@@ -10770,19 +11266,37 @@
         if (t1) t1.textContent = lb[0];
         if (t2) t2.textContent = lb[1];
       });
+      if (video) paintRt();
     }
-    /* 切档后把说话钟按新档重排：切到会说话的档先给一拍短间隔（5~12 秒），
-       别让人等一个 60~150 秒的周期才看到反应；切到不加频则按普通间隔空转。 */
+    /* 视频那枚「实时回复」的亮灭与小字跟着档位一起刷新（全屏页＋半屏舞台）。
+       普通/高频默认亮；装饰挂机默认灭（按平时聊天等待回），亲手点过就按亲手那一下。 */
+    function paintRt() {
+      if (!sess || !sess.video) return;
+      var on = videoRtNow();
+      var list = [ov.querySelector('[data-act="rt"]')];
+      if (stage) list.push(stage.querySelector('[data-act="rt"]'));
+      list.forEach(function (b) {
+        if (!b) return;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        var sub = b.querySelector('.cb-sub');
+        if (sub) sub.textContent = on ? '快到近零点几秒' : '按正常回复节奏';
+      });
+    }
+    /* 切档后把说话钟按新档重排：切到会说话的档给一拍稍短的间隔（15~30 秒）——
+       2026-12-23 原来 5~12 秒太像「一按就开口」，和偶尔主动说话的节奏不符；
+       想聊天直接发消息：普通/高频很快回，装饰挂机按平时等待回，不用靠这一拍。
+       切到装饰挂机则按普通间隔空转。 */
     function rearmBoost(soon) {
       if (boostT) { clearTimeout(boostT); boostT = null; }
       if (st !== 'connected') return;
       var sp = boostSpan();
-      var wait = soon ? between(5, 12) : between(sp[0], sp[1]);
+      var wait = soon ? between(15, 30) : between(sp[0], sp[1]);
       boostT = setTimeout(boostTick, wait * 1000);
     }
     function toggleMode() {
       if (isGroupCall()) return;
-      var next = MODE_NEXT[chatModeNow()] || 'normal';
+      var next = MODE_NEXT[chatModeNow()] || 'decor';
       try {
         if (!XZ.callOwn(modeCallCid())) XZ.callOwnSet(modeCallCid(), true);
         XZ.callSet({ chatMode: next }, modeCallCid());
@@ -11136,9 +11650,9 @@
       try { XZ.save(); } catch (e) {}
       return true;
     }
-    /* 增频档的说话钟（2026-11-28 用户口径「通话时应该会增加联系人主动发消息的频率」，
-       翻掉 2026-11-21「两档全屏不自发发消息」的旧口径——那套行为现在是装饰档 chatMode='decor'）：
-       通话里每隔 boostMin~boostMax 秒掷 boostProb，中了 taSayLine 一句。全画面都跑
+    /* 主动说话的钟（2026-11-28 用户口径「通话时应该会增加联系人主动发消息的频率」，
+       翻掉 2026-11-21「两档全屏不自发发消息」的旧口径——那套行为现在是装饰挂机档 chatMode='decor'）：
+       通话里按频率档（出厂三档都调稀，偶尔才开口）到点掷签，中了 taSayLine 一句。全画面都跑
        （全屏/半屏舞台/小卡——挂着电话 TA 也活着）；只管单聊（群通话的说话仍只有接通
        问候——taSayLine 落群没有成员署名，别放大）；夜里让位（免打扰拦 TA 主动的事，
        通话里说话也算，挂着过夜不会吵）。
@@ -11171,9 +11685,10 @@
       boostT = setTimeout(boostTick, between(sp[0], sp[1]) * 1000);
     }
 
-    /* 装饰档（chatMode='decor'，2026-11-21 言字卡「声音关了频率还是太高」的现行口径）：
+    /* 装饰挂机档（chatMode='decor'，默认第一档；2026-11-21 言字卡「声音关了频率还是太高」的现行口径）：
        通话里 TA 只有接通那串问候，**不自发刷消息**——全屏、半屏舞台、悬浮小框一视同仁；
-       想聊就在聊天页打字，他照常回（视频档还会压到 0.6~2 秒的对讲节奏）。
+       想聊就在聊天页打字，但回话按平时聊天的等待时间走（replyMin~replyMax），不压成
+       1~2 秒（2026-12-24 改回：装饰挂机＝通话不改变聊天，只有普通/高频才快回）。
        平时的「TA 主动开口」（core 的 asTick）在装饰档照旧，按这一位自己的间隔走。
        ⚠ 2026-12-01（用户：「通话切换…没有实际应用，联系人一直在发消息频率过高」）：
        原来这里还有一枚「视频小框低频掷签」miniTalkTick（12~28 秒掷一枚、45% 中一句），
@@ -11635,7 +12150,8 @@
         if (!spkOn) spkStopAll();   /* 关＝停当前句＋清空队；开＝下一句起念 */
       }
       if (k === 'rt' && sess) {
-        sess.videoRealTime = on;   /* 关＝恢复正常回复节奏，开＝视频通话近零点几秒快回 */
+        sess.videoRealTime = on;   /* 亲手开关本通视频快回：关＝恢复平时等待，开＝近零点几秒快回 */
+        paintRt();
       }
     }
 
@@ -13654,6 +14170,8 @@
           }
         }, cid);
         XZ.touch();
+        /* 下单卡片落定后，TA 按场景概率补一句：给 TA 点=out；自己点=me。 */
+        if (XZ.sceneSay) XZ.sceneSay('takeout', cid, { dir: to === 'ta' ? 'out' : 'me', delay: 1400 + Math.floor(Math.random() * 1600) });
         XZ.toast(to === 'me' ? '下单了，等它送到' : '给' + XZ.taWord() + '点好了，等它送到');
       }
 

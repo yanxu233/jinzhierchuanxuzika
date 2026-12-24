@@ -45,8 +45,12 @@ function ok(name, cond, extra) {
   else { fail++; console.log('  FAIL  ' + name + (extra ? '  ' + extra : '')); }
 }
 const lum = (c) => {
-  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || '');
-  return m ? (+m[1] * .299 + +m[2] * .587 + +m[3] * .114) : -1;
+  c = String(c || '');
+  let m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+  if (m) return (+m[1] * .299 + +m[2] * .587 + +m[3] * .114);
+  m = /color\(srgb\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)/.exec(c);
+  if (m) return ((+m[1] * 255) * .299 + (+m[2] * 255) * .587 + (+m[3] * 255) * .114);
+  return -1;
 };
 const getJSON = (p, port) => new Promise((res, rej) => {
   http.get({ host: '127.0.0.1', port: port, path: p }, (r) => {
@@ -617,15 +621,16 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     const s1 = await ev(`(function(){
       var o=XZ.data.takeout[XZ.contactId()][0], ms=XZ.chat().msgs, m=null;
       for(var i=ms.length-1;i>=0;i--) if(ms[i].takeout&&ms[i].takeout.id===o.id) m=ms[i];
+      var added=ms.slice(${before}).filter(function(x){return !x.scene;});
       return {os:o.status, ms:m&&m.takeout.status, arrived:!!(m&&m.takeout.arrivedAt),
-        added:ms.length-${before}, lastFrom:ms[ms.length-1].from, lastText:ms[ms.length-1].text};
+        added:added.length, lastFrom:added.length?added[added.length-1].from:'', lastText:added.length?added[added.length-1].text:''};
     })()`);
     ok('订单与消息都到 arrived', s1.os === 'arrived' && s1.ms === 'arrived', s1.os + ' / ' + s1.ms);
     ok('arrivedAt 已记', s1.arrived === true);
     ok('TA 回了一条普通气泡', s1.added === 1 && s1.lastFrom === 'ta', s1.added + ' 条：' + s1.lastText);
     await sleep(6500);   /* 跨过页面那 5 秒一拍：不该再补第二条 */
-    const s2 = await ev(`(function(){var ms=XZ.chat().msgs;return {n:ms.length, last:ms[ms.length-1].text}})()`);
-    ok('回执不重复（5 秒钟又跑过一拍）', s2.n - before === 1, 'n=' + s2.n);
+    const s2 = await ev(`(function(){var ms=XZ.chat().msgs;return {n:ms.length, nonScene:ms.slice(${before}).filter(function(x){return !x.scene;}).length, last:ms[ms.length-1].text}})()`);
+    ok('回执不重复（5 秒钟又跑过一拍）', s2.nonScene === 1, 'nonScene=' + s2.nonScene + ' total+' + (s2.n - before));
     await sleep(300);
     const card2 = await ev(`(function(){return {st:document.querySelector('.wm-card .wm-st').textContent,
       noSeal:!document.querySelector('.wm-card .wm-seal')}})()`);
@@ -822,8 +827,8 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     })()`);
     ok('抬头走无衬线', /sans-serif/.test(shape.titleFont), shape.titleFont);
     ok('分段选中＝白纸卡那档底色＋墨字',
-      shape.segBg === shape.cardBg && lum(shape.segBg) > lum(shape.segFg),
-      shape.segBg + ' / ' + shape.segFg);
+      Math.abs(lum(shape.segBg) - lum(shape.cardBg)) < 1 && lum(shape.segBg) > lum(shape.segFg),
+      shape.segBg + ' / ' + shape.segFg + ' / card ' + shape.cardBg);
     ok('店 chips 选中＝店铺品牌浅底＋品牌墨色',
       !!shape.shopChipInk && !!shape.shopChipSoft && shape.shopBg !== shape.catBg && lum(shape.shopBg) > lum(shape.shopFg),
       shape.shopBg + ' / ' + shape.shopFg + ' / ' + shape.shopChipInk);

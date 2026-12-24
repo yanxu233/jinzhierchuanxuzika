@@ -67,6 +67,7 @@ function getJSON(p) {
   ok('sparks：hearts/firework/onTaMsg 三口齐', /function heartShow\(cid, force, mine\)/.test(sp) && /function fireShow\(cid, force, mine\)/.test(sp) && /function onTaMsg\(cid\)/.test(sp));
   ok('sparks：连点同一种在 1.2s 内合流（爱心补 3 颗/烟花补 1 发）', /MERGE_MS = 1200/.test(sp) && /merge \? 3 : \(7 \+ rand\(4\)\)/.test(sp) && /merge \? 1 : \(2 \+ rand\(2\)\)/.test(sp));
   ok('sparks：小条同层错位（不压同一格）', /cx-bub-whisper'\)\.length/.test(sp) && /e\.style\.bottom = \(88 \+ Math\.min\(n, 3\) \* 24\)/.test(sp));
+  ok('sparks：爱心/小条走 WAAPI（减少动画下不被 CSS 全局闸冻没）', /function floatHeart\(el, inner\)/.test(sp) && /typeof el\.animate !== 'function'/.test(sp) && /e\.animate\(\[/.test(sp));
   ok('sparks：减少动态时爱心改短动画', /reduceMotion\(\)/.test(sp) && /rm \? 1\.4 :/.test(sp) && /is-rm/.test(sp));
   ok('sparks：一捧分远近两档（.is-far 更小更淡）', /is-far/.test(sp) && /far \? \(12 \+ rand\(7\)\) : \(18 \+ rand\(13\)\)/.test(sp));
   ok('sparks：间隔与概率按人存，0＝从不', /heartGapMin/.test(sp) && /fireGapMin/.test(sp) && /heartPct/.test(sp) && /firePct/.test(sp) && /MSG_COOL/.test(sp));
@@ -197,13 +198,16 @@ function getJSON(p) {
       if(!a.length) return {n:0};
       var b=a[0], i=b.querySelector('.cx-ht-in'), cs=getComputedStyle(b), ci=i?getComputedStyle(i):null;
       var lr=b.parentNode.getBoundingClientRect();
+      var an=b.getAnimations?b.getAnimations():[], ian=i&&i.getAnimations?i.getAnimations():[];
       return {n:a.length, anim:cs.animationName, innerAnim:ci?ci.animationName:'', pe:cs.pointerEvents, w:b.offsetWidth,
+        wa:an.length, waState:an[0]?an[0].playState:'', waInner:ian.length, waInnerState:ian[0]?ian[0].playState:'',
+        opv:parseFloat(cs.opacity)||0,
         rise:parseFloat(b.style.getPropertyValue('--rise'))||0, layerH:lr.height||0,
         drift:b.style.getPropertyValue('--drift'), op:b.style.getPropertyValue('--op')};
     })()`);
     ok('爱心真的撒出来了（≥7 枚）', h2.n >= 7, String(h2.n));
-    ok('外层在漂浮（xz-ht-float）', h2.anim === 'xz-ht-float', h2.anim);
-    ok('内层在轻轻倾斜（xz-ht-tilt）', h2.innerAnim === 'xz-ht-tilt', h2.innerAnim);
+    ok('外层在漂浮（WAAPI 漂浮，CSS 动画让位）', h2.wa >= 1 && h2.waState === 'running' && h2.anim === 'none' && h2.opv > 0, JSON.stringify({ wa: h2.wa, state: h2.waState, anim: h2.anim, opv: h2.opv }));
+    ok('内层在轻轻倾斜（WAAPI 摆动）', h2.waInner >= 1 && h2.waInnerState === 'running' && h2.innerAnim === 'none', JSON.stringify({ waInner: h2.waInner, state: h2.waInnerState, innerAnim: h2.innerAnim }));
     ok('只飘到中段（rise < 层高，不再一路升到顶）', h2.rise > 0 && h2.rise < h2.layerH, JSON.stringify({ rise: h2.rise, h: h2.layerH }));
     ok('横漂与透明度每枚现掷（有 --drift/--op）', /px$/.test(String(h2.drift)) && Number(h2.op) > 0 && Number(h2.op) < 1, JSON.stringify({ drift: h2.drift, op: h2.op }));
     ok('爱心不吃点击', h2.pe === 'none', h2.pe);
@@ -434,14 +438,19 @@ function getJSON(p) {
     const rm = await ev(`(function(){
       var all=[].slice.call(document.querySelectorAll('.cx-sparks .cx-ht'));
       var a=all.filter(function(x){ return x.classList.contains('is-rm'); });
+      var an=a.length&&a[0].getAnimations?a[0].getAnimations():[];
+      var innerEl=a.length?a[0].querySelector('.cx-ht-in'):null;
+      var ian=innerEl&&innerEl.getAnimations?innerEl.getAnimations():[];
       return {call:${JSON.stringify(rmCall)}, total:all.length, cls:all.slice(0,3).map(function(x){return x.className;}),
         n:a.length, dur:a.length?a[0].style.getPropertyValue('--dur'):'',
         anim:a.length?getComputedStyle(a[0]).animationName:'',
+        wa:an.length, waDur:an[0]&&an[0].effect&&an[0].effect.getTiming?an[0].effect.getTiming().duration:0,
+        opv:a.length?parseFloat(getComputedStyle(a[0]).opacity)||0:0,
         matches:!!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches),
-        inner:a.length&&a[0].querySelector('.cx-ht-in')?getComputedStyle(a[0].querySelector('.cx-ht-in')).animationName:''};
+        inner:innerEl?getComputedStyle(innerEl).animationName:'', waInner:ian.length};
     })()`);
-    ok('减少动态：爱心走原地淡（is-rm · 1.4s · xz-ht-fade）', rm.n >= 1 && rm.dur === '1.40s' && rm.anim === 'xz-ht-fade', JSON.stringify(rm));
-    ok('减少动态：内层倾斜也停', rm.inner === 'none', JSON.stringify(rm));
+    ok('减少动态：爱心走原地淡（is-rm · 1.4s · WAAPI 仍看得见）', rm.n >= 1 && rm.dur === '1.40s' && rm.anim === 'none' && rm.wa >= 1 && rm.waDur === 1400 && rm.opv > 0, JSON.stringify({ n: rm.n, dur: rm.dur, anim: rm.anim, wa: rm.wa, waDur: rm.waDur, opv: rm.opv }));
+    ok('减少动态：内层倾斜也停', rm.inner === 'none' && !rm.waInner, JSON.stringify({ inner: rm.inner, waInner: rm.waInner }));
     await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
 
     console.log('\n[6] 设置面板：两行参数');

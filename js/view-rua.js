@@ -166,12 +166,28 @@
         return w === 'me' ? XZ.Spirit.nameMe(cid) : XZ.Spirit.name(cid);
       }
       /* 胶囊里的小头像：取身体画法的头肩一段（viewBox 裁到脸与胸口），
-         两只毛色不同，一眼分得清；gid 各一枚，别跟舞台那只撞 id。 */
+         两只毛色不同，一眼分得清；gid 各一枚，别跟舞台那只撞 id。
+         自定义展示（2026-12-23）时不画动物：有图片用图片，没图片用文字首字。 */
       function chipAva(w) {
         var cfg = cfgOf(w), m = moodOfKey(w);
+        if (cfg.hide) {
+          if (cfg.img) {
+            return '<span class="ru-chip-ava ru-chip-cust" aria-hidden="true">' +
+              '<img alt="" data-sp-img="' + XZ.esc(cfg.img) + '"' +
+              (cfg.imgInline ? ' data-sp-img-inline="' + XZ.esc(cfg.imgInline) + '"' : '') + '></span>';
+          }
+          var ch = String(cfg.text || nameOf(w) || '·').replace(/\s+/g, '').slice(0, 1) || '·';
+          return '<span class="ru-chip-ava ru-chip-cust" aria-hidden="true">' + XZ.esc(ch) + '</span>';
+        }
         return '<span class="ru-chip-ava" aria-hidden="true">' +
           '<svg viewBox="58 40 174 148">' + XZ.Spirit.bodyG(cfg, m, w === 'me' ? 'ruAvaMe' : 'ruAvaTa') + '</svg>' +
           '</span>';
+      }
+      /* 字卡库「精神体」册抽一句：先抽库，库空回落内置（2026-12-23）。 */
+      function toySay(dir, fallback) {
+        var pool = [];
+        try { if (XZ.toyPool) pool = XZ.toyPool('spirit', cid, dir) || []; } catch (e) {}
+        return pick(pool.length ? pool : fallback);
       }
 
       function paintHead() {
@@ -193,28 +209,40 @@
         if (badgeEl) badgeEl.textContent = roleOf(who);
         var tipEl = root.querySelector('#ruTip');
         if (tipEl) tipEl.hidden = !(who === 'me' && !XZ.Spirit.meSet(cid));
+        if (XZ.Spirit.hydrateCustom) XZ.Spirit.hydrateCustom(root);
       }
 
-      /* 画身体：外层 g 是落位，内层 .sp-squish 是受力层（压扁只加在内层）。 */
+      /* 画身体：外层 g 是落位，内层 .sp-squish 是受力层（压扁只加在内层）。
+         自定义展示（2026-12-23）：勾了「不显示原来的动物」就用文字/图片顶替，
+         外层仍挂 .ru-g、内层仍是 .sp-squish，揉一揉的手势照旧生效。 */
       function paintArt() {
         var cfg = cfgOf(who), m = moodOfKey(who);
-        artEl.innerHTML =
-          '<svg class="sp-cat-svg ru-cat" viewBox="0 0 300 260" aria-hidden="true">' +
-          '<ellipse class="ru-floor" cx="150" cy="238" rx="76" ry="11"/>' +
-          '<g class="ru-g" data-who="' + who + '"><g class="sp-squish">' +
-          XZ.Spirit.bodyG(cfg, m, gidOf(who)) +
-          '</g></g></svg>';
-        gEl = artEl.querySelector('.ru-g');
-        squishEl = artEl.querySelector('.sp-squish');
+        if (cfg.hide) {
+          artEl.innerHTML = '<div class="ru-g ru-custom" data-who="' + who + '">' +
+            '<div class="sp-squish ru-cust-in">' + XZ.Spirit.customHTML(cfg) + '</div></div>';
+          gEl = artEl.querySelector('.ru-g');
+          squishEl = artEl.querySelector('.sp-squish');
+          if (XZ.Spirit.hydrateCustom) XZ.Spirit.hydrateCustom(artEl);
+        } else {
+          artEl.innerHTML =
+            '<svg class="sp-cat-svg ru-cat" viewBox="0 0 300 260" aria-hidden="true">' +
+            '<ellipse class="ru-floor" cx="150" cy="238" rx="76" ry="11"/>' +
+            '<g class="ru-g" data-who="' + who + '"><g class="sp-squish">' +
+            XZ.Spirit.bodyG(cfg, m, gidOf(who)) +
+            '</g></g></svg>';
+          gEl = artEl.querySelector('.ru-g');
+          squishEl = artEl.querySelector('.sp-squish');
+        }
         stageEl.setAttribute('data-who', who);
       }
 
-      /* 换心情只换内层：外层 g 与 pointer capture 都得留着。 */
+      /* 换心情只换内层：外层 g 与 pointer capture 都得留着。
+         自定义展示时内层是用户文字/图片，不替换。 */
       function setMood(w, key) {
         moodOf[w] = key;
         if (w !== who || !squishEl) { if (w === who) paintHead(); return; }
         var cfg = cfgOf(w), m = moodOfKey(w);
-        squishEl.innerHTML = XZ.Spirit.bodyG(cfg, m, gidOf(w));
+        if (!cfg.hide) squishEl.innerHTML = XZ.Spirit.bodyG(cfg, m, gidOf(who === w ? w : who));
         paintHead();
       }
 
@@ -333,7 +361,7 @@
           say('它在你手边趴下了，不打算起来。', 3600);
           noteEl.textContent = '它已经趴下了。这一页关掉之前，它大概不会起来。';
         } else {
-          say(pick(PURR[who]));
+          say(toySay('purr:' + who, PURR[who]));
         }
         /* 9 秒没再揉就回到半阖（happy 是「正被揉」的样子，不是常态）。 */
         moodT = setTimeout(function () {
@@ -354,7 +382,7 @@
         ring();
         sparkles(3);
         acc = Math.min(NEED - 1, acc + 46);
-        if (Math.random() < .5) say(pick(PAT[who]));
+        if (Math.random() < .5) say(toySay('pat:' + who, PAT[who]));
         updateMeter();
         paintStat();
       }

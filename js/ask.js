@@ -5,7 +5,7 @@
      ① 面板里先选题型（单选 / 多选 / 文字题），写题目、写答案（一行一个）；
      ② 发出去落成**一张题卡**（我的气泡里），卡上写着题目与选项；
      ③ 到点 TA 在**同一张卡**上作答——选中项亮起打勾，卡底一行落款；
-        文字题没有选项，TA 从字卡库抽一两张卡答你，原文排在卡底。
+        文字题没有选项，TA 从字卡库抽字卡答你（张数区间可自定义，默认 1~2 张），原文排在卡底。
 
    为什么把答案回填进同一张卡、而不是另起一条 TA 气泡：
      题与答是一件事，分成两条就散了；回翻时也一眼看得出「这道题 TA 怎么答的」。
@@ -60,27 +60,76 @@
   /* 卷头那两个字：跟着 type 走，跟出题面板四枚题型钮同一套叫法 */
   var TYPE_LABEL = { choice: '单选', multi: '多选', seq: '排序', text: '文字题', sat: '评分' };
   /* 评分（2026-12-06，用户「【满意度】修改为【评分】；重新做设计，与言字卡的
-     满意度区分开来；评分依旧是十分满分」）：
-     1~10 分，答题就是点一支刻度尺上的一格；答案是分数而不是选项。
-     档位换成阅卷语（欠佳/一般/合格/良好/优秀），不再是言字卡那套满意量表；
-     卡面也从「一排数字＋涨满的进度条」改成「十分制刻度尺＋一枚落点」。
+     满意度区分开来；评分依旧是十分满分」；2026-12-20 用户「评分需要新增。
+     可以由用户自己设置，满分是多少？设计一个区间。然后联系人随机打分，
+     就是按这个区间里随机出」）：
+     满分不再钉死 10：可设 5~100（出厂 10），TA 在 1~满分 之间均匀随机打分；
+     五档阅卷语（欠佳/一般/合格/良好/优秀）按满分等分成五段；老消息没有
+     satMax 仍按 10 读。答题就是点一支刻度尺上的一格（满分大于 10 时改
+     滑杆＋就这个分）；答案是分数而不是选项。
      ⚠ 存档里的题型键仍是 'sat'（老消息照旧读得出来），只改给人看的字。 */
-  var SAT_N = 10;
-  var SAT_TIERS = [[1, 2, '欠佳'], [3, 4, '一般'], [5, 6, '合格'],
-                   [7, 8, '良好'], [9, 10, '优秀']];
-  function satTier(score) {
+  var SAT_DEF = 10, SAT_MIN = 5, SAT_MAX = 100;
+  var SAT_LABELS = ['欠佳', '一般', '合格', '良好', '优秀'];
+  function satMaxClamp(v) {
+    v = Math.round(Number(v));
+    if (!isFinite(v) || !v) return SAT_DEF;
+    return Math.max(SAT_MIN, Math.min(SAT_MAX, v));
+  }
+  function satMaxOf(o) { return satMaxClamp(o && o.satMax); }
+  function satTiers(max) {
+    max = satMaxClamp(max);
+    var out = [];
+    for (var i = 0; i < SAT_LABELS.length; i++) {
+      var lo = Math.floor(i * max / 5) + 1;
+      var hi = Math.floor((i + 1) * max / 5);
+      if (hi < lo) hi = lo;
+      out.push([lo, hi, SAT_LABELS[i]]);
+    }
+    return out;
+  }
+  function satTier(score, max) {
     var n = Math.round(Number(score) || 0);
-    for (var i = 0; i < SAT_TIERS.length; i++) {
-      if (n >= SAT_TIERS[i][0] && n <= SAT_TIERS[i][1]) return SAT_TIERS[i][2];
+    var ts = satTiers(max);
+    for (var i = 0; i < ts.length; i++) {
+      if (n >= ts[i][0] && n <= ts[i][1]) return ts[i][2];
     }
     return '';
   }
   function satScoreOf(a) {
-    return Number.isInteger(a && a.pickIdx) ? Math.max(1, Math.min(SAT_N, a.pickIdx + 1)) : 0;
+    var max = satMaxOf(a);
+    return Number.isInteger(a && a.pickIdx) ? Math.max(1, Math.min(max, a.pickIdx + 1)) : 0;
   }
   function satLine(a) {
     var n = satScoreOf(a);
-    return n ? n + '/10 · ' + satTier(n) : '';
+    var max = satMaxOf(a);
+    return n ? n + '/' + max + ' · ' + satTier(n, max) : '';
+  }
+  /* 文字题回复字卡张数区间（2026-12-24 用户「提问的文字题要可以自定义回复字卡数量的区间」）：
+     出厂 1~2 张（与旧口径一致）；可设 1~99，TA 在「最少~最多」里随机抽几张答你。
+     区间跟着题走（ask.textMin/textMax、问卷题、题库、反问、复用都带着），
+     抽时再按当时池子大小收窄——池子不够就抽到有多少算多少。 */
+  var TEXT_MIN = 1, TEXT_MAX = 99, TEXT_MIN_DEF = 1, TEXT_MAX_DEF = 2;
+  function textMinClamp(v) {
+    v = Math.round(Number(v));
+    if (!isFinite(v) || !v) return TEXT_MIN_DEF;
+    return Math.max(TEXT_MIN, Math.min(TEXT_MAX, v));
+  }
+  function textMaxClamp(v) {
+    v = Math.round(Number(v));
+    if (!isFinite(v) || !v) return TEXT_MAX_DEF;
+    return Math.max(TEXT_MIN, Math.min(TEXT_MAX, v));
+  }
+  function textRangeOf(o) {
+    var lo = textMinClamp(o && o.textMin);
+    var hi = textMaxClamp(o && o.textMax);
+    if (hi < lo) hi = lo;
+    return { min: lo, max: hi };
+  }
+  function textRangeText(o) {
+    var lo = o && o.min !== undefined ? textMinClamp(o.min) : textMinClamp(o && o.textMin);
+    var hi = o && o.max !== undefined ? textMaxClamp(o.max) : textMaxClamp(o && o.textMax);
+    if (hi < lo) hi = lo;
+    return lo === hi ? String(lo) : lo + '~' + hi;
   }
   var WAIT_LO = 2, WAIT_HI = 8;   /* 出厂回答时间：随机 2~8 秒 */
 
@@ -113,7 +162,10 @@
       delayNum: 5,
       randMin: WAIT_LO,
       randMax: WAIT_HI,
-      randUnit: 's'
+      randUnit: 's',
+      satMax: SAT_DEF,
+      textMin: TEXT_MIN_DEF,
+      textMax: TEXT_MAX_DEF
     };
     try {
       var raw = JSON.parse(localStorage.getItem(PREF_KEY) || 'null');
@@ -125,12 +177,18 @@
         if (isFinite(+raw.delayNum)) p.delayNum = +raw.delayNum;
         if (isFinite(+raw.randMin)) p.randMin = +raw.randMin;
         if (isFinite(+raw.randMax)) p.randMax = +raw.randMax;
+        if (isFinite(+raw.satMax)) p.satMax = +raw.satMax;
+        if (isFinite(+raw.textMin)) p.textMin = +raw.textMin;
+        if (isFinite(+raw.textMax)) p.textMax = +raw.textMax;
       }
     } catch (e) { /* 这格被禁掉／写坏：静默落回出厂档，不拦面板 */ }
     /* 脏值一律夹回可用的数：一格坏值不许把作答时间拖成 0 或 NaN 分钟 */
     p.delayNum = clampNum(p.delayNum, p.delayUnit);
     p.randMin = clampNum(p.randMin, p.randUnit);
     p.randMax = Math.max(p.randMin, clampNum(p.randMax, p.randUnit));
+    p.satMax = satMaxClamp(p.satMax);
+    p.textMin = textMinClamp(p.textMin);
+    p.textMax = Math.max(p.textMin, textMaxClamp(p.textMax));
     return p;
   }
   var pref = loadPref();
@@ -300,6 +358,10 @@
      两格都按人落 settings.byCid[cid]，出厂值在这里兜底。 */
   var ASK_SURVEY_PCT = 10;
   var ASK_TYPE_TEXT = 20, ASK_TYPE_SINGLE = 25;
+  /* 答题时换题型（2026-12-24）：你发单选题 / 多选题给 TA，TA 作答前按概率换一种题型答。
+       text＝改成文字题（单选/多选都可能）；multi＝单选题改多选答；single＝多选题收成单选答。
+       只作用于你问 TA 的题（单题卡与问卷都算），落 settings.byCid[cid].askAnsTypes。 */
+  var ASK_ANS_TYPE_TEXT = 15, ASK_ANS_TYPE_MULTI = 20, ASK_ANS_TYPE_SINGLE = 25;
   /* 发出提问时当场反问（2026-12-04 第八轮）：你按下「发出这道题」那一刻，
      按这个概率让 TA 立刻问回来；命中后一半是「把你刚问的这道问回来」，
      另一半从历史/题型库的题池里随机抽。答完之后的自动反问（askBackPct）另算。 */
@@ -355,6 +417,68 @@
     if (canText && c.text > 0 && Math.random() * 100 < c.text) return 'text';
     if (type === 'multi' && c.single > 0 && Math.random() * 100 < c.single) return 'choice';
     return type;
+  }
+  /* 答题时换题型（2026-12-24）：配置按人落 settings.byCid[cid].askAnsTypes，
+     老档缺格用出厂值兜底（与 askTypes 同一套夹值口径）。 */
+  function ansTypesCfg(cid) {
+    var s = XZ.settingsOf ? XZ.settingsOf(cid) : ((XZ.data && XZ.data.settings) || {});
+    var o = (s && s.askAnsTypes && typeof s.askAnsTypes === 'object' && !Array.isArray(s.askAnsTypes))
+      ? s.askAnsTypes : {};
+    function n(v, def) {
+      var x = Number(v);
+      if (!isFinite(x)) x = def;
+      return Math.max(0, Math.min(100, Math.round(x)));
+    }
+    return {
+      on: o.on !== false,
+      text: n(o.text, ASK_ANS_TYPE_TEXT),
+      multi: n(o.multi, ASK_ANS_TYPE_MULTI),
+      single: n(o.single, ASK_ANS_TYPE_SINGLE)
+    };
+  }
+  /* 抽一次答题题型：只认单选题 / 多选题（排序、文字、评分不参与）；
+     文字题优先，未命中时单选题才可能改多选、多选题才可能收成单选。 */
+  function ansTypeRoll(cid, type) {
+    if (type !== 'choice' && type !== 'multi') return type;
+    var c = ansTypesCfg(cid);
+    if (!c.on) return type;
+    if (c.text > 0 && Math.random() * 100 < c.text) return 'text';
+    if (type === 'choice' && c.multi > 0 && Math.random() * 100 < c.multi) return 'multi';
+    if (type === 'multi' && c.single > 0 && Math.random() * 100 < c.single) return 'choice';
+    return type;
+  }
+  /* 把抽到的题型落到单题卡上（题面、选项、配图都留着；只在卡上记 fromType/changed）。
+     换成文字 / 单选时把多选题原来的最多可选数记在 fromMax，重新提问时能原样恢复。 */
+  function ansTypeApply(a, cid) {
+    if (!a || (a.type !== 'choice' && a.type !== 'multi')) return a;
+    var fromType = a.type;
+    var fromMax = fromType === 'multi' ? (a.pickMax || 3) : null;
+    var to = ansTypeRoll(cid, fromType);
+    if (to === fromType) return a;
+    a.fromType = fromType;
+    a.changed = to === 'text' ? 'text' : (to === 'multi' ? 'multi' : 'single');
+    a.type = to;
+    if (to === 'multi') {
+      var n = optCount(a);
+      a.pickMax = Math.max(2, Math.min(3, n || 3));
+    } else {
+      a.pickMax = null;
+    }
+    if (fromType === 'multi' && to !== 'multi') a.fromMax = fromMax;
+    return a;
+  }
+  /* 原题类型 / 原题最多可选数（2026-12-24 用户：「被改成文字题时，原输入的答案不要消失，
+     因为用户可能会重新提问」）：答题换题型后，重新提问 / 收进题库 / 反问池都按原题来；
+     选项一直留在 opts 里没删，这里把类型与上限也还原。 */
+  function origTypeOf(o) {
+    var t = (o && o.changed && o.fromType) ? o.fromType : (o && o.type);
+    return t === 'multi' || t === 'text' || t === 'seq' || t === 'sat' ? t : 'choice';
+  }
+  function origMaxOf(o) {
+    if (!o) return null;
+    if (o.changed && o.fromType === 'multi') return o.fromMax || o.pickMax || o.max || null;
+    if (o.changed) return null;
+    return o.pickMax || o.max || null;
   }
   /* 最短间隔（第四轮）：默认关；开了以后两次**自动**反问之间至少隔 N 分钟。
      「试一个」是用户亲手点的，不受它管。 */
@@ -580,15 +704,18 @@
     var a = askOf(m);
     if (!a || m.from === 'ta' || a.by === 'ta') return null;
     if (bankedAsk(cid || XZ.contactId(), m)) return null;
-    var t = a.type || 'choice';
-    if (t !== 'choice' && t !== 'multi' && t !== 'text' && t !== 'seq' && t !== 'sat') return null;
+    /* 答题换题型后仍按原题类型与上限进反问池（选项没删；2026-12-24）。 */
+    var t = origTypeOf(a);
     if (a.status !== 'answered') return null;
     if (t !== 'text' && t !== 'sat' && optCount(a) < 2) return null;
     if (!poolText(m.text)) return null;
     return {
       key: 'ask:' + m.id, id: m.id, srcKey: m.id, kind: 'ask',
       mid: m.id, qi: -1, type: t, text: poolText(m.text),
-      opts: (a.opts || []).slice(), max: a.pickMax || null,
+      opts: (a.opts || []).slice(), max: origMaxOf(a),
+      satMax: t === 'sat' ? satMaxOf(a) : null,
+      textMin: t === 'text' ? textRangeOf(a).min : null,
+      textMax: t === 'text' ? textRangeOf(a).max : null,
       optImgs: (a.optImgs || []).slice(), imgs: (a.imgs || []).slice(),
       backText: a.backText || '', backHe: !!a.backHe,
       on: a.backOn !== false && !a.noBack, from: 'ask', at: m.t || 0
@@ -607,6 +734,9 @@
       key: 'ask:' + m.id, id: m.id, srcKey: m.id, kind: 'ask',
       mid: m.id, qi: -1, type: t, text: poolText(m.text),
       opts: (a.opts || []).slice(), max: a.pickMax || null,
+      satMax: t === 'sat' ? satMaxOf(a) : null,
+      textMin: t === 'text' ? textRangeOf(a).min : null,
+      textMax: t === 'text' ? textRangeOf(a).max : null,
       optImgs: (a.optImgs || []).slice(), imgs: (a.imgs || []).slice(),
       backText: a.backText || '', backHe: !!a.backHe,
       on: true, from: 'ask', at: m.t || 0
@@ -619,7 +749,7 @@
     if (!q) return null;
     if (bankedQ(cid || XZ.contactId(), q)) return null;
     if (!(s.answers || [])[qi]) return null;   /* 这一题 TA 还没答到 */
-    var t = q.type === 'multi' || q.type === 'text' || q.type === 'seq' || q.type === 'sat' ? q.type : 'choice';
+    var t = origTypeOf(q);
     var opts = (q.opts || []).filter(function (o) { return poolText(o); });
     if (t !== 'text' && t !== 'sat' && opts.length < 2) return null;
     if (!poolText(q.text)) return null;
@@ -627,7 +757,11 @@
       key: 'svy:' + m.id + '#' + qi, id: m.id + '#' + qi,
       srcKey: m.id + '#' + qi, kind: 'surveyQ',
       mid: m.id, qi: qi, type: t, text: poolText(q.text),
-      opts: opts, max: q.max || null, optImgs: [], imgs: [],
+      opts: opts, max: origMaxOf(q),
+      satMax: t === 'sat' ? satMaxClamp(q.satMax) : null,
+      textMin: t === 'text' ? textRangeOf(q).min : null,
+      textMax: t === 'text' ? textRangeOf(q).max : null,
+      optImgs: [], imgs: [],
       backText: q.backText || '', backHe: !!q.backHe,
       on: q.backOn !== false, from: 'svy', at: m.t || 0
     };
@@ -641,7 +775,11 @@
     return {
       key: 'bank:' + it.id, id: 'bank:' + it.id, srcKey: 'bank:' + it.id,
       kind: 'bank', mid: '', qi: -1, type: it.type, text: it.text,
-      opts: (it.opts || []).slice(), max: it.max || null, optImgs: [], imgs: [],
+      opts: (it.opts || []).slice(), max: it.max || null,
+      satMax: it.type === 'sat' ? satMaxClamp(it.satMax) : null,
+      textMin: it.type === 'text' ? textRangeOf(it).min : null,
+      textMax: it.type === 'text' ? textRangeOf(it).max : null,
+      optImgs: [], imgs: [],
       backText: it.backText || '', backHe: !!it.backHe, tag: it.tag || '',
       on: it.on !== false, from: 'bank', at: it.at || 0
     };
@@ -806,6 +944,9 @@
         return o ? { k: o.k, in: o.in || '' } : null;
       }).filter(Boolean),
       pickMax: type === 'multi' ? Math.max(2, Math.min(Number(it.max) || 2, n)) : null,
+      satMax: type === 'sat' ? satMaxClamp(it.satMax) : null,
+      textMin: type === 'text' ? textRangeOf(it).min : null,
+      textMax: type === 'text' ? textRangeOf(it).max : null,
       status: 'waiting',
       by: 'ta',
       src: it.srcKey,
@@ -997,6 +1138,9 @@
         text: it.backText || backSay(cid, it.text, !!it.backHe),
         opts: opts,
         max: type === 'multi' ? Math.max(2, Math.min(Number(it.max) || 3, opts.length || 3)) : null,
+        satMax: type === 'sat' ? satMaxClamp(it.satMax) : null,
+        textMin: type === 'text' ? textRangeOf(it).min : null,
+        textMax: type === 'text' ? textRangeOf(it).max : null,
         src: it.srcKey
       };
       if (type !== fromType) {
@@ -1047,7 +1191,7 @@
     if (!m || m.kind !== 'ask' || !m.ask) return false;
     var a = m.ask;
     if (a.by !== 'ta' || a.status !== 'waiting') return false;
-    var n = (a.type || 'choice') === 'sat' ? SAT_N : optCount(a);
+    var n = (a.type || 'choice') === 'sat' ? satMaxOf(a) : optCount(a);
     var got = [];
     (idxs || []).forEach(function (raw) {
       var k = Math.round(Number(raw));
@@ -1182,6 +1326,9 @@
           ? Math.max(2, Math.min(Number(it.max) || 2,
             Math.max((opts || []).length, (oimgs || []).length)))
           : null,
+        satMax: t === 'sat' ? satMaxClamp(it.satMax) : null,
+        textMin: t === 'text' ? textRangeOf(it).min : null,
+        textMax: t === 'text' ? textRangeOf(it).max : null,
         status: 'waiting',
         pickIdx: null,
         picksIdx: null,
@@ -1205,6 +1352,24 @@
     if (!a || a.by !== 'ta' || !String(m.text || '').trim()) return null;
     return pushAskFromItem(hit.cid, {
       type: a.type, text: m.text, opts: a.opts || [], max: a.pickMax,
+      satMax: a.satMax, textMin: a.textMin, textMax: a.textMax,
+      optImgs: a.optImgs || [], imgs: a.imgs || []
+    });
+  }
+  /* 长按我发的题卡 →「重新提问」（2026-12-24 用户：「在聊天里长按提问的卡片
+     可以快捷使用，重新提问。让联系人再回答一次」）：照原题落一张新的我的提问，
+     让 TA 再答一次；若旧卡被答题换题型改过，按原题类型/上限/选项还原；
+     旧卡与它的答案留在聊天里不动。 */
+  function reaskAsk(mid) {
+    if (XZ.featOn && !XZ.featOn('ask')) return null;
+    var hit = locate(mid);
+    if (!hit) return null;
+    var m = hit.m;
+    var a = askOf(m);
+    if (!a || a.by === 'ta' || !String(m.text || '').trim()) return null;
+    return pushAskFromItem(hit.cid || XZ.contactId(), {
+      type: origTypeOf(a), text: m.text, opts: a.opts || [], max: origMaxOf(a),
+      satMax: a.satMax, textMin: a.textMin, textMax: a.textMax,
       optImgs: a.optImgs || [], imgs: a.imgs || []
     });
   }
@@ -1424,16 +1589,20 @@
       ? raw.type : 'choice';
     var text = bankNormText(raw.text);
     if (!text) return null;
-    /* 评分题不需要选项（答案就是 1~10 的分数），与文字题同一道口。 */
+    /* 评分题不需要选项（答案是 1~满分的分数，满分 5~100、出厂 10），与文字题同一道口。 */
     var opts = (type === 'text' || type === 'sat') ? [] : (Array.isArray(raw.opts) ? raw.opts : [])
       .map(function (o) { return poolText(o); }).filter(Boolean);
     if (type !== 'text' && type !== 'sat' && opts.length < 2) return null;
     var max = Math.round(Number(raw.max) || 3);
     if (type === 'multi') max = Math.max(2, Math.min(20, max, opts.length));
+    var tr = textRangeOf(raw);
     return {
       id: String(raw.id || ('qb' + bankHash(type + '|' + text))).slice(0, 40),
       type: type, text: text, opts: opts,
       max: type === 'multi' ? max : null,
+      satMax: type === 'sat' ? satMaxClamp(raw.satMax) : null,
+      textMin: type === 'text' ? tr.min : null,
+      textMax: type === 'text' ? tr.max : null,
       on: raw.on !== false,
       gid: String(raw.gid || '').slice(0, 40),
       from: String(raw.from || 'manual').slice(0, 80),
@@ -1554,6 +1723,107 @@
   function bankAllowed(it, cid) {
     cid = cid || XZ.contactId();
     return !!(it && it.perms && it.perms[cid]);
+  }
+  /* ---------- 题库 / 提问记录里的单选多选答案 → 字卡库（2026-12-24） ----------
+     用户：「提问功能题库里的单选多选题答案要可以快捷存入字卡库」
+     （侧边栏里那本用于联系人聊天时的字卡库）；
+     追问：「也需要可以直接在历史记录里使用这个功能，因为之前没有这个功能，
+     所以很多字卡没有存进去啊」——历史记录（单题、问卷逐题、整份问卷）共用这一本账。
+     单选题 / 多选题的选项就是答案；存进公用字卡（主字卡）组「题库答案」——
+     公用字卡所有联系人聊天时都抽得到，存完就是聊天可用的主字卡。
+     整题全存（optIdx 不给）或只存某几条（下标或下标数组）；同句由 XZ.addCards 去重。 */
+  var BANK_CARD_GROUP = '题库答案';
+  function cardableItem(x) {
+    if (!x || (x.type !== 'choice' && x.type !== 'multi')) return false;
+    return (x.opts || []).some(function (o) { return !!poolText(o); });
+  }
+  function bankCardable(it) { return cardableItem(it); }
+  function askCardGroup() {
+    if (!XZ.groups || !XZ.addCards) return null;
+    var g = null;
+    XZ.groups().forEach(function (x) {
+      if (!g && x && x.name === BANK_CARD_GROUP && x.category === '主字卡' && x.scope === 'public') g = x;
+    });
+    if (!g && XZ.newGroup) g = XZ.newGroup({ name: BANK_CARD_GROUP, category: '主字卡', scope: 'public' });
+    return g || null;
+  }
+  /* opts → 公用主字卡组「题库答案」：同批里先按原文去重，跨批由 XZ.addCards 去重。 */
+  function optsToCards(opts) {
+    var picks = [], seen = {};
+    (opts || []).forEach(function (o) {
+      var t = poolText(o);
+      if (t && !seen[t]) { seen[t] = 1; picks.push(t); }
+    });
+    if (!picks.length) return { ok: false, why: 'empty' };
+    var g = askCardGroup();
+    if (!g) return { ok: false, why: 'nogroup' };
+    var added = XZ.addCards(g.id, picks);
+    XZ.touch();
+    return { ok: true, group: g, added: added, dup: picks.length - added, total: picks.length };
+  }
+  function pickOptsOf(opts, optIdx) {
+    var arr = opts || [];
+    if (optIdx === undefined || optIdx === null) return arr.slice();
+    var idxs = Array.isArray(optIdx) ? optIdx : [optIdx];
+    return idxs.map(function (i) { return arr[Number(i)]; });
+  }
+  function cardSaveToast(r) {
+    if (!r || !r.ok) {
+      XZ.toast(r && r.why === 'type' ? '只有单选题、多选题的答案能存进字卡库'
+        : r && r.why === 'empty' ? '这道题还没有答案'
+        : '没存进去，再试一次');
+      return;
+    }
+    if (r.added) {
+      XZ.toast('已存进字卡库「' + BANK_CARD_GROUP + '」· 新增 ' + r.added + ' 句' +
+        (r.dup ? '（' + r.dup + ' 句已有）' : ''));
+    } else {
+      XZ.toast('已经在字卡库「' + BANK_CARD_GROUP + '」里了');
+    }
+  }
+  function bankToCards(cid, id, optIdx) {
+    cid = cid || XZ.contactId();
+    var hit = null;
+    askBankOf(cid).items.forEach(function (it) { if (!hit && it.id === id) hit = it; });
+    if (!hit) return { ok: false, why: 'bad' };
+    if (!bankCardable(hit)) return { ok: false, why: 'type' };
+    return optsToCards(pickOptsOf(hit.opts, optIdx));
+  }
+  function cardMsgById(cid, mid) {
+    var ms = (XZ.chat ? XZ.chat(cid) : null) || {};
+    var arr = ms.msgs || [], hit = null;
+    for (var i = 0; i < arr.length; i++) if (arr[i] && arr[i].id === mid) { hit = arr[i]; break; }
+    return hit;
+  }
+  /* 历史记录 → 字卡库：key 可为 m.id（单题，或整份问卷＝里面所有单选/多选答案）
+     或 m.id#qi（问卷里的某一题）；optIdx 可选，只存某几句。 */
+  function histToCards(cid, key, optIdx) {
+    cid = cid || XZ.contactId();
+    var qk = splitQKey(key);
+    if (qk) {
+      var qm = cardMsgById(cid, qk.mid);
+      var qs = surveyOf(qm);
+      var q = qs && (qs.qs || [])[qk.qi];
+      if (!q) return { ok: false, why: 'bad' };
+      if (!cardableItem(q)) return { ok: false, why: 'type' };
+      return optsToCards(pickOptsOf(q.opts, optIdx));
+    }
+    var m = cardMsgById(cid, key);
+    if (!m) return { ok: false, why: 'bad' };
+    var sv = surveyOf(m);
+    if (sv) {
+      var all = [];
+      (sv.qs || []).forEach(function (q) {
+        if (!cardableItem(q)) return;
+        (q.opts || []).forEach(function (o) { all.push(o); });
+      });
+      if (!all.length) return { ok: false, why: 'type' };
+      return optsToCards(all);
+    }
+    var a = askOf(m);
+    if (!a) return { ok: false, why: 'bad' };
+    if (!cardableItem(a)) return { ok: false, why: 'type' };
+    return optsToCards(pickOptsOf(a.opts, optIdx));
   }
   function bankPermSet(id, cid, on) {
     cid = cid || XZ.contactId();
@@ -1756,7 +2026,9 @@
       html += '<div class="askc-chgline">' + tw(
         a.changed === 'text'
           ? '原题是' + (TYPE_LABEL[a.fromType] || '选择题') + '，TA 改成了文字题'
-          : '原题是多选，TA 收成了单选'
+          : a.changed === 'multi'
+            ? '原题是单选，TA 改成了多选'
+            : '原题是多选，TA 收成了单选'
       ) + '</div>';
     }
 
@@ -1768,25 +2040,39 @@
       }).join('') + '</div>';
     }
 
-    /* 评分（2026-12-06 重做）：1~10 分，五档两格一组。
-       · TA 问我：十格评分条，点一格就答（复用 data-ask-pick，与单选的点击委派同一条）；
-       · TA 答我的 / 已经答过：一张评分单——衬线大分数＋评语印＋十格评分条，
-         走过的那几格淡淡压深，落点那一格整格落墨；下面五档只有当前那档落字。 */
+    /* 评分（2026-12-06 重做；2026-12-20 满分可设 5~100）：
+       · TA 问我：满分 ≤10 摆评分格、点一格就答；满分 >10 摆滑杆＋「就这个分」；
+       · TA 答我的 / 已经答过：一张评分单——大分数＋评语印＋五档评语，
+         走过的那一档淡淡压深；大分数后面写 /满分。 */
     if (type === 'sat') {
+      var satMax = satMaxOf(a);
       var satN = satScoreOf(a);
+      var satTs = satTiers(satMax);
+      var satLegend = '<div class="askc-rate-legend">' +
+        satTs.map(function (t) { return '<span>' + XZ.esc(t[2]) + '</span>'; }).join('') +
+        '</div>';
       if (mine && waiting && !ro) {
-        html += '<div class="askc-sat tap"><div class="askc-sat-nums">';
-        for (var sg = 0; sg < SAT_TIERS.length; sg++) {
-          html += '<span class="askc-rate-grp">';
-          for (var s10 = SAT_TIERS[sg][0]; s10 <= SAT_TIERS[sg][1]; s10++) {
-            html += '<button type="button" class="askc-sat-n" data-ask-pick="' + (s10 - 1) + '"' +
-              ' aria-label="评 ' + s10 + ' 分">' + s10 + '</button>';
+        if (satMax <= 10) {
+          html += '<div class="askc-sat tap"><div class="askc-sat-nums">';
+          for (var sg = 0; sg < satTs.length; sg++) {
+            html += '<span class="askc-rate-grp">';
+            for (var s10 = satTs[sg][0]; s10 <= satTs[sg][1]; s10++) {
+              html += '<button type="button" class="askc-sat-n" data-ask-pick="' + (s10 - 1) + '"' +
+                ' aria-label="评 ' + s10 + ' 分">' + s10 + '</button>';
+            }
+            html += '</span>';
           }
-          html += '</span>';
+          html += '</div>' + satLegend + '</div>';
+        } else {
+          html += '<div class="askc-sat askc-sat-slide tap">' +
+            '<div class="askc-sat-big"><b data-ask-satval>1</b><span>/' + satMax + '</span></div>' +
+            '<input class="askc-sat-range" type="range" min="1" max="' + satMax + '" step="1" value="1"' +
+            ' data-ask-satrange aria-label="评分 1 到 ' + satMax + ' 分">' +
+            '<div class="askc-sat-ends"><span>1</span><span>' + satMax + '</span></div>' +
+            satLegend +
+            '<button type="button" class="askc-ok" data-ask-satgo>就这个分</button>' +
+            '</div>';
         }
-        html += '</div><div class="askc-rate-legend">' +
-          SAT_TIERS.map(function (t) { return '<span>' + XZ.esc(t[2]) + '</span>'; }).join('') +
-          '</div></div>';
       } else if (mine && waiting) {
         html += '<div class="askc-note">去聊天里回答 TA</div>';
       } else if (waiting) {
@@ -1797,9 +2083,9 @@
           '<div class="askc-draw-hd"><span class="askc-draw-lbl">' +
           (mine ? '你打了分' : 'TA 打了分') + '</span>' +
           '<span class="askc-seal" aria-hidden="true">评</span></div>' +
-          '<div class="askc-score"><b>' + satN + '</b><span>/10</span></div>' +
+          '<div class="askc-score"><b>' + satN + '</b><span>/' + satMax + '</span></div>' +
           '<div class="askc-gradebar" role="img" aria-label="评语档位">' +
-          SAT_TIERS.map(function (t) {
+          satTs.map(function (t) {
             return '<span class="askc-grade-chip' +
               (satN >= t[0] && satN <= t[1] ? ' on' : '') + '">' +
               XZ.esc(t[2]) + '</span>';
@@ -1980,13 +2266,16 @@
     return null;
   }
 
-  /* 判答：单选抽一个、多选抽 2~pickMax 个、文字题从字卡池抽一两张。
+  /* 判答：单选抽一个、多选抽 2~pickMax 个、文字题从字卡池按题目设的区间抽。
      选项数走 optCount——只配图、不写字的那些行同样是选项。 */
   function judge(m, cid) {
     if (XZ.featOn && !XZ.featOn('ask', cid || XZ.contactId())) return;
     var a = askOf(m);
     if (!a || a.status !== 'waiting') return;
     if (a.by === 'ta') return;   /* TA 问我的卡等我答，不走 TA 的作答链 */
+    /* 答题时换题型（2026-12-24）：你发的单选题 / 多选题，TA 作答前按概率换成
+       文字题 / 多选 / 单选来答；换过就在卡上记 fromType/changed。 */
+    ansTypeApply(a, cid || XZ.contactId());
     a.status = 'answered';
 
     if (a.type === 'text') {
@@ -1994,7 +2283,10 @@
       if (!pool.length) { a.noAns = true; a.parts = []; }
       else {
         var bag = pool.slice();
-        var want = 1 + Math.floor(Math.random() * Math.min(2, bag.length));
+        var tr = textRangeOf(a);
+        var lo = Math.min(tr.min, bag.length);
+        var hi = Math.max(lo, Math.min(tr.max, bag.length));
+        var want = lo + Math.floor(Math.random() * (hi - lo + 1));
         var got = [];
         for (var i = 0; i < want && bag.length; i++) {
           got.push(bag.splice(Math.floor(Math.random() * bag.length), 1)[0]);
@@ -2030,8 +2322,9 @@
         a.order = bag3;
       }
     } else if (a.type === 'sat') {
-      /* 评分：TA 打一个 1~10 的分（pickIdx 存 0-based，显示 +1）。 */
-      a.pickIdx = Math.floor(Math.random() * SAT_N);
+      /* 评分：TA 在 1~满分 之间随机打一个分（pickIdx 存 0-based，显示 +1）。
+         满分跟着这一题的 satMax 走（老卡没有这格按 10）。 */
+      a.pickIdx = Math.floor(Math.random() * satMaxOf(a));
       a.picksIdx = null;
     } else {
       var cnt = optCount(a);
@@ -2180,7 +2473,8 @@
       '</section>' +
 
       '<section class="ask-blk" id="askOptsBox">' +
-      '<div class="ask-blk-h"><i>03</i><b>答案</b><em id="askOptsSub">一行一个，至少 2 个，TA 才有得挑</em></div>' +
+      '<div class="ask-blk-h"><i>03</i><b id="askOptsTitle">答案</b><em id="askOptsSub">一行一个，至少 2 个，TA 才有得挑</em></div>' +
+      '<div id="askOptsBody">' +
       '<div class="ask-write">' +
       /* 稿纸右上角的 ×：一把擦掉整张稿纸（题目 × 同一条规矩，空了就藏） */
       '<button class="ask-x ask-x-paper" id="askOX" type="button" aria-label="清空全部答案" hidden>×</button>' +
@@ -2214,6 +2508,26 @@
       '<button class="ask-img-add" id="askOptImgBtn" type="button">' +
       '<span class="ask-img-tx">＋ 给答案配图</span>' +
       '<em class="ask-sub">可一次多选，按行序贴到第 1、2…个答案</em></button>' +
+      '</div>' +
+
+      /* 评分题的「满分」：2026-12-20 用户「评分需要新增。可以由用户自己设置，
+         满分是多少？设计一个区间。然后联系人随机打分，就是按这个区间里随机出」。
+         区间 5~100（出厂 10）；TA 在 1~满分里随机打分。 */
+      '<div class="ask-fill" id="askSatBox" hidden>' +
+      '<span>满分</span>' +
+      '<input class="ask-fill-in" id="askSatMax" inputmode="numeric" maxlength="3" value="' + pref.satMax + '">' +
+      '<span>分（5~100），TA 在 1~满分里随机打分</span>' +
+      '</div>' +
+
+      /* 文字题的「回复字卡张数区间」：默认 1~2 张（旧口径），可设 1~99；
+         TA 在最少~最多之间随机抽几张卡答你。 */
+      '<div class="ask-fill" id="askTextBox" hidden>' +
+      '<span>回复字卡</span>' +
+      '<input class="ask-fill-in ask-fill-num" id="askTextMin" inputmode="numeric" maxlength="2" value="' + pref.textMin + '">' +
+      '<span class="ask-fill-sep">~</span>' +
+      '<input class="ask-fill-in ask-fill-num" id="askTextMax" inputmode="numeric" maxlength="2" value="' + pref.textMax + '">' +
+      '<span>张（1~99），TA 在这个区间里随机抽</span>' +
+      '</div>' +
 
       /* 多选时的「最多勾几个」：它不是独立一栏，是 03 答案底下的一条**填空行**
          （编号跳号会让人以为漏了东西） */
@@ -2297,6 +2611,13 @@
       var optsBox = bd.querySelector('#askOptsBox');
       var maxBox = bd.querySelector('#askMaxBox');
       var maxEl = bd.querySelector('#askMax');
+      var satBox = bd.querySelector('#askSatBox');
+      var satMaxEl = bd.querySelector('#askSatMax');
+      var textBox = bd.querySelector('#askTextBox');
+      var textMinEl = bd.querySelector('#askTextMin');
+      var textMaxEl = bd.querySelector('#askTextMax');
+      var optsBody = bd.querySelector('#askOptsBody');
+      var optsTitle = bd.querySelector('#askOptsTitle');
       var subEl = bd.querySelector('#askOptsSub');
       var hintEl = bd.querySelector('#askHint');
       var libEl = bd.querySelector('#askLib');
@@ -2313,26 +2634,44 @@
       while (rows.length < 3) rows.push('');
       qEl.value = draft.q || '';
       maxEl.value = draft.max || '3';
+      if (satMaxEl) satMaxEl.value = pref.satMax;
+      if (textMinEl) textMinEl.value = pref.textMin;
+      if (textMaxEl) textMaxEl.value = pref.textMax;
 
+      function textRangeNow() {
+        return textRangeOf({
+          textMin: textMinEl ? textMinEl.value : pref.textMin,
+          textMax: textMaxEl ? textMaxEl.value : pref.textMax
+        });
+      }
       function paint() {
         bd.querySelectorAll('#askType button').forEach(function (b) {
           b.classList.toggle('on', b.dataset.type === type);
         });
-        /* 评分与文字题都不用写答案：答案框与「最多勾几个」一起收起。 */
-        var noOpts = type === 'text' || type === 'sat';
-        optsBox.hidden = noOpts;
+        /* 文字题收起稿纸，留「回复字卡」区间一格；评分题收起稿纸，改摆「满分」一格（5~100）。 */
+        optsBox.hidden = false;
+        optsBody.hidden = type === 'sat' || type === 'text';
+        satBox.hidden = type !== 'sat';
+        textBox.hidden = type !== 'text';
         maxBox.hidden = type !== 'multi';
-        subEl.textContent = '一行一个，至少 ' + OMIN + ' 个，'
-          + (type === 'multi' ? 'TA 会勾几个' : type === 'seq' ? 'TA 会排出先后'
-             : type === 'sat' ? '不用写答案，TA 直接评 1~10 分' : 'TA 才有得挑');
+        if (optsTitle) optsTitle.textContent = type === 'sat' ? '评分' : type === 'text' ? '回复字卡' : '答案';
+        var satNow = satMaxClamp(satMaxEl ? satMaxEl.value : pref.satMax);
+        var textNow = textRangeNow();
+        subEl.textContent = type === 'sat'
+          ? '满分 5~100，TA 在 1~' + satNow + ' 里随机打分'
+          : type === 'text'
+            ? 'TA 随机抽 ' + textRangeText(textNow) + ' 张字卡答你（1~99）'
+            : '一行一个，至少 ' + OMIN + ' 个，'
+              + (type === 'multi' ? 'TA 会勾几个' : type === 'seq' ? 'TA 会排出先后'
+                 : 'TA 才有得挑');
         /* 03 标题右边那行说明：写开了就换成报数（「已写 N 个 · 最多 8 个」），
            空着保留原来那句怎么写。上限从前是静默截断，现在把数摆在卷面上。 */
         paintRows();
         /* 卷头右侧那行小标注：题型 ＋ 多久答。它是**卷面上的标注**，
             所以只写短的（「单选 · 2~8 秒之间作答」），不写整句解释——
             整句塞进去会把卷头撑成两行，像一段说明文压在上面。 */
-        hintEl.textContent = type === 'text' ? 'TA 抽字卡回你'
-          : type === 'sat' ? 'TA 打 1~10 分'
+        hintEl.textContent = type === 'text' ? 'TA 抽 ' + textRangeText(textNow) + ' 张字卡'
+          : type === 'sat' ? 'TA 打 1~' + satNow + ' 分'
           : type === 'multi' ? 'TA 勾 2 个以上'
           : type === 'seq' ? 'TA 给它们排出先后'
           : 'TA 挑一个';
@@ -2357,6 +2696,7 @@
         paintX();
       }
       function paintRows() {
+        if (type === 'sat' || type === 'text') return;   /* 评分/文字题的 03 说明由 paint() 按各自设置写，不按稿纸行数覆盖 */
         var n = liveRows();
         var txt = n > 0 ? '已写 ' + n + ' 个 · 至少 ' + OMIN + ' 个'
           /* 擦空了要落回原来的说明句：报数是「写了几个」的话，空稿纸上还印着它就说不通了 */
@@ -2621,6 +2961,70 @@
       });
 
       maxEl.addEventListener('input', function () { draft.max = maxEl.value; });
+      /* 满分：留空不落账，越界夹回 5~100；改完立刻刷卷头与说明。 */
+      function commitSatMax() {
+        var raw = String(satMaxEl.value || '').trim();
+        if (!raw) { satMaxEl.value = pref.satMax; paint(); return; }
+        pref.satMax = satMaxClamp(raw);
+        satMaxEl.value = pref.satMax;
+        savePref();
+        paint();
+      }
+      satMaxEl.addEventListener('change', commitSatMax);
+      satMaxEl.addEventListener('input', function () {
+        var raw = String(satMaxEl.value || '').trim();
+        if (!raw) return;
+        var v = Math.round(Number(raw));
+        if (!isFinite(v) || v < SAT_MIN || v > SAT_MAX) return;
+        pref.satMax = v;
+        savePref();
+        paint();
+      });
+      /* 文字题回复字卡张数区间：留空不改，越界夹回 1~99；最少顶过最多时把最多一起顶上去，
+         最多低于最少时把最少一起降下来。 */
+      function commitTextRange(which) {
+        var isMin = which === 'min';
+        var el = isMin ? textMinEl : textMaxEl;
+        var raw = String(el.value || '').trim();
+        if (!raw) { el.value = isMin ? pref.textMin : pref.textMax; paint(); return; }
+        var v = isMin ? textMinClamp(raw) : textMaxClamp(raw);
+        if (isMin) {
+          pref.textMin = v;
+          if (pref.textMax < v) pref.textMax = v;
+        } else {
+          pref.textMax = v;
+          if (pref.textMin > v) pref.textMin = v;
+        }
+        textMinEl.value = pref.textMin;
+        textMaxEl.value = pref.textMax;
+        savePref();
+        paint();
+      }
+      function liveTextRange(which) {
+        var isMin = which === 'min';
+        var el = isMin ? textMinEl : textMaxEl;
+        var raw = String(el.value || '').trim();
+        if (!raw) return;
+        var v = Math.round(Number(raw));
+        if (!isFinite(v) || v < TEXT_MIN || v > TEXT_MAX) return;
+        if (isMin) {
+          pref.textMin = v;
+          if (pref.textMax < v) { pref.textMax = v; textMaxEl.value = v; }
+        } else {
+          pref.textMax = v;
+          if (pref.textMin > v) { pref.textMin = v; textMinEl.value = v; }
+        }
+        savePref();
+        paint();
+      }
+      if (textMinEl) {
+        textMinEl.addEventListener('change', function () { commitTextRange('min'); });
+        textMinEl.addEventListener('input', function () { liveTextRange('min'); });
+      }
+      if (textMaxEl) {
+        textMaxEl.addEventListener('change', function () { commitTextRange('max'); });
+        textMaxEl.addEventListener('input', function () { liveTextRange('max'); });
+      }
 
       /* 重复提问：即点即记（本机），下一发就按这一档来 */
       bd.querySelector('#askKeep').addEventListener('change', function () {
@@ -2867,6 +3271,22 @@
           max = Math.min(v, count);
         }
 
+        if (type === 'sat') {
+          var satRaw = String(satMaxEl.value || '').trim();
+          pref.satMax = satMaxClamp(satRaw || pref.satMax);
+          satMaxEl.value = pref.satMax;
+          savePref();
+        }
+        if (type === 'text') {
+          var tlRaw = String(textMinEl ? textMinEl.value : pref.textMin).trim();
+          var thRaw = String(textMaxEl ? textMaxEl.value : pref.textMax).trim();
+          pref.textMin = textMinClamp(tlRaw || pref.textMin);
+          pref.textMax = textMaxClamp(thRaw || pref.textMax);
+          if (pref.textMax < pref.textMin) pref.textMax = pref.textMin;
+          if (textMinEl) textMinEl.value = pref.textMin;
+          if (textMaxEl) textMaxEl.value = pref.textMax;
+          savePref();
+        }
         var m = XZ.push('me', q, {
           kind: 'ask',
           ask: {
@@ -2875,6 +3295,9 @@
             optImgs: (type === 'text' || type === 'sat') ? null : oimgs,
             imgs: imgs.map(function (o) { return { k: o.k, in: o.in || '' }; }),
             pickMax: type === 'multi' ? max : null,
+            satMax: type === 'sat' ? pref.satMax : null,
+            textMin: type === 'text' ? pref.textMin : null,
+            textMax: type === 'text' ? pref.textMax : null,
             status: 'waiting',
             pickIdx: null,
             picksIdx: null,
@@ -2932,8 +3355,9 @@
         (t.length > 22 ? t.slice(0, 22) + '…' : t) + '」';
     }
     if ((q.type || '') === 'sat') {
+      var smax = satMaxClamp(q.satMax);
       var ssv = Number.isInteger(ans.idx) ? ans.idx + 1 : 0;
-      return ssv ? (by ? '你给了 ' : 'TA 给了 ') + ssv + '/10 · ' + satTier(ssv)
+      return ssv ? (by ? '你给了 ' : 'TA 给了 ') + ssv + '/' + smax + ' · ' + satTier(ssv, smax)
         : (by ? '你还没答' : 'TA 没答上来');
     }
     if ((q.type || '') === 'seq') {
@@ -3079,6 +3503,9 @@
         text: String(m.text || ''),
         opts: (a.opts || []).slice(),
         max: a.pickMax || null,
+        satMax: a.type === 'sat' ? satMaxOf(a) : null,
+        textMin: a.type === 'text' ? textRangeOf(a).min : null,
+        textMax: a.type === 'text' ? textRangeOf(a).max : null,
         status: a.status || '',
         answer: answerOf(a),
         answerText: ansText(m),
@@ -3099,6 +3526,9 @@
           text: String(q.text || ''),
           opts: (q.opts || []).slice(),
           max: q.max || null,
+          satMax: q.type === 'sat' ? satMaxClamp(q.satMax) : null,
+          textMin: q.type === 'text' ? textRangeOf(q).min : null,
+          textMax: q.type === 'text' ? textRangeOf(q).max : null,
           answer: (s.answers || [])[i] || null,
           answerText: ansTextQ(q, (s.answers || [])[i], s.by === 'ta'),
           imgs: mediaKeys(q.imgs),
@@ -3141,6 +3571,9 @@
         text: it.text,
         opts: (it.opts || []).slice(),
         max: it.max || null,
+        satMax: it.type === 'sat' ? satMaxClamp(it.satMax) : null,
+        textMin: it.type === 'text' ? textRangeOf(it).min : null,
+        textMax: it.type === 'text' ? textRangeOf(it).max : null,
         on: it.on !== false,
         gid: it.gid || '',
         gname: (function () {
@@ -3195,10 +3628,19 @@
   function reuse(m) {
     var a = askOf(m);
     if (!a) return;
-    draft.type = a.type || 'choice';
+    /* 被 TA 换成文字题 / 多选 / 单选的题，再问一次按原题题型与上限还原；
+       原来的选项一直留在 opts 里，一并带回稿纸（2026-12-24）。 */
+    var otype = origTypeOf(a);
+    var omax = origMaxOf(a);
+    draft.type = otype;
     draft.q = String(m.text || '');
     draft.opts = (a.opts || []).join('\n');
-    draft.max = a.pickMax ? String(a.pickMax) : (draft.max || '3');
+    draft.max = omax ? String(omax) : (draft.max || '3');
+    if (otype === 'sat') { pref.satMax = satMaxOf(a); savePref(); }
+    if (otype === 'text') {
+      var tr = textRangeOf(a);
+      pref.textMin = tr.min; pref.textMax = tr.max; savePref();
+    }
     imgs = [];
     optImgs = [];
     if ((a.imgs && a.imgs.length) ||
@@ -3212,12 +3654,17 @@
     var s = surveyOf(m);
     var q = s && (s.qs || [])[qi];
     if (!q) return;
-    var t = q.type === 'multi' || q.type === 'text' || q.type === 'seq' || q.type === 'sat'
-      ? q.type : 'choice';
+    var t = origTypeOf(q);
+    var qmax = origMaxOf(q);
     draft.type = t;
     draft.q = String(q.text || '');
     draft.opts = (q.opts || []).join('\n');
-    draft.max = q.max ? String(q.max) : (draft.max || '3');
+    draft.max = qmax ? String(qmax) : (draft.max || '3');
+    if (t === 'sat') { pref.satMax = satMaxClamp(q.satMax); savePref(); }
+    if (t === 'text') {
+      var trq = textRangeOf(q);
+      pref.textMin = trq.min; pref.textMax = trq.max; savePref();
+    }
     imgs = [];
     optImgs = [];
     openAskPanel();
@@ -3267,8 +3714,9 @@
         if (!q) return { ok: false, why: 'bad' };
         if (bankedQ(cid, q)) return { ok: true, banked: true, item: null };
         var qr = bankAdd(cid, {
-          type: q.type === 'multi' || q.type === 'text' || q.type === 'seq' || q.type === 'sat' ? q.type : 'choice',
-          text: q.text, opts: q.opts || [], max: q.max || 3,
+          type: origTypeOf(q),
+          text: q.text, opts: q.opts || [], max: origMaxOf(q) || 3, satMax: q.satMax,
+          textMin: q.textMin, textMax: q.textMax,
           from: 'svy:' + qk.mid + '#' + qk.qi, gid: gid
         });
         var qi = qr.ok ? qr.item : (qr.why === 'dup' ? qr.item : null);
@@ -3283,9 +3731,10 @@
         var addN = 0, dupN = 0;
         (sv.qs || []).forEach(function (q, i) {
           if (bankedQ(cid, q)) { dupN++; return; }
-          var tq = q.type === 'multi' || q.type === 'text' || q.type === 'seq' || q.type === 'sat' ? q.type : 'choice';
+          var tq = origTypeOf(q);
           var rr = bankAdd(cid, {
-            type: tq, text: q.text, opts: q.opts || [], max: q.max || 3,
+            type: tq, text: q.text, opts: q.opts || [], max: origMaxOf(q) || 3, satMax: q.satMax,
+            textMin: q.textMin, textMax: q.textMax,
             from: 'svy:' + m.id + '#' + i, gid: gid
           });
           var it = rr.ok ? rr.item : (rr.why === 'dup' ? rr.item : null);
@@ -3297,8 +3746,11 @@
       var a = askOf(m);
       if (!a) return { ok: false, why: 'bad' };
       if (bankedAsk(cid, m)) return { ok: true, banked: true, item: null };
+      var aot = origTypeOf(a);
       var ar = bankAdd(cid, {
-        type: a.type, text: m.text, opts: a.opts || [], max: a.pickMax || 3,
+        type: aot, text: m.text, opts: a.opts || [], max: origMaxOf(a) || 3,
+        satMax: aot === 'sat' ? satMaxOf(a) : null,
+        textMin: a.textMin, textMax: a.textMax,
         from: 'ask:' + m.id, gid: gid
       });
       var ai = ar.ok ? ar.item : (ar.why === 'dup' ? ar.item : null);
@@ -3523,7 +3975,9 @@
       if (q.changed) {
         h += '<div class="askc-chgline">' + tw(q.changed === 'text'
           ? '原题是' + (TYPE_LABEL[q.fromType] || '选择题') + '，TA 改成了文字题'
-          : '原题是多选，TA 收成了单选') + '</div>';
+          : q.changed === 'multi'
+            ? '原题是单选，TA 改成了多选'
+            : '原题是多选，TA 收成了单选') + '</div>';
       }
       if (t === 'seq') {
         var od = ans && Array.isArray(ans.order) ? ans.order : [];
@@ -3607,6 +4061,7 @@
           '<div class="askh-acts">' +
           (by ? '' : '<button type="button" class="pbtn ghost" data-againq="' + XZ.esc(key) + '">再问一次</button>') +
           (banked ? '' : '<button type="button" class="pbtn ghost" data-bankfrom="' + XZ.esc(key) + '">收进题库</button>') +
+          (cardableItem(q) ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(key) + '">存字卡</button>' : '') +
           '<button type="button" class="pbtn ghost" data-goto="' + XZ.esc(m.id) + '">去聊天里看</button>' +
           '<button type="button" class="pbtn ghost askh-del" data-histdel="' + XZ.esc(key) + '">删掉这题</button>' +
           '</div></div>' : '') +
@@ -3667,6 +4122,7 @@
             ? ''
             : '<button type="button" class="pbtn ghost" data-again="' + XZ.esc(m.id) + '">再问一次</button>' +
               (banked ? '' : '<button type="button" class="pbtn ghost" data-bankfrom="' + XZ.esc(m.id) + '">收进题库</button>')) +
+          (cardableItem(a) ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(m.id) + '">存字卡</button>' : '') +
           '<button type="button" class="pbtn ghost" data-goto="' + XZ.esc(m.id) + '">去聊天里看</button>' +
           '<button type="button" class="pbtn ghost askh-del" data-histdel="' + XZ.esc(m.id) + '">删掉这条</button>' +
           '</div></div>' : '') +
@@ -3717,6 +4173,7 @@
         (on ? '<div class="dvhist-detail askh-detail">' +
           histGroupSelect(m) +
           '<div class="askh-acts">' +
+          (qs.some(cardableItem) ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(m.id) + '">整份存字卡</button>' : '') +
           (bankedN >= qs.length ? '' : '<button type="button" class="pbtn ghost" data-banksvy="' + XZ.esc(m.id) + '">整份收进题库</button>') +
           '<button type="button" class="pbtn ghost askh-del" data-histdel="' + XZ.esc(m.id) + '">删掉整份</button>' +
           '</div>' +
@@ -3902,6 +4359,21 @@
       '<span class="askh-back-pct"><input id="askhTypeSingle" type="number" min="0" max="100" inputmode="numeric" aria-label="多选收成单选的优先"><span>%</span></span></label>' +
       '</div>' +
       '</div>' +
+      /* 答题时换题型（2026-12-24）：你发单选题 / 多选题给 TA，TA 作答前按概率换题型答。
+         与回复设置「TA 反问我」那一行写同一格（settings.byCid[cid].askAnsTypes）。 */
+      '<div class="askh-back-row askh-back-types askh-back-anstypes">' +
+      '<span class="askh-back-lb">答题换题型</span>' +
+      '<span class="askh-back-more-t">你发单选 / 多选题时，TA 作答前按概率换个题型答</span>' +
+      '<input type="checkbox" class="sw" id="askhAnsTypesOn" role="switch" aria-label="答题时换题型">' +
+      '<div class="askh-back-tset askh-ans-tset">' +
+      '<label class="askh-back-tf"><span>单选→多选</span>' +
+      '<span class="askh-back-pct"><input id="askhAnsTypeMulti" type="number" min="0" max="100" inputmode="numeric" aria-label="单选题改多选作答的概率"><span>%</span></span></label>' +
+      '<label class="askh-back-tf"><span>多选→单选</span>' +
+      '<span class="askh-back-pct"><input id="askhAnsTypeSingle" type="number" min="0" max="100" inputmode="numeric" aria-label="多选题收成单选作答的概率"><span>%</span></span></label>' +
+      '<label class="askh-back-tf"><span>改成文字</span>' +
+      '<span class="askh-back-pct"><input id="askhAnsTypeText" type="number" min="0" max="100" inputmode="numeric" aria-label="改成文字题作答的概率"><span>%</span></span></label>' +
+      '</div>' +
+      '</div>' +
       /* 问卷题目从哪抽：历史（我答过的题）／题型库。默认两边都开；
          单题反问不受它管。两边都关＝不出问卷（概率照写也不出）。 */
       '<div class="askh-back-row askh-back-srcs">' +
@@ -4036,6 +4508,8 @@
       '<input class="input" id="askhBankText" autocomplete="off" placeholder="题面">' +
       '<textarea class="input" id="askhBankOpts" rows="3" placeholder="一行一个答案（文字题不用填）"></textarea>' +
       '<label class="askh-bank-max">最多选 <input type="number" id="askhBankMax" min="2" max="20" inputmode="numeric" value="3"></label>' +
+      '<label class="askh-bank-max" id="askhBankSatMaxBox" hidden>满分 <input type="number" id="askhBankSatMax" min="5" max="100" inputmode="numeric" value="10"></label>' +
+      '<label class="askh-bank-max" id="askhBankTextBox" hidden>回复字卡 <input type="number" id="askhBankTextMin" min="1" max="99" inputmode="numeric" value="1"> ~ <input type="number" id="askhBankTextMax" min="1" max="99" inputmode="numeric" value="2"> 张</label>' +
       /* 共享题库之后，这一道给谁问是每道题自己的事：默认只有当前这一位。 */
       '<div class="askh-bank-perms"><span class="askh-bank-perms-k">谁能问</span>' +
       '<div class="askh-bank-perms-c" id="askhBankPerms"></div></div>' +
@@ -4174,6 +4648,10 @@
       var typesOn = bd.querySelector('#askhTypesOn');
       var typeTextIn = bd.querySelector('#askhTypeText');
       var typeSingleIn = bd.querySelector('#askhTypeSingle');
+      var ansTypesOn = bd.querySelector('#askhAnsTypesOn');
+      var ansTypeMultiIn = bd.querySelector('#askhAnsTypeMulti');
+      var ansTypeSingleIn = bd.querySelector('#askhAnsTypeSingle');
+      var ansTypeTextIn = bd.querySelector('#askhAnsTypeText');
       var srcHis = bd.querySelector('#askhSurveySrcHis');
       var srcBank = bd.querySelector('#askhSurveySrcBank');
       var pendEl = bd.querySelector('#askhPend');
@@ -4200,6 +4678,11 @@
         if (typesOn) typesOn.checked = tc.on;
         if (typeTextIn) { typeTextIn.value = tc.text; typeTextIn.disabled = !tc.on; }
         if (typeSingleIn) { typeSingleIn.value = tc.single; typeSingleIn.disabled = !tc.on; }
+        var ac = ansTypesCfg(cid);
+        if (ansTypesOn) ansTypesOn.checked = ac.on;
+        if (ansTypeMultiIn) { ansTypeMultiIn.value = ac.multi; ansTypeMultiIn.disabled = !ac.on; }
+        if (ansTypeSingleIn) { ansTypeSingleIn.value = ac.single; ansTypeSingleIn.disabled = !ac.on; }
+        if (ansTypeTextIn) { ansTypeTextIn.value = ac.text; ansTypeTextIn.disabled = !ac.on; }
         var sf = surveyFrom(cid);
         if (srcHis) srcHis.checked = sf.history;
         if (srcBank) srcBank.checked = sf.bank;
@@ -4299,6 +4782,27 @@
               on: tc.on,
               text: typeTextIn ? typeTextIn.value : tc.text,
               single: typeSingleIn ? typeSingleIn.value : tc.single
+            });
+            paintBackCfg();
+          });
+        });
+        /* 答题换题型（2026-12-24）：开关与三格概率写 settings.byCid[cid].askAnsTypes。 */
+        if (ansTypesOn) {
+          ansTypesOn.addEventListener('change', function () {
+            var ac = ansTypesCfg(cid);
+            XZ.askAnsTypesSet(cid, { on: !!ansTypesOn.checked, text: ac.text, multi: ac.multi, single: ac.single });
+            paintBackCfg();
+          });
+        }
+        [ansTypeMultiIn, ansTypeSingleIn, ansTypeTextIn].forEach(function (el) {
+          if (!el) return;
+          el.addEventListener('change', function () {
+            var ac = ansTypesCfg(cid);
+            XZ.askAnsTypesSet(cid, {
+              on: ac.on,
+              text: ansTypeTextIn ? ansTypeTextIn.value : ac.text,
+              multi: ansTypeMultiIn ? ansTypeMultiIn.value : ac.multi,
+              single: ansTypeSingleIn ? ansTypeSingleIn.value : ac.single
             });
             paintBackCfg();
           });
@@ -4518,6 +5022,11 @@
         var bankText = bd.querySelector('#askhBankText');
         var bankOpts = bd.querySelector('#askhBankOpts');
         var bankMax = bd.querySelector('#askhBankMax');
+        var bankSatMax = bd.querySelector('#askhBankSatMax');
+        var bankSatMaxBox = bd.querySelector('#askhBankSatMaxBox');
+        var bankTextMin = bd.querySelector('#askhBankTextMin');
+        var bankTextMax = bd.querySelector('#askhBankTextMax');
+        var bankTextBox = bd.querySelector('#askhBankTextBox');
         var bankType = bd.querySelector('#askhBankType');
         var bankFilterEl = bd.querySelector('#askhBankFilter');
         var bankGFilterEl = bd.querySelector('#askhBankGFilter');
@@ -4549,6 +5058,8 @@
           });
           if (bankOpts) bankOpts.hidden = formType === 'text' || formType === 'sat';
           if (bankMax && bankMax.parentNode) bankMax.parentNode.hidden = formType !== 'multi';
+          if (bankSatMaxBox) bankSatMaxBox.hidden = formType !== 'sat';
+          if (bankTextBox) bankTextBox.hidden = formType !== 'text';
         }
         function paintGroupControls() {
           var bank = askBankOf(cid);
@@ -4613,21 +5124,34 @@
             bankPickSel.value = (cur && bank.groups.some(function (g) { return g.id === cur; })) ? cur : '';
           }
         }
-        /* 题面底下的只读答案：不点「改正」也能看一眼这题有哪些选项。 */
+        /* 题面底下的只读答案：不点「改正」也能看一眼这题有哪些选项；
+           单选 / 多选的答案还能快捷存进字卡库（2026-12-24）：每句一枚「存」＋底下一枚「全部存进字卡库」。 */
         function bankOptsHTML(it) {
           var opts = it.opts || [];
           if (!opts.length) {
-            var only = it.type === 'text' ? '文字题 · TA 直接写一句'
-              : it.type === 'sat' ? '评分 · 1~10 分' : '这道题还没有答案';
+            var only = it.type === 'text' ? '文字题 · TA 从字卡库抽 ' + textRangeText(it) + ' 张答你'
+              : it.type === 'sat' ? '评分 · 1~' + satMaxClamp(it.satMax) + ' 分' : '这道题还没有答案';
             return '<p class="askh-bank-optx">' + XZ.esc(only) + '</p>';
           }
+          var canCard = bankCardable(it);
           var h = '<div class="askh-bank-opts">';
           opts.forEach(function (o, i) {
             h += '<span class="askh-bank-opt"><i>' + XZ.esc(letterOf(i)) + '</i>' +
-              '<span>' + XZ.esc(o) + '</span></span>';
+              '<span>' + XZ.esc(o) + '</span>' +
+              (canCard
+                ? '<button type="button" class="askh-bank-optb" data-bankoptcard="' + XZ.esc(it.id) +
+                  '" data-bankopti="' + i + '" title="把这句答案存进字卡库" aria-label="把这句答案存进字卡库">存</button>'
+                : '') +
+              '</span>';
           });
           if (it.type === 'multi') {
             h += '<em class="askh-bank-optn">最多勾 ' + (it.max || 3) + ' 个</em>';
+          }
+          if (canCard) {
+            h += '<div class="askh-bank-optfoot">' +
+              '<span>存进字卡库后，聊天里联系人可以用这些答案当字卡</span>' +
+              '<button type="button" class="askh-bank-b" data-bankcard="' + XZ.esc(it.id) + '">全部存进字卡库</button>' +
+              '</div>';
           }
           h += '</div>';
           return h;
@@ -4719,6 +5243,7 @@
               bank.groups.forEach(function (x) { if (!g && x.id === it.gid) g = x; });
               var picked = !!bankPicks[it.id];
               var open = !!bankOpen[it.id];
+              var canCard = bankCardable(it);
               return '<div class="askh-bank-i' + (bankPickMode ? ' pickmode' : '') +
                 (picked ? ' picked' : '') + '">' +
                 /* 两行一条：上行读题（题型/分组/AI 小标 ＋ 题面，最多两行），
@@ -4756,6 +5281,10 @@
                   + (bankAllowed(it, cid) ? '可问' : '不可问') + '</button>' +
                 '<span class="askh-bank-acts">' +
                 '<button type="button" class="askh-bank-b" data-banksend="' + XZ.esc(it.id) + '" title="发到聊天问 TA">发出去</button>' +
+                (canCard
+                  ? '<button type="button" class="askh-bank-b" data-bankcard="' + XZ.esc(it.id) +
+                    '" title="把这道题的答案存进字卡库（聊天可用）">存字卡</button>'
+                  : '') +
                 '<button type="button" class="askh-bank-b" data-bankedit="' + XZ.esc(it.id) + '">改正</button>' +
                 '<button type="button" class="askh-bank-b is-del" data-bankdel="' + XZ.esc(it.id) + '" aria-label="删掉这道题">删除</button>' +
                 '</span>' +
@@ -4783,6 +5312,10 @@
           if (bankText) bankText.value = it ? it.text : '';
           if (bankOpts) bankOpts.value = it ? (it.opts || []).join('\n') : '';
           if (bankMax) bankMax.value = it && it.max ? it.max : 3;
+          if (bankSatMax) bankSatMax.value = it && it.type === 'sat' ? satMaxClamp(it.satMax) : SAT_DEF;
+          var trf = textRangeOf(it);
+          if (bankTextMin) bankTextMin.value = trf.min;
+          if (bankTextMax) bankTextMax.value = trf.max;
           if (bankForm) bankForm.hidden = false;
           try { if (bankText) bankText.focus(); } catch (e) {}
         }
@@ -4796,8 +5329,17 @@
             return s.trim();
           }).filter(Boolean) : [];
           var max = bankMax ? Math.max(2, Math.min(20, Math.round(Number(bankMax.value) || 3))) : 3;
+          var satMax = bankSatMax ? satMaxClamp(bankSatMax.value) : SAT_DEF;
+          if (bankSatMax) bankSatMax.value = satMax;
+          var trMin = bankTextMin ? textMinClamp(bankTextMin.value) : TEXT_MIN_DEF;
+          var trMax = bankTextMax ? textMaxClamp(bankTextMax.value) : TEXT_MAX_DEF;
+          if (trMax < trMin) trMax = trMin;
+          if (bankTextMin) bankTextMin.value = trMin;
+          if (bankTextMax) bankTextMax.value = trMax;
           var gid = bankGid ? bankGid.value : '';
-          var item = { type: formType, text: text, opts: opts, max: max, gid: gid, perms: formPerms };
+          var item = { type: formType, text: text, opts: opts, max: max, satMax: satMax,
+            textMin: formType === 'text' ? trMin : null, textMax: formType === 'text' ? trMax : null,
+            gid: gid, perms: formPerms };
           var wasEdit = !!editId;
           var r = editId ? { ok: !!bankSet(cid, editId, item) } : bankAdd(cid, item);
           if (!r.ok) {
@@ -4877,6 +5419,18 @@
           bankBd.addEventListener('click', function (e) {
             var t = e.target && e.target.closest ? e.target : null;
             if (!t) return;
+            /* 题库单选/多选答案 → 字卡库（2026-12-24）：整题一键存，或只存摊开里的某一句。 */
+            var bcard = t.closest('[data-bankcard]');
+            if (bcard) {
+              cardSaveToast(bankToCards(cid, bcard.getAttribute('data-bankcard')));
+              return;
+            }
+            var bopt = t.closest('[data-bankoptcard]');
+            if (bopt) {
+              cardSaveToast(bankToCards(cid, bopt.getAttribute('data-bankoptcard'),
+                Number(bopt.getAttribute('data-bankopti'))));
+              return;
+            }
             /* 题面点一下摊开只读答案（不点「改正」也能看）。 */
             var opq = t.closest('[data-bankopenq]');
             if (opq) {
@@ -5444,6 +5998,14 @@
           return;
         }
 
+        /* 「存字卡」：历史记录里的单选/多选答案 → 字卡库（2026-12-24）。
+           单题按 m.id、问卷某题按 mid#qi、整份问卷按 m.id（把卷里所有单选/多选答案一起存）。 */
+        var histCard = e.target.closest('[data-histcard]');
+        if (histCard) {
+          cardSaveToast(histToCards(cid, histCard.getAttribute('data-histcard')));
+          return;
+        }
+
         /* 「删掉这条 / 删掉这题 / 删掉整份」（2026-12-11 用户「打错字了，删不掉历史里的题」）：
            记录本体就是聊天里那张消息，删它就两处一起消失。问卷子题按 mid#qi 删。
            ⚠ 确认框里说清「聊天里那张卡也会一起删」——这不是只在历史页隐藏。 */
@@ -5622,6 +6184,30 @@
     XZ.touch();
     return next;
   };
+  /* 答题时换题型（2026-12-24）：与提问记录页「答题换题型」、回复设置那一行写同一格。
+     · askAnsTypes(cid)              {on,text,multi,single}
+     · askAnsTypesSet(cid, patch)    写配置（缺格保留现值，百分比夹 0~100）
+     · askAnsTypePick(cid, type)     按配置抽一次（survey.js 与量具共用） */
+  XZ.askAnsTypes = function (cid) { return ansTypesCfg(cid || XZ.contactId()); };
+  XZ.askAnsTypesSet = function (cid, patch) {
+    cid = cid || XZ.contactId();
+    var cur = ansTypesCfg(cid);
+    var next = {
+      on: patch && patch.on !== undefined ? !!patch.on : cur.on,
+      text: patch && patch.text !== undefined ? patch.text : cur.text,
+      multi: patch && patch.multi !== undefined ? patch.multi : cur.multi,
+      single: patch && patch.single !== undefined ? patch.single : cur.single
+    };
+    next.text = Math.max(0, Math.min(100, Math.round(Number(next.text) || 0)));
+    next.multi = Math.max(0, Math.min(100, Math.round(Number(next.multi) || 0)));
+    next.single = Math.max(0, Math.min(100, Math.round(Number(next.single) || 0)));
+    if (XZ.settingSet) XZ.settingSet(cid, 'askAnsTypes', next);
+    XZ.touch();
+    return next;
+  };
+  XZ.askAnsTypePick = function (cid, type) {
+    return ansTypeRoll(cid || XZ.contactId(), type);
+  };
   XZ.askSurveyTry = function (cid) { return askSurveyTry(cid || XZ.contactId()); };
   /* asTick 的钩子：TA 主动开口那一拍先掷问卷（core.js 里防 undefined 调用）。 */
   XZ.askSurveyTick = function (cid) { return askSurveyTick(cid || XZ.contactId()); };
@@ -5646,6 +6232,14 @@
   XZ.askHistExport = function (cid, scope) { return histExportData(cid || XZ.contactId(), scope || 'all'); };
   XZ.askBankExport = function (cid, scope) { return bankExportData(cid || XZ.contactId(), scope || 'all'); };
   XZ.askBankHas = function (cid, text) { return bankHas(cid || XZ.contactId(), text); };
+  /* 题库单选/多选答案存入字卡库（公用·主字卡组「题库答案」）；optIdx 不给＝整题全部答案。 */
+  XZ.askBankToCards = function (cid, id, optIdx) {
+    return bankToCards(cid || XZ.contactId(), id, optIdx);
+  };
+  /* 提问记录（历史）里的单选/多选答案存入字卡库；key＝m.id 或 m.id#qi（整份问卷用 m.id）。 */
+  XZ.askHistToCards = function (cid, key, optIdx) {
+    return histToCards(cid || XZ.contactId(), key, optIdx);
+  };
   /* 共享题库：这一道给不给他问。cid 是**被授权的那位**，不是改题的人。 */
   XZ.askBankPerm = function (cid, id, on) { return bankPermSet(id, cid || XZ.contactId(), on); };
   XZ.askBankCan = function (cid, id) {
@@ -5727,6 +6321,8 @@
     maybeChatBack: maybeChatBack,
     /* 长按 TA 的题卡「反问 TA」：把这题原样发回给 TA。 */
     echoToTa: echoToTa,
+    /* 长按我的题卡「重新提问」：照原题再发一张，让 TA 再答一次。 */
+    reask: reaskAsk,
     /* 题库行尾「发」：把题库这一道发到聊天问 TA。 */
     bankSend: bankSend,
     /* 指定题库里的一道由 TA 问回来（AI 出题那一支用）：返回落下的消息或 null。 */

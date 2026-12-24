@@ -157,6 +157,8 @@ const server = http.createServer((req, res) => {
     await sleep(400);
 
     const cid = await ev(`XZ.contacts()[0].id`);
+    /* 本支按原题型断言反问/问卷；答题时换题型（默认可掷）关掉，专项量具是 _smoke_ans_type。 */
+    await ev(`XZ.askAnsTypesSet(${JSON.stringify(cid)}, { on: false }); true`);
     const seed = await ev(`(function(){
       var cid = ${JSON.stringify(cid)};
       var q1 = XZ.push('me', '你最喜欢哪本书？', { kind:'ask', ask:{

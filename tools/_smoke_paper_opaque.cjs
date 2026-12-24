@@ -61,6 +61,10 @@ const opaque = c => { const a = String(c || '').match(/^rgba?\(([^)]+)\)$/i); if
     await sleep(600);
     await ev(`(function(){document.querySelectorAll('.hello,.hello-ov,.confirm,.gate').forEach(function(e){e.remove()}); return 1})()`);
 
+    /* 2026-12-23：全站透明玻璃默认开；这一支守的是「关掉玻璃（或旧实色档）时纸面仍不透」，
+       所以先关掉玻璃再量。玻璃开着的半透与可调另由 _smoke_glass_site 守。 */
+    await ev(`XZ.glassSet({ on: false }); 1`); await sleep(250);
+
     console.log('\n[2] 日间页面纸面实色');
     const dayPaper = await ev(`getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()`);
     ok('日间 --paper = #ffffff', /^#ffffff$/i.test(String(dayPaper)), dayPaper);
@@ -68,7 +72,9 @@ const opaque = c => { const a = String(c || '').match(/^rgba?\(([^)]+)\)$/i); if
       ['letter', '.lt-scroll > .lt-paper', '写信稿纸'],
       ['divine', '.dv-page .dv-setup', '占卜起卦卡']
     ]) {
-      await ev(`XZ.go('${view}')`); await sleep(700);
+      await ev(`XZ.go('${view}')`);
+      for (let k = 0; k < 30; k++) { if (await ev(`!!document.querySelector('${sel}')`).catch(() => false)) break; await sleep(150); }
+      await sleep(250);
       const r = await ev(`(function(){var e=document.querySelector('${sel}');if(!e)return null;var s=getComputedStyle(e);return {bg:s.backgroundColor,blur:s.backdropFilter||s.webkitBackdropFilter};})()`);
       ok(label + '不透底（背景 alpha=1、无模糊）', !!r && opaque(r.bg) && !/blur\(/.test(r.blur || ''), r);
     }

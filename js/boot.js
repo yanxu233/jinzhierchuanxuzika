@@ -4,20 +4,21 @@
    开屏＝**一扇窗**，三档模式（2026-12-04）：
    · image：用户相册随机抽一张，带慢推镜、柔光与浮尘，不叠天气。
    · mix：按图片概率随机选图片或天气窗景；无照片时自动走窗景。
-   · scene：随机天气＋时段，程序画统一街景与雨雪云雾，不依赖照片。
+   · scene：随机天气＋时段，程序画「一扇小窗＋蓝天白云」的窗景与雨雪，不依赖照片
+     （2026-12-20 照用户初版重画：窗外只有天——奶白的云在飘、太阳的光晕在呼吸、星子在眨）。
    室内永远一样（窗、帘、台、一点暖光），每日寄语三档都有。
 
    分层（css/muse.css「开屏（窗景）」段）：
      .boot         室内：浅墙＋一盏暖灯（.boot-lamp，左上有光源的暖）
      .boot-rod/.boot-curt   窗帘杆＋两片白窗帘（轻轻晃）
-     .boot-win     窗：白框 ＋ canvas 窗外照片/程序街景 ＋ canvas 玻璃（凝雾＋天气）
+     .boot-win     窗：白框 ＋ canvas 窗外照片/程序天空 ＋ canvas 玻璃（凝雾＋天气）
      .boot-frame/.boot-sheen  白框倒角层＋玻璃反光（精装件）
      .boot-sill    窗台
      .boot-note    每日寄语（HI 25 句按日期取模，逐字浮现）
 
    图片模式：settings.bootPics 存 'idb:bootbg-xxx' 数组，字节在本机 IDB；
    每次开屏随机抽一张，不叠天气。
-   没传／字节找不着（换机、清过存储）＝空窗＋引导，开屏不许卡住。
+   没传／字节找不着（换机、清过存储）＝拿一幅晴窗景垫底＋引导，开屏不许卡住。
 
    天气窗景模式：十类天气＝晴天／多云／下雨／雷雨／下雪／日落／夜晚／
    雾天／雨后／春日，随机搭配清晨／午后／傍晚／夜晚。每次开屏现掷、不落盘，
@@ -178,10 +179,12 @@
      原来 3200ms＋700ms 淡出，首页常常 0.9~1.2 秒就挂好了，却还要在窗景里干等
      两秒多——冷启动到能点约 4 秒，体感全压在它身上（6× CPU 节流实测 FCP 460ms、
      DCL 850ms，加载本身并不慢）。
-     现在 1800ms：窗景（雪／天气／寄语）仍完整演一段，但不再把「想用」的人扣住。
+     现在 2600ms（2026-12-20 用户：「如果你把动画做长了一点，那开屏动画可以默认时间长一点点。
+     但的时间也是要几秒，不要过长过离谱」——窗外重画后云要飘一阵才看得见，从 1800 提到这，
+     比最早的 3200 还短）：窗景（云／雪／寄语）完整演一段，仍不把「想用」的人扣住。
      ⚠ 这是「最短」不是「固定」：首页没挂好时照旧等，兜底 7s／4.5s 那几枚不动。
      ⚠ 点播寄语（sayHold）与引导页（gate）各有自己的钟，不读这一枚。 */
-  var el = null, t0 = 0, fading = false, minMs = 1800;
+  var el = null, t0 = 0, fading = false, minMs = 2600;
   var out = null, glass = null, octx = null, gctx = null;
   var backdrop = null, bctx = null;
   var W = 0, H = 0, dpr = 1;
@@ -200,10 +203,13 @@
   var WX_NAME = { clear: '晴天', cloudy: '多云', rain: '下雨', storm: '雷雨', snow: '下雪',
     sunset: '日落', night: '夜晚', fog: '雾天', afterrain: '雨后', spring: '春日' };
   var PERIOD_NAME = { morning: '清晨', afternoon: '午后', dusk: '傍晚', night: '夜晚' };
-  var wxType = '', forcedWx = '', wxKindType = '', periodType = '', sceneSeed = 1;
+  var wxType = '', forcedWx = '', forcedPeriod = '', wxKindType = '', periodType = '', sceneSeed = 1;
   var wxParts = [], wxBands = [], wxGlow = null;
-  var drops = [], clouds = [], stars = [], petals = [], stormFlash = 0, cloudSprite = null;
+  var drops = [], petals = [], stormFlash = 0;
   var dust = [];
+  /* 窗景：S＝这一发抽到的整幅窗外；sceneOn＝这一帧要不要把 .boot-out 整张重画。 */
+  var S = null, sceneOn = false, rainSprite = null, mistSpr = null;
+  var trailSprite = null, fogBg = false;
 
   /* 开屏要的那两格（js/core.js 的 BOOT_KEY）。开屏跑在 app.js 的 XZ.load() 之前，
      这时候 XZ.data 还没有；大档的整份存档已经搬进 IndexedDB（2026-12-02），
@@ -310,12 +316,15 @@
   function paintFlakes() {
     var i, f;
     /* 远景一层：细雪 */
+    gctx.fillStyle = 'rgba(240,246,252,.85)';
+    gctx.beginPath();                               /* 细雪并成一笔路径，一次 fill（2026-12-20 省帧） */
     for (i = 0; i < flakes.length; i++) {
       f = flakes[i];
       if (f.near) continue;
-      gctx.fillStyle = 'rgba(240,246,252,.85)';
-      gctx.beginPath(); gctx.arc(f.x, f.y, f.r, 0, 6.284); gctx.fill();
+      gctx.moveTo(f.x + f.r, f.y);
+      gctx.arc(f.x, f.y, f.r, 0, 6.284);
     }
+    gctx.fill();
     /* 近景雪朵只画预渲染 sprite；每帧给 canvas 开 blur 滤镜是真机长任务来源。 */
     if (nearSprite) {
       gctx.globalAlpha = .6;
@@ -355,10 +364,10 @@
     gctx.globalAlpha = 1;
   }
 
-  /* ---------- 开屏天气：十档现掷，全部画在玻璃 canvas 上 ----------
-     不碰 winter.js 那套 .atmo：它在 .boot 背后，开屏根本看不见。
-     雪系档直接复用下面那套 flakes（含近景虚焦 sprite）；其余档只补很轻的
-     画布零件——低透明冰蓝细线、灰纱带、中性柔光，不加色相、不做闪电白闪。 */
+  /* ---------- 开屏天气：十档现掷 ----------
+     玻璃 canvas 只留「贴着玻璃」的那一层：雨丝、玻璃水珠（带拖痕）、雪花、花瓣、雷闪。
+     云、星、光斑、薄纱这些在窗外的，全归 paintScene 画到 .boot-out 上；
+     wxBands／wxGlow 照旧现掷——只给 XZ.splash.parts() 记数（量具对档用），不再往玻璃上画。 */
   function wxKind() { return WX_ALIAS[wxType] || wxType; }
   function wxSnowy() { return wxKind() === 'snow' || wxType === 'sleet' || wxType === 'flake'; }
   function wxRainy() { return wxKind() === 'rain' || wxKind() === 'storm' || wxKind() === 'afterrain' || wxType === 'sleet'; }
@@ -368,28 +377,20 @@
     forcedWx = '';
   }
   function pickPeriod() {
+    var fp = forcedPeriod;
+    forcedPeriod = '';
     if (wxKindType === 'sunset') return 'dusk';
     if (wxKindType === 'night') return 'night';
+    /* again(type, period)：量具/实拍可以钉住时段（2026-12-20），不传＝随机。 */
+    if (fp === 'morning' || fp === 'afternoon' || fp === 'dusk' || fp === 'night') return fp;
     return PERIODS[Math.floor(Math.random() * PERIODS.length)];
   }
   function soundWx() {
     return ({ cloudy: 'clear', sunset: 'clear', spring: 'clear' })[wxKindType] || wxKindType;
   }
-  function buildCloudSprite() {
-    if (cloudSprite) return;
-    cloudSprite = document.createElement('canvas');
-    cloudSprite.width = 256; cloudSprite.height = 96;
-    var c = cloudSprite.getContext('2d');
-    var g = c.createRadialGradient(128, 50, 8, 128, 50, 120);
-    g.addColorStop(0, 'rgba(255,255,255,.78)');
-    g.addColorStop(.55, 'rgba(255,255,255,.38)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = g;
-    c.beginPath(); c.ellipse(128, 50, 124, 42, 0, 0, 6.284); c.fill();
-  }
   function seedWeather() {
     wxParts = []; wxBands = []; wxGlow = null; flakes = [];
-    drops = []; clouds = []; stars = []; petals = []; stormFlash = 0;
+    drops = []; petals = []; stormFlash = 0;
     if (bootMode !== 'scene') return;
     var i;
     if (wxSnowy()) seedFlakes();
@@ -400,12 +401,13 @@
           v: 300 + Math.random() * (wxKindType === 'storm' ? 260 : 180),
           len: 9 + Math.random() * 9, a: .18 + Math.random() * .24 });
       }
-      /* 玻璃上的水珠：少、慢、长短不一，跟窗外雨丝是两层。 */
-      var dn = wxKindType === 'storm' ? 16 : 11;
+      /* 玻璃上的水珠：几颗到十几颗、有大有小，慢慢往下滑，跟窗外雨丝是两层（窗外是浅天，珠子要带分量才看得见）；
+         tr＝往下滑留下的拖痕长度。 */
+      var dn = wxKindType === 'storm' ? 20 : (wxKindType === 'afterrain' ? 7 : 14);
       for (i = 0; i < dn; i++) {
         drops.push({ x: Math.random() * W, y: Math.random() * H,
-          r: 1.2 + Math.random() * 2.2, v: 10 + Math.random() * 24,
-          a: .16 + Math.random() * .22 });
+          r: 1.6 + Math.random() * 2.8, v: 9 + Math.random() * 20,
+          a: .34 + Math.random() * .26, tr: 10 + Math.random() * 30 });
       }
     }
     /* 旧调试档仍保留：sleet 是雨雪都有，wind 是十二条风线。 */
@@ -415,28 +417,6 @@
         wxParts.push({ x: Math.random() * W, y: Math.random() * H,
           v: 520 + Math.random() * 420, len: 34 + Math.random() * 46,
           a: .10 + Math.random() * .14, wind: true });
-      }
-    }
-    if (wxKindType === 'cloudy' || wxKindType === 'clear' || wxKindType === 'spring' || wxKindType === 'night') {
-      buildCloudSprite();
-      var cn = wxKindType === 'cloudy' ? 5 : 3;
-      for (i = 0; i < cn; i++) {
-        clouds.push({ x: Math.random() * W, y: H * (.08 + Math.random() * .34),
-          w: W * (.34 + Math.random() * .34), v: 3 + Math.random() * 7,
-          a: wxKindType === 'cloudy' ? .30 : .16 });
-      }
-    }
-    if (wxKindType === 'night') {
-      for (i = 0; i < 26; i++) {
-        stars.push({ x: Math.random() * W, y: Math.random() * H * .58,
-          r: .5 + Math.random() * 1.1, ph: Math.random() * 6.28 });
-      }
-    }
-    if (wxKindType === 'spring') {
-      for (i = 0; i < 18; i++) {
-        petals.push({ x: Math.random() * W, y: Math.random() * H,
-          v: 16 + Math.random() * 22, ph: Math.random() * 6.28,
-          r: 1.6 + Math.random() * 1.4, a: .35 + Math.random() * .30 });
       }
     }
     if (wxKindType === 'fog' || wxKindType === 'afterrain') {
@@ -450,6 +430,14 @@
       wxGlow = { x: W * (.3 + Math.random() * .4), y: H * (.14 + Math.random() * .18),
         r: Math.max(W, H) * (.5 + Math.random() * .2),
         a: wxKindType === 'sunset' ? .18 : (wxKindType === 'spring' ? .10 : .09) };
+    }
+    if (wxKindType === 'spring') {
+      for (i = 0; i < 18; i++) {
+        petals.push({ x: Math.random() * W, y: Math.random() * H,
+          v: 16 + Math.random() * 22, ph: Math.random() * 6.28,
+          r: (1.9 + Math.random() * 1.6) * Math.max(.8, W / 370), a: .45 + Math.random() * .35,
+          rot: Math.random() * 6.28, spin: (Math.random() - .5) * 2.4, tum: Math.random() * 6.28, tsp: 1.4 + Math.random() * 1.6 });
+      }
     }
   }
   function updateWeather(dt) {
@@ -466,26 +454,20 @@
         if (p.x < -20) p.x = W + 10;
       }
     }
-    for (i = 0; i < wxBands.length; i++) {
-      wxBands[i].y += wxBands[i].v * dt;
-      if (wxBands[i].y > H + 40) wxBands[i].y = -40;
-    }
     for (i = 0; i < drops.length; i++) {
       p = drops[i];
       p.y += p.v * dt;
       p.x += Math.sin(p.y * .04) * 1.8 * dt;
       if (p.y > H + 8) { p.y = -8; p.x = Math.random() * W; }
     }
-    for (i = 0; i < clouds.length; i++) {
-      p = clouds[i];
-      p.x += p.v * dt;
-      if (p.x - p.w > W) { p.x = -p.w; p.y = H * (.08 + Math.random() * .34); }
-    }
     for (i = 0; i < petals.length; i++) {
       p = petals[i];
       p.y += p.v * dt;
-      p.x += Math.sin(p.ph + p.y * .02) * 13 * dt;
-      if (p.y > H + 8) { p.y = -8; p.x = Math.random() * W; }
+      p.x += Math.sin(p.ph + p.y * .02) * 15 * dt;
+      p.rot += p.spin * dt;
+      p.tum += p.tsp * dt;
+      if (p.y > H + 10) { p.y = -10; p.x = Math.random() * W; }
+      if (p.x < -12) p.x = W + 10; else if (p.x > W + 12) p.x = -10;
     }
     if (wxKindType === 'storm') {
       if (stormFlash <= 0 && Math.random() < dt * .10) stormFlash = 1;
@@ -493,91 +475,65 @@
     }
   }
   function paintWeather(t) {
-    var i, p, b;
+    var i, p;
     if (bootMode !== 'scene') return;
-    /* 雾带在最底，云、光、雨雪在其上。 */
-    for (i = 0; i < wxBands.length; i++) {
-      b = wxBands[i];
-      if (!bandSprite) continue;
-      gctx.globalAlpha = b.a / .85;
-      gctx.drawImage(bandSprite,
-        (W - b.w) / 2 + Math.sin(t * .18 + b.ph) * 12, b.y, b.w, 26);
-    }
-    gctx.globalAlpha = 1;
-    if (wxGlow) {
-      var col = wxKindType === 'sunset' ? '255,190,148' : (periodType === 'night' ? '170,198,226' : '255,255,255');
-      var gx = wxGlow.x + Math.sin(t * .07) * W * .025;
-      var gy = wxGlow.y + Math.cos(t * .05) * H * .012;
-      var gg = gctx.createRadialGradient(gx, gy, 0, gx, gy, wxGlow.r);
-      gg.addColorStop(0, 'rgba(' + col + ',' + (wxGlow.a * (.78 + .22 * Math.sin(t * .7))).toFixed(3) + ')');
-      gg.addColorStop(1, 'rgba(' + col + ',0)');
-      gctx.fillStyle = gg;
-      gctx.fillRect(0, 0, W, H);
-    }
-    /* 雨后的彩虹用两秒慢慢显形，不突然糊在窗上。 */
-    if (wxKindType === 'afterrain') {
-      var rainbow = ['214,151,151', '222,185,137', '214,211,143', '151,194,163', '143,183,205'];
-      gctx.globalAlpha = Math.min(1, t / 2.2) * .22;
-      gctx.lineWidth = 5;
-      for (i = 0; i < rainbow.length; i++) {
-        gctx.strokeStyle = 'rgba(' + rainbow[i] + ',1)';
-        gctx.beginPath(); gctx.arc(W * .70, H * .57, W * (.25 + i * .018), Math.PI * 1.08, Math.PI * 1.92); gctx.stroke();
-      }
-      gctx.globalAlpha = 1;
-    }
-    if (cloudSprite) {
-      for (i = 0; i < clouds.length; i++) {
-        p = clouds[i];
+    var night = !!(S && S.P.night) || periodType === 'night';
+    /* 窗外雨丝：一枚预渲染的渐变细条（上淡下实、略斜），每帧只 drawImage。 */
+    if (rainSprite) {
+      for (i = 0; i < wxParts.length; i++) {
+        p = wxParts[i];
         gctx.globalAlpha = p.a;
-        gctx.drawImage(cloudSprite, p.x, p.y, p.w, p.w * .375);
+        if (p.wind) {
+          gctx.fillStyle = '#e2eaf2';
+          gctx.fillRect(p.x - p.len, p.y, p.len, 1);
+        } else gctx.drawImage(rainSprite, p.x - 7, p.y - p.len, 14, p.len);
       }
       gctx.globalAlpha = 1;
     }
-    for (i = 0; i < stars.length; i++) {
-      p = stars[i];
-      gctx.globalAlpha = .35 + .45 * (Math.sin(t * 1.7 + p.ph) * .5 + .5);
-      gctx.fillStyle = '#f4f7fb';
-      gctx.beginPath(); gctx.arc(p.x, p.y, p.r, 0, 6.284); gctx.fill();
-    }
-    gctx.globalAlpha = 1;
-    for (i = 0; i < wxParts.length; i++) {
-      p = wxParts[i];
-      gctx.globalAlpha = p.a;
-      if (p.wind) {
-        gctx.fillStyle = '#e2eaf2';
-        gctx.fillRect(p.x - p.len, p.y, p.len, 1);
-      } else {
-        gctx.strokeStyle = periodType === 'night' ? '#9fb6c9' : '#7c9cb6';
-        gctx.lineWidth = 1.1;
-        gctx.beginPath();
-        gctx.moveTo(p.x, p.y - p.len);
-        gctx.lineTo(p.x - p.len * .16, p.y);
-        gctx.stroke();
-      }
-    }
-    /* 玻璃水珠：椭圆身＋一点高光，慢慢滑落。 */
+    /* 玻璃水珠：底下压一道暗影，上面是椭圆的珠身＋一点高光，慢慢滑落；
+       大珠身后留一道淡拖痕（预渲染的一枚竖渐变条，不每帧建渐变）。 */
+    var light = night ? '#d5e3f0' : '#f3f8fc', under = night ? 'rgba(12,18,40,.26)' : 'rgba(58,84,112,.20)';
     for (i = 0; i < drops.length; i++) {
       p = drops[i];
+      if (p.r > 1.9 && trailSprite) {
+        var twd = Math.max(1, p.r * 1.5);
+        gctx.globalAlpha = p.a * (night ? .9 : 1.1);
+        gctx.drawImage(trailSprite, p.x - twd / 2, p.y - p.tr, twd, p.tr - p.r);
+      }
+      gctx.globalAlpha = p.a * .9;
+      gctx.fillStyle = under;                                 /* 珠子底下那道暗影：贴着玻璃的水珠才有分量 */
+      gctx.beginPath(); gctx.ellipse(p.x + p.r * .14, p.y + 1.2, p.r * .86, p.r * 1.5, -.08, 0, 6.284); gctx.fill();
       gctx.globalAlpha = p.a;
-      gctx.fillStyle = periodType === 'night' ? '#b9cedd' : '#eaf2f8';
+      gctx.fillStyle = light;
       gctx.beginPath(); gctx.ellipse(p.x, p.y, p.r * .72, p.r * 1.35, -.08, 0, 6.284); gctx.fill();
-      gctx.globalAlpha = p.a * .7;
+      gctx.globalAlpha = p.a * .8;
       gctx.fillStyle = '#ffffff';
-      gctx.beginPath(); gctx.arc(p.x - p.r * .22, p.y - p.r * .35, Math.max(.45, p.r * .22), 0, 6.284); gctx.fill();
+      gctx.beginPath(); gctx.arc(p.x - p.r * .22, p.y - p.r * .35, Math.max(.5, p.r * .24), 0, 6.284); gctx.fill();
     }
     gctx.globalAlpha = 1;
+    /* 花瓣：尖上带缺口的一片，边落边翻跟头（压扁＝侧过来）。 */
     for (i = 0; i < petals.length; i++) {
       p = petals[i];
       gctx.save();
       gctx.translate(p.x, p.y);
-      gctx.rotate(Math.sin(t * 1.2 + p.ph) * .8);
+      gctx.rotate(p.rot);
+      gctx.scale(1, .25 + .75 * Math.abs(Math.cos(p.tum)));
       gctx.globalAlpha = p.a;
-      gctx.fillStyle = '#e7b7c4';
-      gctx.beginPath(); gctx.ellipse(0, 0, p.r, p.r * .55, 0, 0, 6.284); gctx.fill();
+      var pg = gctx.createLinearGradient(0, -p.r, 0, p.r);
+      pg.addColorStop(0, '#fde6ee'); pg.addColorStop(1, '#ee9fba');
+      gctx.fillStyle = pg;
+      gctx.beginPath();
+      gctx.moveTo(-p.r * .16, -p.r * .90);
+      gctx.quadraticCurveTo(0, -p.r * .70, p.r * .16, -p.r * .90);
+      gctx.quadraticCurveTo(p.r * .40, -p.r * .80, p.r * .78, -p.r * .15);
+      gctx.quadraticCurveTo(p.r * .92, p.r * .62, 0, p.r);
+      gctx.quadraticCurveTo(-p.r * .92, p.r * .62, -p.r * .78, -p.r * .15);
+      gctx.quadraticCurveTo(-p.r * .40, -p.r * .80, -p.r * .16, -p.r * .90);
+      gctx.fill();
       gctx.restore();
     }
     if (stormFlash > 0) {
-      gctx.fillStyle = 'rgba(244,248,255,' + (stormFlash * .16).toFixed(3) + ')';
+      gctx.fillStyle = 'rgba(244,248,255,' + (stormFlash * .14).toFixed(3) + ')';
       gctx.fillRect(0, 0, W, H);
     }
     gctx.globalAlpha = 1;
@@ -596,7 +552,13 @@
       fx.fillStyle = fg;
       fx.fillRect(gf.x - gf.r, gf.y - gf.r, gf.r * 2, gf.r * 2);
     }
-    /* 雾带用一枚预渲染的软椭圆：逐帧建渐变会在带子两头留下硬边（像横条）。 */
+    /* 凝雾是静态的：不再每帧往玻璃 canvas 上叠一整张（2026-12-20 省帧），直接当它的 CSS 背景。
+       老内核 toDataURL 失败就退回每帧叠（paintGlass 里认 fogBg）。 */
+    fogBg = false;
+    if (glass) {
+      try { glass.style.backgroundImage = 'url(' + fogLayer.toDataURL() + ')'; glass.style.backgroundSize = '100% 100%'; fogBg = true; } catch (e) {}
+    }
+    /* bandSprite 留着（量具与老路都认它），雾本身早改到窗外的 s.mist 去画。 */
     if (!bandSprite) {
       bandSprite = document.createElement('canvas');
       bandSprite.width = 256; bandSprite.height = 64;
@@ -614,11 +576,28 @@
     sx.filter = 'blur(2.5px)';
     sx.fillStyle = 'rgba(242,247,252,.9)';
     sx.beginPath(); sx.arc(16, 16, 4.6, 0, 6.284); sx.fill();
+    /* 雨丝：14×64 的渐变细条，斜度与原来的 .16 一致。 */
+    rainSprite = document.createElement('canvas');
+    rainSprite.width = 14; rainSprite.height = 64;
+    var rx = rainSprite.getContext('2d');
+    var rg = rx.createLinearGradient(0, 0, 0, 64);
+    rg.addColorStop(0, 'rgba(236,244,250,0)');
+    rg.addColorStop(.35, 'rgba(236,244,250,.45)');
+    rg.addColorStop(1, 'rgba(240,247,252,1)');
+    rx.strokeStyle = rg; rx.lineWidth = 1.1; rx.lineCap = 'round';
+    rx.beginPath(); rx.moveTo(12.2, 1); rx.lineTo(2.2, 63); rx.stroke();
+    /* 水珠拖痕：8×64 的竖渐变条（上透明下实）。 */
+    trailSprite = document.createElement('canvas');
+    trailSprite.width = 8; trailSprite.height = 64;
+    var tx = trailSprite.getContext('2d');
+    var trg = tx.createLinearGradient(0, 0, 0, 64);
+    trg.addColorStop(0, 'rgba(234,242,248,0)'); trg.addColorStop(1, 'rgba(234,242,248,.46)');
+    tx.fillStyle = trg; tx.fillRect(2.5, 0, 3, 64);
   }
   function paintGlass(t, dt) {
     gctx.clearRect(0, 0, W, H);
-    if (fogLayer) gctx.drawImage(fogLayer, 0, 0, W, H);
-    if (bootMode === 'image') paintDust(t);
+    if (fogLayer && !fogBg) gctx.drawImage(fogLayer, 0, 0, W, H);
+    if (bootMode === 'image' && !sceneOn) paintDust(t);
     else { paintWeather(t); paintFlakes(); }
   }
 
@@ -634,6 +613,8 @@
     lastT = ts;
     if (bootMode === 'image') updateDust(dt * slow);
     else { updateWeather(dt * slow); updateFlakes(dt * slow); }
+    /* 窗景整张逐帧重画（scene 档，或图片档没照片时拿它垫底）。 */
+    if (sceneOn) { updateScene(dt * slow, (ts - r0) / 1000); paintScene((ts - r0) / 1000); }
     paintGlass((ts - r0) / 1000, dt);
     raf = requestAnimationFrame(loop);
   }
@@ -641,7 +622,499 @@
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }
 
-  /* ---------- 窗外：随机抽中的那张照片（没抽到＝空纸＋引导）----------
+  /* ---------- 窗外窗景（2026-12-20 重画：照用户初版「一扇小窗＋蓝天白云」）----------
+     用户初版（原话）：「一扇打开一点的小窗户，窗外是蓝天、白云和一点阳光；配色奶白、浅蓝、淡黄；
+     风格软萌、清新、精致的扁平插画；避免文字、复杂装饰、过多天气元素」「我想让它看起来像一扇
+     每天都能看到不同风景的小窗户」。
+     所以外面只有天——没有山、没有湖、没有城市（2026-11-21「这只是一个窗户而已」）：
+       · 天：三格渐变（天顶的蓝→半空→近处的奶白），一个时段一组；天气只把天色往一种灰里和；
+       · 云：圆头平底的奶白云（白身＋云腹一抹浅影），预渲染成 sprite，近的快、远的慢，轻轻起伏；
+       · 太阳：淡黄一轮＋柔光晕呼吸＋几团慢慢挪的暖光斑；夜里换成奶白月牙＋会眨的星子；
+       · 天气每档只添一样：雨丝＋玻璃水珠／雪花／花瓣／薄纱／雷闪／一道淡虹。
+     动的全画在 .boot-out 上（每帧一整张）；玻璃 canvas 只管贴着玻璃的那层（凝雾、雨珠、雪花、花瓣）。
+     ⚠ 别再往窗外加「景」：远山、湖面、芦苇、花枝都试过，用户不认——窗外就是天。 */
+  var PERIOD_SKY = {
+    morning:   ['#9ccbe8', '#cfe8f6', '#fbe9dc'],
+    afternoon: ['#8ac4ec', '#b7def5', '#eaf6fc'],
+    dusk:      ['#a3aee6', '#efc0cf', '#ffdcb0'],
+    night:     ['#3b4189', '#6267ae', '#9696ca', '#c4bfdc']
+  };
+  var SKY_STOP = { morning: [0, .52, 1], afternoon: [0, .52, 1], dusk: [0, .55, 1], night: [0, .36, .70, 1] };
+  /* 天气＝往一种灰里和：雨天蓝灰、雷雨青灰、雪天浅灰蓝、雾天奶灰；夜里各往深里和。 */
+  var WX_GRAY_D = { cloudy: ['#aabbcd', .40], rain: ['#8da2b9', .64], storm: ['#66758a', .80], snow: ['#d6e2ed', .62], fog: ['#dde4ea', .80], afterrain: ['#b9e3f3', .12] };
+  var WX_GRAY_N = { cloudy: ['#494f7d', .42], rain: ['#3b4664', .60], storm: ['#252c44', .76], snow: ['#58618d', .42], fog: ['#5b6187', .62] };
+  /* 日月：[光晕, 轮心]。太阳是淡黄的，月牙是奶白的。 */
+  var BODY_COL = { morning: ['#ffcf9f', '#fff0dc'], afternoon: ['#ffdf85', '#fff8dc'], dusk: ['#ffb474', '#ffe1b3'], night: ['#dfe6ff', '#fff7dc'] };
+  /* 云：[亮面, 云腹的影]。雨天往后各档另有四格（昼两格、夜两格）。 */
+  var CLOUD_COL = {
+    morning:   ['#ffffff', '#cfe0f0'],
+    afternoon: ['#ffffff', '#c4dbef'],
+    dusk:      ['#fff0ea', '#e2afc4'],
+    night:     ['#ebe9f6', '#9798cd']
+  };
+  var CLOUD_WX = {
+    cloudy: ['#f5f8fb', '#b6c9da', '#b7bbd6', '#5d6593'],
+    rain:   ['#e3ebf3', '#9db0c3', '#8a95b4', '#434b6c'],
+    storm:  ['#b3bfcc', '#6f7d8a', '#68718c', '#2a3046'],
+    snow:   ['#ffffff', '#ccdbec', '#d3d8ee', '#737cae'],
+    fog:    ['#f3f5f7', '#d4dbe2', '#a6abc4', '#686e92']
+  };
+  /* 每档几朵云：[近的, 远的]。 */
+  var CLOUD_PLAN = { clear: [2, 1], cloudy: [4, 2], rain: [3, 2], storm: [4, 2], snow: [3, 1], sunset: [2, 1], night: [2, 1], fog: [1, 1], afterrain: [2, 1], spring: [3, 1] };
+  /* 哪些档太阳露脸（0＝藏着，只留一点光）。 */
+  var SUN_A = { clear: 1, spring: 1, afterrain: 1, sunset: 1, cloudy: 0, rain: 0, storm: 0, snow: 0, fog: 0 };
+  var pick = function (o, k, d) { return o[k] == null ? d : o[k]; };
+
+  function hx(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
+  function cmix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function css(c, a) {
+    var s = (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0);
+    return a == null ? 'rgb(' + s + ')' : 'rgba(' + s + ',' + (Math.round(a * 1000) / 1000) + ')';
+  }
+  /* 线性同余伪随机：同一个 seed 掷出同一组云、同一片星（量具要确定性；again() 每次换 seed）。 */
+  function rng(seed) {
+    var s = (seed >>> 0) || 1;
+    return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  }
+  /* 离屏层：像素＝逻辑×scale，ctx 自带变换——往带 dpr 变换的 octx 上拷时写明目标逻辑尺寸。 */
+  function mkLayer(w, h, scale) {
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil(w * scale)); c.height = Math.max(1, Math.ceil(h * scale));
+    var x = c.getContext('2d');
+    x.setTransform(scale, 0, 0, scale, 0, 0);
+    return { c: c, x: x, w: w, h: h };
+  }
+  /* 不带变换的离屏（像素就是逻辑数）：云 sprite 的合成用。 */
+  function mkRaw(w, h) {
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h));
+    return { c: c, x: c.getContext('2d'), w: c.width, h: c.height };
+  }
+  function scenePalette(kind, period) {
+    var night = period === 'night', i, sky = [], base = PERIOD_SKY[period];
+    for (i = 0; i < base.length; i++) sky.push(hx(base[i]));
+    var g = (night ? WX_GRAY_N : WX_GRAY_D)[kind];
+    /* 天顶往灰里和多一些、近处少一些：再糟的天气，窗的下沿也要比上头亮——天才有「往下去」的层次。 */
+    if (g) for (i = 0; i < sky.length; i++) sky[i] = cmix(sky[i], hx(g[0]), g[1] * (i === 0 ? .86 : (i === sky.length - 1 ? .72 : 1)));
+    if (kind === 'spring' && !night) sky[sky.length - 1] = cmix(sky[sky.length - 1], hx('#f9dfe5'), .55);
+    var body = BODY_COL[period], cl = CLOUD_COL[period], cw = CLOUD_WX[kind];
+    var lit = hx(cl[0]), shade = hx(cl[1]);
+    if (cw) { lit = hx(cw[night ? 2 : 0]); shade = hx(cw[night ? 3 : 1]); }
+    var sunA = night ? 0 : pick(SUN_A, kind, 1);
+    var star = pick({ night: 1, clear: 1, sunset: .9, spring: .9, cloudy: .5, afterrain: .75, snow: .3, fog: .2, rain: .07, storm: .04 }, kind, 1);
+    return {
+      kind: kind, period: period, night: night, sky: sky, stops: SKY_STOP[period],
+      lit: lit, shade: shade, glow: hx(body[0]), disc: hx(body[1]),
+      spot: cmix(hx(body[0]), [255, 255, 255], .35),                 /* 暖光斑：比光晕再淡一档 */
+      sunA: sunA, discA: sunA, glowA: sunA ? 1 : (kind === 'cloudy' ? .45 : 0),
+      star: night ? star : 0,
+      ink: cmix(hx(night ? '#1a1e4a' : '#57758f'), sky[0], .25)       /* 鸟那一笔 */
+    };
+  }
+  /* 云 sprite：圆头、平底的奶白云——扁平插画那种「软」云。
+     几个大小不一的圆叠出鼓包（中间的最高最胖、两头的矮），平底以下裁掉；
+     先整朵铺云腹的影色，再把同一组圆整体往上挪一点、只在云身里铺亮面（source-atop），
+     每个鼓包下面就各露出一片月牙影，连起来是一条云腹的影。
+     亮面与影的交界 blur 一点点（软萌，不要硬边）；按 2 倍画也按 2 倍存——画到 dpr 2 的窗上
+     差不多一比一，轮廓才是脆的（缩回 1 倍再放大会糊成一团）。
+     回的不只是画布，还有「有内容的那一块」（x0/y0/pw/ph 是 sprite 像素，w/h 是逻辑数）——每帧只拷这一块。 */
+  function cloudSprite(seed, lit, shade, cache) {
+    var key = seed + '|' + css(lit) + '|' + css(shade);
+    if (cache[key]) return cache[key];
+    var q = rng(seed * 7331 + 71), i, j;
+    var BW = 300, BH = 140, base = 116, SS = 2;
+    var n = 3 + Math.floor(q() * 3), tall = q(), L = [], prev = null, mid, r, y, px;
+    for (i = 0; i < n; i++) {
+      mid = 1 - Math.abs((i + .5) / n - .5) * 2;                 /* 中间 1、两头 0 */
+      r = 18 + mid * 24 + q() * 6;                                /* 中间鼓包大、两端小 */
+      y = base - r * (.72 + mid * (.10 + tall * .28) + q() * .06);
+      px = prev ? prev.x + (prev.r + r) * (.52 + q() * .10) : 26 + r;  /* 大幅重叠，连成一片 */
+      L.push({ x: px, y: y, r: r });
+      prev = L[i];
+    }
+    var top = base;
+    for (i = 0; i < n; i++) top = Math.min(top, L[i].y - L[i].r);
+    var body = mkRaw(BW * SS, BH * SS), bx = body.x;
+    bx.setTransform(SS, 0, 0, SS, 0, 0);
+    bx.save();
+    bx.beginPath(); bx.rect(0, 0, BW, base); bx.clip();           /* 平底 */
+    function union(cx2, lift) {                                   /* 一片云：宽扁底座＋连绵鼓包；lift>0 整体上挪 */
+      var UP = lift * 22;
+      var bx0 = L[0].x - L[0].r, bx1 = prev.x + prev.r;
+      var ecx = (bx0 + bx1) / 2, erx = (bx1 - bx0) / 2 * .96, ecy = base - 12 - UP;
+      cx2.beginPath();
+      cx2.moveTo(ecx + erx, ecy);
+      cx2.ellipse(ecx, ecy, erx, 20, 0, 0, 6.2832);             /* 宽扁底座：把各鼓包下半连成一条云身 */
+      for (j = 0; j < n; j++) {
+        cx2.moveTo(L[j].x + L[j].r, L[j].y - UP);
+        cx2.arc(L[j].x, L[j].y - UP, L[j].r, 0, 6.2832);
+      }
+    }
+    union(bx, 0);
+    bx.fillStyle = css(shade); bx.fill();
+    var t = mkRaw(BW * SS, BH * SS), tx = t.x;                    /* 亮面：整体上提，底下的影就露出来了 */
+    tx.setTransform(SS, 0, 0, SS, 0, 0);
+    union(tx, .30);
+    var lg = tx.createLinearGradient(0, top - 4, 0, base);
+    lg.addColorStop(0, css(cmix(lit, [255, 255, 255], .55)));
+    lg.addColorStop(.62, css(lit));
+    lg.addColorStop(1, css(lit));
+    tx.fillStyle = lg; tx.fill();
+    var t2 = mkRaw(BW * SS, BH * SS);
+    try { t2.x.filter = 'blur(' + (1.7 * SS).toFixed(1) + 'px)'; } catch (e) {}
+    t2.x.drawImage(t.c, 0, 0);
+    bx.globalCompositeOperation = 'source-atop';
+    bx.drawImage(t2.c, 0, 0, BW, BH);
+    bx.globalCompositeOperation = 'source-over';
+    bx.restore();
+    var x0 = Math.max(0, Math.floor(L[0].x - L[0].r) - 1), x1 = Math.min(BW, Math.ceil(prev.x + prev.r) + 1);
+    var y0 = Math.max(0, Math.floor(top) - 1);
+    return (cache[key] = { c: body.c, x0: x0 * SS, y0: y0 * SS, pw: (x1 - x0) * SS, ph: (base - y0) * SS, w: x1 - x0, h: base - y0 });
+  }
+  function buildScene(kind, period, fallback) {
+    var r = rng(((sceneSeed * 2654435761) >>> 0) + (fallback ? 97 : 3) + 1);
+    var P = scenePalette(kind, period);
+    var s = S = { kind: kind, period: period, P: P, fallback: !!fallback, clouds: [], stars: [], spots: [], mist: [],
+      birds: null, shoot: null, moonL: null, frame: 0, cost: 0, lite: false };
+    var i, lowBody = period === 'morning' || period === 'dusk', right = r() < .5;
+    s.lowBody = lowBody;
+    /* 日／月：清晨与傍晚又大又低（挨着窗的下沿），午后挂在上头，夜里月牙在中天偏上。
+       2026-12-22：窗户中间那条竖线已整条删掉（改成一整扇玻璃），日月不必再躲中缝，位置回到自由布局。 */
+    var b = s.body = { x: W * .5, y: H * .2, r: W * .082 };
+    if (period === 'morning') { b.r = W * .100; b.x = W * (.30 + r() * .40); b.y = H * (.55 + r() * .07); }
+    else if (period === 'dusk') { b.r = W * .110; b.x = W * (.30 + r() * .40); b.y = H * (.57 + r() * .07); }
+    else if (period === 'night') { b.r = W * .072; b.x = W * (right ? .64 + r() * .16 : .20 + r() * .16); b.y = H * (.12 + r() * .12); }
+    else { b.x = W * (right ? .62 + r() * .16 : .22 + r() * .16); b.y = H * (.13 + r() * .10); }
+    s.sunRight = b.x > W * .5;
+
+    /* ① 渐变天（静态）：天顶→半空→近处奶白；日月身后那一大片柔光烤在天里（活着的那一小圈在 paintBody 里呼吸）。 */
+    var sky = mkLayer(W, H, 1), sx = sky.x, g = sx.createLinearGradient(0, 0, 0, H), k;
+    for (i = 0; i < P.sky.length; i++) g.addColorStop(P.stops[i], css(P.sky[i]));
+    sx.fillStyle = g; sx.fillRect(0, 0, W, H);
+    if (P.glowA > 0) {
+      sx.save();
+      sx.globalCompositeOperation = 'screen';
+      var gr = sx.createRadialGradient(b.x, b.y, 0, b.x, b.y, Math.max(W, H) * (lowBody ? .80 : .56));
+      gr.addColorStop(0, css(P.glow, (lowBody ? .48 : .40) * P.glowA));
+      gr.addColorStop(.30, css(P.glow, .15 * P.glowA));
+      gr.addColorStop(1, css(P.glow, 0));
+      sx.fillStyle = gr; sx.fillRect(0, 0, W, H);
+      sx.restore();
+    }
+    s.skyL = sky;
+
+    /* ② 月牙：满月画在单独一层上，再用一枚偏开的圆 destination-out 挖掉——挖完把暗面
+       补一层极淡的地照。另起一层是为了不把光晕一起挖掉（光晕在 paintBody 里现画）。 */
+    if (P.night && (kind === 'night' || kind === 'clear')) {
+      var side = Math.ceil(b.r * 2 + 4), ml = mkLayer(side, side, dpr), mx = ml.x, mc2 = side / 2, sd = r() < .5 ? -1 : 1;
+      mx.beginPath(); mx.arc(mc2, mc2, b.r, 0, 6.2832); mx.clip();
+      mx.fillStyle = css(P.disc);
+      mx.beginPath(); mx.arc(mc2, mc2, b.r, 0, 6.2832); mx.fill();
+      mx.globalCompositeOperation = 'destination-out';
+      mx.beginPath(); mx.arc(mc2 + b.r * .40 * sd, mc2 - b.r * .10, b.r * 1.02, 0, 6.2832); mx.fill();
+      mx.globalCompositeOperation = 'source-over';
+      mx.fillStyle = 'rgba(214,214,240,.16)';
+      mx.beginPath(); mx.arc(mc2 + b.r * .40 * sd, mc2 - b.r * .10, b.r * 1.02, 0, 6.2832); mx.fill();
+      s.moonL = ml;
+    }
+    s.showBody = P.night ? !!s.moonL : P.discA > 0;
+
+    /* ③ 云：按天气给几张；远的更小更淡更慢（往天色里和一点＝离得远），近的又大又白跑在前头。
+       起手两件事：别把太阳／月亮盖住（日月在上面，近云就全待在它下面；日落挨着窗下沿，云就全待在它上面），
+       云和云也别叠成一团——挑十次，挑不着就随它（云飘过太阳本来就好看）。 */
+    var plan = CLOUD_PLAN[kind] || [2, 1], dir = r() < .5 ? 1 : -1;
+    var speed = kind === 'storm' ? 2.6 : (kind === 'rain' ? 1.5 : (wxType === 'wind' ? 2.4 : 1));
+    var farLit = cmix(P.lit, P.sky[1], .22), farShade = cmix(P.shade, P.sky[1], .30), cache = {};
+    var bx0 = b.x - b.r * 1.9, bx1 = b.x + b.r * 1.9, by0 = b.y - b.r * 1.9, by1 = b.y + b.r * 1.9;
+    for (i = 0; i < plan[0] + plan[1]; i++) {
+      var far = i >= plan[0];
+      var cw = W * (far ? .22 + r() * .13 : .36 + r() * .24);
+      var spr = cloudSprite(1 + Math.floor(r() * 7), far ? farLit : P.lit, far ? farShade : P.shade, cache);
+      var ch = spr.h * cw / spr.w;
+      var yTop = far ? H * .05 : (lowBody ? H * .06 : Math.max(H * .30, s.showBody ? by1 : 0));
+      var yBot = Math.max(yTop, Math.min((far ? H * .58 : H * .88) - ch, s.showBody && (lowBody || far) ? by0 - ch : H));
+      var cy = yTop, cx = 0, k3, k4, bad, ox, oy, o;
+      for (k3 = 0; k3 < 10; k3++) {
+        cx = -cw * .3 + r() * (W - cw * .4);
+        cy = yTop + r() * Math.max(2, yBot - yTop);
+        bad = s.showBody && !(cx + cw < bx0 || cx > bx1) && !(cy + ch < by0 || cy > by1);
+        for (k4 = 0; k4 < s.clouds.length && !bad; k4++) {
+          o = s.clouds[k4];
+          if (o.far !== far) continue;
+          ox = Math.min(cx + cw, o.x + o.w) - Math.max(cx, o.x);
+          oy = Math.min(cy + ch, o.y + o.h) - Math.max(cy, o.y);
+          if (ox > Math.min(cw, o.w) * .34 && oy > Math.min(ch, o.h) * .34) bad = true;
+        }
+        if (!bad) break;
+      }
+      if (bad && s.showBody) {                              /* 十次都没挑着：按日月的上下左右硬塞到一侧 */
+        if (by0 - ch >= yTop) cy = yTop;
+        else if (by1 <= (far ? H * .58 : H * .88) - ch) cy = by1 + 2;
+        else cx = bx0 >= W - bx1 ? bx0 - cw - 2 : bx1 + 2;
+      }
+      s.clouds.push({ spr: spr, far: far, x: cx, y: cy, w: cw, h: ch,
+        v: (far ? 7 + r() * 4 : 16 + r() * 10) * speed * dir,
+        a: pick({ night: .94, fog: .55 }, kind, 1) * (far ? .88 : 1), ph: r() * 6.2832, bob: far ? 1.5 : 3 });
+    }
+    /* 暖光斑：晴天、日落、春日、雨后、多云才有的几团淡黄，慢慢往上飘——「一点阳光」。 */
+    if (!P.night && P.glowA > 0) {
+      var sn2 = kind === 'clear' ? 4 : 3;
+      for (i = 0; i < sn2; i++)
+        s.spots.push({ x: r() * W, y: H * (.18 + r() * .68), r: W * (.11 + r() * .13), v: 5 + r() * 8, ph: r() * 6.2832, a: (.10 + r() * .09) * P.glowA });
+      s.spotL = mkLayer(64, 64, 1);
+      var sg = s.spotL.x.createRadialGradient(32, 32, 2, 32, 32, 31);
+      sg.addColorStop(0, css(P.spot, .85)); sg.addColorStop(.55, css(P.spot, .34)); sg.addColorStop(1, css(P.spot, 0));
+      s.spotL.x.fillStyle = sg; s.spotL.x.fillRect(0, 0, 64, 64);
+    }
+    /* 星：夜里撒一把小星，越靠天顶越亮；另有几颗四角的大星一眨一眨。 */
+    if (P.night) {
+      var sn = Math.round((70 + r() * 40) * P.star), syMax = H * .82;
+      for (i = 0; i < sn; i++) {
+        var sy = Math.pow(r(), 1.25) * syMax;
+        s.stars.push({ x: r() * W, y: sy, r: .45 + Math.pow(r(), 2.2) * 1.0, b: .5 + .5 * (1 - sy / syMax), ph: r() * 6.2832, sp: .9 + r() * 1.6, big: false });
+      }
+      if (P.star > .3) {
+        s.starL = mkLayer(32, 32, 2);
+        var kx = s.starL.x;
+        kx.fillStyle = '#ffffff';
+        kx.beginPath(); kx.moveTo(16, 1);
+        kx.quadraticCurveTo(17.6, 14.4, 31, 16); kx.quadraticCurveTo(17.6, 17.6, 16, 31);
+        kx.quadraticCurveTo(14.4, 17.6, 1, 16); kx.quadraticCurveTo(14.4, 14.4, 16, 1);
+        kx.fill();
+        for (i = 0; i < 7; i++) s.stars.push({ x: r() * W, y: r() * H * .62, r: 2.6 + r() * 1.8, b: .9, ph: r() * 6.2832, sp: .7 + r() * .9, big: true });
+      }
+    }
+    /* 鸟群：白天、不糟的天气才掠过一队（小小几笔，给一点生活气息）。 */
+    if (!P.night && kind !== 'rain' && kind !== 'storm' && kind !== 'fog' && kind !== 'snow' && r() < (kind === 'clear' || kind === 'spring' || kind === 'afterrain' ? .6 : .3)) {
+      var bn = 3 + Math.floor(r() * 3), list = [], dr = r() < .5 ? 1 : -1;
+      for (i = 0; i < bn; i++) list.push({ dx: -i * (8 + r() * 5) * dr, dy: (i % 2 ? -1 : 1) * i * (2.5 + r() * 2), s: (2.6 + r() * 1.4) * Math.max(.8, W / 370), ph: r() * 6.2832 });
+      s.birds = { x: W * (.22 + r() * .56), y: H * (.13 + r() * .15), vx: dr * (16 + r() * 8), list: list };
+    }
+    /* 薄纱：雾天四道横着慢慢挪的奶白纱。 */
+    if (kind === 'fog') {
+      if (!mistSpr) {
+        mistSpr = mkLayer(256, 64, 1);
+        var msg = mistSpr.x.createRadialGradient(128, 32, 4, 128, 32, 126);
+        msg.addColorStop(0, 'rgba(255,255,255,.9)'); msg.addColorStop(1, 'rgba(255,255,255,0)');
+        mistSpr.x.fillStyle = msg;
+        mistSpr.x.beginPath(); mistSpr.x.ellipse(128, 32, 124, 30, 0, 0, 6.2832); mistSpr.x.fill();
+      }
+      for (i = 0; i < 4; i++) s.mist.push({ x: r() * W * 2 - W * .5, y: H * (.04 + i * .21 + r() * .06), w: W * (1.0 + r() * .7), h: H * (.10 + r() * .07),
+        v: (10 + r() * 14) * (r() < .5 ? -1 : 1), a: .26 + r() * .12, ph: r() * 6.2832 });
+    }
+    s.rainbow = kind === 'afterrain';
+    return s;
+  }
+  /* 图片档没照片（或字节丢了）：拿一幅晴窗景垫底，时段跟真实钟点走
+     （again(null, period) 钉过时段的就按钉的来——实拍与量具要确定性）。 */
+  function ensureFallback() {
+    if (S && S.fallback) return;
+    var h = new Date().getHours(), p = forcedPeriod;
+    forcedPeriod = '';
+    if (PERIODS.indexOf(p) < 0) p = h >= 5 && h < 10 ? 'morning' : h < 16 ? 'afternoon' : h < 19 ? 'dusk' : 'night';
+    buildScene('clear', p, true);
+  }
+  function updateScene(dt, t) {
+    var s = S;
+    if (!s) return;
+    var i, c;
+    for (i = 0; i < s.clouds.length; i++) {
+      c = s.clouds[i];
+      c.x += c.v * dt;
+      if (c.x > W + 6) c.x = -c.w - 6; else if (c.x < -c.w - 10) c.x = W + 4;
+    }
+    for (i = 0; i < s.spots.length; i++) {
+      var sp = s.spots[i];
+      sp.x += sp.v * .7 * dt; sp.y -= sp.v * .35 * dt;
+      if (sp.x - sp.r > W) sp.x = -sp.r;
+      if (sp.y + sp.r < 0) sp.y = H + sp.r;
+    }
+    if (s.birds) {
+      s.birds.x += s.birds.vx * dt;
+      if (s.birds.x > W + 70) s.birds.x = -70; else if (s.birds.x < -70) s.birds.x = W + 70;
+    }
+    for (i = 0; i < s.mist.length; i++) {
+      var m = s.mist[i];
+      m.x += m.v * dt;
+      if (m.x - m.w > W * .6) m.x = -m.w * 1.4; else if (m.x + m.w * .2 < -W * .6) m.x = W * 1.1;
+    }
+    if (s.stars.length && s.P.star > .6) {         /* 流星：晴夜隔几秒划一颗 */
+      if (!s.shoot && t > .5 && Math.random() < dt * .42) {
+        var dir = Math.random() < .5 ? 1 : -1;
+        s.shoot = { x: W * (.2 + Math.random() * .6), y: H * (.03 + Math.random() * .13), ang: dir * (.42 + Math.random() * .4), len: W * (.20 + Math.random() * .10), age: 0 };
+      }
+      if (s.shoot) {
+        s.shoot.age += dt;
+        if (s.shoot.age > .8) s.shoot = null;
+      }
+    }
+  }
+  /* 一帧一整张。次序＝远近：静态天 → 星／日月／虹 → 远云 → 近云 → 暖光斑 → 鸟 → 薄纱 → 雷闪。
+     末尾记一笔记时：低端机上窗景不该跟冷启动解析抢主线程——连续几帧超过 30ms 就降到 lite
+     （远云隔一画一、光斑隔一画一、薄纱隔一画一、大星的十字不画），画面元素一个不少。 */
+  function paintScene(t) {
+    var s = S;
+    if (!s || !octx) return;
+    var x = octx, i, pass, t0 = performance.now(), lite = s.lite;
+    s.frame++;
+    x.globalAlpha = 1;
+    x.drawImage(s.skyL.c, 0, 0, W, H);
+    if (s.stars.length) paintStars(x, s, t);
+    paintBody(x, s, t);
+    if (s.rainbow) paintRainbow(x, s, t);
+    for (pass = 1; pass >= 0; pass--) {             /* 先画远云 */
+      for (i = 0; i < s.clouds.length; i++) {
+        var c = s.clouds[i];
+        if (!!c.far !== !!pass) continue;
+        if (lite && pass && (i + s.frame) % 2) continue;
+        var spr = c.spr, k = c.w / spr.w;
+        x.globalAlpha = c.a;
+        x.drawImage(spr.c, spr.x0, spr.y0, spr.pw, spr.ph, c.x, c.y + Math.sin(t * .55 + c.ph) * c.bob, spr.w * k, spr.h * k);
+      }
+    }
+    x.globalAlpha = 1;
+    for (i = 0; i < s.spots.length; i++) {
+      if (lite && (i + s.frame) % 2) continue;
+      var sp = s.spots[i];
+      x.globalAlpha = sp.a * (.72 + .28 * Math.sin(t * .8 + sp.ph));
+      x.drawImage(s.spotL.c, sp.x - sp.r, sp.y - sp.r, sp.r * 2, sp.r * 2);
+    }
+    x.globalAlpha = 1;
+    if (s.birds) paintBirds(x, s, t);
+    for (i = 0; i < s.mist.length; i++) {
+      if (lite && (i + s.frame) % 2) continue;
+      var m = s.mist[i];
+      x.globalAlpha = m.a * (.84 + .16 * Math.sin(t * .6 + m.ph));
+      x.drawImage(mistSpr.c, m.x - m.w / 2 + Math.sin(t * .18 + m.ph) * 10, m.y, m.w, m.h);
+    }
+    x.globalAlpha = 1;
+    if (stormFlash > 0 && s.kind === 'storm') {    /* 雷闪：两记，先亮后余 */
+      var fl2 = stormFlash * .13 + Math.max(0, Math.sin(stormFlash * 6.2832)) * .05;
+      x.fillStyle = 'rgba(236,242,255,' + fl2.toFixed(3) + ')';
+      x.fillRect(0, 0, W, H);
+    }
+    var cost = performance.now() - t0;
+    s.cost = s.cost ? s.cost * .75 + cost * .25 : cost;
+    if (!s.lite && s.frame > 5 && s.cost > 30) s.lite = true;
+  }
+  function paintStars(x, s, t) {
+    var i, st, tw, P = s.P;
+    x.fillStyle = '#f4f2ff';
+    x.globalAlpha = .55 * P.star;                   /* 底子：所有小星并成一笔路径，一次 fill */
+    x.beginPath();
+    for (i = 0; i < s.stars.length; i++) {
+      st = s.stars[i];
+      if (st.big) continue;
+      x.moveTo(st.x + st.r * st.b, st.y);
+      x.arc(st.x, st.y, st.r * st.b, 0, 6.2832);
+    }
+    x.fill();
+    x.beginPath();                                  /* 眨：只把「正亮到顶」的那一小半再点一遍 */
+    for (i = 0; i < s.stars.length; i++) {
+      st = s.stars[i];
+      if (st.big) continue;
+      tw = .5 + .5 * Math.sin(t * st.sp + st.ph);
+      if (tw < .55) continue;
+      x.moveTo(st.x + st.r * 1.6, st.y);
+      x.arc(st.x, st.y, st.r * (1 + tw * .6), 0, 6.2832);
+    }
+    x.globalAlpha = .85 * P.star;
+    x.fill();
+    x.globalAlpha = 1;
+    for (i = 0; i < s.stars.length; i++) {          /* 大星：一枚四角的星子，一亮一暗地缩放 */
+      st = s.stars[i];
+      if (!st.big || (s.lite && (i + s.frame) % 2)) continue;
+      tw = .5 + .5 * Math.sin(t * st.sp + st.ph);
+      var sz = st.r * (1.9 + .9 * tw);
+      x.globalAlpha = st.b * (.45 + .55 * tw) * P.star;
+      x.drawImage(s.starL.c, st.x - sz, st.y - sz, sz * 2, sz * 2);
+    }
+    x.globalAlpha = 1;
+    if (s.shoot) {
+      var sh = s.shoot, p = sh.age / .8, e = 1 - Math.pow(1 - p, 2);
+      var hx2 = sh.x + Math.cos(sh.ang) * sh.len * e, hy2 = sh.y + Math.sin(sh.ang) * sh.len * e;
+      var tx = hx2 - Math.cos(sh.ang) * sh.len * .38, ty = hy2 - Math.sin(sh.ang) * sh.len * .38;
+      var sg = x.createLinearGradient(tx, ty, hx2, hy2);
+      var sa = Math.sin(p * 3.1416) * .9;
+      sg.addColorStop(0, 'rgba(238,243,255,0)'); sg.addColorStop(1, 'rgba(255,255,255,' + sa.toFixed(3) + ')');
+      x.strokeStyle = sg; x.lineWidth = 1.3; x.lineCap = 'round';
+      x.beginPath(); x.moveTo(tx, ty); x.lineTo(hx2, hy2); x.stroke();
+    }
+  }
+  function paintBody(x, s, t) {
+    var P = s.P, b = s.body, breath = .92 + .08 * Math.sin(t * 1.2);
+    if (P.night) {
+      if (!s.moonL) return;
+      var pad = b.r * 4.2;
+      var hg = x.createRadialGradient(b.x, b.y, b.r, b.x, b.y, pad);
+      hg.addColorStop(0, 'rgba(224,228,252,' + (.30 * breath).toFixed(3) + ')');
+      hg.addColorStop(1, 'rgba(200,206,246,0)');
+      x.fillStyle = hg; x.fillRect(b.x - pad, b.y - pad, pad * 2, pad * 2);
+      x.drawImage(s.moonL.c, b.x - s.moonL.w / 2, b.y - s.moonL.h / 2, s.moonL.w, s.moonL.h);
+      return;
+    }
+    if (!P.discA) return;
+    /* 太阳：一轮淡黄的圆＋外面一圈平平的柔光环＋一大片呼吸的光晕（大片的那一层烤在 skyL 里）。 */
+    var core = b.r * (s.lowBody ? 4.0 : 3.2) * breath;
+    var cg = x.createRadialGradient(b.x, b.y, b.r * .6, b.x, b.y, core);
+    cg.addColorStop(0, css(P.glow, .44)); cg.addColorStop(1, css(P.glow, 0));
+    x.fillStyle = cg; x.fillRect(b.x - core, b.y - core, core * 2, core * 2);
+    x.fillStyle = css(P.glow, .30);
+    x.beginPath(); x.arc(b.x, b.y, b.r * 1.42, 0, 6.2832); x.fill();
+    var dg = x.createRadialGradient(b.x - b.r * .2, b.y - b.r * .2, 0, b.x, b.y, b.r);
+    dg.addColorStop(0, css(cmix(P.disc, [255, 255, 255], .6))); dg.addColorStop(1, css(P.disc));
+    x.fillStyle = dg; x.beginPath(); x.arc(b.x, b.y, b.r, 0, 6.2832); x.fill();
+  }
+  function paintRainbow(x, s, t) {
+    var cols = ['#f3bcbc', '#f6d3ae', '#f4ecb6', '#c6e5c9', '#bcdcef', '#d5c9ec'];
+    var a = Math.min(1, t / 1.4) * .22 * (.82 + .18 * Math.sin(t * .7)), R = W * .62, cx = W * .5, cy = H * .80, i, k;
+    x.save();
+    x.lineCap = 'round';
+    for (k = 0; k < 2; k++) {                      /* 两遍由宽到窄叠出柔边 */
+      x.globalAlpha = a * [.6, 1][k];
+      x.lineWidth = W * [.026, .010][k];
+      for (i = 0; i < cols.length; i++) {
+        x.strokeStyle = cols[i];
+        x.beginPath(); x.arc(cx, cy, R - i * W * .012, Math.PI * 1.03, Math.PI * 1.97); x.stroke();
+      }
+    }
+    x.restore();
+  }
+  function paintBirds(x, s, t) {
+    var bd = s.birds, i, o, flap, wy;
+    x.strokeStyle = css(s.P.ink, .62);
+    x.lineWidth = 1.1; x.lineCap = 'round';
+    for (i = 0; i < bd.list.length; i++) {
+      o = bd.list[i];
+      flap = Math.sin(t * 11 + o.ph);
+      wy = o.s * (.22 + .42 * flap);
+      x.beginPath();
+      x.moveTo(bd.x + o.dx - o.s, bd.y + o.dy - wy);
+      x.quadraticCurveTo(bd.x + o.dx - o.s * .42, bd.y + o.dy + o.s * .16, bd.x + o.dx, bd.y + o.dy);
+      x.quadraticCurveTo(bd.x + o.dx + o.s * .42, bd.y + o.dy + o.s * .16, bd.x + o.dx + o.s, bd.y + o.dy - wy);
+      x.stroke();
+    }
+  }
+  /* 窗外那一幅现在长什么样（2026-12-20 量具对图用）：on＝窗景在不在画、kind/period、
+     云（近／远）、星与大星、日月、暖光斑、薄纱、虹、鸟各几件。 */
+  function sceneView() {
+    var s = S;
+    if (!s) return { on: false };
+    var far = 0, spark = 0, i, boxes = [];
+    for (i = 0; i < s.clouds.length; i++) {
+      if (s.clouds[i].far) far++;
+      boxes.push([Math.round(s.clouds[i].x), Math.round(s.clouds[i].y), Math.round(s.clouds[i].w), Math.round(s.clouds[i].h)]);
+    }
+    for (i = 0; i < s.stars.length; i++) if (s.stars[i].big) spark++;
+    return { on: sceneOn, kind: s.kind, period: s.period, fallback: s.fallback, night: s.P.night,
+      w: W, h: H, clouds: s.clouds.length, nearClouds: s.clouds.length - far, farClouds: far, cloudBoxes: boxes,
+      stars: s.stars.length, sparkles: spark, moon: !!s.moonL, sun: !s.P.night && s.P.discA > 0,
+      spots: s.spots.length, veils: s.mist.length, rainbow: !!s.rainbow,
+      birds: s.birds ? s.birds.list.length : 0, petals: petals.length, flakes: flakes.length, rain: wxParts.length,
+      frame: s.frame, lite: s.lite, cost: Math.round(s.cost),
+      body: { x: Math.round(s.body.x), y: Math.round(s.body.y), r: Math.round(s.body.r) } };
+  }
+  /* ---------- 窗外：随机抽中的那张照片（没抽到＝窗景垫底＋引导）----------
      照片直出、不裁色相（放进来的是谁的照片就是谁的），只做两件小事：
      ① 铺满窗（cover，2026-11-28 用户拍板「窗内铺满、保留窗框」——不拉伸，
         按原比例放大到盖住整扇窗，多出来的部分裁掉；方形图会裁掉左右两边）；
@@ -664,154 +1137,33 @@
     hide(true);
     XZ.openBootPic();
   }
-  function scenePalette() {
-    var k = wxKindType, p = periodType;
-    if (k === 'night') p = 'night';
-    if (k === 'sunset') p = 'dusk';
-    var o = {
-      clear:   { top: '#8fb6d2', bottom: '#e8f0f2', ground: '#b9c2c3', ink: '#65747c' },
-      cloudy:  { top: '#a7b4bc', bottom: '#e3e7e8', ground: '#aeb7b9', ink: '#66737a' },
-      rain:    { top: '#718896', bottom: '#c5d0d4', ground: '#89979d', ink: '#4f606a' },
-      storm:   { top: '#4f5d69', bottom: '#9aa7ae', ground: '#66757d', ink: '#3f4d57' },
-      snow:    { top: '#aab9c4', bottom: '#eef2f3', ground: '#e7ecee', ink: '#74838c' },
-      sunset:  { top: '#8f7f96', bottom: '#f2bd9f', ground: '#a99791', ink: '#6f6068' },
-      night:   { top: '#1d2938', bottom: '#52616e', ground: '#35434d', ink: '#26343f' },
-      fog:     { top: '#b7c0c4', bottom: '#e2e6e6', ground: '#b5bdbc', ink: '#748084' },
-      afterrain:{ top: '#7fa6bd', bottom: '#dbe9e9', ground: '#9dafb2', ink: '#58717d' },
-      spring:  { top: '#9fc3d2', bottom: '#edf2e8', ground: '#a9bea4', ink: '#5f7868' }
-    }[k] || { top: '#9fb9c9', bottom: '#e6ecec', ground: '#b4bfbe', ink: '#65757b' };
-    if (p === 'morning') {
-      o.top = k === 'night' ? o.top : '#b8ced8';
-      o.bottom = k === 'night' ? o.bottom : '#f4ece0';
-    } else if (p === 'dusk' && k !== 'sunset' && k !== 'night') {
-      o.top = '#9a8e9f'; o.bottom = '#efc3a8';
-    } else if (p === 'night' && k !== 'night') {
-      o.top = '#263443'; o.bottom = '#65737d'; o.ground = '#3f4d55'; o.ink = '#2b3943';
-    }
-    return o;
-  }
-  function paintSceneBackdrop() {
-    var P = scenePalette(), hy = H * .64, i, x, y, w, h;
-    var sky = bctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, P.top); sky.addColorStop(.62, P.bottom); sky.addColorStop(1, P.ground);
-    bctx.fillStyle = sky; bctx.fillRect(0, 0, W, H);
-
-    /* 天光：太阳/月亮与一层很柔的方向光。 */
-    var night = periodType === 'night' || wxKindType === 'night';
-    var cx = W * (.68 + Math.sin(sceneSeed * 1.7) * .08);
-    var cy = H * (wxKindType === 'sunset' ? .43 : (night ? .20 : .18));
-    var rg = bctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(W, H) * .34);
-    rg.addColorStop(0, night ? 'rgba(226,236,245,.40)' : (wxKindType === 'sunset' ? 'rgba(255,215,170,.62)' : 'rgba(255,248,220,.58)'));
-    rg.addColorStop(1, 'rgba(255,255,255,0)');
-    bctx.fillStyle = rg; bctx.fillRect(0, 0, W, H);
-    bctx.fillStyle = night ? '#e8eef2' : (wxKindType === 'sunset' ? '#ffd4a3' : '#fff7dc');
-    bctx.beginPath(); bctx.arc(cx, cy, night ? 13 : 16, 0, 6.284); bctx.fill();
-    if (night) {
-      bctx.fillStyle = P.top;
-      bctx.beginPath(); bctx.arc(cx + 6, cy - 4, 12, 0, 6.284); bctx.fill();
-    }
-
-    /* 远处楼房：同一套剪影，只随天色换墨色。 */
-    bctx.fillStyle = P.ink;
-    bctx.globalAlpha = night ? .42 : .20;
-    x = -8;
-    i = 0;
-    while (x < W + 10) {
-      w = 22 + ((i * 17 + sceneSeed * 31) % 26);
-      h = 28 + ((i * 23 + sceneSeed * 47) % 58);
-      bctx.fillRect(x, hy - h, w, h + 8);
-      bctx.globalAlpha = (night ? .30 : .16);
-      bctx.fillStyle = '#f4ead2';
-      for (y = hy - h + 8; y < hy - 5; y += 12) {
-        for (var xx = x + 5; xx < x + w - 4; xx += 10) bctx.fillRect(xx, y, 3, 5);
-      }
-      bctx.fillStyle = P.ink;
-      bctx.globalAlpha = night ? .42 : .20;
-      x += w + 5; i++;
-    }
-    bctx.globalAlpha = 1;
-
-    /* 街道与人行道：雨后有湿地反光，雪天铺白。 */
-    var road = bctx.createLinearGradient(0, hy, 0, H);
-    road.addColorStop(0, P.ground);
-    road.addColorStop(1, night ? '#26333c' : (wxKindType === 'snow' ? '#dfe6e8' : '#8f9b9e'));
-    bctx.fillStyle = road; bctx.fillRect(0, hy, W, H - hy);
-    bctx.fillStyle = night ? 'rgba(230,238,242,.10)' : 'rgba(255,255,255,.26)';
-    bctx.beginPath();
-    bctx.moveTo(W * .44, hy); bctx.lineTo(W * .56, hy);
-    bctx.lineTo(W * .86, H); bctx.lineTo(W * .12, H); bctx.closePath(); bctx.fill();
-    bctx.strokeStyle = night ? 'rgba(235,242,246,.14)' : 'rgba(255,255,255,.34)';
-    bctx.lineWidth = 1;
-    for (i = 0; i < 5; i++) {
-      y = hy + 12 + i * i * 5;
-      bctx.beginPath(); bctx.moveTo(W * .18 - i * 4, y); bctx.lineTo(W * .82 + i * 4, y); bctx.stroke();
-    }
-
-    /* 两侧树：春日有绿冠，雪天枝头落雪，其余只留安静剪影。 */
-    for (i = 0; i < 4; i++) {
-      x = i < 2 ? W * (.06 + i * .10) : W * (.78 + (i - 2) * .11);
-      var ty = hy + 6 + (i % 2) * 8;
-      bctx.strokeStyle = P.ink; bctx.lineWidth = 3; bctx.globalAlpha = .55;
-      bctx.beginPath(); bctx.moveTo(x, ty); bctx.lineTo(x, ty - 54 - i * 4); bctx.stroke();
-      if (wxKindType === 'spring') {
-        bctx.fillStyle = i % 2 ? '#7f9f7d' : '#93ae86'; bctx.globalAlpha = .72;
-        bctx.beginPath(); bctx.arc(x - 8, ty - 58, 18, 0, 6.284); bctx.arc(x + 9, ty - 64, 20, 0, 6.284); bctx.fill();
-      } else if (wxKindType === 'snow') {
-        bctx.strokeStyle = '#eef3f4'; bctx.lineWidth = 2; bctx.globalAlpha = .8;
-        bctx.beginPath(); bctx.moveTo(x - 12, ty - 52); bctx.lineTo(x + 13, ty - 58); bctx.stroke();
-      }
-    }
-    bctx.globalAlpha = 1;
-
-    /* 湿地反光：几条竖着的淡色，不要画成镜子。 */
-    if (wxKindType === 'rain' || wxKindType === 'storm' || wxKindType === 'afterrain') {
-      bctx.fillStyle = night ? 'rgba(210,226,236,.10)' : 'rgba(240,247,249,.20)';
-      for (i = 0; i < 16; i++) {
-        x = (i * 47 + sceneSeed * 29) % W;
-        y = hy + 12 + ((i * 31) % Math.max(20, H - hy - 20));
-        bctx.fillRect(x, y, 1 + (i % 3), 8 + (i % 4) * 5);
-      }
-    }
-    /* 玻璃外的柔焦暗角，让窗框与景色分开。 */
-    var vg = bctx.createRadialGradient(W * .5, H * .44, Math.min(W, H) * .30,
-                                      W * .5, H * .48, Math.max(W, H) * .76);
-    vg.addColorStop(0, 'rgba(20,28,34,0)');
-    vg.addColorStop(1, night ? 'rgba(10,16,22,.36)' : 'rgba(40,50,56,.16)');
-    bctx.fillStyle = vg; bctx.fillRect(0, 0, W, H);
-  }
-
   function paintBackdrop() {
-    if (!bctx) return;
-    bctx.clearRect(0, 0, W, H);
-    if (bootMode === 'scene') {
-      paintSceneBackdrop();
+    if (!octx) return;
+    if (bootMode === 'scene' || !(picImg && picImg.width && picImg.height)) {
+      /* 窗景：scene 档，或图片档没照片／字节丢了——2026-12-20 起不再铺一张中性灰纸，
+         拿一幅晴窗景垫底（时段跟真实钟点走），引导条浮在上面照旧可点。
+         窗外整张交给 paintScene 逐帧画，这里只负责铺第一帧。 */
+      if (bootMode !== 'scene') ensureFallback();
+      sceneOn = true;
+      paintScene(0);
       paintGuide();
-      if (out && octx) octx.drawImage(backdrop, 0, 0, W, H);
       return;
     }
-    if (picImg && picImg.width && picImg.height) {
-      /* cover：按原比例放大到盖满整扇窗，多出的边裁掉（绝不等比拉歪）。
-         1.02 是给 .boot-out 那层 1.03 放大留的余量，别让四边露出窗衬。 */
-      var ir = picImg.width / picImg.height, wr = W / H, dw, dh;
-      if (ir > wr) { dh = H * 1.02; dw = dh * ir; } else { dw = W * 1.02; dh = dw / ir; }
-      bctx.drawImage(picImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
-      bctx.fillStyle = isNight() ? 'rgba(6,10,18,.34)' : 'rgba(20,30,44,.12)';
-      bctx.fillRect(0, 0, W, H);
-      /* 照片档才压暗角，让雪花与窗框之间有层次；照片不染任何色相（放进来是谁的就是谁的） */
-      var vg = bctx.createRadialGradient(W * .5, H * .42, Math.min(W, H) * (.34),
-                                         W * .5, H * .45, Math.max(W, H) * .78);
-      vg.addColorStop(0, 'rgba(18,26,40,0)');
-      vg.addColorStop(1, isNight() ? 'rgba(8,12,20,.42)' : 'rgba(20,30,46,.24)');
-      bctx.fillStyle = vg; bctx.fillRect(0, 0, W, H);
-    } else {
-      /* 没传照片（也含传过但字节丢了）：窗外只留一张中性纸面＋一句引导，
-         天光／暖光／暗角／雪全撤（2026-11-26 十六改用户口径「开屏的图片删掉」）。
-         引导的字是 DOM（.boot-guide），这里只铺纸，昼夜各一档灰。 */
-      var pg = bctx.createLinearGradient(0, 0, 0, H);
-      if (isNight()) { pg.addColorStop(0, '#2c323a'); pg.addColorStop(1, '#242930'); }
-      else { pg.addColorStop(0, '#f2f4f5'); pg.addColorStop(1, '#e7eaec'); }
-      bctx.fillStyle = pg; bctx.fillRect(0, 0, W, H);
-    }
+    sceneOn = false;
+    bctx.clearRect(0, 0, W, H);
+    /* cover：按原比例放大到盖满整扇窗，多出的边裁掉（绝不等比拉歪）。
+       1.02 是给 .boot-out 那层 1.03 放大留的余量，别让四边露出窗衬。 */
+    var ir = picImg.width / picImg.height, wr = W / H, dw, dh;
+    if (ir > wr) { dh = H * 1.02; dw = dh * ir; } else { dw = W * 1.02; dh = dw / ir; }
+    bctx.drawImage(picImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    bctx.fillStyle = isNight() ? 'rgba(6,10,18,.34)' : 'rgba(20,30,44,.12)';
+    bctx.fillRect(0, 0, W, H);
+    /* 照片档才压暗角，让雪花与窗框之间有层次；照片不染任何色相（放进来是谁的就是谁的） */
+    var vg = bctx.createRadialGradient(W * .5, H * .42, Math.min(W, H) * (.34),
+                                       W * .5, H * .45, Math.max(W, H) * .78);
+    vg.addColorStop(0, 'rgba(18,26,40,0)');
+    vg.addColorStop(1, isNight() ? 'rgba(8,12,20,.42)' : 'rgba(20,30,46,.24)');
+    bctx.fillStyle = vg; bctx.fillRect(0, 0, W, H);
     paintGuide();
     /* backdrop 的像素尺寸是 W*dpr，而 octx 自带 dpr 变换；不写目标尺寸会被再放大
        一档 dpr（实测 1.5 倍），正方形图只剩中间一块——2026-11-28「比例不对」的真因。 */
@@ -854,9 +1206,11 @@
     }
     picImg = null; picRef = ''; picPool = []; dust = [];
     if (el) el.classList.remove('has-photo');
+    S = null; sceneOn = false;
     if (bootMode === 'scene') {
       sceneSeed = Math.random() * 1000;
       pickWx(); periodType = pickPeriod(); seedWeather();
+      buildScene(wxKindType, periodType, false);
       if (el) {
         el.setAttribute('data-boot-scene', wxKindType);
         el.setAttribute('data-boot-period', periodType);
@@ -871,6 +1225,7 @@
       try { if (XZ.sound && XZ.sound.splashStop) XZ.sound.splashStop(); } catch (e) {}
     }
     paintBackdrop();
+    forcedPeriod = '';                  /* 图片档的垫底窗景在上一步把它用掉了，别留给下一发 */
     if (bootMode === 'image') loadUserPic();
     var note = el.querySelector('.boot-note');
     /* 寄语上方的日期小标（2026-11-28）：窗下那片空白给一枚出处——CSS 的
@@ -1479,7 +1834,8 @@
       var note = el.querySelector('.boot-note');
       if (note) note.innerHTML = '';
       flakes = []; wxParts = []; wxBands = []; wxGlow = null;
-      drops = []; clouds = []; stars = []; petals = []; stormFlash = 0; dust = [];
+      drops = []; petals = []; stormFlash = 0; dust = [];
+      S = null; sceneOn = false;
       enter();
     }, 700);
   }
@@ -1538,12 +1894,17 @@
     parts: function () { return wxParts.length + wxBands.length + (wxGlow ? 1 : 0); },
     motion: function () {
       return wxParts.length + wxBands.length + (wxGlow ? 1 : 0) + flakes.length +
-        drops.length + clouds.length + stars.length + petals.length + dust.length;
+        drops.length + petals.length + dust.length +
+        (S ? S.clouds.length + S.stars.length + S.spots.length + S.mist.length : 0);
     },
     imageFx: function () { return dust.length + (picImg ? 1 : 0); },
+    /* 窗外那一幅现在长什么样（2026-12-20 量具对图用）：on＝窗景在不在画、kind/period、
+       云（近／远）、星与大星、日月、暖光斑、薄纱、虹、鸟各几件。 */
+    view: sceneView,
     petals: function () { return petals.length; },
-    /* 调试：重放一遍窗景（图片重抽／天气与时点重掷；传 type 可强制指定天气档）。 */
-    again: function (type) {
+    /* 调试：重放一遍窗景（图片重抽／天气与时点重掷；传 type 可强制指定天气档，
+       再传 period 钉住时段——实拍与量具用，2026-12-20）。 */
+    again: function (type, period) {
       var b = document.getElementById('boot');
       if (!b) return;
       fading = false;
@@ -1551,8 +1912,10 @@
       if (cleanupTimer) { clearTimeout(cleanupTimer); cleanupTimer = 0; }
       stopLoop();
       flakes = []; wxParts = []; wxBands = []; wxGlow = null;
-      drops = []; clouds = []; stars = []; petals = []; stormFlash = 0; dust = [];
+      drops = []; petals = []; stormFlash = 0; dust = [];
+      S = null; sceneOn = false;
       forcedWx = (WX.indexOf(type) >= 0 || WX_ALIAS[type]) ? type : '';
+      forcedPeriod = (PERIODS.indexOf(period) >= 0) ? period : '';
       b.classList.remove('boot--out');
       b.style.animation = 'none';
       mount();

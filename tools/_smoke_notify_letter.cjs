@@ -85,7 +85,8 @@ function slice(src, from, to, label) {
   ok('A5b show() 读 letter 并写进 ContentIntent',
     /String letter = o\.optString\("letter"/.test(notifierJava) &&
     /setContentIntent\(openChat\(ctx, cid, letter, nid\)\)/.test(notifierJava));
-  ok('A5c 摘要卡同样带 letter', /setContentIntent\(openChat\(ctx, cid, letter, summaryId\(cid\)\)\)/.test(notifierJava));
+  ok('A5c 不再另发摘要卡（每条独立带时间），letter 走每条 ContentIntent',
+    !/setGroupSummary\(true\)/.test(notifierJava) && /setContentIntent\(openChat\(ctx, cid, letter, nid\)\)/.test(notifierJava));
   ok('A5d openChat 把 letter 写进 Intent extra', /if \(letter != null && !letter\.isEmpty\(\)\) i\.putExtra\(EXTRA_LETTER, letter\)/.test(notifierJava));
   ok('A5e 「晚点回」快照保住 letter', /p\.put\("letter"/.test(notifierJava));
   ok('A5f 旧口径（只带 cid 的 setContentIntent）已撤', !/setContentIntent\(openChat\(ctx, cid, nid\)\)/.test(notifierJava));

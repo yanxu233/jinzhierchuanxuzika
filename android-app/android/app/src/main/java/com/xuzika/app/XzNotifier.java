@@ -31,12 +31,14 @@ import java.util.List;
  * 所以这一族通知自己用 NotificationCompat 搭：
  *   - setLargeIcon(联系人头像)      → 收起态那枚圆头像
  *   - BigPictureStyle.bigPicture()  → 摊开后的消息图片缩略图
- *   - setGroup(cid) + 一条摘要       → 同一位的几条并成一叠
- *   - ContentIntent 带 cid          → 点头条/摘要直达那一位（MainActivity 转给网页）
+ *   - 每条通知各自独立带时间           → 不再 setGroup / setGroupSummary（同应用多条由系统按应用分组显示）
+ *   - ContentIntent 带 cid          → 点头条直达那一位（MainActivity 转给网页）
  *
  * 2026-11-28 起通知栏能就地做事（照回音那张卡片）：
  *   - RemoteInput「回一句」→ XzQuickActionReceiver → XzBridge → 网页 quickSay
- *   - 「拍一拍」/「晚点回」同一条 receiver；摘要卡另有「全部已读」
+ *   - 「拍一拍」/「晚点回」同一条 receiver；每条通知另有「全部已读」
+ * 2026-12-21：撤掉显式 setGroup / setGroupSummary 与摘要条——部分 ROM 会把整叠只画一条时间，
+ *   改成每条独立通知（独立 when/showWhen），由系统自己按应用分组，每条卡片都带时间。
  *   - 三个 Action 的 PendingIntent requestCode 都按 nid 派生，互不覆盖
  *     （2026-11-28 那条串人事故的修法，别再共用固定值）
  *
@@ -185,16 +187,21 @@ public final class XzNotifier {
         }
     }
 
-    /** 摘要通知用固定的负数 id（跟正数的消息 id 不会撞），同一位永远只更新那一条。 */
+    /** 旧摘要通知用过的固定负数 id（2026-12-21 起不再发摘要，留着给 cancelGroup 清理旧通知）。 */
     private static int summaryId(String cid) {
         long h = cid.hashCode() & 0x7fffffffL;
         return -(int) (100000000L + h % 100000000L);
     }
 
-    /** 摘要那几条 Action 的 requestCode：正数区，和消息 id 的 nid*10+i 分开算。 */
+    /** 「全部已读」的 requestCode：正数区，和消息 id 的 nid*10+i 分开算。 */
     private static int summaryCode(String cid, int slot) {
         long h = cid.hashCode() & 0x7fffffffL;
         return 400000 + (int) (h % 90000L) * 10 + slot;
+    }
+
+    /** 显式写上通知时间并打开时间显示（个别 ROM 对默认值处理不一致；每条独立通知都走这一口）。 */
+    private static void stamp(NotificationCompat.Builder b) {
+        b.setWhen(System.currentTimeMillis()).setShowWhen(true);
     }
 
     /** payload: { title, body, cid, src, avatar?, image?, mode? }。任何一步炸了都返回 false，让网页回落。 */
@@ -227,6 +234,7 @@ public final class XzNotifier {
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .setContentIntent(openChat(ctx, cid, letter, nid))
                     .setVisibility(visibility(o.optString("lock", "full")));
+            stamp(b);
             legacySound(b, mode, ringtone);
 
             /* 锁屏隐私（2026-11-28）：只显示名字那档给系统一份 publicVersion，
@@ -253,8 +261,8 @@ public final class XzNotifier {
                 /* 2026-12-03：文字消息不再走 MessagingStyle / Person（对话样式）。
                    部分 ROM 认这套样式为「对话」，会把头像做成系统对话气泡浮在屏幕上，
                    人已经回到聊天页还压着正文（用户圈图那枚猫头像＋名字牌）。
-                   同一位的几条照旧靠 setGroup 并成一叠、头像照旧走 setLargeIcon、
-                   「回一句 / 拍一拍 / 晚点回」三枚动作照旧；长文本用 BigTextStyle 展开。
+                   头像照旧走 setLargeIcon、「回一句 / 拍一拍 / 晚点回」三枚动作照旧；
+                   长文本用 BigTextStyle 展开（2026-12-21 起不再 setGroup，每条独立带时间）。
                    ⚠ 别把 MessagingStyle 加回来——气泡是它带来的，不是我们自己的浮窗。 */
                 b.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
             }
@@ -268,44 +276,19 @@ public final class XzNotifier {
                 rememberPayload(ctx, cid, o);
             }
 
-            /* 同一位的几条并成一叠：每条带同一个 group，再补一条 groupSummary。
-               摘要也带 cid，点那一叠直接进这一位；没有 cid 的通知（比如测试）不分栈。 */
-            String group = null;
+            /* 2026-12-21：不再 setGroup / setGroupSummary / 另发摘要条。
+               之前同一位的通知挂同一个 group 并配一条摘要，部分 ROM（小米澎湃）只给组里一条画时间，
+               其余卡片时间格空着；改成每条独立通知（独立 when/showWhen），由系统自己按应用分组。
+               「全部已读」挂到每条通知上，仍然能把这一位挂着的通知一起收走。 */
             if (cid != null && !cid.isEmpty()) {
-                group = "xzk_" + cid;
-                b.setGroup(group);
+                NotificationCompat.Action clear = simpleActionSummary(ctx, cid);
+                if (clear != null) b.addAction(clear);
+                rememberGroupId(ctx, cid, nid);
             }
 
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return false;
             nm.notify(nid, b.build());
-            if (group != null) {
-                rememberGroupId(ctx, cid, nid);
-                NotificationCompat.Builder summary = new NotificationCompat.Builder(ctx, channel)
-                        .setSmallIcon(R.drawable.ic_stat_notify)
-                        .setContentTitle(o.optString("title", "序字卡"))
-                        .setContentText(body)
-                        .setAutoCancel(true)
-                        .setPriority(NotificationCompat.PRIORITY_HIGH)
-                        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                        .setGroup(group)
-                        .setGroupSummary(true)
-                        .setContentIntent(openChat(ctx, cid, letter, summaryId(cid)))
-                        .setVisibility(visibility(o.optString("lock", "full")));
-                if (avatar != null) summary.setLargeIcon(avatar);
-                if ("name".equals(o.optString("lock", "full"))) {
-                    NotificationCompat.Builder pub = new NotificationCompat.Builder(ctx, channel)
-                        .setSmallIcon(R.drawable.ic_stat_notify)
-                        .setContentTitle(o.optString("title", "序字卡"))
-                        .setContentText("TA 来消息了")
-                        .setPriority(NotificationCompat.PRIORITY_LOW);
-                    summary.setPublicVersion(pub.build());
-                }
-                /* 摘要上的「全部已读」：把这一位挂着的通知一起收走。 */
-                NotificationCompat.Action clear = simpleActionSummary(ctx, cid);
-                if (clear != null) summary.addAction(clear);
-                nm.notify(summaryId(cid), summary.build());
-            }
             return true;
         } catch (Exception e) {
             Log.w(TAG, "show failed: " + e.getMessage());
@@ -351,6 +334,7 @@ public final class XzNotifier {
                     .setContentIntent(openChat(ctx, cid, callId(cid)))
                     .addAction(callAction(ctx, cid, OP_CALL_ANSWER, "接听", 1))
                     .addAction(callAction(ctx, cid, OP_CALL_REJECT, "拒绝", 2));
+            stamp(b);
             legacySound(b, mode, ringtone);
 
             Bitmap avatar = decode(o.optString("avatar", ""), 256);
@@ -406,6 +390,7 @@ public final class XzNotifier {
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .setContentIntent(openChat(ctx, cid, id));
+            stamp(b);
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.notify(id, b.build());
         } catch (Exception e) { Log.w(TAG, "showWake failed: " + e.getMessage()); }

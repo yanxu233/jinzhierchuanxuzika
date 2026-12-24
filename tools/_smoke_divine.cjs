@@ -158,6 +158,7 @@ function getJSON(p) {
       });
     })()`);
     const clickSel = (sel) => ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)}); if(e) e.click(); return !!e;})()`);
+    const setCount = (n) => ev(`(function(){var c=document.querySelector('#dvCount');c.value=${JSON.stringify(String(n))};c.dispatchEvent(new Event('input',{bubbles:true}));c.dispatchEvent(new Event('change',{bubbles:true}));return 1;})()`);
     const divine = () => ev(`(function(){ var d = XZ.data.xinxun.divine; return d ? { by: d.by, n: (d.cards||[d.card]).filter(Boolean).length, names: (d.cards||[d.card]).filter(Boolean).map(function(c){return c.name;}) } : null; })()`);
     const chatDivine = () => ev(`(function(){
       var c = XZ.data.chats[XZ.contactId()]; var m = (c && c.msgs) || []; var out = [];
@@ -196,25 +197,37 @@ function getJSON(p) {
     ok('#dvBox 是空的（没有悬着的牌）', await ev(`document.querySelector('#dvBox').innerHTML === ''`));
     ok('主入口是通栏「开始抽牌」按钮',
       await ev(`(function(){var b=document.querySelector('#dvStart');return !!b && b.textContent.trim()==='开始抽牌' && !b.disabled;})()`));
-    console.log('\n[0c] 这一卦的卡头：不抽牌时只是标题，不是假按钮（v392）');
+    console.log('\n[0c] 起卦屏：卡头静态、问句输入不折叠、张数两态都在');
     const hd0 = await ev(`(function(){
-      var m=document.querySelector('#dvSetupMeta'), a=document.querySelector('.dv-setup-arw'),
-          t=document.querySelector('#dvSetupToggle'), e=document.querySelector('#dvSetup');
-      return { meta:(m||{}).textContent||'', arw:getComputedStyle(a).display,
-               dis:t.getAttribute('aria-disabled'), tab:t.getAttribute('tabindex'),
-               more:(document.querySelector('#dvSetupMore')||{}).textContent||'',
-               foldable:e.classList.contains('dv-setup--foldable'),
-               path:(a.querySelector('path')||{}).getAttribute ? a.querySelector('path').getAttribute('d') : '' };
+      var m=document.querySelector('#dvSetupMeta'), e=document.querySelector('#dvSetup'),
+          body=document.querySelector('#dvSetupBody'), ask=document.querySelector('#dvAsk'),
+          cIn=document.querySelector('#dvCount'), mode=document.querySelector('#dvCountMode'),
+          mBtns=mode?mode.querySelectorAll('button'):[],
+          cSet=document.querySelector('#dvCountSet'), rSet=document.querySelector('#dvRangeSet'),
+          rMin=document.querySelector('#dvRangeMin'), rMax=document.querySelector('#dvRangeMax');
+      return { meta:(m||{}).textContent||'',
+               toggle:!!document.querySelector('#dvSetupToggle'),
+               arw:!!document.querySelector('.dv-setup-arw'),
+               fold:e.classList.contains('dv-setup--fold')||e.classList.contains('dv-setup--foldable'),
+               bodyDisp:body?getComputedStyle(body).display:'',
+               askVisible:!!ask && getComputedStyle(ask).display!=='none' && ask.getBoundingClientRect().height>10,
+               countIn:!!cIn && cIn.value==='1' && cIn.max==='78',
+               modeN:mBtns.length,
+               modeFixed:mBtns[0]?mBtns[0].textContent.trim():'',
+               modeRand:mBtns[1]?mBtns[1].textContent.trim():'',
+               fixedOn:!!document.querySelector('#dvCountMode [data-m="fixed"].on'),
+               countSetHidden:cSet?cSet.hidden:null,
+               rangeSetHidden:rSet?rSet.hidden:null,
+               rangeInputs:!!rMin && !!rMax && rMin.disabled && rMax.disabled };
     })()`);
-    ok('没抽牌时右端写「牌副 · 张数」', /塔罗 · 1 张/.test(hd0.meta), hd0.meta);
-    ok('没抽牌时没有箭头、不是可点状态',
-      hd0.arw === 'none' && hd0.dis === 'true' && hd0.tab === '-1' && !hd0.foldable && !hd0.more,
-      JSON.stringify(hd0));
-    ok('箭头是细线 SVG，不是字符 ⌄', /m6 9\.5 6 6 6-6/.test(hd0.path), hd0.path);
-    await clickSel('#dvSetupToggle');
-    await sleep(120);
-    ok('点卡头什么也不发生（设置不会被收起来）',
-      await ev(`getComputedStyle(document.querySelector('#dvSetupBody')).display!=='none'`));
+    ok('卡头只是静态标题（没有折叠按钮／箭头／折叠类）',
+      !hd0.toggle && !hd0.arw && !hd0.fold && hd0.bodyDisp !== 'none' && hd0.askVisible, JSON.stringify(hd0));
+    ok('卡头右端写「牌副 · 张数」', /塔罗 · 1 张/.test(hd0.meta), hd0.meta);
+    ok('抽几张两态：固定张数／随机区间 + 自由输入（最多整副 78）',
+      hd0.modeN === 2 && hd0.modeFixed === '固定张数' && hd0.modeRand === '随机区间' &&
+      hd0.fixedOn && hd0.countIn, JSON.stringify(hd0));
+    ok('默认固定态：区间输入整块藏着（不占一行灰框）',
+      hd0.countSetHidden === false && hd0.rangeSetHidden === true && hd0.rangeInputs, JSON.stringify(hd0));
 
     console.log('\n[1] 点一下先洗牌');
     await clickSel('#dvStart');
@@ -251,47 +264,34 @@ function getJSON(p) {
     })()`));
     await shot('dv-smoke-spread.png');
 
-    console.log('\n[2b] 抽牌时卡头才成了真按钮（v392）');
+    console.log('\n[2b] 抽牌时起卦卡整块收起（各屏独立，不再折叠摘要）');
     const hd1 = await ev(`(function(){
-      var m=document.querySelector('#dvSetupMeta'), a=document.querySelector('.dv-setup-arw'),
-          t=document.querySelector('#dvSetupToggle'), e=document.querySelector('#dvSetup'), cs=getComputedStyle(a);
-      return { meta:(m||{}).textContent||'', arw:cs.display, rot:cs.transform,
-               more:(document.querySelector('#dvSetupMore')||{}).textContent||'',
-               fold:e.classList.contains('dv-setup--fold'), foldable:e.classList.contains('dv-setup--foldable'),
-               sum:(document.querySelector('#dvSetupSum')||{}).textContent||'',
-               dis:t.getAttribute('aria-disabled') };
+      var e=document.querySelector('#dvSetup'), t=document.querySelector('#dvToday'), st=document.querySelector('.dv-stage');
+      return { setup:getComputedStyle(e).display, today:getComputedStyle(t).display,
+               stage:getComputedStyle(st).display,
+               toggle:!!document.querySelector('#dvSetupToggle'),
+               arw:!!document.querySelector('.dv-setup-arw'),
+               fold:e.classList.contains('dv-setup--fold')||e.classList.contains('dv-setup--foldable') };
     })()`);
-    ok('抽牌时整行成了按钮（foldable、aria 可点）', hd1.foldable && hd1.fold && hd1.dis === 'false', JSON.stringify(hd1));
-    ok('折叠态右端写「改设置」、摘要报牌副/人/张数',
-      hd1.more === '改设置' && /塔罗 · 我来抽 · 1 张/.test(hd1.sum), hd1.more + ' / ' + hd1.sum);
-    ok('折叠态箭头朝下（点它可以摊开）', hd1.arw !== 'none' && hd1.rot === 'none', hd1.rot);
-    ok('「改设置／收起」不是 aria-hidden（读屏念得到这个动作）',
-      await ev(`document.querySelector('#dvSetupMore').getAttribute('aria-hidden')!=='true'`));
-    await clickSel('#dvSetupToggle');
-    await sleep(520);
-    const hd2 = await ev(`(function(){
-      var a=document.querySelector('.dv-setup-arw'), e=document.querySelector('#dvSetup'), b=document.querySelector('#dvSetupBody');
-      return { more:(document.querySelector('#dvSetupMore')||{}).textContent||'',
-               rot:getComputedStyle(a).transform, visible:getComputedStyle(b).display!=='none',
-               fold:e.classList.contains('dv-setup--fold') };
-    })()`);
-    ok('点开后写「收起」、箭头翻向上、设置摊开',
-      hd2.more === '收起' && /matrix\(-1/.test(hd2.rot) && hd2.visible && !hd2.fold, JSON.stringify(hd2));
-    await clickSel('#dvSetupToggle');
-    await sleep(520);
-    ok('再点收回一行（回到折叠态）',
-      await ev(`document.querySelector('#dvSetup').classList.contains('dv-setup--fold')`));
+    ok('挑牌时起卦卡与今日牌都不在屏上、牌阵占整屏',
+      hd1.setup === 'none' && hd1.today === 'none' && hd1.stage !== 'none', JSON.stringify(hd1));
+    ok('没有折叠按钮／箭头／摘要行残留', !hd1.toggle && !hd1.arw && !hd1.fold, JSON.stringify(hd1));
 
-    console.log('\n[2c] 挑牌中途改「抽几张」：旧牌桌不许留在屏上');
-    await clickSel('#dvCounts [data-c="2"]');
+    console.log('\n[2c] 挑牌到一半点「不抽了」回起卦屏');
+    const sesAbortBefore = await ev(`(XZ.data.xinxun.sessions||[]).length`);
+    ok('挑牌时右端有「不抽了」', await ev(`(function(){var b=document.querySelector('.dv-abort');return !!b && /不抽了/.test(b.textContent||'');})()`));
+    await clickSel('.dv-abort');
     await sleep(260);
-    ok('给了回执（不会静默作废已翻的牌）', await ev(`/换了设置/.test(document.body.textContent||'')`));
-    ok('牌阵收掉了（不再留在屏上当死牌桌）', !(await has('.dv-slot')));
-    ok('回到起卦屏（不挂牌背、舞台收掉）', !(await has('.dv-back')) && await ev(`getComputedStyle(document.querySelector('.dv-stage')).display==='none'`));
-    ok('张数记成 2 张', await ev(`(document.querySelector('#dvModeUse')||{}).textContent==='抽 2 张 · 每张给一段牌意'`));
+    ok('点「不抽了」牌阵收掉、回到起卦屏（不挂牌背）', !(await has('.dv-slot')) && !(await has('.dv-back')));
+    ok('起卦卡和问句输入重新摊开可见',
+      await ev(`(function(){var s=document.querySelector('#dvSetup'), a=document.querySelector('#dvAsk');return getComputedStyle(s).display!=='none' && a && a.getBoundingClientRect().height>10;})()`));
+    ok('「不抽了」不落一手新账', (await ev(`(XZ.data.xinxun.sessions||[]).length`)) === sesAbortBefore);
     ok('退回后阶段标记回到 form', await ev(`document.querySelector('.dv-page').getAttribute('data-dv-stage')==='form'`));
-    await clickSel('#dvCounts [data-c="1"]');
-    await sleep(200);
+    await setCount(2);
+    await sleep(180);
+    ok('选 2 张：说明句写成每张给一段牌意', await ev(`(document.querySelector('#dvModeUse')||{}).textContent==='抽 2 张 · 每张给一段牌意'`));
+    await setCount(1);
+    await sleep(180);
     await clickSel('#dvStart');
     for (let i = 0; i < 40 && !(await has('.dv-slot')); i++) await sleep(100);
     ok('改回 1 张重新开抽，牌阵回来了', await has('.dv-slot'));
@@ -314,20 +314,18 @@ function getJSON(p) {
     for (let i = 0; i < 40 && !(await has('.dv-face')); i++) await sleep(100);
     await sleep(450);
     ok('结果页出来了（.dv-face.is-text）', await has('.dv-face.is-text'));
-    /* v396：出结果也保持折叠——读数才是主角；卡头写成「塔罗 · 我来抽 · 1 张 · 改设置」 */
+    /* v492：结果页也是独立一屏——起卦卡与今日牌都收起，只留结果读数＋动作＋改设置 */
     const hd3 = await ev(`(function(){
-      var e=document.querySelector('#dvSetup'), a=document.querySelector('.dv-setup-arw'),
-          t=document.querySelector('#dvSetupToggle'), b=document.querySelector('#dvSetupBody');
-      return { fold:e.classList.contains('dv-setup--fold'), foldable:e.classList.contains('dv-setup--foldable'),
-               arw:getComputedStyle(a).display,
-               more:(document.querySelector('#dvSetupMore')||{}).textContent||'',
-               sum:(document.querySelector('#dvSetupSum')||{}).textContent||'',
-               dis:t.getAttribute('aria-disabled'), visible:getComputedStyle(b).display!=='none' };
+      var e=document.querySelector('#dvSetup'), t=document.querySelector('#dvToday'), st=document.querySelector('.dv-stage');
+      return { setup:getComputedStyle(e).display, today:getComputedStyle(t).display,
+               todayHtml:(t||{}).innerHTML||'', stage:getComputedStyle(st).display,
+               toSetup:!!document.querySelector('[data-a="setup"]'),
+               toSetupText:(document.querySelector('[data-a="setup"]')||{}).textContent||'',
+               toggle:!!document.querySelector('#dvSetupToggle') };
     })()`);
-    ok('出结果后设置卡保持折叠、右端写「改设置」、读数就在上面',
-      hd3.fold && hd3.foldable && hd3.arw !== 'none' && hd3.more === '改设置' &&
-      /塔罗 · 我来抽 · 1 张/.test(hd3.sum) && hd3.dis === 'false' && !hd3.visible,
-      JSON.stringify(hd3));
+    ok('出结果后起卦卡与今日牌整块收起，只留结果读数',
+      hd3.setup === 'none' && hd3.today === 'none' && hd3.stage !== 'none' && !hd3.toggle, JSON.stringify(hd3));
+    ok('结果页下方有「改设置」回起卦屏', hd3.toSetup && /改设置/.test(hd3.toSetupText), hd3.toSetupText);
     /* v396：抽完一手，焦点交给结果卡（不回 body），读屏播报抽到了什么 */
     ok('抽完一手：焦点落在结果卡上',
       await ev(`(function(){var a=document.activeElement;return !!a && (a.classList.contains('dv-face')||a.classList.contains('dv-hand')) && a.getAttribute('tabindex')==='-1';})()`));
@@ -427,11 +425,15 @@ function getJSON(p) {
     await shot('dv-smoke-ta.png');
 
     console.log('\n[7] 抽 3 张：三张都进结果，牌意不重复写两遍');
+    await clickSel('[data-a="setup"]');
+    await sleep(300);
+    ok('结果页点「改设置」回到起卦屏（问句输入可见）',
+      await ev(`(function(){var s=document.querySelector('#dvSetup'),a=document.querySelector('#dvAsk');return getComputedStyle(s).display!=='none' && a && a.getBoundingClientRect().height>10;})()`));
     await clickSel('#dvWho [data-w="me"]');
     await sleep(120);
-    await clickSel('#dvCounts [data-c="3"]');
+    await setCount(3);
     await sleep(120);
-    await clickSel('[data-a="again"]');   /* v396：点它就开洗牌，不用再点牌背 */
+    await clickSel('#dvStart');   /* 起卦屏通栏按钮开洗牌 */
     for (let i = 0; i < 40 && !(await has('.dv-slot')); i++) await sleep(100);
     const n0 = (await slots()).length;
     await ev(`(function(){ document.querySelectorAll('.dv-slot')[0].click(); return 1; })()`);
@@ -477,15 +479,16 @@ function getJSON(p) {
     ok('挑牌时右端有「不抽了」', await ev(`(function(){var b=document.querySelector('.dv-abort');return !!b && /不抽了/.test(b.textContent||'');})()`));
     await clickSel('.dv-abort');
     await sleep(220);
-    ok('点「不抽了」牌阵收掉、回到上一手的读数', !(await has('.dv-slot')) && (await has('.dv-reading')));
+    ok('点「不抽了」牌阵收掉、回到起卦屏（问句输入摊开）',
+      !(await has('.dv-slot')) && await ev(`(function(){var s=document.querySelector('#dvSetup'),a=document.querySelector('#dvAsk');return getComputedStyle(s).display!=='none' && a && a.getBoundingClientRect().height>10;})()`));
     ok('「不抽了」不落一手新账', (await ev(`(XZ.data.xinxun.sessions||[]).length`)) === sesBefore);
-    ok('退回后阶段标记回到 result', await ev(`document.querySelector('.dv-page').getAttribute('data-dv-stage')==='result'`));
+    ok('退回后阶段标记回到 form', await ev(`document.querySelector('.dv-page').getAttribute('data-dv-stage')==='form'`));
 
     console.log('\n[8] 想问的事：多行输入＋示例胶囊＋整条链');
     const Q = '这次的工作面试顺利吗';
-    await clickSel('#dvCounts [data-c="1"]');
+    await setCount(1);
     await sleep(120);
-    /* v396：结果卡折叠着，设置里的输入格仍可程序化读写；问句先写好再点「再抽」 */
+    /* v492：回到起卦屏后问句输入格可见可写；问句先写好再点「开始抽牌」 */
     const askShape = await ev(`(function(){
       var a=document.querySelector('#dvAsk'); if(!a) return null;
       return { tag:a.tagName, max:a.maxLength, rows:a.rows, counter:(document.querySelector('#dvAskN')||{}).textContent||'', samples:document.querySelectorAll('.dv-sample').length };
@@ -505,7 +508,7 @@ function getJSON(p) {
     ok('问题草稿落进 s.divQ', await ev(`XZ.data.xinxun.divQ === ${JSON.stringify(Q)}`));
     ok('有字时清空钮出现', await ev(`!document.querySelector('#dvAskClr').hidden`));
     ok('计数跟着走', await ev(`(document.querySelector('#dvAskN')||{}).textContent.indexOf(${JSON.stringify(String(Q.length))})>=0`));
-    await clickSel('[data-a="again"]');   /* v396：这一次点它就带着写好的一问开洗牌 */
+    await clickSel('#dvStart');   /* 起卦屏通栏按钮带写好的问句开洗牌 */
     for (let i = 0; i < 40 && !(await has('.dv-slot')); i++) await sleep(100);
     ok('牌桌上显示写下的问题', await ev(`(function(){var e=document.querySelector('.dv-pile').parentNode.querySelector('.dv-q');return !!e && e.textContent.indexOf(${JSON.stringify(Q)})>=0;})()`));
     await ev(`(function(){ document.querySelectorAll('.dv-slot')[5].click(); return 1; })()`);
@@ -525,7 +528,9 @@ function getJSON(p) {
       var m=XZ.data.chats[XZ.contactId()].msgs; for(var i=m.length-1;i>=0;i--) if(m[i].kind==='divine') return (m[i].divine||[]).every(function(c){return !!c.i && !!c.name;}); return false;
     })()`));
     await shot('dv-smoke-question.png');
-    /* v396：结果卡上清空问题不用先「再抽」（那一下现在会开洗牌，反而把流程拖走） */
+    /* v492：结果屏没有问句框，先点「改设置」回起卦屏再清空 */
+    await clickSel('[data-a="setup"]');
+    await sleep(240);
     await clickSel('#dvAskClr');
     await sleep(120);
     ok('清空钮把问题和草稿都清掉', await ev(`(function(){return document.querySelector('#dvAsk').value==='' && !XZ.data.xinxun.divQ;})()`));

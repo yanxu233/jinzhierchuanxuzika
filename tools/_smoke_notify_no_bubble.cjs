@@ -5,8 +5,8 @@
    用户圈图：聊天页上浮着一枚猫头像＋「宝宝」名字牌，压住正文。
    病根是消息通知走了 MessagingStyle + Person(name/key/icon)，部分 ROM
    认它是对话，直接产出一枚系统气泡；它不是本项目的悬浮小窗，网页侧管不到。
-   改法：文字消息改 BigTextStyle，头像仍走 setLargeIcon，同一位仍靠 setGroup
-   并成一叠，「回一句 / 拍一拍 / 晚点回」三枚动作一个不动。
+   改法：文字消息改 BigTextStyle，头像仍走 setLargeIcon，「回一句 / 拍一拍 / 晚点回」
+   三枚动作一个不动；2026-12-21 起撤掉 setGroup/摘要，每条独立带时间。
    =========================================================== */
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -27,7 +27,8 @@ ok('不再用 IconCompat 给 Person 塞头像', !/IconCompat/.test(src));
 console.log('[2] 通知该有的都还在');
 ok('长文本仍能展开读全', /new NotificationCompat\.BigTextStyle\(\)\.bigText\(body\)/.test(src));
 ok('联系人头像仍在通知上', /\.setLargeIcon\(avatar\)/.test(src));
-ok('同一位的几条仍并成一叠', /\.setGroup\(group\)/.test(src));
+ok('不再显式分组（每条独立带时间）', !/\.setGroup\(group\)/.test(src) && !/\.setGroupSummary\(true\)/.test(src));
+ok('每条通知显式带时间', /\.setWhen\(/.test(src) && /\.setShowWhen\(true\)/.test(src));
 ok('通知栏就地回话仍在', /RemoteInput/.test(src) && /OP_REPLY/.test(src) && /OP_POKE/.test(src) && /OP_SNOOZE/.test(src));
 ok('来电通知不走这一支（仍是 CATEGORY_CALL）', /NotificationCompat\.CATEGORY_CALL/.test(src));
 

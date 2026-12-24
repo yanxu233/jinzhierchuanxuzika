@@ -40,11 +40,15 @@
      （原来悄悄截到 120 条，最早的那几手会被挤掉——这行撤了。） */
   /* v396：返回这一手的落账时间（毫秒）。今日牌与当前读数靠它对上「是不是同一手」，
      不再按牌面猜（同一天抽到同样一张牌是另一手）。 */
-  function record(cid, g, gn, text, q, cards) {
+  function record(cid, g, gn, text, q, cards, rand) {
     var s = st(cid);
     s.sessions = s.sessions || [];
     var stamp = Date.now();
-    s.sessions.unshift({ t: stamp, g: g, gn: gn, text: text, q: q || '', cards: compact(cards) });
+    var entry = { t: stamp, g: g, gn: gn, text: text, q: q || '', cards: compact(cards) };
+    if (rand && Number(rand.min) > 0 && Number(rand.max) > 0) {
+      entry.rand = { min: Number(rand.min), max: Number(rand.max) };
+    }
+    s.sessions.unshift(entry);
     return stamp;
   }
 
@@ -97,6 +101,11 @@
     var t = String(v == null ? '' : v);
     return XZ.lang && XZ.lang.conv ? XZ.lang.conv(t) : t;
   }
+  /* 随机张数区间的一手：结果抬头、历史记录与导出都写清「随机 X~Y 张 · 实际抽到 N 张」。 */
+  function randText(rand, n) {
+    if (!rand || !Number(rand.min) || !Number(rand.max)) return '';
+    return TL('随机 ' + Number(rand.min) + '~' + Number(rand.max) + ' 张 · 实际抽到 ' + (Number(n) || 0) + ' 张');
+  }
 
   /* 从快照取牌意：先查现牌库，查不到再回退到老快照里的 mean。 */
   function meaningOf(c, rev) {
@@ -127,6 +136,10 @@
     lines.push('日期：' + XZ.dayLabel(stamp) + ' ' + XZ.hm(stamp));
     lines.push('牌副：' + (XZ.deckName(last.deck) || '牌'));
     lines.push('抽牌：' + (last.by === 'ta' ? XZ.taWordOf(cid) : '我'));
+    if (last.rand) {
+      lines.push('张数：随机 ' + Number(last.rand.min) + '~' + Number(last.rand.max) +
+        ' 张 · 实际抽到 ' + cards.length + ' 张');
+    }
     if (last.q) lines.push('问题：' + last.q);
     lines.push('');
     cards.forEach(function (c, i) {
@@ -156,6 +169,10 @@
       lines.push('—— ' + XZ.dayLabel(s.t) + ' ' + XZ.hm(s.t) + ' · ' + albumLabel(s) + ' ——');
       if (s.q) lines.push('问题：' + s.q);
       var cards = Array.isArray(s.cards) ? s.cards.filter(Boolean) : [];
+      if (s.rand) {
+        lines.push('张数：随机 ' + Number(s.rand.min) + '~' + Number(s.rand.max) +
+          ' 张 · 实际抽到 ' + cards.length + ' 张');
+      }
       if (cards.length) {
         cards.forEach(function (c, i) {
           var m = meaningOf(c, !!c.u);
@@ -269,7 +286,7 @@
       var terms = normText(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
       if (!terms.length) return true;
       var cards = Array.isArray(s.cards) ? s.cards : [];
-      var chunks = [s.q, s.text, s.gn, albumLabel(s)].concat(dateBits(s.t));
+      var chunks = [s.q, s.text, s.gn, albumLabel(s), s.rand ? randText(s.rand, cards.length) : ''].concat(dateBits(s.t));
       cards.forEach(function (c) {
         if (!c) return;
         chunks.push(c.name);
@@ -294,6 +311,7 @@
         '<button type="button" class="dvhist-row" data-exp="' + s.t + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
         '<span class="dvhist-when">' + XZ.esc(XZ.dayLabel(s.t) + ' · ' + XZ.hm(s.t)) + '</span>' +
         '<span class="dvhist-tag">' + XZ.esc(albumLabel(s)) + '</span>' +
+        (s.rand ? '<span class="dvhist-rand">' + XZ.esc(randText(s.rand, cards.length)) + '</span>' : '') +
         (s.q ? '<span class="dvhist-q">问 · ' + XZ.esc(s.q) + '</span>' : '') +
         '<span class="dvhist-tx">' + XZ.esc(s.text) + '</span>' +
         '</button>' +
@@ -524,9 +542,9 @@
   var WHO = [{ k: 'me', n: '我来抽' }, { k: 'ta', n: '让 TA 抽' }];
   var TA_WASH = 1100;
   var ME_WASH = 700;
-  var MAX_DRAW = 3;
+  var QUICK_DRAW = 3;       /* 快捷胶囊 1/2/3 张；更大张数走自由输入 */
+  var SPREAD_MIN = 12;      /* 挑牌桌最少铺 12 个牌位（4 列 × 3 行） */
   var PILE_COLS = 4, PILE_ROWS = 3;
-  var SPREAD = PILE_COLS * PILE_ROWS;
   var FLIP_MS = 620;
   var TA_GAP = 340;
 
@@ -548,8 +566,11 @@
       '</header>';
   }
 
-  function wireBar(root, cid) {
-    root.querySelector('[data-go]').addEventListener('click', function () { XZ.back('home'); });
+  function wireBar(root, cid, onBack) {
+    root.querySelector('[data-go]').addEventListener('click', function () {
+      if (onBack && onBack()) return;
+      XZ.back('home');
+    });
     root.querySelector('[data-act="album"]').addEventListener('click', function () { openAlbum(cid); });
     root.querySelector('[data-act="dex"]').addEventListener('click', function () { openDex(cid); });
   }
@@ -579,8 +600,7 @@
   XZ.ViewDivine = {
     mount: function (root) {
       if (XZ.featOn && !XZ.featOn('divine')) { if (XZ.toast) XZ.toast('「占卜」已关闭 · 去 设置 → 功能开关 打开'); location.hash = '#/home'; return; }
-      /* 群聊不是一位联系人（2026-12-15）：占卜页有「谁来抽 TA」这一档，
-         群聊里没有单独的 TA——直接回聊天页并说明，不给群建占卜账。 */
+      /* 群聊没有单独的 TA：只回聊天页，不给群建占卜账。 */
       if (XZ.isGroup && XZ.isGroup()) {
         if (XZ.toast) XZ.toast('群聊里没有单独的 TA，占卜只在单聊里用。');
         location.hash = '#/home';
@@ -591,10 +611,47 @@
       var qm = (location.hash.split('?')[1] || '').match(/deck=(tarot|lenormand)/);
       s.divDeck = (qm && qm[1]) || s.divDeck || 'tarot';
 
+      /* 这一副牌能抽几张：塔罗 78、雷诺曼 40。张数不再钉死在 1~3。 */
+      function deckMax() {
+        var pile = (XZ.DIVINE && XZ.DIVINE[s.divDeck]) || [];
+        return Math.max(1, pile.length || 78);
+      }
+      /* 随机张数区间：on 时每次抽牌在 min~max 里现掷一个张数（让 TA 抽时由 TA 定）。 */
+      function rangeOf() {
+        var mx = deckMax();
+        if (!s.divRange || typeof s.divRange !== 'object' || Array.isArray(s.divRange)) {
+          s.divRange = { on: false, min: 1, max: Math.min(QUICK_DRAW, mx) };
+        }
+        var r = s.divRange;
+        var a = parseInt(r.min, 10), b = parseInt(r.max, 10);
+        if (!isFinite(a)) a = 1;
+        if (!isFinite(b)) b = Math.min(QUICK_DRAW, mx);
+        a = Math.max(1, Math.min(mx, a));
+        b = Math.max(1, Math.min(mx, b));
+        if (b < a) b = a;
+        r.on = !!r.on; r.min = a; r.max = b;
+        return r;
+      }
+      function fixedCount() {
+        var v = parseInt(s.divCount, 10);
+        if (!isFinite(v)) v = 1;
+        v = Math.max(1, Math.min(deckMax(), v));
+        s.divCount = v;
+        return v;
+      }
+      /* 开抽这一手到底抽几张：固定张数，或按区间现掷（TA 抽时就是 TA 掷）。 */
+      function rollDrawCount() {
+        var r = rangeOf();
+        if (r.on) return r.min + Math.floor(Math.random() * (r.max - r.min + 1));
+        return fixedCount();
+      }
+
       var drawer = 'me';
       var busy = false;
       var question = typeof s.divQ === 'string' ? s.divQ : '';
-      var phase = 'idle';
+      /* v492：四屏分开——form（起卦／写问句）→ wash（洗牌）→ pick（挑牌）→ result（读数）。
+         起卦卡不再折叠成一行摘要；抽牌／结果两屏整块隐藏起卦卡与今日牌，各占整屏。 */
+      var phase = 'form';
       /* 「牌面这一手画过没有」的签名（2026-12-01，用户：「很多页面都莫名其妙的自动抖动，
          有重新出现页面动画」）：paintDivine 会把整块牌面 innerHTML 重写，而 .dv-mini
          带着 dvin 入场动画——以前 onData（TA 来一句、30 秒那拍落账）也走这里，
@@ -605,6 +662,9 @@
       var pickedSlots = [];
       var cardOfSlot = {};
       var pickBy = 'me';
+      var drawTarget = 1;
+      var drawRand = null;      /* 这一手若按随机区间定张数，记下区间（结果/历史要写明） */
+      var spreadSize = SPREAD_MIN;
       var timers = [];
 
       function later(fn, ms) {
@@ -619,15 +679,18 @@
         timers.forEach(clearTimeout);
         timers = [];
       }
-      function abortPick() {
+      function clearHandRun() {
         clearTimers();
         busy = false;
-        phase = 'idle';
         pending = [];
         pickedSlots = [];
         cardOfSlot = {};
       }
-      /* v427：新的一手、或从牌桌退回读数时，把这一屏各自从头看——.dv-stage 是
+      function abortPick() {
+        clearHandRun();
+        phase = 'form';
+      }
+      /* v427：新的一手、或从牌桌退回起卦屏时，把这一屏各自从头看——.dv-stage 是
          自己的滚动口，上一手翻到一半的滚动位置会留在同一个 scrollTop 上，
          换短内容时读作「结果页从中间开始」。 */
       function stageTop() {
@@ -639,10 +702,11 @@
         if (phase === 'pick') XZ.toast('换了设置，这一手重来');
       }
 
-      s.divCount = Math.max(1, Math.min(MAX_DRAW, parseInt(s.divCount, 10) || 1));
+      s.divCount = fixedCount();
+      var initRange = rangeOf();
 
       root.innerHTML =
-        '<div class="view dv-page">' +
+        '<div class="view dv-page" data-dv-stage="form">' +
         topbar('占卜') +
         /* v133 页头：跟字卡库／信箱同一副左对齐标题＋一行副标；
            原来顶栏下面直接是牌组控件，读起来像设置表而不是一张牌面。 */
@@ -653,27 +717,14 @@
         '<div class="lib-head">' +
         '<h1 class="lib-book">占卜</h1>' +
         '</div>' +
-        /* v138：三排控件＋问句收进同一张卡（.dv-setup），卡内不画线，行与行只靠留白。
-           v146：卡头改成可点的折叠条；抽牌阶段整叠收起成一行摘要，首屏让给牌阵。
-           #dvDecks / #dvWho / #dvCounts / #dvAsk / #dvAskN / #dvAskClr 一个没改——
-           量具全按这些钩子找（程序 .click() 对折叠起来的节点照旧生效）。 */
-        /* 今日牌挂设置卡上方：抽过就显示，没抽时 #dvToday 是空壳（:empty 不占位） */
+        /* v492：起卦屏单独一张卡，问句输入永远摊开、不再折叠成摘要行；
+           洗牌／挑牌／结果三屏由 CSS 把这张卡与今日牌整块收起，只留当前一屏。 */
         '<div id="dvToday" class="dv-today">' + todayHTML(s.divToday) + '</div>' +
         '<div class="dv-setup" id="dvSetup">' +
-        /* v392：卡头按阶段换两种样子——没在抽牌时只是「这一卦 ＋ 牌副·张数」，
-           没有箭头（那时没有可折叠的东西，摆了也是个按了没反应的假按钮）；
-           洗牌／挑牌时整行才是真按钮，右端「改设置／收起」＋细线箭头。
-           箭头不再用字符 ⌄：那枚在部分机型字库里偏上、粗细也不对，像掉出来的一笔。 */
-        '<button class="dv-setup-toggle" type="button" id="dvSetupToggle" aria-controls="dvSetupBody" aria-expanded="true">' +
+        '<div class="dv-setup-hd">' +
         '<span class="dv-setup-lab">这一卦</span>' +
         '<span class="dv-setup-meta" id="dvSetupMeta"></span>' +
-        '<span class="dv-setup-sum" id="dvSetupSum"></span>' +
-        /* 这枚不做 aria-hidden：它是按钮真正说「改设置／收起」的那两个字，
-           藏起来读屏就只会念一串摘要（v392 巡检发现）。箭头 SVG 仍藏。 */
-        '<span class="dv-setup-more" id="dvSetupMore"></span>' +
-        '<span class="dv-setup-arw" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"' +
-          ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg></span>' +
-        '</button>' +
+        '</div>' +
         '<div class="dv-setup-body" id="dvSetupBody">' +
         /* v467：逐项照言字卡占卜那一叠排——先写问句，再挑牌副／谁来抽／抽几张，
            最后一行说明＋通栏「开始抽牌」；起卦屏下方不再挂牌背，洗牌时才出牌背。 */
@@ -690,7 +741,26 @@
         '</div>' +
         '<div class="dv-deckbar dv-row"><span class="dv-lb">牌副</span><div class="dv-decks" id="dvDecks"></div></div>' +
         '<div class="dv-deckbar dv-row"><span class="dv-lb">谁来抽</span><div class="seg" id="dvWho"></div></div>' +
-        '<div class="dv-deckbar dv-countbar dv-row"><span class="dv-lb">抽几张</span><div class="seg" id="dvCounts"></div></div>' +
+        '<div class="dv-deckbar dv-countbar dv-row"><span class="dv-lb">抽几张</span>' +
+        '<div class="dv-countctl">' +
+        '<div class="seg dv-countmode" id="dvCountMode" role="group" aria-label="张数方式">' +
+        '<button type="button" data-m="fixed"' + (!initRange.on ? ' class="on"' : '') + ' aria-pressed="' + (!initRange.on ? 'true' : 'false') + '">固定张数</button>' +
+        '<button type="button" data-m="rand"' + (initRange.on ? ' class="on"' : '') + ' aria-pressed="' + (initRange.on ? 'true' : 'false') + '">随机区间</button>' +
+        '</div>' +
+        '<span class="dv-count-set" id="dvCountSet"' + (initRange.on ? ' hidden' : '') + '>' +
+        '<button type="button" class="dv-step" id="dvCountDec" aria-label="少一张">−</button>' +
+        '<input class="input dv-count-in" id="dvCount" type="number" inputmode="numeric" ' +
+        'min="1" max="' + deckMax() + '" value="' + fixedCount() + '" aria-label="抽几张">' +
+        '<button type="button" class="dv-step" id="dvCountInc" aria-label="多一张">＋</button>' +
+        '<span class="dv-unit">张</span>' +
+        '</span>' +
+        '<span class="dv-range-ip" id="dvRangeSet"' + (!initRange.on ? ' hidden' : '') + '>' +
+        '<input class="input dv-range-in" id="dvRangeMin" type="number" inputmode="numeric" ' +
+        'min="1" max="' + deckMax() + '" value="' + initRange.min + '" aria-label="最少抽几张">' +
+        '<span>~</span><input class="input dv-range-in" id="dvRangeMax" type="number" inputmode="numeric" ' +
+        'min="1" max="' + deckMax() + '" value="' + initRange.max + '" aria-label="最多抽几张"><span>张</span></span>' +
+        '</div>' +
+        '</div>' +
         '<p class="dv-mode-use" id="dvModeUse"></p>' +
         '<button class="dv-start" type="button" id="dvStart">开始抽牌</button>' +
         '<p class="dv-foot" id="dvFoot">抽完只显示牌意文字，可复制、导出或记进聊天。</p>' +
@@ -702,11 +772,27 @@
         '<p class="dv-sr" id="dvSr" role="status" aria-live="polite"></p>' +
         '</div>';
 
-      wireBar(root, pageCid);
+      wireBar(root, pageCid, function () {
+        /* 返回先退一层：抽牌／结果屏回起卦屏（草稿还在），起卦屏才回聊天页。 */
+        if (phase !== 'form') {
+          abortPick();
+          stageTop();
+          paintDivine();
+          return true;
+        }
+        return false;
+      });
 
       var decksEl = root.querySelector('#dvDecks');
       var whoEl = root.querySelector('#dvWho');
-      var countsEl = root.querySelector('#dvCounts');
+      var modeEl = root.querySelector('#dvCountMode');
+      var countSetEl = root.querySelector('#dvCountSet');
+      var rangeSetEl = root.querySelector('#dvRangeSet');
+      var countIn = root.querySelector('#dvCount');
+      var countDec = root.querySelector('#dvCountDec');
+      var countInc = root.querySelector('#dvCountInc');
+      var rangeMin = root.querySelector('#dvRangeMin');
+      var rangeMax = root.querySelector('#dvRangeMax');
       var askEl = root.querySelector('#dvAsk');
       var askClr = root.querySelector('#dvAskClr');
       var askN = root.querySelector('#dvAskN');
@@ -714,84 +800,50 @@
       var pageEl = root.querySelector('.dv-page');
       var stageEl = root.querySelector('.dv-stage');
       var setupEl = root.querySelector('#dvSetup');
-      var setupToggle = root.querySelector('#dvSetupToggle');
-      var setupSum = root.querySelector('#dvSetupSum');
       var setupMeta = root.querySelector('#dvSetupMeta');
-      var setupMore = root.querySelector('#dvSetupMore');
       var todayEl = root.querySelector('#dvToday');
       var dvSr = root.querySelector('#dvSr');
       var modeUseEl = root.querySelector('#dvModeUse');
       var startBtn = root.querySelector('#dvStart');
       var footEl = root.querySelector('#dvFoot');
-      /* 抽完那一手若是今天的头一手，页顶这张卡当场长出来（#dvBox 重画不带它）。
-         v396：这一手就是今日牌那一手时不再重复摆一张——用「这一手的落账时间」对
-         今日牌快照的 at，两者相等才藏（不按牌面比：同一天抽到同样一张牌是另一手，
-         该显示）。旧存档没有 at/t，两边都不藏，与从前一样。 */
+      /* 今日牌只在起卦屏露出一张卡：抽牌／结果两屏各占整屏，不再把上一手的读数
+         压在牌桌／结果上方。 */
       function paintToday() {
         if (!todayEl) return;
-        /* v425：洗牌／挑牌时整页只留这一件事——今日牌是「另一手」的读数，
-           摆在这一屏上就是「打开抽牌页，上面还挂着不相干的牌」。抽完（结果态）
-           或没开始抽时才摆。 */
-        if (phase === 'wash' || phase === 'pick') { todayEl.innerHTML = ''; return; }
-        var t = st(pageCid).divToday;
-        var last = (s.divine && s.divine.deck === s.divDeck) ? s.divine : null;
-        var same = !!(t && last && t.at && last.t && t.at === last.t);
-        todayEl.innerHTML = same ? '' : todayHTML(t);
+        if (phase !== 'form') { todayEl.innerHTML = ''; return; }
+        todayEl.innerHTML = todayHTML(st(pageCid).divToday);
       }
 
-      /* v146/v396：抽牌那两步与「已经出结果」的读数态都把设置卡收成一行，
-         首屏让给牌阵／牌意。折叠只在「有东西可收」时成立：洗牌、挑牌，
-         或 idle 但还摆着一手的读数。空态没有可折叠的东西，卡头只报牌副与张数。
-         用户点摘要行就地摊开；改完任一控件 abortPick 回 idle，摊开态保持。 */
-      var setupOpen = false;
-      function setupSummary() {
-        var d = deckNow();
-        var bits = [TL(d.name || '占卜'), TL(drawer === 'ta' ? '让 TA 抽' : '我来抽'), TL(s.divCount + ' 张')];
-        var q = (askEl.value || '').trim();
-        if (q) bits.push(TL('问：') + (q.length > 12 ? q.slice(0, 12) + '…' : q));
-        return bits.join(' · ');
+      function countSummary() {
+        var r = rangeOf();
+        if (r.on) return TL('随机 ' + r.min + '~' + r.max + ' 张');
+        return TL(fixedCount() + ' 张');
       }
-      function hasHand() {
-        var last = (s.divine && s.divine.deck === s.divDeck) ? s.divine : null;
-        return cardsOf(last).length > 0;
-      }
-      function setupFoldable() {
-        return phase === 'wash' || phase === 'pick' || (phase === 'idle' && hasHand());
-      }
+      /* v492：卡头只是静态标题（不再能点成折叠条），问句输入永远摊开着。 */
       function syncSetup() {
-        /* v392：卡头按阶段换两种样子。v396：出结果也算「有东西可收」——
-           读数才是主角，设置卡收成「塔罗 · 我来抽 · 3 张 · 改设置」；
-           没抽牌也没结果时卡头不是按钮，右端只报「牌副 · 张数」。 */
-        var foldable = setupFoldable();
-        var folded = foldable && !setupOpen;
-        setupEl.classList.toggle('dv-setup--fold', folded);
-        setupEl.classList.toggle('dv-setup--foldable', foldable);
-        setupToggle.setAttribute('aria-expanded', folded ? 'false' : 'true');
-        setupToggle.setAttribute('aria-disabled', foldable ? 'false' : 'true');
-        setupToggle.setAttribute('tabindex', foldable ? '0' : '-1');
-        setupSum.textContent = folded ? setupSummary() : '';
-        setupMeta.textContent = foldable ? '' : (TL(deckNow().name || '占卜') + ' · ' + TL(s.divCount + ' 张'));
-        setupMore.textContent = foldable ? (folded ? '改设置' : '收起') : '';
+        if (setupMeta) setupMeta.textContent = TL(deckNow().name || '占卜') + ' · ' + countSummary();
       }
-      setupToggle.addEventListener('click', function () {
-        /* 没有可折叠的东西时这行不是按钮（空态），点了什么也不做。 */
-        if (!setupFoldable()) return;
-        setupOpen = !setupOpen;
-        syncSetup();
-      });
 
       /* v467：主按钮的读数说明——抽几张／谁来抽当场换一句白话，
-         按钮本身叫「开始抽牌」（让 TA 抽时叫「让 TA 开始抽」）。 */
+         按钮本身叫「开始抽牌」（让 TA 抽时叫「让 TA 开始抽」）。
+         v492：随机张数区间打开时，说明句跟着报「每次在 X~Y 张里随机」。 */
       function syncGo() {
-        var n = Math.max(1, Math.min(MAX_DRAW, parseInt(s.divCount, 10) || 1));
+        var n = fixedCount();
+        var r = rangeOf();
         if (modeUseEl) {
-          modeUseEl.textContent = TL(drawer === 'ta'
-            ? 'TA 来洗牌、抽牌 · 抽完直接发进聊天'
-            : (n > 1 ? '抽 ' + n + ' 张 · 每张给一段牌意' : '抽 1 张 · 就这一张说的'));
+          if (drawer === 'ta') {
+            modeUseEl.textContent = TL(r.on
+              ? 'TA 来洗牌、抽牌 · 每次在 ' + r.min + '~' + r.max + ' 张里随机 · 抽完直接发进聊天'
+              : 'TA 来洗牌、抽牌 · 抽完直接发进聊天');
+          } else {
+            modeUseEl.textContent = TL(r.on
+              ? '每次在 ' + r.min + '~' + r.max + ' 张里随机抽 · 每张给一段牌意'
+              : (n > 1 ? '抽 ' + n + ' 张 · 每张给一段牌意' : '抽 1 张 · 就这一张说的'));
+          }
         }
         if (startBtn) {
           startBtn.textContent = TL(drawer === 'ta' ? '让 TA 开始抽' : '开始抽牌');
-          startBtn.disabled = phase !== 'idle' || busy;
+          startBtn.disabled = phase !== 'form' || busy;
         }
         if (footEl) {
           footEl.textContent = TL(drawer === 'ta'
@@ -800,7 +852,7 @@
         }
       }
       if (startBtn) startBtn.addEventListener('click', function () {
-        if (busy || phase !== 'idle') return;
+        if (busy || phase !== 'form') return;
         startDraw(drawer === 'ta' ? 'ta' : 'me');
       });
 
@@ -848,9 +900,12 @@
             if (b.dataset.d === s.divDeck) return;
             dropPickNotice();
             s.divDeck = b.dataset.d;
+            fixedCount();
+            rangeOf();
             abortPick();
             XZ.save();
             paintDecks();
+            paintCounts();
             paintDivine();
           });
         });
@@ -887,49 +942,151 @@
         }
       }
 
+      function persistCounts() {
+        XZ.save();
+        paintCounts();
+        syncSetup();
+        syncGo();
+      }
+      /* 自由张数：固定张数（可输入或 −/＋步进）／随机区间（最少~最多）两态切换。
+         同一时刻只露一套控件，去掉重复的「1 张」与整行灰输入框。 */
+      function setFixedCount(v) {
+        var n = Math.max(1, Math.min(deckMax(), parseInt(v, 10) || 1));
+        s.divCount = n;
+        var r = rangeOf();
+        if (r.on) r.on = false;
+        persistCounts();
+      }
       function paintCounts() {
-        var hadFocus = countsEl.contains(document.activeElement);
-        var list = [];
-        for (var i = 1; i <= MAX_DRAW; i++) list.push(i);
-        countsEl.innerHTML = list.map(function (n) {
-          var on = n === s.divCount;
-          return '<button type="button" data-c="' + n + '"' + (on ? ' class="on"' : '') +
-            ' aria-pressed="' + (on ? 'true' : 'false') + '">' + n + ' 张</button>';
-        }).join('');
-        countsEl.querySelectorAll('[data-c]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            var n = parseInt(b.dataset.c, 10) || 1;
-            if (n === s.divCount) return;
-            dropPickNotice();
-            s.divCount = n;
-            abortPick();
-            XZ.save();
-            paintCounts();
-            /* v427：这里原来「有旧读数就只 syncSetup」，挑牌改张数时 phase 已回 idle
-               却一个节点都没重画——牌阵留在屏上、再点哪张都不动（读作「坏了」）。
-               一律 paintDivine：没有旧读数就回牌背，有旧读数就回上一手（同一手早退）。 */
-            paintDivine();
+        var r = rangeOf();
+        var n = fixedCount();
+        if (modeEl) {
+          modeEl.querySelectorAll('[data-m]').forEach(function (b) {
+            var on = (b.dataset.m === 'rand') === r.on;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
           });
-        });
-        if (hadFocus) {
-          var pickC = countsEl.querySelector('[data-c].on');
-          if (pickC) { try { pickC.focus({ preventScroll: true }); } catch (e) {} }
         }
+        if (countSetEl) countSetEl.hidden = r.on;
+        if (rangeSetEl) rangeSetEl.hidden = !r.on;
+        if (countIn) {
+          countIn.max = String(deckMax());
+          if (document.activeElement !== countIn) countIn.value = String(n);
+          countIn.disabled = r.on;
+        }
+        if (countDec) countDec.disabled = r.on || n <= 1;
+        if (countInc) countInc.disabled = r.on || n >= deckMax();
+        if (rangeMin) {
+          rangeMin.max = String(deckMax());
+          if (document.activeElement !== rangeMin) rangeMin.value = String(r.min);
+          rangeMin.disabled = !r.on;
+        }
+        if (rangeMax) {
+          rangeMax.max = String(deckMax());
+          if (document.activeElement !== rangeMax) rangeMax.value = String(r.max);
+          rangeMax.disabled = !r.on;
+        }
+      }
+      if (modeEl) modeEl.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest ? e.target.closest('[data-m]') : null;
+        if (!b || !modeEl.contains(b)) return;
+        var on = b.dataset.m === 'rand';
+        if (rangeOf().on === on) return;
+        rangeOf().on = on;
+        XZ.save();
+        paintCounts();
+        syncSetup(); syncGo();
+      });
+      if (countDec) countDec.addEventListener('click', function () {
+        if (rangeOf().on) return;
+        if (fixedCount() <= 1) return;
+        setFixedCount(fixedCount() - 1);
+      });
+      if (countInc) countInc.addEventListener('click', function () {
+        if (rangeOf().on) return;
+        if (fixedCount() >= deckMax()) return;
+        setFixedCount(fixedCount() + 1);
+      });
+      if (countIn) {
+        countIn.addEventListener('input', function () {
+          var raw = parseInt(countIn.value, 10);
+          if (!isFinite(raw) || raw < 1 || raw > deckMax()) return;
+          if (!rangeOf().on && raw === fixedCount()) { syncSetup(); syncGo(); return; }
+          rangeOf().on = false;
+          s.divCount = raw;
+          XZ.save();
+          paintCounts();
+          syncSetup();
+          syncGo();
+        });
+        var commitCount = function () {
+          var raw = parseInt(countIn.value, 10);
+          var v = isFinite(raw) ? Math.max(1, Math.min(deckMax(), raw)) : fixedCount();
+          s.divCount = v;
+          rangeOf().on = false;
+          countIn.value = String(v);
+          persistCounts();
+        };
+        countIn.addEventListener('change', commitCount);
+        countIn.addEventListener('blur', commitCount);
+      }
+      function readRangeInputs(commit) {
+        var r = rangeOf();
+        var a = parseInt(rangeMin.value, 10);
+        var b = parseInt(rangeMax.value, 10);
+        var ok = isFinite(a) && isFinite(b) && a >= 1 && b >= 1 &&
+          a <= deckMax() && b <= deckMax() && a <= b;
+        if (!commit) {
+          if (!ok) return;
+          r.min = a; r.max = b;
+          XZ.save();
+          syncSetup(); syncGo();
+          return;
+        }
+        if (!isFinite(a)) a = r.min;
+        if (!isFinite(b)) b = r.max;
+        a = Math.max(1, Math.min(deckMax(), a));
+        b = Math.max(1, Math.min(deckMax(), b));
+        if (a > b) {
+          /* 改哪一格就让它赢：把上限调低，下限跟着降；把下限调高，上限跟着升。 */
+          if (document.activeElement === rangeMax) a = b; else b = a;
+        }
+        r.min = a; r.max = b;
+        rangeMin.value = String(a);
+        rangeMax.value = String(b);
+        XZ.save();
+        paintCounts();
+        syncSetup(); syncGo();
+      }
+      if (rangeMin) {
+        rangeMin.addEventListener('input', function () { readRangeInputs(false); });
+        rangeMin.addEventListener('change', function () { readRangeInputs(true); });
+        rangeMin.addEventListener('blur', function () { readRangeInputs(true); });
+      }
+      if (rangeMax) {
+        rangeMax.addEventListener('input', function () { readRangeInputs(false); });
+        rangeMax.addEventListener('change', function () { readRangeInputs(true); });
+        rangeMax.addEventListener('blur', function () { readRangeInputs(true); });
       }
 
       function startDraw(by) {
         if (XZ.careGuard && !XZ.careGuard('divine')) return;
-        if (busy || phase !== 'idle') return;
+        if (busy || (phase !== 'form' && phase !== 'result')) return;
         syncAsk();
         busy = true;
-        setupOpen = false;          /* v146：每一手都从折叠态开始，主角是牌阵 */
         pickBy = by;
+        /* 按当前固定张数或随机区间定这一手抽几张（让 TA 抽时也是这一步掷签）。 */
+        var roll = rangeOf();
+        drawRand = roll.on ? { min: roll.min, max: roll.max } : null;
+        drawTarget = rollDrawCount();
+        spreadSize = Math.max(SPREAD_MIN, drawTarget);
         phase = 'wash';
         stageTop();
         paintDivine();
         later(function () {
           busy = false;
-          pending = XZ.drawDivineN(s.divDeck, s.divCount);
+          pending = XZ.drawDivineN(s.divDeck, drawTarget);
+          spreadSize = Math.max(SPREAD_MIN, pending.length);
           pickedSlots = [];
           cardOfSlot = {};
           phase = 'pick';
@@ -939,6 +1096,14 @@
       }
 
       function taFlipAll() {
+        /* 张数多时不再一张一张等近一秒：一次全翻开，再落结果，不然抽 20 张要等半分钟。 */
+        if (pending.length > 12) {
+          later(function () {
+            if (phase !== 'pick') return;
+            for (var i = 0; i < pending.length; i++) flipFree(true);
+          }, 260);
+          return;
+        }
         var k = 0;
         (function next() {
           if (phase !== 'pick' || k >= pending.length) return;
@@ -957,12 +1122,12 @@
         var slot;
         if (auto) {
           var free = [];
-          for (var i = 0; i < SPREAD; i++) if (!cardOfSlot.hasOwnProperty(i)) free.push(i);
+          for (var i = 0; i < spreadSize; i++) if (!cardOfSlot.hasOwnProperty(i)) free.push(i);
           if (!free.length) return;
           slot = free[Math.floor(free.length / 2)];
         } else {
           slot = Number(want);
-          if (!(slot >= 0 && slot < SPREAD) || cardOfSlot.hasOwnProperty(slot)) return;
+          if (!(slot >= 0 && slot < spreadSize) || cardOfSlot.hasOwnProperty(slot)) return;
         }
         cardOfSlot[slot] = pending[pickedSlots.length];
         pickedSlots.push(slot);
@@ -984,14 +1149,18 @@
         var by = pickBy;
         var q = (askEl.value || '').trim().slice(0, ASK_MAX);
         question = q; s.divQ = q;
-        abortPick();
+        clearHandRun();
+        phase = cards.length ? 'result' : 'form';
         stageTop();
         if (!cards.length) { paintDivine(); return; }
-        var stamp = record(pageCid, s.divDeck, (d.name || '牌') + (by === 'ta' ? ' · TA 抽的' : ''), divineRecord(cards), q, cards);
+        var rand = drawRand;
+        var stamp = record(pageCid, s.divDeck, (d.name || '牌') + (by === 'ta' ? ' · TA 抽的' : ''), divineRecord(cards), q, cards, rand);
         /* v396：t＝这一手的落账时间；页顶「今日牌」拿它判断「是不是同一手」 */
         s.divine = { deck: s.divDeck, card: cards[0], cards: cards, by: by, q: q, t: stamp };
+        if (rand) s.divine.rand = rand;
         todaySnap(pageCid, cards, s.divDeck, by, q, stamp);
         if (todayEl) paintToday();
+        paintDivine();
         var say = (q ? '问「' + q + '」' : '') + divineSay(cards);
         if (by === 'ta') {
           XZ.push('ta', say, { kind: 'divine', divine: compact(cards), q: q }, pageCid);
@@ -1048,7 +1217,7 @@
       function paintSpread() {
         var d = deckNow();
         var slots = '';
-        for (var i = 0; i < SPREAD; i++) {
+        for (var i = 0; i < spreadSize; i++) {
           var on = cardOfSlot.hasOwnProperty(i);
           slots += '<button type="button" class="dv-slot' + (on ? ' on' : '') + '" data-slot="' + i + '"' +
             ' style="--i:' + i + '"' +
@@ -1062,7 +1231,7 @@
         box.innerHTML =
           '<span class="dv-meta">' + XZ.esc(TL(d.name || '') + ' · ' + TL(pickBy === 'ta' ? 'TA 抽的' : '你来挑')) + '</span>' +
           qline +
-          '<div class="dv-pile' + (pickBy === 'ta' ? ' auto' : '') + '">' + slots + '</div>' +
+          '<div class="dv-pile' + (pickBy === 'ta' ? ' auto' : '') + (spreadSize > SPREAD_MIN ? ' many' : '') + '">' + slots + '</div>' +
           /* v425：挑到一半要有出口——原来进了挑牌就只能一路挑完，
              想改主意只能去点卡头「改设置」再换个牌副（绕一圈才回到原样）。 */
           '<div class="dv-pick-foot">' +
@@ -1095,47 +1264,50 @@
       function paintDivine() {
         var d = deckNow();
         var taMode = drawer === 'ta';
-        var n = s.divCount;
-        syncSetup();   /* v146：每个阶段先定设置卡的折叠态，再画牌桌 */
-        syncGo();      /* v467：说明句与「开始抽牌」按当前设置／阶段刷新 */
-        paintToday();  /* v396：页顶那张要不要摆，跟「这一手是不是今日牌」一起定 */
-        /* v425：整页按阶段分屏（form／wash／pick／result）——CSS 只让当前阶段的东西显形，
-           不再把「设置页 + 今日牌 + 牌桌 / 结果」同时铺在一屏上。phase 是内存态，
-           这一枚只是给 CSS 的钩子，不影响任何存档。 */
-        if (pageEl) {
-          pageEl.dataset.dvStage = phase === 'idle' ? (hasHand() ? 'result' : 'form') : phase;
-        }
+        syncSetup();
+        syncGo();
+        paintToday();
+        /* v492：四屏各自独立——form（起卦设置）／wash／pick／result。
+           CSS 只让当前这一屏显形：抽牌与结果两屏整块收起起卦卡与今日牌。 */
+        if (pageEl) pageEl.dataset.dvStage = phase;
 
+        if (phase === 'form') { idlePaintSig = null; box.innerHTML = ''; return; }
         if (phase === 'wash') { idlePaintSig = null; paintWash(taMode); return; }
         if (phase === 'pick') { idlePaintSig = null; paintSpread(); return; }
 
         var last = (s.divine && s.divine.deck === s.divDeck) ? s.divine : null;
         var cards = cardsOf(last);
-        /* 同一手牌不重写 DOM（见 idlePaintSig 的注释）：背景数据一变就重写，
-           .dv-mini 的 dvin 会跟着重播——那是「没点它也翻牌」的来源。 */
-        var sig = JSON.stringify([s.divDeck, n, taMode, last]);
-        if (sig === idlePaintSig) return;
-        idlePaintSig = sig;
-
         if (!cards.length) {
-          /* v468（用户：「还没抽牌就出现牌的ui在下面挂着挡着」）：起卦屏只有上面那张
-             起卦卡，下面不摆任何牌背／说明；开抽走通栏「开始抽牌」，洗牌那一拍才出牌背。
-             #dvBox 留空、.dv-stage 由 CSS 在 form 阶段 display:none。 */
+          phase = 'form';
+          if (pageEl) pageEl.dataset.dvStage = 'form';
+          paintToday();
           box.innerHTML = '';
           return;
         }
+        /* 同一手牌不重写 DOM（见 idlePaintSig 的注释）：背景数据一变就重写，
+           .dv-mini 的 dvin 会跟着重播——那是「没点它也翻牌」的来源。 */
+        var sig = JSON.stringify([phase, s.divDeck, last]);
+        if (sig === idlePaintSig) return;
+        idlePaintSig = sig;
 
         var byTa = last.by === 'ta';
         var qline = last.q ? '<p class="dv-q">' + XZ.esc(TL('问 · ') + last.q) + '</p>' : '';
-        /* v467：动作 2×2——主排「再抽／记进聊天」，次排「复制／导出」。 */
+        var randNote = last.rand ? randText(last.rand, cards.length) : '';
+        var randLine = randNote ? '<span class="dv-rand">' + XZ.esc(randNote) + '</span>' : '';
+        var againTxt = last.rand
+          ? (cards.length > 1 ? '再随机一手' : '再随机一张')
+          : ('再抽' + (cards.length > 1 ? '一手' : '一张'));
+        /* v467：动作 2×2——主排「再抽／记进聊天」，次排「复制／导出」；
+           v492：下面再摆一枚「改设置」回起卦屏（不再折叠在卡头里）。 */
         var acts = '<div class="dv-acts">' +
-          '<button class="pbtn ghost" type="button" data-a="again">再抽' + (cards.length > 1 ? '一手' : '一张') + '</button>' +
+          '<button class="pbtn ghost" type="button" data-a="again">' + againTxt + '</button>' +
           (byTa
             ? '<button class="pbtn" type="button" data-a="chat">去聊天看</button>'
             : '<button class="pbtn" type="button" data-a="keep">记进聊天</button>') +
           '<button class="pbtn ghost" type="button" data-a="copy" title="复制整手牌意">复制牌意</button>' +
           '<button class="pbtn ghost" type="button" data-a="export" title="导出整手牌意为文本">导出文本</button>' +
-          '</div>';
+          '</div>' +
+          '<button class="dv-tosetup" type="button" data-a="setup">' + XZ.esc(TL('改设置')) + '</button>';
 
         if (cards.length > 1) {
           var caps = [];
@@ -1149,6 +1321,7 @@
             '<section class="dv-reading">' +
             '<header class="dv-reading-hd">' +
             '<span class="cap">' + XZ.esc(caps.join(' · ')) + '</span>' +
+            randLine +
             qline +
             '</header>' +
             '<div class="dv-hand">' + cards.map(function (c, i) {
@@ -1176,6 +1349,7 @@
             '<figcaption>' +
             '<div class="dv-face-hd">' +
             '<span class="cap">' + XZ.esc(head.join(' · ')) + '</span>' +
+            randLine +
             (last.q ? '<p class="dv-q">' + XZ.esc(TL('问 · ') + last.q) + '</p>' : '') +
             '</div>' +
             '<div class="dv-face-nm">' +
@@ -1189,8 +1363,14 @@
         box.querySelector('[data-a="again"]').onclick = function () {
           /* v396：点了就真抽（从前只清掉上一手、要再点一次牌背，读作「点了没反应」）。
              沿用「谁来抽」这一格：让 TA 抽就是 TA 抽。上一手不用先清——
-             finishHand 会整份换掉，抽到一半改设置 abort 回来还能看回原来那一手。 */
+             finishHand 会整份换掉，抽到一半回起卦屏还能再改设置。 */
           startDraw(drawer);
+        };
+        var setupBtn = box.querySelector('[data-a="setup"]');
+        if (setupBtn) setupBtn.onclick = function () {
+          abortPick();
+          stageTop();
+          paintDivine();
         };
         var stamp = readingStamp(pageCid, last, cards);
         var reading = readingText(pageCid, last, cards, stamp);
@@ -1210,8 +1390,14 @@
         if (chatBtn) chatBtn.onclick = function () { XZ.go('chuanxun'); };
       }
 
-      function onData() { if (phase === 'idle') paintDivine(); }
+      function onData() { if (phase === 'form' || phase === 'result') paintDivine(); }
       document.addEventListener('xz:data', onData);
+      /* 安卓系统返回键也遵守「先回起卦屏、再回聊天页」。 */
+      var myBack = function () {
+        if (phase === 'form') return null;
+        return function () { abortPick(); stageTop(); paintDivine(); };
+      };
+      XZ.backIntercept = myBack;
       paintDecks();
       paintWho();
       paintCounts();
@@ -1221,9 +1407,10 @@
 
       return function () {
         document.removeEventListener('xz:data', onData);
+        if (XZ.backIntercept === myBack) XZ.backIntercept = null;
         clearTimers();
         busy = false;
-        phase = 'idle';
+        phase = 'form';
       };
     }
   };

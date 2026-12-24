@@ -1,0 +1,329 @@
+/* ===========================================================
+   _smoke_lib_drawer_visible.cjs — 字卡库抽屉常显 / 列表头部收顺（2026-12-24）
+   用户：「字卡库的 UI 还是设计的非常杂乱，不方便使用，也不方便查看不同抽屉，
+   因为现在的 UI，用户根本就不知道还有其他抽屉」。
+   守：
+     A. 源码 / 样式：旧折叠摘要（libDwToggle / libDwDetail / lib-dw-summary）已撤；
+        抽屉标题＋只数＋当前用法＋模式＋管理抽屉＋所有芯片＋新建一路常显；CSS v503；
+        英译有「管理抽屉 / 抽屉 / ＋ 新建抽屉」。
+     B. 公用书：三只抽屉的芯片默认全在 DOM 且可见（无展开动作），标题报「抽屉 3」
+        与「现在用「全部」」；「＋ 新建抽屉」点开新建面板；「管理抽屉」点开设置面板；
+        点「睡前」芯片后 active 切换、列表只剩那只的组、芯片挂 ✓ 与 on、标题跟着改。
+     C. 没自定义抽屉的书（大众）：标题报 1、芯片只有「全部」＋「＋ 新建抽屉」，
+        说明写明「现在只有「全部」这一叠」与怎么新建——把抽屉的存在说清。
+     D. 专属书：「这一位」与「从哪儿取卡」排在抽屉条前面；「＋ 新建分组」已移到
+        列表上方工具条（无需滚到底），按钮在首屏可见。
+     E. 320 / 430 宽：抽屉卡不横溢整页，头部按钮（管理抽屉／切换同时）都在卡内；
+        零控制台异常。
+   =========================================================== */
+'use strict';
+
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const WebSocket = require('ws');
+
+const ROOT = path.resolve(__dirname, '..');
+const SERVE_DIST = process.env.XZ_SERVE === 'dist';
+const PORT_HTTP = 8845;
+const PAGE = SERVE_DIST ? 'dist/index.html' : 'index.html';
+const BASE = 'http://127.0.0.1:' + PORT_HTTP + '/' + PAGE;
+const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const PROFILE = path.join(os.tmpdir(), 'xz-dwvisible-' + Date.now());
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+let pass = 0, fail = 0;
+function ok(name, cond, extra) {
+  if (cond) { pass++; console.log('  PASS  ' + name + (extra ? '  ' + extra : '')); }
+  else { fail++; console.log('  FAIL  ' + name + (extra ? '  ' + extra : '')); }
+}
+
+(async () => {
+  if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
+
+  console.log('\n=== A. 源码 / 样式 ===');
+  const src = fs.readFileSync(path.join(ROOT, 'js/view-cards.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
+  const lang = fs.readFileSync(path.join(ROOT, 'js/lang-en.js'), 'utf8');
+  ok('旧折叠摘要已撤（无 libDwToggle / libDwDetail / lib-dw-summary）',
+    !/libDwToggle/.test(src) && !/libDwDetail/.test(src) && !/lib-dw-summary/.test(src));
+  ok('抽屉条常显结构：标题＋只数＋当前用法＋模式＋管理抽屉＋芯片＋新建',
+    /lib-dw-hd/.test(src) && /lib-dw-hdtxt/.test(src) && /lib-dw-num/.test(src) &&
+    /lib-dwmode/.test(src) && /libDwSet[\s\S]{0,40}管理抽屉/.test(src) &&
+    /lib-dwlist/.test(src) && /libDwNew/.test(src) && /＋ 新建抽屉/.test(src));
+  ok('CSS v503 有抽屉常显与卡片样式（min-height ≥44 触控）',
+    /v503 · 字卡库：抽屉条常显/.test(css) &&
+    /\.lib-dwbar\{[^}]*border-radius:14px/.test(css) &&
+    /\.lib-dwbar \.lib-dw\{min-height:4[4-9]px/.test(css));
+  ok('英译补齐抽屉常显文案',
+    /'管理抽屉': 'Manage drawers'/.test(lang) && /'抽屉': 'Drawers'/.test(lang) &&
+    /'＋ 新建抽屉': '\+ New drawer'/.test(lang));
+
+  const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' });
+  const errors = [];
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--disable-extensions', '--no-proxy-server', '--remote-debugging-port=0',
+    '--user-data-dir=' + PROFILE, '--window-size=430,920', 'about:blank'
+  ], { stdio: 'ignore' });
+
+  let ws;
+  try {
+    for (let i = 0; i < 80; i++) {
+      try {
+        await new Promise((res, rej) => {
+          http.get(BASE, r => { r.resume(); r.on('end', res); }).on('error', rej);
+        });
+        break;
+      } catch (e) { await sleep(150); }
+    }
+    let devPort = 0;
+    for (let i = 0; i < 80 && !devPort; i++) {
+      try { devPort = Number(String(fs.readFileSync(path.join(PROFILE, 'DevToolsActivePort'), 'utf8')).split('\n')[0]) || 0; } catch (e) {}
+      if (!devPort) await sleep(150);
+    }
+    const getJSON = (p) => new Promise((res, rej) => {
+      http.get({ host: '127.0.0.1', port: devPort, path: p }, (r) => {
+        let s = ''; r.on('data', d => s += d); r.on('end', () => { try { res(JSON.parse(s)); } catch (e) { rej(e); } });
+      }).on('error', rej);
+    });
+    let list = null;
+    for (let i = 0; i < 40; i++) {
+      try { list = await getJSON('/json/list'); if (list && list.length) break; } catch (e) {}
+      await sleep(250);
+    }
+    const page = (list || []).find(t => t.type === 'page' && (t.url || '').indexOf('127.0.0.1:' + PORT_HTTP) >= 0) ||
+      (list || []).find(t => t.type === 'page');
+    if (!page) throw new Error('找不到页面目标');
+
+    ws = new WebSocket(page.webSocketDebuggerUrl, { perMessageDeflate: false });
+    await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+    let id = 0;
+    const waits = new Map();
+    ws.on('message', (raw) => {
+      const m = JSON.parse(raw);
+      if (m.method === 'Runtime.exceptionThrown') {
+        const d = m.params && m.params.exceptionDetails;
+        errors.push(String((d && (d.text || (d.exception && d.exception.description))) || 'exception'));
+      }
+      if (m.id && waits.has(m.id)) { waits.get(m.id)(m); waits.delete(m.id); }
+    });
+    const send = (method, params) => new Promise((res) => {
+      const mid = ++id; waits.set(mid, res);
+      ws.send(JSON.stringify({ id: mid, method, params: params || {} }));
+    });
+    const ev = async (expr) => {
+      const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+      if (r.error) throw new Error('CDP ' + JSON.stringify(r.error));
+      if (r.result && r.result.exceptionDetails) {
+        const d = r.result.exceptionDetails;
+        throw new Error((d.text || 'err') + ' :: ' + ((d.exception && (d.exception.description || d.exception.value)) || '') + ' :: ' + expr.slice(0, 80));
+      }
+      return r.result && r.result.result ? r.result.result.value : undefined;
+    };
+    await send('Runtime.enable');
+    await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 920, deviceScaleFactor: 1, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+
+    const nav = async (hash) => {
+      const tok = String(Date.now()) + Math.random().toString(36).slice(2);
+      await send('Page.navigate', { url: BASE + '?_ms=' + tok + (hash || '#/home') });
+      for (let i = 0; i < 80; i++) {
+        const ready = await ev(`location.search.indexOf(${JSON.stringify(tok)}) >= 0 && typeof XZ === 'object' && !!document.querySelector('.view')`);
+        if (ready) { await sleep(350); return; }
+        await sleep(150);
+      }
+      throw new Error('导航超时');
+    };
+    const waitFor = async (expr) => {
+      for (let i = 0; i < 80; i++) {
+        const v = await ev(expr).catch(() => false);
+        if (v) return true;
+        await sleep(150);
+      }
+      return false;
+    };
+    const sweep = async () => {
+      await ev(`(function(){
+        var b=document.getElementById('boot'); if (b) b.remove();
+        var o=document.querySelector('.hello-ok')||document.querySelector('.hello-x'); if (o) o.click();
+        var h=document.querySelector('.hello'); if (h) h.remove();
+        var c=document.querySelector('.confirm');
+        if (c && c.querySelector('h3') && /夜里免打扰/.test(c.querySelector('h3').textContent)) {
+          var x=c.querySelector('[data-r="0"]'); if (x) x.click(); else c.remove();
+        }
+        return 1;
+      })()`);
+    };
+
+    await nav('#/home');
+    await ev(`(function(){
+      var raw = JSON.parse(localStorage.getItem('xuzika-v1') || '{}');
+      raw.ver = 6;
+      raw.contacts = [{ id: 'c0', name: '宝宝', sign: '', avatar: '', status: '' }];
+      raw.activeChat = 'c0';
+      raw.dailyByCid = {}; raw.dailyLogByCid = {}; raw.settings = {};
+      localStorage.setItem('xuzika-v1', JSON.stringify(raw));
+      return true;
+    })()`);
+    await nav('#/home');
+    await sweep();
+    const ID = JSON.parse(await ev(`(function(){
+      var c1 = XZ.addContact({ name: '阿澈' });
+      XZ.switchContact('c0');
+      function g(n, cards, scope, cid){ var x=XZ.newGroup({name:n, category:'主字卡', scope:scope, contactId:cid}); x.cards=cards.slice(); return x; }
+      var p1 = g('晚安话', ['晚安'], 'public');
+      var p2 = g('早安', ['早'], 'public');
+      var p3 = g('吃饭了吗', ['吃了吗'], 'public');
+      var p4 = g('晚安话', ['晚'], 'mass');
+      var o0 = g('宝宝专属', ['宝宝一句'], 'own', 'c0');
+      var o1 = g('阿澈专属', ['阿澈一句'], 'own', c1);
+      var d1 = XZ.drawerNew('public', '睡前');
+      XZ.drawerSet('public', d1.id, { groups: [p1.id] });
+      var d2 = XZ.drawerNew('public', '早安屉');
+      XZ.drawerSet('public', d2.id, { groups: [p2.id] });
+      XZ.drawerSetMode('public', 'switch');
+      XZ.drawerActivate('public', 'all');
+      XZ.touch(); XZ.flush();
+      return JSON.stringify({ c1: c1, d1: d1.id, d2: d2.id, p1: p1.id, p2: p2.id });
+    })()`));
+
+    await ev(`location.hash = '#/cards'; 1`);
+    await waitFor(`!!document.querySelector('#libDwBar')`);
+    await sleep(500);
+    await sweep();
+
+    console.log('\n=== B. 公用书：抽屉条常显 ===');
+    const bar0 = JSON.parse(await ev(`(function(){
+      var bar=document.querySelector('#libDwBar');
+      var chips=[].slice.call(bar.querySelectorAll('#libDwList .lib-dw[data-dw]'));
+      var rs=chips.map(function(b){ var r=b.getBoundingClientRect(); return {n:b.querySelector('.n')?b.querySelector('.n').textContent.trim():'', h:Math.round(r.height), w:Math.round(r.width), on:b.classList.contains('on'), ck:!!b.querySelector('.lib-dwck')}; });
+      var add=document.querySelector('#libDwNew'); var ar=add?add.getBoundingClientRect():null;
+      var set=document.querySelector('#libDwSet');
+      return JSON.stringify({
+        n:chips.length, chips:rs, add:!!add, addH:ar?Math.round(ar.height):0,
+        addTxt:add?add.textContent.trim():'', setTxt:set?set.textContent.trim():'',
+        title:(bar.querySelector('.lib-dw-hdtxt b')||{}).textContent||'',
+        num:(bar.querySelector('.lib-dw-num')||{}).textContent||'',
+        sum:(bar.querySelector('.lib-dw-hdtxt small')||{}).textContent||'',
+        toggle:!!document.querySelector('#libDwToggle'), detail:!!document.querySelector('#libDwDetail'),
+        hint:(bar.querySelector('.lib-dwhint')||{}).textContent||''
+      });
+    })()`));
+    ok('没有折叠钮；三只抽屉芯片默认就渲染出来（全部／睡前／早安屉）',
+      bar0.toggle === false && bar0.detail === false && bar0.n === 3 &&
+      bar0.chips.some(c => c.n.indexOf('睡前') >= 0) && bar0.chips.some(c => c.n.indexOf('早安屉') >= 0),
+      JSON.stringify(bar0.chips.map(c => c.n)));
+    ok('芯片默认可见且好点（高度 ≥44、宽度 >0）',
+      bar0.chips.every(c => c.h >= 44 && c.w > 0), JSON.stringify(bar0.chips));
+    ok('标题写「抽屉」＋只数 3 ＋现在用「全部」',
+      bar0.title === '抽屉' && bar0.num === '3' && bar0.sum.indexOf('现在用「全部」') >= 0,
+      bar0.title + ' / ' + bar0.num + ' / ' + bar0.sum);
+    ok('「＋ 新建抽屉」常显且高度 ≥44', bar0.add && bar0.addH >= 44 && /新建抽屉/.test(bar0.addTxt), bar0.addTxt + ' h=' + bar0.addH);
+    ok('「管理抽屉」钮常显', bar0.setTxt === '管理抽屉', bar0.setTxt);
+    ok('多抽屉时说明写明点芯片切换／长按改名', /点抽屉切换看哪一叠/.test(bar0.hint) && /长按抽屉可改名或删除/.test(bar0.hint), bar0.hint.slice(0, 40));
+
+    /* 点芯片睡前：active 切换、列表筛成那一只、标题跟着改 */
+    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.d1}"]').click(); 1`);
+    await sleep(400);
+    const afterChip = JSON.parse(await ev(`(function(){
+      var cfg=XZ.drawerCfg('public');
+      var on=document.querySelector('#libDwList .lib-dw.on');
+      var rows=[].slice.call(document.querySelectorAll('#libBody .lib-brow .nm')).map(function(e){return e.textContent;});
+      return JSON.stringify({active:cfg.active, onName:on?(on.querySelector('.n')||{}).textContent.trim():'',
+        ck:!!(on&&on.querySelector('.lib-dwck')),
+        sum:(document.querySelector('.lib-dw-hdtxt small')||{}).textContent||'', rows:rows});
+    })()`));
+    ok('点「睡前」：active 切到它、芯片挂 on＋✓、标题写「现在用「睡前」」',
+      afterChip.active === ID.d1 && afterChip.onName.indexOf('睡前') >= 0 && afterChip.ck &&
+      afterChip.sum.indexOf('现在用「睡前」') >= 0, JSON.stringify(afterChip));
+    ok('列表只剩睡前装的组（晚安话）', afterChip.rows.length === 1 && afterChip.rows[0] === '晚安话', JSON.stringify(afterChip.rows));
+
+    /* 新建抽屉 / 管理抽屉 两个入口都点得开 */
+    await ev(`document.querySelector('#libDwNew').click(); 1`);
+    await sleep(300);
+    const newTitle = await ev(`(document.querySelector('.sheet-hd b, .sheet-hd')||{}).textContent||''`);
+    ok('点「＋ 新建抽屉」开新建面板', /新建抽屉/.test(newTitle), newTitle);
+    await ev(`XZ.closeSheet(); 1`);
+    await sleep(250);
+    await ev(`document.querySelector('#libDwSet').click(); 1`);
+    await sleep(350);
+    const setOpen = await ev(`!!document.querySelector('.sheet')`);
+    ok('点「管理抽屉」开抽屉设置面板', setOpen === true);
+    await ev(`XZ.closeSheet(); 1`);
+    await sleep(250);
+
+    console.log('\n=== C. 无自定义抽屉的书：说明怎么新建 ===');
+    await ev(`(document.querySelector('.lib-tab[data-s="mass"]')||{click:function(){}}).click(); 1`);
+    await sleep(450);
+    const massBar = JSON.parse(await ev(`(function(){
+      var bar=document.querySelector('#libDwBar');
+      return JSON.stringify({
+        n:bar.querySelectorAll('#libDwList .lib-dw[data-dw]').length,
+        num:(bar.querySelector('.lib-dw-num')||{}).textContent||'',
+        hint:(bar.querySelector('.lib-dwhint')||{}).textContent||''
+      });
+    })()`));
+    ok('大众书只有「全部」1 只，标题报 1',
+      massBar.n === 1 && massBar.num === '1', JSON.stringify(massBar));
+    ok('说明写明「现在只有「全部」这一叠」并教点新建', /现在只有「全部」这一叠/.test(massBar.hint) && /新建抽屉/.test(massBar.hint), massBar.hint);
+
+    console.log('\n=== D. 专属书：这一位在抽屉上面；新建分组在首屏 ===');
+    await ev(`(document.querySelector('.lib-tab[data-s="own"]')||{click:function(){}}).click(); 1`);
+    await sleep(450);
+    const own = JSON.parse(await ev(`(function(){
+      var who=document.querySelector('.lib-whorow'), src=document.querySelector('.lib-src'), bar=document.querySelector('#libDwBar');
+      var before=function(a,b){ return !!(a&&b&&(a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING)); };
+      var nb=document.querySelector('#libNew'); var nr=nb?nb.getBoundingClientRect():null;
+      var bl=document.querySelector('.lib-blist'); var br=bl?bl.getBoundingClientRect():null;
+      return JSON.stringify({who:!!who, src:!!src, bar:!!bar, whoBefore:before(who,bar), srcBefore:before(src,bar),
+        newBeforeList:before(nb,bl), newVisible:!!nr && nr.top>=0 && nr.top<window.innerHeight && nr.width>0,
+        newTxt:nb?nb.textContent.trim():''});
+    })()`));
+    ok('专属书：这一位＋从哪儿取卡都排在抽屉条前面',
+      own.who && own.src && own.bar && own.whoBefore && own.srcBefore, JSON.stringify(own));
+    ok('「＋ 新建分组」在列表上方且首屏可见（不用滚到底）',
+      own.newBeforeList && own.newVisible && /新建分组/.test(own.newTxt), JSON.stringify({ vis: own.newVisible, txt: own.newTxt }));
+
+    console.log('\n=== E. 320 窄屏不横溢 ===');
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 727, deviceScaleFactor: 1, mobile: true });
+    await sleep(350);
+    await ev(`(function(){var t=document.querySelector('.lib-tab[data-s="public"]'); if(t) t.click(); return 1;})()`);
+    await sleep(450);
+    const n320 = JSON.parse(await ev(`(function(){
+      var app=document.getElementById('app')||document.documentElement;
+      var bar=document.querySelector('#libDwBar'); var br=bar.getBoundingClientRect();
+      var set=document.querySelector('#libDwSet'); var sr=set?set.getBoundingClientRect():null;
+      var mode=document.querySelector('#libDwMode'); var mr=mode?mode.getBoundingClientRect():null;
+      var add=document.querySelector('#libDwNew'); var ar=add?add.getBoundingClientRect():null;
+      return JSON.stringify({
+        over:Math.round((app.scrollWidth||0)-(window.innerWidth||0)),
+        barL:Math.round(br.left), barR:Math.round(br.right), vw:window.innerWidth,
+        setIn:!!sr && sr.left>=br.left && sr.right<=br.right+1,
+        modeIn:!!mr && mr.left>=br.left && mr.right<=br.right+1,
+        addH:ar?Math.round(ar.height):0
+      });
+    })()`));
+    ok('320 宽整页不横向溢出', n320.over <= 1, JSON.stringify(n320));
+    ok('320 宽抽屉卡在视口内，模式／管理钮都没溢出卡外',
+      n320.barL >= 0 && n320.barR <= n320.vw + 1 && n320.setIn && n320.modeIn, JSON.stringify(n320));
+    ok('320 宽「＋ 新建抽屉」仍好点（≥44）', n320.addH >= 44, String(n320.addH));
+
+    ok('全程无控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
+    console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL\n');
+  } catch (e) {
+    fail++;
+    console.log('  FAIL  量具异常：' + (e && e.message));
+    console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL\n');
+  } finally {
+    try { if (ws) ws.close(); } catch (e) {}
+    try { chrome.kill(); } catch (e) {}
+    try { server.kill(); } catch (e) {}
+    try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (e) {}
+    process.exit(fail ? 1 : 0);
+  }
+})();

@@ -42,7 +42,7 @@ module.exports = async function run() {
   const view = fs.readFileSync(path.join(ROOT, 'js/view-chuanxun.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
   console.log('S. 静态源码');
-  ok('S1 chatMode 出厂 normal', /chatMode:\s*'normal'/.test(core));
+  ok('S1 chatMode 出厂 decor（装饰挂机第一档）', /chatMode:\s*'decor'/.test(core));
   ok('S2 三档白名单 normal/boost/decor', /\['normal',\s*'boost',\s*'decor'\]/.test(core));
   ok('S3 callSayMax 出厂 32 且进规整', /callSayMax:\s*32/.test(core) && /k === 'callSayMax'/.test(core));
   ok('S4 callTalks 认 normal+boost', /XZ\.callTalks\s*=\s*function[\s\S]{0,160}normal[\s\S]{0,80}boost/.test(core));
@@ -50,13 +50,21 @@ module.exports = async function run() {
   ok('S6 asTick 让路走 callTalks', /XZ\.callTalks\(XZ\.callCfg\(who\)\.chatMode\)/.test(core));
   ok('S7 taSayLine 普通档调 callSayText', /cm === 'normal' && XZ\.callSayText/.test(view));
   ok('S8 boostSpan/boostTick 走 callTalks', (view.match(/XZ\.callTalks\(cc\.chatMode\)/g) || []).length >= 2);
-  ok('S9 胶囊三态循环 MODE_NEXT', /MODE_NEXT\s*=\s*\{\s*normal:\s*'boost'/.test(view));
-  ok('S10 面板三枚 seg（普通/高频/不加频）',
-    /data-m="normal"/.test(app) && /data-m="boost"/.test(app) && /data-m="decor"/.test(app));
-  ok('S11 boostText 报普通档字数', /普通通话（像聊天一句句说，每句最多 ' \+ c\.callSayMax/.test(app));
-  ok('S12 换档三档文案池（toNormal/toBoost/toDecor）且无「增频」残留',
+  ok('S9 胶囊三态循环 MODE_NEXT（装饰挂机→普通→高频）', /MODE_NEXT\s*=\s*\{\s*decor:\s*'normal',\s*normal:\s*'boost',\s*boost:\s*'decor'/.test(view));
+  ok('S10 面板三枚 seg（装饰挂机·不主动 / 普通通话·偶尔一句 / 高频通话·偶尔整卡）',
+    /data-m="decor"[\s\S]{0,140}装饰挂机 · 不主动/.test(app) &&
+    /data-m="normal"[\s\S]{0,140}普通通话 · 偶尔一句/.test(app) &&
+    /data-m="boost"[\s\S]{0,140}高频通话 · 偶尔整卡/.test(app));
+  ok('S11 boostText 报普通档字数', /普通通话（偶尔说一句，每句最多 ' \+ c\.callSayMax/.test(app));
+  ok('S12 换档三档文案池（toNormal/toBoost/toDecor）且循环从 decor 起',
     /toNormal:\s*\[/.test(core) && /toBoost:\s*\[/.test(core) && /toDecor:\s*\[/.test(core) &&
-    /callFlipDo = function[\s\S]{0,320}cur === 'normal' \? 'boost'/.test(core));
+    /callFlipDo = function[\s\S]{0,360}cur === 'decor' \? 'normal'/.test(core));
+  ok('S13 回话快慢跟档位：callFastReply 只给普通/高频快回（装饰挂机按平时等待）',
+    /function callFastReply\(cid\)/.test(view) && /callModeTalks\(sess\)/.test(view) &&
+    /if \(callFastReply\(cid\)\) delay = Math\.min/.test(view));
+  ok('S14 三档说明写清「装饰挂机默认」「按平时等待」「普通/高频回复很快」',
+    /装饰挂机（默认第一档）：/.test(app) && /不会压成 1~2 秒/.test(app) && /不会刷屏/.test(app) &&
+    /回复很快/.test(app) && /不主动开口 · 回复按平时等待/.test(view) && /偶尔主动一句 · 回复很快/.test(view));
 
   /* ---------- 浏览器 ---------- */
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
@@ -166,7 +174,7 @@ module.exports = async function run() {
 
     /* ---------- T. 纯函数 ---------- */
     console.log('T. 工具纯函数');
-    ok('T0 出厂档 normal / callSayMax 32', await ev(`(function(){var c=XZ.callCfg();return c.chatMode==='normal'&&c.callSayMax===32;})()`));
+    ok('T0 出厂档 decor / callSayMax 32', await ev(`(function(){var c=XZ.callCfg();return c.chatMode==='decor'&&c.callSayMax===32;})()`));
     ok('T1 callTalks：normal/boost 说、decor 不说', await ev(
       `XZ.callTalks('normal')===true&&XZ.callTalks('boost')===true&&XZ.callTalks('decor')===false`));
     ok('T2 callSayText 断句取第一句', await ev(`XZ.callSayText('你好呀，今天怎么样？')==='你好呀，'`),
@@ -177,7 +185,7 @@ module.exports = async function run() {
     ok('T4 反向对照：callSayMax=10 截到 11 字', await ev(`(function(){XZ.callSet({callSayMax:10});var s=XZ.callSayText(${JSON.stringify(LONG)});XZ.callSet({callSayMax:32});return s.length===11&&s.slice(-1)==='…';})()`));
     ok('T5 空串返回空', await ev(`XZ.callSayText('')===''&&XZ.callSayText(null)===''`));
     ok('T6 英文逗号也断句', await ev(`XZ.callSayText('hello, how are you')==='hello,'`), await ev(`XZ.callSayText('hello, how are you')`));
-    ok('T7 怪话档回落 normal、怪话 data 不污染', await ev(`(function(){XZ.callSet({chatMode:'怪话'});var v=XZ.callCfg().chatMode;XZ.callSet({chatMode:'normal'});return v==='normal';})()`));
+    ok('T7 怪话档回落 decor、怪话 data 不污染', await ev(`(function(){XZ.callSet({chatMode:'怪话'});var v=XZ.callCfg().chatMode;XZ.callSet({chatMode:'decor'});return v==='decor';})()`));
 
     /* ---------- 种子：一张长卡 + 关掉所有杂音 ---------- */
     await ev(`(function(){
@@ -224,12 +232,12 @@ module.exports = async function run() {
     ok('M5 反向对照：高频档整张吐（48 字，逐字不变）', saidHigh === LONG, { len: saidHigh && saidHigh.length, long: LONG.length });
 
     /* ---------- C. 胶囊三态循环（真点，含反向对照） ---------- */
-    console.log('C. 胶囊三态循环：普通→高频→不加频→普通');
-    await ev(`(function(){ XZ.callSet({ chatMode:'normal', boostStyle:'custom', boostMin:1, boostMax:1, boostProb:100 }, window.__cidA); XZ.data.activeChat=window.__cidA; XZ.openCall(); return 1; })()`);
+    console.log('C. 胶囊三态循环：装饰挂机→普通→高频→装饰挂机');
+    await ev(`(function(){ XZ.callSet({ chatMode:'decor', boostStyle:'custom', boostMin:1, boostMax:1, boostProb:100 }, window.__cidA); XZ.data.activeChat=window.__cidA; XZ.openCall(); return 1; })()`);
     ok('C0 接通', await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000));
     await sweepHello();  /* 通话重绘会重挂 hello 层，真点前再清一次 */
     const cap = () => ev(`(function(){var m=document.querySelector('.call-ov .call-mode');return m?m.querySelector('.cm-t1').textContent:'NO';})()`);
-    ok('C1 起步「普通通话」', await cap() === '普通通话');
+    ok('C1 起步「装饰挂机」', await cap() === '装饰挂机');
     /* 真点：elementFromPoint + Input.dispatchMouseEvent（el.click 绕得过 pointer-events） */
     const realTap = async (sel) => {
       const xy = await ev(`(function(){var b=document.querySelector(${JSON.stringify(sel)});if(!b)return null;var r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
@@ -241,13 +249,63 @@ module.exports = async function run() {
     const whoHit = await ev(`(function(){var b=document.querySelector('.call-ov .call-mode');var r=b.getBoundingClientRect();var e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return e?(e.className||e.tagName):'NONE';})()`);
     await realTap('.call-ov .call-mode');
     const c2cap = await cap(), c2mode = await ev(`XZ.callCfg(window.__cidA).chatMode`);
-    ok('C2 点一下→「高频通话」且这一位 boost', c2cap === '高频通话' && c2mode === 'boost', { cap: c2cap, mode: c2mode, hit: whoHit });
+    ok('C2 点一下→「普通通话」且这一位 normal', c2cap === '普通通话' && c2mode === 'normal', { cap: c2cap, mode: c2mode, hit: whoHit });
     await realTap('.call-ov .call-mode');
     const c3cap = await cap(), c3mode = await ev(`XZ.callCfg(window.__cidA).chatMode`);
-    ok('C3 再点→「正常聊」且这一位 decor', c3cap === '正常聊' && c3mode === 'decor', { cap: c3cap, mode: c3mode });
+    ok('C3 再点→「高频通话」且这一位 boost', c3cap === '高频通话' && c3mode === 'boost', { cap: c3cap, mode: c3mode });
     await realTap('.call-ov .call-mode');
-    ok('C4 再点→回「普通通话」（三态循环闭合）', await cap() === '普通通话' && await ev(`XZ.callCfg(window.__cidA).chatMode==='normal'`));
-    ok('C5 切档只写这一位：全局仍出厂 normal', await ev(`XZ.callCfg().chatMode==='normal'`));
+    ok('C4 再点→回「装饰挂机」（三态循环闭合）', await cap() === '装饰挂机' && await ev(`XZ.callCfg(window.__cidA).chatMode==='decor'`));
+    ok('C5 切档只写这一位：全局仍出厂 decor', await ev(`XZ.callCfg().chatMode==='decor'`));
+    await ev(`(function(){var b=document.querySelector('.call-ov [data-act="end"]'); if(b) b.click(); return 1;})()`);
+    await until(`!document.querySelector('.call-ov')`, 3000);
+
+    /* ---------- R. 回话节奏按档：装饰挂机按平时等待 / 普通通话快回 / 视频实时回复自动跟档 ---------- */
+    console.log('R. 回话节奏：装饰挂机按平时等待 · 普通通话快回 · 视频实时回复自动跟档');
+    await ev(`(function(){
+      XZ.callOwnSet(window.__cidA, true);
+      XZ.callSet({ chatMode:'decor' }, window.__cidA);
+      var s = XZ.behaviorOf(window.__cidA); s.replyMin = 6; s.replyMax = 6; s.rnOn = false; s.strayOn = false; XZ.touch();
+      XZ.data.activeChat = window.__cidA;
+      XZ.openCall('video'); return 1;
+    })()`);
+    ok('R0 视频通话接通', await until(`!!document.querySelector('.call-ov') && document.querySelector('.call-ov').dataset.state === 'connected'`, 4000));
+    ok('R1 装饰挂机视频：实时回复默认灭（按正常回复节奏）', await ev(`(function(){
+      var b=document.querySelector('.call-ov [data-act="rt"]');
+      return !!b && !b.classList.contains('on') && b.getAttribute('aria-pressed')==='false' &&
+        b.querySelector('.cb-sub').textContent==='按正常回复节奏';
+    })()`));
+    await ev(`window.__r0 = Date.now(); XZ.cxReply(false)`);
+    ok('R2 装饰挂机：排的回话是平时 6 秒（不是 ≤2.5 秒）', await until(`(function(){
+      var r=XZ.data.cxReplyAt;
+      return !!r && (r.at - Date.now()) >= 4500;
+    })()`, 2000));
+    const r3 = await until(`(function(){
+      var ms=XZ.data.chats[window.__cidA].msgs;
+      for (var i=ms.length-1;i>=0;i--) if (ms[i].from==='ta' && ms[i].t>=window.__r0) { window.__rTa=ms[i].t; return true; }
+      return false;
+    })()`, 9000);
+    ok('R3 装饰挂机回话真到且等了 ≥4.5 秒', r3 && await ev(`window.__rTa - window.__r0 >= 4500`), await ev(`window.__rTa - window.__r0`));
+    ok('R3b 上一轮回话收口', await until(`!XZ.cxPending(window.__cidA)`, 3000));
+    await ev(`document.querySelector('.call-ov .call-mode').click()`);
+    ok('R4 点胶囊→普通通话：实时回复自动亮、胶囊写清「回复很快」', await ev(`(function(){
+      var m=document.querySelector('.call-ov .call-mode'), b=document.querySelector('.call-ov [data-act="rt"]');
+      return XZ.callCfg(window.__cidA).chatMode==='normal' &&
+        m.querySelector('.cm-t1').textContent==='普通通话' &&
+        m.querySelector('.cm-t2').textContent.indexOf('回复很快')>=0 &&
+        !!b && b.classList.contains('on') && b.getAttribute('aria-pressed')==='true' &&
+        b.querySelector('.cb-sub').textContent==='快到近零点几秒';
+    })()`));
+    await ev(`window.__r1 = Date.now(); XZ.cxReply(false)`);
+    ok('R5 普通通话里排的回话 ≤2.5 秒', await until(`(function(){
+      var r=XZ.data.cxReplyAt;
+      return !!r && (r.at - Date.now()) <= 2500;
+    })()`, 2000));
+    const r6 = await until(`(function(){
+      var ms=XZ.data.chats[window.__cidA].msgs;
+      for (var i=ms.length-1;i>=0;i--) if (ms[i].from==='ta' && ms[i].t>=window.__r1) { window.__rTb=ms[i].t; return true; }
+      return false;
+    })()`, 5000);
+    ok('R6 普通通话回话确实很快到（≤4 秒）', r6 && await ev(`window.__rTb - window.__r1 <= 4000`), await ev(`window.__rTb - window.__r1`));
     await ev(`(function(){var b=document.querySelector('.call-ov [data-act="end"]'); if(b) b.click(); return 1;})()`);
     await until(`!document.querySelector('.call-ov')`, 3000);
 

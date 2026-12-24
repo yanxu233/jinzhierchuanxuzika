@@ -371,6 +371,28 @@
       try { window.XZAndroid.floatHide(); } catch (e) {}
     },
 
+    /* ---------- 系统原生小窗（画中画，2026-12-23）----------
+       把整个应用交给 Android 系统缩成原生浮动小窗（安卓 8 以上、系统带画中画能力）。
+       与上面自制的悬浮小窗不是一回事：这里缩的是整个序字卡，功能一个不少。 */
+    nativePipAvailable: function () {
+      try {
+        return !!(isNative && window.XZAndroid
+          && typeof window.XZAndroid.enterNativePip === 'function'
+          && typeof window.XZAndroid.nativePipSupported === 'function'
+          && window.XZAndroid.nativePipSupported());
+      } catch (e) { return false; }
+    },
+    enterNativePip: function () {
+      if (!native.nativePipAvailable()) return false;
+      try { window.XZAndroid.enterNativePip(); return true; } catch (e) { return false; }
+    },
+    inPip: function () {
+      try {
+        return !!(isNative && window.XZAndroid && typeof window.XZAndroid.inPip === 'function'
+          && window.XZAndroid.inPip());
+      } catch (e) { return false; }
+    },
+
     /* ---------- 聊天小窗 / 屏幕常亮 / 小框回话（2026-11-28，APK 专属）----------
        与通话那支 float* 是两套东西：那支显示通话中，这支显示「最后一句 + 回」。
        全走运行时 getter 判 XZAndroid（同上面那条注释：桥注入晚于本模块加载）。 */

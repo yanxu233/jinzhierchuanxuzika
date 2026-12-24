@@ -34,7 +34,9 @@ chk('源码：切后台停钟、回前台焦点还在就续上', /document\.hidd
 chk('源码：壳高不再挂 .14s 过渡（逐帧已经是连续的，过渡只会滞后）',
   !/\.app\{transition:height/.test(css) && /过渡已撤/.test(css));
 chk('源码：整页重画兜底只留给安卓（iOS 不跟着键盘重合成整页）',
-  /if \(was >= 0 && ANDROID\) kickRepaint\(\)/.test(vp) && /var ANDROID = \/Android\/i\.test/.test(vp));
+  /if \(was >= 0 && ANDROID\) queueKick\(\)/.test(vp) && /var ANDROID = \/Android\/i\.test/.test(vp));
+chk('源码：重画兜底改成停稳后补一次（不再每变一拍就 kick 一次，防键盘动画里反复重建合成层）',
+  /function queueKick\(\)/.test(vp) && /kickDue = now \+ 700/.test(vp) && !/if \(was >= 0 && ANDROID\) kickRepaint\(\)/.test(vp));
 chk('源码：停稳后的补滚只排一组（不按每拍排三枚定时器）',
   /function scheduleSettle\(\)/.test(vp) && /if \(px > 0 && px !== was\) \{[\s\S]{0,420}scheduleSettle\(\);/.test(vp) &&
   !/setTimeout\(function \(\) \{ if \(XZ\.caretAfterLayout\) XZ\.caretAfterLayout\(\); \}, 620\)/.test(vp));
@@ -68,7 +70,9 @@ chk('源码：停稳后的补滚只排一组（不按每拍排三枚定时器）
     await send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/index.html?kb=' + Date.now() + '#/home' });
     const ok = await waitFor(`!!(window.XZ && XZ.viewport && document.querySelector('#cxInput'))`);
     chk('页面就绪（聊天输入框在）', ok);
-    await ev(`(function(){if(XZ.splash)XZ.splash.hide();var b=document.getElementById('boot');if(b&&b.parentNode)b.parentNode.removeChild(b);var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);return 1})()`);
+    await ev(`(function(){if(XZ.splash)XZ.splash.hide();var b=document.getElementById('boot');if(b&&b.parentNode)b.parentNode.removeChild(b);var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);
+      /* 23 点后本地钟会弹「夜里免打扰」确认框盖住整页，把点输入框那一下吃掉（同 _smoke_redpacket）：关掉并摘掉。 */
+      if(window.XZ&&XZ.nightSetMode)XZ.nightSetMode('off');var c=document.querySelector('.confirm');if(c&&c.parentNode)c.parentNode.removeChild(c);return 1})()`);
     await sleep(250);
     chk('起点：没有键盘补偿', await ev(`XZ.viewport.keyboard()===0 && !document.documentElement.hasAttribute('data-kb')`), await ev(`XZ.viewport.keyboard()`));
     /* 真点一下输入框（pointerdown 起钟 + 聚焦），模拟「手指按进去」这一拍 */

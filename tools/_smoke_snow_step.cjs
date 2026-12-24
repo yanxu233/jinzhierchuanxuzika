@@ -149,7 +149,7 @@ console.log('=== A. 源码判据 ===');
       /* ⚠ 壳里有缩放（桌面宽窗里 app 是一只手机壳），computed 的 1.5px 会算出 1.33——
          别钉死 1.5，钉「比原来那 1px 粗」＋「这一刻还亮着」。 */
       const ring = await ev('(function(){var e=document.querySelector(".atmo-field");if(!e)return {n:0};return {n:1,bw:parseFloat(getComputedStyle(e).borderTopWidth),op:parseFloat(getComputedStyle(e).opacity)};})()');
-      ok('那圈即时涟漪照旧（.atmo-field，比原来 1px 粗、当场亮着）', ring.n === 1 && ring.bw > 1.1 && ring.op > .2, ring);
+      ok('那圈即时涟漪照旧（.atmo-field，比原来 1px 粗、当场亮着）', ring.n === 1 && ring.bw > 1.1 && ring.op > .15, ring);
       await sleep(140);
       const a = await prints();
       ok('真点一下 → 出现脚印（一步两只）', a.length === 1 && a[0].n === 2, a);

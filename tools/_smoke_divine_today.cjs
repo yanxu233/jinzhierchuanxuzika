@@ -146,13 +146,15 @@ const server = http.createServer((req, res) => {
       !!dt0 && dt0.day === new Date().toDateString() && dt0.by === 'me', dt0);
     ok('快照带牌名＋牌意（TA 提牌不依赖 divine.js）',
       !!dt0 && !!dt0.name && !!dt0.kw && !!dt0.text, dt0 && dt0.name);
-    /* v396：刚抽完的这一手就是今日牌那一手，页顶不再摆一张同牌小卡压着读数 */
-    ok('刚抽完这一手就是今日牌：页顶不重复摆',
-      await ev(`(document.querySelector('#dvToday')||{}).innerHTML === ''`));
-    /* 把当前读数的落账时间挪开，模拟「过后再看这一页」——页顶卡该回来 */
+    /* v492：结果页是独立一屏，今日牌卡收起；回起卦屏才摆页顶卡 */
+    ok('刚抽完的这一幕：今日牌卡收起不占屏',
+      await ev(`(function(){var t=document.querySelector('#dvToday');return t.innerHTML === '' && getComputedStyle(t).display==='none';})()`));
+    /* 把当前读数的落账时间挪开，模拟「过后再看这一页」——回起卦屏页顶卡该回来 */
     await ev(`(function(){ if (XZ.data.xinxun.divine) XZ.data.xinxun.divine.t = 1; XZ.touch(); return 1; })()`);
     await sleep(260);
-    ok('页顶卡出现，标签是「今日牌」',
+    await clickSel('[data-a="setup"]');
+    await sleep(360);
+    ok('回起卦屏后页顶卡出现，标签是「今日牌」',
       await ev(`(function(){var l=document.querySelector('#dvToday .dv-today-lab');return !!l && l.textContent==='今日牌';})()`));
     ok('页顶卡写的是这张牌',
       await ev(`(function(){var b=document.querySelector('#dvToday .dv-today-card b');return !!b && b.textContent===${JSON.stringify(dt0 ? dt0.name : '')};})()`));
@@ -174,14 +176,15 @@ const server = http.createServer((req, res) => {
       !!dtBox && !/rgba\(0, 0, 0, 0\)|transparent/.test(dtBox.bg), dtBox && dtBox.bg);
 
     console.log('\n[B2] 再抽一手：今日牌不换（每日第一手）');
-    await clickSel('[data-a="again"]');   /* v396：点它就开洗牌 */
+    await clickSel('#dvStart');   /* 起卦屏通栏按钮开洗牌 */
     for (let i = 0; i < 40 && !(await has('.dv-slot')); i++) await sleep(100);
     await ev(`(function(){ document.querySelectorAll('.dv-slot')[4].click(); return 1; })()`);
     for (let i = 0; i < 60 && !(await has('.dv-face')); i++) await sleep(100);
     await sleep(500);
     const dt1 = await ev(`(function(){var t=XZ.data.xinxun.divToday;return t&&t.cards[0].name;})()`);
     ok('第二手没把今日牌换掉（还是第一手那张）', dt1 === (dt0 && dt0.name), { first: dt0 && dt0.name, now: dt1 });
-    ok('页顶卡仍显示第一手', dt1 === (await ev(`(document.querySelector('#dvToday .dv-today-card b')||{}).textContent`)));
+    await clickSel('[data-a="setup"]'); await sleep(300);
+    ok('回起卦屏页顶卡仍显示第一手', dt1 === (await ev(`(document.querySelector('#dvToday .dv-today-card b')||{}).textContent`)));
 
     console.log('\n[C] 历史全留：灌 130 条一条不少');
     await ev(`(function(){

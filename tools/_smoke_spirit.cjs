@@ -3,7 +3,7 @@
    ① 入口：聊天页长按顶栏头像 → #/spirit?cid=…，整页起来（联系人页那枚猫钮
       2026-11-20 晚已撤，短按头像仍进联系人主页）；
    ② 随机：场景/显现场场新抽、七类线各能抽到、recent 去 consecutively 重复；
-   ③ 设定：名字/毛色/瞳色/花纹按人落 data.spirit，刷新还在，SVG 真上色；
+   ③ 设定：名字/毛色/瞳色按人落 data.spirit，刷新还在，SVG 真上色；
    ④ 隔离：跟状态卡无关——改状态不碰精神体，精神体不写 misc.status。
    用法：node tools/_smoke_spirit.cjs */
 const { spawn } = require('child_process');
@@ -298,19 +298,16 @@ function pass(cond, name) { if (cond) { okN++; console.log('  ok  ' + name); } e
       '毛色与瞳色合并成一张颜色卡');
     pass(await ev(`document.querySelectorAll('#spFormTa [data-role=coat] .sp-sw').length === XZ.Spirit.COATS.length`), '毛色预设色卡在');
     pass(await ev(`document.querySelectorAll('#spFormTa [data-role=eye] .sp-sw').length === XZ.Spirit.EYES.length`), '瞳色预设色卡在');
-    pass(await ev(`document.querySelectorAll('#spFormTa [data-role=pats] .sp-pat').length === 4`), '花纹四档在');
-    pass(await ev(`XZ.Spirit.PATTERNS.map(function(p){return p.n;}).join('/') === '纯色/条纹/花斑/白肚皮'`),
-      '花纹名称对猫兔狐都适用，不用猫专用色系名');
-    /* 改名字：橘毛 + 金瞳 + 花斑 + 名字 */
+    pass(await ev(`!document.querySelector('#spFormTa [data-role=pats]') && !XZ.Spirit.PATTERNS`), '花纹设定已删（面板无花纹格，API 无 PATTERNS）');
+    /* 改名字：橘毛 + 金瞳 + 名字 */
     await ev(`(function(){var n=document.querySelector('#spSetName-ta');n.value='小雪';n.dispatchEvent(new Event('change',{bubbles:true}));
       document.querySelector('#spFormTa [data-role=coat] .sp-sw[data-v="#c98f5a"]').click();
-      document.querySelector('#spFormTa [data-role=eye] .sp-sw[data-v="#c9a227"]').click();
-      document.querySelector('#spFormTa [data-role=pats] .sp-pat[data-v="calico"]').click(); return 1;})()`); await sleep(200);
+      document.querySelector('#spFormTa [data-role=eye] .sp-sw[data-v="#c9a227"]').click(); return 1;})()`); await sleep(200);
     var cfg = await ev(`XZ.Spirit.cfg('c0')`);
     pass(cfg && cfg.name === '小雪', '名字落账');
     pass(cfg && cfg.coat.toLowerCase() === '#c98f5a', '毛色落账');
     pass(cfg && cfg.eye.toLowerCase() === '#c9a227', '瞳色落账');
-    pass(cfg && cfg.pattern === 'calico', '花纹落账');
+    pass(await ev(`(function(){XZ.Spirit.setCfg('c0',{pattern:'calico'});return XZ.Spirit.cfg('c0').pattern==='solid';})()`), '老档/旧调用写花纹被忽略（一律纯色）');
     pass(await ev(`document.querySelector('.sp-cat-svg').innerHTML.toLowerCase().indexOf('#c98f5a')>=0`), 'SVG 真用上了设定的毛色');
     pass(await ev(`document.querySelector('.sp-nm').textContent.indexOf('小雪') === 0`), '卡上名字跟着改');
 

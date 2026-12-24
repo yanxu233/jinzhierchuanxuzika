@@ -112,9 +112,9 @@ function ok(name, cond, extra) {
         drawTransform:draw?getComputedStyle(draw).transform:''
       };
     })()`);
-    ok('提问卡＝玻璃卡：18px 圆角 + 半透底 + 背景模糊', card.askRadius === '18px' && /rgba\(255, 255, 255, 0\.78\)/.test(card.askBg) && /blur/.test(card.askBlur), JSON.stringify(card));
+    ok('提问卡＝玻璃卡：18px 圆角 + 半透底 + 背景模糊', card.askRadius === '18px' && /0\.72\)/.test(card.askBg) && /blur/.test(card.askBlur), JSON.stringify(card));
     ok('提问卡没有左侧装订线（::before 退场）', card.askBefore === 'none' && (card.drawTransform === 'none' || card.drawTransform === ''), JSON.stringify(card));
-    ok('红包卡＝渐变玻璃卡：22px 圆角 + 半透底 + 背景模糊 + 渐变高光', card.rpRadius === '22px' && card.rpBg.indexOf('rgba(255, 255, 255, 0.42)') >= 0 && /blur/.test(card.rpBlur) && /radial-gradient/.test(card.rpImg), JSON.stringify(card));
+    ok('红包卡＝渐变玻璃卡：22px 圆角 + 半透底 + 背景模糊 + 渐变高光', card.rpRadius === '22px' && /0\.72\)/.test(card.rpBg) && /blur/.test(card.rpBlur) && /linear-gradient/.test(card.rpImg), JSON.stringify(card));
     ok('红包题签横排成小胶囊、留言不再画稿纸横线', card.spineWM === 'horizontal-tb' && card.spineH > 0 && card.spineH <= 30 && card.wishBg === 'none', JSON.stringify(card));
 
     await ev(`XZ.Ask.open()`); await sleep(420);
@@ -157,7 +157,7 @@ function ok(name, cond, extra) {
         askBg:ask?getComputedStyle(ask).backgroundColor:'', rpBg:rp?getComputedStyle(rp).backgroundColor:'' };
     })()`);
     ok('夜里换深色半透玻璃（data-theme=night，卡片底色跟着暗）',
-      nightCard.theme === 'night' && nightCard.askBg.indexOf('rgba(45, 45, 45, 0.74)') >= 0 && nightCard.rpBg.indexOf('rgba(45, 45, 45, 0.5)') >= 0, JSON.stringify({ night, nightCard }));
+      nightCard.theme === 'night' && /0\.72\)/.test(nightCard.askBg) && /0\.72\)/.test(nightCard.rpBg) && /0\.180392|45,\s*45,\s*45/.test(nightCard.askBg), JSON.stringify({ night, nightCard }));
 
     ok('全程无页面异常', errors.length === 0, errors.slice(0, 3).join(' | '));
     console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL');

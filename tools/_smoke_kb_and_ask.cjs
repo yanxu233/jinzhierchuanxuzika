@@ -228,11 +228,13 @@ function ok(name, cond, extra) {
     ok('可视区缩了 320 → 变量记 320', kbOn.kb === 320 && kbOn.css === '320px' && kbOn.attr === '320', JSON.stringify(kbOn));
     ok('壳跟着矮一截', Math.abs((base.appH - kbOn.appH) - 320) <= 2, JSON.stringify({ before: base.appH, after: kbOn.appH }));
     ok('底栏整排落在键盘上沿以上', kbOn.cb <= kbOn.visibleBottom + 2, JSON.stringify(kbOn));
-    /* 两帧 rAF 在无头内核里偶尔晚一拍，透明度复原轮询一小会儿，别读半途的 0.999。 */
+    /* 两帧 rAF 在无头内核里偶尔晚一拍，透明度复原轮询一小会儿，别读半途的 0.999。
+       2026-12-20：重画兜底改成停稳 180ms 后补一次（viewport.js queueKick），
+       等「真踢过 + 已复原」两件都成立再收（最多 2s），别按固定毫秒抢读。 */
     const kickOn = await ev(`new Promise(function (res) {
       var n = 0;
       (function poll() {
-        if (document.body.style.opacity === '' || ++n > 30) {
+        if ((window.__repaints >= 1 && document.body.style.opacity === '') || ++n > 40) {
           res({ vp: window.__vp, repaints: window.__repaints, opacity: document.body.style.opacity });
           return;
         }
@@ -268,7 +270,7 @@ function ok(name, cond, extra) {
     const kickOff = await ev(`new Promise(function (res) {
       var n = 0;
       (function poll() {
-        if (document.body.style.opacity === '' || ++n > 30) {
+        if ((window.__repaints > ${kickOn.repaints} && document.body.style.opacity === '') || ++n > 40) {
           res({ vp: window.__vp, repaints: window.__repaints, opacity: document.body.style.opacity });
           return;
         }

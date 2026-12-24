@@ -57,7 +57,8 @@ const cxJs = read('js/view-chuanxun.js');
   console.log('\nA. 原生：通知上的小框三件 + 接收器 + 桥');
   ok('A1 RemoteInput 进 Action', /RemoteInput\.Builder\(KEY_REPLY\)[\s\S]{0,300}addRemoteInput\(ri\)/.test(notifierJava));
   ok('A2 三个动作标题齐', /"回一句"/.test(notifierJava) && /"拍一拍"/.test(notifierJava) && /"晚点回"/.test(notifierJava));
-  ok('A3 摘要卡有「全部已读」', /simpleActionSummary\(Context ctx/.test(notifierJava) && /"全部已读"/.test(notifierJava));
+  ok('A3 每条通知都有「全部已读」', /simpleActionSummary\(Context ctx/.test(notifierJava) && /"全部已读"/.test(notifierJava) &&
+    /simpleActionSummary\(ctx, cid\)/.test(notifierJava) && !/setGroupSummary\(true\)/.test(notifierJava));
   /* 2026-12-03 口径反转：文字消息**不再**走 MessagingStyle / Person（部分 ROM 认那套样式
      为「对话」，会在聊天页上浮一枚头像＋名字牌压住正文，见 AGENTS 那条）。
      现在走 BigTextStyle；头像仍走 setLargeIcon。反向对照一并守着——加回来必须红。 */
