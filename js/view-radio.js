@@ -23,8 +23,10 @@
        data.askAI（同时在 data.minimax 留一份副本）；可以以话题找 TA 聊天，
        走 MiniMax 文本对话接口（XZ.MiniMax.chat，复用同一把 Key / 地址），
        回复会插进当前节目单并用 TA 的 MiniMax 音色念出来。
-     · AI 节目（2026-12-19）：「今日节目单」上一枚「AI 生成一期」——让主播按当前
-       频道主题 + 世界观 + 人设 + 真实账现写一期节目单（8~14 句），接进节目单直接播；
+     · AI 节目（2026-12-19 / 12-24 智能化）：「今日节目单」上一枚「AI 生成一期」——
+       把最近聊天原话 + 天气/时段 + 真实小事 + 点播结构化喂给模型，按频道主题 +
+       世界观 + 人设现写一期有开场/主段/转场/收尾的节目单（9~12 句），接进节目单直接播；
+       「换一期」轮换切入角度并避开上一期开场与意象；
        同一台同一天缓存本机（xuzika-radio-ai-v1），「换一期」才重新调接口扣费；
        「更多设置」里「开播自动生成」默认关、webdriver 里永不自动触发（防量具污染）。
        未接通/群聊/失败都给状态提示，可取消、可重试；离开时 abort 干净。
@@ -573,7 +575,8 @@
         aiAbort: null,
         aiSeq: 0,
         aiErr: '',
-        aiStamp: 0
+        aiStamp: 0,
+        aiAngle: 0
       };
       var bed = null, actx = null;
       var alive = true;
@@ -631,6 +634,10 @@
         '<section class="rd-sec">' +
         '<div class="rd-qhd"><h2 class="rd-h">今 日 节 目 单</h2><span class="rd-meta" id="rdCount"></span></div>' +
         '<div class="rd-aibox" id="rdAiBox">' +
+        '<div class="rd-aihd">' +
+        '<span class="rd-aititle">✦ 主播现写</span>' +
+        '<span class="rd-aistate" id="rdAiBadge"></span>' +
+        '</div>' +
         '<div class="rd-airow">' +
         '<button class="rd-btn main" id="rdAiGen" type="button">✦ AI 生成一期节目</button>' +
         '<button class="rd-chip" id="rdAiRedo" type="button" hidden>换一期</button>' +
@@ -1023,33 +1030,90 @@
         });
         return out.slice(0, 14);
       }
+      /* 真实素材采集：把具体原话与细节结构化喂给模型，而不是只给「今天说了 N 句话」这类统计。
+         全部只读本机账号，取不到就少给，不编造。 */
+      function showContext() {
+        var bits = [];
+        function line(s) {
+          s = String(s || '').replace(/\s+/g, ' ').trim();
+          if (s) bits.push(s);
+        }
+        var d = new Date();
+        var wd = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()] || '';
+        var slotName = { late: '深夜', morning: '清晨', day: '白天', evening: '傍晚' }[slotKey()] || '现在';
+        var hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+        var nm = hostName();
+        line('【此刻】' + todayKey() + ' ' + wd + ' ' + hh + ' · ' + slotName + (weatherName() ? ' · 天气' + weatherName() : ''));
+        line('【主播与听者】主播是「' + nm + '」，听的人就是「你」，直接对「你」说话。');
+        /* 最近真实聊天原话：让节目里出现具体的人、物和动作，而不是万能安慰句 */
+        try {
+          var ms = (XZ.data && XZ.data.chats && XZ.data.chats[cid] && XZ.data.chats[cid].msgs) || [];
+          var recent = [];
+          for (var i = ms.length - 1; i >= 0 && recent.length < 10; i--) {
+            var m = ms[i];
+            if (!m || typeof m.text !== 'string') continue;
+            if (m.kind && m.kind !== 'text') continue;
+            if (m.recall || m.recalled || m.deleted) continue;
+            var tx = m.text.replace(/\s+/g, ' ').trim();
+            if (tx.length < 2 || tx.length > 120) continue;
+            recent.unshift((m.from === 'me' ? '你' : nm) + '：' + tx.slice(0, 60));
+          }
+          if (recent.length) {
+            line('【最近聊过的原话（按顺序；化用里面的具体人、物、动作或情绪，别逐字照抄）】\n' + recent.join('\n'));
+          }
+        } catch (e) {}
+        try {
+          var dl = dataLines(cid).filter(function (s) {
+            return !/已经说了 \d+ 句话|攒了 \d+ 封信|送过 \d+ 件小礼物|今天还没什么可剪的/.test(s);
+          }).slice(0, 5);
+          if (dl.length) line('【这一位的真实小事】\n' + dl.map(function (s) { return '· ' + s; }).join('\n'));
+        } catch (e) {}
+        try {
+          var rq = loadReqs().slice(-2).map(function (r) { return '· ' + String(r.t || '').slice(0, 50); });
+          if (rq.length) line('【听众点播过的话（可以自然接住，不必念成点播）】\n' + rq.join('\n'));
+        } catch (e) {}
+        return bits.join('\n').slice(0, 1600);
+      }
+      var SHOW_ANGLES = [
+        '从最近那句聊天里的一个具体物件或动作切入',
+        '从窗外的天气或此刻的时间切入',
+        '从你们之间一件具体旧事（信、礼物、日记、日程）切入',
+        '从听者此刻可能的心情切入，不直接说教'
+      ];
       function showSystemPrompt() {
         var nm = hostName();
         var st = stationOf(state.ch);
         var world = hostWorldview().trim();
         var persona = hostPersona().trim();
-        var slot = slotKey();
-        var slotName = { late: '深夜', morning: '清晨', day: '白天', evening: '傍晚' }[slot] || '现在';
-        return '你是「' + nm + '」，正在序字卡电台「' + st.n + '」（' + st.freq + ' · ' + st.sub + '）当主播。\n' +
-          '现在要你为这一台写「一期节目单」——一串可以照着念给听众听的短句。\n' +
-          '【世界观】' + (world || '按普通人日常生活的现实世界来写。') + '\n' +
-          '【「' + nm + '」的人设】' + (persona || '按一个熟悉用户、说话自然的普通朋友来写。') + '\n' +
-          '【此刻】' + slotName + '，频道调性是「' + st.sub + '」。\n' +
+        var slotName = { late: '深夜', morning: '清晨', day: '白天', evening: '傍晚' }[slotKey()] || '现在';
+        return '你是「' + nm + '」，正在序字卡电台「' + st.n + '」（' + st.freq + ' · ' + st.sub + '）当主播，此刻是' + slotName + '。\n' +
+          '你要写的是「一期节目单」——一串照着念给「你」听的话，不是一组互不相干的氛围句。\n' +
+          '【世界观】' + (world || '普通人日常生活的现实世界，不另设架空背景。') + '\n' +
+          '【「' + nm + '」的人设】' + (persona || '熟悉「你」、说话自然、记得住小事的普通朋友，不用书面腔。') + '\n' +
+          '【频道调性】' + st.sub + '\n' +
+          '【节目结构（仍按一条用｜隔开输出，不写段落标题）】\n' +
+          '· 开场 1~2 句：点一下这一台、这个时间，像熟人刚坐下来开口。\n' +
+          '· 主段 4~6 句：至少两句必须化用【真实素材】里的具体细节——某句原话里的物件、动作、天气、日程、礼物、信、点播；把细节接成这一期真正要聊的事，不许只写「今天很累」「夜很长」这类空话。\n' +
+          '· 转场 1~2 句：从那件小事轻轻挪开一点，留出呼吸。\n' +
+          '· 收尾 1~2 句：收在「你」身上，像主播对这个人说完这一段，不煽情不总结。\n' +
           '【硬性要求】\n' +
-          '1. 写 8~12 句，一句 12~40 个字，文艺、安静、像电台里轻声说话。\n' +
+          '1. 一共 9~12 句，每句 14~45 字；语气安静、具体、有画面，像轻声说话。\n' +
           '2. 句与句之间用一个全角竖线「｜」隔开（例如 第一句｜第二句｜第三句），一条连成一行输出。只输出节目单本身，不要编号、不要序号、不要 markdown、不要引号、不要标题。\n' +
-          '3. 全程以「' + nm + '」的口吻写，不要自称大模型、AI 或助手，不要解释你在写节目单。\n' +
-          '4. 句子围绕频道调性展开，可以呼应天气、时段和给出的真实素材，但不要复述设定原文。\n' +
-          '5. 句子之间要能连成一期节目：有开场、有中段、有收尾，念完像陪听众待了一会儿。';
+          '3. 全程以「' + nm + '」的口吻直接对「你」说，多用「你」，不要自称大模型、AI 或助手，不要解释你在写节目单。\n' +
+          '4. 避开这些套话：「夜很长，但不至于难熬」「听一会儿，什么也不做也可以」「明天的事明天再想」「把灯留给明天」，以及任何可以原封不动贴到别人身上的句子。\n' +
+          '5. 如果真实素材很少，就写此刻的时间、天气和屋子里一个看得见的小物件，不要凭空编你们的事。';
       }
-      function showUserPrompt() {
+      function showUserPrompt(force, prev) {
         var st = stationOf(state.ch);
-        var dl = dataLines(cid).slice(0, 6);
-        var wx = weatherName();
-        return '给「' + st.n + '」写今天这一期节目单，8~12 句，句与句用全角竖线「｜」隔开连成一行。' +
-          (wx ? '今天的天气：' + wx + '。' : '') +
-          (dl.length ? '可以自然地呼应这些真实小事（不要原样照抄）：' + dl.map(function (s) { return '· ' + s; }).join(' ') : '') +
-          '记住：只输出用｜隔开的节目单，别输出别的。';
+        var angle = SHOW_ANGLES[(state.aiAngle || 0) % SHOW_ANGLES.length];
+        var s = '给「' + st.n + '」写今天这一期节目单，9~12 句，句与句用全角竖线「｜」隔开连成一行。\n' +
+          '【本期切入角度】' + angle + '\n' +
+          showContext() + '\n' +
+          '记住：至少两句要化用上面的具体细节，别写成放之四海皆准的安慰句；只输出用｜隔开的节目单，别输出别的。';
+        if (force && prev && prev.lines && prev.lines.length) {
+          s += '\n【上一期已经说过，这次别重复开场和意象】' + prev.lines.slice(0, 3).join('｜');
+        }
+        return s;
       }
       function aiStatus(msg, isErr) {
         state.aiErr = isErr ? String(msg || '') : '';
@@ -1063,12 +1127,22 @@
         var gen = root.querySelector('#rdAiGen');
         var redo = root.querySelector('#rdAiRedo');
         var auto = root.querySelector('#rdAiAuto');
+        var badge = root.querySelector('#rdAiBadge');
         var cached = getAIShow(state.ch, cid);
         var grp = isGroupChat();
+        var off = grp || !chatReady();
         if (gen) {
-          gen.textContent = state.aiBusy ? '生成中…（点一下取消）' : '✦ AI 生成一期节目';
+          gen.textContent = state.aiBusy ? '生成中…（点一下取消）'
+            : (off ? '✦ 接通后可生成' : '✦ AI 生成一期节目');
           gen.disabled = grp || (!state.aiBusy && !chatReady());
-          gen.classList.toggle('is-off', grp || !chatReady());
+          gen.classList.toggle('is-off', off);
+        }
+        if (badge) {
+          badge.textContent = grp ? '仅单聊'
+            : state.aiBusy ? '写节目中'
+            : !chatReady() ? '待接通'
+            : cached ? '今天已有' : '可现写';
+          badge.classList.toggle('on', !off);
         }
         if (redo) redo.hidden = !(cached && !state.aiBusy);
         if (auto) {
@@ -1087,7 +1161,7 @@
           if (!chatReady()) hint = '还没接通 MiniMax API：去「这一位 → MiniMax 语音」打开并填 API Key，接通后就能让主播现写一期节目。';
           else if (state.aiBusy) hint = '主播正在写这一期的节目单，写完会插进上面的节目单直接播。';
           else if (cached) hint = '这一台今天已经有一期 AI 节目（' + (cached.at ? new Date(cached.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '本机') + '）。点「换一期」会重新生成。';
-          else hint = '让主播按这台的主题、世界观、人设和你们最近的小事，现写一期节目单。同一台同一天只生成一次，换一期才重新计次。';
+          else hint = '让主播读你们最近聊过的原话、天气与小事，按频道和人设现写一期节目单。同一台同一天只生成一次，换一期会换个入口重写。';
           if (h) { h.textContent = hint; h.classList.remove('is-err'); }
         }
       }
@@ -1122,12 +1196,14 @@
         state.aiBusy = true;
         aiStatus('', false);
         paintAI();
-        var msgs = [{ role: 'system', content: showSystemPrompt() }, { role: 'user', content: showUserPrompt() }];
+        var prev = force ? getAIShow(ch, who) : null;
+        if (force) state.aiAngle = (state.aiAngle || 0) + 1;
+        var msgs = [{ role: 'system', content: showSystemPrompt() }, { role: 'user', content: showUserPrompt(force, prev) }];
         var seq = ++state.aiSeq;
         var ac = null;
         try { if (typeof AbortController === 'function') ac = new AbortController(); } catch (e) {}
         state.aiAbort = ac;
-        var opts = { maxTokens: 900, temperature: 0.95, timeoutMs: 45000 };
+        var opts = { maxTokens: 1200, temperature: 0.95, timeoutMs: 45000 };
         if (ac) opts.signal = ac.signal;
         Promise.resolve().then(function () {
           return XZ.MiniMax.chat(msgs, opts);

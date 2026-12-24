@@ -1297,6 +1297,11 @@
        下面两道坠落的尾迹。跟「一起解压」的雪花（三笔交叉出六臂）分得开：
        芒是短的一截、不交汇，加上尾迹读作烟花而不是雪。 */
     firework: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.4" r="1.3" fill="currentColor" stroke="none"/><path d="M12 4.9V3.3M15.4 6.3l1.2-1.1M16 8.9h1.6M8.6 6.3 7.4 5.2M8 8.9H6.4M10.5 5l.7-1.1M13.5 5l-.7-1.1"/><path d="M12 13.4c-.3 2.7-1.3 4.6-3.1 6.1M12 13.4c.4 2.4 1.6 4.1 3.5 5.3"/></svg>',
+    /* 撒星星 / 飘花瓣 / 飞吻（2026-12-24 我的小册三行）：四芒星／单片花瓣／小爱心带两道飞吻弧线。
+       24 格／1.5 细线，跟爱心、烟花、泡泡都不同形。 */
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c.7 4.6 2.2 6.1 6.8 6.8-4.6.7-6.1 2.2-6.8 6.8-.7-4.6-2.2-6.1-6.8-6.8 4.6-.7 6.1-2.2 6.8-6.8Z"/><path d="M18.2 15.4c.3 1.8.9 2.4 2.7 2.7-1.8.3-2.4.9-2.7 2.7-.3-1.8-.9-2.4-2.7-2.7 1.8-.3 2.4-.9 2.7-2.7Z"/></svg>',
+    petal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c4.2 3 6.9 6.9 6.7 11.2-.2 3.4-2.6 5.6-6.7 5.6s-6.5-2.2-6.7-5.6C5.1 10.1 7.8 6.2 12 3.2Z"/><path d="M12 7.2c-.4 4.2-1.3 7.9-2.8 11.2"/></svg>',
+    kiss: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 18.4C7.2 15.9 5.1 13.8 5.1 11.5a2.9 2.9 0 0 1 5.1-1.9 2.9 2.9 0 0 1 5.1 1.9c0 2.3-2.1 4.4-4.5 6.9Z"/><path d="M17.2 7.2c1.3 1.1 1.9 2.5 1.8 4.2"/><path d="M20.2 5.1c.9.7 1.3 1.6 1.2 2.7"/></svg>',
     /* 一起解压（2026-12-05）：一枚六出雪花（三笔交叉＋四枚短枝）。
        抽屉顶那枚按钮用；24 格／1.5 细线，跟吹泡泡的两枚圈、揉纸团那团纸都不同形。 */
     calm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4v17.2M4.6 7.7l14.8 8.6M19.4 7.7 4.6 16.3"/><path d="M12 6.4 10.3 4.7M12 6.4l1.7-1.7M12 17.6l-1.7 1.7M12 17.6l1.7 1.7"/></svg>',
@@ -2021,17 +2026,22 @@
 
   /* 我的小册（2026-12-07 用户：「只能联系人吹泡泡，我自己不能吹泡泡」；
      同日追加「没有任何控制、也没有声音」；同日再改「我放爱心和放烟花也要放在小册里」；
-     2026-12-07 用户：「在聊天里点击用户头像，里面的吹泡泡按钮删掉，只留爱心和烟花」——
-     入口＝聊天里点自己那枚头像，册子里就两行：放一把爱心／放一发烟花。
-     两行都走 mine 口：从你这一侧出、小条写「你放的」、聊天里用你的口吻落一行；
-     不认「TA 放爱心/TA 放烟花」的开关与间隔（那两道是「他主动」的尺）。
-     ⚠ 吹泡泡那一行已按用户要求撤掉；bubbles.js 的 meBlow 内核留着没有入口，
-       别再从这里挂回来（要恢复先问用户）。 */
+     2026-12-07 用户：「在聊天里点击用户头像，里面的吹泡泡按钮删掉，只留爱心和烟花」；
+     2026-12-24 用户：「聊天里点击用户头像，打开的页面里缺少用户放泡泡的动画」——
+     把「按住吹气」挂回来（data-mebub="blow"）：按住别松，泡泡从你这一侧一枚接一枚
+     冒、白气一团接一团散、呼气声随气；松手收口按枚数落一行。
+     爱心 / 烟花两行照旧走 mine 口：从你这一侧出、小条写「你放的」、聊天里落你的口吻；
+     不认「TA 放爱心/TA 放烟花」的开关与间隔（那两道是「他主动」的尺）。 */
   XZ.openMeBubble = function () {
     var cid = XZ.contactId && XZ.contactId();
     var body = '<div class="calm-sheet">' +
-      '<p class="calm-sheet-lead">放爱心、放烟花，都在这本册子里——你放给你的，TA 放给 TA 的。</p>' +
+      '<p class="calm-sheet-lead">吹泡泡、放爱心、放烟花、撒星星、飘花瓣、飞吻，都在这本册子里——你放给你的，TA 放给 TA 的。</p>' +
       '<div class="calm-sec">小互动</div>' +
+      '<button class="calm-act" type="button" data-mebub="blow" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none">' +
+      '<span class="ca-ic">' + DI.bubble + '</span>' +
+      '<span class="ca-tx"><b>按住吹气</b><small>按住别松 · 泡泡从你这一侧冒出来</small></span>' +
+      '<span class="ca-go" aria-hidden="true">›</span>' +
+      '</button>' +
       '<button class="calm-act" type="button" data-mespk="heart">' +
       '<span class="ca-ic">' + DI.heart + '</span>' +
       '<span class="ca-tx"><b>放一把爱心</b><small>从你这一侧往上飘 · 聊天里落一行</small></span>' +
@@ -2042,14 +2052,82 @@
       '<span class="ca-tx"><b>放一发烟花</b><small>半空里炸开 · 两三发连着放 · 聊天里落一行</small></span>' +
       '<span class="ca-go" aria-hidden="true">›</span>' +
       '</button>' +
-      '<p class="hint">TA 平时也会自己放——什么时候来这些，在 回复设置 → 主动 的「TA 放爱心／TA 放烟花」里调。</p>' +
+      '<button class="calm-act" type="button" data-mespk="star">' +
+      '<span class="ca-ic">' + DI.star + '</span>' +
+      '<span class="ca-tx"><b>撒一把星星</b><small>从你这一侧往上飘 · 夜里会亮一点</small></span>' +
+      '<span class="ca-go" aria-hidden="true">›</span>' +
+      '</button>' +
+      '<button class="calm-act" type="button" data-mespk="petal">' +
+      '<span class="ca-ic">' + DI.petal + '</span>' +
+      '<span class="ca-tx"><b>飘几片花瓣</b><small>旋转着慢慢落下 · 聊天里落一行</small></span>' +
+      '<span class="ca-go" aria-hidden="true">›</span>' +
+      '</button>' +
+      '<button class="calm-act" type="button" data-mespk="kiss">' +
+      '<span class="ca-ic">' + DI.kiss + '</span>' +
+      '<span class="ca-tx"><b>飞一个吻</b><small>沿弧线飞过去 · 配一声轻啵</small></span>' +
+      '<span class="ca-go" aria-hidden="true">›</span>' +
+      '</button>' +
+      '<p class="hint">TA 平时也会自己吹泡泡、放爱心、放烟花、撒星星、飘花瓣、飞吻——什么时候来这些，在 回复设置 → 主动 里调。</p>' +
       '</div>';
     XZ.sheet('我 的 小 册', body, function (bd) {
+      /* 我吹泡泡（2026-12-24 恢复「按住吹气」）：册面会盖住特效，所以 pointerdown
+         那一刻先收册并直接摘 .ov，再走 Bubbles.meBlowStart；window 的
+         pointerup/pointercancel 收口（松哪里都算）。按住后松手补发的 click 一律
+         preventDefault 不吃，免得放两次；键盘回车/空格（detail 0）没有按住过程，
+         改走短吹一口 meBlow。 */
+      var blowBtn = bd.querySelector('[data-mebub="blow"]');
+      if (blowBtn) {
+        var blowHeld = false, blowTimer = 0;
+        function dropSheet() {
+          XZ.closeSheet();
+          try {
+            var par = blowBtn.closest ? blowBtn.closest('.ov') : null;
+            if (par && par.parentNode) par.parentNode.removeChild(par);
+          } catch (e) {}
+        }
+        function startBlow(e) {
+          if (blowHeld) return;
+          if (e && e.pointerType === 'mouse' && e.button !== 0) return;
+          blowHeld = true;
+          try { if (e && e.preventDefault) e.preventDefault(); } catch (err) {}
+          dropSheet();
+          var ended = false;
+          blowTimer = setTimeout(function () {
+            blowTimer = 0;
+            if (ended) return;
+            try { if (XZ.Bubbles && XZ.Bubbles.meBlowStart) XZ.Bubbles.meBlowStart(cid); } catch (err) {}
+          }, 30);
+          function endBlow() {
+            if (ended) return;
+            ended = true;
+            if (blowTimer) { clearTimeout(blowTimer); blowTimer = 0; }
+            blowHeld = false;
+            window.removeEventListener('pointerup', endBlow, true);
+            window.removeEventListener('pointercancel', endBlow, true);
+            try { if (XZ.Bubbles && XZ.Bubbles.meBlowEnd) XZ.Bubbles.meBlowEnd(); } catch (err) {}
+          }
+          window.addEventListener('pointerup', endBlow, true);
+          window.addEventListener('pointercancel', endBlow, true);
+        }
+        blowBtn.addEventListener('pointerdown', startBlow);
+        blowBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        blowBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          if (e.detail !== 0 || blowHeld) return;
+          dropSheet();
+          setTimeout(function () {
+            if (XZ.Bubbles && XZ.Bubbles.meBlow) XZ.Bubbles.meBlow(cid);
+          }, 30);
+        });
+      }
       /* 我放爱心/放烟花（2026-12-07）：一口气的 click 口——收册、放、toast。
          mine 口：从你这一侧出，不认「TA 放爱心/放烟花」的开关与间隔（自己在玩）。 */
       var sparkRows = [
         { sel: '[data-mespk="heart"]', run: function () { return XZ.Sparks && XZ.Sparks.hearts && XZ.Sparks.hearts(cid, true, true); }, say: '放了一把爱心 · 飘过去了' },
-        { sel: '[data-mespk="fire"]', run: function () { return XZ.Sparks && XZ.Sparks.firework && XZ.Sparks.firework(cid, true, true); }, say: '放了一发烟花 · 半空里炸开了' }
+        { sel: '[data-mespk="fire"]', run: function () { return XZ.Sparks && XZ.Sparks.firework && XZ.Sparks.firework(cid, true, true); }, say: '放了一发烟花 · 半空里炸开了' },
+        { sel: '[data-mespk="star"]', run: function () { return XZ.Sparks && XZ.Sparks.stars && XZ.Sparks.stars(cid, true, true); }, say: '撒了一把星星 · 飘过去了' },
+        { sel: '[data-mespk="petal"]', run: function () { return XZ.Sparks && XZ.Sparks.petals && XZ.Sparks.petals(cid, true, true); }, say: '撒了几片花瓣 · 飘过去了' },
+        { sel: '[data-mespk="kiss"]', run: function () { return XZ.Sparks && XZ.Sparks.kiss && XZ.Sparks.kiss(cid, true, true); }, say: '飞了一个吻 · 送过去了' }
       ];
       sparkRows.forEach(function (cfg) {
         var r = bd.querySelector(cfg.sel);
@@ -2091,9 +2169,9 @@
       '<div class="dw-top">' +
       drawerQuickHTML() +
       drawerWxHTML() +
-      '<button class="dw-relax" type="button" data-k="calm" aria-label="一起解压">' +
+      '<button class="dw-relax" type="button" data-k="calm" aria-label="一起解压 · 擦玻璃、踩雪、吹泡泡">' +
       '<span class="dwr-ic">' + DI.calm + '</span>' +
-      '<span class="dwr-tx">一起解压</span>' +
+      '<span class="dwr-tx">一起解压<small>擦玻璃 · 踩雪 · 吹泡泡</small></span>' +
       '<span class="dwr-ar" aria-hidden="true">›</span>' +
       '</button>' +
       '</div>' +
@@ -5361,6 +5439,18 @@
     put('--mt-ink', E.tink || null);
     put('--mt-dx', (typeof E.tdx === 'number' && isFinite(E.tdx) && E.tdx) ? E.tdx + 'px' : null);
     put('--mt-dy', (typeof E.tdy === 'number' && isFinite(E.tdy) && E.tdy) ? E.tdy + 'px' : null);
+    /* 头像与气泡位置（2026-12-24）：默认头像贴着气泡底对齐，时间戳不再参与头像对齐；
+       对齐方式、间距与头像微调都可在美化里自由调。 */
+    var AVALIGN = ['bottom', 'center', 'top'];
+    var avAlign = AVALIGN.indexOf(E.avAlign) >= 0 ? E.avAlign : 'bottom';
+    root.setAttribute('data-av-align', avAlign);
+    var avGap = (typeof E.avGap === 'number' && isFinite(E.avGap))
+      ? Math.max(0, Math.min(24, E.avGap)) : 9;
+    put('--av-gap', Math.abs(avGap - 9) > 0.001 ? avGap + 'px' : null);
+    put('--av-dx', (typeof E.avDx === 'number' && isFinite(E.avDx) && E.avDx)
+      ? Math.max(-40, Math.min(40, E.avDx)) + 'px' : null);
+    put('--av-dy', (typeof E.avDy === 'number' && isFinite(E.avDy) && E.avDy)
+      ? Math.max(-40, Math.min(40, E.avDy)) + 'px' : null);
     /* 头像形状、发送键显隐、占位文字显隐：属性切换（CSS v75 收）。 */
     root.setAttribute('data-avshape', E.avShape === 'square' ? 'square' : 'circle');
     root.setAttribute('data-send-hide', E.sendHide ? '1' : '0');
@@ -8371,15 +8461,16 @@
       sum: function () {
         var s = taS();
         if (s.cardSearchAutoOn === false) return '关 · 只保留点三点查看';
-        return '自动翻开 ' + taD(s.cardSearchPct, 25) + '% · 冷却 ' + taD(s.cardSearchCoolMin, 10) + ' 分';
+        var cool = taD(s.cardSearchCoolMin, 0);
+        return '自动翻开 ' + taD(s.cardSearchPct, 25) + '% · ' + (cool > 0 ? '冷却 ' + cool + ' 分' : '无冷却');
       },
       body: function () {
         var s = taS();
         return '<p class="hint">联系人准备回复时，像翻真实字卡一样找一张。自动翻开只在这一轮第一条前出现；第一条落地就收起，后面几条不会重复弹。关掉总开关或把概率写成 0，都只保留点「正在输入」三点手动查看。</p>' +
           '<div class="row"><span class="k">自动翻开概率<small>总开关开着时每次准备回复掷一次；0＝从不自动弹</small></span>' +
           '<div class="num"><input class="input" id="stCardSearchPct" type="number" min="0" max="100" value="' + taD(s.cardSearchPct, 25) + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">自动翻开冷却<small>同一位两次自动翻开至少隔多久；0＝不冷却。手动点三点不受限制</small></span>' +
-          '<div class="num"><input class="input" id="stCardSearchCoolMin" type="number" min="0" max="1440" value="' + taD(s.cardSearchCoolMin, 10) + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">自动翻开冷却<small>同一位两次自动翻开至少隔多久；0＝无冷却（出厂默认）。手动点三点不受限制</small></span>' +
+          '<div class="num"><input class="input" id="stCardSearchCoolMin" type="number" min="0" max="1440" value="' + taD(s.cardSearchCoolMin, 0) + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">试看一次<small>不发消息，直接看翻卡动画与声音</small></span>' +
           '<button class="pbtn ghost" id="stCardSearchPreview" type="button">试看一次</button></div>';
       } },
@@ -8517,9 +8608,12 @@
       swSet: function (v) { XZ.watchSet({ on: !!v }); },
       sum: function () { return XZ.watchGlobalText ? XZ.watchGlobalText() : XZ.watchStatusText(); },
       body: function () {
+        var wc = XZ.watchCfg ? XZ.watchCfg().leakCoolMin : 0;
         return '<p class="hint">监视是全天常驻的：开着的单聊联系人能看到你全部单聊、聊天历史、跨会话、使用时长与作息；群聊不参与。' +
           '平时不露标——只在某一位真的翻看的那一小段，聊天页才出现「正在翻看」；引用别处的话、转来一段则全天都可能（按冷却管节奏）。' +
           '逐位开关、露相节奏、休息、护眼与夜间限用都在「监视」页。</p>' +
+          '<div class="row"><span class="k">引用 / 转来冷却<small>全天监视时从别处引用、转来一段，两次之间至少隔多久；0＝无冷却（出厂默认）</small></span>' +
+          '<div class="num"><input class="input" id="stLeakCoolMin" type="number" min="0" max="240" value="' + wc + '"><span>分</span></div></div>' +
           '<button class="pbtn ghost wide" id="stWatchGo" type="button">去 监 视 页</button>';
       } },
 
@@ -9019,6 +9113,73 @@
           '<button class="pbtn ghost" id="stFireTry" type="button">放一发</button></div>' +
           toyLibRow('stFireLib', '放烟花');
       } },
+    /* TA 撒星星（2026-12-24，js/sparks.js）：与「TA 放爱心」同一副骨架，
+       几颗小星星从一侧飘上去、带一点闪烁，夜里更亮；默认 60 分钟 / 15%。 */
+    { g: 3, id: 'starTa', name: 'TA 撒星星', perm: 'starTa',
+      swGet: function () { return XZ.permOn('starTa'); },
+      swSet: function (v) { XZ.permSet('starTa', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.starGap) ? XZ.Sparks.starGap() : 60;
+        return (XZ.permOn('starTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不撒') +
+          ' · 概率 ' + taD(s.starPct, 15) + '% · 回话也掷';
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.starGap) ? XZ.Sparks.starGap() : 60;
+        return '<p class="hint">TA 偶尔朝你这边撒一把小星星，带着一点闪烁慢慢飘上去——为什么撒（今晚心情不错、想起你、许了个小愿），聊天里会落一条系统消息说一句（文案从 字卡库 → 小玩意 → 撒星星 里抽，可在那里关预设句或添/上传自己的）。两路触发：隔一阵自己掷一次；他每次回你消息也掷一回（8 分钟内最多一回，且隔够了才掷）。夜里星星会更亮一点；群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不撒（回话那一路也一起停）</small></span>' +
+          '<div class="num"><input class="input" id="stStarGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不撒</small></span>' +
+          '<div class="num"><input class="input" id="stStarPct" type="number" min="0" max="100" value="' + taD(s.starPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场撒一把</small></span>' +
+          '<button class="pbtn ghost" id="stStarTry" type="button">撒一把</button></div>' +
+          toyLibRow('stStarLib', '撒星星');
+      } },
+    /* TA 飘花瓣（2026-12-24，js/sparks.js）：几片花瓣旋转飘落；默认 60 分钟 / 15%。 */
+    { g: 3, id: 'petalTa', name: 'TA 飘花瓣', perm: 'petalTa',
+      swGet: function () { return XZ.permOn('petalTa'); },
+      swSet: function (v) { XZ.permSet('petalTa', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.petalGap) ? XZ.Sparks.petalGap() : 60;
+        return (XZ.permOn('petalTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不飘') +
+          ' · 概率 ' + taD(s.petalPct, 15) + '% · 回话也掷';
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.petalGap) ? XZ.Sparks.petalGap() : 60;
+        return '<p class="hint">TA 偶尔朝你这边撒几片花瓣，旋转着慢慢飘落——为什么飘（路过开花的树、风吹来几片、觉得很好看），聊天里会落一条系统消息说一句（文案从 字卡库 → 小玩意 → 飘花瓣 里抽，可在那里关预设句或添/上传自己的）。两路触发：隔一阵自己掷一次；他每次回你消息也掷一回（8 分钟内最多一回，且隔够了才掷）。群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不飘（回话那一路也一起停）</small></span>' +
+          '<div class="num"><input class="input" id="stPetalGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不飘</small></span>' +
+          '<div class="num"><input class="input" id="stPetalPct" type="number" min="0" max="100" value="' + taD(s.petalPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场飘几片</small></span>' +
+          '<button class="pbtn ghost" id="stPetalTry" type="button">飘几片</button></div>' +
+          toyLibRow('stPetalLib', '飘花瓣');
+      } },
+    /* TA 飞吻（2026-12-24，js/sparks.js）：小爱心沿弧线飞过来，配一声「啵」；默认 90 分钟 / 10%。 */
+    { g: 3, id: 'kissTa', name: 'TA 飞吻', perm: 'kissTa',
+      swGet: function () { return XZ.permOn('kissTa'); },
+      swSet: function (v) { XZ.permSet('kissTa', v); },
+      sum: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.kissGap) ? XZ.Sparks.kissGap() : 90;
+        return (XZ.permOn('kissTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不飞吻') +
+          ' · 概率 ' + taD(s.kissPct, 10) + '% · 回话也掷';
+      },
+      body: function () {
+        var s = taS();
+        var gap = (XZ.Sparks && XZ.Sparks.kissGap) ? XZ.Sparks.kissGap() : 90;
+        return '<p class="hint">TA 偶尔朝你这边飞一个吻：一枚小爱心沿弧线飞过来，配一声轻轻的「啵」——为什么亲（突然想你、准备睡了、心里一软），聊天里会落一条系统消息说一句（文案从 字卡库 → 小玩意 → 飞吻 里抽，可在那里关预设句或添/上传自己的）。两路触发：隔一阵自己掷一次；他每次回你消息也掷一回（8 分钟内最多一回，且隔够了才掷）。群聊不触发。</p>' +
+          '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不飞吻（回话那一路也一起停）</small></span>' +
+          '<div class="num"><input class="input" id="stKissGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
+          '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不飞吻</small></span>' +
+          '<div class="num"><input class="input" id="stKissPct" type="number" min="0" max="100" value="' + taD(s.kissPct, 10) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场飞一个吻</small></span>' +
+          '<button class="pbtn ghost" id="stKissTry" type="button">飞一个</button></div>' +
+          toyLibRow('stKissLib', '飞吻');
+      } },
     /* TA 揉你的精神体（2026-12-07，js/ta-rua.js）：「揉一揉」那一页只有你自己动手，
        这一行补上 TA 的那一手——聊天页里偶尔伸手揉一揉你的那只精神体，
        爪印与呼噜圈从他的那一侧浮出来，聊天里落一条带原因的系统消息。
@@ -9107,23 +9268,25 @@
        各档位说明就地摆在行里；原先收拢它们的「模式」页签已整段退场。
        2026-11-20 起写信行里也摆着本行的提醒四选（同一份设置）。 */
     /* 抽取冷却（2026-12-08，用户：「关于圈起来的功能的全部类似机制功能，
-       需要设置可以取消 10 分钟冷却……更改为无冷却」）：
-       字卡抽屉四屉／表情包【想收到】三类／商场与外卖的「现在正合适」共用这一格。
+       需要设置可以取消 10 分钟冷却……更改为无冷却」；2026-12-24 用户：「关于全站联系人
+       抽内容的10分钟冷却，都改成无冷却，但是可以手动设置冷却。放在回复设置里」→
+       出厂默认 0＝无冷却，这里保留手填分钟）：字卡抽屉四屉／表情包【想收到】三类／
+       商场与外卖的「现在正合适」共用这一格。
        它不是聊天里的某一件事（2026-12-08 用户：「聊天组？这并不是聊天功能啊」），
        所以摆在「界面与其他」组——这里本来就是「哪个面板的事、跟回话无关」的收口。
        它是**这台设备**的账（写 data.settings.drawCoolMin，不住 byCid）；
-       0＝无冷却，出厂 10 分钟＝加这枚设置之前的行为，老档缺键照 10 分钟走。 */
+       0＝无冷却，也是出厂默认，老档里停在旧出厂 10 的由 core 的 noCoolBoot 迁到 0。 */
     { g: 4, id: 'drawcool', name: '抽取冷却',
       /* 摘要后缀「所有人共用」（2026-12-08 用户）：这一页是按人打开的「回复设置」，
          标题带着这一位的名字，不加后缀容易被读成「只对这一位生效」——它是全设备的账。 */
       sum: function () {
-        var m = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
+        var m = XZ.drawCoolMin ? XZ.drawCoolMin() : 0;
         return (m > 0 ? '抽完冷却 ' + m + ' 分' : '无冷却') + ' · 所有人共用';
       },
       body: function () {
-        var m = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
-        return '<p class="hint">字卡抽屉的四个屉、表情包【想收到】、商场与外卖的「现在正合适」都照这一条走：抽完之后要等多久才能再抽。写成 0＝不冷却，抽完可以马上再抽。这是这台设备的账，不按联系人各记。</p>' +
-          '<div class="row"><span class="k">抽完冷却<small>0＝无冷却；四类抽取共用这一格</small></span>' +
+        var m = XZ.drawCoolMin ? XZ.drawCoolMin() : 0;
+        return '<p class="hint">字卡抽屉的四个屉、表情包【想收到】、商场与外卖的「现在正合适」都照这一条走：出厂默认无冷却，抽完可以马上再抽；想歇一会儿就填分钟数。翻字卡动画与引用／转来的冷却分别在「翻字卡动画」「监视」两行里调。这是这台设备的账，不按联系人各记。</p>' +
+          '<div class="row"><span class="k">抽完冷却<small>0＝无冷却（出厂默认）；四类抽取共用这一格</small></span>' +
           '<div class="num"><input class="input" id="stDrawCoolMin" type="number" min="0" max="1440" value="' + m + '"><span>分</span></div></div>';
       } },
     { g: 4, id: 'lean', name: '精简入口（只留聊天）', perm: 'lean',
@@ -9332,7 +9495,7 @@
             try {
               if (r.id === 'bubTa' && XZ.Bubbles && XZ.Bubbles.refresh) XZ.Bubbles.refresh();
               if (r.id === 'taPaper' && XZ.PaperToy && XZ.PaperToy.refresh) XZ.PaperToy.refresh();
-              if ((r.id === 'heartTa' || r.id === 'fireTa') && XZ.Sparks && XZ.Sparks.refresh) XZ.Sparks.refresh();
+              if ((r.id === 'heartTa' || r.id === 'fireTa' || r.id === 'starTa' || r.id === 'petalTa' || r.id === 'kissTa') && XZ.Sparks && XZ.Sparks.refresh) XZ.Sparks.refresh();
               if (r.id === 'ruaTa' && XZ.TaRua && XZ.TaRua.refresh) XZ.TaRua.refresh();
               if (r.id === 'statusAuto' && inp.checked && XZ.statusAutoReschedule) XZ.statusAutoReschedule(XZ.contactId());
             } catch (e) {}
@@ -9442,6 +9605,10 @@
           /* 爱心/烟花（2026-12-07，js/sparks.js）：两路触发掷的都是这一枚概率。 */
           stHeartPct: 'heartPct',
           stFirePct: 'firePct',
+          /* 撒星星/飘花瓣/飞吻（2026-12-24，js/sparks.js）：同一副两路触发概率。 */
+          stStarPct: 'starPct',
+          stPetalPct: 'petalPct',
+          stKissPct: 'kissPct',
           /* TA 揉你的精神体（2026-12-07，js/ta-rua.js）：每次该揉时掷一次。 */
           stRuaPct: 'ruaPct',
           stInvitePct: 'invitePct',
@@ -9501,7 +9668,8 @@
         /* 平时玩具的「隔多久」（2026-12-06）：0~240 分钟，按人存；
            改完立刻重排钟——0＝停，非 0＝按新间隔等。 */
         var MIN_RANGE = { stBubGapMin: 'bubGapMin', stPaperGapMin: 'paperGapMin',
-          stHeartGapMin: 'heartGapMin', stFireGapMin: 'fireGapMin', stRuaGapMin: 'ruaGapMin' };
+          stHeartGapMin: 'heartGapMin', stFireGapMin: 'fireGapMin', stRuaGapMin: 'ruaGapMin',
+          stStarGapMin: 'starGapMin', stPetalGapMin: 'petalGapMin', stKissGapMin: 'kissGapMin' };
         Object.keys(MIN_RANGE).forEach(function (id) {
           var el = bd.querySelector('#' + id);
           if (!el) return;
@@ -9514,7 +9682,7 @@
             try {
               if (id === 'stBubGapMin' && XZ.Bubbles && XZ.Bubbles.refresh) XZ.Bubbles.refresh();
               if (id === 'stPaperGapMin' && XZ.PaperToy && XZ.PaperToy.refresh) XZ.PaperToy.refresh();
-              if ((id === 'stHeartGapMin' || id === 'stFireGapMin') && XZ.Sparks && XZ.Sparks.refresh) XZ.Sparks.refresh();
+              if ((id === 'stHeartGapMin' || id === 'stFireGapMin' || id === 'stStarGapMin' || id === 'stPetalGapMin' || id === 'stKissGapMin') && XZ.Sparks && XZ.Sparks.refresh) XZ.Sparks.refresh();
               if (id === 'stRuaGapMin' && XZ.TaRua && XZ.TaRua.refresh) XZ.TaRua.refresh();
             } catch (e) {}
           });
@@ -9722,6 +9890,9 @@
         var sparkTryBtns = [
           { id: 'stHeartTry', perm: 'heartTa', name: 'TA 放爱心', run: function (cid) { return XZ.Sparks && XZ.Sparks.hearts && XZ.Sparks.hearts(cid, true); }, say: 'TA 撒了一把小爱心 · 原因写在聊天里' },
           { id: 'stFireTry', perm: 'fireTa', name: 'TA 放烟花', run: function (cid) { return XZ.Sparks && XZ.Sparks.firework && XZ.Sparks.firework(cid, true); }, say: 'TA 放了一发烟花 · 原因写在聊天里' },
+          { id: 'stStarTry', perm: 'starTa', name: 'TA 撒星星', run: function (cid) { return XZ.Sparks && XZ.Sparks.stars && XZ.Sparks.stars(cid, true); }, say: 'TA 撒了一把小星星 · 原因写在聊天里' },
+          { id: 'stPetalTry', perm: 'petalTa', name: 'TA 飘花瓣', run: function (cid) { return XZ.Sparks && XZ.Sparks.petals && XZ.Sparks.petals(cid, true); }, say: 'TA 撒了几片花瓣 · 原因写在聊天里' },
+          { id: 'stKissTry', perm: 'kissTa', name: 'TA 飞吻', run: function (cid) { return XZ.Sparks && XZ.Sparks.kiss && XZ.Sparks.kiss(cid, true); }, say: 'TA 飞了一个吻 · 原因写在聊天里' },
           { id: 'stRuaTry', perm: 'ruaTa', name: 'TA 揉你的精神体', run: function (cid) { return XZ.TaRua && XZ.TaRua.rub && XZ.TaRua.rub(cid, true); }, say: 'TA 揉了揉你的精神体 · 原因写在聊天里' }
         ];
         sparkTryBtns.forEach(function (cfg) {
@@ -9741,7 +9912,8 @@
             setTimeout(run, 320);
           });
         });
-        [['stBubLib', 'bubble'], ['stPaperLib', 'paper'], ['stHeartLib', 'heart'], ['stFireLib', 'fire'], ['stRuaLib', 'rua']].forEach(function (pair) {
+        [['stBubLib', 'bubble'], ['stPaperLib', 'paper'], ['stHeartLib', 'heart'], ['stFireLib', 'fire'],
+          ['stStarLib', 'star'], ['stPetalLib', 'petal'], ['stKissLib', 'kiss'], ['stRuaLib', 'rua']].forEach(function (pair) {
           var btn = bd.querySelector('#' + pair[0]);
           if (!btn) return;
           btn.addEventListener('click', function () {
@@ -9817,7 +9989,26 @@
           });
         })();
         /* 监视的节奏与逐位开关全在 #/watch（2026-12-04 收口）：这里原先那组
-           监视数字框接线对应的节点早已不在这一行里，删掉免得「写了个没人读的钩子」。 */
+           监视数字框接线对应的节点早已不在这一行里，删掉免得「写了个没人读的钩子」。
+           2026-12-24：回复设置里补回「引用 / 转来冷却」一格（默认无冷却，手填 0~240 分），
+           与监视页的 wvLeakCool 写同一本 settings.watch.leakCoolMin。 */
+        var leakCoolEl = bd.querySelector('#stLeakCoolMin');
+        if (leakCoolEl) {
+          leakCoolEl.addEventListener('change', function () {
+            var raw = String(this.value == null ? '' : this.value).trim();
+            var n = Math.round(Number(raw));
+            if (!raw || !isFinite(n)) {
+              this.value = XZ.watchCfg().leakCoolMin;
+              XZ.toast('没改 · 这里要填 0~240 的数字（0＝无冷却）');
+              return;
+            }
+            var v = Math.max(0, Math.min(240, n));
+            this.value = v;
+            XZ.watchSet({ leakCoolMin: v });
+            paint();
+            XZ.toast(v > 0 ? '已保存 · 引用与转来冷却 ' + v + ' 分钟' : '已保存 · 引用与转来无冷却');
+          });
+        }
         var watchGo = bd.querySelector('#stWatchGo');
         if (watchGo) watchGo.addEventListener('click', function () {
           XZ.closeSheet();
@@ -11378,7 +11569,7 @@
      用户：「撒爱心 / 纸飞机 / 吹泡泡 / 放烟花 / 揉精神体没有多种文案，
      也没有放在字卡库里显示系统预设字卡和可以用户自行上传的字卡」。
      这是字卡库的第四枚用途页签（聊天字卡 / 日程 / 状态 / 小玩意）：
-       · 十五册：五种玩法 / 精神体 / 红包·礼物·外卖场景回话 / 活动·喝水·吃饭·护眼·伸展·深呼吸健康提醒；
+       · 十八册：八种玩法（撒爱心/纸飞机/吹泡泡/放烟花/揉精神体/撒星星/飘花瓣/飞吻）/ 精神体 / 红包·礼物·外卖场景回话 / 活动·喝水·吃饭·护眼·伸展·深呼吸健康提醒；
        · 来源：系统预设（只读、可逐句或整组关）/ 我的添加（公用、专属两组，可增删改）；
        · 我的添加支持直接输入、多行粘贴，也支持上传 .txt（一行一句）与 .json
          （数组 / {cards:[]} / {groups:[{cards:[]}]}）字卡；
@@ -11386,8 +11577,9 @@
   XZ.openToyLib = function (kind, back, opts) {
     if (!featGuard('cardlib')) return;
     if (kind && typeof kind === 'object') { opts = kind; back = undefined; kind = ''; }
-    var KINDS = (XZ.TOY_KINDS || ['heart', 'paper', 'bubble', 'fire', 'rua', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath']).slice();
-    var NAMES = XZ.TOY_NAMES || { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体', spirit: '精神体',
+    var KINDS = (XZ.TOY_KINDS || ['heart', 'paper', 'bubble', 'fire', 'rua', 'star', 'petal', 'kiss', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath']).slice();
+    var NAMES = XZ.TOY_NAMES || { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体',
+      star: '撒星星', petal: '飘花瓣', kiss: '飞吻', spirit: '精神体',
       rp: '红包', gift: '礼物', takeout: '外卖',
       move: '起来活动', water: '喝水', meal: '吃饭',
       eyes: '护眼', stretch: '伸展肩颈', breath: '深呼吸' };
@@ -11404,6 +11596,8 @@
     var gid = '', editing = -1, footDraft = '', focusAdd = false;
     var PH = { heart: '比如：想到你就笑了，撒一把小爱心。', paper: '比如：见字如面，今天也要好好吃饭。',
       bubble: '比如：今天心情好得很，吹了一串泡泡给你。', fire: '比如：心情正好，放一枚小烟花。',
+      star: '比如：今晚夜色很好，撒一把小星星给你。', petal: '比如：风里带了几片花瓣，慢慢飘到你这边。',
+      kiss: '比如：隔着屏幕朝你飞了个吻，记得接住。',
       rua: '比如：看见{p}趴在脚边，揉了揉它的头，它呼噜了一声。',
       spirit: '比如：它把下巴搁在你手心里，不动了。支持 {ta}/{a}/{b}',
       move: '比如：坐太久了，起来伸个懒腰吧。', water: '比如：该喝水了，去倒一杯温的吧。',
@@ -11463,7 +11657,7 @@
       '<button type="button" data-u="st" role="tab" aria-selected="false">状态</button>' +
       '<button type="button" data-u="toy" class="on" role="tab" aria-selected="true">小玩意</button></div>' +
       '<details class="dlc-leadbox"><summary>说明</summary>' +
-      '<p class="hint dlc-lead">这里是小玩意、互动回复与健康提醒的文案字卡：撒爱心、纸飞机上的纸条、吹泡泡、放烟花、揉精神体各一册，' +
+      '<p class="hint dlc-lead">这里是小玩意、互动回复与健康提醒的文案字卡：撒爱心、纸飞机上的纸条、吹泡泡、放烟花、揉精神体、撒星星、飘花瓣、飞吻各一册，' +
       '红包、礼物、外卖各一册（TA 收/发红包、礼物、外卖时按概率补一句，可抽情境卡或聊天主字卡/颜文字/emoji），' +
       '还有监视里联系人提醒你起来活动、喝水、护眼、伸展肩颈、深呼吸、吃饭的六册（每类都能调检查间隔/概率/冷却/每日上限，也可自己添加或上传自己的关心文案），以及精神体一册（观察记录的显现/联动/在意/心事/情绪/离合/双向、猫兔狐专属动作、我的精神体、揉一揉与摸头反应；可按类抽用）。' +
       '这些句子只给对应小玩意、场景互动或提醒抽用，不进 TA 回话拼句。右上角「本册」可以整册关掉，关掉后这一册对应的提醒/小玩意就不会再自己发；系统预设公用、可逐句或整组关；自己加或上传的进「我的添加」，可公用或专属。</p></details>' +
@@ -13791,6 +13985,16 @@
         moreBtn(id, b.pool.length);
       return '<div class="dk-pool" id="' + id + 'Pool">' + html + '</div>';
     }
+    /* 2026-12-24（用户「还能怎么优化」→ 装扮权限卡片再收一层）：添加区平时
+       收成一枚「＋ 添加」摘要，点开才摊开输入框；池子空着（还没东西可挑）时
+       直接展开，省掉第一次添加多点一下。details/summary 原生可开合，脚本零负担。 */
+    function addFold(label, inner, open) {
+      /* 池子空着（第一次添加）＝直接把添加区摊出来，别让用户先点摘要再点按钮；
+         已有内容时才收成摘要（避免「摘要＋里面按钮」同屏出现两遍同名入口）。 */
+      if (open) return inner;
+      return '<details class="dk-addfold"><summary>' + label + '</summary>' +
+        inner + '</details>';
+    }
 
     function paint() {
       var d = XZ.decoOf(cid);
@@ -13818,20 +14022,23 @@
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkAvaCur"></span>' + permBox('dkAvaOn', d.ava.on) + '</div>' +
         poolBox('dkAva', 'ava', '池子还空着。至少传两张，' + taW + '才有得换。', thumbCell) +
-        '<div class="dk-addrow">' +
-        '<input type="file" id="dkAvaFile" accept="image/*" multiple hidden>' +
-        '<button class="pbtn ghost" id="dkAvaAdd" type="button">＋ 传头像（可多选）</button>' +
-        '<small class="hint">点缩略图＝现在就用这张</small>' +
-        '</div></div>' +
+        addFold('＋ 添加头像',
+          '<div class="dk-addrow">' +
+          '<input type="file" id="dkAvaFile" accept="image/*" multiple hidden>' +
+          '<button class="pbtn ghost" id="dkAvaAdd" type="button">＋ 传头像（可多选）</button>' +
+          '<small class="hint">点缩略图＝现在就用这张</small>' +
+          '</div>', !d.ava.pool.length) +
+        '</div>' +
 
         sec('TA 的昵称') +
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkNickCur"></span>' + permBox('dkNickOn', d.nick.on) + '</div>' +
         poolBox('dkNick', 'nick', '想让他叫的名字，先写进来一两个。', textCell) +
-        '<div class="dk-addrow dk-batchrow">' +
-        '<textarea class="input dk-batch" id="dkNickIn" rows="2" placeholder="一行一个昵称，想添几个就写几行…"></textarea>' +
-        '<button class="pbtn ghost" id="dkNickAdd" type="button">批量添加</button>' +
-        '<small class="hint">一行一个；空行、重名、超过 16 字的自动跳过</small></div>' +
+        addFold('＋ 添加昵称',
+          '<div class="dk-addrow dk-batchrow">' +
+          '<textarea class="input dk-batch" id="dkNickIn" rows="2" placeholder="一行一个昵称，想添几个就写几行…"></textarea>' +
+          '<button class="pbtn ghost" id="dkNickAdd" type="button">批量添加</button>' +
+          '<small class="hint">一行一个；空行、重名、超过 16 字的自动跳过</small></div>', !d.nick.pool.length) +
         '</div>') +
 
         (
@@ -13841,20 +14048,23 @@
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkMeAvaCur"></span>' + permBox('dkMeAvaOn', d.meAva.on, '给我换') + '</div>' +
         poolBox('dkMeAva', 'meAva', '想让他给你用的头像，先传两张进来。', thumbCell) +
-        '<div class="dk-addrow">' +
-        '<input type="file" id="dkMeAvaFile" accept="image/*" multiple hidden>' +
-        '<button class="pbtn ghost" id="dkMeAvaAdd" type="button">＋ 传头像（可多选）</button>' +
-        '<small class="hint">点缩略图＝现在就用这张</small>' +
-        '</div></div>' +
+        addFold('＋ 添加头像',
+          '<div class="dk-addrow">' +
+          '<input type="file" id="dkMeAvaFile" accept="image/*" multiple hidden>' +
+          '<button class="pbtn ghost" id="dkMeAvaAdd" type="button">＋ 传头像（可多选）</button>' +
+          '<small class="hint">点缩略图＝现在就用这张</small>' +
+          '</div>', !d.meAva.pool.length) +
+        '</div>' +
 
         sec('我的昵称') +
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkMeNickCur"></span>' + permBox('dkMeNickOn', d.meNick.on, '给我换') + '</div>' +
         poolBox('dkMeNick', 'meNick', '想让他叫你的名字，先写进来两个。', textCell) +
-        '<div class="dk-addrow dk-batchrow">' +
-        '<textarea class="input dk-batch" id="dkMeNickIn" rows="2" placeholder="一行一个昵称，想添几个就写几行…"></textarea>' +
-        '<button class="pbtn ghost" id="dkMeNickAdd" type="button">批量添加</button>' +
-        '<small class="hint">一行一个；空行、重名、超过 16 字的自动跳过</small></div>' +
+        addFold('＋ 添加昵称',
+          '<div class="dk-addrow dk-batchrow">' +
+          '<textarea class="input dk-batch" id="dkMeNickIn" rows="2" placeholder="一行一个昵称，想添几个就写几行…"></textarea>' +
+          '<button class="pbtn ghost" id="dkMeNickAdd" type="button">批量添加</button>' +
+          '<small class="hint">一行一个；空行、重名、超过 16 字的自动跳过</small></div>', !d.meNick.pool.length) +
         '</div>') +
 
         (
@@ -13908,31 +14118,34 @@
         }).join('') + '</div>' +
         '<div class="dk-sub">自定义 CSS 方案</div>' +
         '<div class="dk-pool dk-pool--sch" id="dkBubCssPool">' + schemePool(d.bub, 'dkBubCss') + '</div>' +
-        '<div class="dk-addrow dk-css">' +
-        '<input class="input" id="dkBubNameIn" maxlength="12" placeholder="方案名（可空）">' +
-        '<textarea class="input" id="dkBubCssIn" rows="3" placeholder=".msg-bubble{border-radius:18px;border:1px solid #d9c8b4}&#10;.msg.msg-out .msg-bubble{background:#f7e9d8}"></textarea>' +
-        /* 粘贴（2026-12-03，用户：「美化设置的气泡框里粘贴没有反应」）：
-           这一框本来就是拿来贴 CSS 的，给一枚明确入口，不指望系统长按条。
-           同一行再给一枚「传 .css 文件」（同日用户：「气泡也没有上传文件的功能」）：
-           只把文件读进框里，存不存仍由「存一套」决定。 */
-        '<button class="pbtn ghost" id="dkBubCssPaste" type="button">粘 贴</button>' +
-        '<button class="pbtn ghost" id="dkBubCssUp" type="button">传 .css 文件</button>' +
-        '<input type="file" id="dkBubCssFile" accept=".css,text/css,text/plain,*/*" hidden>' +
-        '<button class="pbtn ghost" id="dkBubCssAdd" type="button">存 一 套</button>' +
-        '<small class="hint">写普通 CSS，保存时自动包进 .cx 只染这本聊天；点方案名＝现在就用；开了允许，' + taW + '会在方案间随机切。卡片默认不吃这段（去「自己调 → 卡片」开）。</small>' +
-        '</div>' +
+        addFold('＋ 添加方案',
+          '<div class="dk-addrow dk-css">' +
+          '<input class="input" id="dkBubNameIn" maxlength="12" placeholder="方案名（可空）">' +
+          '<textarea class="input" id="dkBubCssIn" rows="3" placeholder=".msg-bubble{border-radius:18px;border:1px solid #d9c8b4}&#10;.msg.msg-out .msg-bubble{background:#f7e9d8}"></textarea>' +
+          /* 粘贴（2026-12-03，用户：「美化设置的气泡框里粘贴没有反应」）：
+             这一框本来就是拿来贴 CSS 的，给一枚明确入口，不指望系统长按条。
+             同一行再给一枚「传 .css 文件」（同日用户：「气泡也没有上传文件的功能」）：
+             只把文件读进框里，存不存仍由「存一套」决定。 */
+          '<button class="pbtn ghost" id="dkBubCssPaste" type="button">粘 贴</button>' +
+          '<button class="pbtn ghost" id="dkBubCssUp" type="button">传 .css 文件</button>' +
+          '<input type="file" id="dkBubCssFile" accept=".css,text/css,text/plain,*/*" hidden>' +
+          '<button class="pbtn ghost" id="dkBubCssAdd" type="button">存 一 套</button>' +
+          '<small class="hint">写普通 CSS，保存时自动包进 .cx 只染这本聊天；点方案名＝现在就用；开了允许，' + taW + '会在方案间随机切。卡片默认不吃这段（去「自己调 → 卡片」开）。</small>' +
+          '</div>', false) +
         '</div>' +
 
         sec('背景') +
         '<div class="dk-item">' +
         '<div class="dk-head"><span class="dk-cur" id="dkBgCur"></span>' + permBox('dkBgOn', d.bg.on) + '</div>' +
         poolBox('dkBg', 'bg', '还一张都没有。挑几张照片备着，' + taW + '想换的时候才换得动。', thumbCell) +
-        '<div class="dk-addrow">' +
-        '<input type="file" id="dkBgFile" accept="image/*" multiple hidden>' +
-        '<button class="pbtn ghost" id="dkBgAdd" type="button">＋ 传背景（可多选）</button>' +
-        (d.bg.at ? '<button class="pbtn ghost" id="dkBgOff" type="button">不再用这一张</button>' : '') +
-        '<small class="hint">只染这一位的聊天页；空着＝用整站背景</small>' +
-        '</div></div>');
+        addFold('＋ 添加背景',
+          '<div class="dk-addrow">' +
+          '<input type="file" id="dkBgFile" accept="image/*" multiple hidden>' +
+          '<button class="pbtn ghost" id="dkBgAdd" type="button">＋ 传背景（可多选）</button>' +
+          (d.bg.at ? '<button class="pbtn ghost" id="dkBgOff" type="button">不再用这一张</button>' : '') +
+          '<small class="hint">只染这一位的聊天页；空着＝用整站背景</small>' +
+          '</div>', !d.bg.pool.length) +
+        '</div>');
 
       /* 当前值一行（页签藏着的那半没有这些节点，先问有没有再写） */
       var el;
@@ -15076,8 +15289,11 @@
     } catch (e) { return XZ.cxSnapGet(); }
   };
 
-  /* 真样张等比缩放：虚拟页 430×400，按栏宽缩到预览框里。
-     ⚠ 用 transform 缩，不改虚拟页内部的 px（头像 60、气泡 15px 那套不能动）。 */
+  /* 真样张等比缩放：虚拟页 430×300，按栏宽缩到预览框里。
+     ⚠ 用 transform 缩，不改虚拟页内部的 px（头像 60、气泡 15px 那套不能动）。
+     2026-12-24（用户「还能怎么优化」→ 预览占首屏）：虚拟页高 400→300，
+     顶栏、两枚气泡与输入栏都还在，430 宽下预览从 ~370px 收到 ~278px，
+     首屏能直接看到分段条与第一组控件；仍 >200px，折叠/拖动照旧。 */
   function fitLookPv(bd) {
     var pv = (bd || document).querySelector ? (bd || document).querySelector('#lkPv') : document.getElementById('lkPv');
     if (!pv) return;
@@ -15085,7 +15301,7 @@
     if (!box) return;
     var inner = box.querySelector('.view.cx');
     if (!inner) return;
-    var W = 430, H = 400;
+    var W = 430, H = 300;
     var k = Math.max(0.45, Math.min(1, (box.clientWidth || 360) / W));
     inner.style.width = W + 'px';
     inner.style.height = H + 'px';
@@ -15634,18 +15850,22 @@
       swatches('qstyle', L.qstyle) + '</div>' +
       rangeRow('opacity', 'ext', '气泡透明度', '100%＝完全不透', 0, 100, 1, E.opacity, 100, '%') +
 
-      '<div class="lk-sec">时间戳<small class="lk-sec-note">七档位置 + 颜色 + 微调</small></div>' +
-      segRow('tstyle', 'ext', '位置', '默认「气泡下方」', TSTYLES, E.tstyle, 'under') +
+      '<div class="lk-sec">时间戳<small class="lk-sec-note">七档位置 + 颜色 + 自由微调（−100…100）</small></div>' +
+      segRow('tstyle', 'ext', '位置', '默认「气泡下方」；时间戳不再把头像往下拽', TSTYLES, E.tstyle, 'under') +
       colorRow('tink', 'ext', '时间颜色', '空着＝随主题的浅灰', E.tink, '#8a8a8a') +
-      rangeRow('tdx', 'ext', '左右微调', '−40…40', -40, 40, 1, E.tdx, 0, 'px') +
-      rangeRow('tdy', 'ext', '上下微调', '−40…40', -40, 40, 1, E.tdy, 0, 'px') +
+      rangeRow('tdx', 'ext', '左右微调', '−100…100，可把时间挪到喜欢的位置', -100, 100, 1, E.tdx, 0, 'px') +
+      rangeRow('tdy', 'ext', '上下微调', '−100…100，可把时间挪到喜欢的位置', -100, 100, 1, E.tdy, 0, 'px') +
 
       '<div class="lk-sec">消息分组<small class="lk-sec-note">默认关闭；开启后，同一人在时间轴内接着说话，头像与时间只显示在第一条</small></div>' +
       '<div class="row"><span class="k">连续消息分组<small>只合并普通消息；卡片、系统提示与不同联系人仍各自独立</small></span>' +
       '<input type="checkbox" class="sw" id="lkMsgGroup"' + (msgGroupNow ? ' checked' : '') + '></div>' +
       segRow('msgGroupMin', 'ext', '时间轴', '间隔内的连续消息算一组', [['1', '1 分钟'], ['3', '3 分钟'], ['5', '5 分钟'], ['10', '10 分钟']], msgGroupMin, 3) +
 
-      '<div class="lk-sec">头像<small class="lk-sec-note">只改聊天页消息旁那一枚</small></div>' +
+      '<div class="lk-sec">头像与气泡<small class="lk-sec-note">对齐、间距、位置微调；只改聊天页消息旁那一枚头像与气泡的关系</small></div>' +
+      segRow('avAlign', 'ext', '对齐', '头像相对气泡的上下位置（默认贴气泡底）', [['bottom', '底部'], ['center', '居中'], ['top', '顶部']], E.avAlign || 'bottom', 'bottom') +
+      rangeRow('avGap', 'ext', '头像与气泡间距', '0–24，默认 9', 0, 24, 1, E.avGap, 9, 'px') +
+      rangeRow('avDx', 'ext', '头像左右微调', '−40…40', -40, 40, 1, E.avDx, 0, 'px') +
+      rangeRow('avDy', 'ext', '头像上下微调', '−40…40', -40, 40, 1, E.avDy, 0, 'px') +
       segRow('avShape', 'ext', '形状', '圆或方', [['circle', '圆形'], ['square', '方形']], E.avShape, 'circle') +
       /* 恢复默认气泡（2026-12-01，用户：「没有恢复默认气泡的功能」）：
          原来只有每一行自己的 ↺，想「整套气泡回到出厂」得逐行点九下。
@@ -15657,7 +15877,7 @@
          ⚠ 壁纸各有各的还原，别顺手一起清。
          ⚠ 摆在页尾（2026-12-01）：它是破坏性动作，原来占着第一屏第一行，
            整页读起来像「进来先问你要不要清空」。 */
-      '<div class="lk-foot-row" id="lkBubResetRow"><span class="k">恢复默认气泡<small>底色、字色、字号、内距、圆角、透明度、时间戳与头像形状，连同自己调的 CSS 与正在用的气泡方案</small></span>' +
+      '<div class="lk-foot-row" id="lkBubResetRow"><span class="k">恢复默认气泡<small>底色、字色、字号、内距、圆角、透明度、时间戳位置、头像与气泡位置，连同自己调的 CSS 与正在用的气泡方案</small></span>' +
       '<button class="pbtn ghost" id="lkBubReset" type="button">恢复默认</button></div>' +
       '</div>' +
 
@@ -16162,6 +16382,7 @@
             }
             if (typeof E2.tdx === 'number' || typeof E2.tdy === 'number' || E2.tink) bits.push('时间戳位置/颜色');
             if (typeof E2.pad === 'number' || typeof E2.radius === 'number' || typeof E2.opacity === 'number') bits.push('气泡尺寸');
+            if (E2.avAlign || typeof E2.avGap === 'number' || typeof E2.avDx === 'number' || typeof E2.avDy === 'number') bits.push('头像与气泡位置');
             if (E2.avShape) bits.push('头像形状');
             if (E2.msgGroup !== undefined) bits.push('消息分组 ' + (E2.msgGroup ? (E2.msgGroupMin || 3) + ' 分钟' : '关'));
             if (E2.headBg || E2.headInk || E2.inputBg || E2.inputInk || (E2.chrome && typeof E2.chrome === 'object')) bits.push('顶栏底栏');
@@ -16872,7 +17093,7 @@
             title: '恢复默认气泡',
             /* 2026-12-07 四改：不再连字体字节一起删（那是「移除字体」那枚的事），
                这句话跟实际动作对齐——用户看得到「字还留着，只是先不用」。 */
-            body: '气泡的底色、字色、字号、内距、圆角、透明度、时间戳与头像形状一次还原' + ownTail +
+            body: '气泡的底色、字色、字号、内距、圆角、透明度、时间戳位置、头像与气泡位置与头像形状一次还原' + ownTail +
               '；「自己调」里写的 CSS 与微调也一起还原，正在用的气泡方案退回色板（方案库本身保留）；' +
               '上传的字体先停用、字节留着，要删去「字体 → 移除字体」。',
             okText: '还原', danger: true
@@ -16916,7 +17137,8 @@
             dropScalar('me'); dropScalar('ta'); dropScalar('qstyle');
             dropGroup('cust', ['meBg', 'meInk', 'taBg', 'taInk']);
             dropGroup('ext', ['fs', 'pad', 'radius', 'opacity', 'textAdj',
-              'tstyle', 'tink', 'tdx', 'tdy', 'avShape', 'msgGroup', 'msgGroupMin']);
+              'tstyle', 'tink', 'tdx', 'tdy', 'avShape', 'avAlign', 'avGap', 'avDx', 'avDy',
+              'msgGroup', 'msgGroupMin']);
             /* 「自己调」的 CSS／微调：走那一页「全部还原」同一只手，不清的话气泡仍被
                用户 CSS 盖着（看起来像没反应）。reset(true)＝字体只停用、字节留着
                （要删去「字体 → 移除字体」，那是明说的破坏性动作）。 */
@@ -18356,11 +18578,12 @@
 
       /* 全站透明玻璃（2026-12-23）：默认开、99% 场景不用调；想更透或干脆关掉都在这里。
          写的就是 XZ.glassSet（settings.look.glass），聊天页/所有页卡片一起跟着变。 */
-      '<div class="pcard" id="stGlassCard">' +
-      '<div class="lk-sec">透明玻璃<small class="lk-sec-note">全站卡片与聊天气泡；关掉＝回到不透明纸面</small></div>' +
-      '<div class="row"><span class="k">透明玻璃<small>开着＝卡片和消息都半透磨砂；关掉立刻变回实色</small></span>' +
+      /* 2026-12-24：与美化首页同一副紧凑两行（开关一行、浓度滑杆一行），
+         去掉重复的「透明玻璃」大标题与长说明，别再是一张 200px 的大卡。 */
+      '<div class="pcard ap-glass st-glass" id="stGlassCard">' +
+      '<div class="row ap-glass-on"><span class="k">透明玻璃<small>全站卡片与聊天气泡磨砂；关掉回实色</small></span>' +
       '<input type="checkbox" class="sw" id="stGlassOn"' + (GL.on ? ' checked' : '') + '></div>' +
-      '<div class="row lk-col"><span class="k">玻璃透明度<small>100%＝完全不透，越低越透；默认 72%</small></span>' +
+      '<div class="row ap-glass-pct"><span class="k">浓度</span>' +
       '<div class="lk-range" data-rk="glassPct"><input type="range" id="stGlassPct" min="0" max="100" step="1" value="' + GL.pct + '" aria-label="玻璃透明度">' +
       '<code class="lk-rv" id="stGlassPctV">' + GL.pct + '%</code></div></div>' +
       '</div>' +
@@ -18866,6 +19089,12 @@
         /* 时间戳与头像形状也是一改就上屏的，原来得退出抽屉去美化页找。 */
         seg('tstyle', '时间戳', [['under', '下方'], ['under-av', '像下'], ['pill', '胶囊'],
           ['float', '悬浮'], ['center', '居中'], ['divider', '分隔线'], ['hidden', '隐藏']], E.tstyle || 'under') +
+        slider('tdx', 'ext', '时间左右', -100, 100, 0, E.tdx, 'px') +
+        slider('tdy', 'ext', '时间上下', -100, 100, 0, E.tdy, 'px') +
+        seg('avAlign', '头像对齐', [['bottom', '底部'], ['center', '居中'], ['top', '顶部']], E.avAlign || 'bottom') +
+        slider('avGap', 'ext', '头像间距', 0, 24, 9, E.avGap, 'px') +
+        slider('avDx', 'ext', '头像左右', -40, 40, 0, E.avDx, 'px') +
+        slider('avDy', 'ext', '头像上下', -40, 40, 0, E.avDy, 'px') +
         seg('avShape', '头像', [['circle', '圆'], ['square', '方']], E.avShape || 'circle') },
       { k: 'chr', n: '栏位', html:
         slider('chrome.head', 'ext', '顶栏透明', 0, 100, 100, E.chrome && E.chrome.head, '%') +
@@ -19014,7 +19243,7 @@
         } else if (k === 'accent') {
           var i = +b.dataset.i, LA = themeRoot();
           LA.accent = i ? i : null; LA.accentCustom = ''; XZ.save(); XZ.applyLook();
-        } else if (k === 'tstyle' || k === 'avShape' || k === 'sendHide' || k === 'enterSend' || k === 'phHide') {
+        } else if (k === 'tstyle' || k === 'avShape' || k === 'avAlign' || k === 'sendHide' || k === 'enterSend' || k === 'phHide') {
           /* 这几格跟美化页同名同账，只是从边看边调这一侧也够得着。 */
           var v = b.dataset.v;
           if (k === 'sendHide' || k === 'phHide') v = (v === 'hide');
@@ -19998,6 +20227,14 @@
       okText: '清 除', danger: true
     }).then(function (yes) {
       if (!yes) return;
+      /* 2026-12-24 红米 K70（「重置数据后依然保留联系人头像和通话状态，点击无法挂断，
+         要等一会才会消失」）：清除前先把这一通静默收掉（不写聊天、不落账），
+         再把原生两套浮窗、来电通知、桌面小组件里的旧联系人头像与通话状态一并收干净。
+         否则重开后 JS 里已经没有这一通，点浮窗上的挂断只能空转，残留要等系统慢慢收。 */
+      try { if (XZ.callAbort) XZ.callAbort(); } catch (e) {}
+      try { if (XZ.native && XZ.native.clearAllUi) XZ.native.clearAllUi(); } catch (e) {}
+      try { sessionStorage.removeItem('xuzika-call-live'); } catch (e) {}
+      try { localStorage.removeItem('xuzika-call-live-seen'); } catch (e) {}
       var wipe = XZ.idbClear ? XZ.idbClear() : Promise.resolve();
       /* 正本在另一只库（2026-12-02）：连它一起清，否则「全部清空」清不掉存档。 */
       if (XZ.archClear) wipe = Promise.resolve(wipe).catch(function () {}).then(function () { return XZ.archClear(); });
@@ -21047,7 +21284,10 @@
         /* 2026-12-24：透明玻璃快捷卡与「怎么用」只服务首页（聊天页签）——
            切到页面/主题/方案/装扮权限等页签时收起，别让每页首屏都被这两块占满。 */
         var pg = rt.querySelector('.pane-page');
-        if (pg) pg.classList.toggle('ap-not-home', cur !== 'chat');
+        if (pg) {
+          pg.classList.toggle('ap-not-home', cur !== 'chat');
+          pg.setAttribute('data-ap-tab', cur);
+        }
         var vb = rt.querySelector('.vbody');
         if (!vb) return;
         var at = vb.firstChild;

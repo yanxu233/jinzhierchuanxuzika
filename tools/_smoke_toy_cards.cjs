@@ -188,7 +188,7 @@ function getJSON(p) {
         ruaGap:XZ.TaRua.gapMin(cid), ruaPct:XZ.TaRua.pct(cid)
       };
     })()`);
-    ok('五小玩意＋精神体＋互动回复三册＋健康提醒六册齐全', defaults.kinds === 'heart,paper,bubble,fire,rua,spirit,rp,gift,takeout,move,water,meal,eyes,stretch,breath', defaults.kinds);
+    ok('八种玩法＋精神体＋互动回复三册＋健康提醒六册齐全', defaults.kinds === 'heart,paper,bubble,fire,rua,star,petal,kiss,spirit,rp,gift,takeout,move,water,meal,eyes,stretch,breath', defaults.kinds);
     ok('每册系统预设都有可抽的句子（≥8 句）', defaults.pools.every(n => n >= 8), JSON.stringify(defaults.pools));
     ok('出厂频率/概率已下调',
       defaults.bubGap === 60 && defaults.bubPct === 10 && defaults.paperGap === 60 &&
@@ -221,9 +221,10 @@ function getJSON(p) {
         lead:!!document.querySelector('.dlc-leadbox')};
     })()`);
     ok('顶部四枚用途页签且小玩意选中', ui0.tabOn === true && ui0.tabs === 4, JSON.stringify(ui0));
-    ok('十五册玩法页签齐全（小玩意五册＋精神体一册＋互动回复三册＋提醒六册）', ui0.kinds.length === 15 && ui0.kinds.join('|').indexOf('heart:撒爱心') >= 0 &&
+    ok('十八册玩法页签齐全（八种玩法＋精神体一册＋互动回复三册＋提醒六册）', ui0.kinds.length === 18 && ui0.kinds.join('|').indexOf('heart:撒爱心') >= 0 &&
       ui0.kinds.join('|').indexOf('paper:纸飞机') >= 0 && ui0.kinds.join('|').indexOf('bubble:吹泡泡') >= 0 &&
-      ui0.kinds.join('|').indexOf('fire:放烟花') >= 0 && ui0.kinds.join('|').indexOf('rua:揉精神体') >= 0 && ui0.kinds.join('|').indexOf('spirit:精神体') >= 0 &&
+      ui0.kinds.join('|').indexOf('fire:放烟花') >= 0 && ui0.kinds.join('|').indexOf('rua:揉精神体') >= 0 &&
+      ui0.kinds.join('|').indexOf('star:撒星星') >= 0 && ui0.kinds.join('|').indexOf('petal:飘花瓣') >= 0 && ui0.kinds.join('|').indexOf('kiss:飞吻') >= 0 && ui0.kinds.join('|').indexOf('spirit:精神体') >= 0 &&
       ui0.kinds.join('|').indexOf('rp:红包') >= 0 && ui0.kinds.join('|').indexOf('gift:礼物') >= 0 &&
       ui0.kinds.join('|').indexOf('takeout:外卖') >= 0 &&
       ui0.kinds.join('|').indexOf('move:起来活动') >= 0 && ui0.kinds.join('|').indexOf('water:喝水') >= 0 &&

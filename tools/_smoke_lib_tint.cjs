@@ -37,8 +37,31 @@ function ok(name, cond, extra) {
   else { fail++; console.log('  FAIL  ' + name + (extra ? '  ' + extra : '')); }
 }
 function rgbOf(s) {
-  const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(String(s || ''));
-  return m ? [+m[1], +m[2], +m[3]] : null;
+  s = String(s || '').trim();
+  let m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(s);
+  if (m) return [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3])];
+  m = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(s);
+  if (m) return [Math.round(+m[1] * 255), Math.round(+m[2] * 255), Math.round(+m[3] * 255)];
+  m = /^oklab\(\s*([\d.+-]+\s+[\d.+-]+\s+[\d.+-]+)\)?/.exec(s);
+  if (!m) m = /^oklab\(\s*([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)/.exec(s);
+  if (m) {
+    const parts = String(m[1]).split(/\s+/).map(Number);
+    const Lp = parts[0], a = parts[1], b = parts[2];
+    if (!isFinite(Lp)) return null;
+    const l_ = Lp + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = Lp - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = Lp - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_, mm = m_ * m_ * m_, ss = s_ * s_ * s_;
+    const r = 4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * ss;
+    const g = -1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * ss;
+    const bl = -0.0041960863 * l - 0.7034186147 * mm + 1.7076147010 * ss;
+    const enc = v => {
+      v = Math.max(0, Math.min(1, v));
+      return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255);
+    };
+    return [enc(r), enc(g), enc(bl)];
+  }
+  return null;
 }
 const spread = (c) => c ? Math.max(...c) - Math.min(...c) : -1;
 const lum = (c) => c ? Math.round((c[0] + c[1] + c[2]) / 3) : -1;

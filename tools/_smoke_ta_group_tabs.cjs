@@ -79,7 +79,7 @@ function getJSON(p){ return new Promise((res,rej)=>{ http.get({host:'127.0.0.1',
        加了行就同步这里，别让它变成「假红」。 */
     /* 2026-12-08：主动六行（开口/红包/礼物/外卖/心愿/监视）从聊天组搬来，
        泡泡/纸飞机/爱心/烟花/揉/日程/字符另立「小玩意」→ 11/8/8/11/5。 */
-    t('五组文字与数字都可读', !!shape && shape.labels.join('|')==='聊天11|信箱8|主动9|小玩意13|其他5', shape&&shape.labels);
+    t('五组文字与数字都可读', !!shape && shape.labels.join('|')==='聊天11|信箱8|主动9|小玩意16|其他5', shape&&shape.labels);
 
     console.log('[2] 切组照旧');
     await ev(`(()=>{const b=document.querySelector('#pcGroups [data-tg="1"]');b&&b.click();return 1})()`);

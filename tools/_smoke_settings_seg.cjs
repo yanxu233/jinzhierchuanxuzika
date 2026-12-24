@@ -188,7 +188,7 @@ function serve() {
     console.log('\n[5] 回复设置五组');
     await ev(`location.hash='#/ta';1`); await sleep(1800);
     const tabs = JSON.parse(await ev(`JSON.stringify([].slice.call(document.querySelectorAll('#pcGroups button[data-tg]')).map(function(b){return b.textContent}))`));
-    ok('五组 11/8/9/13/5', tabs.join('|') === '聊天11|信箱8|主动9|小玩意13|其他5', tabs.join('|'));
+    ok('五组 11/8/9/16/5', tabs.join('|') === '聊天11|信箱8|主动9|小玩意16|其他5', tabs.join('|'));
 
     /* ---------- [6] 320 宽 ---------- */
     console.log('\n[6] 320 宽');

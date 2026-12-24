@@ -223,7 +223,7 @@
     if (s.cardSearchAutoOn === false) return 'off';
     var pct = s.cardSearchPct == null ? 25 : Math.max(0, Math.min(100, Number(s.cardSearchPct) || 0));
     if (pct <= 0) return 'off';
-    var cool = s.cardSearchCoolMin == null ? 10 : Math.max(0, Math.min(1440, Number(s.cardSearchCoolMin) || 0));
+    var cool = s.cardSearchCoolMin == null ? 0 : Math.max(0, Math.min(1440, Number(s.cardSearchCoolMin) || 0));
     if (cool > 0 && Date.now() - cardSearchAutoLast(cid) < cool * 60000) return 'cool';
     var active = document.activeElement;
     if (active && active !== document.body && active.matches && active.matches('input,textarea,select,[contenteditable="true"]')) return 'input';
@@ -6451,7 +6451,10 @@
           var wrap = mine
             ? '<div class="mwrap">' + bodyOf(m) + timeHTML + '</div>' + ava
             : ava + '<div class="mwrap">' + senderHTML + bodyOf(m) + timeHTML + '</div>';
+          /* msg-has-time（2026-12-24）：默认「下方／胶囊」两档把时间戳挪出对齐流，
+             头像只按气泡对齐，不再被时间戳那行往下拽。 */
           var rowCls = 'msg ' + (mine ? 'msg-out' : 'msg-in') +
+            (timeHTML ? ' msg-has-time' : '') +
             (gflag.start ? ' msg-group-start' : '') + (gflag.mid ? ' msg-group-mid' : '');
           items.push({ k: keyOf(m), h: '<div class="' + rowCls + '" data-mid="' + XZ.esc(m.id) + '">' + wrap + '</div>' });
         });
@@ -6912,7 +6915,7 @@
         if (!body) return '';
         /* 照 TA 气泡那副骨架画（头像＋mwrap＋时刻），整行压灰——
            是「他还留着的那句」，不是新消息，别挂 msgin 入场动画。 */
-        return '<div class="msg msg-in rv-peek"><span class="mav">' + XZ.faceHTML() + '</span>' +
+        return '<div class="msg msg-in rv-peek msg-has-time"><span class="mav">' + XZ.faceHTML() + '</span>' +
           '<div class="mwrap">' + body + '<span class="mt">' + XZ.hms(m.t) + '</span></div></div>';
       }
       function toggleRvPeek(line) {
@@ -7880,7 +7883,7 @@
       function wantCoolLeft(cat) {
         var at = wantDrawAtOf(cat);
         /* 冷却长度走设置（2026-12-08）：0＝无冷却。 */
-        var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : (XZ.STK_WANT_COOL || 6e5);
+        var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : 0;
         return at && ms > 0 ? at + ms - Date.now() : 0;
       }
       /* 这一类「能不能抽」的两本账：raw＝库里这一类的卡数（去重、去内联 data:），
@@ -10832,10 +10835,42 @@
   });
   /* 设置页打开通话小窗时，如果人正在别的应用里，就地补显示，不用等下一次状态变化。 */
   document.addEventListener('xz:callfloat', syncFloat);
-  /* 原生小窗点按钮 → 拉回 App → 这里转给会话闭包那套判定 */
+  /* 原生残留通话 UI 的兜底收口（2026-12-24 红米 K70）：数据被清/进程重建后，
+     原生浮窗与来电通知可能还挂着旧头像和通话状态，但网页这边已经没有这一通了。
+     把两套浮窗收掉、来电通知撤回（新包 callCancelAll 一次撤完；老包按联系人逐个撤）。 */
+  function dismissNativeCallUi(withChatFloat) {
+    try { if (XZ.native && XZ.native.floatHide) XZ.native.floatHide(); } catch (e) {}
+    /* 聊天小窗里的通话状态：人还在别的应用（hidden）时推一份当前数据（call 为空）把通话条刷掉；
+       人已经回前台时原生浮窗本就该收，直接收掉。启动那拍只收独立通话窗，不动正常聊天窗。 */
+    if (withChatFloat) {
+      try {
+        if (document.hidden && XZ.apkFloatRefresh) XZ.apkFloatRefresh();
+        else if (XZ.native && XZ.native.chatFloatHide) XZ.native.chatFloatHide();
+      } catch (e) {}
+    }
+    var done = false;
+    try { if (XZ.native && XZ.native.callCancelAll) done = !!XZ.native.callCancelAll(); } catch (e) {}
+    if (!done) {
+      try {
+        (XZ.contacts ? XZ.contacts() : []).forEach(function (c) {
+          if (c && c.id && XZ.native && XZ.native.callCancel) {
+            try { XZ.native.callCancel(c.id); } catch (e) {}
+          }
+        });
+      } catch (e) {}
+    }
+  }
+  /* 原生小窗点按钮 → 拉回 App → 这里转给会话闭包那套判定。
+     没有会话时（数据已清/上一局残留）不能一声不响把点击吞掉：把原生残留收掉并回 true，
+     让原生停止重试，用户点挂断/拒绝立刻有反应。 */
   XZ.callFloatAction = function (action) {
     var h = floatActionHandler;
-    if (!h) return false;
+    if (!h) {
+      dismissNativeCallUi(true);
+      try { sessionStorage.removeItem('xuzika-call-live'); } catch (e) {}
+      try { localStorage.removeItem('xuzika-call-live-seen'); } catch (e) {}
+      return true;
+    }
     try { h(action); return true; } catch (e) { return false; }
   };
 
@@ -10929,7 +10964,7 @@
     app.appendChild(ov);
     liveOv = ov;
     scheduleCallFit();
-    sess = { cid: cid, member: member, name: name, video: video, incoming: incoming, ov: ov, rec: rec, st: resumeIncoming ? 'incoming' : (resumed ? 'connected' : (incoming ? 'incoming' : 'calling')), view: 'full', videoRealTime: null, fold: minimize };   /* videoRealTime：null＝自动按档位（装饰挂机按平时等待，普通/高频快回），true/false＝本通亲手开关；fold＝让别的页（擦玻璃）把整页通话收成小卡 */
+    sess = { cid: cid, member: member, name: name, video: video, incoming: incoming, ov: ov, rec: rec, st: resumeIncoming ? 'incoming' : (resumed ? 'connected' : (incoming ? 'incoming' : 'calling')), view: 'full', videoRealTime: null, fold: minimize, abort: abortForWipe };   /* videoRealTime：null＝自动按档位（装饰挂机按平时等待，普通/高频快回），true/false＝本通亲手开关；fold＝让别的页（擦玻璃）把整页通话收成小卡；abort＝清除全部数据前静默收口 */
     /* 系统悬浮窗这一通的静态信息：头像走联系人的 dataURL（原生解不开 svg，没图就回退首字）。 */
     var ct = XZ.contact && XZ.contact(cid);
     var av = ct && typeof ct.avatar === 'string' && /^data:image\//i.test(ct.avatar) ? ct.avatar : '';
@@ -12029,6 +12064,28 @@
       closeT = setTimeout(function () { line(m[1]); close(); }, 1500);
     }
 
+    /* 清除全部数据前静默收掉这一通（2026-12-24 红米 K70）：
+       只撤页面里的通话层/钟/活标记与原生浮窗，不写聊天、不落账、不重排下一通。
+       否则数据清完再重开，原生那枚浮窗里的旧头像和通话状态没人能收口。 */
+    function abortForWipe() {
+      try { stopTimers(); } catch (e) {}
+      try { if (XZ.sound && XZ.sound.ringStop) XZ.sound.ringStop(); } catch (e) {}
+      try { document.removeEventListener('keydown', onKey); } catch (e) {}
+      restoreLive = null;
+      viewMode = 'full';
+      if (liveOv === ov) liveOv = null;
+      if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+      try { liveClear(); } catch (e) {}
+      sess = null;
+      floatMeta = null; floatActionHandler = null;
+      try { callNoticeCancel(); } catch (e) {}
+      try { if (XZ.native && XZ.native.floatHide) XZ.native.floatHide(); } catch (e) {}
+      try {
+        if (document.hidden && XZ.apkFloatRefresh) XZ.apkFloatRefresh();
+        else if (XZ.native && XZ.native.chatFloatHide) XZ.native.chatFloatHide();
+      } catch (e) {}
+    }
+
     function close() {
       stopTimers();
       if (XZ.sound && XZ.sound.ringStop) XZ.sound.ringStop();
@@ -12334,6 +12391,14 @@
     openSession({ cid: rec.cid, video: rec.mode === 'video', incoming: !!rec.incoming, resume: rec, member: rec.member || '' });
     return true;
   };
+  /* 清除全部数据前的静默收口：有正在打的那一通就走会话自己的 abort（不写聊天、不落账），
+     没有的话只返回 false，由调用方接着清原生残留。 */
+  XZ.callAbort = function () {
+    if (sess && typeof sess.abort === 'function') {
+      try { sess.abort(); return true; } catch (e) {}
+    }
+    return false;
+  };
   XZ.callRestoreOrSettle = function () {
     if (XZ.featOn && !XZ.featOn('callset')) { callLiveWipe(); return false; }
     if (sess) return false;   /* 已经有通话在身上（正常不会发生：boot 只跑一趟） */
@@ -12365,7 +12430,13 @@
     }
     var changed = XZ.callSettleAll(keep ? keep.id : null);
     if (keep) { XZ.callResumeAttach(keep); changed = true; }
-    else callLiveWipe();
+    else {
+      callLiveWipe();
+      /* 没有可接回的通话：原生那套残留通话 UI 不能继续挂着（清完数据重开最常见，
+         否则浮窗/通知里还留着上一局的联系人头像与通话状态，点挂断也没人接）。
+         这里只收独立通话窗与来电通知；聊天小窗如果是正常开着的不去误关。 */
+      dismissNativeCallUi(false);
+    }
     return !!keep;
   };
 
@@ -13245,7 +13316,7 @@
       function wmNowCoolLeft() {
         var at = XZ.takeoutNowAt ? XZ.takeoutNowAt(XZ.contactId()) : 0;
         /* 冷却长度走设置（2026-12-08）：0＝无冷却。 */
-        var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : (XZ.TAKEOUT_NOW_COOL || 6e5);
+        var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : 0;
         return at && ms > 0 ? at + ms - Date.now() : 0;
       }
       function wmNowCoolSay(ms) {
@@ -13341,7 +13412,7 @@
         }
         var poolN = XZ.takeoutNowPool ? XZ.takeoutNowPool().length : 0;
         var stale = one.ids.length && !got.items.length;
-        var coolMin = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
+        var coolMin = XZ.drawCoolMin ? XZ.drawCoolMin() : 0;
         return cap + '<div class="stk-empty wm-now-empty"><p>' +
           (stale ? '上次挑的那几道已经不在菜单里了。' : '这一架还没抽过。') + '</p><span>' +
           (poolN

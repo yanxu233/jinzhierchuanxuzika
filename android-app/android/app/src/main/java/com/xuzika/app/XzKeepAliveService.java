@@ -32,7 +32,7 @@ public class XzKeepAliveService extends Service {
         渠道建成即 immutable，改档只能换新 id——旧渠道当场删掉，不让 LOW 那条留尸。 */
     public static final String CHANNEL_ID = "xuzika_keepalive_min";
     private static final String CHANNEL_ID_OLD = "xuzika_keepalive";
-    private static final int NOTIF_ID = 20261122;
+    static final int NOTIF_ID = 20261122;   /* 清除全部数据撤旧通知时留着保活那条 */
 
     /** 进程内判据，够用：进程被杀这个 boolean 也跟着没，重启后 Service 自己会再置 true。 */
     static volatile boolean running = false;

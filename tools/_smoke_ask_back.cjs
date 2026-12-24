@@ -41,6 +41,7 @@ const BASE = 'http://127.0.0.1:' + PORT_HTTP + '/index.html';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const PROFILE = path.join(os.tmpdir(), 'xz-ask-back-' + Date.now());
 const VW = 430, VH = 920;
+const LONG_ANS = '今天挺好的，见了朋友，还去吃了碗热汤面，晚上准备早点睡。';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 let pass = 0, fail = 0;
@@ -375,7 +376,7 @@ function ok(name, cond, extra) {
       var row = document.querySelector('.msg[data-mid=' + JSON.stringify(${JSON.stringify(textTa.id)}) + ']');
       if (!row) return null;
       var ta = row.querySelector('[data-ask-text]');
-      ta.value = '今天挺好的，见了朋友';
+      ta.value = ${JSON.stringify(LONG_ANS)};
       ta.dispatchEvent(new Event('input', { bubbles: true }));
       var btn = row.querySelector('[data-ask-send]');
       var dis = btn.disabled;
@@ -391,17 +392,18 @@ function ok(name, cond, extra) {
       return m && m.ask ? { st:m.ask.status, myText:m.ask.myText } : null;
     })()`);
     ok('落成 answered + myText', !!textAns && textAns.st === 'answered' &&
-      textAns.myText === '今天挺好的，见了朋友', JSON.stringify(textAns));
+      textAns.myText === LONG_ANS, JSON.stringify(textAns));
     const textAnsTxt = await ev(`(function(){
       var m = null; XZ.chat().msgs.forEach(function(x){ if (x.id === ${JSON.stringify(textTa.id)}) m = x; });
       return XZ.Ask.ansText(m);
     })()`);
-    ok('摘要写「你写了…」', textAnsTxt.indexOf('你写了') === 0, textAnsTxt);
+    ok('摘要写「你写了…」且长答案整句不截断', textAnsTxt === '你写了「' + LONG_ANS + '」', textAnsTxt);
     const textAnsHtml = await ev(`(function(){
       var m = null; XZ.chat().msgs.forEach(function(x){ if (x.id === ${JSON.stringify(textTa.id)}) m = x; });
       return XZ.Ask.render(m);
     })()`);
-    ok('卡面翻成「你写的」且不再有输入框', textAnsHtml.indexOf('你写的') >= 0 && textAnsHtml.indexOf('data-ask-text') < 0);
+    ok('卡面翻成「你写的」且整句写全（不再截 16 字）', textAnsHtml.indexOf('你写的') >= 0 &&
+      textAnsHtml.indexOf(LONG_ANS) >= 0 && textAnsHtml.indexOf('data-ask-text') < 0, textAnsHtml.slice(0, 200));
     /* 历史只读：再摆一张待答文字卡，展开后不能写 */
     const taTextWait = await ev(`(function(){
       var m = XZ.push('ta', '文字题-等你答', { kind:'ask', ask:{ type:'text', opts:null, optImgs:null, imgs:[],
@@ -539,6 +541,20 @@ function ok(name, cond, extra) {
     await sleep(150);
     await ev(`XZ.askBackSet(15); XZ.Ask.history()`);
     await sleep(450);
+    const longRow = await ev(`(function(){
+      var rows = document.querySelectorAll('#askHistList .dvhist-tx');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].textContent.indexOf(${JSON.stringify('你写了「' + LONG_ANS + '」')}) >= 0) {
+          var cs = getComputedStyle(rows[i]);
+          return { found: true, text: rows[i].textContent, clamp: cs.webkitLineClamp || cs.lineClamp || 'none',
+            disp: cs.display, ov: cs.overflow };
+        }
+      }
+      return { found: false };
+    })()`);
+    ok('提问记录里文字答案整句写全（不再截 16/22 字，也去掉两行 clamp）',
+      longRow.found === true && longRow.text === '你写了「' + LONG_ANS + '」' &&
+      longRow.clamp === 'none' && longRow.ov !== 'hidden' && longRow.disp !== '-webkit-box', longRow);
     ok('页顶有「TA 反问我」开关（开着）',
       (await ev(`!!document.querySelector('#askhBack') && document.querySelector('#askhBack').checked`)) === true);
     ok('默认全部勾上', (await ev(`(function(){

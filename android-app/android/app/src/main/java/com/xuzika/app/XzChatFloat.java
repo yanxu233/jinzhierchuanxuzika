@@ -382,6 +382,38 @@ public final class XzChatFloat {
         inst.remove();
     }
 
+    /** 清除全部数据时调（2026-12-24 红米 K70）：关窗并把原生手里这一份旧联系人、
+        头像、通话状态、气泡与未读一起擦掉——不能留着上一局的头像和通话带进新数据。 */
+    static void resetForDataClear(Context c) {
+        XzChatFloat f = inst;
+        if (f == null) return;
+        try { f.remove(); } catch (Throwable ignored) {}
+        f.cid = "";
+        f.mode = "chat";
+        f.size = "medium";
+        f.currentName = "TA";
+        f.currentLast = "";
+        f.watchText = "";
+        f.speaker = "";
+        f.typing = false;
+        f.unread = 0;
+        f.lastBallUnread = 0;
+        f.seenSig = "";
+        f.callState = "";
+        f.callVideo = false;
+        f.callStartAt = 0;
+        f.callActionsOpen = false;
+        f.callPriAction = "expand";
+        f.callSecAction = "hangup";
+        f.collapsed = false;
+        f.ballCallOpen = false;
+        f.avatarData = "";
+        f.avatarBmp = null;
+        f.currentBubbles.clear();
+        f.favStickers.clear();
+        try { f.prefs().edit().remove(KEY_LAST).apply(); } catch (Exception ignored) {}
+    }
+
     static void resetSize(Context c, String mode) {
         String m = normMode(mode);
         try { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_CUSTOM + m).apply(); }

@@ -127,6 +127,19 @@ function ok(name, cond, extra) {
       await sleep(200);
     }
 
+    /* 公告卡（.hello）会盖住页面中部、吃掉搜索清空 × 的真鼠标点击；与别的量具一样先点掉 */
+    for (let i = 0; i < 25; i++) {
+      const had = await ev(`(function(){
+        var x = document.querySelector('.hello-ok') || document.querySelector('.hello-x');
+        if (x) { x.click(); return 1; }
+        var h = document.querySelector('.hello'); if (h) { h.remove(); return 1; }
+        return 0;
+      })()`).catch(() => 0);
+      if (had) break;
+      await sleep(120);
+    }
+    await sleep(450);
+
     /* 造数据 */
     await ev(`
       (function(){

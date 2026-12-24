@@ -145,6 +145,8 @@ function serve() {
     await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.style.display='none';var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
     await sleep(260);
     const cid = await ev(`XZ.contactId()`);
+    /* 2026-12-24 起抽取冷却出厂 0（无冷却）；本支仍量手填 10 分那条老路。 */
+    await ev(`XZ.data.settings.drawCoolMin=10; XZ.save();`);
 
     console.log('\n[0] core：定数、时段池、初始账');
     const core = await ev(`(function(){var p=XZ.takeoutNowPool();return {
@@ -152,7 +154,7 @@ function serve() {
       groups:p.length, bad:p.filter(function(g){return !g.shopId||g.items.length<2}).length,
       slot:XZ.takeoutNowSlot(),scene:XZ.takeoutNowScene(),one:XZ.takeoutNowOf(XZ.contactId())};})()`);
     ok('一次 2~10 道', core.min === 2 && core.max === 10, JSON.stringify({ min: core.min, max: core.max }));
-    ok('冷却 10 分钟', core.cool === 600000, String(core.cool));
+    ok('出厂冷却 0（无冷却）', core.cool === 0, String(core.cool));
     ok('TA 答应概率 70', core.pct === 70, String(core.pct));
     ok('时段池按店分组、每组 ≥2 道', core.groups >= 1 && core.bad === 0, JSON.stringify({ groups: core.groups, bad: core.bad }));
     ok('时段与场景非空', !!core.slot && !!core.scene, JSON.stringify({ slot: core.slot, scene: core.scene }));

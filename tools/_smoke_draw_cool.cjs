@@ -79,7 +79,8 @@ function serve() {
   const cxSrc = src('js/view-chuanxun.js');
   const giftSrc = src('js/gift-panel.js');
   const appSrc = src('js/app.js');
-  ok('settings 出厂 drawCoolMin: 10', /drawCoolMin:\s*10/.test(coreSrc));
+  ok('settings 出厂 drawCoolMin: 0（无冷却）', /drawCoolMin:\s*0/.test(coreSrc));
+  ok('core 有一次性迁移 noCoolBoot（老档 10 → 0）', /function noCoolBoot/.test(coreSrc) && /nocoolDef/.test(coreSrc));
   ok('core 有 XZ.drawCoolMin / drawCoolMs 两个读口',
     /XZ\.drawCoolMin\s*=\s*function/.test(coreSrc) && /XZ\.drawCoolMs\s*=\s*function/.test(coreSrc));
   ok('字卡抽屉读 XZ.drawCoolMs', profSrc.indexOf('XZ.drawCoolMs') >= 0);
@@ -165,6 +166,29 @@ function serve() {
     await sleep(260);
     const cid = await ev(`XZ.contactId()`);
 
+    /* ---------- [1a] 老档迁移：旧出厂 10 分钟一次性变 0 ---------- */
+    console.log('\n[1a] 老档迁移：抽取 / 翻字卡 / 引用转来 10 分 → 0');
+    await ev(`(function(){
+      var s=XZ.data.settings; s.nocoolDef=false;
+      s.drawCoolMin=10; s.cardSearchCoolMin=10;
+      s.watch=s.watch||{}; s.watch.leakCoolMin=10;
+      var by=s.byCid||(s.byCid={}); var o=by[XZ.contactId()]||(by[XZ.contactId()]={});
+      o.cardSearchCoolMin=10;
+      XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
+    await nav();
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
+    await sleep(260);
+    const mig = await ev(`(function(){var s=XZ.data.settings; return {draw:s.drawCoolMin, card:XZ.settingsOf(XZ.contactId()).cardSearchCoolMin, byCard:s.byCid&&s.byCid[XZ.contactId()]?s.byCid[XZ.contactId()].cardSearchCoolMin:null, leak:XZ.watchCfg().leakCoolMin, flag:s.nocoolDef};})()`);
+    ok('老档 10 → 0（抽取 / 翻字卡含 byCid / 引用转来），记号置真',
+      mig.draw === 0 && mig.card === 0 && mig.byCard === 0 && mig.leak === 0 && mig.flag === true, JSON.stringify(mig));
+    await ev(`(function(){XZ.data.settings.drawCoolMin=10; XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
+    await nav();
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
+    await sleep(220);
+    ok('迁移只跑一次：之后手填 10 不会被改回 0', (await ev(`XZ.drawCoolMin()`)) === 10, String(await ev(`XZ.drawCoolMin()`)));
+    await ev(`(function(){XZ.data.settings.drawCoolMin=0; XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
+    await sleep(120);
+
     /* ---------- [1] 读口 ---------- */
     console.log('\n[1] drawCoolMin / drawCoolMs');
     const read = await ev(`(function(){
@@ -175,32 +199,39 @@ function serve() {
       s.drawCoolMin=20; var twenty=XZ.drawCoolMs();
       s.drawCoolMin=99999; var big=XZ.drawCoolMin();
       s.drawCoolMin=keep; return {d:d,bad:bad,z:z,twenty:twenty,big:big};})()`);
-    ok('缺键＝10 分钟', read.d === 600000, String(read.d));
-    ok('坏值回 10 分钟', read.bad === 600000, String(read.bad));
+    ok('缺键＝0 分钟（出厂无冷却）', read.d === 0, String(read.d));
+    ok('坏值回 0 分钟（出厂无冷却）', read.bad === 0, String(read.bad));
     ok('0＝无冷却', read.z === 0, String(read.z));
     ok('20 分钟＝1200000', read.twenty === 1200000, String(read.twenty));
     ok('超界夹到 1440', read.big === 1440, String(read.big));
 
     /* ---------- [2] 字卡抽屉 ---------- */
-    console.log('\n[2] 字卡抽屉：默认 10 分 → 改成 0');
+    console.log('\n[2] 字卡抽屉：默认 0（无冷却）→ 手填 10 分 → 改回 0');
     await ev(`(function(){
       XZ.data.groups=[{id:'g_dc',name:'冷却测试',category:'主字卡',scope:'pub',cards:['甲','乙','丙','丁','戊','己']}];
       XZ.data.cdDraw={};var one=XZ.cdDrawOf(XZ.contactId());
       one.wish={cards:['甲','乙'],at:Date.now(),by:'me'};
-      XZ.data.settings.drawCoolMin=10;XZ.touch();return 1;})()`);
+      return 1;})()`);
     await ev(`document.querySelector('[data-act="cards"]').click()`);
     await sleep(320);
-    const cool10 = await ev(`(function(){var p=document.querySelector('#cdPanel');return {
+    const coolDef = await ev(`(function(){var p=document.querySelector('#cdPanel');return {
       pane:!!p.querySelector('.cd-pane'), acts:p.querySelectorAll('[data-cdact]').length,
       foot:p.querySelector('.stk-wfoot')?p.querySelector('.stk-wfoot').textContent:''};})()`);
-    ok('抽屉开得起来、刚抽过只报剩余', cool10.pane && cool10.acts === 0 && cool10.foot.indexOf('后能再抽') >= 0, JSON.stringify(cool10));
+    ok('默认 0：抽屉开得起来、刚抽过也能再抽（两枚模式钮在）', coolDef.pane && coolDef.acts === 2 && coolDef.foot.indexOf('后能再抽') < 0, JSON.stringify(coolDef));
+
+    await ev(`(function(){XZ.data.settings.drawCoolMin=10;XZ.cdPaneMount(document.querySelector('#cdPanel'),XZ.contactId());return 1;})()`);
+    await sleep(250);
+    const cool10 = await ev(`(function(){var p=document.querySelector('#cdPanel');return {
+      acts:p.querySelectorAll('[data-cdact]').length,
+      foot:p.querySelector('.stk-wfoot')?p.querySelector('.stk-wfoot').textContent:''};})()`);
+    ok('手填 10 分：刚抽过只报剩余、没有模式钮', cool10.acts === 0 && cool10.foot.indexOf('后能再抽') >= 0, JSON.stringify(cool10));
 
     await ev(`(function(){XZ.data.settings.drawCoolMin=0;XZ.cdPaneMount(document.querySelector('#cdPanel'),XZ.contactId());return 1;})()`);
     await sleep(250);
     const cool0 = await ev(`(function(){var p=document.querySelector('#cdPanel');return {
       acts:p.querySelectorAll('[data-cdact]').length,
       foot:p.querySelector('.stk-wfoot')?p.querySelector('.stk-wfoot').textContent:''};})()`);
-    ok('0＝无冷却：刚抽过也能再抽（两枚模式钮回来）', cool0.acts === 2 && cool0.foot.indexOf('后能再抽') < 0, JSON.stringify(cool0));
+    ok('改回 0＝无冷却：刚抽过也能再抽（两枚模式钮回来）', cool0.acts === 2 && cool0.foot.indexOf('后能再抽') < 0, JSON.stringify(cool0));
 
     const empty0 = await ev(`(function(){var one=XZ.cdDrawOf(XZ.contactId());one.wish.cards=[];one.wish.at=Date.now();
       XZ.cdPaneMount(document.querySelector('#cdPanel'),XZ.contactId());
@@ -279,6 +310,40 @@ function serve() {
       return {sum:r?r.querySelector('.ta-sum').textContent:''};})()`);
     ok('改成 0 后 = 无冷却', set0.st === 0 && set0.ms === 0, JSON.stringify(set0));
     ok('摘要写「无冷却」且带「所有人共用」', sum0.sum.indexOf('无冷却') >= 0 && sum0.sum.indexOf('所有人共用') >= 0, sum0.sum);
+
+    /* ---------- [4b] 另外两条抽内容冷却：回复设置里可调，出厂 0 ---------- */
+    console.log('\n[4b] 回复设置里另外两条抽内容冷却（出厂 0，可手填）');
+    const leakRow = await ev(`(function(){
+      var g=document.querySelector('#pcGroups [data-tg="2"]'); if(g) g.click();
+      var r=document.querySelector('.ta-row[data-ta="watch"]'); if(!r) return {has:false};
+      if(!r.classList.contains('open')) r.querySelector('.ta-k').click();
+      var i=document.querySelector('#stLeakCoolMin');
+      return {has:true, val:i?i.value:'', def:XZ.watchCfg().leakCoolMin};
+    })()`);
+    await sleep(160);
+    ok('回复设置「监视」行里有「引用 / 转来冷却」，出厂 0', leakRow.has && leakRow.val === '0' && leakRow.def === 0, JSON.stringify(leakRow));
+    const leakSet = await ev(`(function(){
+      var i=document.querySelector('#stLeakCoolMin'); i.value='15';
+      i.dispatchEvent(new Event('change',{bubbles:true}));
+      return {v:XZ.watchCfg().leakCoolMin};})()`);
+    await sleep(180);
+    ok('改成 15 分落账', leakSet.v === 15, JSON.stringify(leakSet));
+    const leakBack = await ev(`(function(){
+      var i=document.querySelector('#stLeakCoolMin'); i.value='0';
+      i.dispatchEvent(new Event('change',{bubbles:true}));
+      return {v:XZ.watchCfg().leakCoolMin};})()`);
+    await sleep(160);
+    ok('改回 0＝无冷却', leakBack.v === 0, JSON.stringify(leakBack));
+    const cardCool = await ev(`(function(){
+      var g=document.querySelector('#pcGroups [data-tg="0"]'); if(g) g.click();
+      var r=document.querySelector('.ta-row[data-ta="cardSearch"]'); if(!r) return {has:false};
+      if(!r.classList.contains('open')) r.querySelector('.ta-k').click();
+      var i=document.querySelector('#stCardSearchCoolMin');
+      return {has:true, val:i?i.value:'', sum:r.querySelector('.ta-sum')?r.querySelector('.ta-sum').textContent:''};
+    })()`);
+    await sleep(160);
+    ok('回复设置「翻字卡动画」行里有冷却框，出厂 0 且摘要写无冷却',
+      cardCool.has && cardCool.val === '0' && cardCool.sum.indexOf('无冷却') >= 0, JSON.stringify(cardCool));
 
     /* ---------- [5] 冷却到点自刷（面板开着不动） ---------- */
     console.log('\n[5] 冷却到点自刷：倒计时在走、到点按钮长出来');

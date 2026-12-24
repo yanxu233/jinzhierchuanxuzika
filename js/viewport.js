@@ -265,10 +265,12 @@
       settleT = 0;
       ensureVisible();
       if (XZ.caretAfterLayout) XZ.caretAfterLayout();
+      pullRootBack();
       settleT2 = setTimeout(function () {
         settleT2 = 0;
         ensureVisible();
         if (XZ.caretAfterLayout) XZ.caretAfterLayout();
+        pullRootBack();
       }, 360);
     }, 200);
   }
@@ -436,6 +438,18 @@
       requestAnimationFrame(function () {
         var se = document.scrollingElement;
         if (kb > 0 && se && se.scrollTop > 0) se.scrollTop = 0;
+        /* 2026-12-24（用户：「在设置里修改数值时，屏幕会莫名其妙上弹」）：
+           iOS 独立窗口里点设置里的数字框，系统会把**可视区**整块往上推
+           （visualViewport.offsetTop > 0，布局滚动条仍是 0）来露出输入框；
+           上面的 se.scrollTop 归零碰不到它，于是设置页连着顶栏被顶上去一截，
+           改完值键盘一收又掉回来。键盘开着时把它拉回顶：只在没被捏合放大
+           （scale≈1）时做，用户自己放大的视图不抢。 */
+        try {
+          if (kb > 0 && vv && (vv.offsetTop || 0) > 0.5 && !(Number(vv.scale) > 1.05) &&
+              typeof window.scrollTo === 'function') {
+            window.scrollTo(0, 0);
+          }
+        } catch (e) {}
       });
     });
   }

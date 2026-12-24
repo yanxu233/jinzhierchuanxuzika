@@ -156,7 +156,7 @@
     var me = who === 'me';
     if (q.type === 'text') {
       var t = String(ans.text || '').trim();
-      return (me ? '你写了「' : 'TA 写了「') + (t.length > 22 ? t.slice(0, 22) + '…' : t) + '」';
+      return (me ? '你写了「' : 'TA 写了「') + t + '」';
     }
     if (q.type === 'sat') {
       var smax = satMaxOfQ(q);

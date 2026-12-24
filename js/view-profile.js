@@ -1891,7 +1891,7 @@
     function coolLeft(k) {
       var at = XZ.cdDrawAt ? XZ.cdDrawAt(cid, k) : 0;
       /* 冷却长度走设置（2026-12-08）：0＝无冷却，抽完可以马上再抽。 */
-      var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : (XZ.CD_DRAW_COOL || 6e5);
+      var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : 0;
       return at && ms > 0 ? at + ms - Date.now() : 0;
     }
     function coolSay(ms) {
@@ -2043,7 +2043,7 @@
           ebtn = '<button class="stk-go" type="button" data-act="cd-lib">去字卡库</button>';
         } else {
           /* 冷却那条跟着设置走（2026-12-08）：0＝无冷却时别再写「冷却 10 分钟」。 */
-          var coolMin = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
+          var coolMin = XZ.drawCoolMin ? XZ.drawCoolMin() : 0;
           e1 = '这一屉还没抽过。';
           e2 = '自己抽一屉当场就好；请 ' + XZ.esc(XZ.taWordOf(cid)) + ' 抽要静候 3 秒，' +
             XZ.esc(XZ.taWordOf(cid)) + ' 可能答应、也可能这次先不答应。' +

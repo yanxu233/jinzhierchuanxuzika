@@ -211,6 +211,34 @@
       try { window.XZAndroid.callCancel(String(cid || '')); return true; }
       catch (e) { return false; }
     },
+    /* 把通知栏里所有来电通知一次撤完（2026-12-24 红米 K70：清完数据/残留时用）。
+       原生只摘来电号段（3e8+），不碰消息通知与保活前台服务那条。老包没有 → false。 */
+    callCancelAll: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.callCancelAll === 'function') {
+          window.XZAndroid.callCancelAll(); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 清除全部数据时原生侧收尾（2026-12-24 红米 K70）：两套悬浮窗收起并把原生缓存的
+       旧联系人头像/通话态清掉、来电通知撤回、桌面小组件里的旧联系人擦掉。
+       老包没有 clearAllUi → 逐支退回 hide/callCancelAll，不会一声不响丢给老壳。 */
+    clearAllUi: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.clearAllUi === 'function') {
+          window.XZAndroid.clearAllUi(); return true;
+        }
+      } catch (e) {}
+      try { if (window.XZAndroid && window.XZAndroid.floatHide) window.XZAndroid.floatHide(); } catch (e) {}
+      try { if (window.XZAndroid && window.XZAndroid.chatFloatHide) window.XZAndroid.chatFloatHide(); } catch (e) {}
+      try {
+        if (window.XZAndroid && typeof window.XZAndroid.callCancelAll === 'function') window.XZAndroid.callCancelAll();
+      } catch (e) {}
+      return false;
+    },
     pickRingtone: function (cid, current) {
       if (!isNative) return false;
       try {

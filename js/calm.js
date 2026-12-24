@@ -725,6 +725,21 @@
     f.grid = cells;
   }
 
+  /* 玻璃上的整句不截断：句子长就把字号从 21px 往下收，直到整句落在玻璃面里。 */
+  function fogFit(f) {
+    var tx = f.tx, pane = f.pane;
+    if (!tx || !pane) return;
+    var ph = Math.max(1, pane.clientHeight);
+    var maxH = Math.max(80, ph * .84);
+    var size = 21;
+    tx.style.fontSize = size + 'px';
+    while (size > 9 && tx.scrollHeight > maxH + 1) {
+      size -= 1;
+      tx.style.fontSize = size + 'px';
+    }
+    f.txSize = size;
+  }
+
   /* 量尺寸：画布只铺玻璃面（窗框里面的那一块）。键盘弹起、横竖屏都会改这个盒子——
      守卫钟每一拍顺手量一次，没变就什么都不做。 */
   function fogLayout(f) {
@@ -744,6 +759,7 @@
     f.base = fogBase(f, w, h);
     f.sheenK = hazeDark(f) ? .36 : 1;
     if (!f.brush) f.brush = fogBrush();
+    fogFit(f);
     fogGrid(f);
     /* 尺寸一变，蒙版跟着清空：擦过的账也要归零，不然会「看不见的进度」把字判成擦开。 */
     if (f.maskA > 0 || f.len > 0) fogReset(f);
@@ -1096,7 +1112,7 @@
      2026-12-05 用户：「聊天页面是透明的？而不是只显示擦玻璃里的独立页面内容」——
      现在它是一整页自己的玻璃窗（挂在 #app 里、z100、不透出聊天），
      顶栏有标题与「先不擦」，中间一只窗框＋窗台，画布只铺玻璃面。
-     玻璃上只摆得下几句：超过 60 字截断（卡上留全文）。 */
+     玻璃上摆的是整句（不截断）；句子长时按玻璃面等比收小字号，全文都看得全。 */
   function fogOpen(mid, auto) {
     var cid = XZ.contactId ? XZ.contactId() : '';
     var m = findMsg(cid, mid);
@@ -1111,7 +1127,6 @@
     var kind = m.calm.kind === 'snow' ? 'snow' : 'fog';
     var snow = kind === 'snow';
     var line = m.calm.text;
-    var shown = line.length > 60 ? line.slice(0, 60) + '…' : line;
     var el = document.createElement('div');
     el.className = 'calm-fog gls-' + kind + ' is-' + kind + (auto ? ' is-auto' : '');
     el.id = 'calmFog';
@@ -1151,7 +1166,7 @@
     var cv = el.querySelector('.calm-fog-cv');
     var tx = el.querySelector('.calm-fog-tx');
     var sp = tx.querySelector('span');
-    sp.textContent = shown;
+    sp.textContent = line;
     var hint = el.querySelector('.calm-fog-hint');
     var host = document.getElementById('app') || document.body;
     host.appendChild(el);

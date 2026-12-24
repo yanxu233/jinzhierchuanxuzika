@@ -60,6 +60,13 @@ function ok(name, cond, extra) {
   ok('英译补齐抽屉常显文案',
     /'管理抽屉': 'Manage drawers'/.test(lang) && /'抽屉': 'Drawers'/.test(lang) &&
     /'＋ 新建抽屉': '\+ New drawer'/.test(lang));
+  ok('现代透明玻璃 v509/v510：三层玻璃面＋玻璃芯片＋夜/无模糊/关闭兜底',
+    /v509 · 字卡库 · 现代透明玻璃视觉收口/.test(css) &&
+    /v510 · 字卡库 · 透明玻璃再进一步/.test(css) &&
+    /html\[data-glass="1"\] \.view\.lib \.lib-body \.lib-blist/.test(css) &&
+    /color-mix\(in srgb, var\(--paper\) max\(0%, calc\(100% - \(100% - var\(--glass-pct, 72%\)\) \* 1\.6\)\)/.test(css) &&
+    /html\[data-theme="night"\]\[data-glass="1"\] \.view\.lib \.lib-body \.lib-blist/.test(css) &&
+    /@supports not \(\(backdrop-filter: blur\(1px\)\)/.test(css));
 
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
@@ -225,7 +232,7 @@ function ok(name, cond, extra) {
       bar0.title + ' / ' + bar0.num + ' / ' + bar0.sum);
     ok('「＋ 新建抽屉」常显且高度 ≥44', bar0.add && bar0.addH >= 44 && /新建抽屉/.test(bar0.addTxt), bar0.addTxt + ' h=' + bar0.addH);
     ok('「管理抽屉」钮常显', bar0.setTxt === '管理抽屉', bar0.setTxt);
-    ok('多抽屉时说明写明点芯片切换／长按改名', /点抽屉切换看哪一叠/.test(bar0.hint) && /长按抽屉可改名或删除/.test(bar0.hint), bar0.hint.slice(0, 40));
+    ok('多抽屉时说明写明点芯片切换／长按改名', /点一下切到别的抽屉/.test(bar0.hint) && /长按抽屉可改名或删除/.test(bar0.hint), bar0.hint.slice(0, 40));
 
     /* 点芯片睡前：active 切换、列表筛成那一只、标题跟着改 */
     await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.d1}"]').click(); 1`);
@@ -312,6 +319,150 @@ function ok(name, cond, extra) {
     ok('320 宽抽屉卡在视口内，模式／管理钮都没溢出卡外',
       n320.barL >= 0 && n320.barR <= n320.vw + 1 && n320.setIn && n320.modeIn, JSON.stringify(n320));
     ok('320 宽「＋ 新建抽屉」仍好点（≥44）', n320.addH >= 44, String(n320.addH));
+
+    console.log('\n=== F. 列表头部再收顺：搜索默认收起 · 书册分段 · 列表更早出现 ===');
+    await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 920, deviceScaleFactor: 1, mobile: true });
+    await sleep(300);
+    /* 顶部另有一条可关闭的说明条（.lib-note，另一条线的文案）；先点 × 再量列表首屏 */
+    await ev(`(function(){var x=document.querySelector('[data-libnote-x]'); if(x) x.click(); return 1;})()`);
+    await sleep(200);
+    const clean = JSON.parse(await ev(`(function(){
+      var s=document.querySelector('#libSearch');
+      var bk=document.querySelector('#libBook');
+      var tabs=document.querySelector('#libTabs');
+      var first=document.querySelector('#libBody .lib-brow');
+      var dwbar=document.querySelector('#libDwBar');
+      return JSON.stringify({
+        searchHidden:!!s && s.hidden,
+        bookInDom:!!bk, bookW:bk?Math.round(bk.getBoundingClientRect().width):99,
+        tabsH:tabs?Math.round(tabs.getBoundingClientRect().height):0,
+        tabsDisplay:getComputedStyle(tabs).display,
+        firstTop:first?Math.round(first.getBoundingClientRect().top):9999,
+        vh:window.innerHeight, dwH:dwbar?Math.round(dwbar.getBoundingClientRect().height):0,
+        headH:Math.round((document.querySelector('.lib-head')||{getBoundingClientRect:function(){return {height:0}}}).getBoundingClientRect().height),
+        pctH:Math.round((document.querySelector('.lib-pctbtn')||{getBoundingClientRect:function(){return {height:0}}}).getBoundingClientRect().height),
+        catsH:Math.round((document.querySelector('.lib-cats')||{getBoundingClientRect:function(){return {height:0}}}).getBoundingClientRect().height),
+        sortH:Math.round((document.querySelector('.lib-sortrow')||{getBoundingClientRect:function(){return {height:0}}}).getBoundingClientRect().height),
+        bodyTop:Math.round(document.querySelector('#libBody').getBoundingClientRect().top),
+        kids:[].map.call(document.querySelector('#libBody').children,function(k){var r=k.getBoundingClientRect();return (k.className||'').split(' ')[0]+':'+Math.round(r.top)+'+'+Math.round(r.height);})
+      });
+    })()`));
+    ok('搜索条默认收起（搜索词为空时）', clean.searchHidden === true, JSON.stringify(clean));
+    ok('书名只在 DOM 留语义（不重复占首屏）', clean.bookInDom && clean.bookW <= 1, String(clean.bookW));
+    ok('三本书签收成一条分段条（flex＋高度 ≤50px）', clean.tabsDisplay === 'flex' && clean.tabsH > 30 && clean.tabsH <= 50, String(clean.tabsH));
+    ok('首屏能直接看到分组列表（首组顶 < 视口 55%）且抽屉卡 ≤160px',
+      clean.firstTop > 0 && clean.firstTop < clean.vh * 0.55 && clean.dwH <= 160,
+      JSON.stringify(clean));
+    await ev(`document.querySelector('.lib-bar [data-act="search"]').click(); 1`);
+    await sleep(250);
+    const sOpen = await ev(`(function(){ return !document.querySelector('#libSearch').hidden && document.activeElement.id==='libSearchInput'; })()`);
+    ok('点顶栏放大镜才摊开搜索条并聚焦', sOpen === true);
+
+    console.log('\n=== G. 现代透明玻璃：三层玻璃面 / 玻璃芯片 / 关闭回实底 ===');
+    const glassInfo = JSON.parse(await ev(`(function(){
+      function alphaOf(c){
+        c=String(c||'').trim();
+        if(c.indexOf('rgba(')===0){ var ps=c.slice(5,-1).split(','); return parseFloat(ps[3])||0; }
+        if(c.indexOf('rgb(')===0) return 1;
+        if(c.indexOf('color(srgb')===0){
+          if(c.indexOf('/')>=0) return parseFloat(c.split('/')[1])||0;
+          return 1;
+        }
+        return 0;
+      }
+      function st(sel){var e=document.querySelector(sel);if(!e)return null;var s=getComputedStyle(e);
+        return {bg:s.backgroundColor,a:alphaOf(s.backgroundColor),bi:s.backgroundImage,bf:s.backdropFilter||s.webkitBackdropFilter||'',
+          r:parseFloat(s.borderRadius)||0,bc:s.borderTopColor,ba:alphaOf(s.borderTopColor)};}
+      var inact=document.querySelector('#libCats button:not(.on)')||document.querySelector('#libCats button');
+      var oncat=document.querySelector('#libCats button.on');
+      var dw=document.querySelector('#libDwBar .lib-dw:not(.on)');
+      return JSON.stringify({
+        glass:document.documentElement.getAttribute('data-glass'),
+        tabs:st('.lib-head .lib-tabs'), dwbar:st('#libDwBar'), blist:st('.lib-body .lib-blist'),
+        cat:st('#libCats button:not(.on)'), catOn:st('#libCats button.on'),
+        sort:st('.lib-sortrow'), newB:st('.lib-sortrow .lib-new'),
+        dwChip:st('#libDwBar .lib-dw:not(.on)'), dwOn:st('#libDwBar .lib-dw.on'),
+        pct:st('.lib-pctbtn')
+      });
+    })()`));
+    ok('默认开着玻璃（data-glass=1）', glassInfo.glass === '1');
+    ['tabs','dwbar','blist'].forEach(k => {
+      const g = glassInfo[k];
+      ok('玻璃主面 ' + k + '：半透（0.3~0.95）＋模糊＋高光＋大圆角',
+        !!g && g.a >= 0.3 && g.a <= 0.95 && /blur/.test(g.bf) && /gradient/.test(g.bi) && g.r >= 16,
+        JSON.stringify(g));
+    });
+    ok('取卡比例收成玻璃小胶囊（半透＋模糊）',
+      !!glassInfo.pct && glassInfo.pct.a >= 0.2 && glassInfo.pct.a <= 0.8 && /blur/.test(glassInfo.pct.bf), JSON.stringify(glassInfo.pct));
+    ok('分类胶囊：未选半透＋模糊、选中更实（均非纯白实底）',
+      !!glassInfo.cat && glassInfo.cat.a >= 0.2 && glassInfo.cat.a <= 0.75 && /blur/.test(glassInfo.cat.bf) &&
+      !!glassInfo.catOn && glassInfo.catOn.a >= 0.7 && glassInfo.catOn.a <= 0.98, JSON.stringify([glassInfo.cat, glassInfo.catOn]));
+    ok('排序工具条半透＋模糊，新建分组是玻璃片',
+      !!glassInfo.sort && glassInfo.sort.a >= 0.15 && glassInfo.sort.a <= 0.75 && /blur/.test(glassInfo.sort.bf) &&
+      !!glassInfo.newB && glassInfo.newB.a >= 0.5 && glassInfo.newB.a <= 0.95, JSON.stringify([glassInfo.sort, glassInfo.newB]));
+    ok('抽屉芯片：未选轻玻璃、选中更实（玻璃上的玻璃）',
+      !!glassInfo.dwChip && glassInfo.dwChip.a >= 0.25 && glassInfo.dwChip.a <= 0.75 &&
+      !!glassInfo.dwOn && glassInfo.dwOn.a >= 0.75 && glassInfo.dwOn.a <= 0.98,
+      JSON.stringify([glassInfo.dwChip, glassInfo.dwOn]));
+
+    /* 进组详情量玻璃纸卡 / 内层不叠模糊 / 添加栏 / 组内搜索 */
+    await ev(`(function(){var r=document.querySelector('.lib-brow'); if(r) r.click(); return 1;})()`);
+    await waitFor(`!!document.querySelector('.lib-cards')`);
+    await sleep(350);
+    const gd = JSON.parse(await ev(`(function(){
+      function alphaOf(c){
+        c=String(c||'').trim();
+        if(c.indexOf('rgba(')===0){ var ps=c.slice(5,-1).split(','); return parseFloat(ps[3])||0; }
+        if(c.indexOf('rgb(')===0) return 1;
+        if(c.indexOf('color(srgb')===0){
+          if(c.indexOf('/')>=0) return parseFloat(c.split('/')[1])||0;
+          return 1;
+        }
+        return 0;
+      }
+      function st(sel){var e=document.querySelector(sel);if(!e)return null;var s=getComputedStyle(e);
+        return {a:alphaOf(s.backgroundColor),bf:s.backdropFilter||s.webkitBackdropFilter||'',r:parseFloat(s.borderRadius)||0,bi:s.backgroundImage};}
+      return JSON.stringify({cards:st('.lib-cards'), row:st('.lib-cards .lib-card'), add:st('.lib-add'),
+        addIn:st('.lib-add .input'), find:st('.lib-lgfind .input')});
+    })()`));
+    ok('组详情玻璃纸卡：半透＋模糊＋大圆角', !!gd.cards && gd.cards.a >= 0.3 && gd.cards.a <= 0.95 && /blur/.test(gd.cards.bf) && gd.cards.r >= 16, JSON.stringify(gd.cards));
+    ok('组内卡片行不再各自叠模糊（透出外层玻璃纸）', !!gd.row && !/blur/.test(gd.row.bf) && gd.row.a <= 0.05, JSON.stringify(gd.row));
+    ok('底部添加栏与组内搜索都是玻璃（半透＋模糊）',
+      !!gd.add && gd.add.a >= 0.3 && gd.add.a <= 0.95 && /blur/.test(gd.add.bf) &&
+      !!gd.find && gd.find.a >= 0.3 && gd.find.a <= 0.95 && /blur/.test(gd.find.bf), JSON.stringify([gd.add, gd.find]));
+    await ev(`document.querySelector('#lgBack').click(); 1`);
+    await waitFor(`!!document.querySelector('#libCats')`);
+    await sleep(300);
+
+    /* 关掉玻璃：整段不命中、回到实底（打开再复原） */
+    await ev(`XZ.glassSet({ on: false }); 1`);
+    await sleep(350);
+    const gOff = JSON.parse(await ev(`(function(){
+      function bf(sel){var e=document.querySelector(sel);return e?(getComputedStyle(e).backdropFilter||getComputedStyle(e).webkitBackdropFilter||''):null;}
+      return JSON.stringify({glass:document.documentElement.getAttribute('data-glass'),
+        dwbar:bf('#libDwBar'), cat:bf('#libCats button'), blist:bf('.lib-blist')});
+    })()`));
+    ok('关掉玻璃：抽屉/分类/列表都不再挂模糊（data-glass=0）',
+      gOff.glass === '0' && !/blur/.test(gOff.dwbar||'') && !/blur/.test(gOff.cat||'') && !/blur/.test(gOff.blist||''),
+      JSON.stringify(gOff));
+    await ev(`XZ.glassSet({ on: true, pct: 72 }); 1`);
+    await sleep(300);
+    const gOn = await ev(`document.documentElement.getAttribute('data-glass')`);
+    ok('打开玻璃复原（data-glass=1）', gOn === '1');
+    /* 浓度滑杆端点：100% 回到不透明实底，0% 接近全透（不把用户的滑杆锁死在 72%×系数） */
+    await ev(`XZ.glassSet({ on: true, pct: 100 }); 1`);
+    await sleep(300);
+    const a100 = await ev(`(function(){var e=document.querySelector('#libDwBar');var c=getComputedStyle(e).backgroundColor;
+      if(c.indexOf('rgb(')===0) return 1; if(c.indexOf('color(srgb')===0 && c.indexOf('/')<0) return 1;
+      var m=c.split('/')[1]; return m?(parseFloat(m)||1):1;})()`);
+    ok('玻璃浓度 100%：主面回到不透实底（alpha≈1）', a100 >= 0.98, String(a100));
+    await ev(`XZ.glassSet({ on: true, pct: 0 }); 1`);
+    await sleep(300);
+    const a0 = await ev(`(function(){var e=document.querySelector('#libDwBar');var c=getComputedStyle(e).backgroundColor;
+      if(c.indexOf('/')>=0) return parseFloat(c.split('/')[1])||0; if(c.indexOf('transparent')>=0) return 0; return 1;})()`);
+    ok('玻璃浓度 0%：主面基本全透（alpha≤0.08）', a0 <= 0.08, String(a0));
+    await ev(`XZ.glassSet({ on: true, pct: 72 }); 1`);
+    await sleep(250);
 
     ok('全程无控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
     console.log('\n结果：' + pass + ' PASS / ' + fail + ' FAIL\n');

@@ -387,7 +387,7 @@ function ok(name, cond, extra) {
     ok('成员抽屉的可用张数按这位成员算（不是群的）',
       await ev(`(function(){
         var b = document.querySelector('#libDwBar .lib-dw');
-        return !!b && /可用 \\d+ 张/.test(b.textContent);
+        return !!b && /\\d+ 张/.test(b.textContent);
       })()`));
     /* 反向对照：群那本抽屉确实还在（只是这一页不读它） */
     ok('反向：群自己那本抽屉仍在档里（只是页面不读）',

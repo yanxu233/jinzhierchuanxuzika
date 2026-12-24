@@ -398,7 +398,7 @@ function getJSON(p) {
        [6] TA 转来一段（泄漏转发）
        ============================================================ */
     console.log('\n[6] TA 转来：force 落一张 fwd 卡；冷却挡住连着转');
-    await ev(`XZ.data.watch.until = Date.now() + 600000; XZ.watchSet({leakPct:100}); XZ.touch();`);
+    await ev(`XZ.data.watch.until = Date.now() + 600000; XZ.watchSet({leakPct:100, leakCoolMin:10}); XZ.touch();`);
     const lk = await ev(`(function(){var m=XZ.watchMaybeLeak(${JSON.stringify(ids.c0)}, true);XZ.touch();return m?{id:m.id,kind:m.kind,from:m.from,leak:!!(m.fwd&&m.fwd.leak),n:(m.fwd&&m.fwd.items||[]).length,fname:(m.fwd&&m.fwd.fname)||''}:null;})()`);
     ok('漏话卡落账（ta / fwd / leak）', !!(lk && lk.kind === 'fwd' && lk.from === 'ta' && lk.leak && lk.n >= 1), JSON.stringify(lk));
     await until(`!!document.querySelector('.msg[data-mid="${lk.id}"] .fwd-card.leak')`, 4000);
@@ -415,7 +415,9 @@ function getJSON(p) {
     console.log('\n[6b] 全天监视：窗外也能转来；冷却格管节奏');
     const cool = await ev(`(function(){
       var cid = ${JSON.stringify(ids.c0)};
+      if (XZ.data.settings && XZ.data.settings.watch) delete XZ.data.settings.watch.leakCoolMin;
       var out = { def: XZ.watchCfg().leakCoolMin };
+      XZ.watchSet({ leakCoolMin: 10 });
       var b = XZ.data.watch.byCid[cid]; if (!b) b = XZ.data.watch.byCid[cid] = {};
       b.lastLeakAt = Date.now();
       out.cooled = XZ.watchLeakReady(cid);
@@ -424,8 +426,8 @@ function getJSON(p) {
       XZ.watchSet({ leakCoolMin: 10 });
       return out;
     })()`);
-    ok('冷却格出厂 10 分钟', !!(cool && cool.def === 10), JSON.stringify(cool));
-    ok('刚转过时冷却挡住（反向）', !!(cool && cool.cooled === false), JSON.stringify(cool));
+    ok('冷却格出厂 0（无冷却）', !!(cool && cool.def === 0), JSON.stringify(cool));
+    ok('手填 10 分：刚转过时冷却挡住（反向）', !!(cool && cool.cooled === false), JSON.stringify(cool));
     ok('拨到 0 就不限（正向对照）', !!(cool && cool.open === true), JSON.stringify(cool));
 
     await ev(`(function(){

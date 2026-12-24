@@ -70,6 +70,43 @@
   function libWritePins() {
     try { localStorage.setItem(LIB_PIN_KEY, JSON.stringify(libPins)); } catch (e) {}
   }
+  /* 字卡库顶部那条说明（2026-12-24）：联系人在聊天里发送的字卡也能从已有字卡中截断内容来用；
+     说明本身可关闭（点 × 记在本机，不进存档、不随导出走）。 */
+  var LIB_NOTE_KEY = 'xz-lib-cardnote-off';
+  function libNoteOff() {
+    try { return localStorage.getItem(LIB_NOTE_KEY) === '1'; } catch (e) { return false; }
+  }
+  function libNoteHtml() {
+    if (libNoteOff()) return '';
+    return '<div class="lib-note" id="libNote" role="note">' +
+      '<div class="lib-note-main">' +
+      '<button type="button" class="lib-note-hd" data-libnote-t="1" aria-expanded="false">' +
+      '<b>说明</b><span class="lib-note-brief">聊天里发来的字卡可以按句截断使用</span>' +
+      '<i class="lib-note-arw" aria-hidden="true">展开</i></button>' +
+      '<span class="lib-note-tx">联系人在聊天里发送的字卡也可以从已有字卡中截断内容来用——像「单独撤回其中的字卡」那样按句读拆成单张直接使用，不必等撤回之后才能用（普通通话里长字卡会先按句读截成一句再落进聊天，原字卡本身不动）。不想这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，去 通话设置 → 通话里的动静 切到「高频通话」（整张说）或「装饰挂机」（通话里不主动开口）。</span>' +
+      '</div>' +
+      '<button type="button" class="lib-note-x" data-libnote-x="1" aria-label="关闭这条说明">×</button></div>';
+  }
+  function wireLibNote(root) {
+    /* 说明默认折成一行（2026-12-24 玻璃重做）：原全文太长，首屏被它吃掉大半屏；
+       点标题行展开／收起，点 × 照旧记本机不再显示。全文仍在 DOM 里。 */
+    var t = root.querySelector('[data-libnote-t]');
+    if (t) t.addEventListener('click', function () {
+      var n = t.closest ? t.closest('.lib-note') : null;
+      if (!n) return;
+      var open = n.classList.toggle('is-open');
+      t.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var a = t.querySelector('.lib-note-arw');
+      if (a) a.textContent = open ? '收起' : '展开';
+    });
+    var b = root.querySelector('[data-libnote-x]');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      try { localStorage.setItem(LIB_NOTE_KEY, '1'); } catch (e) {}
+      var n = b.closest ? b.closest('.lib-note') : null;
+      if (n && n.parentNode) n.parentNode.removeChild(n);
+    });
+  }
 
   /* 「本次导入」标记（2026-12-04）：导入落库后把这一回碰到的组 id 记在本机
      （localStorage，不进存档、不随导出走），字卡库列表顶部据此给一格入口。
@@ -396,6 +433,9 @@
          一起归零，回到新会话那一位（不然新组／新卡还落旧人那一叠）。 */
       libWhoCid = '';
       var lastSessionCid = XZ.contactId() || '';
+      /* 搜索条默认收起（2026-12-24 再收顺）：点顶栏放大镜才摊开并聚焦，
+         免得列表页首屏被一条空搜索框占掉一行；搜索词还在时保持摊开。 */
+      var searchOpen = !!st.q;
       function syncSessionWho() {
         var cid = XZ.contactId() || '';
         if (cid === lastSessionCid) return;
@@ -476,8 +516,9 @@
       });
       root.querySelector('[data-act="more"]').addEventListener('click', openMore);
       root.querySelector('[data-act="search"]').addEventListener('click', function () {
-        /* 搜索条常驻，这枚放大镜现在只做「聚焦」；在组里点时先回列表，
+        /* 搜索条默认收起；点这枚放大镜摊开并聚焦。在组里点时先回列表，
            不然输入框被页头一起藏起来，看着像按了没反应。 */
+        searchOpen = true;
         if (st.gid) { st.gid = null; paint(); }
         searchEl.hidden = false;
         searchInput.focus();
@@ -1114,6 +1155,7 @@
             ' · ' + groups.length + ' 个组名' + (qscope === 'all' ? ' · 三本' : '') + '</span>'
           : '';
         bodyEl.innerHTML =
+          libNoteHtml() +
           segHtml +
           '<div class="lib-list' + (any ? ' stamped' : '') + '">' +
           stamp +
@@ -1136,6 +1178,7 @@
           '<p class="hint lib-hint">' + (qscope === 'all' ? '在三本书里' : qscope === 'dw' ? '在这只抽屉装的分组里' : '在当前这本书里') +
           '搜组名和文字内容；图片与语音没有可搜的文字。' +
           (moreN ? '命中多时先显示 ' + shown.length + ' 条，点「显示更多」往后接。' : '') + '</p>';
+        wireLibNote(bodyEl);
         bodyEl.querySelectorAll('[data-qs]').forEach(function (b) {
           b.addEventListener('click', function () {
             st.qscope = b.dataset.qs;
@@ -1218,6 +1261,15 @@
         if (!refs) return '空';
         return '可用 ' + n + ' 张' + (n ? '' : '（都停用了）');
       }
+      /* 列表抽屉条的胶囊只报短数（「6 张」/「空」）：
+         三只抽屉加新建在 430 宽一屏放得下，不必把「早安屉 可用…」截半个字。 */
+      function drawerMetaShort(d) {
+        var n = effectiveDrawerCount(d);
+        if (d.all) return n + ' 张';
+        var refs = (d.groups || []).length + (d.cards || []).length;
+        if (!refs) return '空';
+        return n + ' 张';
+      }
       function drawerBarHtml() {
         var cfg = dCfg(st.scope);
         var chips = cfg.list.map(function (d) {
@@ -1225,16 +1277,16 @@
           return '<button class="lib-dw' + (on ? ' on' : '') + '" type="button" data-dw="' + XZ.esc(d.id) + '"' +
             ' aria-label="抽屉「' + XZ.esc(d.name) + '」' + (on ? '，正在用' : '，未用') + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
             '<span class="n">' + (on ? '<i class="lib-dwck" aria-hidden="true">✓</i>' : '') + XZ.esc(d.name) + '</span>' +
-            '<small>' + drawerMetaText(d) + '</small></button>';
+            '<small>' + drawerMetaShort(d) + '</small></button>';
         }).join('');
         var active = cfg.mode === 'switch' ? cfg.list.filter(function (d) { return d.id === cfg.active; })[0] : null;
         var onList = cfg.mode === 'together' ? cfg.list.filter(function (d) { return d.on; }) : [];
         var summary = active ? active.name : (onList.length ? onList.map(function (d) { return d.name; }).join('、') : '未选择');
         var onlyAll = cfg.list.length <= 1;
-        var hint = (st.scope === 'own' ? '专属抽屉只属于这一位，换了联系人就是另一叠。' : '') +
+        var hint = (st.scope === 'own' ? '专属只给这一位，换人另一叠。' : '') +
           (onlyAll
-            ? '现在只有「全部」这一叠（整本都在里面）。点「＋ 新建抽屉」可以把分组分到不同抽屉，让 TA 只从某几叠里抽卡。'
-            : '点抽屉切换看哪一叠；「管理抽屉」往里装分组；长按抽屉可改名或删除。');
+            ? '现在只有「全部」这一叠，点「＋ 新建抽屉」可以把分组分成不同抽屉。'
+            : '点一下切到别的抽屉 · 长按抽屉可改名或删除');
         /* 2026-12-24 用户：「字卡库 UI 杂、不方便查看不同抽屉，用户根本不知道还有其他抽屉」，
            抽屉条改常显：标题、只数、当前用法、模式、管理钮、所有抽屉芯片与新建一路摊开，
            不再收进一行可折叠的摘要卡。 */
@@ -1245,7 +1297,7 @@
           '<button type="button" data-m="switch"' + (cfg.mode === 'switch' ? ' class="on"' : '') + '>切换</button>' +
           '<button type="button" data-m="together"' + (cfg.mode === 'together' ? ' class="on"' : '') + '>同时</button>' +
           '</div><button class="lib-dwset" type="button" id="libDwSet">管理抽屉</button></div></div>' +
-          '<div class="lib-dwlist" id="libDwList">' + chips +
+          '<div class="lib-dw-row"><div class="lib-dwlist" id="libDwList">' + chips + '</div>' +
           '<button class="lib-dw lib-dwadd" type="button" id="libDwNew" aria-label="新建抽屉"><span class="n">＋ 新建抽屉</span></button></div>' +
           '<p class="lib-dwhint">' + hint + '</p>';
       }
@@ -1351,6 +1403,7 @@
           : '';
         bodyEl.innerHTML =
           src +
+          libNoteHtml() +
           '<div class="lib-dwbar" id="libDwBar">' + drawerBarHtml() + '</div>' +
           '<div class="lib-cats" id="libCats">' + cats + '</div>' +
           impBar +
@@ -1362,7 +1415,7 @@
           '<button type="button" class="lib-sortdup" id="libDupOpen" title="同一句话落在多个组时，一句只留一处">跨组查重</button>' +
           '<button class="lib-new" type="button" id="libNew">＋ 新建分组</button>' +
           '</div>' +
-          '<div class="lib-blist lib-list">' + rows + '</div>' +
+          '<div class="lib-blist lib-list' + (shown.length ? '' : ' is-empty') + '">' + rows + '</div>' +
           (list.length > shown.length
             ? '<button class="pbtn wide lib-more-groups" type="button" id="libMoreGroups">还有 ' +
               (list.length - shown.length) + ' 组 · 显示更多</button>'
@@ -1372,8 +1425,10 @@
           '同一句话散在多组时用上面的「跨组查重」。导入在右上角 ⋯；' +
           '组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；' +
           '组设置里还能整组换类。' +
-          '表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。</p></details>';
+          '表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。' +
+          '联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。</p></details>';
 
+        wireLibNote(bodyEl);
         bodyEl.querySelectorAll('#libCats button').forEach(function (b) {
           b.addEventListener('click', function () {
             st.cat = b.dataset.c;
@@ -3379,7 +3434,7 @@
         /* 进了组就把书名行收起来：不然「公用字卡／公用字卡／主字卡」三层标题叠在一起。
            搜索条在页头外面，同一刻手动跟着收：组里只留组内搜索。 */
         headEl.hidden = !!st.gid;
-        searchEl.hidden = !!st.gid;
+        searchEl.hidden = !!st.gid || !searchOpen;
         if (st.gid !== lastGid) {
           lastGid = st.gid;
           lg.q = '';

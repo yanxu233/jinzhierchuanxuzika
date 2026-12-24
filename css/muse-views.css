@@ -9643,7 +9643,7 @@ html[data-kb] .cx .cx-nav{display:none}
   font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;color:var(--text-3);
 }
 .lib-search .lib-search-all.on{background:var(--tint);color:var(--text);font-weight:600}
-.lib-search-row .p{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lib-search-row .p{white-space:normal;word-break:break-word;overflow:visible;text-overflow:clip}
 .lib-search-row mark.lib-hit{background:var(--tint);color:var(--text);font-weight:600;border-radius:2px;padding:0 1px}
 
 /* ===== v132 · 侧栏回到大半屏（2026-11-27）=====
@@ -10263,8 +10263,7 @@ html[data-ime] .dv-page{overflow-y:auto}
   font-family:var(--f-fang);font-size:13px;line-height:1.6;color:var(--text);
 }
 .dvhist-tx{
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
-  margin:4px 0 0;
+  margin:4px 0 0;white-space:normal;
   font-family:var(--f-fang);font-size:11px;line-height:1.6;color:var(--text-3);
 }
 .dvhist-detail .dvhist-card{border-top:0;padding:7px 0}
@@ -19747,10 +19746,7 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
   font-family:var(--f-sans);font-size:10.5px;letter-spacing:.04em;color:var(--text-3);
 }
 .lib-sortdup:hover{color:var(--text)}
-.lib-xd-tx{
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-  overflow:hidden;word-break:break-word;
-}
+.lib-xd-tx{word-break:break-word;white-space:normal}
 .lib-xd-row .xp-k small{line-height:1.65}
 .lib-brow{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
@@ -20545,9 +20541,6 @@ html[data-theme="night"] .calmc-frost::after{
   position:relative;max-width:100%;text-align:center;
   font-family:var(--chat-f,var(--f-sans));font-size:13.5px;line-height:1.65;color:var(--text);
   word-break:break-word;
-}
-.calmc.done .calmc-line{
-  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;
 }
 /* 没擦开：那一行「擦开看」隔着霜看不清 */
 .calmc-line.is-hidden{
@@ -29204,3 +29197,864 @@ html[data-glass="1"] :is(
   backdrop-filter: none;
   box-shadow: none;
 }
+
+/* ===================== v505 · 美化再收拾：预览变矮 · 主题玻璃卡紧凑 · 装扮添加区可折（2026-12-24） =====================
+   用户：「还能怎么优化」→ 选中 1/2/3：
+     ① 首屏预览矮一档（JS fitLookPv 虚拟页高 400→300，430 宽约 370→278px），
+        顶栏/气泡/输入栏都还在，首屏能直接看到分段条与第一组控件；
+     ② 主题页的透明玻璃卡改成与首页同一副紧凑两行（.ap-glass 那套），
+        去掉重复大标题与长说明；「边看边调」只在聊天/页面/屏幕/主页用得上，
+        装扮权限/方案/字体/主题/横幅页的 #lkLive 收起（说明钮保留）；
+     ③ 装扮权限各卡的添加区收进 <details class="dk-addfold">：池子空时默认展开，
+        池子有东西时收成一枚「＋ …」摘要，点开才摊输入区（写 CSS 方案默认收起）。 */
+.st-glass{margin:0 0 10px}
+.pane-page[data-ap-tab="deco"] #lkLive,
+.pane-page[data-ap-tab="scheme"] #lkLive,
+.pane-page[data-ap-tab="font"] #lkLive,
+.pane-page[data-ap-tab="site"] #lkLive,
+.pane-page[data-ap-tab="banner"] #lkLive{display:none!important}
+.dk-addfold{margin-top:10px}
+.dk-addfold > summary{
+  list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:4px;
+  padding:5px 11px;border:1px solid var(--edge-hair);border-radius:999px;
+  background:transparent;font-family:var(--f-sans);font-size:11px;color:var(--text-2);
+  -webkit-tap-highlight-color:transparent;user-select:none;
+}
+.dk-addfold > summary::-webkit-details-marker{display:none}
+.dk-addfold > summary::after{content:"▾";font-size:9px;margin-left:2px;color:var(--text-4);transition:transform .16s ease}
+.dk-addfold[open] > summary::after{transform:rotate(180deg)}
+.dk-addfold > summary:active{transform:scale(.97)}
+.dk-addfold .dk-addrow{margin-top:8px}
+@media (prefers-reduced-motion:reduce){
+  .dk-addfold > summary::after{transition:none}
+}
+
+
+/* ===================== v507 · 字卡库再收顺：书名去重 · 书册收成一段 · 搜索收起 · 抽屉收成一行（2026-12-24） =====================
+   用户：「还能怎么优化呢？现在感觉这个很丑很不方便」。
+   病根：v503 把抽屉摆出来了，但整页仍是「书页标题＋三张大书卡＋TA 取卡条＋常驻搜索框＋
+   大抽屉卡＋七枚分类＋排序条」一路往下摞，首屏六成都是控件，列表才露两行。
+   这轮只收视觉与密度：
+   ① 书名 h1 与选中的书签重复——视觉隐藏（DOM/量具照旧）；三本书签收成一条分段条
+      （圆角底槽＋选中一枚纸底），高度 54→约 44px；
+   ② 搜索条默认收起，点顶栏放大镜才显形聚焦（隐藏只走 hidden，输入事件照旧）；
+   ③ 抽屉卡再收一档：标题行更紧、芯片改成单行胶囊（名字＋张数横排）、只新建/管理
+      并排，说明缩成一句；卡高从 ~185px 收到 ~105px；玻璃开时仍吃 v502 玻璃材质；
+   ④ 分类与工具条间距收紧，列表首屏露出更多组。 */
+.lib-head .lib-book{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important}
+.lib-head{padding:2px var(--page-pad) 0}
+.lib-head .lib-hd{padding-bottom:4px}
+.lib-head .lib-tabs{display:flex;gap:4px;margin-top:4px;padding:3px;border-radius:12px;background:var(--card-2);box-shadow:inset 0 0 0 1px var(--edge-hair)}
+.lib-head .lib-tab{flex:1 1 0;width:auto;min-width:0;min-height:44px;height:auto;padding:6px 6px 5px;border:1px solid transparent;border-radius:9px;background:transparent;box-shadow:none;transform:none;text-align:center}
+.lib-head .lib-tab::before,.lib-head .lib-tab::after{display:none!important;content:none!important}
+.lib-head .lib-tab.on{background:var(--paper);border-color:var(--edge-hair);box-shadow:var(--shadow-1);transform:none}
+.lib-head .lib-tab .bt{font-family:var(--f-sans);font-size:12px;font-weight:500;letter-spacing:.02em;color:var(--text-3);line-height:1.3}
+.lib-head .lib-tab.on .bt{font-weight:600;color:var(--text)}
+.lib-head .lib-tab .bc{margin-top:2px;font-family:var(--f-sans);font-size:10.5px;letter-spacing:0;color:var(--text-4);line-height:1.3}
+.lib-head .lib-tab.on .bc{color:var(--text-3)}
+.lib-bookpct{margin:2px 0 0}
+.lib-pctbtn{min-height:24px;padding:2px;font-size:10.5px;gap:7px}
+.lib-pctbtn .lb-k,.lib-pctbtn .lb-v,.lib-pctbtn .lb-v i,.lib-pctbtn .lb-go{font-size:10.5px}
+html[data-glass="1"] .lib-head .lib-tab{background-color:transparent;background-image:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+html[data-glass="1"] .lib-head .lib-tab.on{background-color:color-mix(in srgb,var(--paper) 86%,transparent);background-image:linear-gradient(145deg,color-mix(in srgb,var(--edge-paper-hi) 72%,transparent),transparent 58%);-webkit-backdrop-filter:var(--glass-blur-2,var(--glass-blur));backdrop-filter:var(--glass-blur-2,var(--glass-blur));box-shadow:var(--shadow-1),inset 0 1px 0 var(--edge-paper-hi)}
+html[data-theme="night"][data-glass="1"] .lib-head .lib-tab.on{background-image:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,0) 58%)}
+/* 搜索条默认收起，点顶栏放大镜才露（JS 控制 hidden） */
+.lib-search[hidden]{display:none}
+.lib-search{margin:6px 0 0}
+/* 抽屉卡再收一档：标题行＋单行横滑胶囊＋一句说明 */
+.lib-dwbar{margin:8px 0 0;padding:8px 10px 8px;border-radius:12px;background:var(--card-2);box-shadow:none;border:1px solid var(--edge-hair)}
+.lib-dw-hd{gap:6px 8px}
+.lib-dw-hdtxt{gap:6px}
+.lib-dw-hdtxt b{font-size:12px;letter-spacing:.06em}
+.lib-dw-num{min-width:18px;height:18px;padding:0 5px;font-size:9.5px}
+.lib-dw-hdtxt small{font-size:10.5px}
+.lib-dwtools{gap:6px}
+.lib-dwbar .lib-dwmode{padding:1px;border-radius:999px}
+.lib-dwbar .lib-dwmode button{min-height:26px;padding:3px 8px;font-size:10.5px}
+.lib-dwbar .lib-dwset{min-height:30px;padding:4px 9px;font-size:10.5px}
+.lib-dw-row{display:flex;align-items:center;gap:6px;margin-top:7px}
+.lib-dw-row .lib-dwlist{flex:1 1 auto;min-width:0;margin-top:0;padding:1px 1px 3px;gap:5px;align-items:center}
+.lib-dwbar .lib-dw{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:5px 9px;border-radius:999px;background:var(--paper);border:1px solid var(--edge-hair);box-shadow:none}
+.lib-dwbar .lib-dw .n{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:500;white-space:nowrap}
+.lib-dwbar .lib-dw small{margin-top:0;font-family:var(--f-mono);font-size:9.5px;letter-spacing:0;color:var(--text-4);white-space:nowrap}
+.lib-dwck{width:12px;height:12px;font-size:8px}
+.lib-dwbar .lib-dw.on{background:var(--tint);border-color:var(--edge-strong);color:var(--text);box-shadow:inset 0 0 0 1px var(--edge-strong)}
+.lib-dwbar .lib-dw.on .n{color:var(--text);font-weight:600}
+.lib-dwbar .lib-dw.on small{color:var(--text-3)}
+.lib-dwbar .lib-dwadd{flex:0 0 auto;min-width:0;min-height:44px;padding:5px 9px;border-radius:999px;border-style:dashed;border-color:var(--edge-strong);background:transparent;color:var(--text-2);text-align:center}
+.lib-dwbar .lib-dwadd .n{font-size:11px;font-weight:500}
+.lib-dwbar .lib-dwhint{margin:5px 0 0;font-size:10.5px;line-height:1.55;color:var(--text-3)}
+.lib-body .lib-cats{margin-top:10px}
+.lib-sortrow{margin-top:8px}
+.lib-sortrow .lib-new{min-height:28px;padding:4px 10px;font-size:10.5px}
+.lib-body .lib-blist{margin-top:8px}
+@media (max-width:360px){
+  .lib-head .lib-tab{padding:6px 4px 5px}
+  .lib-head .lib-tab .bt{font-size:11.5px}
+  .lib-head .lib-tab .bc{font-size:10px}
+  /* 320 窄屏：抽屉标题行不再挤「现在用…」小标（选中芯片已挂 ✓），模式与管理同排不折行 */
+  .lib-dw-hdtxt small{display:none}
+}
+
+/* ===================== v508 · 侧边栏收尾：解压描述 · 窄屏不截字 · 矮屏收紧 · 宽屏限宽（2026-12-24） =====================
+   用户选的四件：
+   ① 一起解压行补描述「擦玻璃 · 踩雪 · 吹泡泡」，跟目录行同一副「名称＋描述」两行结构；
+   ② ≤340 窄屏：监视行尾读数（新 · N 在看）让位，描述不再被截成「全天在看 · …」；
+      联系人行收紧（空字符占位与「当前」字让位、头像 42→36），把宽度还给名字与最后一句；
+   ③ 矮屏（高度 ≤760）：两张天气瓦片从句宽方卡改扁（96px 高），顶卡与解压行内距收一档，
+      一屏多露 1~2 行功能；
+   ④ 宽屏（宽 ≥560）：抽屉最大宽度 380px，平板/桌面不再按 75% 拉成一大片；
+   英文档：拉丁字宽，名称 15→13.5px、描述 10.5→9.5px，长句在 320/360 也不吃省略号。 */
+.drawer-list > .dw-top .dw-relax .dwr-tx{
+  flex-direction:column;align-items:flex-start;
+}
+.drawer-list > .dw-top .dw-relax .dwr-tx small{
+  display:block;margin-top:2px;
+  font-family:var(--f-sans);font-size:10.5px;font-weight:400;
+  letter-spacing:.015em;line-height:1.5;color:var(--text-4);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:100%;
+}
+/* 功能卡底部渐隐：卡内列表滑到还有下一行时，末行自然淡出提示可继续下滑（不挡点击） */
+.drawer-list .dw-fn .dw-fn-scroll{
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 18px),rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(to bottom,#000 calc(100% - 18px),rgba(0,0,0,0) 100%);
+}
+/* 英文档：名称/描述各降半档字距收 latin */
+html[data-lang="en"] .drawer-list .drawer-item .dl{font-size:13.5px;letter-spacing:.01em}
+html[data-lang="en"] .drawer-list .drawer-item .dl small,
+html[data-lang="en"] .drawer-list > .dw-top .dw-relax .dwr-tx small{font-size:9.5px}
+/* 宽屏抽屉限宽 */
+@media (min-width:560px){
+  .drawer{max-width:380px}
+}
+/* 矮屏顶部收紧 */
+@media (max-height:760px){
+  .drawer-list > .dw-top{padding-top:8px;padding-bottom:6px}
+  .dw-wxrow{margin-bottom:6px}
+  .dw-wxg{aspect-ratio:auto;height:96px;padding:6px 8px;gap:2px;border-radius:16px}
+  .dw-wxg-ic{width:26px;height:26px;flex-basis:26px}
+  .dw-wxg-ic svg{width:22px;height:22px}
+  .dw-wxg-main{font-size:15px}
+  .drawer-list > .dw-top .dw-relax{padding-top:6px;padding-bottom:6px}
+}
+/* 极窄屏：监视行尾读数让位 + 联系人行收紧 */
+@media (max-width:340px){
+  .drawer-item[data-k="watch"] .dw-rowinfo{display:none}
+  .dw-cbook .c-main{gap:9px;padding:9px 6px 9px 8px}
+  .dw-cbook .c-ava{width:36px;height:36px;flex:0 0 36px}
+  .dw-cbook .c-gl.is-empty{display:none}
+  .dw-cbook .c-now{display:none}
+  .drawer-list .dw-cbook .c-edit{width:22px}
+}
+
+/* ===================== v509 · 字卡库 · 现代透明玻璃视觉收口（2026-12-24） =====================
+   用户：「还能怎么优化？更符合我现代风透明玻璃 ui」。
+   思路：把字卡库先收成三层浮空玻璃——三本书签槽 / 抽屉卡 / 分组列表；组详情是一张玻璃纸卡＋
+   底部玻璃添加栏。只有直接压在壁纸上的大面与搜索框吃 backdrop-filter（--glass-blur-2 / -1），
+   里面的芯片、胶囊、按钮做「玻璃上的玻璃」（半透纸底＋斜高光＋内亮边，不再各自起一层大模糊，
+   手机不卡）。选中态统一成更实的半透纸底＋亮边＋轻浮影（仍中性灰白，不加色相）。
+   夜里换低白高光；无 backdrop-filter 兜底 94%/90%；data-glass="0" 整段不命中，回到 v507 实底。
+   不修改内距/字号/行高（.lib-brow 仍 9px/2px；.lib-tab 仍 40~50px），只动材质/圆角/边框/影。 */
+
+/* ① 三层主面：玻璃底＋大模糊＋斜高光＋亮细边＋软影 */
+html[data-glass="1"] .view.lib .lib-head .lib-tabs,
+html[data-glass="1"] .view.lib .lib-dwbar,
+html[data-glass="1"] .view.lib .lib-body .lib-blist{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 78%, transparent), transparent 56%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  border: 1px solid color-mix(in srgb, var(--edge-line) 64%, transparent);
+  box-shadow: 0 12px 30px rgba(42,54,72,.12), var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+/* 书签槽：不加外边框（保持 50px 高，量具与紧凑度不动），亮边走 inset */
+html[data-glass="1"] .view.lib .lib-head .lib-tabs{
+  border-color: transparent;
+  box-shadow: 0 10px 26px rgba(42,54,72,.10), var(--shadow-1),
+    inset 0 0 0 1px color-mix(in srgb, var(--edge-line) 58%, transparent),
+    inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-dwbar{border-radius:18px;padding:10px 12px;margin-top:10px}
+html[data-glass="1"] .view.lib .lib-body .lib-blist{border-radius:18px;padding:2px 14px;margin-top:10px;border-top-color:color-mix(in srgb,var(--edge-line) 64%, transparent)}
+html[data-glass="1"] .view.lib .lib-head .lib-tab,
+html[data-glass="1"] .view.lib .lib-head .lib-tab.on{
+  background-color: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+html[data-glass="1"] .view.lib .lib-head .lib-tab.on{
+  background-color: color-mix(in srgb, var(--paper) 84%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 80%, transparent), transparent 58%);
+  border-color: color-mix(in srgb,var(--edge-line) 70%, transparent);
+  box-shadow: 0 4px 12px rgba(42,54,72,.12), inset 0 1px 0 var(--edge-paper-hi);
+}
+
+/* ② 抽屉卡里的芯片/控件：玻璃上的玻璃，不再各自挂模糊 */
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dw{
+  background-color: color-mix(in srgb, var(--paper) 52%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 70%, transparent), transparent 58%);
+  border-color: color-mix(in srgb, var(--edge-line) 60%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dw.on{
+  background-color: color-mix(in srgb, var(--paper) 86%, transparent);
+  border-color: var(--edge-strong);
+  box-shadow: 0 4px 10px rgba(42,54,72,.13), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwadd{
+  background-color: color-mix(in srgb, var(--paper) 22%, transparent);
+  background-image: none;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--edge-strong) 64%, transparent);
+  box-shadow: none;
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwmode,
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwset{
+  background-color: color-mix(in srgb, var(--paper) 46%, transparent);
+  background-image: none;
+  border-color: color-mix(in srgb, var(--edge-line) 56%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwmode button.on{
+  background-color: color-mix(in srgb, var(--paper) 88%, transparent);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+
+/* ③ 分类胶囊：直接压在壁纸上，吃轻一档模糊（7 枚小元素，用 --glass-blur-1） */
+html[data-glass="1"] .view.lib .lib-body .lib-cats button{
+  background-color: color-mix(in srgb, var(--paper) 46%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 68%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  border-color: color-mix(in srgb, var(--edge-line) 60%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text-2);
+  opacity: 1;
+}
+html[data-glass="1"] .view.lib .lib-body .lib-cats button.on{
+  background-color: color-mix(in srgb, var(--paper) 86%, transparent);
+  border-color: var(--edge-strong);
+  box-shadow: 0 4px 12px rgba(42,54,72,.12), inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text);
+}
+
+/* ④ 排序/新建工具条：一条轻玻璃槽，按钮是槽里的玻璃片 */
+html[data-glass="1"] .view.lib .lib-sortrow{
+  padding:3px 5px;
+  border-radius:12px;
+  background-color: color-mix(in srgb, var(--paper) 40%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 62%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  border: 1px solid color-mix(in srgb, var(--edge-line) 54%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-sortrow button{color:var(--text-3)}
+html[data-glass="1"] .view.lib .lib-sortrow button.on{
+  background-color: color-mix(in srgb, var(--paper) 86%, transparent);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text);
+}
+html[data-glass="1"] .view.lib .lib-sortrow .lib-sortdup{
+  padding:4px 9px;
+  border-radius:999px;
+  border:1px solid color-mix(in srgb, var(--edge-line) 50%, transparent);
+  background-color: color-mix(in srgb, var(--paper) 28%, transparent);
+  font-size:10.5px;
+  color:var(--text-3);
+}
+html[data-glass="1"] .view.lib .lib-sortrow .lib-new{
+  background-color: color-mix(in srgb, var(--paper) 82%, transparent);
+  border-color: color-mix(in srgb, var(--edge-line) 66%, transparent);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+  color:var(--text-2);
+}
+
+/* ⑤ 搜索框 / 这一位 / 从哪儿取卡：浮在页面上的玻璃小件 */
+html[data-glass="1"] .view.lib .lib-search .input{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  border-color: color-mix(in srgb, var(--edge-line) 60%, transparent);
+  box-shadow: 0 6px 18px rgba(42,54,72,.09), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .bp-whobtn{
+  background-color: color-mix(in srgb, var(--paper) 52%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 68%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  border-color: color-mix(in srgb, var(--edge-line) 60%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .bp-whobtn.on{
+  background-color: color-mix(in srgb, var(--accent-soft, var(--tint)) 72%, transparent);
+  border-color: var(--text-3);
+  box-shadow: 0 4px 12px rgba(42,54,72,.11), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-src .seg{
+  background-color: color-mix(in srgb, var(--paper) 46%, transparent);
+  border:1px solid color-mix(in srgb, var(--edge-line) 56%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+  -webkit-backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+}
+
+/* ⑥ 分组列表行：外层玻璃纸上只留很淡的发丝线与按压态 */
+html[data-glass="1"] .view.lib .lib-body .lib-brow{
+  border-bottom-color: color-mix(in srgb, var(--edge-line) 48%, transparent);
+  background: transparent;
+}
+html[data-glass="1"] .view.lib .lib-body .lib-brow:last-child{border-bottom-color:transparent}
+html[data-glass="1"] .view.lib .lib-body .lib-brow:active{background: color-mix(in srgb, var(--paper) 42%, transparent)}
+@media (hover:hover){
+  html[data-glass="1"] .view.lib .lib-body .lib-brow:hover{background: color-mix(in srgb, var(--paper) 36%, transparent)}
+}
+
+/* ⑦ 组详情：一张玻璃纸卡（内层逐行不再叠模糊）＋底部玻璃添加栏＋玻璃搜索/操作药丸 */
+html[data-glass="1"] .view.lib .lib-cards{
+  border:1px solid color-mix(in srgb, var(--edge-line) 62%, transparent);
+  border-radius:18px;
+  box-shadow: 0 12px 30px rgba(42,54,72,.12), var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-cards :is(.lib-card,.lib-img,.lib-voice):not(.sel){
+  background-color: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+html[data-glass="1"] .view.lib .lib-cards :is(.lib-card.sel,.lib-img.sel,.lib-voice.sel){
+  background-color: color-mix(in srgb, var(--paper) 72%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-cards .lib-card{border-bottom-color: color-mix(in srgb,var(--edge-line) 46%, transparent)}
+html[data-glass="1"] .view.lib .lib-cards .lib-voice{border-bottom-color: color-mix(in srgb,var(--edge-line) 46%, transparent)}
+html[data-glass="1"] .view.lib .lib-add{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 70%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  border-top:1px solid color-mix(in srgb, var(--edge-line) 58%, transparent);
+  border-radius:16px 16px 0 0;
+  box-shadow: 0 -8px 24px rgba(42,54,72,.10), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-add .input{
+  background-color: color-mix(in srgb, var(--paper) 80%, transparent);
+  border-color: color-mix(in srgb, var(--edge-line) 60%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-lgfind .input{
+  background-color: color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  border-color: color-mix(in srgb, var(--edge-line) 60%, transparent);
+  box-shadow: 0 6px 18px rgba(42,54,72,.09), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-lgacts button{
+  background-color: color-mix(in srgb, var(--paper) 52%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--edge-paper-hi) 66%, transparent), transparent 58%);
+  border-color: color-mix(in srgb, var(--edge-line) 58%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .view.lib .lib-lgacts button.on{
+  background-color: color-mix(in srgb, var(--paper) 86%, transparent);
+  border-color: var(--edge-strong);
+  box-shadow: 0 3px 10px rgba(42,54,72,.10), inset 0 1px 0 var(--edge-paper-hi);
+  color: var(--text);
+}
+
+/* ⑧ 夜里：高光降一档、影加深 */
+html[data-theme="night"][data-glass="1"] .view.lib .lib-head .lib-tabs,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body .lib-blist,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-cards,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-add{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+  box-shadow: 0 12px 30px rgba(0,0,0,.34), var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.12);
+}
+html[data-theme="night"][data-glass="1"] .view.lib :is(.lib-head .lib-tab.on,.lib-dwbar .lib-dw,.lib-dwbar .lib-dw.on,.lib-body .lib-cats button,.lib-body .lib-cats button.on,.lib-sortrow button.on,.lib-sortrow .lib-new,.bp-whobtn,.lib-lgacts button,.lib-lgacts button.on){
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+}
+
+/* ⑨ 老内核无 backdrop-filter：大面 94%、小件 90% 近实底，字必须压得住 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .view.lib :is(.lib-head .lib-tabs,.lib-dwbar,.lib-body .lib-blist,.lib-cards){
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+  html[data-glass="1"] .view.lib :is(.lib-add,.lib-search .input,.lib-lgfind .input,.lib-sortrow,.lib-body .lib-cats button,.bp-whobtn,.lib-src .seg){
+    background-color: color-mix(in srgb, var(--paper) 90%, transparent);
+  }
+}
+
+/* ===================== v510 · 字卡库 · 透明玻璃再进一步：浮空玻璃面 / 亮边 / 轻透芯片（2026-12-24） =====================
+   用户追问「还能怎么优化？更符合我现代风透明玻璃 ui」。
+   在 v509 基础上再往「真玻璃」推：① 主面用 --glass-pct 折算到约 0.78 倍（默认 72% → ~56%），
+   壁纸与雪花能透上来，不再像一张白卡；② 加顶部径向高光＋细白亮边＋外圈淡墨环＋更柔的浮影
+   （玻璃的「厚度」）；③ 芯片/胶囊/分类改为半透轻芯片（40~84%），选中片更亮并带白边与轻浮影；
+   ④ 取卡比例条收成一枚玻璃小胶囊；⑤ 夜里统一降为低白高光与深影；无 backdrop-filter 仍兜底 94%/90%；
+   data-glass="0" 整段不命中。不改任何内距/字号/行高/栅格（量具照旧）。 */
+html[data-glass="1"] .view.lib .lib-head .lib-tabs,
+html[data-glass="1"] .view.lib .lib-dwbar,
+html[data-glass="1"] .view.lib .lib-body .lib-blist,
+html[data-glass="1"] .view.lib .lib-cards,
+html[data-glass="1"] .view.lib .lib-add{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.6)), transparent);
+  background-image:
+    radial-gradient(120% 92% at 12% 0%, rgba(255,255,255,.52), rgba(255,255,255,0) 54%),
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 62%, transparent), transparent 60%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  border: 1px solid rgba(255,255,255,.62);
+  box-shadow: 0 0 0 1px rgba(30,42,58,.055), 0 16px 36px rgba(42,54,72,.14), 0 2px 6px rgba(42,54,72,.06),
+    inset 0 1px 0 rgba(255,255,255,.72), inset 0 -1px 0 rgba(255,255,255,.16);
+}
+html[data-glass="1"] .view.lib .lib-head .lib-tabs{
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(30,42,58,.055), 0 12px 28px rgba(42,54,72,.12),
+    inset 0 1px 0 rgba(255,255,255,.72), inset 0 0 0 1px rgba(255,255,255,.30);
+}
+html[data-glass="1"] .view.lib .lib-dwbar{border-radius:20px}
+html[data-glass="1"] .view.lib .lib-body .lib-blist{border-radius:20px;overflow:hidden;border-top-color:rgba(255,255,255,.62)}
+html[data-glass="1"] .view.lib .lib-cards{border-radius:20px}
+html[data-glass="1"] .view.lib .lib-add{border-radius:18px 18px 0 0}
+
+/* 选中玻璃片：亮一点、白边、轻浮影 */
+html[data-glass="1"] .view.lib .lib-head .lib-tab.on{
+  background-color: color-mix(in srgb, var(--paper) calc(var(--glass-pct, 72%) * 1.08), transparent);
+  background-image: linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,.08) 58%);
+  border-color: rgba(255,255,255,.72);
+  box-shadow: 0 6px 16px rgba(42,54,72,.14), inset 0 1px 0 rgba(255,255,255,.86);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dw,
+html[data-glass="1"] .view.lib .lib-body .lib-cats button{
+  background-color: color-mix(in srgb, var(--paper) 40%, transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.50), rgba(255,255,255,.06) 60%);
+  border-color: rgba(255,255,255,.56);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.66), 0 1px 2px rgba(42,54,72,.05);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dw.on,
+html[data-glass="1"] .view.lib .lib-body .lib-cats button.on{
+  background-color: color-mix(in srgb, var(--paper) 84%, transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.68), rgba(255,255,255,.10) 62%);
+  border-color: rgba(255,255,255,.86);
+  box-shadow: 0 0 0 1px rgba(30,42,58,.10), 0 6px 14px rgba(42,54,72,.13), inset 0 1px 0 rgba(255,255,255,.9);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwadd{
+  background-color: color-mix(in srgb, var(--paper) 18%, transparent);
+  background-image: none;
+  border-color: rgba(255,255,255,.58);
+  box-shadow: none;
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwmode,
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwset{
+  background-color: color-mix(in srgb, var(--paper) 38%, transparent);
+  border: 1px solid rgba(255,255,255,.54);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.6);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwmode button.on{
+  background-color: color-mix(in srgb, var(--paper) 86%, transparent);
+  box-shadow: 0 4px 10px rgba(42,54,72,.12), inset 0 1px 0 rgba(255,255,255,.85);
+}
+
+/* 工具条：轻玻璃槽＋玻璃片 */
+html[data-glass="1"] .view.lib .lib-sortrow{
+  background-color: color-mix(in srgb, var(--paper) 32%, transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.44), rgba(255,255,255,.04) 60%);
+  border: 1px solid rgba(255,255,255,.54);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.62), 0 6px 16px rgba(42,54,72,.08);
+}
+html[data-glass="1"] .view.lib .lib-sortrow button.on{
+  background-color: color-mix(in srgb, var(--paper) 84%, transparent);
+  box-shadow: 0 4px 10px rgba(42,54,72,.11), inset 0 1px 0 rgba(255,255,255,.85);
+}
+html[data-glass="1"] .view.lib .lib-sortrow .lib-sortdup{
+  border-color: rgba(255,255,255,.50);
+  background-color: color-mix(in srgb, var(--paper) 24%, transparent);
+}
+html[data-glass="1"] .view.lib .lib-sortrow .lib-new{
+  background-color: color-mix(in srgb, var(--paper) 76%, transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.58), rgba(255,255,255,.06) 60%);
+  border-color: rgba(255,255,255,.72);
+  box-shadow: 0 5px 14px rgba(42,54,72,.12), inset 0 1px 0 rgba(255,255,255,.85);
+}
+
+/* 搜索 / 这一位 / 取卡比例：玻璃小胶囊 */
+html[data-glass="1"] .view.lib .lib-search .input,
+html[data-glass="1"] .view.lib .lib-lgfind .input{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.45)), transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.50), rgba(255,255,255,.06) 60%);
+  border-color: rgba(255,255,255,.62);
+  box-shadow: 0 8px 20px rgba(42,54,72,.10), inset 0 1px 0 rgba(255,255,255,.76);
+}
+html[data-glass="1"] .view.lib .bp-whobtn{
+  background-color: color-mix(in srgb, var(--paper) 40%, transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.50), rgba(255,255,255,.06) 60%);
+  border-color: rgba(255,255,255,.56);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.66);
+}
+html[data-glass="1"] .view.lib .bp-whobtn.on{
+  background-color: color-mix(in srgb, var(--accent-soft, var(--tint)) 66%, transparent);
+  border-color: rgba(255,255,255,.78);
+  box-shadow: 0 4px 12px rgba(42,54,72,.12), inset 0 1px 0 rgba(255,255,255,.8);
+}
+html[data-glass="1"] .view.lib .lib-src .seg{
+  background-color: color-mix(in srgb, var(--paper) 36%, transparent);
+  border: 1px solid rgba(255,255,255,.54);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.6);
+}
+html[data-glass="1"] .view.lib .lib-pctbtn{
+  padding:3px 10px;
+  border-radius:999px;
+  background-color: color-mix(in srgb, var(--paper) 34%, transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.42), rgba(255,255,255,.04) 60%);
+  -webkit-backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-1, var(--glass-blur));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.58), 0 1px 2px rgba(42,54,72,.05);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.58), 0 1px 2px rgba(42,54,72,.05), 0 0 0 1px rgba(255,255,255,.5);
+}
+
+/* 组详情：添加栏、搜索框、多选药丸 */
+html[data-glass="1"] .view.lib .lib-add{
+  border-top:1px solid rgba(255,255,255,.62);
+}
+html[data-glass="1"] .view.lib .lib-add .input{
+  background-color: color-mix(in srgb, var(--paper) 76%, transparent);
+  border-color: rgba(255,255,255,.64);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7);
+}
+html[data-glass="1"] .view.lib .lib-lgacts button{
+  background-color: color-mix(in srgb, var(--paper) 42%, transparent);
+  background-image: linear-gradient(150deg, rgba(255,255,255,.48), rgba(255,255,255,.06) 60%);
+  border-color: rgba(255,255,255,.56);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.64);
+}
+html[data-glass="1"] .view.lib .lib-lgacts button.on{
+  background-color: color-mix(in srgb, var(--paper) 84%, transparent);
+  border-color: rgba(255,255,255,.82);
+  box-shadow: 0 4px 10px rgba(42,54,72,.11), inset 0 1px 0 rgba(255,255,255,.86);
+}
+
+/* 夜里：高光收成低白、亮边压暗、影子加深 */
+html[data-theme="night"][data-glass="1"] .view.lib .lib-head .lib-tabs,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body .lib-blist,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-cards,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-add{
+  background-image:
+    radial-gradient(120% 92% at 12% 0%, rgba(255,255,255,.10), rgba(255,255,255,0) 54%),
+    linear-gradient(145deg, rgba(255,255,255,.06), rgba(255,255,255,0) 60%);
+  border-color: rgba(255,255,255,.14);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 16px 36px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.14);
+}
+html[data-theme="night"][data-glass="1"] .view.lib :is(.lib-head .lib-tab.on,.lib-dwbar .lib-dw,.lib-dwbar .lib-dw.on,.lib-body .lib-cats button,.lib-body .lib-cats button.on,.lib-sortrow button.on,.lib-sortrow .lib-new,.bp-whobtn,.lib-lgacts button,.lib-lgacts button.on){
+  background-image: linear-gradient(150deg, rgba(255,255,255,.10), rgba(255,255,255,.02) 60%);
+  border-color: rgba(255,255,255,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .view.lib :is(.lib-head .lib-tabs,.lib-dwbar,.lib-body .lib-blist,.lib-cards){
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+  html[data-glass="1"] .view.lib :is(.lib-add,.lib-search .input,.lib-lgfind .input,.lib-sortrow,.lib-body .lib-cats button,.bp-whobtn,.lib-src .seg,.lib-pctbtn){
+    background-color: color-mix(in srgb, var(--paper) 90%, transparent);
+  }
+}
+
+
+/* v510 追加（同日）：① 选中态改吃 --tint（中性浅灰，与站内选中语言一致且 _smoke_lib_tint 可量）；
+   ② 空分组列表不铺一张空玻璃纸（.is-empty 回到透明，老空态口径）。 */
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dw.on,
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwmode button.on,
+html[data-glass="1"] .view.lib .lib-body .lib-cats button.on,
+html[data-glass="1"] .view.lib .lib-sortrow button.on,
+html[data-glass="1"] .view.lib .lib-lgacts button.on{
+  background-color: color-mix(in srgb, var(--tint) 88%, transparent);
+}
+html[data-glass="1"] .view.lib .lib-body .lib-blist.is-empty{
+  background-color: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin-top: 8px;
+}
+html[data-glass="1"] .view.lib .lib-head .lib-tabs{border:0}
+/* 顶部说明条也吃同一副现代玻璃（同族圆角＋亮边＋浮影） */
+html[data-glass="1"] .view.lib .lib-note{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.7)), transparent);
+  background-image:
+    radial-gradient(120% 92% at 12% 0%, rgba(255,255,255,.50), rgba(255,255,255,0) 54%),
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 62%, transparent), transparent 60%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  border: 1px solid rgba(255,255,255,.62);
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(30,42,58,.055), 0 12px 28px rgba(42,54,72,.12), inset 0 1px 0 rgba(255,255,255,.72);
+}
+html[data-theme="night"][data-glass="1"] .view.lib .lib-note{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+  border-color: rgba(255,255,255,.14);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 12px 28px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+/* ===================== v509 · 电台 AI 节目卡：墨黑主角 · 玻璃承托 · 状态徽标（2026-12-24） =====================
+   用户：「这功能的UI还能怎么优化，也太丑了。而且这边为什么是纯灰，太灰暗了。」
+   病根：AI 生成按钮原先吃 var(--tint)=#f4f4f5 纯灰，未接通又叠 .rd-btn:disabled 的 opacity:.5，
+   结果成了整页最灰暗的一块；下面再挂一段 11.5px --text-3 长句，没有卡片承托。
+   改法：① .rd-aibox 升成与 .rd-hero 同语言的玻璃纸卡（并进玻璃通用组）；
+         ② 主按钮改 var(--accent)/--on-accent 墨黑实底白字（夜间自动反白），未接通换浅底清晰态，不再灰掉；
+         ③ 卡头一枚状态徽标，提示条改 --text-2 + 淡底，错误才加重，不加圆点装饰。 */
+.rd-page .rd-aibox{
+  margin:2px 0 12px;padding:13px 13px 12px;border-radius:16px;
+  background:var(--card);border:1px solid var(--edge-hair);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.9);
+}
+.rd-page .rd-aihd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.rd-page .rd-aititle{font-size:12.5px;font-weight:600;letter-spacing:.06em;color:var(--text)}
+.rd-page .rd-aistate{flex:0 0 auto;padding:3px 9px;border-radius:999px;
+  background:var(--card-2);border:1px solid var(--edge-hair);
+  color:var(--text-2);font-size:10.5px;line-height:1.4;white-space:nowrap}
+.rd-page .rd-aistate.on{background:var(--accent);border-color:transparent;color:var(--on-accent);font-weight:600}
+.rd-page .rd-airow{display:flex;gap:8px;align-items:stretch}
+.rd-page .rd-airow #rdAiGen{
+  flex:1 1 0;min-width:0;min-height:44px;padding:10px 14px;
+  background:var(--accent);border-color:transparent;color:var(--on-accent);
+  font-size:13.5px;font-weight:600;letter-spacing:.03em;box-shadow:var(--shadow-1);
+}
+.rd-page .rd-airow #rdAiGen:active{transform:translateY(1px)}
+.rd-page .rd-airow #rdAiGen.is-off,
+.rd-page .rd-airow #rdAiGen:disabled{
+  opacity:1;background:var(--card-2);border-color:var(--edge-hair);
+  color:var(--text-2);box-shadow:none;font-weight:500;cursor:default;
+}
+.rd-page .rd-airow #rdAiRedo{
+  flex:0 0 auto;align-self:stretch;min-height:44px;padding:0 15px;
+  border-color:var(--edge-hair);background:var(--card-2);color:var(--text);font-size:12.5px;
+}
+.rd-page .rd-airow #rdAiRedo[hidden]{display:none}
+.rd-page .rd-aihint{
+  margin:10px 0 0;padding:8px 10px;border-radius:10px;
+  background:var(--card-2);font-size:12px;line-height:1.6;color:var(--text-2);word-break:break-word;
+}
+.rd-page .rd-aihint:empty{display:none}
+.rd-page .rd-aihint.is-err{background:var(--accent-soft);color:var(--text)}
+@media (max-width:360px){
+  .rd-page .rd-airow #rdAiGen{font-size:12.5px;padding:10px 8px}
+  .rd-page .rd-airow #rdAiRedo{padding:0 11px;font-size:12px}
+}
+html[data-glass="1"] :is(.rd-aibox){
+  background-color:color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+  box-shadow:var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
+}
+
+/* ===================== v509 · 字卡库顶部说明条（可关闭 · 2026-12-24） ===================== */
+.lib-note{display:flex;align-items:flex-start;gap:8px;margin:0 0 10px;padding:9px 10px 9px 12px;border-radius:12px;background:var(--card-2);border:1px solid var(--edge-hair);box-shadow:var(--shadow-1)}
+.lib-note-tx{flex:1 1 auto;min-width:0;font-family:var(--f-sans);font-size:10.5px;line-height:1.65;color:var(--text-2);word-break:break-word}
+.lib-note-x{flex:0 0 auto;appearance:none;border:0;background:none;cursor:pointer;width:24px;height:24px;margin:-2px -2px 0 0;border-radius:50%;color:var(--text-3);font-size:15px;line-height:1;display:grid;place-items:center}
+.lib-note-x:active{background:var(--tint);color:var(--text)}
+html[data-glass="1"] .lib-note{background-color:color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);-webkit-backdrop-filter:var(--glass-blur-2, var(--glass-blur));backdrop-filter:var(--glass-blur-2, var(--glass-blur))}
+
+/* ===================== v510 · 表情包抬头「发送后关闭」选中不再墨黑（2026-12-24） =====================
+   用户圈图：「表情包页面圈起来的地方颜色不符合整站页面UI」。
+   病根：v480 的抬头开关 .stk-auto.on / .stk-big.on 还是 v472 的墨黑实底
+   （background:var(--ink-fill); color:var(--bg)），而面板里别的选中态——书册页签、
+   分类页签、分组 chip（.stk-books button.on / .stk-cats button.on / .pk-chip.on）——
+   全是浅色纸面＋软影＋加粗字；一枚黑胶囊浮在玻璃抬头里格外扎眼。
+   改法：两枚开关的选中态与书册/分类页签同一副——--paper 底、--text 字、600 重、
+   轻高光与 --shadow-1；夜里换低白高光；不碰尺寸、圆角、间距与 JS 钩子。 */
+.stk-panel .stk-auto.on,
+.stk-panel .stk-big.on{
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 62%);
+  border-color:var(--edge-hair);
+  color:var(--text);
+  font-weight:600;
+  box-shadow:var(--shadow-1), var(--glass-hi, inset 0 1px 0 rgba(255,255,255,.8));
+}
+html[data-theme="night"] .stk-panel .stk-auto.on,
+html[data-theme="night"] .stk-panel .stk-big.on{
+  background-image:linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,0) 62%);
+  box-shadow:var(--shadow-1), var(--glass-hi, inset 0 1px 0 rgba(255,255,255,.12));
+}
+@media (hover:hover){
+  .stk-panel .stk-auto.on:hover,
+  .stk-panel .stk-big.on:hover{color:var(--text);border-color:var(--edge-hair)}
+}
+
+/* ===================== v511 · 聊天消息：头像与气泡对齐 · 时间戳不再把头像往下拽（2026-12-24） =====================
+   病根（用户：「默认头像和消息要可以视觉上在同一行，因为现在的聊天里，
+   时间轴位置挡住了」）：.msg 一直是 align-items:flex-end，而 .mt 时间戳在
+   .mwrap 里、跟在气泡后面占着 22px 高——整行底部对齐时，对齐的其实是
+   「时间戳底边」，头像被往下拽了 22px（单行/长消息都错位），看着像头像和
+   气泡不在同一行。
+   改法：
+     ① 默认「气泡下方 / 时间胶囊」两档把 .mt 从对齐流里摘出来（绝对定位贴
+        气泡下方），.msg 用 padding-bottom 留回那 22px（与原来行高一致，
+        .chat-list 的 15/14 间距不动）；.msg-has-time 只挂在真有时间戳的
+        消息行上，没有时间戳的行（分组中段、卡片行）一分不加；
+     ② 头像对齐改由 html[data-av-align] 决定，默认 bottom＝贴气泡底（不是
+        时间戳底），可选 center / top；头像与气泡的间距、头像左右/上下
+        微调都走变量（app.js applyLook 写）；
+     ③ 时间戳左右/上下微调仍然走 --mt-dx/--mt-dy，范围已放宽到 ±100px，
+        七档位置全部与之前一致；转发详情页、系统行等其他 .msg 不受影响。 */
+html[data-av-align="bottom"] .cx .msg.msg-in,
+html[data-av-align="bottom"] .cx .msg.msg-out{align-items:flex-end}
+html[data-av-align="center"] .cx .msg.msg-in,
+html[data-av-align="center"] .cx .msg.msg-out{align-items:center}
+html[data-av-align="top"] .cx .msg.msg-in,
+html[data-av-align="top"] .cx .msg.msg-out{align-items:flex-start}
+.cx .msg.msg-in,
+.cx .msg.msg-out{gap:var(--av-gap,9px)}
+.cx .msg.msg-in .mwrap,
+.cx .msg.msg-out .mwrap{max-width:calc(100% - 38px - var(--av-gap,9px) - 1px)}
+.cx .msg.msg-in > .mav,
+.cx .msg.msg-out > .mav{transform:translate(var(--av-dx,0px),var(--av-dy,0px))}
+
+/* 默认两档（下方 / 胶囊）：时间戳脱离对齐流，给消息行留回时间戳的高度 */
+html[data-tstyle="under"] .cx .msg.msg-has-time,
+html[data-tstyle="pill"] .cx .msg.msg-has-time{
+  padding-bottom:calc(var(--chat-note-f,11px) * 1.55 + 5px);
+}
+html[data-tstyle="pill"] .cx .msg.msg-has-time{
+  padding-bottom:calc(var(--chat-note-f,11px) * 1.55 + 11px);
+}
+html[data-tstyle="under"] .cx .msg.msg-has-time .mwrap,
+html[data-tstyle="pill"] .cx .msg.msg-has-time .mwrap{position:relative}
+html[data-tstyle="under"] .cx .msg.msg-has-time .mt,
+html[data-tstyle="pill"] .cx .msg.msg-has-time .mt{
+  position:absolute;top:100%;left:0;margin:5px 0 0;
+}
+html[data-tstyle="under"] .cx .msg-out.msg-has-time .mt,
+html[data-tstyle="pill"] .cx .msg-out.msg-has-time .mt{left:auto;right:0}
+
+/* ===================== 撒星星 · 飘花瓣 · 飞吻（2026-12-24，js/sparks.js） =====================
+   与爱心/烟花同层（.cx-sparks，z-index:1、pointer-events:none）：只做视觉＋聊天里一条
+   带原因的系统行。外层管位移/淡入淡出、内层管闪烁/旋转/脉动——两套 transform 分节点。
+   ⚠ 星星与花瓣的位移、飞吻的弧线都由 sparks.js 用 WAAPI 现算（系统减少动态时改短淡）；
+     这里只管零件长相与无 WAAPI 时的兜底 keyframes。 */
+.cx-st{
+  position:absolute;bottom:120px;pointer-events:none;opacity:0;
+  animation:xz-st-float var(--dur,5.6s) cubic-bezier(.22,.08,.4,.94) forwards;
+  will-change:transform,opacity;
+}
+.cx-st-in{position:absolute;inset:0;animation:xz-st-twinkle var(--tw,1.3s) ease-in-out infinite alternate}
+.cx-st-in svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 3px var(--st-g,rgba(255,224,150,.55)))}
+.cx-st-in path{fill:var(--st-c,rgba(255,232,160,.96))}
+html[data-theme="night"] .cx-st-in svg{filter:drop-shadow(0 0 5px var(--st-g,rgba(255,224,150,.8))) drop-shadow(0 0 10px rgba(255,238,180,.35))}
+html[data-theme="night"] .cx-st-in path{fill:var(--st-n,rgba(255,247,212,.98))}
+.cx-st.is-far{filter:saturate(.85)}
+@keyframes xz-st-float{
+  0%{opacity:0;transform:translate3d(0,18px,0) scale(.45) rotate(-12deg)}
+  12%{opacity:var(--op,.9);transform:translate3d(var(--d12,0px),var(--r12,-50px),0) scale(1) rotate(0deg)}
+  84%{opacity:var(--op,.9)}
+  100%{opacity:0;transform:translate3d(var(--drift,0px),var(--riseneg,-420px),0) scale(.82) rotate(14deg)}
+}
+@keyframes xz-st-twinkle{
+  from{opacity:.35;transform:scale(.72) rotate(0deg)}
+  to{opacity:1;transform:scale(1.12) rotate(20deg)}
+}
+.cx-st.is-rm{animation:xz-st-fade 1.4s ease-out forwards}
+.cx-st.is-rm .cx-st-in{animation:none;opacity:1}
+@keyframes xz-st-fade{
+  0%{opacity:0;transform:translate3d(0,8px,0) scale(.8)}
+  28%{opacity:var(--op,.9);transform:none}
+  74%{opacity:var(--op,.9)}
+  100%{opacity:0;transform:translate3d(0,-16px,0) scale(.95)}
+}
+
+.cx-pt{
+  position:absolute;top:-30px;pointer-events:none;opacity:0;
+  animation:xz-pt-fall var(--dur,7.4s) linear forwards;
+  will-change:transform,opacity;
+}
+.cx-pt-in{position:absolute;inset:0;animation:xz-pt-spin var(--spin,5s) linear infinite}
+.cx-pt-in svg{display:block;width:100%;height:100%}
+.cx-pt-in path{fill:var(--pt-c,rgba(239,164,184,.86));stroke:rgba(255,255,255,.28);stroke-width:.5}
+.cx-pt-in .pt-vein{fill:none;stroke:rgba(255,255,255,.42);stroke-width:.85}
+html[data-theme="night"] .cx-pt-in svg{filter:brightness(.92)}
+@keyframes xz-pt-fall{
+  0%{opacity:0;transform:translate3d(0,-10px,0) scale(.85)}
+  12%{opacity:var(--op,.88);transform:translate3d(var(--drift10,0px),var(--fall12,80px),0) scale(1)}
+  55%{opacity:var(--op,.88);transform:translate3d(var(--drift55,0px),var(--fall55,380px),0)}
+  100%{opacity:0;transform:translate3d(var(--drift,0px),var(--fall,700px),0) scale(.95)}
+}
+@keyframes xz-pt-spin{
+  from{transform:rotate(0deg) translateX(-3px)}
+  50%{transform:rotate(180deg) translateX(4px)}
+  to{transform:rotate(360deg) translateX(-3px)}
+}
+.cx-pt.is-rm{animation:xz-pt-fade 1.4s ease-out forwards}
+.cx-pt.is-rm .cx-pt-in{animation:none}
+@keyframes xz-pt-fade{
+  0%{opacity:0;transform:translate3d(0,8px,0) scale(.86)}
+  28%{opacity:var(--op,.88);transform:none}
+  74%{opacity:var(--op,.88)}
+  100%{opacity:0;transform:translate3d(0,-14px,0) scale(.95)}
+}
+
+.cx-ks{position:absolute;pointer-events:none;will-change:transform,opacity}
+.cx-ks-in{position:absolute;inset:0}
+.cx-ks-in svg{display:block;width:100%;height:100%}
+.cx-ks-in path{fill:rgba(226,120,140,.92);stroke:rgba(255,255,255,.4);stroke-width:.6;paint-order:stroke;filter:drop-shadow(0 1px 4px rgba(198,108,126,.28))}
+.cx-ks.is-trail .cx-ks-in path{fill:rgba(226,120,140,.62)}
+html[data-theme="night"] .cx-ks-in path{fill:rgba(240,160,176,.88)}
+html[data-theme="night"] .cx-ks.is-trail .cx-ks-in path{fill:rgba(240,160,176,.56)}
+
+
+/* v510 追加②（同日）：① 修搜索条左右多出一层页边（base 自带 padding，这里不再加 margin 左右）；
+   ② ≤350 窄屏分类胶囊折行，不再把「拍一拍／语音」推出屏幕藏在横滑后面；
+   ③ 搜索结果那张 `.lib-list.stamped` 也跟分组列表同一副现代玻璃（原先只有 v491 旧玻璃）。 */
+@media (max-width:350px){
+  .view.lib .lib-body .lib-cats{flex-wrap:wrap;overflow-x:visible;row-gap:4px}
+}
+html[data-glass="1"] .view.lib .lib-body > .lib-list.stamped{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.6)), transparent);
+  background-image:
+    radial-gradient(120% 92% at 12% 0%, rgba(255,255,255,.52), rgba(255,255,255,0) 54%),
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 62%, transparent), transparent 60%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  border: 1px solid rgba(255,255,255,.62);
+  border-radius: 20px;
+  padding: 2px 14px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(30,42,58,.055), 0 16px 36px rgba(42,54,72,.14), 0 2px 6px rgba(42,54,72,.06),
+    inset 0 1px 0 rgba(255,255,255,.72), inset 0 -1px 0 rgba(255,255,255,.16);
+}
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body > .lib-list.stamped{
+  background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+  border-color: rgba(255,255,255,.14);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 16px 36px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.14);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .view.lib .lib-body > .lib-list.stamped{
+    background-color: color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+}
+
+
+/* v510 追加③（同日）：字卡库顶部说明条（.lib-note）折成一行——标题行「说明 · 聊天里发来的字卡可以按句截断使用 · 展开」，
+   点标题行才摊全文，× 仍记本机不再显示（全文保留在 DOM）。见 view-cards wireLibNote。 */
+.view.lib .lib-note{display:flex;align-items:flex-start;gap:6px;margin:0 0 10px;padding:7px 8px 7px 12px;border-radius:14px}
+.view.lib .lib-note-main{flex:1 1 auto;min-width:0}
+.view.lib .lib-note-hd{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:2px 0;appearance:none;border:0;background:none;text-align:left;cursor:pointer;font-family:var(--f-sans);color:var(--text-2)}
+.view.lib .lib-note-hd b{flex:0 0 auto;font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--text)}
+.view.lib .lib-note-brief{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.view.lib .lib-note-arw{flex:0 0 auto;font-style:normal;font-size:10.5px;color:var(--text-4)}
+.view.lib .lib-note-tx{display:none}
+.view.lib .lib-note.is-open .lib-note-tx{display:block;margin-top:5px;padding:0 2px 2px 0;font-family:var(--f-sans);font-size:10.5px;line-height:1.7;color:var(--text-2);word-break:break-word}
+.view.lib .lib-note .lib-note-x{margin-top:1px}

@@ -277,7 +277,7 @@
       if (a.status !== 'answered') return '等你回答';
       if ((a.type || '') === 'text') {
         var tx = String(a.myText || '').trim();
-        return tx ? '你写了「' + (tx.length > 16 ? tx.slice(0, 16) + '…' : tx) + '」' : '还没答';
+        return tx ? '你写了「' + tx + '」' : '还没答';
       }
       if ((a.type || '') === 'sat') {
         var sv = satLine(a);
@@ -1733,18 +1733,45 @@
      公用字卡所有联系人聊天时都抽得到，存完就是聊天可用的主字卡。
      整题全存（optIdx 不给）或只存某几条（下标或下标数组）；同句由 XZ.addCards 去重。 */
   var BANK_CARD_GROUP = '题库答案';
+  /* 原题本来是单选/多选，被答题换题型改成文字题后 opts 仍留着（0.4.63）——
+     存字卡按原题型认，别让历史里那种题漏掉；排序/评分/文字题不认。 */
+  function cardOrigType(x) {
+    var t = (x && x.changed && x.fromType) ? x.fromType : (x && x.type);
+    return (t === 'choice' || t === 'multi') ? t : '';
+  }
   function cardableItem(x) {
-    if (!x || (x.type !== 'choice' && x.type !== 'multi')) return false;
+    if (!cardOrigType(x)) return false;
     return (x.opts || []).some(function (o) { return !!poolText(o); });
   }
   function bankCardable(it) { return cardableItem(it); }
+  /* 新建「题库答案」组时顺手挂进当前生效的公用抽屉（切换档的当前抽屉 / 同时档开着的
+     几只）：自定义抽屉下新组默认不在任何抽屉里，不挂进去聊天就抽不到这些答案。 */
+  function askCardDrawerJoin(gid) {
+    if (!gid || !XZ.drawerCfg || !XZ.touch) return;
+    var cfg;
+    try { cfg = XZ.drawerCfg('public'); } catch (e) { return; }
+    if (!cfg || !cfg.list) return;
+    var eff = cfg.mode === 'together'
+      ? cfg.list.filter(function (d) { return d && d.on; })
+      : cfg.list.filter(function (d) { return d && d.id === cfg.active; });
+    var changed = false;
+    eff.forEach(function (d) {
+      if (!d || d.all) return;
+      if (!Array.isArray(d.groups)) d.groups = [];
+      if (d.groups.indexOf(gid) < 0) { d.groups.push(gid); changed = true; }
+    });
+    if (changed) XZ.touch();
+  }
   function askCardGroup() {
     if (!XZ.groups || !XZ.addCards) return null;
     var g = null;
     XZ.groups().forEach(function (x) {
       if (!g && x && x.name === BANK_CARD_GROUP && x.category === '主字卡' && x.scope === 'public') g = x;
     });
-    if (!g && XZ.newGroup) g = XZ.newGroup({ name: BANK_CARD_GROUP, category: '主字卡', scope: 'public' });
+    if (!g && XZ.newGroup) {
+      g = XZ.newGroup({ name: BANK_CARD_GROUP, category: '主字卡', scope: 'public' });
+      if (g) askCardDrawerJoin(g.id);
+    }
     return g || null;
   }
   /* opts → 公用主字卡组「题库答案」：同批里先按原文去重，跨批由 XZ.addCards 去重。 */
@@ -3351,8 +3378,7 @@
     if (!ans) return by ? '等你答' : '还没答';
     if ((q.type || '') === 'text') {
       var t = String(ans.text || '').trim();
-      return (by ? '你写了「' : 'TA 写了「') +
-        (t.length > 22 ? t.slice(0, 22) + '…' : t) + '」';
+      return (by ? '你写了「' : 'TA 写了「') + t + '」';
     }
     if ((q.type || '') === 'sat') {
       var smax = satMaxClamp(q.satMax);

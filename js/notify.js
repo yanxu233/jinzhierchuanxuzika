@@ -326,14 +326,41 @@
     el.classList.add('out');
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
   }
-  /* 走进某个会话＝这个会话的消息已经看得见了，属于它的横幅当场收起。 */
+  /* 走进某个会话＝这个会话的消息已经看得见了，属于它的横幅当场收起；
+     同一会话留在系统通知栏里的旧通知也一起收掉（yanio 同口径）。 */
   function dismissChat(cid) {
     var uid = 'chat:' + cid;
     items.slice().forEach(function (r) { if (r.uid === uid) dismiss(r, true); });
+    killConvSystemNotify('chat', cid || '', Date.now());
   }
-  /* 进了信箱页 / 点开某封信：信箱那几条横幅都收掉。 */
+  /* 进了信箱页 / 点开某封信：信箱那几条横幅与系统通知都收掉。 */
   function dismissSrc(src) {
     items.slice().forEach(function (r) { if (r.src === src) dismiss(r, true); });
+    if (src === 'letter') killConvSystemNotify('letter', '', Date.now());
+  }
+  /* 收掉对应会话的系统通知（页面内横幅之外，也清通知栏） */
+  function killConvSystemNotify(route, cid, before) {
+    route = String(route || '');
+    cid = String(cid || '');
+    if (!route) return;
+    /* conv 里无 cid 的聊天记录 key 以 'default' 记 */
+    if (route === 'chat' && !cid) {
+      convClear('chat', '', before);
+      convClear('chat', 'default', before);
+    } else {
+      convClear(route, cid, before);
+    }
+    try { syncSummaryNotify(0); } catch (eS0) {}
+    try {
+      if (typeof navigator === 'undefined' || !navigator.serviceWorker
+        || typeof navigator.serviceWorker.getRegistration !== 'function') return;
+      swPost({
+        type: 'xz:notify-clear',
+        route: route,
+        cid: cid,
+        before: Math.max(0, Math.floor(Number(before) || 0))
+      });
+    } catch (e) {}
   }
   function hideAll() { items.slice().forEach(function (r) { dismiss(r, true); }); }
 
@@ -608,6 +635,125 @@
     return el;
   }
 
+  /* ---------------- 会话合并计数 / 多标签去重 / 已读收通知 ----------------
+     2026-12-24：对齐 yanio 口径——
+     · 同一会话（聊天按联系人 / 信箱）短时间连发只留一条固定 tag 通知，正文带「共 N 条新消息」；
+     · 多标签页 / 多窗口用 Web Locks + getNotifications 去重，同一时间戳只由一处弹出；
+     · 进会话 / 读信（dismissChat / dismissSrc / openChat / openLetter）把对应系统通知从通知栏收掉；
+     · 用户手动划掉通知（notificationclose）后重置该会话计数。 */
+  var notifyConvs = Object.create(null);
+  var NOTIFY_MERGE_MS = 10 * 60 * 1000;
+  var lastNotifySuppress = null;
+  var summaryTimer = null;
+  function notifySuppress(reason, detail) {
+    lastNotifySuppress = { at: Date.now(), reason: String(reason || ''), detail: String(detail || '') };
+  }
+  function convInfoOf(o, baseTag) {
+    var src = String((o && o.src) || '');
+    var cid = String((o && o.cid) || '');
+    var base = String(baseTag || 'xuzika');
+    if (src === 'letter') return { key: 'letter', route: 'letter', cid: '', tag: base + '|letter' };
+    if (!src || src === 'chat') return {
+      key: 'chat|' + (cid || 'default'), route: 'chat', cid: cid || 'default', tag: base + '|chat|' + (cid || 'default')
+    };
+    return null;
+  }
+  function convPeek(conv, now) {
+    if (!conv) return 0;
+    var rec = notifyConvs[conv.key];
+    if (!rec) return 0;
+    if (now - rec.lastAt > NOTIFY_MERGE_MS) { delete notifyConvs[conv.key]; return 0; }
+    return Math.max(0, Number(rec.count) || 0);
+  }
+  function convCommit(conv, at, now, count) {
+    if (!conv) return;
+    notifyConvs[conv.key] = {
+      key: conv.key, route: conv.route, cid: conv.cid, tag: conv.tag,
+      count: Math.max(1, Number(count) || 1), at: at, lastAt: now
+    };
+    syncSummaryNotify(200);
+  }
+  function convClear(route, cid, before) {
+    var cap = Math.max(0, Math.floor(Number(before) || 0));
+    Object.keys(notifyConvs).forEach(function (k) {
+      var r = notifyConvs[k];
+      if (!r) return;
+      if (route && r.route !== route) return;
+      if (cid && r.cid !== cid) return;
+      if (cap > 0 && Number(r.at) > cap) return;
+      delete notifyConvs[k];
+    });
+  }
+  function swPost(msg) {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+      var send = function (reg) {
+        try { if (reg && reg.active && reg.active.postMessage) reg.active.postMessage(msg); } catch (e) {}
+      };
+      if (navigator.serviceWorker.controller) send(navigator.serviceWorker);
+      swRegReady().then(function (reg) { if (reg) send(reg); }, function () {});
+    } catch (e) {}
+  }
+  function swClearConv(route, cid, before) {
+    convClear(route, cid, before);
+    try { syncSummaryNotify(0); } catch (eS1) {}
+    swPost({
+      type: 'xz:notify-clear',
+      route: String(route || ''),
+      cid: String(cid || ''),
+      before: Math.max(0, Math.floor(Number(before) || 0))
+    });
+  }
+  function withNotifyLock(task) {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+        return navigator.locks.request('xz-notify-dispatch', function () {
+          return Promise.resolve().then(task);
+        });
+      }
+    } catch (e) {}
+    return Promise.resolve().then(task);
+  }
+  function syncSummaryNotify(delay) {
+    if (summaryTimer) clearTimeout(summaryTimer);
+    summaryTimer = setTimeout(runSummary, delay == null ? 200 : delay);
+  }
+  function runSummary() {
+    summaryTimer = null;
+    try {
+      if (!document.hidden) return;
+      if (!bgOn() || webPermState() !== 'granted' || !supported()) return;
+      if (typeof navigator === 'undefined' || !navigator.serviceWorker
+        || typeof navigator.serviceWorker.getRegistration !== 'function') return;
+      swRegReady().then(function (reg) {
+        if (!reg || typeof reg.getNotifications !== 'function' || typeof reg.showNotification !== 'function') return;
+        Promise.resolve(reg.getNotifications()).then(function (list) {
+          var active = [], old = [];
+          (list || []).forEach(function (n) {
+            if (!n) return;
+            if (n.tag === 'xz-conv-summary') { old.push(n); return; }
+            var nd = (n.data && typeof n.data === 'object') ? n.data : {};
+            if (!nd.conv) return;
+            var at = Number(nd.at) || 0;
+            if (at && Date.now() - at > NOTIFY_MERGE_MS) return;
+            var key = String(nd.route || '') + '|' + String(nd.cid || 'default');
+            if (active.indexOf(key) < 0) active.push(key);
+          });
+          old.forEach(function (n) { try { n.close(); } catch (e) {} });
+          if (active.length < 2) return;
+          var opts = {
+            body: '还有 ' + active.length + ' 个会话有新消息',
+            tag: 'xz-conv-summary', icon: 'icon.svg', badge: 'icon.svg', silent: true,
+            data: { xz: 1, summary: 1, route: 'home', url: (location.origin + location.pathname + '#/home') }
+          };
+          try { reg.showNotification('序字卡 · 多个会话有新消息', opts); } catch (e) {}
+        }, function () {});
+      }, function () {});
+    } catch (e) {}
+  }
+  function hiddenBgTrace() { return lastNotifySuppress; }
+  XZ.notifySuppress = hiddenBgTrace;
+
   /* ---------------- 后台系统通知 ---------------- */
   function bg(o) {
     /* 原生通道：APK 里直接交给系统通知，不要求 document.hidden——通知本来就能在
@@ -672,14 +818,28 @@
     }
     if (!document.hidden) return false;
     if (!supported() || webPermState() !== 'granted') return false;
-    var tag = o.tag || 'xuzika';
-    if (perMsgOn()) tag = tag + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    var baseTag = o.tag || 'xuzika';
+    var conv = convInfoOf(o, baseTag);
+    var now = Date.now();
+    var at = Number(o.at) || now;
+    var addCount = Math.max(1, Math.floor(Number(o.count) || 1));
+    var total = conv ? convPeek(conv, now) + addCount : 0;
+    var prevLocal = total ? total - addCount : 0;
+    var tag = conv ? conv.tag : baseTag;
+    if (perMsgOn()) tag = (conv ? conv.tag : baseTag) + '-' + now + '-' + Math.random().toString(36).slice(2, 6);
     /* 繁體模式（2026-11-21）：后台通知不是 DOM，观察器盖不到——拼串时显式过显示层转换
        （XZ.lang.conv 在简体档原样返回）。前台横幅是 DOM，由 lang.js 的观察器自己接。 */
     var disp = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
     var title = disp(o.title || '序字卡');
     var body = disp(clean(o.body));
     var data = notifDataOf(o);
+    data.at = at;
+    if (conv) {
+      data.route = conv.route;
+      data.conv = 1;
+      data.count = total;
+      if (!data.cid && conv.cid && conv.cid !== 'default') data.cid = conv.cid;
+    }
     /* 页面内 Notification 兜底（桌面浏览器 / 没有 SW 的环境）：点通知照旧聚焦并直达。 */
     function showViaPage(opts) {
       try {
@@ -699,20 +859,64 @@
     }
     function show(image, avatar) {
       if (!document.hidden) return false;
+      var finish = function (ok, finalTotal) {
+        if (ok && conv) convCommit(conv, at, now, Math.max(1, Number(finalTotal) || total));
+        else if (!ok) notifySuppress('系统通知发送失败', '已尝试 SW / 页面通道');
+        return !!ok;
+      };
       /* icon 走同一枚联系人头像（dataURL），不再固定画应用图标；badge 留给状态栏那枚单色图。 */
-      var opts = { body: body, icon: avatar || 'icon.svg', tag: tag, badge: 'icon.svg', data: data };
+      var opts = {
+        body: (total > 1 ? ('共 ' + total + ' 条新消息 · ' + body) : body),
+        icon: avatar || 'icon.svg', tag: tag, badge: 'icon.svg', data: data
+      };
       if (image) opts.image = image;
+      var page = function () { return finish(showViaPage(opts), total); };
       /* 手机浏览器（Chrome Android / 主屏 PWA）的页面 Notification 构造器会直接抛错，
          必须先走 Service Worker 的 showNotification；桌面浏览器也优先走它，点通知能回到页面。 */
       if (typeof navigator !== 'undefined' && navigator.serviceWorker
         && typeof navigator.serviceWorker.getRegistration === 'function') {
         swRegReady().then(function (reg) {
-          if (!reg || typeof reg.showNotification !== 'function') { showViaPage(opts); return; }
-          swShow(reg, title, opts).catch(function () { showViaPage(opts); });
-        }, function () { showViaPage(opts); });
+          if (!reg || typeof reg.showNotification !== 'function') { page(); return; }
+          var run = function () {
+            var doShow = function (swPrev, dup) {
+              /* 另一个标签页 / 窗口已经为同一条消息发过通知：直接跳过 */
+              if (dup) { notifySuppress('多标签去重', '同一条通知已由其它窗口发送'); return; }
+              var useTotal = conv ? ((Number(swPrev) || 0) + addCount) : 0;
+              var payload = {};
+              for (var k in opts) if (Object.prototype.hasOwnProperty.call(opts, k)) payload[k] = opts[k];
+              if (useTotal > 1) payload.body = '共 ' + useTotal + ' 条新消息 · ' + body;
+              try { payload.data = Object.assign({}, opts.data, { count: useTotal || opts.data.count }); } catch (e) {}
+              swShow(reg, title, payload).then(function () { finish(true, useTotal); }, function () { page(); });
+            };
+            if (!conv || typeof reg.getNotifications !== 'function') { doShow(0, false); return; }
+            var race = Promise.race([
+              Promise.resolve(reg.getNotifications()).catch(function () { return null; }),
+              new Promise(function (res) { setTimeout(function () { res(null); }, 180); })
+            ]);
+            race.then(function (list) {
+              if (!list) { doShow(prevLocal, false); return; }
+              var swPrev = 0, dup = false, found = false;
+              for (var i = 0; i < list.length; i++) {
+                var n = list[i];
+                var nd = (n && n.data && typeof n.data === 'object') ? n.data : {};
+                if (String(nd.route || '') !== conv.route) continue;
+                if (conv.route === 'chat' && String(nd.cid || 'default') !== conv.cid) continue;
+                if (Number(nd.at) === at) { dup = true; break; }
+                if (Number(nd.at) && now - Number(nd.at) > NOTIFY_MERGE_MS) continue;
+                found = true;
+                var c = Number(nd.count) || 0;
+                if (c > swPrev) swPrev = c;
+              }
+              /* 通知栏里已经没有该会话旧通知（用户划掉过）＝本地计数归零，别接着叠加 */
+              if (!found) convClear(conv.route, conv.cid === 'default' ? '' : conv.cid, 0);
+              doShow(swPrev, dup);
+            }, function () { doShow(prevLocal, false); });
+          };
+          withNotifyLock(run).catch(function () { page(); });
+        }, function () { page(); });
         return true;
       }
-      return showViaPage(opts);
+      return page();
     }
     /* 带图的通知要先把 IndexedDB 钥匙换成地址（异步），地址取不到就退回纯文字。
        这里**必须**用 idbGet（默认把图片 Blob 转回 data:），不能用 media.url 换出的
@@ -762,6 +966,9 @@
     hide: hideAll,
     dismissChat: dismissChat,
     dismissSrc: dismissSrc,
+    clearConv: function (route, cid, before) {
+      killConvSystemNotify(route, cid == null ? '' : cid, before == null ? Date.now() : before);
+    },
     /* 一条消息该走哪条通道，由这里统一判：
        'fg' 前台弹了 / 'bg' 后台弹了 / 'none' 后台没权限 / 'dup' 去重 /
        'off' 开关关着 / 'in-view' 正看着这条（会话级判据，见文件头 ②）。 */
@@ -836,6 +1043,8 @@
        信箱那条 action 例外（它要直达某一封，见 core.js），不接这一口。 */
     openChat: function (cid) {
       if (cid && XZ.switchContact) XZ.switchContact(cid);
+      /* 点通知进来了＝这条会话已看见：清掉计数与同会话通知栏残留 */
+      if (cid) killConvSystemNotify('chat', cid, Date.now());
       if (XZ.go) XZ.go('chuanxun');
     },
     /* 信件通知的落点（2026-12-14）：正文住在信箱，聊天里不一定有一行指针
@@ -845,6 +1054,7 @@
     openLetter: function (id) {
       id = String(id == null ? '' : id);
       if (!id) return false;
+      killConvSystemNotify('letter', '', Date.now());
       if (XZ.openLetterById) {
         try { XZ.openLetterById(id); return true; } catch (e) {}
       }
@@ -944,7 +1154,14 @@
         || typeof navigator.serviceWorker.addEventListener !== 'function') return;
       navigator.serviceWorker.addEventListener('message', function (ev) {
         var d = ev && ev.data;
-        if (!d || d.type !== 'xz:notify-click') return;
+        if (!d) return;
+        /* 用户手动划掉 / 关闭了系统通知：清掉这个会话的本地计数并刷新汇总 */
+        if (d.type === 'xz:notify-closed') {
+          convClear(String(d.route || ''), String(d.cid || ''), 0);
+          syncSummaryNotify(0);
+          return;
+        }
+        if (d.type !== 'xz:notify-click') return;
         var p = d.data || {};
         try {
           if (p.letter && XZ.notify.openLetter) XZ.notify.openLetter(p.letter);

@@ -72,16 +72,50 @@ function aiChainOK(src) {
   ok('AI 节目单提示词要求用全角竖线分隔（否则 chatTextOf 压换行会失效）',
     /句与句之间用一个全角竖线「｜」隔开/.test(radio) &&
     /句与句用全角竖线「｜」隔开连成一行/.test(radio));
+  const smartOK = (s) =>
+    /function showContext\(\)/.test(s) &&
+    /【最近聊过的原话/.test(s) &&
+    /var SHOW_ANGLES = \[/.test(s) &&
+    /【本期切入角度】/.test(s) &&
+    /【节目结构（仍按一条用｜隔开输出，不写段落标题）】/.test(s) &&
+    /主段 4~6 句：至少两句必须化用/.test(s) &&
+    /避开这些套话/.test(s) &&
+    /【上一期已经说过，这次别重复开场和意象】/.test(s) &&
+    /maxTokens: 1200/.test(s);
+  ok('智能化：真实原话采集 + 节目结构 + 禁套话 + 切入角度轮换 + 换一期避重', smartOK(radio));
+  ok('反向对照：复刻旧薄料提示词（只给 6 条统计句、无结构无避重），判据抓住',
+    !smartOK('function showUserPrompt(){var dl=dataLines(cid).slice(0,6);return "写8~12句"+dl.join(" ")}'));
   ok('未接通/群聊/失败都有状态提示，不静默假成功',
     radio.indexOf("aiStatus('群聊里没有单独的主播") >= 0 &&
     radio.indexOf('aiStatus(why, true)') >= 0 &&
     radio.indexOf("aiStatus('没生成出来：") >= 0);
   ok('CSS v476 样式段存在（AI 按钮整行 + 状态提示 + 错误态）',
     /v476 · 电台 AI 生成一期节目/.test(css) &&
-    /\.rd-page \.rd-airow #rdAiGen\{flex:1 1 0/.test(css) &&
+    /\.rd-page \.rd-airow #rdAiGen/.test(css) &&
     /\.rd-page \.rd-aihint\.is-err/.test(css));
-  ok('英译补齐：生成/换一期/开关/状态',
+  /* v509 · AI 节目卡：告别纯灰（反向对照：旧纯灰 tint + opacity 必须被抓） */
+  const aicardOK = (s) =>
+    /v509 · 电台 AI 节目卡/.test(s) &&
+    /\.rd-page \.rd-aibox\{[^}]*border-radius:16px/.test(s) &&
+    /\.rd-page \.rd-airow #rdAiGen\{[\s\S]{0,220}background:var\(--accent\)/.test(s) &&
+    /\.rd-page \.rd-airow #rdAiGen\.is-off,[\s\S]{0,120}opacity:1/.test(s) &&
+    /\.rd-page \.rd-aihd\{/.test(s) &&
+    /\.rd-page \.rd-aistate\.on\{/.test(s) &&
+    /html\[data-glass="1"\] :is\(\.rd-aibox\)/.test(s);
+  ok('CSS v509：玻璃承托 + 墨黑主角按钮 + 未接通不灰掉 + 状态徽标', aicardOK(css));
+  ok('反向对照：复刻旧纯灰 tint + disabled opacity:.5，v509 判据必须抓出',
+    !aicardOK('.rd-page .rd-airow #rdAiGen{flex:1 1 0;background:var(--tint)}' +
+      '.rd-btn:disabled{opacity:.5}'));
+  ok('HTML：AI 节目卡含卡头与状态徽标',
+    radio.indexOf('class="rd-aibox" id="rdAiBox"') >= 0 &&
+    radio.indexOf('id="rdAiBadge"') >= 0 &&
+    radio.indexOf('class="rd-aititle"') >= 0 &&
+    radio.indexOf("badge.classList.toggle('on', !off)") >= 0);
+  ok('英译补齐：生成/换一期/开关/状态/徽标',
     lang.indexOf("'✦ AI 生成一期节目': '✦ Generate an episode with AI'") >= 0 &&
+    lang.indexOf("'✦ 接通后可生成': '✦ Connect to generate'") >= 0 &&
+    lang.indexOf("'✦ 主播现写': '✦ Host writes live'") >= 0 &&
+    lang.indexOf("'待接通': 'Not connected'") >= 0 &&
     lang.indexOf("'换一期': 'New episode'") >= 0 &&
     lang.indexOf("'开播自动生成 · 开': 'Auto-generate · on'") >= 0 &&
     lang.indexOf("'开播自动生成 · 关': 'Auto-generate · off'") >= 0);
@@ -191,14 +225,56 @@ function aiChainOK(src) {
       var g=document.querySelector('#rdAiGen');
       return g.disabled===true && document.querySelector('#rdAiHint').textContent.indexOf('API Key')>=0;
     })()`));
+    /* v509 视觉：AI 卡有玻璃承托、按钮不再纯灰也不再 opacity:.5、徽标待接通 */
+    const visualProbe = `(function(){
+      var box=document.querySelector('#rdAiBox'), g=document.querySelector('#rdAiGen'), b=document.querySelector('#rdAiBadge');
+      var bs=getComputedStyle(box), gs=getComputedStyle(g);
+      function lum(c){var m=(c||'').match(/[\\d.]+/g);if(!m||m.length<3)return -1;return (+m[0])*0.299+(+m[1])*0.587+(+m[2])*0.114;}
+      return JSON.stringify({
+        cardBg:bs.backgroundColor, cardRadius:bs.borderRadius,
+        btnBg:gs.backgroundColor, btnFg:gs.color, btnOpacity:gs.opacity, btnH:g.getBoundingClientRect().height,
+        badge:b.textContent, badgeOn:b.classList.contains('on'),
+        contrast:Math.abs(lum(gs.backgroundColor)-lum(gs.color))
+      });
+    })()`;
+    const vOff = JSON.parse(await ev(visualProbe));
+    ok('视觉：AI 卡玻璃承托（16px 圆角 + 非透底），按钮不灰掉（opacity=1、非 #f4f4f5、≥44px）',
+      vOff.cardBg !== 'rgba(0, 0, 0, 0)' && vOff.cardRadius === '16px' &&
+      vOff.btnOpacity === '1' && vOff.btnBg !== 'rgb(244, 244, 245)' && vOff.btnH >= 44 &&
+      vOff.badge === '待接通' && !vOff.badgeOn, JSON.stringify(vOff));
+    /* 反向对照：注入旧纯灰 + opacity:.5 规则，视觉判据必须抓出 */
+    await ev(`(function(){var s=document.createElement('style');s.id='__oldAiStyle';s.textContent=
+      '.rd-page .rd-aibox{background:transparent!important;border:0!important}' +
+      '.rd-page .rd-airow #rdAiGen{background:var(--tint)!important;opacity:.5!important}';
+      document.head.appendChild(s);return 1})()`);
+    const vRev = JSON.parse(await ev(visualProbe));
+    ok('反向对照：复刻旧纯灰按钮 + 透明无卡，视觉判据抓住',
+      !(vRev.cardBg !== 'rgba(0, 0, 0, 0)' && vRev.btnOpacity === '1' && vRev.btnBg !== 'rgb(244, 244, 245)'),
+      JSON.stringify({ cardBg: vRev.cardBg, btnBg: vRev.btnBg, btnOpacity: vRev.btnOpacity }));
+    await ev(`(function(){var s=document.getElementById('__oldAiStyle');if(s)s.remove();return 1})()`);
 
     console.log('\n[2] 运行期：生成 / 缓存 / 换一期');
+    /* 预置真实聊天原话，用来量「AI 是否真的吃进了具体素材」 */
+    await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.data.chats=XZ.data.chats||{};
+      XZ.data.chats[cid]=XZ.data.chats[cid]||{};
+      XZ.data.chats[cid].msgs=[
+        {from:'me',text:'今天把阳台那盆薄荷搬进屋了，叶子被风吹得歪歪的',t:Date.now()-60000,kind:'text'},
+        {from:'ta',text:'我下午路过那家店，看见你上次提的玻璃杯还在货架上',t:Date.now()-30000,kind:'text'}
+      ];
+      return 1;
+    })()`);
     await stubChat(S0);
     await ev(`document.dispatchEvent(new Event('xz:data'));1`); await sleep(80);
     ok('接通后生成按钮可用、提示改写', await ev(`(function(){
       var g=document.querySelector('#rdAiGen');
       return g.disabled===false && document.querySelector('#rdAiHint').textContent.indexOf('现写一期')>=0;
     })()`));
+    const vOn = JSON.parse(await ev(visualProbe));
+    ok('视觉：接通后墨黑主角按钮（深底浅字对比≥80、徽标亮起「可现写」）',
+      vOn.btnBg !== 'rgb(244, 244, 245)' && vOn.contrast >= 80 &&
+      vOn.badge === '可现写' && vOn.badgeOn, JSON.stringify(vOn));
 
     await ev(`document.querySelector('#rdAiGen').click();1`);
     if (!await waitFor(`window.__aiCalls===1 && document.querySelector('#rdAiGen').textContent.indexOf('生成中')<0`, 8000)) throw new Error('生成没回来');
@@ -214,11 +290,30 @@ function aiChainOK(src) {
     ok('点生成→chat 调用 1 次、节目单换成 AI 的 8 句', gen.calls === 1 && gen.hasFirst && gen.n === 8, JSON.stringify(gen));
     ok('节目单缓存落地（当天该台一份、8 句）', gen.cacheN === 8, JSON.stringify(gen));
     ok('系统提示词带全角竖线分隔要求', gen.sys === true);
+    const u1 = await ev(`window.__aiMsgs[1].content`);
+    ok('智能化：真实聊天原话（具体物件/动作）+ 切入角度进提示词，不再是统计句',
+      u1.indexOf('薄荷') >= 0 && u1.indexOf('玻璃杯') >= 0 &&
+      u1.indexOf('【最近聊过的原话') >= 0 && u1.indexOf('【本期切入角度】') >= 0 &&
+      u1.indexOf('已经说了') < 0, u1.slice(0, 120));
 
     await ev(`document.querySelector('#rdAiRedo').click();1`);
     if (!await waitFor(`window.__aiCalls===2`, 8000)) throw new Error('换一期没调 chat');
     await sleep(100);
     ok('换一期→重新调接口（第 2 次）', await ev(`window.__aiCalls===2`));
+    const u2 = await ev(`window.__aiMsgs[1].content`);
+    const a1 = (u1.match(/【本期切入角度】([^\n]+)/) || [])[1];
+    const a2 = (u2.match(/【本期切入角度】([^\n]+)/) || [])[1];
+    ok('换一期→切入角度轮换 + 附上一期开场避重',
+      !!a1 && !!a2 && a1 !== a2 &&
+      u2.indexOf('【上一期已经说过，这次别重复开场和意象】') >= 0 &&
+      u2.indexOf('深夜里灯还亮着') >= 0, a1 + ' → ' + a2);
+    /* 反向对照：抽掉真实聊天原话后，提示词里不再出现那些具体细节 */
+    await ev(`(function(){var cid=XZ.contactId();XZ.data.chats[cid].msgs=[];return 1})()`);
+    await ev(`document.querySelector('#rdAiRedo').click();1`);
+    if (!await waitFor(`window.__aiCalls===3`, 8000)) throw new Error('反向对照换一期没调 chat');
+    const u3 = await ev(`window.__aiMsgs[1].content`);
+    ok('反向对照：清空聊天原话后，提示词不再带那些具体细节',
+      u3.indexOf('薄荷') < 0 && u3.indexOf('玻璃杯') < 0);
 
     console.log('\n[3] 运行期：当天缓存不重调 + 三种分隔符');
     await stubChat(S1);  // 重置计数，回电台不该调（缓存命中）

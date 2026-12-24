@@ -56,8 +56,9 @@ ok('ask.js 有题库答案存字卡库的常量与出入口',
   /XZ\.askBankToCards\s*=/.test(askSrc));
 ok('ask.js 列表行给单选/多选挂「存字卡」按钮（组上带 data-bankcard / 文案）',
   /canCard[\s\S]{0,80}data-bankcard/.test(askSrc) || /data-bankcard[\s\S]{0,80}存字卡/.test(askSrc));
-ok('ask.js 只认单选/多选（choice / multi）且两个口径一致',
-  /function cardableItem\(x\)[\s\S]{0,120}x\.type !== 'choice' && x\.type !== 'multi'/.test(askSrc) &&
+ok('ask.js 按原题型认单选/多选（被换成文字题也认原选项），且两个口径一致',
+  /function cardOrigType\(x\)[\s\S]{0,160}t === 'choice' \|\| t === 'multi'/.test(askSrc) &&
+  /function cardableItem\(x\) \{[\s\S]{0,120}cardOrigType\(x\)/.test(askSrc) &&
   /function bankCardable\(it\) \{ return cardableItem\(it\); \}/.test(askSrc));
 ok('ask.js 摊开只读答案带每句「存」与「全部存进字卡库」',
   /data-bankoptcard/.test(askSrc) && /data-bankopti/.test(askSrc) &&
@@ -305,19 +306,21 @@ const server = http.createServer((req, res) => {
       var q2=XZ.push('me','历史多选：吃什么？',{ kind:'ask', ask:{ type:'multi', opts:['历史面条','历史米饭','历史粥'], max:2, status:'waiting', dueAt:0 } },cid);
       var q3=XZ.push('me','历史文字：说一句',{ kind:'ask', ask:{ type:'text', opts:[], status:'waiting', dueAt:0 } },cid);
       var qt=XZ.push('ta','TA 的反问单选？',{ kind:'ask', ask:{ type:'choice', by:'ta', opts:['TA答甲','TA答乙'], status:'waiting', dueAt:0 } },cid);
-      var sv=XZ.push('me','问卷 · 3 题：历史问卷',{ kind:'survey', survey:{
+      var qchg=XZ.push('me','历史改文字：原单选？',{ kind:'ask', ask:{ type:'text', fromType:'choice', changed:'text', opts:['改前甲','改前乙'], status:'answered', pickIdx:0, dueAt:0 } },cid);
+      var sv=XZ.push('me','问卷 · 4 题：历史问卷',{ kind:'survey', survey:{
         by:'me',
         qs:[
           { type:'choice', text:'历史问卷颜色？', opts:['历史红','历史蓝'], max:3 },
           { type:'multi', text:'历史问卷水果？', opts:['历史苹果','历史香蕉','历史梨'], max:2 },
-          { type:'text', text:'历史问卷感想？', opts:[], max:null }
+          { type:'text', text:'历史问卷感想？', opts:[], max:null },
+          { type:'text', fromType:'choice', changed:'text', text:'历史问卷改问？', opts:['历史感想甲','历史感想乙'], max:null }
         ],
-        answers:[null,null,null], status:'waiting', gapMs:5000
+        answers:[null,null,null,null], status:'waiting', gapMs:5000
       } },cid);
       XZ.touch();
-      return { q1:q1.id, q2:q2.id, q3:q3.id, qt:qt.id, sv:sv.id };
+      return { q1:q1.id, q2:q2.id, q3:q3.id, qt:qt.id, qchg:qchg.id, sv:sv.id };
     })()`);
-    ok('打底：历史里 4 条单题 + 1 份 3 题问卷', !!(hseed.q1 && hseed.q2 && hseed.q3 && hseed.qt && hseed.sv), hseed);
+    ok('打底：历史里 5 条单题 + 1 份 4 题问卷', !!(hseed.q1 && hseed.q2 && hseed.q3 && hseed.qt && hseed.qchg && hseed.sv), hseed);
 
     await ev(`XZ.closeSheet(); XZ.Ask.history(); true`);
     for (let i = 0; i < 30 && !(await has('#askHistList')); i++) await sleep(100);
@@ -330,6 +333,7 @@ const server = http.createServer((req, res) => {
       open(${JSON.stringify(hseed.q2)});
       open(${JSON.stringify(hseed.q3)});
       open(${JSON.stringify(hseed.qt)});
+      open(${JSON.stringify(hseed.qchg)});
       open(${JSON.stringify(hseed.sv)});
       function hasCard(id){
         var item=list.querySelector('.dvhist-item:not(.dvhist-sub):has([data-exp="'+id+'"])');
@@ -343,28 +347,29 @@ const server = http.createServer((req, res) => {
         q2: hasCard(${JSON.stringify(hseed.q2)}),
         q3: hasCard(${JSON.stringify(hseed.q3)}),
         qt: hasCard(${JSON.stringify(hseed.qt)}),
+        qchg: hasCard(${JSON.stringify(hseed.qchg)}),
         sv: hasCard(${JSON.stringify(hseed.sv)})
       };
-      /* 展开问卷子题行：单选子题有「存字卡」，文字子题没有。 */
-      var svItem=null;
-      for (var j=0;j<items.length;j++){ if(items[j].querySelector('[data-exp="'+${JSON.stringify(hseed.sv)}+'"]')) svItem=items[j]; }
-      if (svItem) {
-        var sub0=svItem.querySelector('[data-exp="${hseed.sv}#0"]');
-        if (sub0) sub0.click();
-        var sub2=svItem.querySelector('[data-exp="${hseed.sv}#2"]');
-        if (sub2) sub2.click();
-        svItem = document.querySelector('.dvhist-item.svygrp.open') || svItem;
-        var b0=document.querySelector('[data-histcard="${hseed.sv}#0"]');
-        var b2=document.querySelector('[data-histcard="${hseed.sv}#2"]');
-        r.sub0=b0?b0.textContent:null; r.sub2=!!b2;
-      }
+      /* 展开问卷子题行：单选/原单选改问有「存字卡」，纯文字子题没有。
+         ⚠ 每次点子行都会整表重画，重新查一次，别在旧节点上接着点。 */
+      var sub0=document.querySelector('#askHistList [data-exp="${hseed.sv}#0"]');
+      if (sub0) sub0.click();
+      var sub2=document.querySelector('#askHistList [data-exp="${hseed.sv}#2"]');
+      if (sub2) sub2.click();
+      var sub3=document.querySelector('#askHistList [data-exp="${hseed.sv}#3"]');
+      if (sub3) sub3.click();
+      var b0=document.querySelector('#askHistList [data-histcard="${hseed.sv}#0"]');
+      var b2=document.querySelector('#askHistList [data-histcard="${hseed.sv}#2"]');
+      var b3=document.querySelector('#askHistList [data-histcard="${hseed.sv}#3"]');
+      r.sub0=b0?b0.textContent:null; r.sub2=!!b2; r.sub3=b3?b3.textContent:null;
       return r;
     })()`);
-    ok('历史单题展开：单选/多选/反问单选都有「存字卡」，文字题没有',
+    ok('历史单题展开：单选/多选/反问单选/被改成文字的原单选都有「存字卡」，纯文字题没有',
       hBtns.q1 && hBtns.q1.t === '存字卡' && hBtns.q2 && hBtns.q2.t === '存字卡' &&
-      hBtns.qt && hBtns.qt.t === '存字卡' && !hBtns.q3, hBtns);
-    ok('问卷组展开：「整份存字卡」在位；子题里单选有「存字卡」、文字子题没有',
-      hBtns.sv && hBtns.sv.t === '整份存字卡' && hBtns.sub0 === '存字卡' && !hBtns.sub2, hBtns);
+      hBtns.qt && hBtns.qt.t === '存字卡' && hBtns.qchg && hBtns.qchg.t === '存字卡' && !hBtns.q3, hBtns);
+    ok('问卷组展开：「整份存字卡」在位；子题里单选/原单选改问有「存字卡」、纯文字子题没有',
+      hBtns.sv && hBtns.sv.t === '整份存字卡' && hBtns.sub0 === '存字卡' && !hBtns.sub2 &&
+      hBtns.sub3 === '存字卡', hBtns);
 
     const hSave1 = await ev(`(function(){
       var btn=document.querySelector('#askHistList [data-histcard="${hseed.q1}"]');
@@ -401,15 +406,24 @@ const server = http.createServer((req, res) => {
     })()`);
     ok('TA 反问单选的答案也能存（历史记录一视同仁）', hSaveQt.has && /新增 2 句/.test(hSaveQt.toast || ''), hSaveQt);
 
+    const hSaveChg = await ev(`(function(){
+      var btn=document.querySelector('#askHistList [data-histcard="${hseed.qchg}"]');
+      if (btn) btn.click();
+      var g=XZ.groups().filter(function(g){ return g.name==='题库答案'; })[0];
+      return { has:g?['改前甲','改前乙'].every(function(x){return g.cards.indexOf(x)>=0;}):false, toast:${lastToast} };
+    })()`);
+    ok('被答题换题型改成文字题的历史原单选，仍能存回原来的两个答案',
+      hSaveChg.has && /新增 2 句/.test(hSaveChg.toast || ''), hSaveChg);
+
     const hSaveSvy = await ev(`(function(){
       var btn=document.querySelector('#askHistList [data-histcard="${hseed.sv}"]');
       if (btn) btn.click();
       var g=XZ.groups().filter(function(g){ return g.name==='题库答案'; })[0];
       return { cards:g?g.cards.slice(-12):[], toast:${lastToast} };
     })()`);
-    ok('问卷「整份存字卡」：单选+多选 5 句全进，文字题不进',
-      ['历史红','历史蓝','历史苹果','历史香蕉','历史梨'].every(function (x) { return hSaveSvy.cards.indexOf(x) >= 0; }) &&
-      /新增 5 句/.test(hSaveSvy.toast || '') && hSaveSvy.cards.indexOf('历史问卷感想？') < 0, hSaveSvy);
+    ok('问卷「整份存字卡」：单选+多选+改问原选项共 7 句全进，纯文字子题不进',
+      ['历史红','历史蓝','历史苹果','历史香蕉','历史梨','历史感想甲','历史感想乙'].every(function (x) { return hSaveSvy.cards.indexOf(x) >= 0; }) &&
+      /新增 7 句/.test(hSaveSvy.toast || '') && hSaveSvy.cards.indexOf('历史问卷感想？') < 0, hSaveSvy);
 
     const hSaveSub = await ev(`(function(){
       var row=document.querySelector('#askHistList [data-exp="${hseed.sv}#1"]');
@@ -438,7 +452,7 @@ const server = http.createServer((req, res) => {
     const hPool = await ev(`(function(){
       var cid=${JSON.stringify(cid)};
       var p=XZ.pool('main', cid, cid);
-      var want=['历史公园','历史商场','历史在家','历史面条','历史米饭','历史粥','TA答甲','TA答乙','历史红','历史蓝','历史苹果','历史香蕉','历史梨'];
+      var want=['历史公园','历史商场','历史在家','历史面条','历史米饭','历史粥','TA答甲','TA答乙','改前甲','改前乙','历史红','历史蓝','历史苹果','历史香蕉','历史梨','历史感想甲','历史感想乙'];
       return { hit:want.filter(function(x){return p.indexOf(x)>=0;}).length, total:want.length };
     })()`);
     ok('历史存进来的答案全部进公用主字卡池（聊天可用）', hPool.hit === hPool.total, hPool);
@@ -453,7 +467,29 @@ const server = http.createServer((req, res) => {
     })()`);
     ok('320 宽：历史展开动作条换行不横溢', hNarrow.ok && !hNarrow.over, hNarrow);
 
-    console.log('\n[I] 控制台');
+    console.log('\n[I] 自定义抽屉下新建「题库答案」也直接进聊天池');
+    const drawerJoin = await ev(`(function(){
+      var cid=${JSON.stringify(cid)};
+      var old=null;
+      XZ.groups().forEach(function(g){ if(!old && g.name==='题库答案') old=g; });
+      if (old) XZ.delGroup(old.id);
+      var d=XZ.drawerNew('public','只装题库');
+      XZ.drawerSet('public', d.id, { groups: [] });
+      XZ.drawerActivate('public', d.id);
+      var before=XZ.pool('main', cid, cid).length;
+      var r=XZ.askBankToCards(cid, ${JSON.stringify(seed.a)});
+      var g=XZ.groups().filter(function(x){ return x.name==='题库答案'; })[0];
+      var dw=XZ.drawerById('public', d.id);
+      var p=XZ.pool('main', cid, cid);
+      return { before:before, ok:r&&r.ok, added:r&&r.added,
+        inDrawer:!!(g && dw && dw.groups.indexOf(g.id)>=0),
+        pooled:['火锅','烧烤','沙拉'].every(function(x){ return p.indexOf(x)>=0; }) };
+    })()`);
+    ok('切到自定义空抽屉时，新保存自动建组并挂进该抽屉、答案仍进主字卡池',
+      drawerJoin.before === 0 && drawerJoin.ok && drawerJoin.added === 3 &&
+      drawerJoin.inDrawer && drawerJoin.pooled, drawerJoin);
+
+    console.log('\n[J] 控制台');
     ok('零控制台异常', exceptions.length === 0, exceptions.slice(0, 5));
 
     console.log('\n----------------------------');

@@ -148,6 +148,8 @@ function ok(name, cond, extra) {
     console.log('\n=== 聊天页「抽字卡」抽屉（就地面板）：随机抽取四屉 × 两种模式 ===');
     /* 冷启动一律落回聊天页（2026-11-20 boot 抹 hash）——先落聊天，再站内切进联系人页 */
     await nav('#/home', '.view.cx');
+    /* 2026-12-24 起抽取冷却出厂 0（无冷却）；本支仍量手填 10 分那条老路。 */
+    await ev(`XZ.data.settings.drawCoolMin=10; XZ.save();`);
     await ev(`location.hash = '#/profile?cid=c0'`);
     for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.view.pfpage')`).catch(() => false)); i++) await sleep(150);
     ok('【反向对照】联系人页快捷入口里已没有「字卡」页签（抽屉只住在聊天里）',

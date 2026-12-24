@@ -138,6 +138,21 @@ public class XzWidgetProvider extends AppWidgetProvider {
     }
 
     static String contactIndex(Context ctx) { return prefs(ctx).getString(KEY_CONTACTS, "[]"); }
+
+    /** 清除全部数据（2026-12-24 红米 K70）：把原生 prefs 里缓存的旧联系人头像、
+        最后一句与联系人索引一起擦掉，并刷新桌面小组件回到默认占位。 */
+    static void clear(Context ctx) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            SharedPreferences.Editor e = p.edit();
+            e.remove(KEY_PAYLOAD).remove(KEY_CONTACTS);
+            for (String k : new java.util.HashSet<>(p.getAll().keySet())) {
+                if (k.startsWith(PAYLOAD_PREFIX)) e.remove(k);
+            }
+            e.apply();
+        } catch (Throwable ignored) {}
+        try { push(ctx); } catch (Throwable ignored) {}
+    }
     /* 2026-12-01：删掉没人调的 payloadFor(ctx, cid)。小组件的正文由 push() 自己读
        PAYLOAD_PREFIX，外面没有第二个读口；留着容易被当成「小组件可以按 cid 取正文」的 API。 */
     static void bind(Context ctx, int widgetId, String cid) {

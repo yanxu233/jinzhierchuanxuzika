@@ -78,11 +78,12 @@
   /* 2026-12-23：小玩意扩到十二册——原五册小互动 + 一册精神体 + 三册健康提醒 + 三册场景互动（红包/礼物/外卖）。
      场景三册的预设组可带 dir 标记（send/in/out/me），抽取时按方向取；用户自添的组不分方向。
      精神体册的预设组带 dirs（common:* / cat:* 等分类），用户在自添组上可选 dir。
-     2026-12-24：健康提醒再加护眼 / 伸展肩颈 / 深呼吸三册（共十五册）。 */
-  var TOY_KINDS = ['heart', 'paper', 'bubble', 'fire', 'rua', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath'];
+     2026-12-24：健康提醒再加护眼 / 伸展肩颈 / 深呼吸三册；同日再加撒星星 / 飘花瓣 / 飞吻三册（共十八册）。 */
+  var TOY_KINDS = ['heart', 'paper', 'bubble', 'fire', 'rua', 'star', 'petal', 'kiss', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath'];
   var toyFreqPending = false;   /* 老档小玩意频率迁移待落盘（readArchive 标记，XZ.load 尾落一次） */
   var callFreqPending = false;  /* 老档通话频率 / 换档几率迁移待落盘（readArchive 标记，XZ.load 尾落一次） */
-  var TOY_NAMES = { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体', spirit: '精神体',
+  var TOY_NAMES = { heart: '撒爱心', paper: '纸飞机', bubble: '吹泡泡', fire: '放烟花', rua: '揉精神体',
+    star: '撒星星', petal: '飘花瓣', kiss: '飞吻', spirit: '精神体',
     rp: '红包', gift: '礼物', takeout: '外卖',
     move: '起来活动', water: '喝水', meal: '吃饭',
     eyes: '护眼', stretch: '伸展肩颈', breath: '深呼吸' };
@@ -118,7 +119,7 @@
       misc: { status: [], statusPreset: { use: true, off: {}, names: {} } },
       /* 小玩意字卡库（2026-12-16）：五种小互动各一册；系统预设本体住 window.SEED_TOY，
          存档只记停用/改名（toyPreset），自己加/上传的字卡住 toy[kind]。 */
-      toy: { heart: [], paper: [], bubble: [], fire: [], rua: [], spirit: [], rp: [], gift: [], takeout: [], move: [], water: [], meal: [], eyes: [], stretch: [], breath: [] },
+      toy: { heart: [], paper: [], bubble: [], fire: [], rua: [], star: [], petal: [], kiss: [], spirit: [], rp: [], gift: [], takeout: [], move: [], water: [], meal: [], eyes: [], stretch: [], breath: [] },
       toyPreset: { use: true, off: {}, names: {}, kindOff: {} },
       /* 日程字卡库（2026-11-20 按 mochi 寻踪字卡库重排）：两本书 × 三类 × 分组，
          形状 { v, pub:{place:[{id,name,cards}]}, own:{c0:{...}} }。
@@ -391,13 +392,18 @@
            0＝只在聊天页点「正在输入」三点时手动打开。多条回复只在第一条前播一次。 */
         cardSearchAutoOn: true,
         cardSearchPct: 25,
-        cardSearchCoolMin: 10,
-        /* 抽取冷却（2026-12-08，用户：「全部类似机制功能……更改为无冷却」）：
+        cardSearchCoolMin: 0,
+        /* 抽取冷却（2026-12-08，用户：「全部类似机制功能……更改为无冷却」；
+           2026-12-24：「关于全站联系人抽内容的10分钟冷却，都改成无冷却，但是可以手动
+           设置冷却。放在回复设置里」→ 出厂改为 0＝无冷却，仍可在回复设置里手填分钟）：
            字卡抽屉四屉／表情包【想收到】三类／商场与外卖的「现在正合适」
-           共用这一格，单位分钟；0＝不冷却（抽完可以马上再抽）。出厂 10 分钟。
+           共用这一格，单位分钟；0＝不冷却（抽完可以马上再抽）。出厂 0。
            这是**这台设备**的账（整本 settings，不分联系人、不进 byCid）——
            四族抽取的规矩本来就一样，别各留一份造成「改了一处、别处还是 10 分」。 */
-        drawCoolMin: 10,
+        drawCoolMin: 0,
+        /* 抽内容冷却默认改无冷却的一次性迁移记号（2026-12-24）：老档里停在旧出厂
+           10 分钟的三格由 noCoolBoot 迁到 0 后写 true，之后用户自己手填 10 不再被改。 */
+        nocoolDef: false,
         /* 新消息提醒两枚开关（言字卡 deskPopup / bgNotify 同口径，各管各的）：
            deskPop  = 桌面前台通知弹窗（页面开着时顶部横幅），默认开＝与加开关前逐字相同；
            bgNotify = 浏览器后台通知弹窗（切后台时系统通知），默认关＝要用户主动给权限。
@@ -569,6 +575,18 @@
         fireTaOn: true,
         fireGapMin: 90,
         firePct: 10,
+        /* 撒星星 / 飘花瓣 / 飞吻（2026-12-24，js/sparks.js）：与爱心/烟花同一副机制；
+           starTaOn/petalTaOn/kissTaOn 是权限中心三枚（按人可关），间隔分钟与概率按人各记，
+           0＝从不放（TA 回话那一路也一起停）。 */
+        starTaOn: true,
+        starGapMin: 60,
+        starPct: 15,
+        petalTaOn: true,
+        petalGapMin: 60,
+        petalPct: 15,
+        kissTaOn: true,
+        kissGapMin: 90,
+        kissPct: 10,
         /* TA 揉你的精神体（2026-12-07，js/ta-rua.js）：聊天页里偶尔伸手揉一揉**你的**
            那只精神体（爪印、呼噜圈、几枚小爱心），聊天里落一条带原因的系统消息。
            taRuaOn 是权限中心那一枚（按人可关）；ruaGapMin 是隔多久掷一次（分钟，
@@ -624,10 +642,10 @@
              durMin~durMax  每一次露相持续多久（分钟）；
              quotePct 全天都可能：TA 回话改成「引用别处的话」的概率（每轮掷）；
              leakPct  全天都可能：TA 把别处的一段转给当前会话的概率（每轮掷）；
-             leakCoolMin  引用/转来两次之间至少隔几分钟（0＝不限）。
+             leakCoolMin  引用/转来两次之间至少隔几分钟（0＝无冷却，出厂 0）。
            设定与判定在 core 的 XZ.watchCfg/watchSet/watchTick；
            串话的取词与落卡在 view-chuanxun（那边的可引白名单与计账都在）。 */
-        watch: { on: true, pct: 25, minMin: 30, maxMin: 120, durMin: 5, durMax: 15, quotePct: 40, leakPct: 25, leakCoolMin: 10 },
+        watch: { on: true, pct: 25, minMin: 30, maxMin: 120, durMin: 5, durMax: 15, quotePct: 40, leakPct: 25, leakCoolMin: 0 },
         /* TA 主动开口（言字卡 as*「主动发送」同口径）：没人理他也会按
            minMin~maxMin 分钟排一次钟，到点掷 pct，中了自己说 minN~maxN 条。
            钟在 core.js 的 XZ.asTick（mailTick 同骨架），时刻记 data.asAt[cid]
@@ -1635,7 +1653,7 @@
         d.toy = Object.assign(d.toy || {}, raw.toy);
       }
       if (!d.toy || typeof d.toy !== 'object' || Array.isArray(d.toy)) {
-        d.toy = { heart: [], paper: [], bubble: [], fire: [], rua: [], spirit: [], rp: [], gift: [], takeout: [], move: [], water: [], meal: [], eyes: [], stretch: [], breath: [] };
+        d.toy = { heart: [], paper: [], bubble: [], fire: [], rua: [], star: [], petal: [], kiss: [], spirit: [], rp: [], gift: [], takeout: [], move: [], water: [], meal: [], eyes: [], stretch: [], breath: [] };
       }
       if (!d.toyPreset || typeof d.toyPreset !== 'object' || Array.isArray(d.toyPreset)) {
         d.toyPreset = { use: true, off: {}, names: {}, kindOff: {} };
@@ -1988,6 +2006,33 @@
           Object.keys(by).forEach(function (k) { fixMode(by[k]); });
         }
         if (hit) callFreqPending = true;
+      } catch (e) {}
+    })();
+    /* 联系人抽内容的 10 分钟冷却改成默认无冷却（2026-12-24 用户：「关于全站联系人
+       抽内容的10分钟冷却，都改成无冷却，但是可以手动设置冷却。放在回复设置里」）：
+       老档里还停在旧出厂值 10 的三格（抽取冷却 / 翻字卡自动翻开冷却 / 监视引用转来
+       冷却，含 byCid 里复制过去的那份）一次性挪到 0；用户自己改成别的数的不碰。
+       本机一次性记号放 localStorage，与上面几只 Boot 同口径。 */
+    (function noCoolBoot() {
+      try {
+        var S = d.settings;
+        if (!S || typeof S !== 'object') return;
+        if (S.nocoolDef) return;
+        if (Number(S.drawCoolMin) === 10) S.drawCoolMin = 0;
+        if (Number(S.cardSearchCoolMin) === 10) S.cardSearchCoolMin = 0;
+        if (S.watch && typeof S.watch === 'object' && Number(S.watch.leakCoolMin) === 10) {
+          S.watch.leakCoolMin = 0;
+        }
+        var by = S.byCid;
+        if (by && typeof by === 'object') {
+          Object.keys(by).forEach(function (cid) {
+            var o = by[cid];
+            if (!o || typeof o !== 'object') return;
+            if (Number(o.cardSearchCoolMin) === 10) o.cardSearchCoolMin = 0;
+          });
+        }
+        S.nocoolDef = true;
+        callFreqPending = true;
       } catch (e) {}
     })();
     /* 主档没读到（被清了/写坏了）＝这一局有资格走快照兜底（见 SNAP 段注释）。 */
@@ -2480,8 +2525,10 @@
     'bubGapMin', 'bubPct', 'taPaperOn', 'paperGapMin', 'paperPct',
     /* 日程自动更新与 TA 抽字符的频率/概率（2026-12-18）：也按人各记。 */
     'dlGapMin', 'dlGapMax', 'dlPushPct', 'glyphGapMin', 'glyphGapMax', 'glyphDaily', 'glyphDecoPct',
-    /* 爱心/烟花（2026-12-07，js/sparks.js）：开关、间隔与概率都按人各记。 */
+    /* 爱心/烟花（2026-12-07，js/sparks.js）与撒星星/飘花瓣/飞吻（2026-12-24）：
+       开关、间隔与概率都按人各记。 */
     'heartTaOn', 'heartGapMin', 'heartPct', 'fireTaOn', 'fireGapMin', 'firePct',
+    'starTaOn', 'starGapMin', 'starPct', 'petalTaOn', 'petalGapMin', 'petalPct', 'kissTaOn', 'kissGapMin', 'kissPct',
     /* TA 揉你的精神体（2026-12-07，js/ta-rua.js）：同样按人各记。 */
     'taRuaOn', 'ruaGapMin', 'ruaPct',
     /* TA 自动换状态（2026-12-15）：间隔区间与播到聊天概率，按人各记。 */
@@ -2521,12 +2568,13 @@
     XZ.data.settings.byCid[cid][key] = value;
   };
   /* 抽取冷却（2026-12-08，用户：「关于圈起来的功能的全部类似机制功能，
-     需要设置可以取消 10 分钟冷却……更改为无冷却」）：
+     需要设置可以取消 10 分钟冷却……更改为无冷却」；2026-12-24 起出厂默认
+     改成 0＝无冷却，回复设置里仍可手填分钟）：
      字卡抽屉四屉／表情包【想收到】三类／商场与外卖的「现在正合适」共用
      settings.drawCoolMin（分钟，0＝不冷却）。面板里的「还剩几秒／能不能再抽」
      全走这一处，别各自去读 CD_DRAW_COOL 那一族常量——那些只留作出厂值
-     （量具仍按它们断言出厂 10 分钟）。 */
-  XZ.DRAW_COOL_DEFAULT_MIN = 10;
+     （现在出厂是 0）。 */
+  XZ.DRAW_COOL_DEFAULT_MIN = 0;
   XZ.drawCoolMin = function () {
     var s = XZ.data && XZ.data.settings;
     var v = s ? s.drawCoolMin : null;
@@ -3697,6 +3745,10 @@
        两条独立的行——各自有间隔与概率（回复设置里调），这里只管开/关。 */
     { id: 'heartTa',   group: 'initiative', name: 'TA 放爱心',         desc: '聊天里偶尔撒一把小爱心，飘到你这边',     go: { p: 'rp', tab: 'chat', a: 'TA 放爱心' }, key: 'heartTaOn' },
     { id: 'fireTa',    group: 'initiative', name: 'TA 放烟花',         desc: '聊天里偶尔放一发小烟花',               go: { p: 'rp', tab: 'chat', a: 'TA 放烟花' }, key: 'fireTaOn' },
+    /* 撒星星 / 飘花瓣 / 飞吻（2026-12-24，js/sparks.js）：与爱心/烟花同一副骨架。 */
+    { id: 'starTa',    group: 'initiative', name: 'TA 撒星星',         desc: '聊天里偶尔撒一把小星星，带一点闪烁',     go: { p: 'rp', tab: 'chat', a: 'TA 撒星星' }, key: 'starTaOn' },
+    { id: 'petalTa',   group: 'initiative', name: 'TA 飘花瓣',         desc: '聊天里偶尔飘几片花瓣过来',             go: { p: 'rp', tab: 'chat', a: 'TA 飘花瓣' }, key: 'petalTaOn' },
+    { id: 'kissTa',    group: 'initiative', name: 'TA 飞吻',           desc: '聊天里偶尔飞一个吻过来，配一声轻啵',     go: { p: 'rp', tab: 'chat', a: 'TA 飞吻' }, key: 'kissTaOn' },
     /* TA 揉你的精神体（2026-12-07，js/ta-rua.js）：「揉一揉」那一页只有你自己动手，
        这一枚补上 TA 的那一手——偶尔伸手揉你的精神体；间隔与概率在回复设置里调。 */
     { id: 'ruaTa',     group: 'initiative', name: 'TA 揉你的精神体',   desc: '聊天里偶尔伸手揉一揉你的那只精神体',     go: { p: 'rp', tab: 'chat', a: 'TA 揉你的精神体' }, key: 'taRuaOn' },
@@ -4740,11 +4792,44 @@
       el.__xzNum = 1;
       if (!el.getAttribute('inputmode')) el.setAttribute('inputmode', 'decimal');
       /* ① 点进来先全选：手机上再打数字是替换，不是接在旧数后面。
-         聚焦的默认动作在 focus 回调之后才把光标摆到末尾，所以等一拍再选。 */
+         聚焦的默认动作在 focus 回调之后才把光标摆到末尾，所以等一拍再选。
+         2026-12-24（用户：「在设置里修改数值时，屏幕会莫名其妙上弹」）：
+         程序 select() 会让浏览器/WebView 把选区滚进视野——设置里那只框上面还有
+         整段表单，一选就把滚动容器（或可视区）往上拽一截，读作屏幕上弹。
+         select 只是替用户全选，不该带任何滚动：先记下所有可滚祖先与页面滚动，
+         选完立刻还原（下一帧与 120ms 再兜一次，防平台晚一拍又拉走）。 */
       el.addEventListener('focus', function () {
         var t = this;
         setTimeout(function () {
-          if (document.activeElement === t) { try { t.select(); } catch (e) {} }
+          if (document.activeElement !== t) return;
+          var box = [], n = t;
+          while (n && n.nodeType === 1) {
+            /* 滚在 0 的祖先也要记：select 正是可能把它从 0 拽下去 */
+            if (n.scrollTop || n.scrollLeft || n.scrollHeight > n.clientHeight + 1 ||
+                n.scrollWidth > n.clientWidth + 1) {
+              box.push([n, n.scrollTop, n.scrollLeft]);
+            }
+            n = n.parentElement;
+          }
+          var sx = window.scrollX || 0, sy = window.scrollY || 0;
+          var put = function () {
+            for (var i = 0; i < box.length; i++) {
+              var b = box[i];
+              try {
+                if (b[0].scrollTop !== b[1]) b[0].scrollTop = b[1];
+                if (b[0].scrollLeft !== b[2]) b[0].scrollLeft = b[2];
+              } catch (e) {}
+            }
+            try {
+              if ((window.scrollX || 0) !== sx || (window.scrollY || 0) !== sy) {
+                if (typeof window.scrollTo === 'function') window.scrollTo(sx, sy);
+              }
+            } catch (e2) {}
+          };
+          try { t.select(); } catch (e) {}
+          put();
+          if (window.requestAnimationFrame) requestAnimationFrame(put);
+          setTimeout(put, 120);
         }, 0);
       });
     }
@@ -6890,9 +6975,9 @@
      做正反对照，它不进设置、不落存档。三类各有一本冷却，互不牵连（2026-11-19 用户口径）。 */
   XZ.STK_WANT_MIN = 2;
   XZ.STK_WANT_MAX = 10;
-  /* 出厂冷却（10 分钟）。真冷却读 XZ.drawCoolMs()（2026-12-08 起可在设置里
-     写成 0＝无冷却）；这枚常量只留作出厂值，别在面板里直接拿它算剩余。 */
-  XZ.STK_WANT_COOL = 10 * 60 * 1000;
+  /* 出厂冷却（0＝无冷却，2026-12-24 起默认无冷却）。真冷却读 XZ.drawCoolMs()
+     （2026-12-08 起可在设置里手填分钟）；这枚常量只留作出厂值，别在面板里直接拿它算剩余。 */
+  XZ.STK_WANT_COOL = 0;
   XZ.STK_WANT_OK_PCT = 70;
 
   XZ.stkFav = function (cid) {
@@ -7213,11 +7298,11 @@
     { k: 'unsaid', n: '没说出口的话', s: '没说出口的' },
     { k: 'secret', n: '秘密',        s: '秘密' }
   ];
-  /* 一次抽 2~10 张；抽过之后这一屉要静置 10 分钟（四屉互不牵连）。
-     出厂 10 分钟；真冷却读 XZ.drawCoolMs()（0＝无冷却，设置里可改）。 */
+  /* 一次抽 2~10 张；抽过之后这一屉默认无冷却（四屉互不牵连）。
+     出厂 0；真冷却读 XZ.drawCoolMs()（设置里可手填分钟）。 */
   XZ.CD_DRAW_MIN = 2;
   XZ.CD_DRAW_MAX = 10;
-  XZ.CD_DRAW_COOL = 10 * 60 * 1000;
+  XZ.CD_DRAW_COOL = 0;
   /* 请 TA 抽时 TA 答应的概率（0~100，出厂 70；拒绝只落回话，不抽、不消费冷却）。 */
   XZ.CD_OK_PCT = 70;
 
@@ -7304,8 +7389,8 @@
      不收用户自添件以外的私货——XZ.allGifts() 里有什么就从里面挑。 */
   XZ.GIFT_NOW_MIN = 2;
   XZ.GIFT_NOW_MAX = 10;
-  /* 出厂冷却 10 分钟；真冷却读 XZ.drawCoolMs()（0＝无冷却）。 */
-  XZ.GIFT_NOW_COOL = 10 * 60 * 1000;
+  /* 出厂冷却 0＝无冷却；真冷却读 XZ.drawCoolMs()（回复设置里可手填分钟）。 */
+  XZ.GIFT_NOW_COOL = 0;
   XZ.GIFT_NOW_OK_PCT = 70;
   XZ.GIFT_NOW_RULES = {
     winter: ['暖', '热', '围巾', '手套', '耳罩', '被', '汤', '火锅', '姜', '栗', '红薯',
@@ -8697,7 +8782,7 @@
       /* 跨会话动作（引用别处 / 转来一段）两次之间至少隔几分钟（2026-12-06）：
          监视全天常驻，取用别处的记录不再只在露相窗里，节奏靠这一格管。
          0＝不限（连着聊时可以快一些，但不建议）。 */
-      leakCoolMin: mailNum(w.leakCoolMin, 0, 240, 10),
+      leakCoolMin: mailNum(w.leakCoolMin, 0, 240, 0),
       knock: {
         on: kn.on !== false,
         pct: mailNum(kn.pct, 0, 100, 15),
@@ -11181,6 +11266,7 @@
      data.toy[kind]（shape 同 misc 的自添组，支持公用/专属）；抽取只走 XZ.toyPick。 */
   XZ.TOY_KINDS = TOY_KINDS.slice();
   XZ.TOY_NAMES = { heart: TOY_NAMES.heart, paper: TOY_NAMES.paper, bubble: TOY_NAMES.bubble, fire: TOY_NAMES.fire, rua: TOY_NAMES.rua,
+    star: TOY_NAMES.star, petal: TOY_NAMES.petal, kiss: TOY_NAMES.kiss,
     spirit: TOY_NAMES.spirit, rp: TOY_NAMES.rp, gift: TOY_NAMES.gift, takeout: TOY_NAMES.takeout,
     move: TOY_NAMES.move, water: TOY_NAMES.water, meal: TOY_NAMES.meal,
     eyes: TOY_NAMES.eyes, stretch: TOY_NAMES.stretch, breath: TOY_NAMES.breath };
@@ -15027,7 +15113,162 @@
     { id: 'g_win_frostcookie',  name: '糖霜饼干',     emoji: '🍪', fen: 1280, cat: '茶点', wish: '烤了糖霜饼干，有几个形状歪了，都给你' },
     { id: 'g_win_roastpear',    name: '街边烤梨',     emoji: '🍐', fen: 880,  cat: '茶点', wish: '路口那摊烤梨，给你买了一个，加了枸杞' },
     /* 水果 */
-    { id: 'g_win_frozenpear',   name: '冻梨',         emoji: '🍐', fen: 1280, cat: '水果', wish: '东北那种冻梨，化开了再吃，汁水特别多' }
+    { id: 'g_win_frozenpear',   name: '冻梨',         emoji: '🍐', fen: 1280, cat: '水果', wish: '东北那种冻梨，化开了再吃，汁水特别多' },
+    /* --- 2026-12-24 各类续补：17 个柜台各 8 件，只加不改，柜台与旧件顺序一字未动。
+       仍是过日子的小东西与整句人话；不想写短标语，也不收宠物与母婴。 --- */
+    /* 吃饭 */
+    { id: 'g_more_daoxiao',   name: '刀削面',       emoji: '🍜', fen: 1800, cat: '吃饭', wish: '巷子那家刀削面，宽厚带点嚼劲，给你带了一碗' },
+    { id: 'g_more_luosifen',  name: '螺蛳粉',       emoji: '🍜', fen: 2200, cat: '吃饭', wish: '你说想吃螺蛳粉，点了最辣那档，酸笋给得足' },
+    { id: 'g_more_shengjian', name: '生煎包',       emoji: '🥟', fen: 1600, cat: '吃饭', wish: '生煎刚出锅，底煎得脆，小心里头汤汁烫嘴' },
+    { id: 'g_more_kaoroufan', name: '烤肉拌饭',     emoji: '🍚', fen: 2600, cat: '吃饭', wish: '烤肉拌饭多放了半勺酱，给你单独装了一盒' },
+    { id: 'g_more_mixian',    name: '砂锅米线',     emoji: '🍲', fen: 2000, cat: '吃饭', wish: '天冷吃砂锅米线，汤滚着端上桌，给你也点了一锅' },
+    { id: 'g_more_shouzhua',  name: '手抓饭',       emoji: '🍚', fen: 3200, cat: '吃饭', wish: '羊肉手抓饭，米粒浸了油香，周末带你去吃' },
+    { id: 'g_more_chunjuan',  name: '春卷',         emoji: '🥟', fen: 900,  cat: '吃饭', wish: '炸了几个春卷，外皮脆得掉渣，趁热吃最好' },
+    { id: 'g_more_shiguo',    name: '石锅拌饭',     emoji: '🍚', fen: 2800, cat: '吃饭', wish: '石锅拌饭的锅巴最香，那一层我给你留着' },
+    /* 喝的 */
+    { id: 'g_more_guihualatte', name: '桂花拿铁',   emoji: '☕', fen: 1800, cat: '喝的', wish: '桂花拿铁上新了，奶泡上撒了干桂花，给你点一杯' },
+    { id: 'g_more_yangzhi',     name: '杨枝甘露',   emoji: '🥭', fen: 1600, cat: '喝的', wish: '杨枝甘露冰镇过，芒果和西柚都给得足' },
+    { id: 'g_more_heibobo',     name: '黑糖波波',   emoji: '🧋', fen: 1200, cat: '喝的', wish: '黑糖珍珠是现煮的，给你点了少冰少糖' },
+    { id: 'g_more_taobai',      name: '白桃乌龙',   emoji: '🍵', fen: 1400, cat: '喝的', wish: '白桃乌龙冷泡了一夜，一开盖就是桃香' },
+    { id: 'g_more_xianning',    name: '咸柠七',     emoji: '🍋', fen: 900,  cat: '喝的', wish: '咸柠檬压出味再兑汽水，喝一口就清爽了' },
+    { id: 'g_more_xingren',     name: '热杏仁茶',   emoji: '🥛', fen: 800,  cat: '喝的', wish: '天冷冲了杯杏仁茶，润润的，给你也留一杯' },
+    { id: 'g_more_sangshen',    name: '桑葚汁',     emoji: '🫐', fen: 1200, cat: '喝的', wish: '买了盒桑葚榨了汁，没兑水，颜色深得发亮' },
+    { id: 'g_more_molijiaopao', name: '茉莉冷泡茶', emoji: '🫖', fen: 1000, cat: '喝的', wish: '茉莉冷泡茶装了一壶，镇在冰箱里，回来就能倒' },
+    /* 茶点 */
+    { id: 'g_more_tiramisu',  name: '提拉米苏',     emoji: '🍰', fen: 2800, cat: '茶点', wish: '提拉米苏挖了一块，可可粉没舍得撒太厚' },
+    { id: 'g_more_lvbinggun', name: '绿豆冰棍',     emoji: '🍦', fen: 400,  cat: '茶点', wish: '小卖部那种绿豆冰棍，一次买了三根，给你留两根' },
+    { id: 'g_more_rousong',   name: '肉松小贝',     emoji: '🍥', fen: 1200, cat: '茶点', wish: '肉松小贝外面裹得满满的，买一盒分你一半' },
+    { id: 'g_more_bulei',     name: '焦糖布蕾',     emoji: '🍮', fen: 1600, cat: '茶点', wish: '焦糖布蕾敲开那层脆壳，底下还是温的' },
+    { id: 'g_more_migao',     name: '桂花米糕',     emoji: '🍘', fen: 900,  cat: '茶点', wish: '桂花米糕软软的，上面点了几粒干桂花' },
+    { id: 'g_more_tangyuan',  name: '黑芝麻汤圆',   emoji: '🍡', fen: 800,  cat: '茶点', wish: '煮了黑芝麻汤圆，皮软，馅流得慢慢的' },
+    { id: 'g_more_sikang',    name: '抹茶司康',     emoji: '🍪', fen: 1400, cat: '茶点', wish: '抹茶司康配一点点凝脂奶油，下午茶给你留一份' },
+    { id: 'g_more_songbing',  name: '蜂蜜松饼',     emoji: '🥞', fen: 1500, cat: '茶点', wish: '摊了松饼淋上蜂蜜，趁热卷起来吃最好' },
+    /* 水果 */
+    { id: 'g_more_cherry',    name: '车厘子',       emoji: '🍒', fen: 4800, cat: '水果', wish: '车厘子挑了最深色的那盒，颗颗都硬实' },
+    { id: 'g_more_strawberry', name: '奶油草莓',   emoji: '🍓', fen: 2800, cat: '水果', wish: '奶油草莓熟得刚好，洗了一小篮给你留着' },
+    { id: 'g_more_bingcheng', name: '冰糖橙',       emoji: '🍊', fen: 1200, cat: '水果', wish: '冰糖橙切了半个，汁水很足，甜得不冲' },
+    { id: 'g_more_shijia',    name: '释迦果',       emoji: '🍈', fen: 2600, cat: '水果', wish: '释迦果放软了才好吃，我捂了两天给你留一个' },
+    { id: 'g_more_bluebox',   name: '一盒蓝莓',     emoji: '🫐', fen: 2200, cat: '水果', wish: '蓝莓挑了大颗的，洗好装了小盒，拿起来就能吃' },
+    { id: 'g_more_pome',      name: '石榴',         emoji: '🍎', fen: 1600, cat: '水果', wish: '石榴掰开全是红籽，一瓣一瓣剥给你装满碗' },
+    { id: 'g_more_coconutjelly', name: '椰子冻',    emoji: '🥥', fen: 1800, cat: '水果', wish: '椰子冻冰好了，挖一勺全是椰奶的香味' },
+    { id: 'g_more_ginseng',   name: '人参果',       emoji: '🍈', fen: 1200, cat: '水果', wish: '人参果切了片，味道淡淡的，配酸奶正好' },
+    /* 日常 */
+    { id: 'g_more_umbrellacase', name: '折叠伞套',  emoji: '☂️', fen: 600,  cat: '日常', wish: '伞套缝了个小扣，收伞的时候不会滴水' },
+    { id: 'g_more_wipesbox',     name: '桌面湿巾盒', emoji: '🧻', fen: 900,  cat: '日常', wish: '桌上放一盒湿巾，吃完东西顺手擦一下' },
+    { id: 'g_more_pencilbag',    name: '布艺笔袋',  emoji: '👜', fen: 1200, cat: '日常', wish: '帆布笔袋没收口，钢笔和便签都能塞进去' },
+    { id: 'g_more_doormat',      name: '门垫',      emoji: '🧹', fen: 1600, cat: '日常', wish: '进门踩一下把鞋底扫干净，给你门口换了一块' },
+    { id: 'g_more_hanger',       name: '一个晾衣架', emoji: '🪝', fen: 700,  cat: '日常', wish: '阳台多装了个晾衣架，你的大衣不用挤' },
+    { id: 'g_more_hanky',        name: '手帕',      emoji: '🧻', fen: 500,  cat: '日常', wish: '叠了块棉手帕放包里，比纸巾踏实一点' },
+    { id: 'g_more_tray',         name: '归位小托盘', emoji: '📦', fen: 800,  cat: '日常', wish: '玄关放个托盘，钥匙零钱进门就有地方搁' },
+    { id: 'g_more_enamelmug',    name: '一只搪瓷缸', emoji: '🥛', fen: 1100, cat: '日常', wish: '搪瓷缸洗得发亮，泡茶喝粥都顺手' },
+    /* 睡眠 */
+    { id: 'g_more_buckwheat', name: '荞麦枕',       emoji: '🛏️', fen: 2600, cat: '睡眠', wish: '荞麦枕不软塌，脖子落下去刚好托住' },
+    { id: 'g_more_darkeyemask', name: '遮光眼罩',   emoji: '😴', fen: 900,  cat: '睡眠', wish: '遮光眼罩鼻梁那道压得轻，翻身也不勒' },
+    { id: 'g_more_rainsound', name: '白噪雨声合集', emoji: '🌧️', fen: 0,    cat: '睡眠', wish: '收了段雨声白噪音，睡前点开就不用想别的' },
+    { id: 'g_more_cottongown', name: '棉纱睡裙',    emoji: '👘', fen: 3800, cat: '睡眠', wish: '棉纱睡衣洗过一遍就软了，穿着不粘身' },
+    { id: 'g_more_bedrug',    name: '床边地毯',     emoji: '🧶', fen: 2200, cat: '睡眠', wish: '下床踩到软地毯，半夜起来脚不会凉' },
+    { id: 'g_more_bagcover',  name: '暖水袋绒套',   emoji: '♨️', fen: 800,  cat: '睡眠', wish: '给暖水袋缝了个绒套，抱着不烫也不冰' },
+    { id: 'g_more_dimlamp',   name: '一只小夜灯',   emoji: '💡', fen: 1200, cat: '睡眠', wish: '小夜灯调到最暗那档，起夜不用开大灯' },
+    { id: 'g_more_stretch',   name: '睡前拉伸十分钟', emoji: '🧘', fen: 0,  cat: '睡眠', wish: '睡前陪你拉伸十分钟，肩颈松下来再躺下' },
+    /* 照顾 */
+    { id: 'g_more_vc',        name: '维C泡腾片',    emoji: '🍊', fen: 1800, cat: '照顾', wish: '泡腾片丢进水里滋滋响，冲一杯给你补点维C' },
+    { id: 'g_more_nosespray', name: '鼻腔喷雾',     emoji: '👃', fen: 1600, cat: '照顾', wish: '换季鼻子干，备了一瓶喷雾，不舒服就喷一下' },
+    { id: 'g_more_footpad',   name: '一次性暖足贴', emoji: '🦶', fen: 700,  cat: '照顾', wish: '暖足贴贴在袜底，脚凉的时候最管用' },
+    { id: 'g_more_throat',    name: '一包润喉糖',   emoji: '🍬', fen: 600,  cat: '照顾', wish: '润喉糖放在你包侧袋，说话多的时候含一颗' },
+    { id: 'g_more_cooling',   name: '退热贴',       emoji: '🧊', fen: 900,  cat: '照顾', wish: '备了几片退热贴，万一半夜发热先敷上' },
+    { id: 'g_more_lid',       name: '保温杯盖',     emoji: '🥤', fen: 500,  cat: '照顾', wish: '保温杯的盖子配了个新的，拧上就不漏了' },
+    { id: 'g_more_thermo',    name: '一支体温计',   emoji: '🌡️', fen: 1200, cat: '照顾', wish: '换了个读数快的体温计，不用夹半天' },
+    { id: 'g_more_dentist',   name: '陪你去看牙',   emoji: '🦷', fen: 0,    cat: '照顾', wish: '挂号陪你去，等的时候我就在门口守着' },
+    /* 书房 */
+    { id: 'g_more_mechanicalpencil', name: '一支自动铅笔', emoji: '✏️', fen: 800,  cat: '书房', wish: '自动铅笔握着不滑，写久了手指也不酸' },
+    { id: 'g_more_clothnote', name: '布面笔记本',   emoji: '📒', fen: 1600, cat: '书房', wish: '布面本子摊得平，写日记不用压着页角' },
+    { id: 'g_more_stickies',  name: '一盒彩色便签', emoji: '🗒️', fen: 900,  cat: '书房', wish: '彩色便签分了三层，看到哪页顺手贴一张' },
+    { id: 'g_more_brassmark', name: '铜制书签',     emoji: '🔖', fen: 1200, cat: '书房', wish: '铜书签压在读到那一页，合上书也不会折角' },
+    { id: 'g_more_deskslot',  name: '桌面收纳格',   emoji: '🗂️', fen: 1800, cat: '书房', wish: '书桌上加了个收纳格，信纸和票据各放一格' },
+    { id: 'g_more_coloredpencil', name: '一盒彩铅', emoji: '🖍️', fen: 2200, cat: '书房', wish: '彩铅削好了排一排，随手在页边画两笔' },
+    { id: 'g_more_bookcover', name: '皮质书衣',     emoji: '📙', fen: 2800, cat: '书房', wish: '书衣是软皮的，包住旧书边角就不卷了' },
+    { id: 'g_more_poemcard',  name: '一张手抄诗笺', emoji: '📝', fen: 0,    cat: '书房', wish: '抄了句你喜欢的话在纸笺上，夹进常翻的那本' },
+    /* 花草 */
+    { id: 'g_more_rosemary',  name: '一盆迷迭香',   emoji: '🌿', fen: 1600, cat: '花草', wish: '迷迭香剪两枝插在窗台，煎牛排时随手摘' },
+    { id: 'g_more_daisy',     name: '白色小雏菊',   emoji: '🌼', fen: 1200, cat: '花草', wish: '小雏菊束了一把，插在玻璃瓶里很安静' },
+    { id: 'g_more_pennywort', name: '一盆铜钱草',   emoji: '🪴', fen: 900,  cat: '花草', wish: '铜钱草好养，放窗边浇水就绿回来' },
+    { id: 'g_more_glassvase', name: '玻璃花器',     emoji: '🏺', fen: 1800, cat: '花草', wish: '细口玻璃瓶，只插一支花也好看' },
+    { id: 'g_more_drybunch',  name: '干燥剂花束',   emoji: '🌾', fen: 1400, cat: '花草', wish: '把开败的花倒挂晾干，颜色就这么留住了' },
+    { id: 'g_more_tulipbulb', name: '郁金香种球',   emoji: '🌷', fen: 2000, cat: '花草', wish: '种球埋进土里，等开春一起看它冒芽' },
+    { id: 'g_more_floralshear', name: '竹制花剪',   emoji: '✂️', fen: 1100, cat: '花草', wish: '花剪刃口薄，剪花茎不会把管子压扁' },
+    { id: 'g_more_ivy',       name: '一盆常春藤',   emoji: '🌱', fen: 1500, cat: '花草', wish: '常春藤挂在书架边，叶子垂下来刚好' },
+    /* 出门 */
+    { id: 'g_more_flowermarket', name: '逛花市',    emoji: '💐', fen: 0,    cat: '出门', wish: '周末去花市吧，挑一盆你喜欢的带回来' },
+    { id: 'g_more_cablecar',  name: '坐缆车',       emoji: '🚡', fen: 2800, cat: '出门', wish: '上山那段缆车留给你，云从脚底下过' },
+    { id: 'g_more_sunrise',   name: '看日出',       emoji: '🌅', fen: 0,    cat: '出门', wish: '早起一次去看日出，我把外套多带一件' },
+    { id: 'g_more_bookcafe',  name: '逛书店喝咖啡', emoji: '📚', fen: 2200, cat: '出门', wish: '找家带咖啡的书店，一人挑一本坐一下午' },
+    { id: 'g_more_oldtown',   name: '夜游古城',     emoji: '🏮', fen: 1800, cat: '出门', wish: '古城晚上灯亮起来，慢慢走不用赶路' },
+    { id: 'g_more_slowtrain', name: '坐一趟慢火车', emoji: '🚆', fen: 1600, cat: '出门', wish: '不赶时间的慢车，窗外的田一格一格过去' },
+    { id: 'g_more_orangefarm', name: '去摘橘子',    emoji: '🍊', fen: 2400, cat: '出门', wish: '橘园开放了，摘满一篮子拎回来分你一半' },
+    { id: 'g_more_fleamarket', name: '逛旧货市场',  emoji: '🧺', fen: 1200, cat: '出门', wish: '旧货摊淘个小物件，回去讲它的来历给你听' },
+    /* 运动 */
+    { id: 'g_more_band',      name: '弹力带',       emoji: '🎗️', fen: 900,  cat: '运动', wish: '弹力带套在膝盖上，蹲起的时候稳一点' },
+    { id: 'g_more_sweatband', name: '吸汗头巾',     emoji: '🧢', fen: 700,  cat: '运动', wish: '吸汗头巾绑在额前，跑步不糊眼睛' },
+    { id: 'g_more_dumbbell',  name: '一副哑铃',     emoji: '🏋️', fen: 4800, cat: '运动', wish: '一对小哑铃放床边，睡前练两组也不占地方' },
+    { id: 'g_more_yogasocks', name: '防滑地板袜',   emoji: '🧦', fen: 800,  cat: '运动', wish: '袜底带颗粒，踩在地板上不打滑' },
+    { id: 'g_more_runbelt',   name: '贴身小腰包',   emoji: '🎒', fen: 1200, cat: '运动', wish: '腰包贴身不晃，钥匙耳机都能塞进去' },
+    { id: 'g_more_rope',      name: '跳绳计数手柄', emoji: '🪢', fen: 1100, cat: '运动', wish: '换了带计数的跳绳，比着比着就多跳五十个' },
+    { id: 'g_more_sportbottle', name: '刻度水壶',   emoji: '🥤', fen: 1400, cat: '运动', wish: '水壶刻度清楚，一上午喝没喝够一眼知道' },
+    { id: 'g_more_walk30',    name: '一起散步半小时', emoji: '🚶', fen: 0,  cat: '运动', wish: '饭后陪你绕小区走半小时，不聊正事也行' },
+    /* 手作 */
+    { id: 'g_more_paintedmug', name: '手绘陶瓷杯',  emoji: '☕', fen: 3200, cat: '手作', wish: '自己拉的坯，杯沿有点歪，底色按你喜欢的调' },
+    { id: 'g_more_feltbear',   name: '羊毛毡小熊',  emoji: '🧸', fen: 2400, cat: '手作', wish: '戳了只小熊，肚子那块故意留得圆一点' },
+    { id: 'g_more_soap',       name: '手工香皂',    emoji: '🧼', fen: 1200, cat: '手作', wish: '冷制皂切了一块，晾够了才包起来给你' },
+    { id: 'g_more_knitscarf',  name: '编织围巾',    emoji: '🧣', fen: 4800, cat: '手作', wish: '围巾织到最后一排，收针的时候想着你' },
+    { id: 'g_more_leafmark',   name: '押花书签',    emoji: '🍂', fen: 900,  cat: '手作', wish: '把那天捡的银杏叶压平，封进书签里' },
+    { id: 'g_more_claybowl',   name: '黏土小摆件',  emoji: '🏺', fen: 1400, cat: '手作', wish: '捏了个歪歪的小碗，放桌上盛耳环正好' },
+    { id: 'g_more_handenv',    name: '手写信封',    emoji: '✉️', fen: 600,  cat: '手作', wish: '信封边角盖了枚小印，里面留了一页空白' },
+    { id: 'g_more_puzzle100',  name: '拼图一百片',  emoji: '🧩', fen: 2200, cat: '手作', wish: '一百片的拼图，周末摊在桌上一起拼' },
+    /* 陪伴 */
+    { id: 'g_more_entrylight', name: '给你留一盏玄关灯', emoji: '💡', fen: 0, cat: '陪伴', wish: '回来前先把玄关灯开着，进门就是亮的' },
+    { id: 'g_more_listen10',   name: '听你吐槽十分钟', emoji: '👂', fen: 0, cat: '陪伴', wish: '今天攒的委屈都倒给我，十分钟不插嘴' },
+    { id: 'g_more_waitfood',   name: '陪你等外卖',  emoji: '🍱', fen: 0,    cat: '陪伴', wish: '点完我就陪着等，门铃响了去给你拿' },
+    { id: 'g_more_sunquilt',   name: '一起晒被子',  emoji: '☀️', fen: 0,    cat: '陪伴', wish: '趁太阳好，把被子搬出去晒一下午' },
+    { id: 'g_more_warmcoat',   name: '给你热一下外套', emoji: '🧥', fen: 0, cat: '陪伴', wish: '出门前把外套烘暖，穿上的时候不冰' },
+    { id: 'g_more_photos',     name: '一起理旧照片', emoji: '📷', fen: 0,   cat: '陪伴', wish: '翻出那盒旧照片，一张一张讲给你听' },
+    { id: 'g_more_rainpick',   name: '下雨天来接你', emoji: '☔', fen: 0,   cat: '陪伴', wish: '雨大了别急着走，我带伞在楼下等' },
+    { id: 'g_more_earlysleep', name: '今晚早点睡',  emoji: '🌙', fen: 0,    cat: '陪伴', wish: '不熬了，把手机放远一点，陪你一起闭眼' },
+    /* 穿戴 */
+    { id: 'g_more_neckwarmer', name: '羊绒围脖',    emoji: '🧣', fen: 4200, cat: '穿戴', wish: '围脖双层织的，风钻不进去，脖子暖得很' },
+    { id: 'g_more_leatherglove', name: '皮手套',    emoji: '🧤', fen: 2800, cat: '穿戴', wish: '皮手套内里加了薄绒，骑车握把不僵' },
+    { id: 'g_more_linenscarf', name: '亚麻围巾',    emoji: '🧣', fen: 1800, cat: '穿戴', wish: '亚麻围巾轻，春秋搭在肩上刚好' },
+    { id: 'g_more_knitbeanie', name: '针织毛线帽',  emoji: '🧶', fen: 1600, cat: '穿戴', wish: '帽檐翻上来那截松松的，不勒额头' },
+    { id: 'g_more_pockethanky', name: '棉麻手帕',   emoji: '🧻', fen: 500,  cat: '穿戴', wish: '口袋里塞块棉麻手帕，擦手比纸巾柔和' },
+    { id: 'g_more_totebag',    name: '帆布托特包',  emoji: '👜', fen: 2200, cat: '穿戴', wish: '托特包能塞下书和水杯，出门只背这一只' },
+    { id: 'g_more_homesocks',  name: '纯棉家居袜',  emoji: '🧦', fen: 900,  cat: '穿戴', wish: '袜口不勒腿，在家踩地板也不凉' },
+    { id: 'g_more_thinbelt',   name: '细腰带',      emoji: '🪢', fen: 1400, cat: '穿戴', wish: '细皮带扣是哑光的，配大衣刚好压住腰线' },
+    /* 香气 */
+    { id: 'g_more_figcandle',  name: '无花果香薰',  emoji: '🕯️', fen: 2400, cat: '香气', wish: '无花果的香味带点奶气，点起来屋子很软' },
+    { id: 'g_more_cedarwardrobe', name: '雪松衣柜香', emoji: '🪵', fen: 1600, cat: '香气', wish: '雪松香片挂进衣柜，开柜门就是木头味' },
+    { id: 'g_more_whiteteacandle', name: '白茶蜡烛', emoji: '🕯️', fen: 2200, cat: '香气', wish: '白茶蜡烛烧起来不甜，安静得像下过雨' },
+    { id: 'g_more_bergamot',   name: '佛手柑精油',  emoji: '🍊', fen: 1800, cat: '香气', wish: '佛手柑滴两滴在扩香石上，屋里立刻清亮' },
+    { id: 'g_more_chestnutsmell', name: '烤栗子的味道', emoji: '🌰', fen: 0, cat: '香气', wish: '路过炒货摊，顺手把那股甜香带给你' },
+    { id: 'g_more_grasssmell', name: '雨后青草香',  emoji: '🌿', fen: 0,    cat: '香气', wish: '下完雨窗子开一条缝，青草味飘进来' },
+    { id: 'g_more_sunsmell',   name: '衣服上晒过的香', emoji: '☀️', fen: 0, cat: '香气', wish: '收衣服的时候抱了一下，太阳味还在' },
+    { id: 'g_more_inksmell',   name: '一缕墨香',    emoji: '🖋️', fen: 0,    cat: '香气', wish: '新磨的墨在纸上散开，那点味道很好闻' },
+    /* 洗护 */
+    { id: 'g_more_amino',      name: '氨基酸洗面奶', emoji: '🧼', fen: 1800, cat: '洗护', wish: '氨基酸洗面奶洗完不绷，换季脸干也能用' },
+    { id: 'g_more_hairoil',    name: '护发精油',    emoji: '💇', fen: 2200, cat: '洗护', wish: '吹头发前抹两滴，毛躁压下去就好' },
+    { id: 'g_more_bodyscrub', name: '身体磨砂膏',  emoji: '🧴', fen: 1600, cat: '洗护', wish: '磨砂膏颗粒细，洗完皮肤摸着滑一点' },
+    { id: 'g_more_facetowel',  name: '棉柔洗脸巾',  emoji: '🧻', fen: 800,  cat: '洗护', wish: '洗脸巾一抽一张，晾干还能擦桌面' },
+    { id: 'g_more_hydrating',  name: '保湿面膜',    emoji: '🧖', fen: 1400, cat: '洗护', wish: '补水面膜冰过再敷，贴十分钟就够' },
+    { id: 'g_more_footsalt',   name: '足浴盐',      emoji: '🛁', fen: 1200, cat: '洗护', wish: '泡脚撒一勺，水温不用太热就能发汗' },
+    { id: 'g_more_shampoobar', name: '固体洗发皂',  emoji: '🧼', fen: 1500, cat: '洗护', wish: '洗发皂起泡细，出差塞盒子里不漏' },
+    { id: 'g_more_woodcomb',   name: '木质梳子',    emoji: '🪵', fen: 1100, cat: '洗护', wish: '木梳齿圆，梳开头发不拉扯' },
+    /* 数码 */
+    { id: 'g_more_magpower',   name: '磁吸充电宝',  emoji: '🔋', fen: 3600, cat: '数码', wish: '磁吸那块一贴就吸住，出门不用再找线' },
+    { id: 'g_more_earplug',    name: '降噪耳塞',    emoji: '🎧', fen: 6800, cat: '数码', wish: '地铁上戴上，世界一下就安静了' },
+    { id: 'g_more_deskhumid',  name: '桌面加湿器',  emoji: '💨', fen: 2200, cat: '数码', wish: '加湿器声音很轻，放键盘旁边不吵' },
+    { id: 'g_more_usblamp',    name: 'USB 小台灯',  emoji: '💡', fen: 1200, cat: '数码', wish: '插上充电宝就能亮，停电那晚全靠它' },
+    { id: 'g_more_bedclip',    name: '手机懒人支架', emoji: '📱', fen: 1400, cat: '数码', wish: '夹在床头，躺平看剧不用举着手机' },
+    { id: 'g_more_btkeyboard', name: '蓝牙键盘',    emoji: '⌨️', fen: 4200, cat: '数码', wish: '键盘敲起来轻，打字回消息都顺手' },
+    { id: 'g_more_ssd',        name: '便携硬盘',    emoji: '💾', fen: 5800, cat: '数码', wish: '照片备份进去，旧手机清空也不怕' },
+    { id: 'g_more_screenclean', name: '屏幕清洁套装', emoji: '🧽', fen: 900, cat: '数码', wish: '布和喷雾一小套，屏幕擦完不发花' }
   ];
 
   /* 商场常用分类（2026-11-22 定，2026-11-24 扩柜台后沿用）：
@@ -15272,7 +15513,10 @@
     wms_light: 'matcha', wms_sweet: 'milk', wms_steam: 'grain', wms_hot: 'tomato',
     wms_rice: 'ocean', wms_bake: 'berry', wms_lamian: 'wheat', wms_pot: 'tomato',
     wms_sushi: 'ocean', wms_breakfast: 'grain', wms_mushroom: 'matcha', wms_bowl: 'matcha',
-    wms_midnight: 'roast', wms_tea: 'matcha', wms_sugar: 'berry', wms_home: 'citrus'
+    wms_midnight: 'roast', wms_tea: 'matcha', wms_sugar: 'berry', wms_home: 'citrus',
+    /* 2026-12-24 新六店 */
+    wms_bbq: 'roast', wms_cantonese: 'citrus', wms_seafood: 'ocean',
+    wms_coffee: 'milk', wms_vegan: 'matcha', wms_latenight: 'wheat'
   };
   XZ.takeoutTone = function (shop) {
     var id = typeof shop === 'string' ? shop : (shop && shop.id);
@@ -15730,8 +15974,8 @@
      账按人一本：{ shopId, ids:[wmi_…], at, by }；at 存绝对时刻，不存倒计时。 */
   XZ.TAKEOUT_NOW_MIN = 2;
   XZ.TAKEOUT_NOW_MAX = 10;
-  /* 出厂冷却 10 分钟；真冷却读 XZ.drawCoolMs()（0＝无冷却）。 */
-  XZ.TAKEOUT_NOW_COOL = 10 * 60 * 1000;
+  /* 出厂冷却 0＝无冷却；真冷却读 XZ.drawCoolMs()（回复设置里可手填分钟）。 */
+  XZ.TAKEOUT_NOW_COOL = 0;
   XZ.TAKEOUT_NOW_OK_PCT = 70;
   XZ.TAKEOUT_NOW_RULES = {
     late: {

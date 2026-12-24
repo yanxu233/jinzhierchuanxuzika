@@ -463,10 +463,11 @@ function getJSON(port, p) {
     const scopeQuote = await ev(`(function(){
       var cid = ${JSON.stringify(ids.c0)};
       XZ.watchScopeSet(cid, { chats: true, history: true, cross: false, usage: true, routine: true });
-      var b = XZ.data.watch.byCid[cid]; b.until = Date.now() + 600000; b.seen = null;
+      var b = XZ.data.watch.byCid[cid]; b.until = Date.now() + 600000; b.lastLeakAt = 0; b.seen = null;
       return XZ.watchLeakQuote(cid);
     })()`);
-    ok('跨会话关了：引不到别处的话', scopeQuote === null, JSON.stringify(scopeQuote));
+    /* 跨会话关掉后不再取别处（没有 xcid），但这一本自己的旧话仍可引（2026-12-07 单联系人回落口径）。 */
+    ok('跨会话关了：引不到别处的话（只回落本会话旧话）', !scopeQuote || !scopeQuote.xcid, JSON.stringify(scopeQuote));
     const scopeHist = await ev(`(function(){
       var cid = ${JSON.stringify(ids.c0)};
       XZ.watchScopeSet(cid, { chats: true, history: false, cross: true, usage: true, routine: true });

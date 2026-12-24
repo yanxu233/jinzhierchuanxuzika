@@ -158,7 +158,7 @@
       '<div class="row"><span class="k">引用 / 转来<small>全天都可能：引用别处的话、把别处一段转来的概率（每轮各掷一次）</small></span>' +
       '<div class="num"><input class="input" id="wvQuote" type="number" min="0" max="100" value="' + c.quotePct + '"><span>%</span>' +
       '<input class="input" id="wvLeak" type="number" min="0" max="100" value="' + c.leakPct + '"><span>%</span></div></div>' +
-      '<div class="row"><span class="k">两次之间至少隔<small>引用或转来之后歇一会儿（分钟）；0＝不限</small></span>' +
+      '<div class="row"><span class="k">两次之间至少隔<small>引用或转来之后歇一会儿（分钟）；0＝无冷却（出厂默认）</small></span>' +
       '<div class="num"><input class="input" id="wvLeakCool" type="number" min="0" max="240" value="' + c.leakCoolMin + '"><span>分</span></div></div>' +
       '<button class="pbtn ghost wide" type="button" id="wvPeek">现在露一次相</button>' +
       '</div>' +
@@ -1250,7 +1250,7 @@
         var s = XZ.settingsOf ? XZ.settingsOf(cid) : {};
         var on = s.cardSearchAutoOn !== false;
         var pct = s.cardSearchPct == null ? 25 : Math.max(0, Math.min(100, Math.round(Number(s.cardSearchPct) || 0)));
-        var cool = s.cardSearchCoolMin == null ? 10 : Math.max(0, Math.min(1440, Math.round(Number(s.cardSearchCoolMin) || 0)));
+        var cool = s.cardSearchCoolMin == null ? 0 : Math.max(0, Math.min(1440, Math.round(Number(s.cardSearchCoolMin) || 0)));
         return '<div class="wv-card" id="wvpCardAnim">' +
           '<div class="wv-hd"><span>翻字卡动画</span><span class="wv-hd-s">回复前自己翻几张字卡</span></div>' +
           '<div class="row"><span class="k">让 TA 自己翻字卡<small>准备回复时有概率自己打开翻字卡动画；关掉＝只保留你手动点开</small></span>' +
@@ -1260,7 +1260,8 @@
           '<div class="num"><input class="input" id="wvpCardPct" type="number" min="0" max="100" value="' + pct + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">两次至少隔<small>0~1440 分钟；0＝不冷却</small></span>' +
           '<div class="num"><input class="input" id="wvpCardCool" type="number" min="0" max="1440" value="' + cool + '"><span>分</span></div></div>' +
-          (!on || pct <= 0 ? '<p class="hint">自动翻开关着或概率是 0：TA 不会自己打开，只保留你手动点开。</p>' : '') +
+          (!on || pct <= 0 ? '<p class="hint" id="wvpCardTip">' : '<p class="hint" id="wvpCardTip" hidden>') +
+          '自动翻开关着或概率是 0：TA 不会自己打开，只保留你手动点开。</p>' +
           '<button class="pbtn ghost wide" type="button" id="wvpCardPlay">打开翻字卡动画</button>' +
           '</div>';
       }
@@ -1350,21 +1351,40 @@
             paint();
           });
         });
+        /* 翻字卡动画这一张卡：改数字/拨开关就地更新，不整页重画（2026-12-24）。
+           以前这里 `XZ.touch()` 之后调 `paint()`，把整页 `bd.innerHTML = body()` 重建：
+           正在编辑的输入框被摘掉 → 手机键盘当场收起 → 页面/滚动位置跟着一跳
+           （用户报「在设置里修改数值时屏幕会莫名其妙上弹」）。照通话设置数字格同一
+           口径：夹值写回框、落账、只刷新那张卡里的提示，不重建 DOM。 */
+        function cardAnimTipSync() {
+          var st = XZ.settingsOf ? XZ.settingsOf(cid) : {};
+          var onNow = st.cardSearchAutoOn !== false;
+          var pctNow = st.cardSearchPct == null ? 25 : Number(st.cardSearchPct) || 0;
+          var tip = bd.querySelector('#wvpCardTip');
+          if (tip) tip.hidden = !(!onNow || pctNow <= 0);
+        }
         var cardAuto = bd.querySelector('#wvpCardAuto');
         if (cardAuto) cardAuto.addEventListener('change', function () {
           XZ.settingSet(cid, 'cardSearchAutoOn', !!this.checked);
           XZ.touch();
-          paint();
+          cardAnimTipSync();
         });
         [['#wvpCardPct', 'cardSearchPct', 100], ['#wvpCardCool', 'cardSearchCoolMin', 1440]].forEach(function (it) {
           var el = bd.querySelector(it[0]);
           if (!el) return;
           el.addEventListener('change', function () {
-            var v = Math.max(0, Math.min(it[2], Math.round(+this.value || 0)));
+            var raw = String(this.value == null ? '' : this.value).trim();
+            if (!raw || !isFinite(Number(raw))) {
+              /* 空框/乱填不动存档，把真值写回框里（与回话节奏数字格同一口径） */
+              var cur = XZ.settingsOf ? XZ.settingsOf(cid) : {};
+              this.value = cur[it[1]] == null ? (it[1] === 'cardSearchPct' ? 25 : 0) : cur[it[1]];
+              return;
+            }
+            var v = Math.max(0, Math.min(it[2], Math.round(Number(raw))));
             this.value = v;
             XZ.settingSet(cid, it[1], v);
             XZ.touch();
-            paint();
+            cardAnimTipSync();
           });
         });
         var cardPlay = bd.querySelector('#wvpCardPlay');

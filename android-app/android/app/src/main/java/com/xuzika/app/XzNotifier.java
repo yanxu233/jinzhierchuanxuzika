@@ -375,6 +375,48 @@ public final class XzNotifier {
         if (nm != null) nm.cancel(callId(cid == null ? "" : cid));
     }
 
+    /** 清除全部数据：通知栏里旧存档留下的消息/来信/来电/补发通知一起撤掉
+        （保活那条前台服务通知留着；渠道不删，新数据还会复用）。 */
+    static void cancelAllData(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                android.service.notification.StatusBarNotification[] list = nm.getActiveNotifications();
+                if (list != null) {
+                    for (android.service.notification.StatusBarNotification s : list) {
+                        if (s == null) continue;
+                        int id = s.getId();
+                        if (id == XzKeepAliveService.NOTIF_ID) continue;
+                        try { nm.cancel(id); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 收掉通知栏里所有来电通知（2026-12-24 红米 K70：清除全部数据/残留收尾）：
+        来电通知的 id 号段固定 3e8~4e8（见 callId），只摘这一段，
+        不碰消息通知与保活那条前台服务通知。 */
+    static void cancelAllCalls(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                android.service.notification.StatusBarNotification[] list = nm.getActiveNotifications();
+                if (list != null) {
+                    for (android.service.notification.StatusBarNotification s : list) {
+                        if (s == null) continue;
+                        int id = s.getId();
+                        if (id >= 300000000 && id < 400000000) {
+                            try { nm.cancel(id); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /** 进程被杀、系统闹钟到点：留一条可点的兜底提醒，打开 app 后由网页补跑那一笔。 */
     static void showWake(Context ctx, String cid, String title, String body) {
         try {

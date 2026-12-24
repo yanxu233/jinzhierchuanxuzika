@@ -1451,6 +1451,26 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void callCancelAll() {
+            ui("callCancelAll", () -> XzNotifier.cancelAllCalls(MainActivity.this));
+        }
+
+        /* 清除全部数据时原生侧收尾（2026-12-24 红米 K70）：
+           两套悬浮窗收起、原生缓存的旧头像/通话态清掉、来电通知撤回、桌面小组件里的旧联系人擦掉。 */
+        @JavascriptInterface
+        public void clearAllUi() {
+            ui("clearAllUi", () -> {
+                try { XzChatFloat.resetForDataClear(MainActivity.this); }
+                catch (Throwable ignored) { try { XzChatFloat.hide(MainActivity.this); } catch (Throwable ignored2) {} }
+                try { XzFloatView.hide(MainActivity.this); } catch (Throwable ignored) {}
+                try { XzNotifier.cancelAllData(MainActivity.this); } catch (Throwable ignored) {}
+                try { XzQuickActionReceiver.cancelWake(MainActivity.this); } catch (Throwable ignored) {}
+                try { XzQuickActionReceiver.scheduleReminds(MainActivity.this, "[]"); } catch (Throwable ignored) {}
+                try { XzWidgetProvider.clear(MainActivity.this); } catch (Throwable ignored) {}
+            });
+        }
+
+        @JavascriptInterface
         public void scheduleWake(final String payload) {
             ui("scheduleWake", () -> XzQuickActionReceiver.scheduleWake(MainActivity.this, payload));
         }

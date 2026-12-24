@@ -122,6 +122,10 @@ console.log('=== A. 源码判据 ===');
     ok('calm.js：旧水痕不再用 destination-out 挖缝（改成 source-over 的冷线）',
       !!b && !/globalCompositeOperation = 'destination-out'/.test(b) && /globalCompositeOperation = 'source-over'/.test(b), { len: b.length });
   })();
+  ok('calm.js／CSS：玻璃上那句不截断（整句显示；句长时 fogFit 收字号铺进玻璃面；卡面也不再 4 行裁切）',
+    !/slice\(0,\s*60\)/.test(calm) && !/line\.length > 60/.test(calm) && /sp\.textContent = line;/.test(calm) &&
+    /function fogFit\(f\)/.test(calm) && /fogFit\(f\);\s*\n\s*fogGrid\(f\);/.test(calm) &&
+    !/\.calmc\.done \.calmc-line\{[\s\S]*?-webkit-line-clamp/.test(mvc));
   /* ---- 独立玻璃页 ＋ 两种玻璃（2026-12-05 用户：「聊天页面是透明的」「卡片根本不像玻璃」
      「玻璃上还是要可以有雪……2 种」） ---- */
   ok('calm.js：玻璃分雪/雾两型（glassKind），落卡把 kind 记进 payload，老卡按雾',
@@ -434,7 +438,7 @@ const HELPERS = `(function(){
     const cover2 = await ev(`(function(){ var f = document.querySelector('.calm-fog'); var r = f.getBoundingClientRect(); var pts = [[r.left + r.width / 2, r.top + r.height * .5], [4, 4], [window.innerWidth - 4, window.innerHeight - 4]]; return pts.map(function (p) { var e = document.elementFromPoint(p[0], p[1]); return { inFog: !!(e && e.closest('.calm-fog')), cls: e && String(e.className) }; }); })()`);
     ok('玻璃页完全不透出聊天：中心与两个角上摸到的都是这一页', cover2.every(p => p.inFog === true), cover2);
     const d3b = await ev(`(function(){ var f = document.querySelector('.calm-fog'); return { text: f.querySelector('.calm-fog-tx span').textContent, skip: f.querySelector('.calm-fog-tx span').hasAttribute('data-ta-skip'), x: document.querySelector('.calm-fog-x').textContent, hint: document.querySelector('.calm-fog-hint').textContent, title: f.querySelector('.gls-hd b').textContent }; })()`);
-    ok('玻璃底下摆的就是 TA 抽的那句（正文挂 data-ta-skip，不换称呼）', d3b.text === d1.line.slice(0, 60) + (d1.line.length > 60 ? '…' : '') && d3b.skip === true, d3b);
+    ok('玻璃底下摆的就是 TA 抽的那句（正文挂 data-ta-skip，不换称呼）', d3b.text === d1.line && d3b.skip === true, d3b);
     ok('页头是「起雾的玻璃」，留了回程「先不擦」', d3b.title === '起雾的玻璃' && d3b.x === '先不擦', d3b);
     ok('开场提示：「用手指把雾擦开」', d3b.hint === '用手指把雾擦开', d3b.hint);
     /* 用户 2026-12-05 又说「没擦前还是能看清内容」：那句字必须在画布之下、画布整片不透。 */
@@ -475,6 +479,49 @@ const HELPERS = `(function(){
     const d5 = await ev(`(function(){ var c = document.querySelector('#chatList .calmc'); return { gone: !document.querySelector('.calm-fog'), st: c && c.getAttribute('data-calm-status'), tx: c && c.textContent, go: c && (c.querySelector('.calmc-go') || {}).textContent }; })()`);
     ok('擦开后雾散尽、层自己收走', gone && d5.gone === true, d5);
     ok('卡面换成那一句（可以再擦一次）', d5.st === 'done' && d5.tx.indexOf(d1.line.slice(0, 12)) >= 0 && d5.go === '再擦一次', d5);
+
+    console.log('\n--- D1b. 长句不截断（玻璃与卡片都显示整句） ---');
+    const lg = await ev(`(function(){
+      var unit = '玻璃上那句来自主字卡，超过六十个字也不该被截断，应该整句显示在玻璃上，长句把字号收小，卡片上也整句摊开。';
+      var long = unit + unit + unit + unit + unit + unit + unit + unit;
+      var msg = { id: '__calmlong', from: 'ta', t: Date.now(), kind: 'calm', text: '在起雾的玻璃上写了一句',
+        calm: { toy: 'fog', kind: 'fog', text: long, status: 'done', at: Date.now() } };
+      XZ.chat().msgs.push(msg); XZ.touch();
+      var opened = XZ.Calm.fogOpen('__calmlong', false);
+      var f = document.querySelector('.calm-fog');
+      if (!f) return { opened: opened, f: !!f };
+      var sp = f.querySelector('.calm-fog-tx span'), tx = f.querySelector('.calm-fog-tx');
+      var pane = f.querySelector('.gls-pane');
+      var pr = pane.getBoundingClientRect(), tr = tx.getBoundingClientRect(), cs = getComputedStyle(tx);
+      var out = {
+        opened: opened, len: sp.textContent.length, expectLen: long.length, same: sp.textContent === long,
+        ellipsis: /…$/.test(sp.textContent), fs: parseFloat(cs.fontSize),
+        inside: tr.top >= pr.top - 1 && tr.bottom <= pr.bottom + 1 && tr.left >= pr.left - 1 && tr.right <= pr.right + 1,
+        txH: Math.round(tr.height), paneH: Math.round(pr.height)
+      };
+      var wrap = document.createElement('div');
+      wrap.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;';
+      wrap.innerHTML = XZ.Calm.render({ id: 'probelong', from: 'ta', calm: { toy: 'fog', kind: 'fog', text: long, status: 'done' } });
+      document.body.appendChild(wrap);
+      var line = wrap.querySelector('.calmc-line'), lcs = getComputedStyle(line);
+      out.cardSame = line.textContent === long;
+      out.cardClamp = lcs.webkitLineClamp || lcs.lineClamp || 'none';
+      out.cardOverflow = lcs.overflow;
+      out.cardSh = line.scrollHeight;
+      out.cardCh = line.clientHeight;
+      wrap.remove();
+      window.__calmLong = long;
+      return out;
+    })()`);
+    ok('长句完整摆在玻璃上（不截成 60 字＋省略号，全文进 DOM 且落在玻璃面内）',
+      lg.opened === true && lg.same === true && lg.ellipsis === false && lg.len === lg.expectLen && lg.inside === true, lg);
+    ok('长句时字号自动收小（小于默认 21px）', lg.fs < 21 && lg.fs >= 9, lg.fs);
+    ok('擦开的卡片也整句显示（不再被 4 行裁切，不挂 line-clamp / overflow:hidden）',
+      lg.cardSame === true && lg.cardClamp === 'none' && lg.cardOverflow === 'visible' && lg.cardCh >= lg.cardSh - 1, lg);
+    await ev(`XZ.Calm.fogClose()`);
+    await until(`!document.querySelector('.calm-fog')`, 1600);
+    await sleep(420);
+    await ev(`(function(){ XZ.chat().msgs = XZ.chat().msgs.filter(function (m) { return m.id !== '__calmlong'; }); XZ.touch(); return 1; })()`);
 
     console.log('\n--- 反向对照 ---');
     await ev(`localStorage.removeItem('xz-calm')`);

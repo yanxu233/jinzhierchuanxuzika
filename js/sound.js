@@ -110,6 +110,9 @@
     drop: [[1500, 620, 0, .085, 'sine', .27]],
     bubble: [[460, 980, 0, .055, 'sine', .37]],
     glass: [[2637, 0, 0, .100, 'sine', .18], [3520, 0, .004, .060, 'sine', .08]],
+    /* 飞吻（2026-12-24，js/sparks.js）：一声轻轻的「啵」——先一句软起的圆音，
+       再跟一点短亮尾音；只给 XZ.sound.kiss() 用，不进 TAP_TONES（不是按钮音预设）。 */
+    kiss: [[720, 1080, 0, .055, 'sine', .40], [1380, 860, .042, .045, 'triangle', .16]],
     /* 敲门（2026-12-05）：两记木叩，低音是拳头碰门板、高音是木头那一下脆响。
        只给 XZ.sound.knock() 用，不进 TAP_TONES——它不是可选的按钮音，
        别出现在「触点音」那张音色表里。 */
@@ -1907,6 +1910,24 @@
   };
   /* 量具探针：只记「想吹」这件事（闸里哪道拦掉不细分），读最后那次调用。 */
   XZ.sound.blowProbe = function () { return { at: blowLast.at, gain: blowLast.gain, ms: blowLast.ms }; };
+
+  /* ---------- 飞吻的「啵」声（2026-12-24，js/sparks.js 的飞吻动画） ----------
+     与 knock/blow 同一副闸：静音总闸、后台静默、tap.on、tap 音量都认；
+     不看「随天气」按钮预设（飞吻的啵不该被天气音换掉），不吃 tap.preset 'wx'。 */
+  var kissLastAt = 0, kissLastGain = 0, kissLastN = 0;
+  XZ.sound.kiss = function (gain) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
+    if (bgQuiet() || XZ.sound.muted()) return false;
+    var cfg = XZ.sound.cfg('tap');
+    if (!cfg || !cfg.on) return false;
+    var g0 = tapVol(cfg) * (gain == null ? 1 : Math.max(0, Math.min(2, Number(gain) || 1)));
+    if (!(g0 > 0)) return false;
+    kissLastAt = Date.now();
+    kissLastGain = Math.round(g0 * 100) / 100;
+    kissLastN++;
+    return playTap('kiss', g0);
+  };
+  XZ.sound.kissProbe = function () { return { at: kissLastAt, gain: kissLastGain, n: kissLastN }; };
 
   /* ---------- 翻字卡纸张音（2026-12-04） ----------
      联系人准备回复时翻的是字卡库，不是键盘：翻卡／抽卡／落地各用一枚短纸声。

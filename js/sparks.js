@@ -1,15 +1,18 @@
 /* ===========================================================
-   序字卡 · 爱心与烟花（js/sparks.js）
+   序字卡 · 爱心、烟花、撒星星、飘花瓣与飞吻（js/sparks.js）
    ------------------------------------------------------------
    聊天页上的另一层「TA 来的一点小心意」，与吹泡泡同一族、同一层位：
      · 爱心：TA 那一侧（左）撒一串小爱心，慢慢往上飘；
      · 烟花：一枚小火点从底边升到半空炸开，散一圈带色的火星（每发掷一色：
-       暖金／玫红／青蓝／紫藤／薄荷绿），一次连放两三发。
-   两种都只做视觉＋聊天里一条带原因的系统消息，不做小游戏。
+       暖金／玫红／青蓝／紫藤／薄荷绿），一次连放两三发；
+     · 撒星星（2026-12-24）：几颗小星星从一侧飘上去，带一点闪烁，夜里更亮；
+     · 飘花瓣（2026-12-24）：几片花瓣旋转飘落；
+     · 飞吻（2026-12-24）：小爱心沿一条弧线飞过去，配一声「啵」。
+   五种都只做视觉＋聊天里一条带原因的系统消息，不做小游戏。
 
    两路触发（2026-12-07 用户「爱心和烟花特效，联系人可以随机概率触发」）：
-     · 各自独立间隔：隔 heartGapMin / fireGapMin 分钟掷一次 heartPct / firePct，
-       中了才放（没有「自己飘」的回落——没掷中就是这一拍什么都不发生）；
+     · 各自独立间隔：隔 heartGapMin / fireGapMin / starGapMin / petalGapMin /
+       kissGapMin 分钟掷一次对应 Pct，中了才放（没有「自己飘」的回落）；
      · TA 回话那一拍：XZ.push(from='ta') 落库时掷一次（onTaMsg，core.js 接线），
        同一种 8 分钟内最多由消息触发一回，免得连着回话连着放。
 
@@ -18,13 +21,14 @@
    ⚠ 只在单聊触发：群里没有单独的「TA」（与吹泡泡/纸飞机同一把尺）。
    ⚠ navigator.webdriver 里自动那两路都不掷（ambient／onTaMsg）：
       几十支量具在数聊天消息条数，随机插系统行会假红；量具要量就直调
-      hearts(cid,true)／firework(cid,true)（force 口，不做 webdriver 拦）。
+      hearts(cid,true)／firework(cid,true)／stars(cid,true)／petals(cid,true)／kiss(cid,true)。
    ⚠ 爱心的上升/摆动复用泡泡那两套 keyframes（xz-bub-rise/xz-bub-sway），
       外层管升、内层管摆，两套 transform 必须分节点（与泡泡同一条铁律）。
    ⚠ 烟花的升空与炸开走 WAAPI（el.animate，paper.js 同款）：炸点、火星
       全按当时的层几何现算；每个节点都挂兜底钟，不许残渣挂在层里。
-   ⚠ 权限中心两行「TA 放爱心」（heartTa／heartTaOn）与「TA 放烟花」
-     （fireTa／fireTaOn）；间隔与概率按人存 behaviorOf(cid)。
+   ⚠ 新三种与爱心/烟花同一副机制：权限中心各一行（starTa／petalTa／kissTa）、
+     回复设置各自的间隔/概率/试一下、字卡库小玩意册的系统预设＋我的添加/上传。
+   ⚠ 飞吻那声「啵」走 XZ.sound.kiss()：同一副静音/后台/tap.on/音量闸，不吃天气音。
    ============================================================ */
 (function () {
   'use strict';
@@ -34,17 +38,26 @@
   var MSG_COOL = 8 * 60000;   /* 消息触发那一路：同一种放完最少隔这么久 */
   var GAP_DEF_H = 60;         /* 出厂「隔多久掷一次爱心」分钟（2026-12-16 由 15 放宽） */
   var GAP_DEF_F = 90;         /* 出厂「隔多久掷一次烟花」分钟（2026-12-18 曾试 240 太离奇，调回 90） */
+  var GAP_DEF_S = 60;         /* 出厂「隔多久掷一次星星」分钟（2026-12-24） */
+  var GAP_DEF_P = 60;         /* 出厂「隔多久掷一次花瓣」分钟（2026-12-24） */
+  var GAP_DEF_K = 90;         /* 出厂「隔多久飞一次吻」分钟（2026-12-24） */
   var PCT_DEF_H = 15;         /* 出厂「掷中就放爱心」概率（2026-12-16 由 30 下调） */
   var PCT_DEF_F = 10;         /* 出厂「掷中就放烟花」概率（2026-12-18 调回 10） */
+  var PCT_DEF_S = 15;         /* 出厂「掷中就撒星星」概率 */
+  var PCT_DEF_P = 15;         /* 出厂「掷中就飘花瓣」概率 */
+  var PCT_DEF_K = 10;         /* 出厂「掷中就飞吻」概率 */
   var ENTRY_H = 0.07;         /* 进聊天页那一拍的小概率彩蛋：爱心 */
   var ENTRY_F = 0.05;         /* 进聊天页那一拍的小概率彩蛋：烟花 */
+  var ENTRY_S = 0.05;         /* 进聊天页那一拍的小概率彩蛋：星星 */
+  var ENTRY_P = 0.06;         /* 进聊天页那一拍的小概率彩蛋：花瓣 */
+  var ENTRY_K = 0.04;         /* 进聊天页那一拍的小概率彩蛋：飞吻 */
 
   var layer = null;
   var timers = [];            /* 本层的所有钟（挂载/收起成对，离开全清） */
   /* 我自己连点同一行时的合流（2026-12-07）：1.2 秒里再点一次只补几颗，
      不再叠一整捧、也不再落第二条系统行（两条「你放的」小条会压在同一格）。 */
   var MERGE_MS = 1200;
-  var manualAt = { heart: 0, fire: 0 };
+  var manualAt = { heart: 0, fire: 0, star: 0, petal: 0, kiss: 0 };
 
   function now() { return Date.now(); }
   function rand(n) { return Math.floor(Math.random() * n); }
@@ -151,6 +164,24 @@
   function fireGap(cid) { return num(cid, 'fireGapMin', GAP_DEF_F, 240); }
   function heartPct(cid) { return num(cid, 'heartPct', PCT_DEF_H, 100); }
   function firePct(cid) { return num(cid, 'firePct', PCT_DEF_F, 100); }
+  function starOn(cid) {
+    try { if (XZ.permOn) return !!XZ.permOn('starTa', cid); } catch (e) {}
+    try { return (XZ.settingsOf(cid) || {}).starTaOn !== false; } catch (e) { return true; }
+  }
+  function petalOn(cid) {
+    try { if (XZ.permOn) return !!XZ.permOn('petalTa', cid); } catch (e) {}
+    try { return (XZ.settingsOf(cid) || {}).petalTaOn !== false; } catch (e) { return true; }
+  }
+  function kissOn(cid) {
+    try { if (XZ.permOn) return !!XZ.permOn('kissTa', cid); } catch (e) {}
+    try { return (XZ.settingsOf(cid) || {}).kissTaOn !== false; } catch (e) { return true; }
+  }
+  function starGap(cid) { return num(cid, 'starGapMin', GAP_DEF_S, 240); }
+  function petalGap(cid) { return num(cid, 'petalGapMin', GAP_DEF_P, 240); }
+  function kissGap(cid) { return num(cid, 'kissGapMin', GAP_DEF_K, 240); }
+  function starPct(cid) { return num(cid, 'starPct', PCT_DEF_S, 100); }
+  function petalPct(cid) { return num(cid, 'petalPct', PCT_DEF_P, 100); }
+  function kissPct(cid) { return num(cid, 'kissPct', PCT_DEF_K, 100); }
   function lastAt(key, cid) {
     try { return Number(localStorage.getItem(key + ':' + (cid || ''))) || 0; } catch (e) { return 0; }
   }
@@ -278,7 +309,11 @@
   function sparkMsg(cid, lines, tag) {
     try {
       var w = taWord(cid);
-      XZ.push('system', w + ' ' + sparkWhy(tag === 'fire' ? 'fire' : 'heart', cid, lines), { toy: 'sparks', spark: tag }, cid);
+      var kk = tag === 'fire' ? 'fire' : tag === 'star' ? 'star' : tag === 'petal' ? 'petal' : tag === 'kiss' ? 'kiss' : 'heart';
+      var why = (kk === 'heart' || kk === 'fire')
+        ? sparkWhy(tag === 'fire' ? 'fire' : 'heart', cid, lines)
+        : sparkWhy(kk, cid, lines);
+      XZ.push('system', w + ' ' + why, { toy: 'sparks', spark: tag }, cid);
       if (XZ.touch) XZ.touch();
     } catch (e) {}
   }
@@ -486,6 +521,382 @@
     return true;
   }
 
+  /* ===================== 撒星星（2026-12-24） =====================
+     几颗小星星从一侧飘上去，外/内两层：外层 WAAPI 管上升/淡入淡出，
+     内层管闪烁（缩放/透明度/轻转）。夜里亮一档（CSS 走 --st-n 与更亮的光晕）。 */
+  var STAR_SVG =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M12 2.8c.7 4.9 2.3 6.5 7.2 7.2-4.9.7-6.5 2.3-7.2 7.2-.7-4.9-2.3-6.5-7.2-7.2 4.9-.7 6.5-2.3 7.2-7.2Z"/></svg>';
+  var STAR_HUES = [
+    { c: 'rgba(255,232,160,.96)', n: 'rgba(255,247,212,.98)', g: 'rgba(255,214,120,.58)' },
+    { c: 'rgba(214,234,255,.95)', n: 'rgba(236,246,255,.98)', g: 'rgba(170,208,255,.55)' },
+    { c: 'rgba(255,214,228,.94)', n: 'rgba(255,236,242,.98)', g: 'rgba(255,176,200,.52)' },
+    { c: 'rgba(228,214,255,.94)', n: 'rgba(242,234,255,.98)', g: 'rgba(206,180,255,.52)' }
+  ];
+  function spawnStar(o) {
+    if (!layer) return;
+    o = o || {};
+    var lr = layer.getBoundingClientRect();
+    var h = lr.height || 600;
+    var rm = reduceMotion();
+    var far = Math.random() < 0.3;
+    var size = o.size || (far ? (9 + rand(5)) : (12 + rand(8)));
+    var dur = o.dur || (rm ? 1.4 : (4.6 + Math.random() * 2.4));
+    var x = (o.x == null) ? (5 + Math.random() * 32) : o.x;    /* TA 那一侧（左）往上飘 */
+    var riseV = h * (0.5 + Math.random() * 0.35) + size;
+    var inward = (x < 50 ? 1 : -1) * (10 + Math.random() * 32);
+    var opV = far ? (0.55 + Math.random() * 0.2) : (0.78 + Math.random() * 0.2);
+    var hue = STAR_HUES[rand(STAR_HUES.length)];
+    var el = document.createElement('span');
+    el.className = 'cx-st' + (far ? ' is-far' : '') + (rm ? ' is-rm' : '');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.left = x.toFixed(2) + '%';
+    el.style.width = size + 'px';
+    el.style.height = size + 'px';
+    el.style.setProperty('--dur', dur.toFixed(2) + 's');
+    el.style.setProperty('--op', opV.toFixed(2));
+    el.style.setProperty('--drift', inward.toFixed(1) + 'px');
+    el.style.setProperty('--riseneg', (-riseV).toFixed(0) + 'px');
+    el.style.setProperty('--d12', (inward * 0.12).toFixed(1) + 'px');
+    el.style.setProperty('--r12', (-riseV * 0.12).toFixed(0) + 'px');
+    el.style.setProperty('--tw', (0.85 + Math.random() * 0.7).toFixed(2) + 's');
+    el.style.setProperty('--st-c', hue.c);
+    el.style.setProperty('--st-n', hue.n);
+    el.style.setProperty('--st-g', hue.g);
+    el.innerHTML = '<span class="cx-st-in">' + STAR_SVG + '</span>';
+    layer.appendChild(el);
+    var inner = el.firstChild;
+    var gone = false;
+    function kill() {
+      if (gone) return;
+      gone = true;
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    if (typeof el.animate === 'function') {
+      try {
+        var an;
+        if (rm) {
+          an = el.animate([
+            { opacity: 0, transform: 'translate3d(0,8px,0) scale(.8)' },
+            { opacity: opV, transform: 'none', offset: .28 },
+            { opacity: opV, offset: .74 },
+            { opacity: 0, transform: 'translate3d(0,-16px,0) scale(.95)' }
+          ], { duration: 1400, easing: 'ease-out', fill: 'forwards' });
+        } else {
+          an = el.animate([
+            { opacity: 0, transform: 'translate3d(0,18px,0) scale(.45) rotate(-12deg)' },
+            { opacity: opV, transform: 'translate3d(' + (inward * 0.12).toFixed(1) + 'px,' + (-riseV * 0.12).toFixed(0) + 'px,0) scale(1) rotate(0deg)', offset: .12 },
+            { opacity: opV * 0.95, offset: .84 },
+            { opacity: 0, transform: 'translate3d(' + inward.toFixed(1) + 'px,' + (-riseV).toFixed(0) + 'px,0) scale(.82) rotate(14deg)' }
+          ], { duration: dur * 1000, easing: 'cubic-bezier(.22,.08,.4,.94)', fill: 'forwards' });
+        }
+        try { an.onfinish = kill; } catch (e) {}
+        el.style.animation = 'none';
+        if (inner && !rm && typeof inner.animate === 'function') {
+          try {
+            inner.animate([
+              { opacity: .35, transform: 'scale(.72) rotate(0deg)' },
+              { opacity: 1, transform: 'scale(1.12) rotate(20deg)', offset: .5 },
+              { opacity: .42, transform: 'scale(.78) rotate(40deg)' }
+            ], { duration: (0.85 + Math.random() * 0.7) * 1000, easing: 'ease-in-out', iterations: Infinity, direction: 'alternate' });
+            inner.style.animation = 'none';
+          } catch (e) {}
+        } else if (inner) {
+          try { inner.style.animation = 'none'; } catch (e) {}
+        }
+      } catch (e) {}
+    }
+    later(kill, dur * 1000 + 500);
+  }
+
+  var STAR_WHY = [
+    { l: '今晚的夜色很好，朝你这边撒了一把小星星。' },
+    { l: '抬头看见一颗很亮的星星，撒了几颗小星星给你。' },
+    { l: '对着星星许了个小小的愿，撒一把星星分你一半。' }
+  ];
+
+  function starShow(cid, force, mine) {
+    if (!layer) { try { mount(); } catch (e) {} }
+    if (!layer) return false;
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    if (!cid) return false;
+    if (!mine && !force && (!starOn(cid) || !toyReady('star', cid))) return false;
+    if (!mine && (XZ.isGroup && XZ.isGroup(cid))) return false;
+    noteAt('xz-star-gap-at', cid);
+    var merge = false;
+    if (mine) {
+      merge = (now() - (manualAt.star || 0)) < MERGE_MS;
+      manualAt.star = now();
+    }
+    var ly = layer;
+    var n = merge ? 3 : (8 + rand(4));   /* 8~11 颗小星星 */
+    for (var i = 0; i < n; i++) {
+      (function (k) {
+        later(function () {
+          if (!ly || layer !== ly) return;
+          spawnStar({ x: mine ? (62 + Math.random() * 30) : (5 + Math.random() * 32) });
+        }, k * 170);
+      })(i);
+    }
+    whisper(mine ? '你撒的' : (taWord(cid) + ' 撒的'), !!mine);
+    if (merge) return true;
+    try {
+      var w = taWord(cid);
+      if (mine) {
+        XZ.push('system', '你朝这边撒了一把小星星，闪着光飘了过去。', { toy: 'sparks', spark: 'star', mine: true }, cid);
+        if (XZ.touch) XZ.touch();
+      } else {
+        var sline = sparkWhy('star', cid, STAR_WHY);
+        XZ.push('system', w + ' ' + sline, { toy: 'sparks', spark: 'star' }, cid);
+        if (XZ.touch) XZ.touch();
+      }
+    } catch (e) {}
+    return true;
+  }
+
+  /* ===================== 飘花瓣（2026-12-24） =====================
+     几片花瓣从上方旋转着飘落；外层 WAAPI 管下落/横漂/淡出，内层管旋转。 */
+  var PETAL_SVG =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M12 2.6c4.6 3.2 7.6 7.5 7.4 12.2-.2 3.7-2.9 6.2-7.4 6.2s-7.2-2.5-7.4-6.2C4.4 10.1 7.4 5.8 12 2.6Z"/>' +
+    '<path class="pt-vein" d="M12 5.8c-.2 4.6-1.3 8.8-3 12.6"/></svg>';
+  var PETAL_HUES = [
+    'rgba(239,164,184,.86)', 'rgba(247,206,214,.9)', 'rgba(244,188,164,.84)', 'rgba(230,198,232,.84)'
+  ];
+  function spawnPetal(o) {
+    if (!layer) return;
+    o = o || {};
+    var lr = layer.getBoundingClientRect();
+    var h = lr.height || 600;
+    var rm = reduceMotion();
+    var size = o.size || (10 + rand(8));
+    var dur = o.dur || (rm ? 1.4 : (6.4 + Math.random() * 3.2));
+    var x = (o.x == null) ? (6 + Math.random() * 32) : o.x;
+    var fall = h + 80;
+    var drift = (x < 50 ? 1 : -1) * (18 + Math.random() * 55) + (rand(24) - 12);
+    var opV = 0.82 + Math.random() * 0.12;
+    var el = document.createElement('span');
+    el.className = 'cx-pt' + (rm ? ' is-rm' : '');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.left = x.toFixed(2) + '%';
+    el.style.width = size + 'px';
+    el.style.height = Math.round(size * 1.15) + 'px';
+    el.style.setProperty('--dur', dur.toFixed(2) + 's');
+    el.style.setProperty('--op', opV.toFixed(2));
+    el.style.setProperty('--drift', drift.toFixed(0) + 'px');
+    el.style.setProperty('--fall', fall.toFixed(0) + 'px');
+    el.style.setProperty('--spin', (3.6 + Math.random() * 2.2).toFixed(2) + 's');
+    el.style.setProperty('--pt-c', PETAL_HUES[rand(PETAL_HUES.length)]);
+    el.innerHTML = '<span class="cx-pt-in">' + PETAL_SVG + '</span>';
+    layer.appendChild(el);
+    var inner = el.firstChild;
+    var gone = false;
+    function kill() {
+      if (gone) return;
+      gone = true;
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    if (typeof el.animate === 'function') {
+      try {
+        var an;
+        if (rm) {
+          an = el.animate([
+            { opacity: 0, transform: 'translate3d(0,8px,0) scale(.86)' },
+            { opacity: opV, transform: 'none', offset: .28 },
+            { opacity: opV, offset: .74 },
+            { opacity: 0, transform: 'translate3d(0,-14px,0) scale(.95)' }
+          ], { duration: 1400, easing: 'ease-out', fill: 'forwards' });
+        } else {
+          an = el.animate([
+            { opacity: 0, transform: 'translate3d(0,-10px,0) scale(.85)' },
+            { opacity: opV, transform: 'translate3d(' + Math.round(drift * 0.1) + 'px,' + Math.round(fall * 0.12) + 'px,0) scale(1)', offset: .12 },
+            { opacity: opV * 0.92, transform: 'translate3d(' + Math.round(drift * 0.55) + 'px,' + Math.round(fall * 0.55) + 'px,0)', offset: .55 },
+            { opacity: 0, transform: 'translate3d(' + Math.round(drift) + 'px,' + Math.round(fall) + 'px,0) scale(.95)' }
+          ], { duration: dur * 1000, easing: 'linear', fill: 'forwards' });
+        }
+        try { an.onfinish = kill; } catch (e) {}
+        el.style.animation = 'none';
+        if (inner && !rm && typeof inner.animate === 'function') {
+          try {
+            inner.animate([
+              { transform: 'rotate(0deg) translateX(-3px)' },
+              { transform: 'rotate(180deg) translateX(4px)', offset: .5 },
+              { transform: 'rotate(360deg) translateX(-3px)' }
+            ], { duration: (3.6 + Math.random() * 2.2) * 1000, iterations: Infinity, easing: 'linear' });
+            inner.style.animation = 'none';
+          } catch (e) {}
+        } else if (inner) {
+          try { inner.style.animation = 'none'; } catch (e) {}
+        }
+      } catch (e) {}
+    }
+    later(kill, dur * 1000 + 500);
+  }
+
+  var PETAL_WHY = [
+    { l: '路过一棵开花的树，带了几片花瓣，慢慢飘到你这边。' },
+    { l: '风里带着几片花瓣，顺手朝你这边撒了过去。' },
+    { l: '看见几片花瓣落下，觉得很好看，撒了几片到你这边。' }
+  ];
+
+  function petalShow(cid, force, mine) {
+    if (!layer) { try { mount(); } catch (e) {} }
+    if (!layer) return false;
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    if (!cid) return false;
+    if (!mine && !force && (!petalOn(cid) || !toyReady('petal', cid))) return false;
+    if (!mine && (XZ.isGroup && XZ.isGroup(cid))) return false;
+    noteAt('xz-petal-gap-at', cid);
+    var merge = false;
+    if (mine) {
+      merge = (now() - (manualAt.petal || 0)) < MERGE_MS;
+      manualAt.petal = now();
+    }
+    var ly = layer;
+    var n = merge ? 2 : (5 + rand(3));   /* 5~7 片花瓣 */
+    for (var i = 0; i < n; i++) {
+      (function (k) {
+        later(function () {
+          if (!ly || layer !== ly) return;
+          spawnPetal({ x: mine ? (60 + Math.random() * 30) : (6 + Math.random() * 32) });
+        }, k * 230);
+      })(i);
+    }
+    whisper(mine ? '你飘的' : (taWord(cid) + ' 飘的'), !!mine);
+    if (merge) return true;
+    try {
+      var w = taWord(cid);
+      if (mine) {
+        XZ.push('system', '你朝这边撒了几片花瓣，慢慢飘了过去。', { toy: 'sparks', spark: 'petal', mine: true }, cid);
+        if (XZ.touch) XZ.touch();
+      } else {
+        var pline = sparkWhy('petal', cid, PETAL_WHY);
+        XZ.push('system', w + ' ' + pline, { toy: 'sparks', spark: 'petal' }, cid);
+        if (XZ.touch) XZ.touch();
+      }
+    } catch (e) {}
+    return true;
+  }
+
+  /* ===================== 飞吻（2026-12-24） =====================
+     小爱心沿一条抛物线从一侧飞到另一侧，配一声「啵」（XZ.sound.kiss）。
+     外层 WAAPI 走弧线，内层轻微脉动；主心后面跟两枚小一点的尾随心。 */
+  function spawnKissArc(dir, scale) {
+    if (!layer) return;
+    var lr = layer.getBoundingClientRect();
+    var w = lr.width || 400, h = lr.height || 700;
+    var fromLeft = dir !== 'mine';
+    var sx = w * (fromLeft ? 0.16 : 0.84);
+    var ex = w * (fromLeft ? 0.84 : 0.16);
+    var sy = h * 0.64, ey = h * 0.58;
+    var cx = w * 0.5, cy = h * 0.26;
+    function pt(t) {
+      var u = 1 - t;
+      return { x: u * u * sx + 2 * u * t * cx + t * t * ex, y: u * u * sy + 2 * u * t * cy + t * t * ey };
+    }
+    var el = document.createElement('span');
+    el.className = 'cx-ks' + (scale < 0.9 ? ' is-trail' : '');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.left = Math.round(sx) + 'px';
+    el.style.top = Math.round(sy) + 'px';
+    el.style.width = '24px';
+    el.style.height = '24px';
+    el.innerHTML = '<span class="cx-ks-in">' + HEART_SVG + '</span>';
+    layer.appendChild(el);
+    var inner = el.firstChild;
+    var gone = false;
+    function kill() {
+      if (gone) return;
+      gone = true;
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    var rm = reduceMotion();
+    if (typeof el.animate === 'function') {
+      try {
+        var an;
+        if (rm) {
+          an = el.animate([
+            { opacity: 0, transform: 'translate3d(0,6px,0) scale(.85)' },
+            { opacity: .92, transform: 'none', offset: .28 },
+            { opacity: .92, offset: .74 },
+            { opacity: 0, transform: 'translate3d(0,-14px,0) scale(.95)' }
+          ], { duration: 1400, easing: 'ease-out', fill: 'forwards' });
+        } else {
+          var ts = [0, 0.12, 0.32, 0.55, 0.78, 1];
+          var frames = ts.map(function (t) {
+            var p = pt(t);
+            var op = t === 0 ? 0 : (t === 1 ? 0 : 0.94);
+            var sc = (t === 0 ? 0.5 : t === 0.12 ? 0.95 : t === 0.55 ? 1.08 : t === 1 ? 0.84 : 0.98) * scale;
+            var rot = (fromLeft ? 1 : -1) * (-10 + t * 26);
+            return {
+              opacity: op,
+              transform: 'translate3d(' + Math.round(p.x - sx) + 'px,' + Math.round(p.y - sy) + 'px,0) scale(' +
+                sc.toFixed(3) + ') rotate(' + rot.toFixed(1) + 'deg)'
+            };
+          });
+          an = el.animate(frames, { duration: 1250 + rand(220), easing: 'cubic-bezier(.32,.06,.36,1)', fill: 'forwards' });
+        }
+        try { an.onfinish = kill; } catch (e) {}
+        el.style.animation = 'none';
+        if (inner && !rm && typeof inner.animate === 'function') {
+          try {
+            inner.animate([
+              { transform: 'scale(.92)' },
+              { transform: 'scale(1.06)', offset: .5 },
+              { transform: 'scale(.96)' }
+            ], { duration: 520, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+            inner.style.animation = 'none';
+          } catch (e) {}
+        } else if (inner) {
+          try { inner.style.animation = 'none'; } catch (e) {}
+        }
+      } catch (e) {}
+    }
+    later(kill, 2300);
+  }
+
+  var KISS_WHY = [
+    { l: '隔着屏幕朝你飞了个吻，记得接住。' },
+    { l: '忽然想亲你一下，只好把吻折成弧线飞过来。' },
+    { l: '心里软了一下，朝你这边飞了个轻轻的吻。' }
+  ];
+
+  function kissShow(cid, force, mine) {
+    if (!layer) { try { mount(); } catch (e) {} }
+    if (!layer) return false;
+    cid = cid || (XZ.contactId && XZ.contactId()) || '';
+    if (!cid) return false;
+    if (!mine && !force && (!kissOn(cid) || !toyReady('kiss', cid))) return false;
+    if (!mine && (XZ.isGroup && XZ.isGroup(cid))) return false;
+    noteAt('xz-kiss-gap-at', cid);
+    var merge = false;
+    if (mine) {
+      merge = (now() - (manualAt.kiss || 0)) < MERGE_MS;
+      manualAt.kiss = now();
+    }
+    var ly = layer;
+    try { if (XZ.sound && XZ.sound.kiss) XZ.sound.kiss(0.9); } catch (e) {}
+    spawnKissArc(mine ? 'mine' : '', 1);
+    if (!merge) {
+      later(function () { if (ly && layer === ly) spawnKissArc(mine ? 'mine' : '', 0.58); }, 130);
+      later(function () { if (ly && layer === ly) spawnKissArc(mine ? 'mine' : '', 0.42); }, 250);
+    }
+    whisper(mine ? '你飞的' : (taWord(cid) + ' 飞的'), !!mine);
+    if (merge) return true;
+    try {
+      var w = taWord(cid);
+      if (mine) {
+        XZ.push('system', '你朝这边飞了一个吻，轻轻落了过去。', { toy: 'sparks', spark: 'kiss', mine: true }, cid);
+        if (XZ.touch) XZ.touch();
+      } else {
+        var kline = sparkWhy('kiss', cid, KISS_WHY);
+        XZ.push('system', w + ' ' + kline, { toy: 'sparks', spark: 'kiss' }, cid);
+        if (XZ.touch) XZ.touch();
+      }
+    } catch (e) {}
+    return true;
+  }
+
   /* ---------- 触发闸 ---------- */
   function autoGate(cid) {
     if (!layer || !cid) return false;
@@ -498,11 +909,31 @@
   /* 各自独立的间隔：隔 gapMin 分钟掷一次 pct，中了才放（没掷中这一拍就空过）。 */
   function plumb(kind) {
     var gapKey = 'xz-' + kind + '-gap-at';
-    var isHeart = kind === 'heart';
-    function gapOf(cid) { return isHeart ? heartGap(cid) : fireGap(cid); }
-    function pctOf(cid) { return isHeart ? heartPct(cid) : firePct(cid); }
-    function onOf(cid) { return (isHeart ? heartOn(cid) : fireOn(cid)) && toyReady(isHeart ? 'heart' : 'fire', cid); }
-    function showOf(cid) { return isHeart ? heartShow : fireShow; }
+    function gapOf(cid) {
+      if (kind === 'heart') return heartGap(cid);
+      if (kind === 'fire') return fireGap(cid);
+      if (kind === 'star') return starGap(cid);
+      if (kind === 'petal') return petalGap(cid);
+      return kissGap(cid);
+    }
+    function pctOf(cid) {
+      if (kind === 'heart') return heartPct(cid);
+      if (kind === 'fire') return firePct(cid);
+      if (kind === 'star') return starPct(cid);
+      if (kind === 'petal') return petalPct(cid);
+      return kissPct(cid);
+    }
+    function onOf(cid) {
+      var on = kind === 'heart' ? heartOn(cid) : kind === 'fire' ? fireOn(cid)
+        : kind === 'star' ? starOn(cid) : kind === 'petal' ? petalOn(cid) : kissOn(cid);
+      return on && toyReady(kind, cid);
+    }
+    function showOf(cid) {
+      return kind === 'heart' ? heartShow : kind === 'fire' ? fireShow
+        : kind === 'star' ? starShow : kind === 'petal' ? petalShow : kissShow;
+    }
+    var entryP = kind === 'heart' ? ENTRY_H : kind === 'fire' ? ENTRY_F
+      : kind === 'star' ? ENTRY_S : kind === 'petal' ? ENTRY_P : ENTRY_K;
     var t = 0;
     function schedule(ms) {
       if (t) { cancel(t); t = 0; }
@@ -538,7 +969,7 @@
       var gap = gapOf(cid);
       if (!gap) return;
       if (now() - lastAt(gapKey, cid) < gap * 60000) return;
-      if (Math.random() > (isHeart ? ENTRY_H : ENTRY_F)) return;
+      if (Math.random() > entryP) return;
       later(function () {
         if (!layer) return;
         /* 到点复查（2026-12-07 复查触发逻辑时补）：进页后这几秒里页面被切后台、
@@ -556,29 +987,48 @@
   }
   var plumH = plumb('heart');
   var plumF = plumb('fire');
+  var plumS = plumb('star');
+  var plumP = plumb('petal');
+  var plumK = plumb('kiss');
 
   /* TA 回话那一拍（core.js XZ.push 接线）：掷一次，先挑一种再掷它的概率；
      同一种 8 分钟内最多由消息触发一回。正在看的这本才演（层只挂当前会话）。 */
   function onTaMsg(cid) {
     if (!autoGate(cid)) return;
     if (cid !== ((XZ.contactId && XZ.contactId()) || '')) return;
+    /* 五月色等概率挑一种（旧口径先 heart/fire，再以 25% 概率换成三种新动画，
+       既保住既有量具里 Math.random=.4 的确定性，也让新三种回话那一路能触发）。 */
     var kind = Math.random() < .5 ? 'heart' : 'fire';
+    var pickNew = Math.random();
+    if (pickNew < .25) kind = pickNew < .0833 ? 'star' : (pickNew < .1667 ? 'petal' : 'kiss');
     if (!toyReady(kind, cid)) return;
     /* 间隔拨 0＝从不放（与「隔多久掷一次」那格的说明同一把尺）：两路一起停。 */
-    var kindGap = kind === 'heart' ? heartGap(cid) : fireGap(cid);
+    var kindGap = kind === 'heart' ? heartGap(cid)
+      : kind === 'fire' ? fireGap(cid)
+      : kind === 'star' ? starGap(cid)
+      : kind === 'petal' ? petalGap(cid) : kissGap(cid);
     if (!kindGap) return;
     /* 烟花回话那一路也认「至少隔这么久」（2026-12-18 用户：「放烟花频率过高」）：
        上一版只有 8 分钟冷却，聊得密时几乎每几分钟就能放一发；现在要距上一发烟花
-       过了 fireGapMin 分钟，回话那一拍才有资格再掷。爱心照旧。 */
+       过了 fireGapMin 分钟，回话那一拍才有资格再掷。爱心照旧。
+       新三种（2026-12-24）同样认间隔，免得回话连着来。 */
     if (kind === 'fire' && now() - lastAt('xz-fire-gap-at', cid) < kindGap * 60000) return;
+    if (kind !== 'heart' && kind !== 'fire' && now() - lastAt('xz-' + kind + '-gap-at', cid) < kindGap * 60000) return;
     var msgKey = 'xz-' + kind + '-msg-at';
     if (now() - lastAt(msgKey, cid) < MSG_COOL) return;
-    var pct = kind === 'heart' ? heartPct(cid) : firePct(cid);
+    var pct = kind === 'heart' ? heartPct(cid)
+      : kind === 'fire' ? firePct(cid)
+      : kind === 'star' ? starPct(cid)
+      : kind === 'petal' ? petalPct(cid) : kissPct(cid);
     if (pct <= 0) return;
-    if (kind === 'heart' ? !heartOn(cid) : !fireOn(cid)) return;
+    var onOk = kind === 'heart' ? heartOn(cid)
+      : kind === 'fire' ? fireOn(cid)
+      : kind === 'star' ? starOn(cid)
+      : kind === 'petal' ? petalOn(cid) : kissOn(cid);
+    if (!onOk) return;
     if (Math.random() * 100 >= pct) return;
     noteAt(msgKey, cid);
-    (kind === 'heart' ? heartShow : fireShow)(cid);
+    (kind === 'heart' ? heartShow : kind === 'fire' ? fireShow : kind === 'star' ? starShow : kind === 'petal' ? petalShow : kissShow)(cid);
   }
 
   /* 设置面板改完分钟数/概率后重排。 */
@@ -586,6 +1036,9 @@
     if (!layer) return;
     plumH.schedule();
     plumF.schedule();
+    plumS.schedule();
+    plumP.schedule();
+    plumK.schedule();
   }
 
   function mount(root) {
@@ -597,14 +1050,23 @@
     cx.appendChild(layer);
     plumH.schedule(40000 + Math.random() * 80000);
     plumF.schedule(90000 + Math.random() * 120000);
+    plumS.schedule(65000 + Math.random() * 100000);
+    plumP.schedule(100000 + Math.random() * 120000);
+    plumK.schedule(110000 + Math.random() * 130000);
     plumH.entry();
     plumF.entry();
+    plumS.entry();
+    plumP.entry();
+    plumK.entry();
     return true;
   }
   function leave() {
     clearTimers();
     plumH.stop();
     plumF.stop();
+    plumS.stop();
+    plumP.stop();
+    plumK.stop();
     if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
     layer = null;
   }
@@ -612,25 +1074,41 @@
   XZ.Sparks = {
     mount: mount,
     leave: leave,
-    /* 强制口：hearts(cid[,force[,mine]]) / firework(cid[,force[,mine]])。
+    /* 强制口：hearts(cid[,force[,mine]]) / firework(cid[,force[,mine]]) /
+       stars / petals / kiss（2026-12-24 三种新动画同一副口）。
        force＝绕过权限与间隔（设置里「试一下」/量具）；mine＝我自己放的
        （「我的小册」用：从你这一侧出、你的口吻落行，不认权限/群聊闸）。 */
     hearts: heartShow,
     firework: fireShow,
+    stars: starShow,
+    petals: petalShow,
+    kiss: kissShow,
     onTaMsg: onTaMsg,
     heartGap: heartGap,
     fireGap: fireGap,
+    starGap: starGap,
+    petalGap: petalGap,
+    kissGap: kissGap,
     heartPct: heartPct,
     firePct: firePct,
+    starPct: starPct,
+    petalPct: petalPct,
+    kissPct: kissPct,
     heartOn: heartOn,
     fireOn: fireOn,
+    starOn: starOn,
+    petalOn: petalOn,
+    kissOn: kissOn,
     refresh: refresh,
     /* 揉精神体（ta-rua.js）的小爱心共用同一条 WAAPI 漂浮路。 */
     floatHeart: floatHeart,
-    /* 量具用：层里活着的爱心/火星残渣计数。 */
+    /* 量具用：层里活着的爱心/火星/星星/花瓣/飞吻残渣计数。 */
     count: function () {
-      return layer ? layer.querySelectorAll('.cx-ht,.cx-fw-shell,.cx-fw-sp,.cx-fw-flash').length : 0;
+      return layer ? layer.querySelectorAll('.cx-ht,.cx-fw-shell,.cx-fw-sp,.cx-fw-flash,.cx-st,.cx-pt,.cx-ks').length : 0;
     },
-    heartCount: function () { return layer ? layer.querySelectorAll('.cx-ht').length : 0; }
+    heartCount: function () { return layer ? layer.querySelectorAll('.cx-ht').length : 0; },
+    starCount: function () { return layer ? layer.querySelectorAll('.cx-st').length : 0; },
+    petalCount: function () { return layer ? layer.querySelectorAll('.cx-pt').length : 0; },
+    kissCount: function () { return layer ? layer.querySelectorAll('.cx-ks').length : 0; }
   };
 })();

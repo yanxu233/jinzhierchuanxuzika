@@ -207,7 +207,7 @@ function getJSON(p) {
           ok('三本书签不竖裁（scrollHeight ≤ clientHeight）', c.tabClip <= 1, 'clip=' + c.tabClip + 'px');
           ok('字卡库整页不横溢（#app）', c.appOver <= 1, 'over=' + c.appOver);
           ok('「TA 取卡」胶囊在视口内（「改」没被顶出去）', c.pctIn === true, 'right=' + c.pctRight + ' vw=' + c.vw);
-          if (z === 1) ok('100% 下书签仍是 54px 高', Math.abs(c.tabH - 54) <= 1.5, c.tabH + 'px');
+          if (z === 1) ok('100% 下书签是紧凑分段高度（40~50px，不竖裁）', c.tabH >= 40 && c.tabH <= 50, c.tabH + 'px');
         }
 
         /* v406 ①：记录与统计的六格——数值不再被切。

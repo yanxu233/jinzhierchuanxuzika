@@ -139,6 +139,8 @@ const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 
     console.log('\n=== 表情面板：一行多格 ＋【喜欢】【想收到】 ===');
     await nav();
+    /* 2026-12-24 起抽取冷却出厂 0（无冷却）；本支仍量手填 10 分那条老路。 */
+    await ev(`XZ.data.settings.drawCoolMin=10; XZ.save();`);
 
     /* -- 造局面（2026-11-20 出厂即空库：颜文字/emoji 不再出厂自带，得自建）：
           两张真表情包（真的落进 IndexedDB）＋ 一组图片 ＋ 颜文字/emoji 各一组 -- */

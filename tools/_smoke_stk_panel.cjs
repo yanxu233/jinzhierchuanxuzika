@@ -58,6 +58,10 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
   ok('面板浏览口径不再用 TA 的 groupUsable 挡组',
     /if \(includeOff\) \{[\s\S]{0,420}if \(scope === 'own' && \(g\.contactId \|\| ''\) !== id\) return;[\s\S]{0,60}\} else if \(!XZ\.groupUsableFor\(g, id\)\) return;/.test(stkCode));
   ok('取数仍带 off 标记给面板提示', /off: !!g\.off,/.test(stkCode));
+  const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
+  ok('v510 抬头开关选中态改浅色纸面（不再墨黑）',
+    /v510 · 表情包抬头/.test(CSS) &&
+    /\.stk-panel \.stk-auto\.on,\s*\n\.stk-panel \.stk-big\.on\{[^}]*background-color:var\(--paper\)[^}]*color:var\(--text\)/.test(CSS));
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
   const errors = [];
@@ -204,6 +208,41 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
     await openStk();
     ok('面板开着', await ev(`!document.querySelector('#stkPanel').hidden`));
 
+    /* 抬头「发送后关闭」选中态要跟书册/分类页签同一副浅色纸面（2026-12-24 用户圈图：
+       圈里那枚墨黑胶囊不符合整站 UI）。只认浏览器算出来的颜色，不看源码猜。 */
+    const onPill = () => ev(`(function(){
+      function cs(el){var s=getComputedStyle(el);return {bg:s.backgroundColor,color:s.color,fw:s.fontWeight};}
+      var auto=document.querySelector('#stkPanel .stk-auto.on');
+      var book=document.querySelector('#stkPanel .stk-books button.on');
+      var cat=document.querySelector('#stkPanel .stk-cats button.on');
+      if(!auto||!book||!cat) return null;
+      return {auto:cs(auto),book:cs(book),cat:cs(cat),text:auto.textContent.trim()};
+    })()`);
+    const p0 = await onPill();
+    ok('「发送后关闭」选中态＝书册/分类页签同款纸面底', !!p0 && p0.auto.bg === p0.book.bg && p0.auto.bg === p0.cat.bg, JSON.stringify(p0));
+    ok('「发送后关闭」选中字色/字重跟书册页签一致', !!p0 && p0.auto.color === p0.book.color && p0.auto.fw === '600', JSON.stringify(p0 && {auto:p0.auto,book:p0.book}));
+    ok('「发送后关闭」不再是墨黑底（纸面底亮于字色）', !!p0 && (function(){
+      const rgb = s => (s.match(/\d+(\.\d+)?/g) || []).map(Number);
+      const a = rgb(p0.auto.bg), b = rgb(p0.auto.color);
+      if (a.length < 3 || b.length < 3) return false;
+      return (a[0]*.299+a[1]*.587+a[2]*.114) > (b[0]*.299+b[1]*.587+b[2]*.114);
+    })(), p0 && p0.auto.bg + ' / ' + p0.auto.color);
+    await ev(`document.querySelector('#stkPanel .stk-auto').click(); true`);
+    await sleep(150);
+    ok('点一下切到「发送后保持」：褪回普通胶囊（不再点亮）', await ev(`(function(){
+      var b=document.querySelector('#stkPanel .stk-auto');
+      return b.textContent.trim()==='发送后保持' && !b.classList.contains('on') && b.getAttribute('aria-pressed')==='false';
+    })()`));
+    await ev(`document.querySelector('#stkPanel .stk-auto').click(); true`);
+    await sleep(150);
+    ok('再点一下回「发送后关闭」：又是和书册页签同底的纸面选中态', await ev(`(function(){
+      var b=document.querySelector('#stkPanel .stk-auto');
+      var book=document.querySelector('#stkPanel .stk-books button.on');
+      return b.textContent.trim()==='发送后关闭' && b.classList.contains('on') && !!book &&
+        getComputedStyle(b).backgroundColor===getComputedStyle(book).backgroundColor &&
+        getComputedStyle(b).color===getComputedStyle(book).color;
+    })()`));
+
     /* 顶栏窄屏回归（G100 393px 报文字越界）：逐项量盒子，不靠截图猜。
        模式钮、管理、收起与三本书全是不可收缩件，任何一项越过卡片边或
        互相重叠都算红；四种宽度 × 三档模式 × 我的/公用都过一遍。 */
@@ -306,6 +345,18 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
     await sleep(250);
     ok('emoji 只有一组也摆组名与张数', /物件/.test(await gChips()) && /8/.test(await gChips()), await gChips());
     ok('emoji 正文仍是 thing 格', await ev(`document.querySelectorAll('#stkPanel .stk-body .stk.thing[data-t]').length`) > 0);
+    /* 「大表情」选中态同一副纸面（别只修了发送后关闭、旁边那枚还是墨黑） */
+    await ev(`(function(){var b=document.querySelector('#stkPanel .stk-big'); if(b && !b.classList.contains('on')) b.click(); return true;})()`);
+    await sleep(200);
+    ok('「大表情」选中态也是纸面胶囊（与分类页签同底同字色）', await ev(`(function(){
+      var b=document.querySelector('#stkPanel .stk-big.on');
+      var cat=document.querySelector('#stkPanel .stk-cats button.on');
+      if(!b||!cat) return false;
+      return getComputedStyle(b).backgroundColor===getComputedStyle(cat).backgroundColor &&
+        getComputedStyle(b).color===getComputedStyle(cat).color;
+    })()`));
+    await ev(`(function(){var b=document.querySelector('#stkPanel .stk-big'); if(b && b.classList.contains('on')) b.click(); return true;})()`);
+    await sleep(200);
 
     /* 3e. 反向对照：一本书里一组都没有时不摆分组 chip（空态另有指引）。
        图片类被量具故意留空、连页签都不摆，所以用空的「专属」书来验证。 */

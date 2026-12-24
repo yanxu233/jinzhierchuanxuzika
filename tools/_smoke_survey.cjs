@@ -66,6 +66,9 @@ ok('CSS v338 有问卷面板 / 卷卡 / 详情三族',
   /\.svy-q\{/.test(cssSrc) && /\.msg \.msg-bubble\.svyc\{/.test(cssSrc) && /\.svy-detail-q\{/.test(cssSrc));
 ok('问卷不碰单题卷的判答内核（judge 仍在 ask.js 里、survey.js 不改写它）',
   /function judge\(/.test(askSrc) && !/XZ\.Ask\.judge/.test(surveySrc));
+ok('文字题答案显示不截断（ask.js 撤掉 16/22 字切片，survey.js 撤掉 22 字切片，dvhist-tx 不再行裁切）',
+  !/tx\.length > 16/.test(askSrc) && !/t\.length > 22/.test(askSrc) && !/t\.length > 22/.test(surveySrc) &&
+  !/\.dvhist-tx\{[^}]*-webkit-line-clamp/.test(cssSrc));
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
@@ -259,6 +262,17 @@ const server = http.createServer((req, res) => {
     ok('点卷卡开只读详情：三题逐题摊开', det.n === 3, det);
     ok('详情里选项打勾、每题一行答案', det.on >= 1 && det.answers === 3 && /TA 写了/.test(det.tail), det);
     await ev(`XZ.closeSheet(); true`);
+    const svLong = await ev(`(function(){
+      var long = '这是我自己写的一整句很长的回答，不能被截成二十二个字加省略号。';
+      var m = { id: 'svlong', kind: 'survey', survey: { by: 'me', status: 'done',
+        qs: [{ type: 'text', text: '题干' }], answers: [{ text: long }] } };
+      var box = document.createElement('div'); box.innerHTML = XZ.Survey.render(m);
+      var a = box.querySelector('.svyc-ans');
+      return { text: a ? a.textContent : '', has: a ? a.textContent.indexOf(long) >= 0 : false,
+        ell: a ? /…/.test(a.textContent) : true };
+    })()`);
+    ok('文字题答案整句写进问卷卡（不再截 22 字加省略号）',
+      svLong.has === true && svLong.ell === false, svLong);
 
     console.log('\n[E] 反向对照：四条判据必须翻红');
     /* ① 消息不再是 survey：即使 DOM 上还留着卡，也不能按问卷重画 */

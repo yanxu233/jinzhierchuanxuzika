@@ -1,7 +1,7 @@
 ﻿/* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v120638';
+const VER = 'xz-v120653';
 const SHELL = [
   './',
   './index.html',
@@ -217,4 +217,45 @@ self.addEventListener('notificationclick', (e) => {
     }
     return clients.openWindow(target);
   }));
+});
+
+/* 页面读到会话 / 点开信件后，把对应会话留在通知栏里的系统通知收掉（yanio 同口径） */
+self.addEventListener('message', (e) => {
+  const d = (e && e.data) || {};
+  if (d.type !== 'xz:notify-clear') return;
+  const route = String(d.route || '');
+  const cid = String(d.cid || '');
+  const before = Math.max(0, Number(d.before) || 0);
+  e.waitUntil(Promise.resolve().then(() => self.registration.getNotifications()).then((list) => {
+    return Promise.all((list || []).map((n) => {
+      const nd = (n && n.data && typeof n.data === 'object') ? n.data : {};
+      if (route && String(nd.route || '') !== route) return null;
+      if (route === 'chat' && cid && String(nd.cid || '') && String(nd.cid) !== cid) return null;
+      if (before > 0) {
+        const at = Number(nd.at) || Number(n && n.timestamp) || 0;
+        if (at > before) return null;
+      }
+      try { n.close(); } catch (err) {}
+      return null;
+    }));
+  }).catch(() => {}));
+});
+
+/* 用户手动划掉 / 关闭了系统通知：告诉页面清掉本地同会话计数并刷新汇总 */
+self.addEventListener('notificationclose', (e) => {
+  const n = e.notification;
+  const data = (n && n.data) || {};
+  if (!data.route && !data.conv) return;
+  const msg = {
+    type: 'xz:notify-closed',
+    route: String(data.route || ''),
+    cid: String(data.cid || ''),
+    at: Number(data.at) || 0,
+    tag: (n && n.tag) || ''
+  };
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    (list || []).forEach((c) => {
+      try { c.postMessage(msg); } catch (err) {}
+    });
+  }).catch(() => {}));
 });

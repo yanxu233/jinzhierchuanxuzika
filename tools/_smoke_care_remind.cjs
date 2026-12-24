@@ -78,10 +78,10 @@ function serve() {
   ok('SEED_TOY 含 health 六册（move/water/meal/eyes/stretch/breath）', ['move', 'water', 'meal', 'eyes', 'stretch', 'breath'].every(k =>
     new RegExp('\\b' + k + ':\\s*\\[').test(seed)) && /toy-mv-stretch/.test(seed) && /toy-wt-now/.test(seed) && /toy-ml-ontime/.test(seed) &&
     /toy-ey-far/.test(seed) && /toy-st-neck/.test(seed) && /toy-br-calm/.test(seed));
-  ok('core: TOY_KINDS 十五册 + TOY_NAMES', /TOY_KINDS = \['heart', 'paper', 'bubble', 'fire', 'rua', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath'\]/.test(core) &&
+  ok('core: TOY_KINDS 十八册 + TOY_NAMES', /TOY_KINDS = \['heart', 'paper', 'bubble', 'fire', 'rua', 'star', 'petal', 'kiss', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath'\]/.test(core) &&
     /move: '起来活动', water: '喝水', meal: '吃饭',/.test(core) && /eyes: '护眼', stretch: '伸展肩颈', breath: '深呼吸'/.test(core) &&
     /rp: '红包', gift: '礼物', takeout: '外卖'/.test(core) &&
-    /toy: \{ heart: \[\], paper: \[\], bubble: \[\], fire: \[\], rua: \[\], spirit: \[\], rp: \[\], gift: \[\], takeout: \[\], move: \[\], water: \[\], meal: \[\], eyes: \[\], stretch: \[\], breath: \[\] \}/.test(core));
+    /toy: \{ heart: \[\], paper: \[\], bubble: \[\], fire: \[\], rua: \[\], star: \[\], petal: \[\], kiss: \[\], spirit: \[\], rp: \[\], gift: \[\], takeout: \[\], move: \[\], water: \[\], meal: \[\], eyes: \[\], stretch: \[\], breath: \[\] \}/.test(core));
   ok('care.js: 提醒配置/随机判定/冷却上限/时段/派发/弹层齐（六类 + 新出厂概率调稀 + 旧档迁移）', /remind: \{/.test(care) && /XZ\.careRemindTest = function/.test(care) &&
     /XZ\.careRemindTick = function/.test(care) && /XZ\.careRemindStatus = function/.test(care) &&
     /ver: 4,/.test(care) && /REMIND_GAP_KINDS = \['move', 'water', 'eyes', 'stretch', 'breath'\]/.test(care) && /function remindLastKey/.test(care) &&
@@ -1027,8 +1027,8 @@ function serve() {
       return {kindOn:!!(k&&k.classList.contains('on')), txt:k?k.textContent:'', now:now};
     })()`);
     ok('新增提醒的「去改文案」也能直达（护眼）', libEyes.kindOn && /护眼/.test(libEyes.txt) && /护眼/.test(libEyes.now), JSON.stringify(libEyes));
-    ok('小玩意页分类分好：小玩意 / 精神体 / 互动回复 / 健康提醒四组标签，十五册仍在，提醒册标题写「健康提醒」',
-      lib.kinds === 15 && lib.seps.join('|') === '小玩意|精神体|互动回复|健康提醒' && /健康提醒 · 喝水/.test(lib.now), JSON.stringify(lib.seps));
+    ok('小玩意页分类分好：小玩意 / 精神体 / 互动回复 / 健康提醒四组标签，十八册仍在，提醒册标题写「健康提醒」',
+      lib.kinds === 18 && lib.seps.join('|') === '小玩意|精神体|互动回复|健康提醒' && /健康提醒 · 喝水/.test(lib.now), JSON.stringify(lib.seps));
     await sleep(250);
     const noWatch = await ev(`(function(){
       XZ.watchSet({on:false});

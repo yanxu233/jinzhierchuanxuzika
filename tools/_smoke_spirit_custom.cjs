@@ -51,8 +51,8 @@ function getJSON(p) {
   const readSrc = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8');
   const core = readSrc('js/core.js');
   ok('core: TOY_KINDS 含 spirit、TOY_NAMES 有精神体、默认桶有 spirit',
-    /TOY_KINDS = \[[^\]]*'rua', 'spirit',/.test(core) && /spirit: '精神体'/.test(core) &&
-    /toy: \{[^}]*rua: \[\], spirit: \[\],/.test(core));
+    /TOY_KINDS = \[[^\]]*'rua', 'star', 'petal', 'kiss', 'spirit',/.test(core) && /spirit: '精神体'/.test(core) &&
+    /toy: \{[^}]*rua: \[\], star: \[\], petal: \[\], kiss: \[\], spirit: \[\],/.test(core));
   const seed = readSrc('js/seed.js');
   ok('SEED_TOY.spirit 分类组齐全（manifest/common/猫兔狐/揉/摸头/pet）',
     /\bspirit:\s*\[/.test(seed) && /toy-sp-manifest/.test(seed) && /toy-sp-cat-link/.test(seed) &&
@@ -171,8 +171,8 @@ function getJSON(p) {
         hasManifest:!!XZ.toyPresetGroups('spirit').filter(function(g){return g.id==='toy-sp-manifest';})[0],
         cur:document.querySelector('#toyGroups .dlc-gchip.on') ? document.querySelector('#toyGroups .dlc-gchip.on').getAttribute('data-g') : '' };
     })()`);
-    ok('字卡库精神体册打开：15 册页签、分组标签含「精神体」、系统预设多组',
-      lib0.kindOn && lib0.kinds.length === 15 && lib0.tabs.indexOf('精神体') >= 0 &&
+    ok('字卡库精神体册打开：18 册页签、分组标签含「精神体」、系统预设多组',
+      lib0.kindOn && lib0.kinds.length === 18 && lib0.tabs.indexOf('精神体') >= 0 &&
       lib0.groups >= 20 && lib0.hasManifest && lib0.cur === 'toy-sp-manifest', JSON.stringify({ n: lib0.groups, tabs: lib0.tabs }));
     await ev(`document.querySelector('#toySrc [data-s="mine"]').click()`); await sleep(350);
     await ev(`(function(){ var n=document.querySelector('#toyNewGrp'); if(n) n.click(); })()`); await sleep(350);

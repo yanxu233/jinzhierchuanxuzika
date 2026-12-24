@@ -254,7 +254,7 @@
     function nowCoolLeft() {
       var at = XZ.giftNowAt ? XZ.giftNowAt(XZ.contactId()) : 0;
       /* 冷却长度走设置（2026-12-08）：0＝无冷却。 */
-      var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : (XZ.GIFT_NOW_COOL || 6e5);
+      var ms = XZ.drawCoolMs ? XZ.drawCoolMs() : 0;
       return at && ms > 0 ? at + ms - Date.now() : 0;
     }
     function nowCoolSay(ms) {
@@ -340,7 +340,7 @@
       }
       var poolN = XZ.giftNowPool ? XZ.giftNowPool().length : 0;
       var stale = rec.ids.length && !goods.length;
-      var coolMin = XZ.drawCoolMin ? XZ.drawCoolMin() : 10;
+      var coolMin = XZ.drawCoolMin ? XZ.drawCoolMin() : 0;
       return cap + '<div class="stk-empty gf-now-empty"><p>' +
         (stale ? '上次挑的那几件已经不在货架上了。' : '这一架还没抽过。') + '</p><span>' +
         (poolN

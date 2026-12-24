@@ -64,9 +64,9 @@ function getJSON(p) {
     /toy-g-give/.test(seed) && /toy-tk-send/.test(seed));
   const core = readS('js/core.js');
   ok('core: TOY_KINDS/TOY_NAMES/defaults/load 都含红包/礼物/外卖',
-    /var TOY_KINDS = \['heart', 'paper', 'bubble', 'fire', 'rua', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath'\]/.test(core) &&
+    /var TOY_KINDS = \['heart', 'paper', 'bubble', 'fire', 'rua', 'star', 'petal', 'kiss', 'spirit', 'rp', 'gift', 'takeout', 'move', 'water', 'meal', 'eyes', 'stretch', 'breath'\]/.test(core) &&
     /rp: '红包', gift: '礼物', takeout: '外卖'/.test(core) &&
-    /toy: \{ heart: \[\], paper: \[\], bubble: \[\], fire: \[\], rua: \[\], spirit: \[\], rp: \[\], gift: \[\], takeout: \[\], move: \[\], water: \[\], meal: \[\], eyes: \[\], stretch: \[\], breath: \[\] \}/.test(core));
+    /toy: \{ heart: \[\], paper: \[\], bubble: \[\], fire: \[\], rua: \[\], star: \[\], petal: \[\], kiss: \[\], spirit: \[\], rp: \[\], gift: \[\], takeout: \[\], move: \[\], water: \[\], meal: \[\], eyes: \[\], stretch: \[\], breath: \[\] \}/.test(core));
   ok('core: sceneReply 配置 + 场景引擎 + 三路聊天卡 + 两支方向',
     /sceneReply: \{ rp: \{ pct: 60, presetPct: 60 \}, gift: \{ pct: 60, presetPct: 60 \}, takeout: \{ pct: 50, presetPct: 60 \} \}/.test(core) &&
     /XZ\.sceneReplyCfg = function/.test(core) && /XZ\.scenePick = function/.test(core) &&

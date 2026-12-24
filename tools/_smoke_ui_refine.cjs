@@ -44,8 +44,8 @@ ok('CSS 有三列大格与 11px 中文名', /\.gp-grid\{grid-template-columns:re
     ok('所有抽屉芯片默认可见（≥1 枚，主芯片≥44px 好点）',dwVis.n>=1 && dwVis.h>=44,JSON.stringify(dwVis));
     ok('常显「＋ 新建抽屉」与「管理抽屉」',dwVis.add && dwVis.addH>=44 && /新建抽屉/.test(dwVis.txt) && /管理抽屉/.test(dwVis.txt));
     ok('标题写明「抽屉」且只有一个时说明可新建',/抽屉/.test(dwVis.txt) && /现在只有「全部」/.test(dwVis.txt));
-    ok('书脊高度收紧到 54px',await ev(`Math.round(document.querySelector('.lib-head .lib-tab').getBoundingClientRect().height)`)===54);
-    ok('书脊计数字号 11.5px',await ev(`getComputedStyle(document.querySelector('.lib-head .lib-tab .bc')).fontSize`)==='11.5px');
+    ok('三本书签收成紧凑分段（高度 ≤50px）',await ev(`(function(){var h=Math.round(document.querySelector('.lib-head .lib-tab').getBoundingClientRect().height);return h>=40&&h<=50;})()`));
+    ok('书册计数字号收小到 10.5px',await ev(`getComputedStyle(document.querySelector('.lib-head .lib-tab .bc')).fontSize`)==='10.5px');
     await ev(`XZ.go('glyph')`);await sleep(700);
     ok('字符格三列',await ev(`getComputedStyle(document.querySelector('.gp-grid')).gridTemplateColumns.split(' ').length`)===3);
     ok('字符格高 94px',await ev(`Math.round(document.querySelector('.gp-c').getBoundingClientRect().height)`)===94);

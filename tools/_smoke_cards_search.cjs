@@ -94,7 +94,7 @@ function ok(name, cond, extra) {
     await ev(`(function(){var x=document.querySelector('.hello-x');if(x)x.click();var b=document.querySelector('#boot');if(b)b.remove();})()`);
     await ev(`(function(){
       XZ.data.groups=[];
-      var a=XZ.newGroup({name:'晚安册',category:'主字卡',scope:'public'});XZ.addCards(a.id,['晚安，今天早点睡','窗外下雨了']);
+      var a=XZ.newGroup({name:'晚安册',category:'主字卡',scope:'public'});XZ.addCards(a.id,['晚安，今天早点睡','窗外下雨了','这一整句很长，写的是关于风和灯光，还有最后一段必须完整显示出来。']);
       var b=XZ.newGroup({name:'小表情',category:'emoji',scope:'public'});XZ.addCards(b.id,['晚安 🌙','早上好 ☀️']);
       var c=XZ.newGroup({name:'只给你',category:'主字卡',scope:'own',contactId:'c0'});XZ.addCards(c.id,['晚安，专属一句']);
       window.__searchIds={main:a.id,emoji:b.id,own:c.id};XZ.touch();XZ.go('cards');return true;
@@ -114,6 +114,35 @@ function ok(name, cond, extra) {
     ok('跨分类搜到两张文字卡', await ev(`document.querySelectorAll('.lib-search-row').length===2`));
     ok('专属书不混进公用搜索结果', await ev(`!document.querySelector('#libBody').textContent.includes('专属一句')`));
     ok('命中词有高亮', await ev(`document.querySelectorAll('.lib-search-row mark.lib-hit').length===2`));
+    {
+      const cssSrc = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
+      ok('搜索行与重复句行不再用 line-clamp 裁字（CSS）',
+        !/\.lib-search-row \.p\{[^}]*-webkit-line-clamp/.test(cssSrc) &&
+        !/\.lib-xd-tx\{[^}]*-webkit-line-clamp/.test(cssSrc));
+    }
+    await search('完整显示');
+    const longRow = await ev(`(function(){
+      var r = document.querySelector('.lib-search-row .p');
+      if (!r) return { found: false };
+      var cs = getComputedStyle(r);
+      return { found: true, text: r.textContent, hasFull: r.textContent.indexOf('最后一段必须完整显示出来') >= 0,
+        clamp: cs.webkitLineClamp || cs.lineClamp || 'none', ov: cs.overflow,
+        sh: r.scrollHeight, ch: r.clientHeight };
+    })()`);
+    ok('长句搜索结果整句显示（不被两行截掉，也不隐藏溢出）',
+      longRow.found === true && longRow.hasFull === true && longRow.clamp === 'none' &&
+      longRow.ov !== 'hidden' && longRow.ch >= longRow.sh - 1, JSON.stringify(longRow));
+    const xdStyle = await ev(`(function(){
+      var d = document.createElement('div'); d.className = 'lib-xd-row';
+      d.innerHTML = '<span class="xp-k"><span class="lib-xd-tx">测试整句</span></span>';
+      document.body.appendChild(d);
+      var cs = getComputedStyle(d.querySelector('.lib-xd-tx'));
+      var out = { clamp: cs.webkitLineClamp || cs.lineClamp || 'none', disp: cs.display, ov: cs.overflow };
+      d.remove(); return out;
+    })()`);
+    ok('重复句管理行整句显示（不再两行裁切）',
+      xdStyle.clamp === 'none' && xdStyle.ov !== 'hidden' && xdStyle.disp !== '-webkit-box', xdStyle);
+    await search('晚安');
     const resultShot = await send('Page.captureScreenshot', { format: 'png' });
     fs.mkdirSync(path.join(ROOT, '_shots'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, '_shots', '_cards_search.png'), Buffer.from(resultShot.result.data, 'base64'));

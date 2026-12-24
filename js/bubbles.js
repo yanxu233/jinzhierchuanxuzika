@@ -802,9 +802,9 @@
     taPct: function (cid) { return taPct(cid); },
     /* 我吹泡泡（2026-12-07）：meBlow＝短吹一口（兼容口）；
        meBlowStart/meBlowEnd＝按住吹气那一路。
-       ⚠ 2026-12-07 用户要求「小册里的吹泡泡按钮删掉，只留爱心和烟花」——
-         这三个口现在**没有 UI 入口**了，只留给手动调用/量具；
-         要再挂回小册，先问用户（app.js 的 XZ.openMeBubble）。 */
+       2026-12-07 曾按用户要求从小册撤掉入口；2026-12-24 用户说
+       「聊天里点击用户头像，打开的页面里缺少用户放泡泡的动画」——
+       已由 app.js 的 XZ.openMeBubble 以「按住吹气」一行重新挂回。 */
     meBlow: meBlow,
     meBlowStart: meBlowStart,
     meBlowEnd: meBlowEnd,

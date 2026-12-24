@@ -70,8 +70,10 @@ function staticChecks() {
   while ((m = re.exec(block))) rows.push({ k: m[1], name: m[2], sub: m[3] });
   const wm = /dwItem\(\{ k: 'watch', ic: DI\.watch, name: '([^']+)', sub: '([^']+)' \}/.exec(app);
   if (wm) rows.unshift({ k: 'watch', name: wm[1], sub: wm[2] });
+  const rlm = /<span class="dwr-tx">([^<]+)<small>([^<]+)<\/small><\/span>/.exec(app);
+  if (rlm) rows.push({ k: 'calm', name: rlm[1], sub: rlm[2] });
 
-  ok('A1  GROUPS 与监视行解析齐（6 + 6 + 1 = 13 行；群聊设置单聊时运行期收起）', rows.length === 13, JSON.stringify(rows.map(r => r.k)));
+  ok('A1  GROUPS 与监视/解压行解析齐（6 + 6 + 1 + 1 = 14 行；群聊设置单聊时运行期收起）', rows.length === 14, JSON.stringify(rows.map(r => r.k)));
 
   const badName = rows.filter(r => cjkCount(r.name) < 2 || cjkCount(r.name) > 5 || wUnits(r.name) > 7);
   ok('A2  每条名称都在尺内：2~5 个汉字、英文按半字算总宽 ≤ 7', badName.length === 0,
@@ -94,6 +96,15 @@ function staticChecks() {
     /v504 · 侧边栏文字长度统一/.test(css) &&
     /\.drawer-list \.drawer-item \.dl\{[\s\S]{0,120}display:block;[\s\S]{0,80}white-space:nowrap;overflow:hidden;text-overflow:ellipsis;/.test(css) &&
     /\.drawer-list \.drawer-item \.dl small\{[\s\S]{0,90}white-space:nowrap;overflow:hidden;text-overflow:ellipsis;/.test(css));
+
+  ok('A5b CSS v508 段在位：解压描述/底部渐隐/英文降半档/宽屏 380 限宽/矮屏 96 瓦片/≤340 监视读数让位',
+    /v508 · 侧边栏收尾/.test(css) &&
+    /\.drawer-list > \.dw-top \.dw-relax \.dwr-tx small\{[\s\S]{0,260}white-space:nowrap;overflow:hidden;text-overflow:ellipsis;/.test(css) &&
+    /\.drawer-list \.dw-fn \.dw-fn-scroll\{[\s\S]{0,140}mask-image:linear-gradient/.test(css) &&
+    /@media \(min-width:560px\)\{\s*\.drawer\{max-width:380px\}/.test(css) &&
+    /@media \(max-height:760px\)\{[\s\S]{0,320}\.dw-wxg\{aspect-ratio:auto;height:96px/.test(css) &&
+    /@media \(max-width:340px\)\{[\s\S]{0,120}\.drawer-item\[data-k="watch"\] \.dw-rowinfo\{display:none\}/.test(css) &&
+    /html\[data-lang="en"\] \.drawer-list \.drawer-item \.dl\{font-size:13\.5px/.test(css));
 
   const missEn = rows.filter(r => en.indexOf("'" + r.name + "'") < 0 || en.indexOf("'" + r.sub + "'") < 0);
   ok('A6  英文词表覆盖每一条新名称与描述', missEn.length === 0,
@@ -193,8 +204,12 @@ function staticChecks() {
       });
       var drawer=document.querySelector('.drawer');
       var fn=document.querySelector('.drawer .dw-fn-scroll');
+      var relaxSub=document.querySelector('.drawer .dw-relax .dwr-tx small');
+      var rsr=relaxSub?relaxSub.getBoundingClientRect():null;
       return {rows:out, drawerSW:drawer?drawer.scrollWidth:0, drawerCW:drawer?drawer.clientWidth:0,
-        fnSW:fn?fn.scrollWidth:0, fnCW:fn?fn.clientWidth:0};
+        fnSW:fn?fn.scrollWidth:0, fnCW:fn?fn.clientWidth:0,
+        relax:relaxSub?{text:relaxSub.textContent.trim(), h:rsr?Math.round(rsr.height):0,
+          sw:relaxSub.scrollWidth, cw:relaxSub.clientWidth}:null};
     })()`;
 
     for (const vp of [{ w: 430, h: 920 }, { w: 360, h: 780 }, { w: 320, h: 740 }]) {
@@ -207,9 +222,9 @@ function staticChecks() {
         g.rows.length === 12 &&
         g.rows.every(r => r.name && r.sub && r.nameH <= 24 && r.subH <= 20),
         JSON.stringify(g.rows.filter(r => !r.name || !r.sub || r.nameH > 24 || r.subH > 20).map(r => r.k + ':' + r.nameH + '/' + r.subH)));
-      ok('b2  [' + vp.w + '] 名称与描述都没被裁（行尾有读数小字的行在 320 窄屏允许描述收尾）',
-        g.rows.every(r => (r.subSW <= r.subCW + 1 || (vp.w <= 320 && r.info)) && r.dlOW <= r.dlCW + 1 && r.nameW <= r.dlW + 0.5),
-        JSON.stringify(g.rows.filter(r => (!(r.subSW <= r.subCW + 1 || (vp.w <= 320 && r.info)) || r.dlOW > r.dlCW + 1 || r.nameW > r.dlW + 0.5))
+      ok('b2  [' + vp.w + '] 名称与描述都没被裁（含 320：≤340 行尾读数让位后不再截）',
+        g.rows.every(r => r.subSW <= r.subCW + 1 && r.dlOW <= r.dlCW + 1 && r.nameW <= r.dlW + 0.5),
+        JSON.stringify(g.rows.filter(r => r.subSW > r.subCW + 1 || r.dlOW > r.dlCW + 1 || r.nameW > r.dlW + 0.5)
           .map(r => r.k + ':' + r.subSW + '/' + r.subCW + ' name=' + r.nameW + '/' + r.dlW)));
       const hs = g.rows.map(r => r.rowH);
       const hmin = Math.min.apply(null, hs), hmax = Math.max.apply(null, hs);
@@ -218,6 +233,9 @@ function staticChecks() {
       ok('b4  [' + vp.w + '] 抽屉与内部滚动区不横溢',
         g.drawerSW <= g.drawerCW + 1 && g.fnSW <= g.fnCW + 1,
         JSON.stringify({ ds: g.drawerSW + '/' + g.drawerCW, fs: g.fnSW + '/' + g.fnCW }));
+      ok('b5  [' + vp.w + '] 一起解压行补上描述「擦玻璃 · 踩雪 · 吹泡泡」，单行不裁',
+        !!g.relax && g.relax.text.indexOf('擦玻璃') >= 0 && g.relax.h <= 20 && g.relax.sw <= g.relax.cw + 1,
+        JSON.stringify(g.relax));
 
       if (vp.w === 360) {
         console.log('\nC. 反向对照：现场塞 40 字描述，b2 判据必须翻红');
@@ -244,6 +262,43 @@ function staticChecks() {
         await sleep(100);
       }
     }
+
+    console.log('\nE. 宽屏抽屉限宽（700×900，去掉桌面 .app 430 限宽模拟触屏平板满宽）');
+    await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 900, deviceScaleFactor: 2, mobile: false });
+    await ev(`(function(){
+      var st=document.createElement('style'); st.id='__dcWide';
+      st.textContent='@media (min-width:560px){.app{max-width:none!important}}';
+      document.head.appendChild(st);
+      XZ.closeDrawer && XZ.closeDrawer(); return 1;
+    })()`); await sleep(160);
+    await ev(`XZ.openDrawer(); 1`); await sleep(460);
+    const wideW = await ev(`Math.round(document.querySelector('.drawer').getBoundingClientRect().width * 100) / 100`);
+    ok('e1  700 满宽时抽屉被 380px 上限钳住（不再是 75% 的 525px）', wideW >= 360 && wideW <= 381, wideW);
+    await ev(`(function(){var st=document.getElementById('__dcWide'); if(st&&st.parentNode)st.parentNode.removeChild(st); XZ.closeDrawer && XZ.closeDrawer(); return 1;})()`);
+    await sleep(120);
+
+    console.log('\nF. 英文档 · 320 窄屏');
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 2, mobile: true });
+    await ev(`XZ.lang && XZ.lang.set('en'); 1`).catch(() => {});
+    for (let i = 0; i < 90; i++) {
+      let ready = false;
+      try { ready = await ev(`document.documentElement.getAttribute('data-lang') === 'en' && typeof XZ === 'object' && !!XZ.openDrawer && !!document.querySelector('.view')`); } catch (e) {}
+      if (ready) break;
+      await sleep(200);
+    }
+    await sleep(500);
+    await ev(`(function(){var c=document.querySelector('.confirm');if(c){var b=c.querySelector('.pbtn,button');if(b)b.click();else c.remove();}var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);var b=document.getElementById('boot');if(b&&b.parentNode)b.parentNode.removeChild(b);return 1;})()`);
+    await ev(`XZ.openDrawer(); 1`); await sleep(460);
+    const ge = await ev(geoExpr);
+    ok('f1  英文档 320：12 行名称/描述仍单行且不裁（英文词条已收短）',
+      ge.rows.length === 12 &&
+      ge.rows.every(r => r.name && r.sub && r.nameH <= 24 && r.subH <= 20 &&
+        r.subSW <= r.subCW + 1 && r.dlOW <= r.dlCW + 1 && r.nameW <= r.dlW + 0.5),
+      JSON.stringify(ge.rows.filter(r => !r.name || !r.sub || r.nameH > 24 || r.subH > 20 ||
+        r.subSW > r.subCW + 1 || r.dlOW > r.dlCW + 1 || r.nameW > r.dlW + 0.5)
+        .map(r => r.k + ':' + r.name.slice(0, 18) + ' sub=' + r.sub.slice(0, 24) + ' ' + r.subSW + '/' + r.subCW + ' name=' + r.nameW + '/' + r.dlW)));
+    const enFs = await ev(`(function(){var dl=document.querySelector('.drawer-list .drawer-item .dl');var sm=dl?dl.querySelector('small'):null;return {dl:dl?getComputedStyle(dl).fontSize:'',sm:sm?getComputedStyle(sm).fontSize:''};})()`);
+    ok('f2  英文档字号降半档：名称 13.5px / 描述 9.5px', enFs.dl === '13.5px' && enFs.sm === '9.5px', JSON.stringify(enFs));
 
     ok('D. 全程无控制台异常', errors.length === 0, errors.join(' | ').slice(0, 200));
   } finally {

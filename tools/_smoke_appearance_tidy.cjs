@@ -85,11 +85,17 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
     appSrc.indexOf("sec('气泡')") >= 0 && appSrc.indexOf("sec('背景')") >= 0 &&
     /heads: \['TA的头像', 'TA的昵称'\]/.test(appSrc) &&
     /heads: \['我的头像', '我的昵称'\]/.test(appSrc));
-  ok('A7 CSS v501 在（ap-not-home 隐藏 + 玻璃卡紧凑 + 装扮 hero 两列）',
+  ok('A7 CSS v501 与 v505 在（ap-not-home 隐藏 + 玻璃卡紧凑 + 装扮 hero 两列 + 添加区折叠）',
     /v501 · 美化设置与装扮权限收拾/.test(cssSrc) &&
     /\.pane-page\.ap-not-home #apGlassCard/.test(cssSrc) &&
     /\.dk-knobs\{display:grid/.test(cssSrc) &&
     /\.ap-glass \.ap-glass-pct \.lk-range/.test(cssSrc));
+  ok('A8 预览变矮（fitLookPv 虚拟页 H=300）', /var W = 430, H = 300;/.test(appSrc));
+  ok('A9 主题页玻璃卡也走紧凑两行（st-glass + ap-glass-on/pct）',
+    /id="stGlassCard"[\s\S]{0,600}ap-glass-on[\s\S]{0,400}ap-glass-pct/.test(appSrc));
+  ok('A10 装扮添加区可折（addFold → details.dk-addfold）与 CSS v505 在',
+    /function addFold[\s\S]{0,300}dk-addfold/.test(appSrc) &&
+    /v505 · 美化再收拾/.test(cssSrc) && /\.dk-addfold > summary\{/.test(cssSrc));
 
   await new Promise((res) => { srv.listen(0, '127.0.0.1', res); });
   const PORT = srv.address().port;
@@ -163,6 +169,10 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
     ok('B2 首页：透明玻璃卡与用法卡都在、未挂 ap-not-home',
       home0.glass === true && home0.guide === true && home0.off === false, JSON.stringify(home0));
     ok('B3 玻璃卡收成紧凑两行（高度 ≤ 160）', home0.glassH > 40 && home0.glassH <= 160, 'h=' + home0.glassH);
+    const pvH0 = await ev(`(function(){var p=document.querySelector('#lkPv');return p?Math.round(p.getBoundingClientRect().height):0})()`);
+    ok('B3b 预览已收矮（200 < 高 ≤ 310，首屏能看到控件）', pvH0 > 200 && pvH0 <= 310, 'pvH=' + pvH0);
+    const liveHome = await ev(`(function(){var b=document.querySelector('#lkLive');return b?getComputedStyle(b).display:'none'})()`);
+    ok('B3c 首页「边看边调」仍在', liveHome !== 'none', liveHome);
     await ev(`(function(){var p=document.querySelector('#apGlassPct');p.value='44';p.dispatchEvent(new Event('input',{bubbles:true}));return 1})()`);
     await sleep(220);
     ok('B4 紧凑玻璃卡滑杆仍生效（44% 落账到 --glass-pct 与读数）',
@@ -185,6 +195,15 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
       })()`);
       ok('C ' + tk + '：ap-not-home 已挂 / 玻璃卡与用法卡收起 / 导语仍在',
         st.off === true && st.gNone === true && st.uNone === true && st.desc.length > 6, JSON.stringify(st));
+      if (tk === 'site') {
+        const stg = await ev(`(function(){var g=document.querySelector('#stGlassCard');if(!g)return null;return {ap:g.classList.contains('ap-glass'),h:Math.round(g.getBoundingClientRect().height),on:!!document.querySelector('#stGlassOn'),pct:!!document.querySelector('#stGlassPct')};})()`);
+        ok('C site：主题页玻璃卡也紧凑（≤160px）且两格在', !!stg && stg.ap && stg.h <= 160 && stg.on && stg.pct, JSON.stringify(stg));
+      }
+      if (tk === 'site' || tk === 'scheme' || tk === 'deco') {
+        const liveD = await ev(`(function(){var b=document.querySelector('#lkLive');return b?getComputedStyle(b).display:'none'})()`);
+        ok('C ' + tk + '：边看边调收起（说明保留）', liveD === 'none' &&
+          (await ev(`!!document.querySelector('#lkHelp')`)) === true, liveD);
+      }
     }
     await ev(`(function(){var b=document.querySelector('#apTabs [data-tk="chat"]');if(b)b.click();})()`);
     await sleep(650);
@@ -269,6 +288,18 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
     ok('E4 钟响换装 meAva 照旧换头像并落 system 行',
       E.item === 'meAva' && E.a3 && E.a3.from === 'system' && /给你换了一枚新头像/.test(E.a3.text), JSON.stringify(E.a3));
     ok('E5 两处头像都真用上池里那张（data:image）', E.meAva && E.taAva, E.pool.join(','));
+    await ev(`(function(){var b=document.querySelector('#dkWrap .pg-tab[data-pseg="ta"]');if(b)b.click();})()`);
+    await sleep(350);
+    const fold = await ev(`(function(){
+      var d=document.querySelector('#dkAvaAdd'); var df=d?d.closest('details.dk-addfold'):null;
+      var n=document.querySelectorAll('#dkWrap .dk-addfold').length;
+      var open0=df?df.open:null;
+      if(df){ var s=df.querySelector('summary'); if(s) s.click(); }
+      return {n:n, has:!!df, open0:open0, open1:df?df.open:null,
+        sum: df&&df.querySelector('summary')?df.querySelector('summary').textContent:''};
+    })()`);
+    ok('E6 池子有内容后添加区收成摘要（details 默认关），点摘要能展开',
+      fold.has === true && fold.open0 === false && fold.open1 === true && fold.n >= 2 && /添加头像/.test(fold.sum), JSON.stringify(fold));
 
     console.log('\n[F] 320 宽不横溢');
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });

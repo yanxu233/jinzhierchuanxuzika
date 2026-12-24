@@ -1,5 +1,5 @@
 /* ===========================================================
-   _smoke_sparks.cjs — 爱心与烟花（js/sparks.js）＋ 我的小册（爱心/烟花两行）
+   _smoke_sparks.cjs — 爱心与烟花（js/sparks.js）＋ 我的小册（吹气/爱心/烟花三行）
    2026-12-07 新增。量六件事：
      ① 静态：sparks.js 进了 index.html／壳清单／sw，聊天页 mount/cleanup 成对接线，
         core 有 PERMS 两行（heartTa/fireTa）与 XZ.push 的 onTaMsg 钩子；
@@ -11,8 +11,8 @@
         聊天里落一条带原因的系统行；
      ⑤ 概率闸：pct=0 两路都不放；onTaMsg 掷中（pct=100）放且带冷却；
         gap=0＝两路一起停；权限关掉＝force=false 的口不放；群聊不放；
-     ⑥ 我的小册：点自己那枚头像（.mav.me）开册子，里面只有爱心/烟花两行
-        （2026-12-07 用户：「吹泡泡按钮删掉，只留爱心和烟花」）。
+     ⑥ 我的小册：点自己那枚头像（.mav.me）开册子，里面三行「按住吹气／放一把爱心／
+        放一发烟花」（2026-12-24 按用户口径把「用户放泡泡的动画」挂回来）。
    用法：node tools/_smoke_sparks.cjs（自起 8952；可用 XZ_SERVE=dist 量产物）
    =========================================================== */
 'use strict';
@@ -83,16 +83,42 @@ function getJSON(p) {
   ok('app：「TA 放爱心」行＋概率格接同一本账', /id:\s*'heartTa', name:\s*'TA 放爱心'/.test(app) && /stHeartPct:\s*'heartPct'/.test(app));
   ok('app：「TA 放烟花」行＋概率格接同一本账', /id:\s*'fireTa', name:\s*'TA 放烟花'/.test(app) && /stFirePct:\s*'firePct'/.test(app));
   ok('app：间隔格与「试一下」都在', /id="stHeartGapMin"/.test(app) && /id="stFireGapMin"/.test(app) && /id="stHeartTry"/.test(app) && /id="stFireTry"/.test(app));
-  ok('app：间隔/开关改完都重排钟', /stHeartGapMin' \|\| id === 'stFireGapMin'[\s\S]{0,80}Sparks\.refresh/.test(app) && /r\.id === 'heartTa'[\s\S]{0,110}Sparks\.refresh/.test(app));
-  ok('app：我的小册只剩爱心/烟花两行', /XZ\.openMeBubble = function/.test(app) && /data-mespk="heart"/.test(app) && /data-mespk="fire"/.test(app) && !/data-mebub="blow"/.test(app));
+  ok('app：间隔/开关改完都重排钟（含新三件）', /id === 'stHeartGapMin' \|\| id === 'stFireGapMin'[\s\S]{0,180}Sparks\.refresh/.test(app) && /r\.id === 'heartTa'[\s\S]{0,220}Sparks\.refresh/.test(app) && /id === 'stStarGapMin'/.test(app) && /r\.id === 'kissTa'/.test(app));
+  ok('app：我的小册六行齐（按住吹气/爱心/烟花/星星/花瓣/飞吻）', /XZ\.openMeBubble = function/.test(app) && /data-mebub="blow"/.test(app) && /data-mespk="heart"/.test(app) && /data-mespk="fire"/.test(app) && /data-mespk="star"/.test(app) && /data-mespk="petal"/.test(app) && /data-mespk="kiss"/.test(app) && /meBlowStart/.test(app) && /meBlowEnd/.test(app));
   const bub = fs.readFileSync(path.join(__dirname, '..', 'js', 'bubbles.js'), 'utf8');
-  ok('bubbles：meBlow 内核留着（入口已撤，别再挂回来）', /function meBlow\(cid\)/.test(bub) && /bubMe: true/.test(bub));
-  ok('bubbles：meBlow 导出', /meBlow: meBlow/.test(bub));
+  ok('bubbles：meBlow 内核与按住两口都在', /function meBlow\(cid\)/.test(bub) && /function meBlowStart\(cid\)/.test(bub) && /function meBlowEnd\(quiet\)/.test(bub) && /bubMe: true/.test(bub));
+  ok('bubbles：meBlow/meBlowStart/meBlowEnd 导出', /meBlow: meBlow/.test(bub) && /meBlowStart: meBlowStart/.test(bub) && /meBlowEnd: meBlowEnd/.test(bub));
   const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'muse-views.css'), 'utf8');
   ok('CSS 层与爱心', /\.cx-sparks\{[\s\S]{0,120}z-index:1/.test(css) && /\.cx-ht\{/.test(css) && /\.cx-ht-in\{/.test(css));
   ok('CSS 爱心走自己的一套（漂浮＋倾斜）', /@keyframes xz-ht-float\{/.test(css) && /@keyframes xz-ht-tilt\{/.test(css) && /animation:xz-ht-float/.test(css));
   ok('CSS 烟花三件', /\.cx-fw-shell\{/.test(css) && /\.cx-fw-flash\{/.test(css) && /\.cx-fw-sp\{/.test(css));
   ok('CSS 右侧变体（你吹的）', /\.cx-bub-whisper\.is-r\{/.test(css) && /\.cx-bub-puff\.is-r\{/.test(css) && /@keyframes xz-bub-puff-r/.test(css));
+  /* 撒星星 / 飘花瓣 / 飞吻（2026-12-24） */
+  ok('core：TOY_KINDS/TOY_NAMES/默认桶含 star/petal/kiss',
+    /'rua', 'star', 'petal', 'kiss', 'spirit'/.test(core) && /star: '撒星星', petal: '飘花瓣', kiss: '飞吻'/.test(core) &&
+    /toy: \{ heart: \[\], paper: \[\], bubble: \[\], fire: \[\], rua: \[\], star: \[\], petal: \[\], kiss: \[\]/.test(core) &&
+    /'starTaOn', 'starGapMin', 'starPct', 'petalTaOn', 'petalGapMin', 'petalPct', 'kissTaOn', 'kissGapMin', 'kissPct'/.test(core));
+  ok('core：权限行 starTa/petalTa/kissTa 各落一枚键＋出厂开', /id:\s*'starTa'[\s\S]{0,300}key:\s*'starTaOn'/.test(core) && /id:\s*'petalTa'[\s\S]{0,300}key:\s*'petalTaOn'/.test(core) && /id:\s*'kissTa'[\s\S]{0,300}key:\s*'kissTaOn'/.test(core) &&
+    /starTaOn:\s*true/.test(core) && /petalTaOn:\s*true/.test(core) && /kissTaOn:\s*true/.test(core) && /starGapMin:\s*60/.test(core) && /kissGapMin:\s*90/.test(core));
+  const seed = fs.readFileSync(path.join(__dirname, '..', 'js', 'seed.js'), 'utf8');
+  ok('seed：SEED_TOY 含 star/petal/kiss 系统预设（各 ≥ 2 组 8 句）', ['star', 'petal', 'kiss'].every(function (k) {
+    var m = seed.match(new RegExp('\\b' + k + ':\\s*\\[([\\s\\S]*?)\\n  \\],'));
+    return !!m && (m[1].match(/'toy-/g) || []).length >= 2 && (m[1].match(/^        '/gm) || []).length >= 16;
+  }));
+  ok('sparks：新三种 show/spawn/why/导出口齐', /function spawnStar\(o\)/.test(sp) && /function starShow\(cid, force, mine\)/.test(sp) && /function spawnPetal\(o\)/.test(sp) && /function petalShow\(cid, force, mine\)/.test(sp) && /function spawnKissArc\(dir, scale\)/.test(sp) && /function kissShow\(cid, force, mine\)/.test(sp) &&
+    /stars: starShow/.test(sp) && /petals: petalShow/.test(sp) && /kiss: kissShow/.test(sp) && /STAR_WHY/.test(sp) && /PETAL_WHY/.test(sp) && /KISS_WHY/.test(sp) && /starGap: starGap/.test(sp) && /kissPct: kissPct/.test(sp));
+  ok('sparks：新三种各自间隔/概率按人存，0＝从不＋WAAPI 短淡', /starGapMin/.test(sp) && /petalGapMin/.test(sp) && /kissGapMin/.test(sp) && /starPct/.test(sp) && /petalPct/.test(sp) && /kissPct/.test(sp) &&
+    /plumS = plumb\('star'\)/.test(sp) && /plumP = plumb\('petal'\)/.test(sp) && /plumK = plumb\('kiss'\)/.test(sp) && /typeof el\.animate === 'function'/.test(sp) && /is-rm/.test(sp));
+  const sound = fs.readFileSync(path.join(__dirname, '..', 'js', 'sound.js'), 'utf8');
+  ok('sound：飞吻的「啵」声 kiss + 探针', /XZ\.sound\.kiss = function/.test(sound) && /kiss: \[\[/.test(sound) && /XZ\.sound\.kissProbe = function/.test(sound));
+  ok('app：三行设置（开关/间隔/概率/试一下/文案库）齐', /id:\s*'starTa', name:\s*'TA 撒星星'/.test(app) && /id:\s*'petalTa', name:\s*'TA 飘花瓣'/.test(app) && /id:\s*'kissTa', name:\s*'TA 飞吻'/.test(app) &&
+    ['stStarGapMin', 'stStarPct', 'stStarTry', 'stStarLib', 'stPetalGapMin', 'stPetalPct', 'stPetalTry', 'stPetalLib', 'stKissGapMin', 'stKissPct', 'stKissTry', 'stKissLib'].every(function (id) { return app.indexOf('id="' + id + '"') >= 0 || app.indexOf("'" + id + "'") >= 0; }) &&
+    /stStarPct:\s*'starPct'/.test(app) && /stPetalPct:\s*'petalPct'/.test(app) && /stKissPct:\s*'kissPct'/.test(app) &&
+    /stStarGapMin:\s*'starGapMin'/.test(app) && /stKissGapMin:\s*'kissGapMin'/.test(app) &&
+    /Sparks\.stars && XZ\.Sparks\.stars\(cid, true\)/.test(app) && /Sparks\.petals && XZ\.Sparks\.petals\(cid, true\)/.test(app) && /Sparks\.kiss && XZ\.Sparks\.kiss\(cid, true\)/.test(app));
+  const lang = fs.readFileSync(path.join(__dirname, '..', 'js', 'lang-en.js'), 'utf8');
+  ok('lang-en：新三册名字与我的小册词条', /'撒星星': 'Stars'/.test(lang) && /'飘花瓣': 'Petals'/.test(lang) && /'飞吻': 'Kiss'/.test(lang) && /'撒一把星星': 'Send a handful of stars'/.test(lang) && /'飞一个吻': 'Blow a kiss'/.test(lang));
+  ok('CSS：星星/花瓣/飞吻三组样式与 keyframes', /\.cx-st\{[\s\S]{0,200}xz-st-float/.test(css) && /@keyframes xz-st-twinkle/.test(css) && /\.cx-pt\{[\s\S]{0,200}xz-pt-fall/.test(css) && /@keyframes xz-pt-spin/.test(css) && /\.cx-ks\{/.test(css) && /\.cx-ks-in path/.test(css));
 })();
 
 (async () => {
@@ -308,7 +334,7 @@ function getJSON(p) {
     })()`);
     ok('间隔 0＝从不（回话那一路也一起停）', g3 === false, String(g3));
 
-    console.log('\n[5] 我的小册：点自己头像 → 只剩爱心/烟花两行');
+    console.log('\n[5] 我的小册：点自己头像 → 按住吹气/爱心/烟花三行');
     /* 先落一条我的消息，保证聊天里有自己那枚头像可点 */
     await ev(`XZ.push('me','我来说一句，头像摆在这儿。'); XZ.touch();`);
     await sleep(400);
@@ -331,31 +357,30 @@ function getJSON(p) {
         return {open:!!document.querySelector('[data-mespk]'), title:t?t.textContent:'',
           lead:lead?lead.textContent.replace(/\s+/g,' ').trim():'',
           blow:!!b, heart:!!document.querySelector('[data-mespk="heart"]'), fire:!!document.querySelector('[data-mespk="fire"]'),
+          star:!!document.querySelector('[data-mespk="star"]'), petal:!!document.querySelector('[data-mespk="petal"]'), kiss:!!document.querySelector('[data-mespk="kiss"]'),
           rows:[].slice.call(document.querySelectorAll('.sheet .calm-act')).map(function(x){ return (x.querySelector('b')||{}).textContent||''; })};
       })()`);
       ok('点自己头像开了「我的小册」', sheet.open === true, JSON.stringify(sheet));
-      ok('册子里只有爱心/烟花两行（吹泡泡按钮已删）', sheet.blow === false && sheet.heart === true && sheet.fire === true && sheet.rows.length === 2, JSON.stringify(sheet.rows));
-      ok('引语不再提吹泡泡', /放爱心、放烟花/.test(sheet.lead) && !/吹泡泡/.test(sheet.lead), sheet.lead);
+      ok('册子里六行齐（按住吹气/放一把爱心/放一发烟花/撒一把星星/飘几片花瓣/飞一个吻）',
+        sheet.blow === true && sheet.heart && sheet.fire && sheet.star && sheet.petal && sheet.kiss &&
+        sheet.rows.length === 6 && /按住吹气/.test(sheet.rows.join('')) && /撒一把星星/.test(sheet.rows.join('')) &&
+        /飘几片花瓣/.test(sheet.rows.join('')) && /飞一个吻/.test(sheet.rows.join('')), JSON.stringify(sheet.rows));
+      ok('引语提到六种小互动', /吹泡泡/.test(sheet.lead) && /放爱心/.test(sheet.lead) && /撒星星/.test(sheet.lead) && /飘花瓣/.test(sheet.lead) && /飞吻/.test(sheet.lead), sheet.lead);
 
       /* 我放爱心/放烟花（2026-12-07 用户：「我放爱心和放烟花也要放在小册里」）：
          小册里两行口——收册→放→从你这一侧出、你的口吻落行。
          ⚠ 放完落了新行，头像位置会变：下一次重开前重新定位。 */
       await sleep(300);
-      const av2 = await ev(`(function(){
-        var a=document.querySelectorAll('.msg .mav.me');
-        if(!a.length) return null;
-        var b=a[a.length-1]; b.scrollIntoView({block:'center'});
-        var r=b.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};
-      })()`);
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: av2.x, y: av2.y, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: av2.x, y: av2.y, button: 'left', clickCount: 1 });
-      await sleep(500);
+      await ev(`XZ.openMeBubble()`); await sleep(400);
       const sh2 = await ev(`(function(){
         return {blow:!!document.querySelector('[data-mebub="blow"]'),
           heart:!!document.querySelector('[data-mespk="heart"]'),
-          fire:!!document.querySelector('[data-mespk="fire"]')};
+          fire:!!document.querySelector('[data-mespk="fire"]'),
+          star:!!document.querySelector('[data-mespk="star"]'),
+          petal:!!document.querySelector('[data-mespk="petal"]'),
+          kiss:!!document.querySelector('[data-mespk="kiss"]')};
       })()`);
-      ok('重开小册仍只有爱心/烟花两行', sh2.blow === false && sh2.heart && sh2.fire, JSON.stringify(sh2));
+      ok('重开小册仍是六行齐', sh2.blow === true && sh2.heart && sh2.fire && sh2.star && sh2.petal && sh2.kiss, JSON.stringify(sh2));
       await ev(`(function(){ var b=document.querySelector('[data-mespk="heart"]'); if(b) b.click(); })()`);
       await sleep(1700);   /* 爱心 190ms 一枚，等齐一串 */
       const mh = await ev(`(function(){
@@ -369,17 +394,9 @@ function getJSON(p) {
       ok('我放的爱心从右侧飘上来（≥5 枚）', mh.htR >= 5, JSON.stringify(mh));
       ok('小条写「你放的」（右侧）', mh.whisper === '你放的', String(mh.whisper));
       ok('聊天里落「你朝这边撒了一把小爱心」', mh.from === 'system' && /你朝这边撒了一把小爱心/.test(String(mh.text)) && mh.mine === true, JSON.stringify(mh));
-      /* 放完烟花行重开：等 toast 散掉、再定位一次 */
+      /* 放完烟花行重开：等 toast 散掉、再打开一次 */
       await sleep(2200);
-      const av3 = await ev(`(function(){
-        var a=document.querySelectorAll('.msg .mav.me');
-        if(!a.length) return null;
-        var b=a[a.length-1]; b.scrollIntoView({block:'center'});
-        var r=b.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};
-      })()`);
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: av3.x, y: av3.y, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: av3.x, y: av3.y, button: 'left', clickCount: 1 });
-      await sleep(500);
+      await ev(`XZ.openMeBubble()`); await sleep(400);
       await ev(`(function(){ var b=document.querySelector('[data-mespk="fire"]'); if(b) b.click(); })()`);
       await sleep(1400);
       const mf = await ev(`(function(){
@@ -389,6 +406,84 @@ function getJSON(p) {
       })()`);
       ok('我放的烟花升空了（火点在排）', mf.shell >= 1 || mf.sp >= 1, JSON.stringify(mf));
       ok('聊天里落「你放了一发小烟花」', mf.from === 'system' && /你放了一发小烟花/.test(String(mf.text)) && mf.mine === true, JSON.stringify(mf));
+
+      /* 按住吹气（2026-12-24 恢复「用户放泡泡的动画」）：点自己头像开册 →
+         在「按住吹气」上按住 750ms → 册子收掉、泡泡从你这一侧连冒、小条「你吹的」；
+         松手收口落「你吹了 N 枚泡泡」一行。 */
+      await sleep(2200);
+      await ev(`XZ.openMeBubble()`); await sleep(400);
+      const bb = await ev(`(function(){ var b=document.querySelector('[data-mebub="blow"]'); if(!b) return null; b.scrollIntoView({block:'center'}); var r=b.getBoundingClientRect(); return {x:r.left+r.width/2, y:r.top+r.height/2, text:b.textContent.replace(/\s+/g,' ').trim()}; })()`);
+      ok('小册里「按住吹气」一行在', !!bb && /按住吹气/.test(bb.text), JSON.stringify(bb));
+      if (bb) {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bb.x, y: bb.y, button: 'left', clickCount: 1 });
+        await sleep(760);
+        const held = await ev(`(function(){
+          var bubs=[].slice.call(document.querySelectorAll('.cx-bubbles .cx-bub'));
+          var w=document.querySelector('.cx-bubbles .cx-bub-whisper.is-r');
+          var p=document.querySelector('.cx-bubbles .cx-bub-puff.is-r');
+          return {n:bubs.length, right:bubs.filter(function(x){ return parseFloat(x.style.left) >= 55; }).length,
+            blowing:XZ.Bubbles && XZ.Bubbles.meBlowing ? XZ.Bubbles.meBlowing() : -99,
+            whisper:w?w.textContent:'', puff:!!p, sheet:!!document.querySelector('.sheet .calm-sheet')};
+        })()`);
+        ok('按住吹气：册子收掉，泡泡从你这一侧连冒（≥2 枚）', held.sheet === false && held.blowing >= 2 && held.n >= 2 && held.right >= 2, JSON.stringify(held));
+        ok('按住吹气：小条写「你吹的」（右侧）、白气在', held.whisper === '你吹的' && held.puff === true, JSON.stringify(held));
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bb.x, y: bb.y, button: 'left', clickCount: 1 });
+        await sleep(320);
+        const rel = await ev(`(function(){
+          var cid=XZ.contactId(); var ms=XZ.chat(cid).msgs; var last=ms[ms.length-1];
+          return {blowing:XZ.Bubbles && XZ.Bubbles.meBlowing ? XZ.Bubbles.meBlowing() : -99,
+            from:last&&last.from, text:last&&last.text, bubMe:!!(last&&last.bubMe), n:last&&last.n};
+        })()`);
+        ok('松手收口：不再吹、聊天里落「你吹了 N 枚泡泡」一行', rel.blowing === -1 && rel.from === 'system' && rel.bubMe === true && /你吹了 \d+ 枚泡泡/.test(String(rel.text)) && rel.n >= 1, JSON.stringify(rel));
+      }
+      /* 新三种（2026-12-24）：小册里点「撒一把星星 / 飘几片花瓣 / 飞一个吻」——
+         收册 → 从你这一侧出、小条写你的动作、聊天里按你的口吻落一行。 */
+      await ev(`(function(){ XZ.closeSheet(); [].slice.call(document.querySelectorAll('.cx-bub-whisper')).forEach(function(x){ if(x.parentNode)x.parentNode.removeChild(x); }); XZ.openMeBubble(); return 1; })()`);
+      await sleep(350);
+      await ev(`(function(){ var b=document.querySelector('[data-mespk="star"]'); if(b) b.click(); return !!b; })()`);
+      await sleep(650);
+      const ms = await ev(`(function(){
+        var arr=[].slice.call(document.querySelectorAll('.cx-sparks .cx-st'));
+        var w=[].slice.call(document.querySelectorAll('.cx-sparks .cx-bub-whisper.is-r')); w=w.length?w[w.length-1]:null;
+        var cid=XZ.contactId(); var ms=XZ.chat(cid).msgs; var last=ms[ms.length-1];
+        return {n:arr.length, right:arr.filter(function(x){ return parseFloat(x.style.left)>=55; }).length,
+          whisper:w?w.textContent:'', from:last&&last.from, text:last&&last.text, spark:last&&last.spark, mine:!!(last&&last.mine)};
+      })()`);
+      ok('我放的星星从右侧飘上来（≥3 颗）', ms.n >= 3 && ms.right >= 3, JSON.stringify(ms));
+      ok('小条写「你撒的」（右侧）', ms.whisper === '你撒的', String(ms.whisper));
+      ok('聊天里落「你朝这边撒了一把小星星」', ms.from === 'system' && ms.spark === 'star' && /你朝这边撒了一把小星星/.test(String(ms.text)) && ms.mine === true, JSON.stringify(ms));
+
+      await ev(`(function(){ XZ.closeSheet(); [].slice.call(document.querySelectorAll('.cx-bub-whisper')).forEach(function(x){ if(x.parentNode)x.parentNode.removeChild(x); }); XZ.openMeBubble(); return 1; })()`);
+      await sleep(350);
+      await ev(`(function(){ var b=document.querySelector('[data-mespk="petal"]'); if(b) b.click(); return !!b; })()`);
+      await sleep(700);
+      const mp = await ev(`(function(){
+        var arr=[].slice.call(document.querySelectorAll('.cx-sparks .cx-pt'));
+        var w=[].slice.call(document.querySelectorAll('.cx-sparks .cx-bub-whisper.is-r')); w=w.length?w[w.length-1]:null;
+        var cid=XZ.contactId(); var ms=XZ.chat(cid).msgs; var last=ms[ms.length-1];
+        return {n:arr.length, right:arr.filter(function(x){ return parseFloat(x.style.left)>=55; }).length,
+          whisper:w?w.textContent:'', from:last&&last.from, text:last&&last.text, spark:last&&last.spark, mine:!!(last&&last.mine)};
+      })()`);
+      ok('我放的花瓣从右侧飘落（≥2 片）', mp.n >= 2 && mp.right >= 2, JSON.stringify(mp));
+      ok('小条写「你飘的」（右侧）', mp.whisper === '你飘的', String(mp.whisper));
+      ok('聊天里落「你朝这边撒了几片花瓣」', mp.from === 'system' && mp.spark === 'petal' && /你朝这边撒了几片花瓣/.test(String(mp.text)) && mp.mine === true, JSON.stringify(mp));
+
+      const kp0 = await ev(`XZ.sound && XZ.sound.kissProbe ? XZ.sound.kissProbe().n : -1`);
+      await ev(`(function(){ XZ.closeSheet(); [].slice.call(document.querySelectorAll('.cx-bub-whisper')).forEach(function(x){ if(x.parentNode)x.parentNode.removeChild(x); }); XZ.openMeBubble(); return 1; })()`);
+      await sleep(350);
+      await ev(`(function(){ var b=document.querySelector('[data-mespk="kiss"]'); if(b) b.click(); return !!b; })()`);
+      await sleep(350);
+      const mk = await ev(`(function(){
+        var arr=[].slice.call(document.querySelectorAll('.cx-sparks .cx-ks'));
+        var w=[].slice.call(document.querySelectorAll('.cx-sparks .cx-bub-whisper.is-r')); w=w.length?w[w.length-1]:null;
+        var cid=XZ.contactId(); var ms=XZ.chat(cid).msgs; var last=ms[ms.length-1];
+        return {n:arr.length, whisper:w?w.textContent:'', from:last&&last.from, text:last&&last.text, spark:last&&last.spark, mine:!!(last&&last.mine),
+          kissN:XZ.sound && XZ.sound.kissProbe ? XZ.sound.kissProbe().n : -1};
+      })()`);
+      ok('我放的飞吻沿弧线飞出（主心＋尾随）', mk.n >= 1, JSON.stringify(mk));
+      ok('小条写「你飞的」（右侧）', mk.whisper === '你飞的', String(mk.whisper));
+      ok('聊天里落「你朝这边飞了一个吻」', mk.from === 'system' && mk.spark === 'kiss' && /你朝这边飞了一个吻/.test(String(mk.text)) && mk.mine === true, JSON.stringify(mk));
+      ok('飞吻配了一声「啵」', kp0 >= 0 && mk.kissN === kp0 + 1, JSON.stringify({before:kp0, after:mk.kissN}));
       await ev(`XZ.closeSheet && XZ.closeSheet()`); await sleep(300);
     }
 
@@ -453,7 +548,82 @@ function getJSON(p) {
     ok('减少动态：内层倾斜也停', rm.inner === 'none' && !rm.waInner, JSON.stringify({ inner: rm.inner, waInner: rm.waInner }));
     await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
 
-    console.log('\n[6] 设置面板：两行参数');
+    console.log('\n[5c] 撒星星 / 飘花瓣 / 飞吻：TA 触发 · 我的添加字卡 · 权限/整册闸 · 减少动态');
+    await ev(`(function(){ [].slice.call(document.querySelectorAll('.cx-bub-whisper')).forEach(function(x){ if(x.parentNode)x.parentNode.removeChild(x); }); return 1; })()`);
+    const taStar = await ev(`(function(){
+      var cid=XZ.contactId(), n0=XZ.chat(cid).msgs.length;
+      var r=XZ.Sparks.stars(cid, true);
+      var ms=XZ.chat(cid).msgs, last=ms[ms.length-1];
+      var w=[].slice.call(document.querySelectorAll('.cx-sparks .cx-bub-whisper')); w=w.length?w[w.length-1]:null;
+      return {r:r, add:ms.length-n0, from:last&&last.from, text:last&&last.text, spark:last&&last.spark, whisper:w?w.textContent:''};
+    })()`);
+    await sleep(650);
+    const taStarN = await ev(`XZ.Sparks.starCount()`);
+    ok('stars 强制口：TA 撒星星（系统行带原因／小条「TA 撒的」／≥3 颗）', taStar.r === true && taStar.add === 1 && taStar.from === 'system' && taStar.spark === 'star' && /星星/.test(String(taStar.text)) && /撒的$/.test(String(taStar.whisper)) && taStarN >= 3, JSON.stringify({ taStar: taStar, n: taStarN }));
+    await ev(`(function(){ [].slice.call(document.querySelectorAll('.cx-bub-whisper')).forEach(function(x){ if(x.parentNode)x.parentNode.removeChild(x); }); return 1; })()`);
+    const taPetal = await ev(`(function(){
+      var cid=XZ.contactId(), n0=XZ.chat(cid).msgs.length;
+      var r=XZ.Sparks.petals(cid, true);
+      var ms=XZ.chat(cid).msgs, last=ms[ms.length-1];
+      var w=[].slice.call(document.querySelectorAll('.cx-sparks .cx-bub-whisper')); w=w.length?w[w.length-1]:null;
+      return {r:r, add:ms.length-n0, from:last&&last.from, text:last&&last.text, spark:last&&last.spark, whisper:w?w.textContent:''};
+    })()`);
+    await sleep(700);
+    const taPetalN = await ev(`XZ.Sparks.petalCount()`);
+    ok('petals 强制口：TA 飘花瓣（系统行带原因／小条「TA 飘的」／≥2 片）', taPetal.r === true && taPetal.add === 1 && taPetal.from === 'system' && taPetal.spark === 'petal' && /花瓣/.test(String(taPetal.text)) && /飘的$/.test(String(taPetal.whisper)) && taPetalN >= 2, JSON.stringify({ taPetal: taPetal, n: taPetalN }));
+    await ev(`(function(){ [].slice.call(document.querySelectorAll('.cx-bub-whisper')).forEach(function(x){ if(x.parentNode)x.parentNode.removeChild(x); }); return 1; })()`);
+    const kp0 = await ev(`XZ.sound.kissProbe().n`);
+    const taKiss = await ev(`(function(){
+      var cid=XZ.contactId(), n0=XZ.chat(cid).msgs.length;
+      var r=XZ.Sparks.kiss(cid, true);
+      var ms=XZ.chat(cid).msgs, last=ms[ms.length-1];
+      var w=[].slice.call(document.querySelectorAll('.cx-sparks .cx-bub-whisper')); w=w.length?w[w.length-1]:null;
+      return {r:r, add:ms.length-n0, from:last&&last.from, text:last&&last.text, spark:last&&last.spark, whisper:w?w.textContent:''};
+    })()`);
+    await sleep(350);
+    const taKissN = await ev(`XZ.Sparks.kissCount()`);
+    const kp1 = await ev(`XZ.sound.kissProbe().n`);
+    ok('kiss 强制口：TA 飞吻（系统行带原因／小条「TA 飞的」／弧线＋尾随）', taKiss.r === true && taKiss.add === 1 && taKiss.from === 'system' && taKiss.spark === 'kiss' && /吻/.test(String(taKiss.text)) && /飞的$/.test(String(taKiss.whisper)) && taKissN >= 1, JSON.stringify({ taKiss: taKiss, n: taKissN }));
+    ok('飞吻真的配了一声「啵」', kp0 >= 0 && kp1 === kp0 + 1, JSON.stringify({ before: kp0, after: kp1 }));
+
+    /* 我的添加字卡：把撒星星系统预设全关，只留自添那张 → 原因必须抽到它 */
+    await ev(`(function(){ XZ.toyAdd('star', ['【STAR-CARD】今晚的星星都是给你的。']); XZ.toyPresetGroups('star').forEach(function(g){ XZ.toyPresetGroupSet('star', g.id, false); }); return 1; })()`);
+    await sleep(120);
+    const customStar = await ev(`(function(){
+      var cid=XZ.contactId(), n0=XZ.chat(cid).msgs.length;
+      var r=XZ.Sparks.stars(cid, true);
+      var ms=XZ.chat(cid).msgs, last=ms[ms.length-1];
+      return {r:r, add:ms.length-n0, text:last&&last.text, spark:last&&last.spark};
+    })()`);
+    ok('星星原因优先抽「我的添加」字卡（系统预设全关）', customStar.r === true && customStar.add === 1 && customStar.spark === 'star' && /【STAR-CARD】今晚的星星都是给你的。/.test(String(customStar.text)), JSON.stringify(customStar));
+    await ev(`(function(){ XZ.toyPresetGroups('star').forEach(function(g){ XZ.toyPresetGroupSet('star', g.id, true); }); return 1; })()`);
+    const gates = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.permSet('starTa', false); var o1=XZ.Sparks.stars(cid)===false; XZ.permSet('starTa', true);
+      XZ.permSet('petalTa', false); var o2=XZ.Sparks.petals(cid)===false; XZ.permSet('petalTa', true);
+      XZ.permSet('kissTa', false); var o3=XZ.Sparks.kiss(cid)===false; XZ.permSet('kissTa', true);
+      XZ.toyPresetKindSet('star', false); var k1=XZ.Sparks.stars(cid)===false; XZ.toyPresetKindSet('star', true);
+      XZ.toyPresetKindSet('petal', false); var k2=XZ.Sparks.petals(cid)===false; XZ.toyPresetKindSet('petal', true);
+      XZ.toyPresetKindSet('kiss', false); var k3=XZ.Sparks.kiss(cid)===false; XZ.toyPresetKindSet('kiss', true);
+      return {o1:o1, o2:o2, o3:o3, k1:k1, k2:k2, k3:k3};
+    })()`);
+    ok('权限关/整册关：三件 force=false 都不放（反向对照）', gates.o1 && gates.o2 && gates.o3 && gates.k1 && gates.k2 && gates.k3, JSON.stringify(gates));
+
+    await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await sleep(650);
+    await ev(`(function(){ var cid=XZ.contactId(); XZ.Sparks.stars(cid, true); XZ.Sparks.petals(cid, true); XZ.Sparks.kiss(cid, true); return 1; })()`);
+    await sleep(280);
+    const rmNew = await ev(`(function(){
+      function pick(sel){ var all=[].slice.call(document.querySelectorAll('.cx-sparks ' + sel)); return all.length ? all[all.length-1] : null; }
+      var st=pick('.cx-st'), pt=pick('.cx-pt'), ks=pick('.cx-ks');
+      function wa(x){ return x && x.getAnimations ? x.getAnimations().length : 0; }
+      return {st:st?st.className:'', pt:pt?pt.className:'', ks:ks?ks.className:'', stWa:wa(st), ptWa:wa(pt), ksWa:wa(ks)};
+    })()`);
+    ok('减少动态下新三种都改短淡（is-rm · WAAPI），仍看得见', /is-rm/.test(rmNew.st) && /is-rm/.test(rmNew.pt) && rmNew.ks && rmNew.stWa >= 1 && rmNew.ptWa >= 1 && rmNew.ksWa >= 1, JSON.stringify(rmNew));
+    await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await sleep(300);
+
+    console.log('\n[6] 设置面板：五行参数');
     await ev(`XZ.openTaPanel && XZ.openTaPanel()`); await sleep(500);
     const p1 = await ev(`(function(){
       var b=document.querySelector('#pcGroups button[data-tg="2"]'); if(b) b.click();
@@ -480,6 +650,28 @@ function getJSON(p) {
     })()`);
     ok('「TA 放烟花」一行在，出厂 90 分／10%', p2.row === true && /TA 放烟花/.test(p2.name) && p2.pct === '10' && p2.gap === '90', JSON.stringify(p2));
     ok('改间隔真落账（0~240 分）', p2.after && p2.after.stored === 40 && p2.after.api === 40, JSON.stringify(p2.after));
+    const p3 = await ev(`(function(){
+      var cid=XZ.contactId();
+      var star=document.querySelector('.ta-row[data-ta="starTa"]'), petal=document.querySelector('.ta-row[data-ta="petalTa"]'), kiss=document.querySelector('.ta-row[data-ta="kissTa"]');
+      var sp=document.querySelector('#stStarPct'), sg=document.querySelector('#stStarGapMin');
+      var pp=document.querySelector('#stPetalPct'), pg=document.querySelector('#stPetalGapMin');
+      var kp=document.querySelector('#stKissPct'), kg=document.querySelector('#stKissGapMin');
+      var out={star:!!star, starName:star?star.querySelector('.ta-k b').textContent:'', sp:sp&&sp.value, sg:sg&&sg.value,
+        petal:!!petal, petalName:petal?petal.querySelector('.ta-k b').textContent:'', pp:pp&&pp.value, pg:pg&&pg.value,
+        kiss:!!kiss, kissName:kiss?kiss.querySelector('.ta-k b').textContent:'', kp:kp&&kp.value, kg:kg&&kg.value,
+        tryIds:['stStarTry','stPetalTry','stKissTry'].every(function(id){return !!document.getElementById(id);}),
+        libIds:['stStarLib','stPetalLib','stKissLib'].every(function(id){return !!document.getElementById(id);})};
+      if(sp){ sp.value='55'; sp.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(sg){ sg.value='40'; sg.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(pp){ pp.value='25'; pp.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(kp){ kp.value='35'; kp.dispatchEvent(new Event('change',{bubbles:true})); }
+      out.after={starPct:XZ.settingsOf(cid).starPct, starGap:XZ.settingsOf(cid).starGapMin, starApiP:XZ.Sparks.starPct(cid), starApiG:XZ.Sparks.starGap(cid),
+        petalPct:XZ.settingsOf(cid).petalPct, kissPct:XZ.settingsOf(cid).kissPct};
+      return out;
+    })()`);
+    ok('「TA 撒星星 / 飘花瓣 / 飞吻」三行在且出厂 60/15、60/15、90/10', p3.star && /TA 撒星星/.test(p3.starName) && p3.sp === '15' && p3.sg === '60' && p3.petal && /TA 飘花瓣/.test(p3.petalName) && p3.pp === '15' && p3.pg === '60' && p3.kiss && /TA 飞吻/.test(p3.kissName) && p3.kp === '10' && p3.kg === '90' && p3.tryIds === true && p3.libIds === true, JSON.stringify(p3));
+    ok('新三行概率/间隔改完落账（按人存、API 同读）', p3.after && p3.after.starPct === 55 && p3.after.starGap === 40 && p3.after.starApiP === 55 && p3.after.starApiG === 40 && p3.after.petalPct === 25 && p3.after.kissPct === 35, JSON.stringify(p3.after));
+    await ev(`(function(){ var b=XZ.behaviorOf(XZ.contactId()); delete b.starPct; delete b.starGapMin; delete b.petalPct; delete b.kissPct; XZ.save(); return 1; })()`);
     await ev(`XZ.closeSheet && XZ.closeSheet()`); await sleep(300);
     await ev(`(function(){ var cid=XZ.contactId(); XZ.behaviorOf(cid).heartPct=15; XZ.save(); })()`);
 
