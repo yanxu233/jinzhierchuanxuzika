@@ -33,10 +33,11 @@ chk('源码：pointerdown/touchstart/mousedown 三路都先起钟', /\['pointerd
 chk('源码：切后台停钟、回前台焦点还在就续上', /document\.hidden\) stopTrack\(\)[\s\S]{0,120}startTrack\(\)/.test(vp));
 chk('源码：壳高不再挂 .14s 过渡（逐帧已经是连续的，过渡只会滞后）',
   !/\.app\{transition:height/.test(css) && /过渡已撤/.test(css));
-chk('源码：整页重画兜底只留给安卓（iOS 不跟着键盘重合成整页）',
-  /if \(was >= 0 && ANDROID\) queueKick\(\)/.test(vp) && /var ANDROID = \/Android\/i\.test/.test(vp));
+chk('源码：整页重画兜底只留给 APK 原生 WebView（Chrome/PWA/iOS 不跟着键盘重合成整页）',
+  /if \(was >= 0 && nativeShell\(\)\) queueKick\(\)/.test(vp) &&
+  /function nativeShell\(\)/.test(vp) && /window\.XZAndroid/.test(vp) && /window\.Capacitor/.test(vp));
 chk('源码：重画兜底改成停稳后补一次（不再每变一拍就 kick 一次，防键盘动画里反复重建合成层）',
-  /function queueKick\(\)/.test(vp) && /kickDue = now \+ 700/.test(vp) && !/if \(was >= 0 && ANDROID\) kickRepaint\(\)/.test(vp));
+  /function queueKick\(\)/.test(vp) && /kickDue = now \+ 700/.test(vp) && !/if \(was >= 0 && nativeShell\(\)\) kickRepaint\(\)/.test(vp));
 chk('源码：停稳后的补滚只排一组（不按每拍排三枚定时器）',
   /function scheduleSettle\(\)/.test(vp) && /if \(px > 0 && px !== was\) \{[\s\S]{0,420}scheduleSettle\(\);/.test(vp) &&
   !/setTimeout\(function \(\) \{ if \(XZ\.caretAfterLayout\) XZ\.caretAfterLayout\(\); \}, 620\)/.test(vp));

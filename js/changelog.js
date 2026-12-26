@@ -11,6 +11,26 @@
 
   XZ.CHANGELOG = [
     {
+  v: '0.5.7',
+  d: '2026-12-26',
+  name: 'Chrome 主屏点键盘掉帧/黑带：整页重合成补丁只留给 APK 原生壳',
+  items: [
+    '小米 18 Pro · 澎湃 OS 4.0.6.0 · Chrome 添加到主屏点输入框掉帧、卡出一截黑色，改设置数值同样出现（其他机型浏览器也有）；诊断显示键盘让位本身正确（dvh=811 / vv=422 / --xzk-kb=388），病在 viewport.js 挪 body 透明度 0.999 逼整页重合成的 WebView 补丁过去只看 UA 含 Android，把 Chrome/PWA 也一起抬成独立合成层',
+    '改按原生壳能力判据：只有 XZAndroid 桥或 Capacitor 原生平台在才跑这条 WebView 专用重画兜底；Chrome/PWA/Safari 一概不碰，不按机型或内核版本写死，避免不同型号设备浏览器反复冒同类问题；键盘让位、逐帧跟手、补滚与 APK 灰屏兜底一字未动',
+    '量具：新增 _smoke_kb_black_band 9/0（Chrome 主屏点键盘＋改数值 0 次 body 透明度重合成且 --xzk-kb 仍为 388，反向对照挂原生桥后 K80 兜底仍补一次）；_smoke_kb_kick_once 13/0（含 Chrome/PWA 反向对照）；回归 _smoke_kb_track 21/0、_smoke_kb_and_ask 21/0、_smoke_kb_nav 19/0、_smoke_kb_blank_guard 15/0、_smoke_ime_enter 10/0、_smoke_settings_jump 13/0、_smoke_num_android 14/1（B0 出厂值 5 与旧断言 10 不符，与本轮无关）、_smoke_ask_kb_hide 26/26；check-project 过'
+  ]
+},
+    {
+  v: '0.5.6',
+  d: '2026-12-26',
+  name: '虚拟精神体撤掉手账暖色：昼夜统一回全站中性白灰玻璃',
+  items: [
+    '虚拟精神体页不再使用米色纸、砖红印章、灰绿标签的手账配色：昼/夜两档 --sp-* 全部锁回全站令牌（--paper / --text / --edge-hair 等），夜档此前残留的暖棕底 #1d1b19、暖棕纸 #292622、砖红 #d49378、灰绿 #93ae9c 一并撤掉',
+    '页面底不再铺独立的平灰/暖底，让全站环境光从玻璃卡片后透出，与聊天/信箱/设置同一层；印章、序号、日期戳、「我」栏标签、分隔线全部改中性灰；原有结构（仿宋正文、圆戳、虚线）与宠物自身毛色/瞳色设置保留',
+    '量具：新增 _smoke_spirit_neutral 18/0（源码＋dist 双跑：静态 v541/中性映射/无暖色硬编码＋日间页面底透明/纸卡玻璃/56 项 UI 颜色全中性＋夜间同样透明/深纸/印章与「我」栏中性＋320 不横溢＋反向注入暖色可被抓）；回归 _smoke_spirit 120/0、_smoke_spirit_pet 22/0、_smoke_spirit_back 6/0、_smoke_spirit_custom 21/0、_smoke_rua 63/0、_smoke_glass_site 57/0、_smoke_tiny_fonts 25/0、_smoke_night_contrast 12/0；check-project 过'
+  ]
+},
+    {
   v: '0.5.5',
   d: '2026-12-26',
   name: '联系人 emoji 形态收口成两种 · 回复设置「emoji 大小模式」两档（按概率／固定大小）',

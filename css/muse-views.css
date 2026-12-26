@@ -32284,3 +32284,44 @@ html[data-theme="night"][data-skin] body .cx .cx-nav{
    主档两枚胶囊（.ta-seg）沿用原来的等分铺满；选「固定大小」后露出的
    「小表情 / 大表情」子档（.ta-subseg）也两枚等分铺满，窄屏不横溢。 */
 .ta-body .row.stack .ta-subseg button{flex:1 1 0;min-width:0;text-align:center}
+
+/* ===================== v541 · 虚拟精神体：彻底撤掉手账暖色（2026-12-26） =====================
+   用户：「虚拟精神体：使用米色纸、砖红印章、灰绿标签的手账配色（之前指定「有颜色的手账」）。
+   但是设计太丑，根本就不需要这种颜色。」
+   日间 v177 已把 --sp-* 映回全局灰阶，但 v176 的 `html[data-theme="night"] body[data-view="spirit"]`
+   权重更高，夜档仍整页暖棕（#1d1b19/#292622/#ece3d7/#d49378/#93ae9c），卡片泛棕、印章砖红、
+   「我」标签灰绿——这就是「手账配色」残留。现在昼/夜两档的 --sp-* 一并锁回全站令牌：
+   页面底、纸卡、墨色、发丝线与全站同一副中性灰白；暖色一个不再生效。
+   保留结构（仿宋正文、圆戳、虚线）与宠物自身毛色/瞳色（设定内容）；DOM/字号/钩子不改。 */
+body[data-view="spirit"],
+html[data-theme="night"] body[data-view="spirit"]{
+  --sp-bg:var(--bg-2);
+  --sp-paper:var(--paper);
+  --sp-paper-2:var(--paper-2);
+  --sp-ink:var(--text);
+  --sp-ink-2:var(--text-2);
+  --sp-ink-3:var(--text-3);
+  --sp-ink-4:var(--text-4);
+  --sp-brick:var(--text-2);
+  --sp-sage:var(--text-2);
+  --sp-line:var(--edge-hair);
+  --sp-line-2:var(--edge-line);
+  --sp-tape:var(--tint);
+}
+/* 页面底不再铺暖灰/自定义平底：让全站环境光从卡片后透出，与聊天/信箱/设置同一层 */
+html:not([data-bg="user"]) body[data-view="spirit"] .app,
+html:not([data-bg="user"]) body[data-view="spirit"] .app::before{
+  background:transparent;
+}
+/* 手账装饰记号归灰：胶带撤、印章/序号/日期戳/「我」栏全走中性灰阶 */
+.sppage .sp-papers::before{display:none}
+.sppage .sp-stamp b{color:var(--text-3)}
+.sppage .sp-issue{color:var(--text-4)}
+.sppage .sp-page-kicker::before{background:var(--edge-strong)}
+.sppage .sp-rd-t::before{color:var(--text-3);border-color:var(--edge-line);background:var(--paper)}
+.sppage .sp-rd-sep{border-top-color:var(--edge-hair)}
+.sppage .sp-rd-sep span{color:var(--text-3)}
+.sppage .sp-window .sp-stamp b{color:var(--text-3)}
+.sppage .sp-window .sp-page-kicker::before{background:var(--edge-strong);color:var(--text-3)}
+.sppage .sp-window .sp-person-k,
+.sppage .sp-window .sp-person-me .sp-person-k{color:var(--text-4)}

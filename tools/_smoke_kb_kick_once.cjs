@@ -27,7 +27,9 @@ const read = r => fs.readFileSync(path.join(ROOT, r), 'utf8');
 /* ---------- A. 源码口径 ---------- */
 const vp = read('js/viewport.js');
 ok('源码：queueKick 去抖 180ms ＋ 700ms 上限', /function queueKick\(\)/.test(vp) && /Math\.min\(180, kickDue - now\)/.test(vp) && /kickDue = now \+ 700/.test(vp));
-ok('源码：measure 改调 queueKick（不再每拍直踢）', /if \(was >= 0 && ANDROID\) queueKick\(\)/.test(vp) && !/if \(was >= 0 && ANDROID\) kickRepaint\(\)/.test(vp));
+ok('源码：measure 改调 queueKick（不再每拍直踢）', /if \(was >= 0 && nativeShell\(\)\) queueKick\(\)/.test(vp) && !/if \(was >= 0 && nativeShell\(\)\) kickRepaint\(\)/.test(vp));
+ok('源码：重画兜底按原生壳能力判（不按 Android UA 一刀切，Chrome/PWA 不重建整页合成层）',
+  /function nativeShell\(\)/.test(vp) && /window\.XZAndroid/.test(vp) && /window\.Capacitor/.test(vp));
 ok('源码：visibleBottomNow 扣原生键盘高', /function visibleBottomNow\(\)[\s\S]{0,420}?Math\.min\(bot, full - kb\)/.test(vp));
 const main = read('android-app/android/app/src/main/java/com/xuzika/app/MainActivity.java');
 ok('原生：IME 只改下 padding 时不回调 postWebPaint（顶部/左右/状态栏显隐变了才回调）',
@@ -67,9 +69,10 @@ ok('原生：IME 只改下 padding 时不回调 postWebPaint（顶部/左右/状
     await ev(`(function(){var b=document.getElementById('boot');if(b&&b.parentNode)b.parentNode.removeChild(b);var h=document.querySelector('.hello');if(h&&h.parentNode)h.parentNode.removeChild(h);var g=document.querySelector('.gate');if(g&&g.parentNode)g.parentNode.removeChild(g);return 1})()`);
     await sleep(300);
 
-    /* ---------- B. 运行期：键盘动画里连变 6 拍，重画兜底只踢一次、且踢在停稳之后 ---------- */
-    console.log('\n[B] 键盘动画里连变多拍 → 重画兜底只踢一次');
+    /* ---------- B. 运行期：APK 原生壳下键盘动画连变 6 拍，重画兜底只踢一次、且踢在停稳之后 ---------- */
+    console.log('\n[B] APK 原生壳：键盘动画里连变多拍 → 重画兜底只踢一次');
     await ev(`(function(){
+      window.XZAndroid = { getSafeTop: function () { return 0; } };
       window.__kicks = []; window.__kickAt = 0;
       var b = document.body;
       new MutationObserver(function () {
@@ -95,6 +98,32 @@ ok('原生：IME 只改下 padding 时不回调 postWebPaint（顶部/左右/状
     ok('停稳后只踢了一次', after.kicks === 1, after);
     ok('垫的那一下（0.999）已复原', after.opacity === '', after);
     ok('kick 落在停稳之后（≥140ms 后）', after.at - t0 >= 100, { sinceSettleMs: after.at - t0 });
+
+    /* ---------- B2. 反向对照：同为 Android UA，但没有原生桥（Chrome 主屏/PWA）→ 一拍都不踢 ---------- */
+    console.log('\n[B2] 反向对照：Chrome 主屏/PWA（无原生桥）不挪 body 透明度，但键盘让位照常');
+    await ev(`(function(){
+      try { delete window.XZAndroid; } catch (e) { window.XZAndroid = undefined; }
+      window.__kicks = [];
+      window.__kbPx = 0;
+      document.querySelector('#cxInput').blur();
+      return 1;
+    })()`);
+    await sleep(300);
+    await ev(`(function(){
+      window.__kicks = [];
+      document.querySelector('#cxInput').focus();
+      return 1;
+    })()`);
+    for (const px of [120, 240, 388]) {
+      await ev(`window.__kbPx = ${px}; window.visualViewport.dispatchEvent(new Event('resize')); 1`);
+      await sleep(40);
+    }
+    await sleep(260);
+    const chrome = await ev(`({kicks: window.__kicks.length, kb: XZ.viewport.keyboard(),
+      css: getComputedStyle(document.documentElement).getPropertyValue('--xzk-kb').trim(),
+      opacity: document.body.style.opacity})`);
+    ok('Chrome/PWA 键盘弹起 0 次 body 透明度重合成（不掉帧、不冒黑带）', chrome.kicks === 0 && chrome.opacity === '', chrome);
+    ok('Chrome/PWA 键盘让位仍算对（--xzk-kb＝388）', chrome.kb === 388 && chrome.css === '388px', chrome);
 
     /* ---------- C. 运行期：原生报键盘高但 visualViewport 不缩 → ensureVisible 仍把输入框滚到键盘上方 ---------- */
     console.log('\n[C] vv 不缩的 ROM：ensureVisible 扣原生键盘高');

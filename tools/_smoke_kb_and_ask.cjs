@@ -183,8 +183,11 @@ function ok(name, cond, extra) {
     /* ---------- C. 只缩 visualViewport：底栏抬到键盘上沿 ---------- */
     console.log('\n[C] 软键盘与底栏');
     /* 2026-11-26：键盘变化时还要广播 xz:vp ＋ 逼 WebView 重画，
-       顺带盯住出题面板别被 48vh 顶出可视区（红米 K80 半截面板）。 */
+       顺带盯住出题面板别被 48vh 顶出可视区（红米 K80 半截面板）。
+       2026-12-26：这条 WebView 兜底改按原生壳能力判，这里临时挂 XZAndroid
+       桥模拟 APK；浏览器（无桥）一拍都不该踢，见 _smoke_kb_kick_once B2。 */
     await ev(`(function(){
+      window.XZAndroid = { getSafeTop: function () { return 0; } };
       window.__vp = 0; window.__repaints = 0;
       document.addEventListener('xz:vp', function () { window.__vp++; });
       var b = document.body;

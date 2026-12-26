@@ -17,7 +17,8 @@
      · 只在**有输入焦点时**补偿：没弹出键盘的浏览器（连桌面）一律 0，
        免得把移动端浏览器工具栏的几像素也当成键盘扣掉。
      · 没有 visualViewport 的老浏览器整段空转，页面跟从前一样。
-     · 补偿像素真变了才派 xz:vp、才挪两帧 body 透明度逼 WebView 重画：
+     · 补偿像素真变了才派 xz:vp；挪两帧 body 透明度那条「逼 WebView 重画」的
+       兜底只在 APK 原生 WebView 里跑（见下），浏览器／PWA 一律不跑：
        键盘弹起时 resize 连着来，读数没变就别一遍遍惊动挂在键盘上的面板。
    ------------------------------------------------------------ */
 (function () {
@@ -26,12 +27,25 @@
   var root = document.documentElement;
   var vv = window.visualViewport || null;
   var kb = 0, last = -1, queued = false, nudging = false;
-  /* 重画兜底只留给安卓 WebView（2026-12-04）：
+  /* 重画兜底只留给 APK 原生 WebView（2026-12-04 起，2026-12-26 收成能力判据）：
      下面 kickRepaint 那段是红米 K80 APK「键盘起落之后整页只剩底色」的补丁，
      挪 body 透明度会逼整棵树重新合成一次。iOS 没有那条病，跟着键盘
      每 60ms 重合成一遍整页（渐变底＋雪层＋毛玻璃）就是纯掉帧。
-     用户（iPhone 15 Pro Max）「点输入框掉帧」——这一路在 iOS 上关掉。 */
-  var ANDROID = /Android/i.test(String(navigator.userAgent || ''));
+
+     2026-12-26（小米 18 Pro · 澎湃 OS 4.0.6.0 · Chrome 添加到主屏，
+     「点键盘掉帧、卡出一截黑色，改数值也是」；其他机型浏览器同样出现）：
+     旧闸只看 UA 里有没有 Android，把桌面 Chrome／主屏 PWA 也一起抬成独立
+     合成层。键盘弹收那几拍里给 body 挂 0.999 会整棵树重新光栅化，Adreno／
+     HyperOS 上就是掉帧＋一截黑带；数字框弹键盘走同一条路，所以改数值一样。
+     改按**能力**认壳：只有 APK 的 XZAndroid 桥或 Capacitor 原生平台在，才跑
+     这条 WebView 专用补丁；Chrome／PWA／Safari 一概不碰。不按机型或内核
+     版本号写死，避免不同设备浏览器反复冒同一类问题。
+     诊断口径不变：该机 dvh=811、vv=422、算出 --xzk-kb=388，让位本身是对的。 */
+  function nativeShell() {
+    return !!(window.XZAndroid && typeof window.XZAndroid.getSafeTop === 'function') ||
+      !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' &&
+         window.Capacitor.isNativePlatform());
+  }
   /* 2026-12-23（iPhone 17 Pro Max · iOS 27.2.1 主屏 PWA，言字卡／序字卡／yanio 同一病根）：
      布局视口高（100dvh）**每帧现读**，不再缓存。resizes-content 内核弹键盘时会把
      100dvh 一起缩掉；缓存着旧高度去减当前 visualViewport，会先算出一份假 --xzk-kb
@@ -253,7 +267,7 @@
       }
       scheduleSettle();
     }
-    if (was >= 0 && ANDROID) queueKick();
+    if (was >= 0 && nativeShell()) queueKick();
   }
 
   /* 停稳后的补滚＋光标归位（合并同一拍的多次变化） */
