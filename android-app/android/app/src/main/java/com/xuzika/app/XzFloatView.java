@@ -270,14 +270,18 @@ public final class XzFloatView {
         LinearLayout info = new LinearLayout(ctx);
         infoBox = info;
         info.setOrientation(LinearLayout.VERTICAL);
+        /* v533（2026-12-26 用户：「联系人昵称过长时，通话小框无法显示昵称」）：
+           原来信息列定宽 78dp、名字单行 Ellipsis，六字昵称只剩三字；现按内容宽
+           最宽 120dp，名字最多折 2 行，整名读全（气泡档收起隐藏名字时列自动收窄）。 */
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
-                dp(78), ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ip.setMargins(dp(7), 0, dp(6), 0);
         info.setLayoutParams(ip);
         nameText = new TextView(ctx);
         nameText.setTextColor(night ? Color.parseColor("#f2f2f2") : Color.parseColor("#242424"));
         nameText.setTextSize(12);
-        nameText.setSingleLine(true);
+        nameText.setMaxWidth(dp(120));
+        nameText.setMaxLines(2);
         nameText.setEllipsize(android.text.TextUtils.TruncateAt.END);
         timeText = new TextView(ctx);
         timeText.setTextColor(night ? Color.parseColor("#9a9a9a") : Color.parseColor("#777777"));

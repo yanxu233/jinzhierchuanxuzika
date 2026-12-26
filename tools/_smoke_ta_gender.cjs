@@ -202,8 +202,9 @@ function ok(name, cond, extra) {
     ok('自己发的那条消息在气泡里原样（TA 说他明天到）',
       await ev(`document.querySelector('#chatScroll .msg-bubble').textContent === 'TA 说他明天到'`));
     await ev(`XZ.openDrawer('contacts')`); await sleep(320);
-    ok('抽屉联系人列表的预览也原样（不把正文里的 TA 换掉）',
-      await ev(`(document.querySelector('.c-sub').textContent || '') === 'TA 说他明天到'`),
+    ok('抽屉联系人列表预览是最新一条称呼系统行，旧正文仍在账里没被改字',
+      await ev(`(document.querySelector('.c-sub').textContent || '') === '你把「宝宝」的称呼改成了「她」'`) &&
+      await ev(`(XZ.chat('c0').msgs || []).some(function(m){ return m.from === 'me' && m.text === 'TA 说他明天到'; })`),
       JSON.stringify(await ev(`(document.querySelector('.c-sub') || {}).textContent`)));
     await ev(`XZ.closeDrawer()`); await sleep(150);
 

@@ -162,7 +162,7 @@
 
   function freshLg() {
     return {
-      gid: null, q: '', select: false, sort: false, dupOnly: false, offOnly: false,
+      gid: null, q: '', select: false, sort: false, dupOnly: false, offOnly: false, dwAll: false,
       selected: {}, dupCount: {}, dupExtra: {}, dupN: 0, dupGroups: 0,
       undo: null, view: [], prefix: [], heights: {}, metricDirty: true,
       cardsRef: null, cardsLen: -1, order: null, range: '', raf: 0,
@@ -327,25 +327,49 @@
   }
   /* 列表跟着抽屉走（2026-12-07 用户口径：不同抽屉的内容要完全分开）：
      切换模式＝只列正在用那只抽屉装的分组；同时模式＝勾上的几只并集；
-     「全部」＝整本都算（返回 null＝不筛）。抽屉还是只决定 TA 取卡的池子，
-     组与卡都不搬家——这只筛的是字卡库列表的显示。 */
-  function drawerFilterIds() {
-    var cfg = dCfg(st.scope);
-    if (cfg.mode === 'switch') {
-      var act = null;
-      cfg.list.forEach(function (d) { if (d.id === cfg.active) act = d; });
-      if (!act) return null;
-      return act.all ? null : drawerRefIds(act);
-    }
-    var on = cfg.list.filter(function (d) { return d.on; });
-    if (!on.length) return null;
-    for (var i = 0; i < on.length; i++) if (on[i].all) return null;
-    var ids = {};
-    on.forEach(function (d) {
-      var m = drawerRefIds(d);
-      for (var k in m) ids[k] = 1;
+     「全部」＝整本都算（不筛）。抽屉只决定 TA 取卡的池子，组与卡都不搬家。
+     2026-12-26 收严到单卡：挑过单卡的组只算/只露抽屉里那几张，不再整组露出
+     （用户：「不同抽屉没有完全隔开」）。 */
+  function drawerSel(scope) {
+    var cfg = dCfg(scope);
+    var act = cfg.mode === 'switch'
+      ? cfg.list.filter(function (d) { return d.id === cfg.active; })
+      : cfg.list.filter(function (d) { return d.on; });
+    var sel = { all: false, scoped: false, groups: {}, cards: {}, byG: {}, cfg: cfg };
+    act.forEach(function (d) {
+      if (d.all) { sel.all = true; return; }
+      (d.groups || []).forEach(function (gid) { sel.groups[gid] = 1; });
+      (d.cards || []).forEach(function (x) {
+        if (!x || !x.g || typeof x.t !== 'string') return;
+        var k = x.g + '\u0000' + x.t;
+        if (sel.cards[k]) return;
+        sel.cards[k] = 1;
+        (sel.byG[x.g] = sel.byG[x.g] || {})[x.t] = 1;
+      });
     });
-    return ids;
+    sel.scoped = act.length > 0 && !sel.all;
+    return sel;
+  }
+  function dwCardOk(sel, g, c) {
+    if (!sel || !sel.scoped) return true;
+    if (sel.groups[g.id]) return true;
+    var m = sel.byG[g.id];
+    return !!(m && typeof c === 'string' && m[c]);
+  }
+  function dwCount(sel, g) {
+    var arr = g.cards || [];
+    if (!sel || !sel.scoped) return arr.length;
+    if (sel.groups[g.id]) return arr.length;
+    var m = sel.byG[g.id];
+    if (!m) return 0;
+    var n = 0;
+    arr.forEach(function (c) { if (typeof c === 'string' && m[c]) n++; });
+    return n;
+  }
+  function dwGroupOk(sel, g) {
+    if (!sel || !sel.scoped) return true;
+    if (sel.groups[g.id]) return true;
+    return dwCount(sel, g) > 0;
   }
   /* 「这一位」那一排胶囊：点谁就把这一页切到谁（占比/取卡总闸/抽屉张数一起换）。
      群聊里这一排是「群里的哪一位成员」——成员用的还是自己单聊那本字卡。 */
@@ -408,15 +432,15 @@
     });
   }
 
-  function catCount(scope, cat, ids) {
-    var n = 0;
+  function catCounts(scope, sel) {
+    var out = {};
     XZ.groups().forEach(function (g) {
       if (scopeOf(g) !== scope) return;
-      if (g.category !== cat) return;
-      if (ids && !ids[g.id]) return;
-      n += (g.cards || []).length;
+      if (!g.category) return;
+      if (sel && !dwGroupOk(sel, g)) return;
+      out[g.category] = (out[g.category] || 0) + (sel ? dwCount(sel, g) : (g.cards || []).length);
     });
-    return n;
+    return out;
   }
 
   XZ.ViewCards = {
@@ -850,14 +874,23 @@
       function pctLine() {
         var cid = libWho();
         /* 2026-12-24 用户口径：「我现在没有专属字卡，那怎么调整还是取卡是三个位置？」
-           只报现在有可用卡的书（没卡那本不占位置），有卡的几本归一成 100%。 */
+           只报现在有可用卡的书（没卡那本不占位置），有卡的几本归一成 100%。
+           2026-12-26：有卡但被当前抽屉挡住的书仍留在这一行（能调比例），另带
+           data-blocked 提醒；面板里说明原因并给「切回全部」。 */
         var sh = XZ.bookPctShown(cid);
         var rows = BOOK_ROWS.filter(function (r) { return sh.live.indexOf(r[0]) >= 0; });
-        return '<button class="lib-pctbtn" type="button" id="libBookPctGo" data-live="' + sh.live.join(',') + '" ' +
+        var blk = BOOK_ROWS.filter(function (r) { return sh.blocked && sh.blocked[r[0]]; })
+          .map(function (r) { return r[0]; });
+        return '<button class="lib-pctbtn" type="button" id="libBookPctGo" data-live="' + sh.live.join(',') + '"' +
+          (blk.length ? ' data-blocked="' + blk.join(',') + '"' : '') + ' ' +
           'aria-label="调整' + XZ.esc(libWhoName()) + '的 TA 取卡概率">' +
           '<span class="lb-k"><b class="lb-k2">TA 取卡</b><i class="lb-who">· ' + XZ.esc(libWhoName()) + '</i></span>' +
           rows.map(function (r) {
-            return '<span class="lb-v"><i>' + scopeShort(r[0]) + '</i> ' + (sh.pct[r[0]] || 0) + '%</span>';
+            var isB = !!(sh.blocked && sh.blocked[r[0]]);
+            return '<span class="lb-v' + (isB ? ' is-blocked' : '') + '"' +
+              (isB ? ' title="当前抽屉没装这些卡，TA 现在抽不到"' : '') + '>' +
+              '<i>' + scopeShort(r[0]) + '</i> ' + (sh.pct[r[0]] || 0) + '%' +
+              (isB ? '<b class="lb-warn" aria-label="当前抽屉没装">!</b>' : '') + '</span>';
           }).join('') +
           '<span class="lib-go">改</span></button>';
       }
@@ -875,11 +908,30 @@
           var sh = XZ.bookPctShown(cid);
           var vals = { mass: sh.pct.mass || 0, public: sh.pct.public || 0, own: sh.pct.own || 0 };
           var any = BOOK_ROWS.some(function (r) { return !!(sh.has && sh.has[r[0]]); });
-          return { live: sh.live.slice(), vals: vals, any: any, has: sh.has || {} };
+          return { live: sh.live.slice(), vals: vals, any: any, has: sh.has || {},
+            blocked: sh.blocked || {}, diag: sh.diag || {} };
         }
         var state = readState(editCid);
         function footText() {
           return '专属那本只对绑给' + (XZ.contactName(editCid) || '这一位') + '的卡生效。';
+        }
+        function missWhy(k) {
+          var d = state.diag && state.diag[k];
+          if (!d || !d.cards) return '还没有卡';
+          if (d.liveCards > 0) return '';
+          if (d.privateCards === d.cards) return '都是私密册，不参与自动取卡';
+          if (d.offGroupCards === d.cards) return '分组都停用了';
+          if (d.bannedCards === d.cards) return '对这位联系人都禁用了';
+          if (d.gateCards === d.cards) return k === 'own' ? '没绑给这一位，或专属取卡总闸关着' : '公用取卡总闸关着';
+          if (d.offCardCards === d.cards) return '卡都停用了';
+          var bits = [];
+          if (d.offGroupCards) bits.push('停用 ' + d.offGroupCards + ' 张');
+          if (d.privateCards) bits.push('私密 ' + d.privateCards + ' 张');
+          if (d.bannedCards) bits.push('对这位禁用 ' + d.bannedCards + ' 张');
+          if (d.gateCards) bits.push('总闸关着 ' + d.gateCards + ' 张');
+          if (d.offCardCards) bits.push('单卡停用 ' + d.offCardCards + ' 张');
+          if (d.emptyGroups) bits.push('空组 ' + d.emptyGroups + ' 个');
+          return bits.length ? '没有可抽的（' + bits.join('、') + '）' : '没有可用的卡';
         }
         function rowsHTML() {
           var one = state.live.length === 1;
@@ -898,11 +950,29 @@
           var note = '';
           if (!state.any) {
             note = '<p class="hint bp-miss" id="bpMiss">库里还没有可用的字卡，先按存着的比例显示。</p>';
-          } else if (miss.length) {
-            note = '<p class="hint bp-miss" id="bpMiss">' +
-              miss.map(function (r) { return r[1]; }).join('、') +
-              '现在没有可用卡，不参与分摊：只按有卡的 ' + state.live.length + ' 本分（合计 100%）。' +
-              (one ? '只有这一本有卡，取卡只会用它。' : '') + '</p>';
+          } else {
+            if (miss.length) {
+              note += '<p class="hint bp-miss" id="bpMiss">' +
+                miss.map(function (r) { return r[1]; }).join('、') +
+                '现在没有可用卡，不参与分摊：只按有卡的 ' + state.live.length + ' 本分（合计 100%）。' +
+                (one ? '只有这一本有卡，取卡只会用它。' : '') +
+                miss.map(function (r) {
+                  var why = missWhy(r[0]);
+                  return why ? '<br>' + r[1] + '：' + why + '。' : '';
+                }).join('') + '</p>';
+            }
+            var blk = BOOK_ROWS.filter(function (r) { return state.blocked && state.blocked[r[0]]; });
+            if (blk.length) {
+              note += blk.map(function (r) {
+                var d = state.diag[r[0]] || {};
+                var nm = (d.drawerNames && d.drawerNames.length)
+                  ? '「' + d.drawerNames.join('、') + '」' : '当前抽屉';
+                return '<div class="bp-blocked" data-blocked-book="' + r[0] + '">' +
+                  '<span class="bp-blk-tx">' + r[1] + '有 ' + (d.liveCards || 0) +
+                  ' 张可抽的卡，但当前抽屉' + XZ.esc(nm) + '没装它们，TA 现在抽不到。</span>' +
+                  '<button type="button" class="pbtn ghost bp-blk-btn" data-bp-all="' + r[0] + '">切回「全部」</button></div>';
+              }).join('');
+            }
           }
           return html + note;
         }
@@ -916,7 +986,8 @@
                 '<span class="bp-whonm">' + XZ.esc(c.name || '联系人') + '</span></button>';
             }).join('') + '</div>';
         }
-        var body = '<p class="hint bp-lead">只列现在有可用卡的书，几本合起来 100%；没卡的书（空的、整组停用、抽屉没开）不占位置、不参与分摊。' +
+        var body = '<p class="hint bp-lead">只列现在有可用卡的书，几本合起来 100%；没卡的书（空的、整组停用、对这位禁用、私密册）不占位置、不参与分摊。' +
+          '某本有卡但当前抽屉没装它们时仍留在这里（比例照旧能调），下面会提示并给「切回全部」。' +
           'TA 回话、翻字卡、礼物卡上那句、今日留言、信箱回信、日程、状态都按这一份取' +
           '（日程／状态里，系统预设算「大众」，公用组算「公用」，专属组算「专属」）。</p>' +
           '<p class="bp-who-hd">' + (XZ.isGroup && XZ.isGroup() ? '改群里的哪一位' : '改哪一位') + '</p>' +
@@ -984,6 +1055,24 @@
               }
             });
           }
+          /* 某本被当前抽屉挡住时的「切回全部」：把那一本的抽屉切回全部，停着不动
+             其余书；重读状态重画滑杆与提示（比例数字不动）。 */
+          function wireAll() {
+            bd.querySelectorAll('[data-bp-all]').forEach(function (b) {
+              if (b.getAttribute('data-wired')) return;
+              b.setAttribute('data-wired', '1');
+              b.addEventListener('click', function () {
+                var k = b.getAttribute('data-bp-all');
+                if (!k) return;
+                XZ.drawerUseAll(k, k === 'own' ? editCid : '');
+                state = readState(editCid);
+                rowsEl.innerHTML = rowsHTML();
+                wireRows();
+                wireAll();
+                paintRows();
+              });
+            });
+          }
           /* 换一位：只换「字卡库这一页在看谁」，不动「现在打开的聊天」（XZ.contactId）。
              各本有没有卡跟着人走（专属／按人禁用／抽屉），所以换人时连滑杆一起重建。
              改过的已经一格一存（setBook → bookPctSet），切走不会丢。 */
@@ -996,10 +1085,12 @@
               state = readState(editCid);
               rowsEl.innerHTML = rowsHTML();
               wireRows();
+              wireAll();
               paintRows();
             });
           });
           wireRows();
+          wireAll();
           paintRows();
         }, {
           /* 专属书背后还挂着「这一位从哪儿取卡」与抽屉张数，换过人关面板要把正文
@@ -1010,9 +1101,13 @@
         });
       }
 
-      /* 一行预览：三类字给句子，带字节的只报个数 */
-      function previewOf(g) {
+      /* 一行预览：三类字给句子，带字节的只报个数。
+         抽屉只挑了本组一部分时，预览也只取抽屉里那几张，不露外面的。 */
+      function previewOf(g, sel) {
         var arr = g.cards || [];
+        if (sel && sel.scoped && !sel.groups[g.id]) {
+          arr = arr.filter(function (c) { return dwCardOk(sel, g, c); });
+        }
         if (!arr.length) return '空的，还没往里放东西';
         if (g.category === '语音') {
           var last = arr[arr.length - 1];
@@ -1115,16 +1210,18 @@
         var q = searchQuery(), groups = [], hits = [], hitCount = 0;
         /* 范围三档：抽屉内（跟列表页的抽屉筛同一口径）／整本／三本（全局）。
            三本不吃抽屉筛；自动档在抽屉筛开着时落「抽屉内」。 */
-        var dwIds = drawerFilterIds();
-        var qscope = st.qscope || (dwIds ? 'dw' : 'book');
-        if (qscope === 'dw' && !dwIds) qscope = 'book';
+        var dsel = drawerSel(st.scope);
+        var hasDw = dsel.scoped;
+        var qscope = st.qscope || (hasDw ? 'dw' : 'book');
+        if (qscope === 'dw' && !hasDw) qscope = 'book';
         var scopeList = qscope === 'all' ? ['mass', 'public', 'own'] : [st.scope];
         XZ.groups().forEach(function (g) {
           if (scopeList.indexOf(scopeOf(g)) < 0) return;
-          if (qscope === 'dw' && !dwIds[g.id]) return;
+          if (qscope === 'dw' && !dwGroupOk(dsel, g)) return;
           var nameHit = String(g.name || '').toLowerCase().indexOf(q) >= 0;
           if (nameHit) groups.push(g);
           (g.cards || []).forEach(function (c, i) {
+            if (qscope === 'dw' && !dwCardOk(dsel, g, c)) return;
             if (searchableText(c).indexOf(q) < 0) return;
             hits.push({ g: g, i: i, text: c });
             hitCount++;
@@ -1135,9 +1232,10 @@
         var shown = hits.slice(0, st.sp);
         var rows = groups.map(function (g) {
           var bk = qscope === 'all' ? '<span>' + scopeShort(scopeOf(g)) + '</span>' : '';
+          var cnt = qscope === 'dw' ? dwCount(dsel, g) : (g.cards || []).length;
           return '<button class="lib-row" type="button" data-g="' + XZ.esc(g.id) + '">' +
             '<span class="n">' + markHit(g.name, q) + '</span>' +
-            '<span class="meta">' + bk + '<span>' + XZ.esc(g.category) + '</span><span>' + (g.cards || []).length + ' 张</span></span>' +
+            '<span class="meta">' + bk + '<span>' + XZ.esc(g.category) + '</span><span>' + cnt + ' 张</span></span>' +
             '<span class="p">组名命中 · 点开看全部</span></button>';
         }).concat(shown.map(function (h) { return searchRowHtml(h, q); })).join('');
         var any = groups.length || hits.length;
@@ -1191,7 +1289,7 @@
         var segHtml =
           '<div class="lib-sortrow lib-qscope" role="group" aria-label="搜索范围">' +
           '<span class="k">搜哪里</span>' +
-          (dwIds ? '<button type="button" data-qs="dw"' + (qscope === 'dw' ? ' class="on"' : '') + '>抽屉内</button>' : '') +
+          (hasDw ? '<button type="button" data-qs="dw"' + (qscope === 'dw' ? ' class="on"' : '') + '>抽屉内</button>' : '') +
           '<button type="button" data-qs="book"' + (qscope === 'book' ? ' class="on"' : '') + '>整本</button>' +
           '<button type="button" data-qs="all"' + (qscope === 'all' ? ' class="on"' : '') + '>三本</button>' +
           '</div>';
@@ -1333,6 +1431,27 @@
           (onlyAll
             ? '现在只有「全部」这一叠，点「＋ 新建抽屉」可以把分组分成不同抽屉。'
             : '点一下切到别的抽屉 · 长按抽屉可改名或删除');
+        /* 当前抽屉把这一本整本挡住时明说 + 一键切回全部（2026-12-26）：
+           以前这里不提示，TA 取卡比例／池子悄悄变空，用户只觉得「莫名其妙没字卡」。 */
+        var dsel0 = drawerSel(st.scope);
+        var warn = '';
+        if (dsel0.scoped) {
+          var who0 = libWho(), bookUsable = 0, dwUsable = 0;
+          XZ.groups().forEach(function (g) {
+            if (scopeOf(g) !== st.scope || g.private) return;
+            if (!XZ.groupUsableFor(g, who0)) return;
+            (g.cards || []).forEach(function (c) {
+              if (!c || XZ.cardIsOff(g, c)) return;
+              bookUsable++;
+              if (dwCardOk(dsel0, g, c)) dwUsable++;
+            });
+          });
+          if (bookUsable > 0 && dwUsable === 0) {
+            warn = '<div class="lib-dwwarn" id="libDwWarn">' +
+              '<span>当前抽屉里没有 TA 能抽的卡，这一本暂时用不上（整本有 ' + bookUsable + ' 张）。</span>' +
+              '<button type="button" id="libDwWarnAll">切回「全部」</button></div>';
+          }
+        }
         /* 2026-12-24 用户：「字卡库 UI 杂、不方便查看不同抽屉，用户根本不知道还有其他抽屉」，
            抽屉条改常显：标题、只数、当前用法、模式、管理钮、所有抽屉芯片与新建一路摊开，
            不再收进一行可折叠的摘要卡。 */
@@ -1345,26 +1464,30 @@
           '</div><button class="lib-dwset" type="button" id="libDwSet">管理抽屉</button></div></div>' +
           '<div class="lib-dw-row"><div class="lib-dwlist" id="libDwList">' + chips + '</div>' +
           '<button class="lib-dw lib-dwadd" type="button" id="libDwNew" aria-label="新建抽屉"><span class="n">＋ 新建抽屉</span></button></div>' +
+          warn +
           '<p class="lib-dwhint">' + hint + '</p>';
       }
       function paintList() {
         if (st.q) { paintSearch(); return; }
-        /* 列表跟着抽屉走：切换＝正在用的那只，同时＝勾上的并集，「全部」＝整本。 */
-        var dwIds = drawerFilterIds();
+        /* 列表跟着抽屉走：切换＝正在用的那只，同时＝勾上的并集，「全部」＝整本。
+           2026-12-26 收严到单卡：只算抽屉里那几张（dwCount / dwCardOk）。 */
+        var dsel = drawerSel(st.scope);
+        var dwOn = dsel.scoped;
         var dwLabel = '';
         var anyInDw = false;
-        if (dwIds) {
-          var cfgDw = dCfg(st.scope);
+        if (dwOn) {
+          var cfgDw = dsel.cfg;
           var parts = cfgDw.mode === 'switch'
             ? cfgDw.list.filter(function (d) { return d.id === cfgDw.active; })
             : cfgDw.list.filter(function (d) { return d.on; });
           dwLabel = parts.map(function (d) { return d.name; }).join('、');
           XZ.groups().forEach(function (g) {
-            if (scopeOf(g) === st.scope && dwIds[g.id]) anyInDw = true;
+            if (scopeOf(g) === st.scope && dwGroupOk(dsel, g)) anyInDw = true;
           });
         }
+        var catN = catCounts(st.scope, dsel);
         var cats = XZ.LIVE_CATS.map(function (c) {
-          var n = catCount(st.scope, c, dwIds);
+          var n = catN[c] || 0;
           return '<button type="button" data-c="' + c + '"' + (st.cat === c ? ' class="on"' : '') + '>' +
             c + '<i>' + n + '</i></button>';
         }).join('');
@@ -1383,7 +1506,7 @@
         }
 
         var list = XZ.groups().filter(function (g) {
-          return scopeOf(g) === st.scope && g.category === st.cat && (!dwIds || dwIds[g.id]);
+          return scopeOf(g) === st.scope && g.category === st.cat && dwGroupOk(dsel, g);
         });
         /* 置顶永远在前；其余按本机选的排序。默认保持组在存档里的先后。 */
         var order = {};
@@ -1408,7 +1531,7 @@
           var extra = [];
           if (offN) extra.push(offN + ' 张停用');
           if (banN) extra.push('禁 ' + banN + ' 人');
-          var pv = (g.off ? '已停用 · ' : '') + previewOf(g) + (extra.length ? ' · ' + extra.join(' · ') : '');
+          var pv = (g.off ? '已停用 · ' : '') + previewOf(g, dwOn ? dsel : null) + (extra.length ? ' · ' + extra.join(' · ') : '');
           /* 图／表情包组：先把钥匙挂在行上，滚动到附近再取缩略图，别一屏几十组同时读 IDB。 */
           var thumbs = '';
           if (isPic(g.category)) {
@@ -1418,15 +1541,18 @@
           }
           /* 同时带 lib-row：老量具与旧书签都按这个类找组行（2026-12-04）。 */
           var pkT = g.category === '拍一拍' ? XZ.pokeFmtBound(g.id) : '';
+          /* 抽屉里只挑了这组一部分时，行上写明「屉内 N / 共 M 张」，别把整组都算进来。 */
+          var dwN = dwOn ? dwCount(dsel, g) : arr.length;
+          var cntTxt = (dwOn && dwN < arr.length) ? (dwN + ' / ' + arr.length + ' 张') : (dwN + ' 张');
           return '<button class="lib-brow lib-row' + (g.off ? ' off' : '') + '" type="button" data-g="' + g.id + '">' +
             '<span class="main"><span class="nm">' + XZ.esc(g.name) +
             (libPins[g.id] ? '<em class="tag dim">置顶</em>' : '') +
             (g.ask ? '<em class="tag">可问</em>' : '') +
             (pkT ? '<em class="tag dim">' + PK_FMT_NAME[pkT] + '</em>' : '') + '</span>' +
             '<span class="pv">' + XZ.esc(pv) + '</span>' + thumbs + '</span>' +
-            '<span class="ct">' + arr.length + ' 张</span><span class="ar">›</span></button>';
+            '<span class="ct">' + cntTxt + '</span><span class="ar">›</span></button>';
         }).join('')
-          : '<div class="lib-bempty">' + (dwIds
+          : '<div class="lib-bempty">' + (dwOn
             ? (anyInDw
               ? '「' + XZ.esc(dwLabel) + '」在这个分类下还没有分组。换上面的分类，或点「管理抽屉」装内容。'
               : '这只抽屉还是空的：不会自动带上别的抽屉的卡。点上面的「管理抽屉」勾整组或挑单卡。')
@@ -1568,6 +1694,12 @@
         if (setBtn) setBtn.addEventListener('click', function () { openDrawerPicker(); });
         var newBtn = bodyEl.querySelector('#libDwNew');
         if (newBtn) newBtn.addEventListener('click', function () { openDrawerNew(); });
+        var wAllBtn = bodyEl.querySelector('#libDwWarnAll');
+        if (wAllBtn) wAllBtn.addEventListener('click', function () {
+          XZ.drawerUseAll(st.scope, dCid(st.scope));
+          XZ.toast('已切回「全部」抽屉');
+          paint();
+        });
         bodyEl.querySelectorAll('#libDwList .lib-dw[data-dw]').forEach(function (b) {
           var holdT = 0, held = false, sx = 0, sy = 0;
           function clearHold() { if (holdT) { clearTimeout(holdT); holdT = 0; } }
@@ -1687,6 +1819,7 @@
         var shownN = {};       /* 每组「显示更多」扩到第几张，别一次铺几千个 DOM */
         var cardQ = {};        /* 每组「卡内搜索」的词，收起再展开还在 */
         var gq = '';           /* 分组名搜索 */
+        var otherNameByG = null; /* 其它抽屉里有哪些组：开面板算一次，别逐组重扫 */
         function now() { return dById(scope, id) || d0; }
         function groupsNow() {
           var who = scope === 'own' ? libWho() : '';
@@ -1708,6 +1841,21 @@
           if (isPic(g.category)) return (g.category === '图片' ? '图片 ' : '表情包 ') + (i + 1);
           return c;
         }
+        function otherDrawersOf(g) {
+          if (!otherNameByG) {
+            otherNameByG = {};
+            dCfg(scope).list.forEach(function (d) {
+              if (d.all || d.id === id) return;
+              var seen = {};
+              (d.groups || []).forEach(function (gid) { seen[gid] = 1; });
+              (d.cards || []).forEach(function (x) { if (x && x.g) seen[x.g] = 1; });
+              Object.keys(seen).forEach(function (gid) {
+                (otherNameByG[gid] = otherNameByG[gid] || []).push(d.name);
+              });
+            });
+          }
+          return otherNameByG[g.id] || [];
+        }
         function rowMeta(g) {
           var bits = [g.category, (g.cards || []).length + ' 张'];
           if (scope === 'own') {
@@ -1715,6 +1863,9 @@
             if (nm) bits.push('@' + nm);
           }
           if (g.off) bits.push('已停用');
+          /* 同一组同时装了几只抽屉时明写出来：不同抽屉各算各的，不悄悄重复。 */
+          var also = otherDrawersOf(g);
+          if (also.length) bits.push('也在：' + also.join('、'));
           return bits.join(' · ');
         }
         function cardRowHtml(g, c, i, d) {
@@ -2142,7 +2293,11 @@
       function visibleList(g) {
         var arr = g.cards || [], out = [];
         var q = lg.q ? (XZ.lang && XZ.lang.norm ? XZ.lang.norm(lg.q) : lg.q).toLowerCase() : '';
+        /* 当前抽屉只挑了这组一部分时，组详情也先只列抽屉里那几张（「看整组」可切回）。 */
+        var dsel = scopeOf(g) === st.scope ? drawerSel(st.scope) : null;
+        var part = dsel && dsel.scoped && !dsel.groups[g.id] && dsel.byG[g.id];
         arr.forEach(function (c, i) {
+          if (part && !lg.dwAll && !dwCardOk(dsel, g, c)) return;
           if (q && searchableText(c).indexOf(q) < 0) return;
           if (lg.dupOnly && (lg.dupCount[dupKey(c)] || 0) < 2) return;
           if (lg.offOnly && !XZ.cardIsOff(g, c)) return;
@@ -2201,11 +2356,32 @@
             grip() + '<span class="tx">' + XZ.esc(v.c) + '</span>' + n + offTag(v.i) + '</button>';
         }).join('');
       }
-      /* stamp 与卡片同住 .lib-cards，局部重绘要连它一起重画 */
+      /* 往组里新加卡，并把它们挂进当前抽屉（该组在抽屉里是挑单卡状态时，新卡
+         不能一加就被抽屉挡在外面）。只挂真正新加进去的，重复句不动。 */
+      function addCardsJoin(g, texts) {
+        var cur = XZ.groupById(g.id) || g;
+        var arr = Array.isArray(texts) ? texts : [texts];
+        var pre = cur.cards || [];
+        var fresh = [];
+        arr.forEach(function (t) {
+          var s = typeof t === 'string' ? t.trim() : '';
+          if (s && pre.indexOf(s) < 0 && fresh.indexOf(s) < 0) fresh.push(s);
+        });
+        var n = XZ.addCards(g.id, texts);
+        if (n && fresh.length && XZ.drawerJoinCards) XZ.drawerJoinCards(g.id, fresh);
+        return n;
+      }
+      /* stamp 与卡片同住 .lib-cards，局部重绘要连它一起重画。
+         当前抽屉只看部分卡时，stamp 也写抽屉里的张数（N / 总 M），别只看总数。 */
       function cardsStamp(g) {
         var cat = g.category;
-        var stamped = !isPic(cat) && cat !== 'emoji' && (g.cards || []).length > 0 && !lg.q && !lg.dupOnly && !lg.offOnly;
-        return stamped ? '<span class="lib-stamp">' + XZ.esc(g.name) + ' · ' + (g.cards || []).length + '</span>' : '';
+        var total = (g.cards || []).length;
+        var dsel = scopeOf(g) === st.scope ? drawerSel(st.scope) : null;
+        var part = !!(dsel && dsel.scoped && !dsel.groups[g.id] && dsel.byG[g.id] && !lg.dwAll);
+        var n = part ? dwCount(dsel, g) : total;
+        var stamped = !isPic(cat) && cat !== 'emoji' && total > 0 && !lg.q && !lg.dupOnly && !lg.offOnly;
+        return stamped ? '<span class="lib-stamp">' + XZ.esc(g.name) + ' · ' + n +
+          (part ? ' / ' + total : '') + '</span>' : '';
       }
       /* 只重画卡片区，不动 #lgFind 输入框（保住光标与 IME）。 */
       function renderCards(g) {
@@ -2665,7 +2841,7 @@
               var toBefore = cardsSnap(to.id);
               var have = new Set(to.cards || []);
               var fresh = picked.filter(function (c) { return !have.has(String(c == null ? '' : c)); });
-              var n = XZ.addCards(to.id, picked);
+              var n = addCardsJoin(to, picked);
               XZ.closeSheet();
               if (!n) { XZ.toast('那一组里已经有这些了'); return; }
               /* 抽屉里挑过这几张的，引用跟着搬到新组；不然搬完就从抽屉里漏掉了。 */
@@ -2700,7 +2876,7 @@
                 scope: src ? scopeOf(src) : st.scope,
                 contactId: src && scopeOf(src) === 'own' ? (src.contactId || '') : undefined
               });
-              var n = XZ.addCards(ng.id, picked);
+              var n = addCardsJoin(ng, picked);
               XZ.closeSheet();
               if (!n) { XZ.delGroup(ng.id); XZ.toast('没有搬成新的卡'); return; }
               if (!copyMode && src && XZ.drawerMoveCardRef) {
@@ -2876,6 +3052,19 @@
           '<button type="button" data-lg-act="sort"' + (lg.sort ? ' class="on"' : '') + '>' + (lg.sort ? '完成' : '排序') + '</button>' +
           (lg.dupOnly && lg.dupN ? '<button type="button" data-lg-act="mergdup">并掉 ' + lg.dupN + ' 张</button>' : '') +
           '</div></div>';
+        /* 当前抽屉只装了这组一部分时的横幅：默认只看抽屉里那几张，可一键看整组。 */
+        var dselG = scopeOf(g) === st.scope ? drawerSel(st.scope) : null;
+        var dwPart = !!(dselG && dselG.scoped && !dselG.groups[g.id] && dselG.byG[g.id]);
+        /* 从整本／三本搜索点进某个不在当前抽屉里的卡：自动摊开整组，目标卡不被抽屉藏掉。 */
+        if (st.focus != null && dwPart && !lg.dwAll) {
+          var fCard = (g.cards || [])[st.focus];
+          if (fCard !== undefined && !dwCardOk(dselG, g, fCard)) lg.dwAll = true;
+        }
+        var dwBar = dwPart
+          ? '<div class="lib-dwonly" id="libDwOnly">当前抽屉只装了这组里的 ' + dwCount(dselG, g) + ' / ' +
+            (g.cards || []).length + ' 张' +
+            '<button type="button" id="lgDwAll">' + (lg.dwAll ? '只看抽屉里的' : '看整组') + '</button></div>'
+          : '';
 
         bodyEl.innerHTML =
           '<button class="lib-crumb" type="button" id="lgBack">‹ ' +
@@ -2890,6 +3079,7 @@
           '</div>' +
           (cat === '拍一拍' ? pkFmtRowHtml(g, 'lgPkFmt') : '') +
           barHtml +
+          dwBar +
           '<div class="lib-cards' + (lg.sort ? ' sorting' : '') + '" data-cat="' + XZ.esc(cat) + '">' +
           cardsStamp(g) + cardListHtml(g) + '</div>' +
           addZoneHtml(g);
@@ -2899,6 +3089,8 @@
         /* 拍一拍组：念法四档＋模板就地设；改完重画（toast 仍留在屏上）。 */
         if (cat === '拍一拍') pkFmtWire(bodyEl, g, paint);
         bodyEl.querySelector('#lgBack').addEventListener('click', function () { st.gid = null; paint(); });
+        var dwAllBtn = bodyEl.querySelector('#lgDwAll');
+        if (dwAllBtn) dwAllBtn.addEventListener('click', function () { lg.dwAll = !lg.dwAll; paint(); });
         var nameEl = bodyEl.querySelector('#lgName');
         nameEl.addEventListener('change', function () {
           XZ.setGroup(g.id, { name: nameEl.value });
@@ -2937,7 +3129,7 @@
           function addOne() {
             var t = addEl.value.trim();
             if (!t) return;
-            var n = XZ.addCards(g.id, [t]);
+            var n = addCardsJoin(g, [t]);
             /* 每加一句 paint() 会把 bodyEl 整个重画（#lgAdd 是的新节点）——
                焦点跟着搬过去，才能一句接一句写；重画后输入框不会自己回到手上。
                重复句不清空：留住原句（并全选）让人就地改，别把打好的字吃掉了。 */
@@ -3001,7 +3193,7 @@
             return x && x.inline ? XZ.io.putMedia(x.inline) : Promise.resolve(XZ.IDB_PREFIX + (x && x.key));
           });
           Promise.all(jobs).then(function (refs) {
-            var n = XZ.addCards(g.id, refs);
+            var n = addCardsJoin(g, refs);
             if (!n) XZ.toast(isMany && list.length > 1 ? '这几张都在这组里了' : '这张已经在这一组里了');
             else if (isMany && list.length > 1) XZ.toast('加了 ' + n + ' 张');
           }).catch(function () {
@@ -3024,7 +3216,7 @@
             if (x.dur) XZ.setVoiceDur(ref, x.dur);
             if (x.name) XZ.setVoiceName(ref, x.name);
           });
-          var n = refs.length ? XZ.addCards(g.id, refs) : 0;
+          var n = refs.length ? addCardsJoin(g, refs) : 0;
           var tail = (skipped && skipped.big ? '，' + skipped.big + ' 段超过 5MB 没收' : '') +
             (skipped && skipped.bad ? '，' + skipped.bad + ' 段不是音频没收' : '') +
             (skipped && skipped.fail ? '，' + skipped.fail + ' 段存不下' : '');
@@ -3050,7 +3242,7 @@
           }, function (blob, dur) {
             recOn = false;
             XZ.media.put(XZ.media.keyOf('voice'), blob).then(function (key) {
-              XZ.addCards(g.id, [XZ.IDB_PREFIX + key]);
+              addCardsJoin(g, [XZ.IDB_PREFIX + key]);
               /* 真时长落账（2026-11-30）：这条语音进库时就记下秒数，
                  TA 抽到它回话时直接用，列表也能显示，不再现掷假秒数。 */
               XZ.setVoiceDur(key, dur);
@@ -3488,6 +3680,7 @@
           lg.selected = {};
           lg.dupOnly = false;
           lg.offOnly = false;
+          lg.dwAll = false;
         }
         if (st.gid) paintGroup();
         else paintList();
@@ -3703,7 +3896,7 @@
             /* 键盘：Ctrl/⌘ + Enter 直接收（一整段贴完不用去够按钮） */
             function go() {
               var r = read();
-              var n = r.keep.length ? XZ.addCards(g.id, r.keep) : 0;
+              var n = r.keep.length ? addCardsJoin(g, r.keep) : 0;
               clearTimeout(bulkT);
               /* 加完不关（2026-12-03）：还剩重复／超长的句子就把它们留在框里，
                  就地改完再点一次；全加完（或本来就没可加的）才收层。

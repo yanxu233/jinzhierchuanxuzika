@@ -52,6 +52,11 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
     /data-dv-stage="pick"\] #dvToday/.test(v492) && /data-dv-stage="result"\] #dvToday/.test(v492));
   const v493 = css.slice(css.indexOf('v493 · 占卜收尾'));
   ok('v493 段存在（张数两态／随机结果标注／历史标签）', v493.length > 300);
+  const v533 = css.slice(css.indexOf('v533 · 占卜结果读数纸'));
+  ok('v533 段存在（读数纸牌签折行＋舞台禁横向滚动）',
+    v533.length > 200 &&
+    /\.dv-reading \.dv-hand\{[^}]*flex-wrap:wrap/.test(v533) &&
+    /\.dv-page \.dv-stage\{overflow-x:hidden/.test(v533));
   ok('自由张数与随机区间两态：#dvCount/#dvRangeMin/#dvRangeMax + #dvCountMode 接线',
     /id="dvCount"/.test(vxi) && /id="dvCountMode"/.test(vxi) &&
     /id="dvRangeMin"/.test(vxi) && /id="dvRangeMax"/.test(vxi) &&
@@ -342,6 +347,58 @@ process.on('exit', () => { for (let i = 0; i < 8; i++) { try { fs.rmSync(PROFILE
       night.dOn.bg !== night.dOff.bg && /rgba\(255, 255, 255, 0\.15\)/.test(night.dOn.bg), JSON.stringify(night));
     ok('夜间：谁来抽选中/未选可分辨、字仍亮色', night.wOn.bg !== night.wOff.bg && /238/.test(night.wOn.color), JSON.stringify(night.wOn));
     await ev(`delete document.documentElement.dataset.theme; 1`); await sleep(200);
+
+    console.log('\n[E2] 七张结果：牌签折行、整页不横向溢出');
+    await ev(`(function(){
+      var c=document.querySelector('#dvCount'); c.value='7'; c.dispatchEvent(new Event('change',{bubbles:true}));
+      return 1;
+    })()`); await sleep(160);
+    await ev(`(function(){document.querySelector('#dvStart').click();return 1;})()`);
+    for (let i = 0; i < 60 && !(await ev(`document.querySelectorAll('.dv-slot').length >= 7`)); i++) await sleep(100);
+    for (let i = 0; i < 7; i++) {
+      await ev(`(function(){var s=document.querySelectorAll('.dv-slot')[${i}]; if(s) s.click(); return 1;})()`);
+      await sleep(120);
+    }
+    for (let i = 0; i < 80 && !(await ev(`!!document.querySelector('.dv-reading')`)); i++) await sleep(100);
+    await sleep(450);
+    const many = await ev(`(function(){
+      var rd=document.querySelector('.dv-reading'), hand=document.querySelector('.dv-reading .dv-hand');
+      var st=document.querySelector('.dv-stage'), pg=document.querySelector('.dv-page');
+      if(!rd||!hand) return { missing:true };
+      var rb=rd.getBoundingClientRect(), hb=hand.getBoundingClientRect();
+      var minis=[].map.call(hand.querySelectorAll('.dv-mini'),function(e){
+        var r=e.getBoundingClientRect(); return {l:r.left,r:r.right,t:Math.round(r.top)};
+      });
+      var tops={}; minis.forEach(function(m){ tops[m.t]=1; });
+      var out=minis.filter(function(m){ return m.l < rb.left-1 || m.r > rb.right+1; }).length;
+      var stBefore=st.scrollLeft; st.scrollLeft=600; var stAfter=st.scrollLeft; st.scrollLeft=0;
+      return { n:minis.length, rows:Object.keys(tops).length,
+        wrap:getComputedStyle(hand).flexWrap,
+        out:out, rdRight:Math.round(rb.right), vw:innerWidth,
+        docSW:document.documentElement.scrollWidth, docCW:document.documentElement.clientWidth,
+        stSW:st.scrollWidth, stCW:st.clientWidth, stScroll:stAfter, stBefore:stBefore,
+        pageSW:pg.scrollWidth, pageCW:pg.clientWidth };
+    })()`);
+    ok('七张结果：七枚牌签都在读数纸内、排成多行（flex-wrap:wrap）',
+      !many.missing && many.n === 7 && many.rows > 1 && many.wrap === 'wrap' && many.out === 0 &&
+      many.rdRight <= many.vw + 1, JSON.stringify(many));
+    ok('七张结果：舞台与文档都不横向溢出、拖不动',
+      many.stSW <= many.stCW + 1 && many.stScroll === 0 &&
+      many.docSW <= many.docCW + 1 && many.pageSW <= many.pageCW + 1, JSON.stringify(many));
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true }); await sleep(400);
+    const many320 = await ev(`(function(){
+      var rd=document.querySelector('.dv-reading'), st=document.querySelector('.dv-stage');
+      if(!rd) return { missing:true };
+      var rb=rd.getBoundingClientRect();
+      var out=0; [].forEach.call(rd.querySelectorAll('.dv-mini'),function(e){var r=e.getBoundingClientRect(); if(r.left<rb.left-1 || r.right>rb.right+1) out++;});
+      return { out:out, rdL:Math.round(rb.left), rdR:Math.round(rb.right), vw:innerWidth,
+        stSW:st.scrollWidth, stCW:st.clientWidth,
+        docSW:document.documentElement.scrollWidth, docCW:document.documentElement.clientWidth };
+    })()`);
+    ok('320 宽七张结果：牌签仍在纸内、无横向溢出',
+      !many320.missing && many320.out === 0 && many320.rdL >= -1 && many320.rdR <= many320.vw + 1 &&
+      many320.stSW <= many320.stCW + 1 && many320.docSW <= many320.docCW + 1, JSON.stringify(many320));
+    await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 920, deviceScaleFactor: 2, mobile: true }); await sleep(300);
 
     console.log('\n[F] 收尾');
     ok('零页面异常', errors.length === 0, errors.slice(0, 3).join(' | '));

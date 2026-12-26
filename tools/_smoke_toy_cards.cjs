@@ -6,7 +6,7 @@
          频率都过高了」。
    守：
      ① 静态：SEED_TOY 五册、core 有 toy 库 API 与默认桶、五个模块都走 XZ.toyPick、
-        出厂频率/概率下调（60/90 分、15/10% 等）、app 有「小玩意」页签与上传、
+        出厂频率/概率下调（60/90 分、小动画概率再降至 4/3/35% 等）、app 有「小玩意」页签与上传、
         CSS 有纸条与摊开字卡；
      ② 运行期：五册系统预设可抽、多次抽有变化；出厂 API 读数对齐新默认；
         字卡库「小玩意」页签打开、系统预设逐句开关、我的添加加一句、上传文本/JSON；
@@ -61,24 +61,27 @@ function getJSON(p) {
     .every(k => core.indexOf(k) !== -1));
   ok('core: 默认桶 + load 白名单含 toy/toyPreset', /toy:\s*\{\s*heart:/.test(core) && /toyPreset:\s*\{\s*use:\s*true/.test(core) &&
     /'toy',\s*'toyPreset'/.test(core));
-  ok('core: 出厂频率/概率下调（60/90 分、15/10/15%）＋老档一次性迁移（含本轮调回）',
+  ok('core: 出厂频率/概率下调（60/90 分、小动画 4/3/35%）＋老档一次性迁移（含本轮接续）',
     /toyFreqBoot/.test(core) && /xz-toy-freq-20261216/.test(core) &&
     /toyFreqBackBoot/.test(core) && /xz-toy-freq-20261218back/.test(core) &&
+    /toyPctBoot/.test(core) && /xz-toy-pct-20261225/.test(core) &&
     /bubGapMin:\s*60/.test(core) && /paperGapMin:\s*60/.test(core) &&
-    /heartGapMin:\s*60/.test(core) && /heartPct:\s*15/.test(core) &&
-    /fireGapMin:\s*90/.test(core) && /firePct:\s*10/.test(core) &&
-    /ruaGapMin:\s*60/.test(core) && /ruaPct:\s*15/.test(core) && /taBubPct:\s*10/.test(core) &&
-    /bubPct:\s*100/.test(core) && /paperPct:\s*100/.test(core) &&
+    /heartGapMin:\s*60/.test(core) && /heartPct:\s*4/.test(core) &&
+    /fireGapMin:\s*90/.test(core) && /firePct:\s*3/.test(core) &&
+    /starPct:\s*4/.test(core) && /petalPct:\s*4/.test(core) && /kissPct:\s*3/.test(core) &&
+    /ruaGapMin:\s*60/.test(core) && /ruaPct:\s*4/.test(core) && /taBubPct:\s*4/.test(core) &&
+    /bubPct:\s*35/.test(core) && /paperPct:\s*35/.test(core) &&
     /fireGapMin:\s*\[240,\s*90\]/.test(core) && /firePct:\s*\[4,\s*10\]/.test(core) &&
     /ruaGapMin:\s*\[240,\s*60\]/.test(core) && /ruaPct:\s*\[5,\s*15\]/.test(core));
   const sp = readS('js/sparks.js');
   const bub = readS('js/bubbles.js');
   const paper = readS('js/paper.js');
   const rua = readS('js/ta-rua.js');
-  ok('sparks: 抽 heart/fire 字卡，默认 60/90 分 · 15/10%',
+  ok('sparks: 抽 heart/fire 字卡，默认 60/90 分 · 4/3%',
     /sparkWhy\('heart', cid, HEART_WHY\)/.test(sp) && /XZ\.toyPick\(kind, cid\)/.test(sp) && /sparkWhy\(tag === 'fire' \? 'fire'/.test(sp) &&
-    /GAP_DEF_H = 60/.test(sp) && /GAP_DEF_F = 90/.test(sp) && /PCT_DEF_H = 15/.test(sp) && /PCT_DEF_F = 10/.test(sp));
-  ok('bubbles: 抽 bubble 字卡，默认 60 分 · 10%', /XZ\.toyPick\('bubble'/.test(bub) && /GAP_DEF = 60/.test(bub) && /TA_PCT = 10/.test(bub));
+    /GAP_DEF_H = 60/.test(sp) && /GAP_DEF_F = 90/.test(sp) && /PCT_DEF_H = 4/.test(sp) && /PCT_DEF_F = 3/.test(sp) &&
+    /PCT_DEF_S = 4/.test(sp) && /PCT_DEF_P = 4/.test(sp) && /PCT_DEF_K = 3/.test(sp));
+  ok('bubbles: 抽 bubble 字卡，默认 60 分 · 4%／出现 35%', /XZ\.toyPick\('bubble'/.test(bub) && /GAP_DEF = 60/.test(bub) && /TA_PCT = 4/.test(bub) && /SHOW_PCT = 35/.test(bub));
   ok('paper: 纸条优先抽主字卡、空池退回小玩意字卡、飞机机身不挂纸条、默认 60 分',
     /XZ\.pick\('main', cid, cid\)/.test(paper) && /XZ\.toyPick\('paper'/.test(paper) &&
     /GAP_DEF = 60/.test(paper) && /el\.innerHTML = PLANE_SVG;/.test(paper) && !/pt-note-hint/.test(paper) &&
@@ -88,7 +91,7 @@ function getJSON(p) {
   const vcx = readS('js/view-chuanxun.js');
   ok('view-chuanxun: 系统行认 noTa，纸条原文不被称呼替换',
     /if \(m && m\.noTa\) return t;/.test(vcx));
-  ok('ta-rua: 抽 rua 字卡，默认 60 分 · 15%', /XZ\.toyPick\('rua'/.test(rua) && /GAP_DEF = 60/.test(rua) && /PCT_DEF = 15/.test(rua));
+  ok('ta-rua: 抽 rua 字卡，默认 60 分 · 4%', /XZ\.toyPick\('rua'/.test(rua) && /GAP_DEF = 60/.test(rua) && /PCT_DEF = 4/.test(rua));
   const app = readS('js/app.js');
   ok('app: 小玩意字卡库面板 + 上传 + 搜索 + 四枚用途页签 + 设置页跳转',
     /XZ\.openToyLib = function/.test(app) && /data-u="toy"/.test(app) &&
@@ -156,6 +159,17 @@ function getJSON(p) {
       }
       return r.result && r.result.result ? r.result.result.value : undefined;
     };
+    const reopen = async () => {
+      const tk = 'tr' + Date.now();
+      await send('Page.navigate', { url: BASE + '?_t=' + tk + '#/home' });
+      for (let i = 0; i < 80; i++) {
+        const ready = await ev(`location.search.indexOf(${JSON.stringify(tk)}) >= 0 && typeof XZ === 'object' && !!document.querySelector('#chatList')`).catch(() => false);
+        if (ready) { await sleep(380); break; }
+        await sleep(150);
+      }
+      await ev(`(function(){ try{XZ.splash&&XZ.splash.hide&&XZ.splash.hide();}catch(e){} var h=document.querySelector('.hello'); if(h&&h.parentNode) h.parentNode.removeChild(h); var b=document.querySelector('#boot'); if(b&&b.parentNode) b.parentNode.removeChild(b); try{XZ.closeSheet();}catch(e){} })()`);
+      await sleep(260);
+    };
     await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable');
     await send('Network.setCacheDisabled', { cacheDisabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: VW, height: 900, deviceScaleFactor: 1, mobile: true });
@@ -183,6 +197,7 @@ function getJSON(p) {
         pools:XZ.TOY_KINDS.map(function(k){ return XZ.toyPool(k,cid).length; }),
         bubGap:XZ.Bubbles.gapMin(cid), bubPct:XZ.Bubbles.taPct(cid),
         paperGap:XZ.PaperToy.gapMin(cid),
+        bubShow:XZ.Bubbles.showPct(cid), paperShow:XZ.PaperToy.showPct(cid),
         heartGap:XZ.Sparks.heartGap(cid), heartPct:XZ.Sparks.heartPct(cid),
         fireGap:XZ.Sparks.fireGap(cid), firePct:XZ.Sparks.firePct(cid),
         ruaGap:XZ.TaRua.gapMin(cid), ruaPct:XZ.TaRua.pct(cid)
@@ -191,13 +206,44 @@ function getJSON(p) {
     ok('八种玩法＋精神体＋互动回复三册＋健康提醒六册齐全', defaults.kinds === 'heart,paper,bubble,fire,rua,star,petal,kiss,spirit,rp,gift,takeout,move,water,meal,eyes,stretch,breath', defaults.kinds);
     ok('每册系统预设都有可抽的句子（≥8 句）', defaults.pools.every(n => n >= 8), JSON.stringify(defaults.pools));
     ok('出厂频率/概率已下调',
-      defaults.bubGap === 60 && defaults.bubPct === 10 && defaults.paperGap === 60 &&
-      defaults.heartGap === 60 && defaults.heartPct === 15 &&
-      defaults.fireGap === 90 && defaults.firePct === 10 &&
-      defaults.ruaGap === 60 && defaults.ruaPct === 15,
+      defaults.bubGap === 60 && defaults.bubPct === 4 && defaults.bubShow === 35 &&
+      defaults.paperGap === 60 && defaults.paperShow === 35 &&
+      defaults.heartGap === 60 && defaults.heartPct === 4 &&
+      defaults.fireGap === 90 && defaults.firePct === 3 &&
+      defaults.ruaGap === 60 && defaults.ruaPct === 4,
       JSON.stringify(defaults));
 
     console.log('\n[2] 抽卡：多次抽有变化');
+    console.log('\n[1b] 老档小动画概率迁移：15/10/100 一次落到 4/3/35');
+    await ev(`(function(){
+      var s=XZ.data.settings, cid=XZ.contactId();
+      localStorage.removeItem('xz-toy-pct-20261225');
+      s.taBubPct=10; s.bubPct=100; s.paperPct=100; s.heartPct=15; s.firePct=10;
+      s.starPct=15; s.petalPct=15; s.kissPct=10; s.ruaPct=15;
+      var b=XZ.behaviorOf(cid);
+      b.taBubPct=10; b.bubPct=100; b.paperPct=100; b.heartPct=15; b.firePct=10;
+      b.starPct=15; b.petalPct=15; b.kissPct=10; b.ruaPct=15;
+      XZ.save(); if(XZ.flush) XZ.flush(); return 1;
+    })()`);
+    await reopen();
+    const mig = await ev(`(function(){
+      var s=XZ.data.settings, cid=XZ.contactId(), b=XZ.behaviorOf(cid);
+      var keys=['taBubPct','bubPct','paperPct','heartPct','firePct','starPct','petalPct','kissPct','ruaPct'];
+      var root=keys.map(function(k){return s[k];}), by=keys.map(function(k){return b[k];});
+      var api=[XZ.Bubbles.taPct(cid),XZ.Bubbles.showPct(cid),XZ.PaperToy.showPct(cid),
+        XZ.Sparks.heartPct(cid),XZ.Sparks.firePct(cid),XZ.Sparks.starPct(cid),
+        XZ.Sparks.petalPct(cid),XZ.Sparks.kissPct(cid),XZ.TaRua.pct(cid)];
+      return {root:root.join(','), by:by.join(','), api:api.join(',')};
+    })()`);
+    ok('老档九格一次性迁到新默认（settings 与 byCid 同迁、API 同读）',
+      mig.root === '4,35,35,4,3,4,4,3,4' && mig.by === '4,35,35,4,3,4,4,3,4' && mig.api === '4,35,35,4,3,4,4,3,4', JSON.stringify(mig));
+    await ev(`(function(){ var b=XZ.behaviorOf(XZ.contactId()); b.heartPct=15; XZ.save(); if(XZ.flush) XZ.flush(); return 1; })()`);
+    await reopen();
+    const mig2 = await ev(`(function(){ var cid=XZ.contactId(); return {api:XZ.Sparks.heartPct(cid), root:XZ.data.settings.heartPct, by:XZ.behaviorOf(cid).heartPct}; })()`);
+    ok('迁过一次后手填 15 不再被改回（反向）', mig2.api === 15 && mig2.root === 4 && mig2.by === 15, JSON.stringify(mig2));
+    await ev(`(function(){ var b=XZ.behaviorOf(XZ.contactId()); b.heartPct=4; XZ.save(); return 1; })()`);
+    await sleep(180);
+
     const variety = await ev(`(function(){
       var cid=XZ.contactId(); var out={};
       XZ.TOY_KINDS.forEach(function(k){

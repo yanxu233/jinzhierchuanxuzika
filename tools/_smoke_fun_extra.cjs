@@ -236,6 +236,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     await sleep(150);
     await ev(`document.querySelector('#giftPanel [data-act="gf-wishadd"]').click()`);
     await sleep(150);
+    /* 2026-12-26：心愿册实现的礼物也按 wrapPct 掷包装，量具把概率钉 100 才稳拿带纸包的断言 */
+    await ev(`(function(){window.__wWrapPct=XZ.giftAutoCfg().wrapPct;
+      XZ.giftAutoCfg().wrapPct=100; XZ.save(); return true;})()`);
     const fulfill = await ev(`(function(){var cid=XZ.contactId(),r=XZ.wishListFulfill(cid);
       var arr=XZ.wishListOf(cid);
       return {r:r,done:arr.filter(function(e){return e.doneAt}).length};})()`);
@@ -244,11 +247,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     await sleep(3800);
     const giftCard = await ev(`(function(){var ms=(XZ.chat(XZ.contactId()).msgs||[]);
       var hit=ms.filter(function(m){return m.kind==='gift'&&m.gift&&m.gift.wish==='你上次提过的那个';})[0];
+      var row=(XZ.giftsOf(XZ.contactId())||[]).filter(function(e){return e&&e.wrap;})[0];
       return {found:!!hit,wrap:!!(hit&&hit.gift.wrap),
+        style:!!(hit&&hit.gift.wrapStyle), rowWrap:!!row,
         inDom:[].some.call(document.querySelectorAll('.gift-card'),function(c){
           return c.textContent.indexOf('你上次提过的那个')>=0;})};})()`);
-    ok('实现后聊天落带纸包的真礼物卡', giftCard && giftCard.found && giftCard.wrap && giftCard.inDom,
+    ok('实现后聊天落带纸包的真礼物卡（含随机 wrapStyle 且礼物册留档）',
+      giftCard && giftCard.found && giftCard.wrap && giftCard.style && giftCard.rowWrap && giftCard.inDom,
       JSON.stringify(giftCard));
+    await ev(`(function(){if(window.__wWrapPct!==undefined){XZ.giftAutoCfg().wrapPct=window.__wWrapPct;
+      XZ.save(); delete window.__wWrapPct;} return true;})()`);
     ok('控制台无异常', errors.length === 0, errors.join(' | ').slice(0, 160));
   } catch (e) {
     fail++; console.log('  FAIL  运行异常 :: ' + (e && e.stack || e));

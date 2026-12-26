@@ -43,6 +43,10 @@
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v5h-5"/></svg>',
     /* 日历：右上角那枚「翻到哪一天」 */
     cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="5" width="16.8" height="15" rx="2.2"/><path d="M8 2.8v4M16 2.8v4M3.6 10h16.8"/></svg>',
+    /* 今日留言：一张小纸条（联系人主页入口速览，2026-12-26） */
+    memo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.4" y="4.6" width="15.2" height="14.8" rx="3"/><path d="M8.2 9.2h7.6M8.2 12.4h7.6M8.2 15.6h4.4"/></svg>',
+    /* 纪念日：线稿心（与每日留言的实心 .heart 区分，速览入口里更轻） */
+    heartLine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.1 5.2 13a4.6 4.6 0 0 1 6.4-6.6l.4.4.4-.4a4.6 4.6 0 0 1 6.4 6.6z"/></svg>',
     /* 笔刷 2026-12-01 晚撤场：主页美化搬进侧边栏「美化设置 → 主页」后，右上角这枚就成了重复入口
        （用户圈图：「圈起来的地方的按钮删掉」）。I.brush 留着给别处按需用，别在这页摆回去。 */
     brush: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.6 4.8 19.2 9.4"/><path d="M4.4 19.6c1.8.4 3.4-.2 4.3-1.1.9-.9 1.4-2.2 1.1-3.6l8.6-8.6a1.7 1.7 0 0 0-2.4-2.4L7.4 13.4c-1.4-.3-2.7.2-3.6 1.1-.9.9-1.5 2.5-1.1 4.3l.3 1.5z"/></svg>',
@@ -190,6 +194,54 @@
     if (!n) return '今天还没有聊过';
     return '今天共 ' + n + ' 条消息' + (lastAt ? ' · 最近 ' + XZ.hm(lastAt) : '');
   }
+  /* 速览数据（主页与美化预览共用）：今日留言给文案/标签，纪念日取「每日」锚点，
+     没有就取最近一个将来/今天，再没有才取第一条；每年纪念日按 yearly 口径算倒计时。 */
+  function pfGlanceInfo(cid) {
+    var info = {
+      dailyOn: !(XZ.isGroup && XZ.isGroup(cid)) && (!XZ.featOn || XZ.featOn('status', cid)),
+      dailyText: '每天留一句话 · 点这里写一句',
+      dailyTag: '写一句',
+      annText: '纪念日 · 点这里设一个',
+      annToday: false,
+      annN: 0
+    };
+    if (info.dailyOn) {
+      var k = todayKey();
+      var dn = XZ.dailyOf ? XZ.dailyOf(cid) : null;
+      var text = (dn && dn.d === k && dn.text) ? dn.text : '';
+      var log = (XZ.dailyLog ? XZ.dailyLog(cid) : []) || [];
+      var hit = null, i;
+      for (i = 0; i < log.length; i++) if (log[i] && log[i].d === k) { hit = log[i]; break; }
+      if (text) {
+        info.dailyText = text;
+        if (hit && hit.mine) {
+          info.dailyTag = hit.ta ? '已来回'
+            : (hit.taAt && hit.taAt > Date.now() ? '已回 · 等 TA' : '已回一句');
+        } else info.dailyTag = '回一句';
+      }
+    }
+    var list = (XZ.annivOf ? XZ.annivOf(cid) : []) || [];
+    if (!list.length) return info;
+    var pick = null, j;
+    for (j = 0; j < list.length; j++) if (list[j] && list[j].main) { pick = list[j]; break; }
+    if (!pick) {
+      var bestN = Infinity;
+      for (j = 0; j < list.length; j++) {
+        if (!list[j]) continue;
+        var dd = XZ.annivDays(list[j].date, list[j].yearly);
+        if (dd.kind !== 'past' && dd.n < bestN) { bestN = dd.n; pick = list[j]; }
+      }
+    }
+    if (!pick) pick = list[0];
+    var d0 = XZ.annivDays(pick.date, pick.yearly);
+    var dayTxt = d0.kind === 'future' ? ('还有 ' + d0.n + ' 天')
+      : (d0.kind === 'today' ? '今天' : ('第 ' + d0.n + ' 天'));
+    info.annText = (pick.name || '纪念日') + ' · ' + dayTxt +
+      (list.length > 1 ? ' · 共 ' + list.length + ' 个' : '');
+    info.annToday = d0.kind === 'today';
+    info.annN = list.length;
+    return info;
+  }
   /* 预览里露的那一块内容：按第一位开着的页签给对应面板的真实骨架（有账用账里的，
      空着就像聊天预览那样补一行示例，免得预览是一张空纸）。 */
   function pfPreviewPane(cid, k) {
@@ -296,6 +348,18 @@
       '" data-pf-cardr="' + XZ.esc(L.cardR) + '"';
     var ava = c.avatar ? '<img src="' + XZ.esc(c.avatar) + '" alt="">' : (XZ.face ? XZ.face() : '');
     var pfb = pfBasketBadge(cid);
+    var gi = pfGlanceInfo(cid);
+    var prevDaily = gi.dailyOn
+      ? '<div class="pf-glance" aria-hidden="true">' +
+        '<span class="pf-gcard pf-gdaily">' +
+        '<span class="pf-gico">' + I.memo + '</span>' +
+        '<span class="pf-gmain">' +
+        '<span class="pf-ghd"><b class="pf-gk">今日留言</b><i class="pf-gtag">' + XZ.esc(gi.dailyTag) + '</i></span>' +
+        '<span class="pf-gtx">' + XZ.esc(gi.dailyText) + '</span>' +
+        '</span>' +
+        '<span class="pf-garr">' + I.right + '</span>' +
+        '</span></div>'
+      : '';
     var tabsHTML = tabs.length
       ? '<nav class="pf-tabs" aria-label="快捷入口">' + tabs.map(function (t, i) {
           return '<span class="pf-tab' + (i === 0 ? ' on' : '') + '">' + t.ico + '<span>' + t.label + '</span></span>';
@@ -318,8 +382,11 @@
       (pfb ? '<span class="pf-badge">' + XZ.esc(pfb) + '</span>' : '') + '</div>' +
       '<div class="pf-now"><span class="pf-nowico" aria-hidden="true">' + I.status + '</span>' +
       '<span class="pf-state' + (status ? '' : ' pf-none') + '">' + XZ.esc(stTxt) + '</span></div>' +
-      '<p class="pf-rel">' + XZ.esc(pfPreviewRel(cid)) + '</p>' +
+      '<div class="pf-meta-row"><p class="pf-rel">' + XZ.esc(pfPreviewRel(cid)) + '</p>' +
+      '<span class="pf-annpill' + (gi.annToday ? ' is-today' : '') + '">' + I.heartLine +
+      '<span class="pf-annpill-t">' + XZ.esc(gi.annText) + '</span></span></div>' +
       '</section>' +
+      prevDaily +
       tabsHTML +
       '<div class="pf-pane">' + (tabs.length ? pfPreviewPane(cid, firstK) : '') + '</div>' +
       '</div></div>';
@@ -328,7 +395,7 @@
     return '<div class="lk-pv pf-pv" id="pfPv"><div class="pf-real" aria-hidden="true" style="position:relative;overflow:hidden;min-height:0">' + pageHTML + '</div></div>';
   }
   XZ.pfPreviewHTML = pfPreviewHTML;
-  /* 真样张等比缩放：虚拟页 430×510（顶栏＋名片＋页签＋第一张卡），按预览框宽度缩。
+  /* 真样张等比缩放：虚拟页 430×560（顶栏＋名片＋页签＋第一张卡），按预览框宽度缩。
      ⚠ 用 transform 缩，不改内部 px（头像 112、名字 21px、页签 38 那套不能动）。 */
   function fitPfPvEl(pv, tries) {
     if (!pv || !pv.isConnected) return;
@@ -344,7 +411,7 @@
       if (tries <= 30) requestAnimationFrame(function () { fitPfPvEl(pv, tries); });
       return;
     }
-    var W = 430, H = 510;
+    var W = 430, H = 560;
     var k = Math.max(0.45, Math.min(1, bw / W));
     /* 2026-12-21（iPhone 17 Pro Max · iOS 27.2.1 · Safari 添加到主屏「美化主页偏移」）：
        缩放原点原来只写在 CSS 的 .pf-pv .pf-real .pfpage 里；壳缓存新旧混着（或规则没跟上）时
@@ -647,13 +714,16 @@
     return [d0.getTime(), d1.getTime()];
   }
   function inSpan(ts, day, span) {
+    /* 2026-12-26 用户口径：各页签默认摊**全部**（「全部」档不按日子过滤）。 */
+    if (span === 'all') return ts > 0;
     var r = spanRange(day, span);
     return ts >= r[0] && ts < r[1];
   }
-  function spanNow(day, span) { return inSpan(Date.now(), day, span); }
+  function spanNow(day, span) { return span === 'all' || inSpan(Date.now(), day, span); }
   /* 短签（面板里「正在看 …」）：26.11.18 ／ 11.16 – 11.22 ／ 26.11 */
   function spanText(day, span) {
     var d = dayAt(day);
+    if (span === 'all') return '全部';
     if (span === 'month') return String(d.getFullYear()).slice(2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2);
     if (span === 'week') {
       var r = spanRange(day, span);
@@ -662,8 +732,9 @@
     }
     return dayStamp(d.getTime());
   }
-  /* 全签（日历面板正中那枚）：带「今天／本周／本月」前缀 */
+  /* 全签（日历面板正中那枚）：带「今天／本周／本月」前缀；全部档写「全部记录」 */
   function spanLabel(day, span) {
+    if (span === 'all') return '全部记录';
     var now = spanNow(day, span);
     if (span === 'month') {
       var d = dayAt(day);
@@ -673,6 +744,7 @@
     return (now ? '今天 · ' : '') + spanText(day, span);
   }
   function spanStep(day, span, dir) {
+    if (span === 'all') return day;
     var d = dayAt(day);
     if (span === 'month') {
       /* 先落到 1 号再跨月：31 号往回跨短月会滚出去（3.31 → 3.3，还是当月） */
@@ -688,8 +760,8 @@
   }
   /* 日期牌上的星期（2026-12-04）：翻到某一天，最先想知道的是那天星期几。 */
   var WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  /* 2026-11-20 晚用户口径：五块都按右上角选中的时间过滤，默认只看今天；
-     周／月档要把这一段的记录摊开，按天分组。rows = [{t, html}]。 */
+  /* 2026-12-26 用户口径：各页签默认摊**全部**（全部档按天分组摊开全部历史）；
+     日档只摊一天；周／月档把这一段摊开、按天分组。rows = [{t, html}]。 */
   function spanRows(rows, view) {
     rows.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
     var out = '', cur = '';
@@ -704,7 +776,8 @@
     return out;
   }
   /* 面板头：回程小签＋时间段标题。
-     日档写「今天／昨天／26.11.18」（与旧口径一致），周／月写「本周 …／2026 年 11 月」。 */
+     日档写「今天／昨天／26.11.18」（与旧口径一致），周／月写「本周 …／2026 年 11 月」，
+     全部档写「全部」。 */
   function spanHead(root, h2id, backId, view) {
     var isNow = spanNow(view.day, view.span);
     if (backId) {
@@ -716,11 +789,15 @@
     }
     if (h2id) {
       var h = root.querySelector('#' + h2id);
-      if (h) h.textContent = view.span === 'day' ? dayWord(view.day) : spanLabel(view.day, view.span);
+      if (h) {
+        h.textContent = view.span === 'day' ? dayWord(view.day)
+          : (view.span === 'all' ? '全部' : spanLabel(view.day, view.span));
+      }
     }
     return isNow;
   }
   function spanEmptyWord(view) {
+    if (view.span === 'all') return '目前';
     if (view.span === 'week') return '这一周';
     if (view.span === 'month') return '这个月';
     return view.day === todayKey() ? '今天' : '这一天';
@@ -913,10 +990,10 @@
         root.querySelector('#dlTaN').textContent = taLog.length;
       }
 
-      spanHead(root, 'dlDay', 'dlViewing', view);
-      /* 刷新只往今天的账上添一条：只有「日档 + 今天 + TA 那栏」才露面 */
+      var isNow = spanHead(root, 'dlDay', 'dlViewing', view);
+      /* 刷新只往今天的账上添一条：当前这一段含今天（全部／日档今天／本周／本月）且是 TA 那栏就露面 */
       var isToday = view.span === 'day' && view.day === todayKey();
-      root.querySelector('#dlRefresh').style.display = (!mine && isToday) ? '' : 'none';
+      root.querySelector('#dlRefresh').style.display = (!mine && isNow) ? '' : 'none';
 
       /* 选中这一段里的记录，新的在上；周／月按天分组（spanRows）。
          2026-12-07 双抽屉：whole＝聊天字卡抽的整句日程（不拆三行）；
@@ -949,8 +1026,10 @@
       if (!rows.length) {
         box.innerHTML = emptyCard(I.sched,
           mine
-            ? (isToday ? '今天还没发布自己的日程。在上面写一句发出去。' : spanEmptyWord(view) + '没有我的日程记录。')
-            : (isToday ? '今天还没有日程记录。点「今天」旁边那枚小圆钮换一条。' : spanEmptyWord(view) + '没有日程记录。'));
+            ? (isToday ? '今天还没发布自己的日程。在上面写一句发出去。'
+              : (isNow ? '还没发布自己的日程。在上面写一句发出去。' : spanEmptyWord(view) + '没有我的日程记录。'))
+            : (isToday ? '今天还没有日程记录。点「今天」旁边那枚小圆钮换一条。'
+              : (isNow ? '还没有日程记录。点标题旁边那枚小圆钮换一条。' : spanEmptyWord(view) + '没有日程记录。')));
         return;
       }
       box.innerHTML = spanRows(rows, view);
@@ -1066,7 +1145,7 @@
       pickImg = '';
       updatePickPrev();
       view.day = todayKey();
-      view.span = 'day';
+      if (!spanNow(view.day, view.span)) view.span = 'day';
       XZ.toast('日程已发布。');
       paint();
     }
@@ -1157,8 +1236,8 @@
       root.querySelector('#stMyForm').style.display = mine ? '' : 'none';
       var isNow = spanHead(root, 'stDay', 'stViewing', view);
       /* 2026-11-20 用户口径：换状态那枚钮跟日程那枚一样，收在节标题右端，
-         不再贴在头像底下——只有「日档 + 今天 + TA 那栏」才露面（它只往今天添一条）。 */
-      root.querySelector('#pfRoll').style.display = (!mine && isNow && view.span === 'day') ? '' : 'none';
+         不再贴在头像底下；2026-12-26 起默认全部档也含着今天，照样露面。 */
+      root.querySelector('#pfRoll').style.display = (!mine && isNow) ? '' : 'none';
 
       /* 选中这一段里的状态记录，新的在上；周／月按天分组 */
       var rows = [];
@@ -1178,10 +1257,13 @@
       var box = root.querySelector('#stHist');
       root.querySelector('#stCount').textContent = rows.length ? '共 ' + rows.length + ' 条' : '';
       if (!rows.length) {
+        var isToday = view.span === 'day' && view.day === todayKey();
         box.innerHTML = emptyCard(I.status,
           mine
-            ? (isNow ? '今天还没发布自己的状态。在上面写一句发出去。' : spanEmptyWord(view) + '没有我的状态记录。')
-            : (isNow ? '今天还没有换过状态。点「今天」旁边那枚小圆钮抽一张。' : spanEmptyWord(view) + '没有状态记录。'));
+            ? (isToday ? '今天还没发布自己的状态。在上面写一句发出去。'
+              : (isNow ? '还没发布自己的状态。在上面写一句发出去。' : spanEmptyWord(view) + '没有我的状态记录。'))
+            : (isToday ? '今天还没有换过状态。点「今天」旁边那枚小圆钮抽一张。'
+              : (isNow ? '还没有换过状态。点标题旁边那枚小圆钮抽一张。' : spanEmptyWord(view) + '没有状态记录。')));
         return;
       }
       box.innerHTML = spanRows(rows, view);
@@ -1193,7 +1275,7 @@
       if (!e) { XZ.toast('先写一句再发布。'); return; }
       if (inp) inp.value = '';
       view.day = todayKey();
-      view.span = 'day';
+      if (!spanNow(view.day, view.span)) view.span = 'day';
       XZ.toast('状态已发布。');
       paint();
     }
@@ -1452,9 +1534,21 @@
       all.forEach(function (x) {
         if (x.side !== tab || !x.t || !inSpan(x.t, view.day, view.span)) return;
         var from = x.side === 'in' ? XZ.esc(XZ.taWordOf(cid)) + ' 送我' : '我 送 ' + XZ.esc(XZ.taWordOf(cid));
+        /* 礼物包装留存（2026-12-26）：当初 TA 送的时候包成礼物 UI 的那几件，
+           礼物册里记着同一副 wrapStyle——卡片按当时的配色/底纹/贴纸/丝带再摆一遍，
+           作为拆过之后的留存记录；没包过的照旧白纸卡。 */
+        var gw = (x.wrap && XZ.giftWrapStyleOf) ? XZ.giftWrapStyleOf(x) : null;
+        var gwVars = gw && XZ.giftWrapVars ? XZ.giftWrapVars(gw) : '';
+        var gwCls = gw && XZ.giftWrapCls ? XZ.giftWrapCls(gw) : '';
+        var gwDeco = gw ? (gw.deco || []).map(function (e, i) {
+          return '<span class="gb-gwdeco gb-gwdeco-' + (i + 1) + '" aria-hidden="true">' + XZ.esc(e) + '</span>';
+        }).join('') : '';
         rows.push({
           t: x.t,
-          html: '<button class="gb-card" data-id="' + XZ.esc(x.id) + '" type="button">' +
+          html: '<button class="gb-card' + (gw ? ' gb-wrapped ' + gwCls : '') + '" data-id="' + XZ.esc(x.id) +
+            '" type="button"' + (gwVars ? ' style="' + XZ.esc(gwVars) + '"' : '') + '>' +
+            (gw ? '<span class="gift-wrap-pattern gb-wrap-pattern" aria-hidden="true"></span>' +
+              '<span class="gb-wrapdeco" aria-hidden="true">' + gwDeco + '</span>' : '') +
             '<span class="gb-emoji">' + XZ.esc(x.emoji) + '</span>' +
             '<span class="gb-name">' + XZ.esc(x.name) + '</span>' +
             /* 「他硬塞的」（2026-12-05）：礼物卡上拒收过又被强制收下的那几件。
@@ -1464,6 +1558,7 @@
             (x.price ? '<span class="gb-price">' + XZ.rpFen(x.price) + '</span>' : '') +
             '<span class="gb-wish">' + XZ.esc(x.wish ? '“' + x.wish + '”' : '') + '</span>' +
             '<span class="gb-meta">' + XZ.esc(from) + ' · ' + XZ.hm(x.t) + '</span>' +
+            (gw ? '<span class="gb-wrapnote">礼物包装</span>' : '') +
             '</button>'
         });
       });
@@ -1499,9 +1594,20 @@
       if (!b) return;
       var e = XZ.giftsOf(cid).filter(function (x) { return x && x.id === b.dataset.id; })[0];
       if (!e) return;
+      var ew = (e.wrap && XZ.giftWrapStyleOf) ? XZ.giftWrapStyleOf(e) : null;
+      var ewVars = ew && XZ.giftWrapVars ? XZ.giftWrapVars(ew) : '';
+      var ewCls = ew && XZ.giftWrapCls ? XZ.giftWrapCls(ew) : '';
+      var ewDeco = ew ? (ew.deco || []).map(function (x, i) {
+        return '<span class="gb-gwdeco gb-gwdeco-' + (i + 1) + '" aria-hidden="true">' + XZ.esc(x) + '</span>';
+      }).join('') : '';
       var body =
         '<div class="gb-detail">' +
-        '<span class="gb-detail-emoji">' + XZ.esc(e.emoji) + '</span>' +
+        (ew ? '<div class="gb-detail-box ' + ewCls + '" style="' + XZ.esc(ewVars) + '">' +
+            '<span class="gift-wrap-pattern" aria-hidden="true"></span>' +
+            '<span class="gb-wrapdeco" aria-hidden="true">' + ewDeco + '</span>' +
+            '<span class="gb-detail-emoji">' + XZ.esc(e.emoji) + '</span>' +
+            '<span class="gb-detail-wrapnote">当时包成了礼物</span></div>'
+          : '<span class="gb-detail-emoji">' + XZ.esc(e.emoji) + '</span>') +
         '<b class="gb-detail-name">' + XZ.esc(e.name) + '</b>' +
         (e.price ? '<span class="gb-detail-price">' + XZ.rpFen(e.price) + '</span>' : '') +
         '<p class="gb-detail-wish">' + XZ.esc(e.wish ? '“' + e.wish + '”' : '没写心意。') + '</p>' +
@@ -2157,7 +2263,7 @@
         '<div class="tb-acts">' +
         /* 笔刷 2026-12-01 晚撤（用户圈图「圈起来的地方的按钮删掉」）：
            主页美化现在只从侧边栏「美化设置 → 主页」进；这一排只留翻日期。 */
-        '<button class="tb" data-act="date" aria-label="翻日期" title="按日 · 周 · 月翻日期">' + I.cal + '</button>' +
+        '<button class="tb" data-act="date" aria-label="日历 · 纪念日 · 当日留言" title="日历 · 纪念日 · 当日留言">' + I.cal + '</button>' +
         '</div>' +
         '</header>' +
         '<div class="vbody pf-body">' +
@@ -2185,11 +2291,29 @@
         '<span class="pf-state" id="pfState"></span>' +
         '</div>' +
         /* 关系摘要（2026-11-21 加，2026-11-28 改口径）：只统计今天的条数与最近一次，
-           用聊天账本现算，不落新字段。 */
+           用聊天账本现算，不落新字段。2026-12-26 速览压缩：纪念日收成同行小胶囊，
+           不再另占一整行卡。 */
+        '<div class="pf-meta-row">' +
         '<p class="pf-rel" id="pfRel"></p>' +
+        '<button class="pf-annpill" id="pfAnnivPill" type="button" aria-label="纪念日" title="纪念日"></button>' +
+        '</div>' +
         /* 抽字符 2026-12-01 按用户口径也撤了：名字旁已经能挂字符（抽屉联系人行的
            .c-gl），这一页不再摆「抽字符」这条；字池入口收进那枚挂饰的挑字面板
            （面板页脚「去字池抽一枚」）。别再在这里加回来。 */
+        '</section>' +
+
+        /* ---------- 速览：今日留言（2026-12-26 用户口径） ----------
+           今日留言原来只住在右上角「日历」里，很多人不知道有；现在名片下恒摆一张卡，
+           显示今天那句/写一句提示，点开留言面板。纪念日已收成名片里那枚小胶囊。 */
+        '<section class="pf-glance" id="pfGlance" aria-label="今日留言">' +
+        '<button class="pf-gcard pf-gdaily" id="pfDailyCard" type="button">' +
+        '<span class="pf-gico" aria-hidden="true">' + I.memo + '</span>' +
+        '<span class="pf-gmain">' +
+        '<span class="pf-ghd"><b class="pf-gk">今日留言</b><i class="pf-gtag" id="pfDailyTag"></i></span>' +
+        '<span class="pf-gtx" id="pfDailyTx"></span>' +
+        '</span>' +
+        '<span class="pf-garr" aria-hidden="true">' + I.right + '</span>' +
+        '</button>' +
         '</section>' +
 
         /* ---------- 六枚快捷入口：不换页，就地换 #pfPane ----------
@@ -2218,9 +2342,9 @@
       var paneEl = root.querySelector('#pfPane');
       /* 默认停第一枚还开着的（原本写死 sched：关了日程就落进一块空面板）。 */
       var active = (TABS[0] && TABS[0].k) || '';
-      /* 右上角日历按钮管的「正在看哪一段」：day 是锚点、span 是档位（日／周／月），
-         日程记录与状态时间线都听它（默认今天 · 日档） */
-      var view = { day: todayKey(), span: 'day' };
+      /* 右上角日历按钮管的「正在看哪一段」：day 是锚点、span 是档位（全部／日／周／月），
+         各面板都听它；2026-12-26 用户口径：默认摊全部记录（顶部关系摘要仍只统计今天）。 */
+      var view = { day: todayKey(), span: 'all' };
 
       /* 各面板各画各的；xz:data 来了就重画当前这块。
          五块都是普通面板，自己 innerHTML 覆盖，不挂 document 级监听。
@@ -2278,6 +2402,34 @@
       /* 2026-11-28：页尾那句「先到这儿／下一次日常」整块删除（用户口径：很奇怪）。
          列表末尾留白即可，不再收口成一句话；I.clock / .pf-foot 一并退场。 */
 
+      /* 速览（今日留言卡＋名片里那枚纪念日胶囊）：主页一进来就看得见，
+         不再只藏在右上角日历里。数据口径统一走 pfGlanceInfo，与美化预览共用。 */
+      function paintGlance() {
+        var canDaily = (!XZ.featOn || XZ.featOn('status', cid)) &&
+          !(XZ.isGroup && XZ.isGroup(cid));
+        if (canDaily) { XZ.dailyEnsure(cid); XZ.dailyEntry(todayKey(), cid); }
+        var info = pfGlanceInfo(cid);
+        var gl = root.querySelector('#pfGlance');
+        var dCard = root.querySelector('#pfDailyCard');
+        if (gl) gl.hidden = !canDaily;
+        if (dCard) {
+          dCard.hidden = !canDaily;
+          if (canDaily) {
+            root.querySelector('#pfDailyTx').textContent = info.dailyText;
+            var tg = root.querySelector('#pfDailyTag');
+            tg.textContent = info.dailyTag;
+            tg.hidden = !tg.textContent;
+          }
+        }
+        var pill = root.querySelector('#pfAnnivPill');
+        if (pill) {
+          pill.classList.toggle('is-today', !!info.annToday);
+          pill.title = info.annText;
+          pill.innerHTML = I.heartLine +
+            '<span class="pf-annpill-t">' + XZ.esc(info.annText) + '</span>';
+        }
+      }
+
       function paint() {
         var c = XZ.contact(cid);
         if (!c) { location.hash = '#/home'; return; }
@@ -2299,6 +2451,7 @@
         stEl.classList.toggle('pf-none', !status);
 
         paintRel();
+        paintGlance();
         /* active 可能指向一枚已被「功能开关」收掉的页签（开着这一页时在别处改的）：
            落到第一枚还开着的；一枚都不剩就不画面板（pane 空着，不硬塞日程）。 */
         if (!tabOn(active)) active = (TABS[0] && TABS[0].k) || '';
@@ -2322,7 +2475,8 @@
          日／周／月三档 ‹ › 翻 ＋ 回到今天／本周／本月；
          2026-12-04 用户口径：「有记录的日子」那一段整块撤掉，翻日子只靠 ‹ ›。
          选完当前面板就地重画。 */
-      root.querySelector('[data-act="date"]').addEventListener('click', function () {
+      function openCalendarSheet(opts) {
+        opts = opts || {};
         /* tmp 在 onReady 与 onClose 外面就声明——两边都要摸它（onClose 里没有 tmp 会直接炸） */
         var tmp = { day: view.day, span: view.span };
         /* 2026-12-04：标题带上「正在翻哪本账」——这枚日历六块面板上都恒在位，
@@ -2335,6 +2489,7 @@
         }
         var body =
           '<div class="pf-spans" id="dsSpans">' +
+          '<button class="pf-span" data-s="all" type="button">全部</button>' +
           '<button class="pf-span" data-s="day" type="button">日</button>' +
           '<button class="pf-span" data-s="week" type="button">周</button>' +
           '<button class="pf-span" data-s="month" type="button">月</button>' +
@@ -2376,6 +2531,8 @@
             var back = bd.querySelector('#dsBack');
             back.style.display = isNow ? 'none' : '';
             if (!isNow) back.textContent = '回' + spanBackWord(tmp.span);
+            var nav = bd.querySelector('.pf-daynav');
+            if (nav) nav.classList.toggle('is-all', tmp.span === 'all');
           }
           /* 当日留言：选到哪一天就摆那一天那块账（不新建账——只看不写）。
              今天那块的正文跟 data.daily 同步（与 XZ.dailyEntry 同一条口径）；
@@ -2408,9 +2565,12 @@
             if (e.text) rows.push('<div class="dm-row ta">' + XZ.esc(e.text) + '</div>');
             if (e.mine) rows.push('<div class="dm-row me">' + XZ.esc(e.mine) + '</div>');
             if (e.ta) rows.push('<div class="dm-row ta">' + XZ.esc(e.ta) + '</div>');
-            /* 2026-12-04：卡片顶上那行日期戳撤掉——上面日期牌已经写着「今天 · 26.12.04」，
-               同一页写两遍同一件事。 */
-            box.innerHTML = '<div class="dm-day">' +
+            /* 2026-12-04：日档卡片顶上那行日期戳撤掉——上面日期牌已经写着「今天 · 26.12.04」，
+               同一页写两遍同一件事。2026-12-26：默认「全部」档时日期牌写「全部记录」，
+               不是某一天，这里把这一天（今天／昨天）补回来，免得不知道是哪天的留言。 */
+            var dSt = tmp.span === 'day' ? ''
+              : '<div class="dm-day-d">' + XZ.esc(dayWord(k)) + ' · ' + dayStamp(e.t) + '</div>';
+            box.innerHTML = '<div class="dm-day">' + dSt +
               '<div class="dm-thread">' + rows.join('') + '</div>' +
               (k === todayKey() && e.text
                 ? '<button class="ds-dmgo" id="dsDmGo" type="button">' +
@@ -2438,15 +2598,16 @@
               return;
             }
             box.innerHTML = list.map(function (a) {
-              var d = XZ.annivDays(a.date);
+              var d = XZ.annivDays(a.date, a.yearly);
               var num = d.kind === 'today'
                 ? '<b class="an-today">今天</b>'
                 : '<em>' + (d.kind === 'future' ? '还有' : '第') + '</em><b>' + d.n + '</b><small>天</small>';
               return '<div class="an-card" data-id="' + XZ.esc(a.id) + '" role="button" tabindex="0">' +
                 '<span class="an-main">' +
                 '<span class="an-name"><span class="an-nm">' + XZ.esc(a.name) + '</span>' +
-                (a.main ? '<i class="an-tag">每日</i>' : '') + '</span>' +
-                '<span class="an-date">' + anStamp(a.date) + (d.kind === 'future' ? '' : ' 起') + '</span>' +
+                (a.main ? '<i class="an-tag">每日</i>' : '') +
+                (a.yearly ? '<i class="an-tag an-tag-yearly">每年</i>' : '') + '</span>' +
+                '<span class="an-date">' + anStamp(a.date) + (a.yearly ? ' · 每年' : (d.kind === 'future' ? '' : ' 起')) + '</span>' +
                 '</span>' +
                 '<span class="an-tail">' +
                 '<span class="an-days">' + num + '</span>' +
@@ -2490,6 +2651,11 @@
               '<label class="an-chk"><input type="checkbox" id="anMain"' +
               ((cur && cur.main) ? ' checked' : '') + '>' +
               '<span>当作这一位的在一起纪念日</span></label></div>' +
+              /* 2026-12-26：生日／周年每年重复，只认月日；按今年/明年算「还有 N 天」或「今天」。 */
+              '<div class="an-frow an-fmain"><label for="anYearly">每年</label>' +
+              '<label class="an-chk"><input type="checkbox" id="anYearly"' +
+              ((cur && cur.yearly) ? ' checked' : '') + '>' +
+              '<span>每年重复（生日／周年，按每年倒计时）</span></label></div>' +
               '<div class="an-fbtns">' +
               '<button class="pbtn" id="anSave" type="button">存 下</button>' +
               '<button class="an-cancel" id="anCancel" type="button">取 消</button>' +
@@ -2515,21 +2681,25 @@
             var nEl = box.querySelector('#anName');
             var dEl = box.querySelector('#anDate');
             var mEl = box.querySelector('#anMain');
+            var yEl = box.querySelector('#anYearly');
             XZ.dateField(dEl);                /* 站内自绘日历，替掉浏览器默认那张 */
             box.querySelector('#anSave').addEventListener('click', function () {
               var nm = nEl.value.trim();
               if (!nm) { XZ.toast('先给它起个名字。'); nEl.focus(); return; }
               if (!/^\d{4}-\d{2}-\d{2}$/.test(dEl.value)) { XZ.toast('先选一个日子。'); return; }
-              var one = cur ? XZ.annivUpdate(cid, cur.id, nm, dEl.value)
-                            : XZ.annivAdd(cid, nm, dEl.value);
-              /* 锚点：勾了＝这条；以前是锚点现在取消勾＝这一天不再发系统消息。 */
+              var yr = !!(yEl && yEl.checked);
+              var one = cur ? XZ.annivUpdate(cid, cur.id, nm, dEl.value, yr)
+                            : XZ.annivAdd(cid, nm, dEl.value, yr);
+              /* 锚点：勾了＝这条；编辑已有锚点且取消勾＝这一天不再发系统消息。
+                 新增一条没勾「在一起」时不动原来的锚点（2026-12-26 补：原来会把锚点清空）。 */
               if (mEl && mEl.checked && one) XZ.annivSetMain(cid, one.id);
-              else if (!mEl || !mEl.checked) {
+              else if (cur && (!mEl || !mEl.checked)) {
                 var mn = XZ.annivMain(cid);
-                if (mn && (!cur || mn.id === cur.id)) XZ.annivSetMain(cid, '');
+                if (mn && mn.id === cur.id) XZ.annivSetMain(cid, '');
               }
               clearAnnForm();
               paintAnniv();
+              paintGlance();
               XZ.toast(cur ? '改好了。' : '记下了。');
             });
             box.querySelector('#anCancel').addEventListener('click', function () {
@@ -2545,6 +2715,7 @@
                 XZ.annivDel(cid, cur.id);
                 clearAnnForm();
                 paintAnniv();
+                paintGlance();
                 XZ.toast('删掉了。');
               });
             });
@@ -2586,7 +2757,7 @@
             var ids = [].slice.call(box.querySelectorAll('.an-card')).map(function (c) {
               return c.dataset.id;
             });
-            if (XZ.annivReorder(cid, ids)) paintAnniv();
+            if (XZ.annivReorder(cid, ids)) { paintAnniv(); paintGlance(); }
           }
           bd.querySelector('#dsAnn').addEventListener('pointerdown', function (ev) {
             var g = ev.target.closest ? ev.target.closest('.an-grip') : null;
@@ -2623,6 +2794,7 @@
           bd.querySelector('.pf-daynav').addEventListener('click', function (ev) {
             var b = ev.target.closest ? ev.target.closest('.pf-nav') : null;
             if (!b) return;
+            if (tmp.span === 'all') return;
             var nk = spanStep(tmp.day, tmp.span, b.dataset.act === 'prev' ? -1 : 1);
             /* 明天／下周／下月还没来，不给翻 */
             if (spanRange(nk, tmp.span)[0] > dayAt(todayKey()).getTime()) return;
@@ -2634,14 +2806,27 @@
             paintDay(); paintDaily();
           });
           paintSpans(); paintDay(); paintAnniv(); paintDaily();
+          if (opts.annForm) openAnnForm('');
         },         {
           /* 关面板（或点外面）就算选定：翻到哪段就停在哪儿 */
           onClose: function () {
             view.day = tmp.day;
             view.span = tmp.span;
             (painters[active])();
+            paintGlance();
           }
         });
+      }
+      root.querySelector('[data-act="date"]').addEventListener('click', function () {
+        openCalendarSheet({});
+      });
+      /* 速览两行（2026-12-26）：今日留言直接开留言面板，纪念日开日历面板（空着时展开表单）。 */
+      root.querySelector('#pfDailyCard').addEventListener('click', function () {
+        if (this.hidden) return;
+        XZ.openDailyMsg(cid);
+      });
+      root.querySelector('#pfAnnivPill').addEventListener('click', function () {
+        openCalendarSheet({ annForm: !XZ.annivOf(cid).length });
       });
       /* 改资料只有一条路：头像角上那支笔（点大头像或点笔都进联系人面板）。 */
       root.querySelector('#pfBig').addEventListener('click', openEditor);

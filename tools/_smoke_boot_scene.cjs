@@ -2,6 +2,9 @@
    _smoke_boot_scene.cjs — 开屏窗景：一扇小窗＋蓝天白云（2026-12-20，照用户初版）
    跑法：node tools/_smoke_boot_scene.cjs（自起 8879 + 无头 Chrome；不出网）
          XZ_SERVE=dist node tools/_smoke_boot_scene.cjs（验产物）
+   ⚠ A 段静态判据一律读**源码**（js/ css/ index.html），不跟 XZ_SERVE 走：dist 是压缩过的
+     （函数名改了、段注删了、CSS 并成一行），拿源码的正则去套 dist 必红——那是量具的口径错，
+     不是产物缺东西（2026-12-26 修：此前 dist 上 111/10，十条全是静态）。运行期才按 XZ_SERVE 服务哪棵树。
 
    用户初版（原话）：「一扇打开一点的小窗户，窗外是蓝天、白云和一点阳光；配色奶白、浅蓝、淡黄；
    风格软萌、清新、精致的扁平插画；避免文字、复杂装饰、过多天气元素」「我想让它看起来像一扇
@@ -36,7 +39,7 @@ function chk(name, ok, got) {
   if (ok) { pass++; console.log('  ✓ ' + name); }
   else { fail++; console.log('  ✗ ' + name + '   → ' + JSON.stringify(got)); }
 }
-const read = p => fs.readFileSync(path.join(SERVE, p), 'utf8');
+const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');   /* 静态判据只读源码，见头注 */
 
 /* 页面里的小工具（都返回可序列化的值） */
 const DIFF = sel => `(function(){var c=document.querySelector(${JSON.stringify(sel)});if(!c)return Promise.resolve(null);var x=c.getContext('2d');

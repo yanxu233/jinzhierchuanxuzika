@@ -63,9 +63,11 @@ function getJSON(p) {
   ok('A3 落位、翻面、松手都只处理位置，不再认通话钮',
     !/callFabEl|markCovered|clearCovered/.test(cxJs.slice(cxJs.indexOf('function placeMini'), cxJs.indexOf('function bindMini'))) &&
     (cxJs.match(/markCovered\(\);/g) || []).length === 0);
-  ok('A4 CSS v236 尺寸保留，v270 明确导航钮可见',
+  ok('A4 CSS v236 尺寸保留，v533 长昵称放宽到两行，v270 明确导航钮可见',
     /v236 · 通话小卡/.test(css) && /\.cx-fab\.is-covered\{visibility:visible\}/.test(css) &&
     /\.call-mini \.cm-name\{font-size:13px;max-width:58px\}/.test(css) &&
+    /v535 · 通话小卡长昵称/.test(css) &&
+    /\.call-mini \.cm-name\{\s*max-width:min\(46vw,150px\);[\s\S]*?-webkit-line-clamp:2;/.test(css) &&
     /\.call-mini \.cm-ava,\.call-mini \.cm-hang\{width:28px;height:28px\}/.test(css));
 
   const server = http.createServer((req, res) => {
@@ -166,6 +168,12 @@ function getJSON(p) {
       XZ.callSet({answerProb:100,rejectProb:0,missProb:0,busyProb:0,ringMin:0.3,ringMax:0.4,noAutoHangup:true,voiceGreetProb:0,talkEnable:false});
       return 1;
     })()`);
+    /* v533（2026-12-26）：长昵称不再截成「不能上…」——先把联系人改成 17 字长名再开通话 */
+    await ev(`(function(){
+      window.__longName = '不能上床睡觉但是还想再玩一会儿手机';
+      XZ.setContact(XZ.contactId(), {name: window.__longName});
+      return XZ.contactName(XZ.contactId());
+    })()`);
     await ev(`XZ.openCall('voice')`);
     await until(`(function(){var s=XZ.callState();return s&&s.state==='connected'})()`, 8000);
     await ev(`(function(){var b=document.querySelector('.call-ov [data-act="min"]');if(b)b.click();return 1})()`);
@@ -175,6 +183,17 @@ function getJSON(p) {
     const r0 = await ev(miniRect);
     ok('B1 折叠态比旧版 79×40 大一档（≥84 宽、≥44 高）', r0.w >= 84 && r0.h >= 44, r0.w + '×' + r0.h);
     ok('B2 高度盖得住顶栏 39px 的话筒', r0.h > 39, 'h=' + r0.h);
+    const nm = await ev(`(function(){
+      var n=document.querySelector('.call-mini .cm-name'), m=document.querySelector('.call-mini');
+      var cs=getComputedStyle(n), mr=m.getBoundingClientRect();
+      return {text:n.textContent, ws:cs.whiteSpace, clamp:cs.webkitLineClamp||cs.getPropertyValue('-webkit-line-clamp'),
+              sw:n.scrollWidth, cw:n.clientWidth, sh:n.scrollHeight, ch:n.clientHeight,
+              w:Math.round(mr.width), l:Math.round(mr.left), r:Math.round(mr.right), vw:innerWidth};
+    })()`);
+    ok('B3 长昵称整名读出、不再只留三字', nm.text === '不能上床睡觉但是还想再玩一会儿手机' &&
+      nm.ws !== 'nowrap' && /2/.test(String(nm.clamp)), JSON.stringify(nm));
+    ok('B4 折行后不被裁切、小卡不越界', nm.sw <= nm.cw + 1 && nm.sh <= nm.ch + 1 &&
+      nm.l >= 0 && nm.r <= nm.vw, 'clip=' + (nm.sh - nm.ch) + ' super=' + nm.sw + '/' + nm.cw);
 
     console.log('  -- E. 默认位置不动话筒 --');
     ok('E1 刚收成小卡：话筒还露着（默认在右下角，不压它）', (await ev(fabState)) === 'visible|visible', await ev(fabState));
@@ -190,11 +209,11 @@ function getJSON(p) {
     const overlap = r1.l < frect.r && r1.r > frect.l && r1.t < frect.b && r1.b > frect.t;
     ok('D0 这一下确实压住话筒（否则下面几条不成立）', overlap, JSON.stringify({ mini: r1, fab: frect }));
     ok('D1 压住时话筒仍可见、没有 .is-covered', (await ev(fabState)) === 'visible|visible', await ev(fabState));
-    ok('D2 小卡确实在命中测试最上层，话筒不再凭空消失', /call-mini/.test(await ev(`(function(){
+    ok('D2 小卡确实在命中测试最上层，话筒不再凭空消失', await ev(`(function(){
       var f=document.querySelector('.cx-fab[data-act="call"]').getBoundingClientRect();
       var e=document.elementFromPoint(f.left+f.width/2,f.top+f.height/2);
-      return e?String(e.className||e.tagName):'none';
-    })()`)));
+      return !!(e&&e.closest&&e.closest('.call-mini'));
+    })()`));
 
     console.log('  -- D3. 拖开 → 话筒仍可见 --');
     await dragTo(VW - 60, 560);

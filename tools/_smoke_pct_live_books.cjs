@@ -145,8 +145,10 @@ function ok(name, cond, extra) {
     const css = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
     ok('源码：core 有 XZ.bookLive / XZ.bookPctShown',
       /XZ\.bookLive = function/.test(coreSrc) && /XZ\.bookPctShown = function/.test(coreSrc));
-    ok('静态：bookLive 按 groupUsableFor / cardIsOff / drawerFilter 判可用卡',
-      /XZ\.bookLive = function[\s\S]{0,900}XZ\.groupUsableFor\(g, who\)[\s\S]{0,300}XZ\.cardIsOff\(g, c\)[\s\S]{0,200}inDrawer\(g, c\)/.test(coreSrc));
+    ok('静态：bookDiag 按 groupUsableFor / cardIsOff / drawerFilter 判；bookLive 只看书里有没有卡（2026-12-26）',
+      /XZ\.bookDiag = function[\s\S]{0,1600}XZ\.groupUsableFor\(g, who\)[\s\S]{0,900}XZ\.cardIsOff\(g, c\)[\s\S]{0,300}inDrawer\(g, c\)/.test(coreSrc) &&
+      /XZ\.bookLive = function[\s\S]{0,300}XZ\.bookDiag\(cid\)/.test(coreSrc) &&
+      /blocked = \{ mass: diag\.mass\.blocked/.test(coreSrc));
     ok('静态：列表那行与面板都走 bookPctShown / state.live',
       /var sh = XZ\.bookPctShown\(cid\)/.test(src) &&
       /var sh = XZ\.bookPctShown\(cid\)/.test(src) &&

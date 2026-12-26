@@ -65,6 +65,11 @@ function getJSON(p) {
     /[A-Za-z_$][\w$]*\.callFloatVisual = function/.test(appJs) && /callFloatSetStyle = function/.test(appJs));
   ok('A5 CSS 三档齐（含收起名让位与设置样张）', /call-mini--bubble\.is-folded \.cm-name\{display:none\}/.test(css) &&
     /xf-callmock--deco \.xf-cbtns/.test(css) && /#cflStyle/.test(appJs));
+  /* v533（2026-12-26）：长昵称在小卡里折两行读全——网页 .cm-name 与原生 nameText 同修 */
+  ok('A6 长昵称两行显示（网页＋原生）', /v535 · 通话小卡长昵称/.test(css) &&
+    /\.call-mini \.cm-name\{\s*max-width:min\(46vw,150px\);[\s\S]*?-webkit-line-clamp:2;/.test(css) &&
+    /nameText\.setMaxWidth\(dp\(120\)\)/.test(nativeJava) && /nameText\.setMaxLines\(2\)/.test(nativeJava) &&
+    !/nameText\.setSingleLine\(true\)/.test(nativeJava));
 
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);

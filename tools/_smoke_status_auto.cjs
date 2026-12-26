@@ -38,7 +38,7 @@ function staticChecks() {
   const core = fs.readFileSync(path.join(ROOT, 'js', 'core.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
   ok('S1 core 有 statusAutoCfg / statusTick / statusAutoReschedule / nextAt 桶',
-    /XZ\.STATUS_AUTO_DEFAULT\s*=\s*\{\s*minMin:\s*120,\s*maxMin:\s*360,\s*pushPct:\s*40\s*\}/.test(core) &&
+    /XZ\.STATUS_AUTO_DEFAULT\s*=\s*\{\s*minMin:\s*120,\s*maxMin:\s*360,\s*pushPct:\s*20\s*\}/.test(core) &&
     /XZ\.statusAutoCfg\s*=\s*function/.test(core) &&
     /XZ\.statusTick\s*=\s*function/.test(core) &&
     /XZ\.statusAutoReschedule\s*=\s*function/.test(core) &&
@@ -70,7 +70,7 @@ function staticChecks() {
     /XZ\.glyphDecoMaybe\s*=\s*function/.test(glyphSrc) &&
     /'dlGapMin',\s*'dlGapMax',\s*'dlPushPct'/.test(core) &&
     /'glyphGapMin',\s*'glyphGapMax',\s*'glyphDaily',\s*'glyphDecoPct'/.test(core) &&
-    /dlGapMin:\s*120,\s*dlGapMax:\s*360,\s*dlPushPct:\s*40/.test(core) &&
+    /dlGapMin:\s*120,\s*dlGapMax:\s*360,\s*dlPushPct:\s*20/.test(core) &&
     /glyphGapMin:\s*120,\s*glyphGapMax:\s*300,\s*glyphDaily:\s*2,\s*glyphDecoPct:\s*2/.test(core));
   ok('S10 回复设置里日程/抽字符两行各有参数格与监听',
     /id:\s*'dlAuto'[\s\S]{0,1800}stDlGapMin[\s\S]{0,500}stDlGapMax[\s\S]{0,500}stDlPushPct/.test(app) &&
@@ -168,8 +168,8 @@ function staticChecks() {
         setTimeout(fin, 400); }); })()`);
     await nav();
 
-    ok('出厂：状态自动更新开着，默认隔 120~360 分、40% 播到聊天',
-      await ev(`(function(){ var c=XZ.statusAutoCfg(); return XZ.permOn('statusAuto')===true && c.minMin===120 && c.maxMin===360 && c.pushPct===40; })()`));
+    ok('出厂：状态自动更新开着，默认隔 120~360 分、20% 播到聊天',
+      await ev(`(function(){ var c=XZ.statusAutoCfg(); return XZ.permOn('statusAuto')===true && c.minMin===120 && c.maxMin===360 && c.pushPct===20; })()`));
 
     const seed = await ev(`(function(){
       var cid=XZ.contactId(), log=XZ.statusLogOf(cid), now=Date.now();
@@ -194,8 +194,8 @@ function staticChecks() {
         sum:(r.querySelector('.ta-sum')||{}).textContent||'' };
     })()`);
     ok('回复设置里有「状态自动更新」一行：开关开着、三格出厂值、摘要写时间与概率',
-      !!ui && ui.sw && ui.checked && ui.min === '120' && ui.max === '360' && ui.pct === '40' &&
-      ui.sum.indexOf('2~6 小时') >= 0 && ui.sum.indexOf('40%') >= 0, JSON.stringify(ui));
+      !!ui && ui.sw && ui.checked && ui.min === '120' && ui.max === '360' && ui.pct === '20' &&
+      ui.sum.indexOf('2~6 小时') >= 0 && ui.sum.indexOf('20%') >= 0, JSON.stringify(ui));
 
     const changed = await ev(`(function(){
       function setV(id,v){ var e=document.getElementById(id); e.value=String(v); e.dispatchEvent(new Event('change',{bubbles:true})); }
@@ -246,10 +246,10 @@ function staticChecks() {
       out.glNextGap=XZ.glyphRoot(cid).nextAt - Date.now();
       return out;
     })()`);
-    ok('回复设置：「日程自动更新」「TA 抽到字符」两行都有，出厂 120~360/40% 与 120~300/2 枚/换挂饰 2%',
-      moreUi.dlRow && moreUi.glRow && moreUi.dlMin === '120' && moreUi.dlMax === '360' && moreUi.dlPct === '40' &&
+    ok('回复设置：「日程自动更新」「TA 抽到字符」两行都有，出厂 120~360/20% 与 120~300/2 枚/换挂饰 2%',
+      moreUi.dlRow && moreUi.glRow && moreUi.dlMin === '120' && moreUi.dlMax === '360' && moreUi.dlPct === '20' &&
       moreUi.glMin === '120' && moreUi.glMax === '300' && moreUi.glDaily === '2' && moreUi.glDeco === '2' &&
-      moreUi.dlSum.indexOf('2~6 小时') >= 0 && moreUi.dlSum.indexOf('40%') >= 0 &&
+      moreUi.dlSum.indexOf('2~6 小时') >= 0 && moreUi.dlSum.indexOf('20%') >= 0 &&
       moreUi.glSum.indexOf('2~5 小时') >= 0 && moreUi.glSum.indexOf('自己换挂饰 2%') >= 0, JSON.stringify(moreUi));
     ok('日程自动更新改 5~8 分 / 25%：按人落账、cfg 同读',
       moreUi.dlCfg && moreUi.dlCfg.minMin === 5 && moreUi.dlCfg.maxMin === 8 && moreUi.dlCfg.pushPct === 25 &&

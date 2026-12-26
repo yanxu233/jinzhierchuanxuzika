@@ -33,6 +33,7 @@ function makeCtx() {
   const ctx = {};
   ctx.window = ctx;
   ctx.console = console;
+  ctx.navigator = { userAgent: '' };
   ctx.setTimeout = setTimeout;
   ctx.clearTimeout = clearTimeout;
   ctx.CustomEvent = function (n) { this.type = n; };
@@ -60,7 +61,7 @@ function loadCore(ctx) {
 
 /* ---------- 回话链接线标记（view-chuanxun.js）---------- */
 const MARKERS = [
-  ['读设置并兜底 10（缺字段不是 0）', "var pp = s.pokeProb == null ? 10 : s.pokeProb;"],
+  ['读设置并兜底 5（缺字段不是 0）', "var pp = s.pokeProb == null ? 5 : s.pokeProb;"],
   ['权限闸先行 + 0 档让开 + 掷签', "!isG && XZ.permOn('poke', cid) && pp > 0 && Math.random() * 100 < pp"],
   ['中了只拍一下（kind:"poke"，这一轮不写字）', "XZ.push('ta', act, pextra, cid);"],
   ['动作取自动作库 pokePick（带组 id）', "XZ.pokePickOf ? XZ.pokePickOf()"],
@@ -74,9 +75,9 @@ function probe(src) {
 console.log('\n[1] 出厂默认（core）');
 {
   const coreSrc = fs.readFileSync(path.join(ROOT, 'js', 'core.js'), 'utf8');
-  ok('defaults 表里有 pokeProb: 10', /pokeProb: 10/.test(coreSrc));
+  ok('defaults 表里有 pokeProb: 5', /pokeProb: 5/.test(coreSrc));
   const XZ = loadCore(makeCtx());
-  ok('load 后 settings.pokeProb === 10', XZ.data.settings.pokeProb === 10,
+  ok('load 后 settings.pokeProb === 5', XZ.data.settings.pokeProb === 5,
     '→ ' + XZ.data.settings.pokeProb);
 }
 
@@ -101,16 +102,16 @@ console.log('\n[3] 链路零件与面板口径');
   ok('PERMS 里还有 poke 这一项', /\{ id: 'poke'/.test(coreSrc));
   const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
   ok('面板 input 夹在 0~100（min/max）', /id="stPoke"[^>]*min="0" max="100"/.test(appSrc) ||
-    /min="0" max="100" value="'\s*\+\s*taD\(taS\(\)\.pokeProb, 10\)/.test(appSrc));
-  ok('面板兜底也是 10', /taD\(taS\(\)\.pokeProb, 10\)/.test(appSrc));
+    /min="0" max="100" value="'\s*\+\s*taD\(taS\(\)\.pokeProb, 5\)/.test(appSrc));
+  ok('面板兜底也是 5', /taD\(taS\(\)\.pokeProb, 5\)/.test(appSrc));
 }
 
 console.log('\n[4] 反向对照：接线摘掉必须翻红');
 {
   const noGate = vcSrc.replace("!isG && XZ.permOn('poke', cid) && ", '');
   ok('摘掉 permOn 闸 -> probe 抓得到', probe(noGate).indexOf('权限闸先行 + 0 档让开 + 掷签') >= 0);
-  const noRead = vcSrc.replace("var pp = s.pokeProb == null ? 10 : s.pokeProb;", '');
-  ok('摘掉读设置行 -> probe 抓得到', probe(noRead).indexOf('读设置并兜底 10（缺字段不是 0）') >= 0);
+  const noRead = vcSrc.replace("var pp = s.pokeProb == null ? 5 : s.pokeProb;", '');
+  ok('摘掉读设置行 -> probe 抓得到', probe(noRead).indexOf('读设置并兜底 5（缺字段不是 0）') >= 0);
   const noPush = vcSrc.replace("XZ.push('ta', act, pextra, cid);", '');
   ok('摘掉拍一拍 push -> probe 抓得到', probe(noPush).indexOf('中了只拍一下（kind:"poke"，这一轮不写字）') >= 0);
 }

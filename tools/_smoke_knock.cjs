@@ -191,7 +191,7 @@ function getJSON(p) {
 
     console.log('\n[2] 出厂四格与声音');
     const cfg0 = await ev(`(function(){ var c=XZ.Knock.cfg(); return {c:c, sound:typeof XZ.sound.knock, raw: XZ.data.settings.watch && XZ.data.settings.watch.knock}; })()`);
-    ok('出厂：开 · 15% · 8 分 · 4 次', cfg0.c.on === true && cfg0.c.pct === 15 && cfg0.c.coolMin === 8 && cfg0.c.daily === 4, JSON.stringify(cfg0.c));
+    ok('出厂：开 · 6% · 8 分 · 4 次', cfg0.c.on === true && cfg0.c.pct === 6 && cfg0.c.coolMin === 8 && cfg0.c.daily === 4, JSON.stringify(cfg0.c));
     ok('XZ.sound.knock 是函数', cfg0.sound === 'function');
 
     console.log('\n[3] 监视页那一块');
@@ -203,7 +203,7 @@ function getJSON(p) {
         daily:q('#wvKnockDaily')?q('#wvKnockDaily').value:'', test:!!q('#wvKnockTest'), checked:q('#wvKnockOn')?q('#wvKnockOn').checked:null,
         btns:document.querySelectorAll('[data-knock-test]').length, stat:q('#wvKnockStat')?q('#wvKnockStat').textContent:'' };
     })()`);
-    ok('四个框 + 试一次都在', ui.on && ui.test && ui.pct === '15' && ui.cool === '8' && ui.daily === '4' && ui.checked === true, JSON.stringify(ui));
+    ok('四个框 + 试一次都在', ui.on && ui.test && ui.pct === '6' && ui.cool === '8' && ui.daily === '4' && ui.checked === true, JSON.stringify(ui));
     ok('两处「试一次」（第一屏＋来敲门块）', ui.btns === 2, String(ui.btns));
     ok('来敲门块带本机小账', /今天已敲/.test(ui.stat), ui.stat);
     await ev(`(function(){ var el=document.querySelector('#wvKnockPct'); el.value='40'; el.dispatchEvent(new Event('change',{bubbles:true})); })()`);
@@ -316,7 +316,7 @@ function getJSON(p) {
     await ev(`(function(){ localStorage.removeItem('xz-knock'); XZ.switchContact(${JSON.stringify(seed.cur)}); XZ.watchSet({ on:false, knock:{ on:true, pct:100, coolMin:1, daily:5 } }); })()`);
     await sleep(500);
     ok('监视总开关关着就不敲', (await ev(`XZ.Knock.tryNow()`)) === false);
-    await ev(`(function(){ XZ.watchSet({ on:true, knock:{ on:true, pct:15, coolMin:8, daily:4 } }); localStorage.removeItem('xz-knock'); })()`);
+    await ev(`(function(){ XZ.watchSet({ on:true, knock:{ on:true, pct:6, coolMin:8, daily:4 } }); localStorage.removeItem('xz-knock'); })()`);
     await sleep(300);
 
     if (process.env.XZ_SHOT) {

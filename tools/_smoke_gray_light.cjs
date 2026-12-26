@@ -77,7 +77,7 @@ const src = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
     await ev(`XZ.closeDrawer()`); await sleep(300);
     await ev(`XZ.go('appearance')`); await sleep(800);
     const apBg = await ev(`(function(){var e=document.querySelector('.view.pane-page');return e?getComputedStyle(e).backgroundColor:null})()`);
-    ok('外观页画布 = --bg（rgb(244,243,245)），不再 #f2f3f2', apBg === 'rgb(244, 243, 245)', apBg);
+    ok('外观页画布透明（环境底透出），不再写死 #f2f3f2 / 实灰', apBg === 'rgba(0, 0, 0, 0)' || apBg === 'transparent', apBg);
     const chip = await ev(`(function(){var e=document.querySelector('.ap-guide-ico,#paneBd .lk-live-btn');return e?getComputedStyle(e).backgroundColor:null})()`);
     ok('选中/图标底块 = rgb(244,244,245)（同抽屉行）', chip === 'rgb(244, 244, 245)', chip);
     const sw = await ev(`(function(){var e=document.querySelector('.sw:not(:checked)');if(!e){e=document.createElement('input');e.type='checkbox';e.className='sw';document.body.appendChild(e);var c=getComputedStyle(e).backgroundColor;e.remove();return c}return getComputedStyle(e).backgroundColor})()`);

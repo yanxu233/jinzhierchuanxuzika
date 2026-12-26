@@ -70,11 +70,11 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
   const cssSrc = fs.readFileSync(path.join(SRC_DIR, 'css/muse-views.css'), 'utf8');
   console.log('\n[A] 源码');
   ok('A1 decoUse：点我·头像缩略图换头像后也落 system 行',
-    /XZ\.decoUse = function[\s\S]{0,1400}item === 'meAva'[\s\S]{0,220}给你换了一枚新头像/.test(coreSrc));
+    /XZ\.decoUse = function[\s\S]{0,3000}item === 'meAva'[\s\S]{0,1500}给你换了一枚新头像/.test(coreSrc));
   ok('A2 decoUse：点 TA 头像缩略图换头像后也落 system 行',
-    /XZ\.decoUse = function[\s\S]{0,1200}item === 'ava'[\s\S]{0,220}换了一枚新头像/.test(coreSrc));
+    /XZ\.decoUse = function[\s\S]{0,3000}item === 'ava'[\s\S]{0,1300}换了一枚新头像/.test(coreSrc));
   ok('A3 decoChange 的 meAva 系统消息仍在（不回归）',
-    /XZ\.decoChange = function[\s\S]{0,4200}item === 'meAva'[\s\S]{0,220}给你换了一枚新头像/.test(coreSrc));
+    /XZ\.decoChange = function[\s\S]{0,4200}item === 'meAva'[\s\S]{0,1800}给你换了一枚新头像/.test(coreSrc));
   ok('A4 透明玻璃卡收成紧凑两行（ap-glass-on / ap-glass-pct，不再带 .lk-sec）',
     /id="apGlassCard"[\s\S]{0,700}ap-glass-on[\s\S]{0,500}ap-glass-pct/.test(appSrc) &&
     !/id="apGlassCard"[\s\S]{0,160}class="lk-sec"/.test(appSrc));
@@ -262,11 +262,12 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
       var m2 = XZ.chat(cid).msgs || [];
       var n2 = m2.length;
       var a2 = n2 > n1 ? m2[n2 - 1] : null;
-      // 反向：池子里的文字昵称不变头像，不落系统行
+      // 点池子改「我的昵称」：落昵称系统行，不误落头像行
       d.meNick.pool = ['小名甲', '小名乙']; d.meNick.at = '';
       n1 = n2;
       await XZ.decoUse(cid, 'meNick', 0);
-      var sameN = (XZ.chat(cid).msgs || []).length === n1;
+      var mNick = XZ.chat(cid).msgs || [];
+      var aNick = mNick.length > n1 ? mNick[mNick.length - 1] : null;
       // 钟响换装 meAva 照旧落行
       d.meAva.on = true; d.meAva.at = d.meAva.pool[0];
       var item = await XZ.decoChange(cid, 'meAva');
@@ -275,7 +276,7 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
       return { pool: [!!r1, !!r2, !!r3, !!r4], item: item,
         a1: a1 ? { from: a1.from, text: a1.text } : null,
         a2: a2 ? { from: a2.from, text: a2.text } : null,
-        sameN: sameN,
+        aNick: aNick ? { from: aNick.from, text: aNick.text } : null,
         a3: a3 ? { from: a3.from, text: a3.text } : null,
         meAva: (XZ.meOf(cid).avatar || '').indexOf('data:image') === 0,
         taAva: (XZ.contact(cid).avatar || '').indexOf('data:image') === 0 };
@@ -284,7 +285,8 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
       E.a1 && E.a1.from === 'system' && /给你换了一枚新头像/.test(E.a1.text), JSON.stringify(E.a1));
     ok('E2 点池子换 TA 头像 → 落 system「联系人 换了一枚新头像」',
       E.a2 && E.a2.from === 'system' && /换了一枚新头像/.test(E.a2.text), JSON.stringify(E.a2));
-    ok('E3 反向：点池子改昵称不误落头像系统行', E.sameN === true);
+    ok('E3 反向：点池子改「我的昵称」落昵称系统行、不误落头像行',
+      E.aNick && E.aNick.from === 'system' && /把你的昵称改成了「小名甲」/.test(E.aNick.text) && !/新头像/.test(E.aNick.text), JSON.stringify(E.aNick));
     ok('E4 钟响换装 meAva 照旧换头像并落 system 行',
       E.item === 'meAva' && E.a3 && E.a3.from === 'system' && /给你换了一枚新头像/.test(E.a3.text), JSON.stringify(E.a3));
     ok('E5 两处头像都真用上池里那张（data:image）', E.meAva && E.taAva, E.pool.join(','));

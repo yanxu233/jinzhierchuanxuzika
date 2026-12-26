@@ -80,7 +80,7 @@ function getJSON(p) {
   /* 2026-12-06：频率（隔多久飞一架）与「TA 折纸飞机」开关。 */
   const coreSrc = readSrc('js/core.js');
   ok('core 出厂 taPaperOn/paperGapMin，且进标量键', /taPaperOn:\s*true/.test(coreSrc) && /paperGapMin:\s*60/.test(coreSrc) && /'taPaperOn',\s*'paperGapMin'/.test(coreSrc));
-  ok('core 出厂 paperPct=100（概率），且进标量键', /paperPct:\s*100/.test(coreSrc) && /'paperPct'/.test(coreSrc));
+  ok('core 出厂 paperPct=35（概率），且进标量键', /paperPct:\s*35/.test(coreSrc) && /'paperPct'/.test(coreSrc));
   ok('core 权限行 paperFold 读 taPaperOn', /id:\s*'paperFold'/.test(coreSrc) && /key:\s*'taPaperOn'/.test(coreSrc));
   ok('paper：频率间隔＋关闭闸＋refresh', /function gapMin\(/.test(paper) && /GAP_KEY/.test(paper) && /function taOn\(/.test(paper) && /refresh: refresh/.test(paper));
   ok('paper：冷却按联系人各记一格', /GAP_KEY \+ ':' \+ \(cid/.test(paper));
@@ -331,10 +331,10 @@ function getJSON(p) {
       return {before:before, a25:a25, back:XZ.PaperToy.gapMin()}; })()`);
     ok('纸飞机频率按人读（60→25→60）', pg.before === 60 && pg.a25 === 25 && pg.back === 60, JSON.stringify(pg));
     const pp = await ev(`(function(){ var cid=XZ.contactId(); var b=XZ.PaperToy.showPct();
-      XZ.behaviorOf(cid).paperPct=35; XZ.save(); var a35=XZ.PaperToy.showPct();
+      XZ.behaviorOf(cid).paperPct=60; XZ.save(); var a35=XZ.PaperToy.showPct();
       delete XZ.behaviorOf(cid).paperPct; XZ.save();
       return {b:b, a35:a35, back:XZ.PaperToy.showPct()}; })()`);
-    ok('纸飞机概率按人读（100→35→100）', pp.b === 100 && pp.a35 === 35 && pp.back === 100, JSON.stringify(pp));
+    ok('纸飞机概率按人读（35→60→35）', pp.b === 35 && pp.a35 === 60 && pp.back === 35, JSON.stringify(pp));
     /* 纸条优先从主字卡抽（出厂主字卡库为空＝空库会退回小玩意；这里先放一张主字卡守这条）。
        2026-12-19：联系人为 she ＋ 主字卡原文含「他」——系统行渲染时不许把原文里的他改成她。 */
     await ev(`(function(){ var c=XZ.contact(XZ.contactId()); window.__ptGender=c.gender||''; c.gender='she'; window.__ptG=XZ.data.groups; XZ.data.groups=[{id:'g-pt-main', name:'纸飞机测试', category:'主字卡', scope:'public', cards:['【主字卡纸条】他今天也要好好吃饭。'], offCards:[], off:false}]; XZ.save(); })()`);

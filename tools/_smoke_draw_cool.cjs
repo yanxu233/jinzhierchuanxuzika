@@ -189,6 +189,86 @@ function serve() {
     await ev(`(function(){XZ.data.settings.drawCoolMin=0; XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
     await sleep(120);
 
+    /* ---------- [1a2] 监视两条概率再调低：40/25 与 15/10 都落到 5/2（2026-12-25） ---------- */
+    console.log('\n[1a2] 监视两条概率迁移：40/25 → 5/2、15/10 → 5/2、迁过一次后手填 15/10 不被改');
+    await ev(`(function(){var s=XZ.data.settings; s.watchProbDef=false; s.watchProbDef2=false;
+      s.watch=s.watch||{}; s.watch.quotePct=40; s.watch.leakPct=25;
+      XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
+    await nav();
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
+    await sleep(220);
+    const migOld = await ev(`(function(){var s=XZ.data.settings; return {q:XZ.watchCfg().quotePct, l:XZ.watchCfg().leakPct, d1:s.watchProbDef, d2:s.watchProbDef2};})()`);
+    ok('更老档 40/25 两只迁移接续落到 5/2，两枚记号都置真',
+      migOld.q === 5 && migOld.l === 2 && migOld.d1 === true && migOld.d2 === true, JSON.stringify(migOld));
+    await ev(`(function(){var s=XZ.data.settings; s.watchProbDef=true; s.watchProbDef2=false;
+      s.watch.quotePct=15; s.watch.leakPct=10; XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
+    await nav();
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
+    await sleep(220);
+    const migPrev = await ev(`(function(){var s=XZ.data.settings; return {q:XZ.watchCfg().quotePct, l:XZ.watchCfg().leakPct, d2:s.watchProbDef2};})()`);
+    ok('上一版出厂 15/10 迁到 5/2，第二枚记号置真',
+      migPrev.q === 5 && migPrev.l === 2 && migPrev.d2 === true, JSON.stringify(migPrev));
+    await ev(`(function(){var s=XZ.data.settings; s.watch.quotePct=15; s.watch.leakPct=10; XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
+    await nav();
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
+    await sleep(220);
+    const migKeep = await ev(`(function(){return {q:XZ.watchCfg().quotePct, l:XZ.watchCfg().leakPct};})()`);
+    ok('迁过一次后手填 15/10 不会被改回（反向）', migKeep.q === 15 && migKeep.l === 10, JSON.stringify(migKeep));
+    await ev(`(function(){XZ.watchSet({quotePct:5, leakPct:2}); XZ.save(); if(XZ.flush) XZ.flush(); return 1;})()`);
+    await sleep(140);
+
+    /* ---------- [1a3] 其余偏高概率迁移：老出厂一次落到新默认（2026-12-26） ---------- */
+    console.log('\n[1a3] 其余偏高概率迁移：引用/撤回/已读/拍一拍/媒体/主动/信件/外卖/敲门/反问/推送');
+    await ev(`(function(){
+      var s=XZ.data.settings, cid=XZ.contactId();
+      localStorage.removeItem('xz-prob-tune-20261226');
+      s.quoteProb=30; s.quoteSelfProb=15; s.rcProb=25; s.rnProb=20; s.pokeProb=10;
+      s.stickerProb=10; s.imageProb=5; s.voiceProb=5; s.emojiProb=8; s.kaomojiProb=5;
+      s.askBackPct=15; s.askSurveyPct=10; s.askEchoPct=15; s.askChatPct=8;
+      s.quoteLetterPct=25; s.mentionChatPct=30; s.dlPushPct=40; s.statusPushPct=40;
+      s.asChat={on:true,pct:30,minMin:1,maxMin:10,minN:1,maxN:2,grpPct:18};
+      s.mail={on:true,daily:2,pct:60,minMin:1,maxMin:30,minCards:10,maxCards:25,pushOn:true,pushPct:30,replyPct:100,replyMin:14,replyMax:34};
+      s.takeoutAutoCfg={pct:35,minMin:120,maxMin:360,daily:1};
+      s.watch=s.watch||{}; s.watch.knock={on:true,pct:15,coolMin:8,daily:4};
+      var b=XZ.behaviorOf(cid);
+      b.quoteProb=30; b.rcProb=25; b.rnProb=20; b.pokeProb=10; b.stickerProb=10;
+      b.askBackPct=15; b.quoteLetterPct=25; b.dlPushPct=40; b.statusPushPct=40;
+      b.asChat={on:true,pct:30,minMin:1,maxMin:10,minN:1,maxN:2,grpPct:18};
+      b.mail={on:true,daily:2,pct:60,minMin:1,maxMin:30,minCards:10,maxCards:25,pushOn:true,pushPct:30,replyPct:100,replyMin:14,replyMax:34};
+      b.takeoutAutoCfg={pct:35,minMin:120,maxMin:360,daily:1};
+      XZ.save(); if(XZ.flush) XZ.flush(); return 1;
+    })()`);
+    await nav();
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
+    await sleep(220);
+    const migProb = await ev(`(function(){
+      var cid=XZ.contactId(), s=XZ.settingsOf(cid);
+      return {
+        s:[s.quoteProb,s.quoteSelfProb,s.rcProb,s.rnProb,s.pokeProb,s.stickerProb,s.imageProb,s.voiceProb,s.emojiProb,s.kaomojiProb].join(','),
+        a:[s.askBackPct,s.askSurveyPct,s.askEchoPct,s.askChatPct,s.quoteLetterPct,s.mentionChatPct,s.dlPushPct,s.statusPushPct].join(','),
+        as:XZ.asCfg(cid), mail:XZ.mailCfg(cid).pct, wm:XZ.takeoutAutoCfg(cid).pct, kn:XZ.watchCfg().knock.pct,
+        api:[XZ.askBackPct(cid),XZ.askSurveyPct(cid),XZ.askEchoPct(cid),XZ.askChatPct(cid)].join(','),
+        push:[XZ.dlAutoCfg(cid).pushPct, XZ.statusAutoCfg(cid).pushPct].join(','),
+        flag:localStorage.getItem('xz-prob-tune-20261226')
+      };
+    })()`);
+    ok('老档十六个标量迁到新默认（10,10,8,10,5 与 5,3,3,4,3）',
+      migProb.s === '10,10,8,10,5,5,3,3,4,3', JSON.stringify(migProb.s));
+    ok('反问/信件/推送八格迁到新默认（8,5,8,4 / 10,15 / 20,20）',
+      migProb.a === '8,5,8,4,10,15,20,20' && migProb.api === '8,5,8,4' && migProb.push === '20,20', JSON.stringify(migProb));
+    ok('嵌套对象也迁：主动开口 10/8、来信 35、外卖 15、敲门 6',
+      migProb.as.pct === 10 && migProb.as.grpPct === 8 && migProb.mail === 35 && migProb.wm === 15 && migProb.kn === 6,
+      JSON.stringify({as:migProb.as, mail:migProb.mail, wm:migProb.wm, kn:migProb.kn}));
+    ok('迁移记号置真', migProb.flag === '1', String(migProb.flag));
+    await ev(`(function(){ var b=XZ.behaviorOf(XZ.contactId()); b.quoteProb=30; b.asChat.pct=30; XZ.save(); if(XZ.flush) XZ.flush(); return 1; })()`);
+    await nav();
+    await ev(`(function(){try{XZ.splash.hide();}catch(e){}var b=document.getElementById('boot');if(b)b.classList.add('boot--out');var h=document.querySelector('.hello-x');if(h)h.click();return 1;})()`);
+    await sleep(220);
+    const migProb2 = await ev(`(function(){var cid=XZ.contactId(), s=XZ.settingsOf(cid); return {q:s.quoteProb, as:XZ.asCfg(cid).pct};})()`);
+    ok('迁过后手填 30 不再被改回（反向）', migProb2.q === 30 && migProb2.as === 30, JSON.stringify(migProb2));
+    await ev(`(function(){ var b=XZ.behaviorOf(XZ.contactId()); b.quoteProb=10; b.asChat.pct=10; XZ.save(); if(XZ.flush) XZ.flush(); return 1; })()`);
+    await sleep(140);
+
     /* ---------- [1] 读口 ---------- */
     console.log('\n[1] drawCoolMin / drawCoolMs');
     const read = await ev(`(function(){
@@ -334,13 +414,13 @@ function serve() {
       return {v:XZ.watchCfg().leakCoolMin};})()`);
     await sleep(160);
     ok('改回 0＝无冷却', leakBack.v === 0, JSON.stringify(leakBack));
-    /* 2026-12-24：引用别处的话 / 翻出旧对话转来 两条概率也能在回复设置里改（出厂 15／10） */
+    /* 2026-12-24／25：引用别处的话 / 翻出旧对话转来 两条概率也能在回复设置里改（出厂 5／2） */
     const probRow = await ev(`(function(){
       var a=document.querySelector('#stQuotePct'), b=document.querySelector('#stLeakPct');
       return {has:!!(a&&b), q:a?a.value:'', l:b?b.value:'', def:XZ.watchCfg().quotePct+'~'+XZ.watchCfg().leakPct};
     })()`);
-    ok('回复设置「监视」行里有引用/转来两条概率，出厂 15 / 10',
-      !!(probRow.has && probRow.q === '15' && probRow.l === '10' && probRow.def === '15~10'), JSON.stringify(probRow));
+    ok('回复设置「监视」行里有引用/转来两条概率，出厂 5 / 2',
+      !!(probRow.has && probRow.q === '5' && probRow.l === '2' && probRow.def === '5~2'), JSON.stringify(probRow));
     const probSet = await ev(`(function(){
       var a=document.querySelector('#stQuotePct'); a.value='3';
       a.dispatchEvent(new Event('change',{bubbles:true}));
@@ -353,12 +433,37 @@ function serve() {
       !!(probSet && probSet.q === 3 && probSet.l === 4 && probSet.uq === '3' && probSet.ul === '4'), JSON.stringify(probSet));
     const probBack = await ev(`(function(){
       var a=document.querySelector('#stQuotePct'); if(!a) return {ok:false};
-      a.value='15'; a.dispatchEvent(new Event('change',{bubbles:true}));
+      a.value='5'; a.dispatchEvent(new Event('change',{bubbles:true}));
       var b=document.querySelector('#stLeakPct'); if(!b) return {ok:false};
-      b.value='10'; b.dispatchEvent(new Event('change',{bubbles:true}));
-      return {ok:XZ.watchCfg().quotePct===15 && XZ.watchCfg().leakPct===10};})()`);
+      b.value='2'; b.dispatchEvent(new Event('change',{bubbles:true}));
+      return {ok:XZ.watchCfg().quotePct===5 && XZ.watchCfg().leakPct===2};})()`);
     await sleep(160);
-    ok('改回 15 / 10', !!(probBack && probBack.ok), JSON.stringify(probBack));
+    ok('改回 5 / 2', !!(probBack && probBack.ok), JSON.stringify(probBack));
+    /* 2026-12-25：回复设置里两条功能各有开启 / 关闭开关 */
+    const probSw = await ev(`(function(){
+      var qs=document.querySelector('#stQuoteOn'), ls=document.querySelector('#stLeakOn');
+      if(!qs||!ls) return null;
+      var out={ qOn:qs.checked, lOn:ls.checked };
+      qs.checked=false; qs.dispatchEvent(new Event('change',{bubbles:true}));
+      ls.checked=false; ls.dispatchEvent(new Event('change',{bubbles:true}));
+      out.off={ q:XZ.watchCfg().quoteOn, l:XZ.watchCfg().leakOn,
+        qDis:!!(document.querySelector('#stQuotePct')||{}).disabled,
+        lDis:!!(document.querySelector('#stLeakPct')||{}).disabled };
+      var qs2=document.querySelector('#stQuoteOn'), ls2=document.querySelector('#stLeakOn');
+      if(!qs2||!ls2) return {lost:true};
+      qs2.checked=true; qs2.dispatchEvent(new Event('change',{bubbles:true}));
+      ls2.checked=true; ls2.dispatchEvent(new Event('change',{bubbles:true}));
+      out.on={ q:XZ.watchCfg().quoteOn, l:XZ.watchCfg().leakOn,
+        qDis:!!(document.querySelector('#stQuotePct')||{}).disabled,
+        lDis:!!(document.querySelector('#stLeakPct')||{}).disabled };
+      return out;
+    })()`);
+    await sleep(180);
+    ok('回复设置「监视」行里两条功能各有开关，默认开',
+      !!(probSw && probSw.qOn === true && probSw.lOn === true), JSON.stringify(probSw));
+    ok('关掉后配置 false 且概率框置灰；再打开恢复（反向）',
+      !!(probSw && probSw.off && probSw.off.q === false && probSw.off.l === false && probSw.off.qDis && probSw.off.lDis &&
+        probSw.on && probSw.on.q === true && probSw.on.l === true && !probSw.on.qDis && !probSw.on.lDis), JSON.stringify(probSw));
     /* 2026-12-24：翻出 / 转来条数区间也能在回复设置里改 */
     const fwdRow = await ev(`(function(){
       var a=document.querySelector('#stFwdMin'), b=document.querySelector('#stFwdMax');

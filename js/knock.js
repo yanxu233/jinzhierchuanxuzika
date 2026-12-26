@@ -41,7 +41,7 @@
   if (!XZ) return;
 
   var LOG_KEY = 'xz-knock';
-  var DEF = { on: true, pct: 15, coolMin: 8, daily: 4 };
+  var DEF = { on: true, pct: 6, coolMin: 8, daily: 4 };
   var BEAT_MS = 75000;              /* 一直聊着时，多久掷一次 */
   var ACTIVE_MS = 8 * 60000;        /* 最近这么久里发过消息才算「在聊」 */
   var IGNORE_MS = 20 * 60000;       /* 被「等下」的那位，这么久内不再来敲 */

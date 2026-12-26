@@ -419,7 +419,7 @@
     var annivIn = null;
     try {
       XZ.annivOf(id).forEach(function (a) {
-        var g = XZ.annivDays(a.date);
+        var g = XZ.annivDays(a.date, a.yearly);
         /* 只认「今天」与「还有几天」；已经过去的那一天不算临近，
            否则任何一个旧纪念日都会常驻，「临近」就永远成立。 */
         if (g.kind === 'past') return;

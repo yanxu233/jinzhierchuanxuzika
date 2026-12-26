@@ -171,16 +171,16 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       var t=document.querySelector('.lt-title'),s=getComputedStyle(t,'::before');
       return {w:s.width,h:s.height,content:s.content};
     })()`);
-    ok('页标题左一枚 3×16 墨标', parseFloat(titleMark.w)===3 && parseFloat(titleMark.h)===16, JSON.stringify(titleMark));
+    ok('页名装饰竖标已撤（v539 归入全站 sans 页头）', titleMark.content === 'none' || titleMark.content === 'normal', JSON.stringify(titleMark));
     const paper = await ev(`(function(){
       var p=document.querySelector('.lt-scroll > .lt-paper'),s=getComputedStyle(p);
       var hd=getComputedStyle(p.querySelector('.lt-hd'));
       return {radius:s.borderTopLeftRadius,bg:s.backgroundColor,img:s.backgroundImage,blur:s.backdropFilter||s.webkitBackdropFilter,bt:hd.borderTopWidth,bb:hd.borderBottomWidth};
     })()`);
     ok('稿纸玻璃卡圆角 20px（不再是方角纸）', parseFloat(paper.radius) === 20, 'r='+paper.radius);
-    ok('稿纸是不透纸面 + 细高光渐变（不再透底模糊）', /linear-gradient/.test(paper.img) && paper.bg === 'rgb(255, 255, 255)' && !/blur/.test(paper.blur || ''), paper.bg + ' / ' + paper.img.slice(0,60));
+    ok('稿纸是半透纸白玻璃 + 细高光／环境灰渐变 + 背景模糊（v491/v539）', /linear-gradient/.test(paper.img) && /radial-gradient/.test(paper.img) && /0\.6[0-9]/.test(paper.bg) && /blur/.test(paper.blur || ''), paper.bg + ' / ' + paper.img.slice(0,80));
     /* DPR=2 下 1px 发丝 computed＝0.666667px，别按 1 全等（记忆里的坑） */
-    ok('抬头双线（上发丝＋下发丝）', parseFloat(paper.bt)>0.5 && parseFloat(paper.bb)>0.5, JSON.stringify({bt:paper.bt,bb:paper.bb}));
+    ok('抬头收成单条发丝线（上无框线、下 1px 发丝）', parseFloat(paper.bt) === 0 && parseFloat(paper.bb)>0.5, JSON.stringify({bt:paper.bt,bb:paper.bb}));
     /* 反向：摘掉 v222 段（把订口背景按回纯色）必须量不到竖线 */
     const noMargin = await ev(`(function(){
       var s=document.createElement('style');s.id='xz-paper-flat';
@@ -226,12 +226,12 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       var env=unread?unread.querySelector('.env'):null, er=env?env.getBoundingClientRect():null;
       var hm=document.querySelector('.lt-boxhd .t'), hmb=getComputedStyle(hm,'::before');
       return {uW:su&&su.width,uContent:su&&su.content,rContent:sr&&sr.content,uBg:su&&su.backgroundColor,rBg:sr&&sr.backgroundColor,
-        envW:er&&Math.round(er.width),hdW:hmb.width,hdH:hmb.height};
+        envW:er&&Math.round(er.width),hdW:hmb.width,hdH:hmb.height,hdContent:hmb.content};
     })()`);
     ok('列表不再有左侧装订线（::before 退场）', row.uContent === 'none' && row.rContent === 'none', JSON.stringify({u:row.uContent,r:row.rContent}));
     /* 未读/已读现在只靠标题字色与信封颜色分，不再画装订线 */
     ok('信封图标放大到 24px', row.envW===24, 'env='+row.envW);
-    ok('信箱题名前一枚 12×2 墨标', parseFloat(row.hdW)===12 && parseFloat(row.hdH)===2, JSON.stringify({w:row.hdW,h:row.hdH}));
+    ok('信箱题前横标已撤（v539 归入全站 sans 节标题）', row.hdContent === 'none' || row.hdContent === 'normal', JSON.stringify({c:row.hdContent,w:row.hdW,h:row.hdH}));
 
     /* ========== E 钩子全在 ========== */
     console.log('\n[E] 钩子与唯一发送钮');
@@ -260,7 +260,7 @@ const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'muse-views.css'), 'utf8')
       return {has:!!paper,bg:s?s.backgroundColor:'',img:s?s.backgroundImage:'',blur:s?s.backdropFilter||s.webkitBackdropFilter:'',radius:s?s.borderTopLeftRadius:'',
         signW:sg?sg.width:'none',waxTag:(paper&&paper.querySelector('.wax'))?paper.querySelector('.wax').tagName:''};
     })()`);
-    ok('读信纸同为不透纸面（细高光渐变，不再透底）', read.has && /linear-gradient/.test(read.img) && read.bg === 'rgb(255, 255, 255)' && !/blur/.test(read.blur), read.bg + ' / ' + read.img.slice(0,50));
+    ok('读信纸同为半透纸白玻璃 + 高光渐变 + 背景模糊（v491/v539）', read.has && /linear-gradient/.test(read.img) && /radial-gradient/.test(read.img) && /0\.6[0-9]/.test(read.bg) && /blur/.test(read.blur), read.bg + ' / ' + read.img.slice(0,70));
     ok('读信纸不吃旧方角（圆角玻璃卡）', parseFloat(read.radius) !== 4, 'r='+read.radius);
     /* 不存在的伪元素 width 返回 auto，不是 0 也不是 none */
     ok('读信落款没有签名线（作用域外）', isNaN(parseFloat(read.signW)), 'signW='+read.signW);

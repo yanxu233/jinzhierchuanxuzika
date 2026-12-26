@@ -335,7 +335,7 @@
          perm.askBack。频率与开关在提问记录页与回复设置「主动」组里都能改。
        · 反问卡就是同一副题卡（kind:'ask'＋ask.by:'ta'），选项可点；我答完 TA
          隔一两秒补一句（字卡库抽，抽不到落一句白话）。 */
-  var BACK_PCT = 15;
+  var BACK_PCT = 8;
   var REACT_LO = 900, REACT_HI = 2500;
   var BACK_REACTS = ['嗯，我记住了。', '原来是这样。', '好，我知道了。', '听你这么说，我挺高兴的。'];
   var reactTimers = {};
@@ -356,7 +356,7 @@
        · askTypes：{on,text,single}——每题被问回来时，可概率改成文字题；
          多选题在文字未命中时，可概率收成单选。只作用于 TA 问我，我发出去的题不换。
      两格都按人落 settings.byCid[cid]，出厂值在这里兜底。 */
-  var ASK_SURVEY_PCT = 10;
+  var ASK_SURVEY_PCT = 5;
   var ASK_TYPE_TEXT = 20, ASK_TYPE_SINGLE = 25;
   /* 答题时换题型（2026-12-24）：你发单选题 / 多选题给 TA，TA 作答前按概率换一种题型答。
        text＝改成文字题（单选/多选都可能）；multi＝单选题改多选答；single＝多选题收成单选答。
@@ -365,10 +365,10 @@
   /* 发出提问时当场反问（2026-12-04 第八轮）：你按下「发出这道题」那一刻，
      按这个概率让 TA 立刻问回来；命中后一半是「把你刚问的这道问回来」，
      另一半从历史/题型库的题池里随机抽。答完之后的自动反问（askBackPct）另算。 */
-  var ASK_ECHO_PCT = 15;
+  var ASK_ECHO_PCT = 8;
   var ECHO_SAME_PCT = 50;
   /* 正常聊天里 TA 回完一句也掷一次：闲聊频率高，出厂比「答完题」「发出时」低一档。 */
-  var ASK_CHAT_PCT = 8;
+  var ASK_CHAT_PCT = 4;
   function chatBackPct(cid) {
     var s = XZ.settingsOf ? XZ.settingsOf(cid) : ((XZ.data && XZ.data.settings) || {});
     var v = Number(s && s.askChatPct);

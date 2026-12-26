@@ -150,6 +150,9 @@ function ok(name, cond, extra) {
     await sleep(450);
     ok('日历标题带账本名（日程 · 翻日子）',
       await ev(`(function(){ var b=document.querySelector('.sheet-hd b'); return !!b && b.textContent === '日程 · 翻日子'; })()`));
+    /* 2026-12-26 默认「全部」档；先切回「日」档再量日期牌与 ‹ 翻页 */
+    await ev(`document.querySelector('#dsSpans .pf-span[data-s=day]').click()`);
+    await sleep(150);
     ok('日档日期牌带周几',
       await ev(`(function(){ var t=document.querySelector('#dsDay').textContent; return /周[一二三四五六日]/.test(t) && t.indexOf('26.') >= 0; })()`));
     ok('「回今天」收在日期牌这一行里',

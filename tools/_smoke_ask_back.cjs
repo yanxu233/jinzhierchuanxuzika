@@ -216,7 +216,7 @@ function ok(name, cond, extra) {
 
     /* ---------- [1] 出厂 ---------- */
     console.log('\n[1] 出厂：概率、权限、读写口');
-    ok('出厂概率 15', (await ev(`XZ.askBackPct()`)) === 15, String(await ev(`XZ.askBackPct()`)));
+    ok('出厂概率 8', (await ev(`XZ.askBackPct()`)) === 8, String(await ev(`XZ.askBackPct()`)));
     ok('权限行在（perm.askBack 出厂开）', (await ev(`XZ.PERMS.some(function(m){return m.id==='askBack';}) && XZ.permOn('askBack')`)) === true);
     ok('读写口在', (await ev(`typeof XZ.Ask.answer==='function' && typeof XZ.askBackPool==='function' && typeof XZ.askBackMark==='function' && typeof XZ.askBackMarkAll==='function' && typeof XZ.askBackSay==='function' && typeof XZ.askBackTextSet==='function'`)) === true);
 

@@ -61,11 +61,11 @@ function getJSON(p) {
   const core = fs.readFileSync(path.join(__dirname, '..', 'js', 'core.js'), 'utf8');
   ok('core 出厂 bubToy.on=true', /bubToy:\s*\{\s*on:\s*true\s*\}/.test(core));
   /* TA 吹泡泡（2026-12-05）：开关＋概率＋系统消息。 */
-  ok('core 出厂 taBubOn/taBubPct(15)，且进标量键', /taBubOn:\s*true/.test(core) && /taBubPct:\s*10/.test(core) && /'taBubOn',\s*'taBubPct'/.test(core));
+  ok('core 出厂 taBubOn/taBubPct(4)，且进标量键', /taBubOn:\s*true/.test(core) && /taBubPct:\s*4/.test(core) && /'taBubOn',\s*'taBubPct'/.test(core));
   ok('core 权限行 bubTa 读 taBubOn', /id:\s*'bubTa'/.test(core) && /key:\s*'taBubOn'/.test(core));
   /* 2026-12-06：频率（隔多久飘一次）与「为什么吹」。 */
   ok('core 出厂 bubGapMin=60，且进标量键', /bubGapMin:\s*60/.test(core) && /'bubGapMin'/.test(core));
-  ok('core 出厂 bubPct=100（出现概率），且进标量键', /bubPct:\s*100/.test(core) && /'bubPct'/.test(core));
+  ok('core 出厂 bubPct=35（出现概率），且进标量键', /bubPct:\s*35/.test(core) && /'bubPct'/.test(core));
   const bub = fs.readFileSync(path.join(__dirname, '..', 'js', 'bubbles.js'), 'utf8');
   ok('bubbles：taBlow／taMaybe／is-ta／系统消息', /function taBlow\(/.test(bub) && /function taMaybe\(/.test(bub) && /o\.ta \? ' is-ta'/.test(bub) && /XZ\.push\('system'/.test(bub) && /bubTa:\s*true/.test(bub));
   ok('bubbles：频率间隔＋原因＋吹气小团', /function gapMin\(/.test(bub) && /GAP_KEY/.test(bub) && /TA_WHY/.test(bub) && /function puff\(/.test(bub) && /refresh: refresh/.test(bub));
@@ -353,16 +353,16 @@ function getJSON(p) {
       if(p){ p.value='45'; p.dispatchEvent(new Event('change',{bubbles:true})); }
       var p2=document.querySelector('#stTaBubPct');
       out.after={pct:p2&&p2.value, stored:XZ.settingsOf(XZ.contactId()).taBubPct, api:XZ.Bubbles.taPct(XZ.contactId())};
-      if(q){ q.value='35'; q.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(q){ q.value='60'; q.dispatchEvent(new Event('change',{bubbles:true})); }
       var q2=document.querySelector('#stBubPct');
       out.showAfter={v:q2&&q2.value, stored:XZ.settingsOf(XZ.contactId()).bubPct, api:XZ.Bubbles.showPct(XZ.contactId())};
-      if(q2){ q2.value='100'; q2.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(q2){ q2.value='35'; q2.dispatchEvent(new Event('change',{bubbles:true})); }
       return out;
     })()`);
     ok('「TA 主动做的事」里有「TA 吹泡泡」一行，行尾一枚开关', tb0.row && /^(TA|他|她) 吹泡泡$/.test(tb0.name) && tb0.sw === true && tb0.swOn === true, tb0);
-    ok('出厂概率 10%', tb0.pct === '10', String(tb0.pct));
+    ok('出厂概率 4%', tb0.pct === '4', String(tb0.pct));
     ok('改概率真落账（按人存、API 同读）', tb0.after && tb0.after.stored === 45 && tb0.after.api === 45 && tb0.after.pct === '45', tb0.after);
-    ok('出现概率格出厂 100%，改 35 真落账', tb0.show === '100' && tb0.showAfter && tb0.showAfter.v === '35' && tb0.showAfter.stored === 35 && tb0.showAfter.api === 35, JSON.stringify(tb0));
+    ok('出现概率格出厂 35%，改 60 真落账', tb0.show === '35' && tb0.showAfter && tb0.showAfter.v === '60' && tb0.showAfter.stored === 60 && tb0.showAfter.api === 60, JSON.stringify(tb0));
     const tb1 = await ev(`(function(){
       var row=document.querySelector('.ta-row[data-ta="bubTa"]');
       var k=row.querySelector('.ta-k'); k.click();

@@ -135,6 +135,23 @@ let PORT = 0;
       '记录与统计在搜索聊天记录左边');
     pass(await ev(`(function(){var br=document.querySelector('.dw-top .dw-quickrow .dw-brand'),rd=document.querySelector('.dw-top .dw-quickrow .dw-qbtn[data-k="radio"]');if(!br||!rd)return false;var a=br.getBoundingClientRect(),b=rd.getBoundingClientRect();return a.width>0&&b.width>0&&Math.abs(a.top-b.top)<22&&a.right<=b.left+1&&b.left-a.right<24;})()`),
       '电台钮紧挨「序字卡」字标右侧（同一行）');
+    /* 2026-12-25 用户：「顶部四个功能按钮间距不对」——四枚钮等距（相邻间距一致） */
+    pass(await ev(`(function(){var q=document.querySelector('.dw-top .dw-quickrow');var bs=[].slice.call(q.querySelectorAll('.dw-qbtn'));var rs=bs.map(function(e){return e.getBoundingClientRect();});if(rs.length!==4)return false;var gaps=[];for(var i=1;i<rs.length;i++)gaps.push(+(rs[i].left-rs[i-1].right).toFixed(1));return rs.every(function(r){return Math.abs(r.top-rs[0].top)<=1;})&&Math.max.apply(null,gaps)-Math.min.apply(null,gaps)<=1&&gaps[0]>=8;})()`),
+      '顶部四枚功能钮等距排开（相邻间距一致，不再一宽一窄）');
+    /* 2026-12-25 用户：「侧边栏字卡库数量不对，没有把全部用户添加的字卡算入只算了大众字卡」 */
+    const cnt0 = await ev(`XZ.libCardTotal()`);
+    const cntProbe = await ev(`(function(){
+      var a=XZ.newGroup({name:'__cnt_mass',category:'主字卡',scope:'mass'});XZ.addCards(a.id,['数甲1','数甲2','数甲3']);
+      var b=XZ.newGroup({name:'__cnt_pub',category:'颜文字',scope:'public'});XZ.addCards(b.id,['数乙1','数乙2']);
+      var c=XZ.newGroup({name:'__cnt_own',category:'主字卡',scope:'own'});XZ.addCards(c.id,['数丙1']);
+      var d=XZ.newGroup({name:'__cnt_img',category:'表情包',scope:'public'});XZ.addCards(d.id,['数丁1','数丁2','数丁3','数丁4']);
+      return {ids:[a.id,b.id,c.id,d.id],tot:XZ.libCardTotal()};
+    })()`);
+    await ev(`XZ.openDrawer();1`); await sleep(280);
+    const rowCnt = await ev(`(function(){var e=document.querySelector('.drawer-item[data-k="cards"] .dw-rowinfo');return e?e.textContent:'';})()`);
+    pass(cntProbe.tot - cnt0 === 10 && rowCnt === cntProbe.tot + ' 张',
+      '侧边栏字卡库张数＝整库总张数（大众/公用/专属与全部分类都算入）', cnt0 + ' → ' + cntProbe.tot + '，行尾「' + rowCnt + '」');
+    await ev(`(function(){var ids=${JSON.stringify(cntProbe.ids)};ids.forEach(function(id){XZ.delGroup(id);});return 1;})()`);
     pass(await ev(`(function(){var b=document.querySelector('.dw-top .dw-quickrow .dw-brand');if(!b)return '';var n=b.querySelector('b'),v=b.querySelector('small');return (n?n.textContent:'')+'|'+(v?v.textContent:'');})()`) === '序字卡|v'+(await ev(`XZ.VERSION`)),
       '顶部快捷行最左写着「序字卡」与当前版本号');
     pass(await ev(`(function(){var br=document.querySelector('.dw-top .dw-quickrow .dw-brand'),sp=document.querySelector('.dw-top .dw-quickrow .dw-qbtn[data-k="spirit"]');if(!br||!sp)return false;var a=br.getBoundingClientRect(),b=sp.getBoundingClientRect();return a.width>0&&Math.abs(a.top+5-b.top-18)<22&&a.right<=b.left+1;})()`),

@@ -17,6 +17,8 @@
       mediaReply 空池兜底同口径；bubbleMedia 只认 emoji 时 kind:'sticker'、sticker=正文
    2. 运行期渲染：push 出来的大表情消息是 .msg-bubble.stk.big-emoji（64px、透明底、无模糊），
       小表情是 .msg-bubble.stk.thing（32px、有气泡底、不带 big-emoji）
+   2b. 带引用：大表情仍无气泡（bg 透明/圆角 0）＋上方引文签（自带底/圆角/12px），
+      小表情带引用仍是气泡底；两种形态收口（有气泡＝小，无气泡＝大）
    3. asSpeak 落账走同一口（大表情消息带 kind:'sticker' + big:1）
    4. 回复设置：大表情概率默认 30、改成 60 落当前联系人、别位仍是 30、改回 30；
       模式三档（按概率／总是大表情／总是小表情）点击落账、摘要跟着换、别位仍按概率；
@@ -97,17 +99,27 @@ function serve() {
     /if \(isBig\) ex\.big = 1;/.test(coreSrc));
   ok('bubbleMedia 的 emoji 分支受表情包功能闸并走 taEmojiMed',
     /if \(stkOn && hit\('emojiProb', 8, 'mediaWhole'\) && \(t = textOf\('emoji'\)\)\)\s*\n\s*return taEmojiMed\(t, s\);/.test(coreSrc));
-  ok('mediaReply 空池兜底的 emoji 分支同样受闸并走 taEmojiMed',
+  ok('mediaReply 空池兜底的 emoji 分支同样受闸并走 taEmojiMed（emoji 概率 0＝从不也兜底不出）',
     /var s2 = XZ\.settingsOf\(who\)/.test(coreSrc) &&
-    /if \(stkOn2 && \(t = textOf\('emoji'\)\)\)\s*\n\s*return taEmojiMed\(t, s2\);/.test(coreSrc));
+    /var emojiOff = ep2 != null && ep2 !== '' && Math\.round\(\+ep2 \|\| 0\) <= 0;/.test(coreSrc) &&
+    /if \(stkOn2 && !emojiOff && \(t = textOf\('emoji'\)\)\)\s*\n\s*return taEmojiMed\(t, s2\);/.test(coreSrc));
   ok('回复设置有大表情概率输入框与按人落账接线',
     /id="stBigEmoji"/.test(appSrc) &&
     /stBigEmoji:\s*'bigEmojiProb'/.test(appSrc) &&
     /大表情概率<small>/.test(appSrc));
-  ok('回复设置有大表情模式三档（按概率／总是大表情／总是小表情）',
-    /id: 'stBigEmojiMode'/.test(appSrc) &&
-    /\{ v: 'prob', n: '按概率' \}, \{ v: 'big', n: '总是大表情' \}, \{ v: 'small', n: '总是小表情' \}/.test(appSrc) &&
-    /taS\(\)\.bigEmojiMode = \(v === 'big' \|\| v === 'small'\) \? v : 'prob'/.test(appSrc));
+  ok('回复设置有大表情模式主档两枚（按概率／固定大小）＋固定后子档（小表情／大表情），收在展开区',
+    /var TA_BIG_EMOJI_MODE_OPTS = \[/.test(appSrc) &&
+    /\{ v: 'prob', n: '按概率' \},\s*\n\s*\{ v: 'fixed', n: '固定大小' \}/.test(appSrc) &&
+    /inBody: true, label: 'emoji 大小模式'/.test(appSrc) &&
+    /return \(m === 'big' \|\| m === 'small'\) \? 'fixed' : 'prob'/.test(appSrc) &&
+    /class="row stack ta-emoji-mode"[\s\S]*?id="stBigEmojiMode"[\s\S]*?id="stBigEmojiFixed"/.test(appSrc) &&
+    /data-v="small"[\s\S]{0,120}小表情[\s\S]{0,120}data-v="big"[\s\S]{0,120}大表情/.test(appSrc));
+  ok('固定模式时「大表情概率」整行收起、固定子档露出（paintSegs 同步 hidden）',
+    /id="stBigEmojiRow"/.test(appSrc) &&
+    /id="stBigEmojiFixedRow"/.test(appSrc) &&
+    /var isBigFixed = !!\(taS\(\)\.bigEmojiMode === 'big' \|\| taS\(\)\.bigEmojiMode === 'small'\);/.test(appSrc) &&
+    /if \(bmRow\) bmRow\.hidden = isBigFixed;/.test(appSrc) &&
+    /if \(fixRow\) fixRow\.hidden = !isBigFixed;/.test(appSrc));
   ok('「整条换成图或语音」摘要按模式显示（总是大 / 总是小 / N%）',
     /var b = m === 'big' \? '总是大' : \(m === 'small' \? '总是小'/.test(appSrc) &&
     /' · 大表情 ' \+ b/.test(appSrc));
@@ -117,9 +129,16 @@ function serve() {
     enSrc.indexOf("'总是大表情': 'Always big'") >= 0 &&
     enSrc.indexOf("'总是小表情': 'Always small'") >= 0 &&
     enSrc.indexOf("'联系人发 emoji 的模式': 'Their emoji style'") >= 0 &&
+    enSrc.indexOf("'emoji 大小模式': 'Emoji size mode'") >= 0 &&
+    enSrc.indexOf("'按概率＝每次发 emoji 按下面的大表情概率掷；总是大表情／总是小表情＝关闭随机，这一位发 emoji 固定只用这一种':") >= 0 &&
     enSrc.indexOf("'TA 发 emoji 时，按此概率发成不带气泡的大表情；其余是气泡里的小表情；0＝总是小表情；仅「按概率」模式生效'") >= 0);
   ok('TA 撤回仍能挑中文字表情消息（kind:sticker 进撤回任选）',
     /m\.kind === 'voice' \|\| m\.kind === 'sticker'/.test(cxSrc));
+  const cssSrc = src('css/muse-views.css');
+  ok('CSS v538：大表情带引用仍无气泡（透明底/圆角 0）＋引文签（自带底/圆角）',
+    /v538/.test(cssSrc) &&
+    /\.cx \.msg \.msg-bubble\.stk\.big-emoji\.has-quote\{[\s\S]{0,500}background:transparent!important;[\s\S]{0,300}border-radius:0!important/.test(cssSrc) &&
+    /\.cx \.msg \.msg-bubble\.stk\.big-emoji\.has-quote \.msg-quote\{[\s\S]{0,500}border-radius:12px;[\s\S]{0,300}font-size:12px/.test(cssSrc));
 
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
   const web = await serve();
@@ -253,6 +272,18 @@ function serve() {
     const mrSmall = await runMed('mr', 30, [0.5]);
     ok('mediaReply 空池兜底同口径：>=30 → 小表情', !!mrSmall && mrSmall.kind === 'sticker' && !mrSmall.big, JSON.stringify(mrSmall));
 
+    const mrZero = await ev(`(function(){
+      var cid = XZ.contactId();
+      var s = XZ.behaviorOf(cid);
+      s.emojiProb = 0; s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0;
+      var oPick = XZ.pickCatAt;
+      XZ.pickCatAt = function(cat){ return cat === 'emoji' ? { card: '🙂', book: 'public', gid: '' } : null; };
+      var mr;
+      try { mr = XZ.mediaReply(cid, cid); } finally { XZ.pickCatAt = oPick; }
+      return JSON.stringify({ mr: mr ? { text: mr.text, big: mr.extra && mr.extra.big } : null });
+    })()`);
+    ok('emoji 概率 0＝从不：空字池兜底也不发 emoji', /"mr":null/.test(mrZero), mrZero);
+
     /* 固定模式：关闭随机，只认模式——概率填 0 也发大表情，填 100 也只发小表情；
        且不再耗大表情那枚骰子（bubbleMedia 只掷 emojiProb 一次 / mediaReply 0 次）。 */
     const bmForceBig = await runMed('bm', 0, [0.01], 'big');
@@ -319,6 +350,59 @@ function serve() {
       !!dom.small && dom.small.cls.indexOf('big-emoji') < 0 && dom.small.fs === '32px' &&
       !/rgba\(0, 0, 0, 0\)|transparent/.test(dom.small.bg), JSON.stringify(dom.small));
 
+    console.log('\n[2b] 带引用：大表情仍无气泡＋上方引文签，小表情仍是气泡');
+    await ev(`(function(){
+      var cid = XZ.contactId();
+      var c = XZ.chat(cid);
+      c.msgs.length = 0;
+      XZ.push('ta', '🙂', { kind: 'sticker', sticker: '🙂', big: 1, mtag: 'qbig',
+        quote: { from: 'me', text: '量具引用原话' } }, cid);
+      XZ.push('ta', '🌙', { kind: 'sticker', sticker: '🌙', mtag: 'qsmall',
+        quote: { from: 'me', text: '量具引用原话' } }, cid);
+      XZ.touch();
+    })()`);
+    await sleep(600);
+    const qdom = await ev(`(function(){
+      function info(b){
+        if (!b) return null;
+        var st = getComputedStyle(b);
+        var q = b.querySelector('.msg-quote');
+        var qs = q ? getComputedStyle(q) : null;
+        var qr = q ? q.getBoundingClientRect() : null;
+        var br = b.getBoundingClientRect();
+        return { cls: b.className, fs: st.fontSize, bg: st.backgroundColor,
+          bgi: st.backgroundImage, bf: st.backdropFilter || st.webkitBackdropFilter || '',
+          radius: st.borderRadius, pad: st.padding, dir: st.flexDirection,
+          qFound: !!q, qText: q ? q.textContent : '',
+          qBg: qs ? qs.backgroundColor : '', qRadius: qs ? qs.borderRadius : '',
+          qFs: qs ? qs.fontSize : '', qPad: qs ? qs.padding : '',
+          qAbove: !!(q && qr && qr.bottom <= br.top + br.height && qr.top < qr.bottom) };
+      }
+      return {
+        big: info(document.querySelector('#chatList .msg-bubble.stk.big-emoji.has-quote')),
+        small: info(document.querySelector('#chatList .msg-bubble.stk.thing.has-quote:not(.big-emoji)'))
+      };
+    })()`);
+    ok('带引用的大表情：仍 .big-emoji.has-quote、64px、透明底、无圆角内距（不是气泡）',
+      !!qdom.big && /big-emoji/.test(qdom.big.cls) && /has-quote/.test(qdom.big.cls) &&
+      qdom.big.fs === '64px' && /rgba\(0, 0, 0, 0\)|transparent/.test(qdom.big.bg) &&
+      (qdom.big.bgi === 'none' || qdom.big.bgi === '') && qdom.big.radius === '0px' &&
+      qdom.big.pad === '0px' && (qdom.big.bf === 'none' || qdom.big.bf === ''),
+      JSON.stringify(qdom.big));
+    ok('大表情的引用画成上方引文签：.msg-quote 在、自带底/12px 圆角/12px 字、文字完整',
+      !!qdom.big && qdom.big.qFound && /量具引用原话/.test(qdom.big.qText) &&
+      !/rgba\(0, 0, 0, 0\)|transparent/.test(qdom.big.qBg) && qdom.big.qRadius === '12px' &&
+      qdom.big.qFs === '12px',
+      JSON.stringify({ qBg: qdom.big && qdom.big.qBg, qRadius: qdom.big && qdom.big.qRadius, qFs: qdom.big && qdom.big.qFs }));
+    ok('带引用的小表情仍是有气泡的小 emoji（32px、气泡底非透明、圆角非 0）',
+      !!qdom.small && qdom.small.fs === '32px' && !/rgba\(0, 0, 0, 0\)|transparent/.test(qdom.small.bg) &&
+      qdom.small.radius !== '0px' && qdom.small.qFound && qdom.small.qRadius !== '12px',
+      JSON.stringify(qdom.small));
+    ok('两种视觉形态收口：大 emoji 无气泡、小 emoji 有气泡（带引用也一样）',
+      !!qdom.big && !!qdom.small &&
+      /rgba\(0, 0, 0, 0\)|transparent/.test(qdom.big.bg) &&
+      !/rgba\(0, 0, 0, 0\)|transparent/.test(qdom.small.bg));
+
     console.log('\n[3] asSpeak 落账走同一口');
     const speak = await ev(`(function(){
       var cid = XZ.contactId();
@@ -339,57 +423,100 @@ function serve() {
     ok('asSpeak 落出 kind:sticker + big:1 的大表情消息',
       !!speak && speak.from === 'ta' && speak.kind === 'sticker' && speak.big === 1 && speak.text === '🙂', JSON.stringify(speak));
 
-    console.log('\n[4] 回复设置：大表情概率行、模式三档与按人落账');
+    console.log('\n[4] 回复设置：大表情概率行、两档模式（按概率／固定大小＋小/大子档）与按人落账');
     const ui = await ev(`(function(){
       var cid = XZ.contactId();
       XZ.behaviorOf(cid).bigEmojiProb = 30;
       XZ.behaviorOf(cid).bigEmojiMode = 'prob';
       XZ.openReplySettings();
+      var mrow = document.querySelector('.ta-row[data-ta="media"]');
+      var mhead = mrow ? mrow.querySelector('.ta-k') : null;
+      if (mhead) mhead.click();
       var el = document.querySelector('#stBigEmoji');
       var before = el ? el.value : null;
       var rowTxt = el ? el.closest('.row').textContent : '';
+      var seg = document.querySelector('#stBigEmojiMode');
+      var segInBody = !!(seg && seg.closest('.ta-body'));
+      var probRow = document.querySelector('#stBigEmojiRow');
+      var fixRow = document.querySelector('#stBigEmojiFixedRow');
+      var fixSeg = document.querySelector('#stBigEmojiFixed');
+      var probShown0 = probRow ? !probRow.hidden : null;
+      var fixShown0 = fixRow ? !fixRow.hidden : null;
       if (el) { el.value = '60'; el.dispatchEvent(new Event('change')); }
       var now = XZ.behaviorOf(cid).bigEmojiProb;
       var eff = XZ.settingsOf(cid).bigEmojiProb;
       var other = XZ.settingsOf('__other__').bigEmojiProb;
       if (el) { el.value = '30'; el.dispatchEvent(new Event('change')); }
       var back = XZ.behaviorOf(cid).bigEmojiProb;
-      /* 模式三档：分段钮在行上，点哪枚写 bigEmojiMode，摘要跟着换 */
-      var seg = document.querySelector('#stBigEmojiMode');
       var opts = seg ? Array.from(seg.querySelectorAll('button')).map(function(b){ return b.textContent; }) : [];
       var on0 = seg ? (seg.querySelector('button.on') || {}).textContent : '';
       var sumEl = document.querySelector('.ta-row[data-ta="media"] .ta-sum');
-      function click(m){ var b = seg ? seg.querySelector('button[data-v="' + m + '"]') : null; if (b) b.click(); }
-      click('big');
+      function click(){ var b = seg ? seg.querySelector('button[data-v="fixed"]') : null; if (b) b.click(); }
+      function clickFix(v){ var b = fixSeg ? fixSeg.querySelector('button[data-v="' + v + '"]') : null; if (b) b.click(); }
+      function clickProb(){ var b = seg ? seg.querySelector('button[data-v="prob"]') : null; if (b) b.click(); }
+      click();
+      var mFixed = XZ.behaviorOf(cid).bigEmojiMode;
+      var sumFixed = sumEl ? sumEl.textContent : '';
+      var probShownFixed = probRow ? !probRow.hidden : null;
+      var fixShownFixed = fixRow ? !fixRow.hidden : null;
+      var fixOpts = fixSeg ? Array.from(fixSeg.querySelectorAll('button')).map(function(b){ return b.textContent; }) : [];
+      var fixOnFixed = fixSeg ? (fixSeg.querySelector('button.on') || {}).textContent : '';
+      clickFix('big');
       var mBig = XZ.behaviorOf(cid).bigEmojiMode;
       var sumBig = sumEl ? sumEl.textContent : '';
-      click('small');
+      var fixOnBig = fixSeg ? (fixSeg.querySelector('button.on') || {}).textContent : '';
+      clickFix('small');
       var mSmall = XZ.behaviorOf(cid).bigEmojiMode;
       var sumSmall = sumEl ? sumEl.textContent : '';
-      click('prob');
+      var fixOnSmall = fixSeg ? (fixSeg.querySelector('button.on') || {}).textContent : '';
+      clickProb();
       var mProb = XZ.behaviorOf(cid).bigEmojiMode;
       var sumProb = sumEl ? sumEl.textContent : '';
+      var probShownProb = probRow ? !probRow.hidden : null;
+      var fixShownProb = fixRow ? !fixRow.hidden : null;
       var otherMode = XZ.settingsOf('__other__').bigEmojiMode;
+      XZ.behaviorOf(cid).bigEmojiMode = 'prob';
+      XZ.behaviorOf(cid).bigEmojiProb = 60;
+      click();
+      var mFixed60 = XZ.behaviorOf(cid).bigEmojiMode;
       XZ.behaviorOf(cid).bigEmojiProb = 30;
       XZ.behaviorOf(cid).bigEmojiMode = 'prob';
       XZ.closeSheet();
       return { before: before, rowTxt: rowTxt, now: now, eff: eff, other: other, back: back,
-        opts: opts, on0: on0, mBig: mBig, sumBig: sumBig, mSmall: mSmall, sumSmall: sumSmall,
-        mProb: mProb, sumProb: sumProb, otherMode: otherMode };
+        opts: opts, on0: on0, mFixed: mFixed, sumFixed: sumFixed,
+        fixOpts: fixOpts, fixOnFixed: fixOnFixed, mBig: mBig, sumBig: sumBig, fixOnBig: fixOnBig,
+        mSmall: mSmall, sumSmall: sumSmall, fixOnSmall: fixOnSmall,
+        mProb: mProb, sumProb: sumProb, otherMode: otherMode, mFixed60: mFixed60,
+        segInBody: segInBody,
+        probShown0: probShown0, fixShown0: fixShown0,
+        probShownFixed: probShownFixed, fixShownFixed: fixShownFixed,
+        probShownProb: probShownProb, fixShownProb: fixShownProb };
     })()`);
     ok('回复设置里有「大表情概率」行，默认 30',
       ui.before === '30' && /大表情概率/.test(ui.rowTxt) && /不带气泡的大表情/.test(ui.rowTxt), JSON.stringify(ui));
     ok('改成 60：当前联系人落账（别位仍 30）', ui.now === 60 && ui.eff === 60 && ui.other === 30, JSON.stringify(ui));
     ok('改回 30：按人值跟着回来', ui.back === 30, String(ui.back));
-    ok('模式三档齐：按概率／总是大表情／总是小表情，默认按概率点亮',
-      ui.opts.join('|') === '按概率|总是大表情|总是小表情' && ui.on0 === '按概率', JSON.stringify({ opts: ui.opts, on0: ui.on0 }));
-    ok('点「总是大表情」：bigEmojiMode=big、摘要写「总是大」',
-      ui.mBig === 'big' && /大表情 总是大/.test(ui.sumBig), JSON.stringify({ m: ui.mBig, s: ui.sumBig }));
-    ok('点「总是小表情」：bigEmojiMode=small、摘要写「总是小」',
-      ui.mSmall === 'small' && /大表情 总是小/.test(ui.sumSmall), JSON.stringify({ m: ui.mSmall, s: ui.sumSmall }));
-    ok('点回「按概率」：bigEmojiMode=prob、摘要写 30%，别位仍按概率',
-      ui.mProb === 'prob' && /大表情 30%/.test(ui.sumProb) && ui.otherMode === 'prob',
-      JSON.stringify({ m: ui.mProb, s: ui.sumProb, other: ui.otherMode }));
+    ok('模式主档只有两枚：按概率／固定大小，默认按概率点亮、固定子档藏起；收在展开区',
+      ui.opts.join('|') === '按概率|固定大小' && ui.on0 === '按概率' && ui.segInBody === true &&
+      ui.fixOpts.join('|') === '小表情|大表情' && ui.probShown0 === true && ui.fixShown0 === false,
+      JSON.stringify({ opts: ui.opts, on0: ui.on0, fixOpts: ui.fixOpts, segInBody: ui.segInBody,
+        probShown0: ui.probShown0, fixShown0: ui.fixShown0 }));
+    ok('点「固定大小」：落成固定档（30% 默认小表情）、露出小/大子档并收起概率行',
+      ui.mFixed === 'small' && ui.fixOnFixed === '小表情' &&
+      ui.probShownFixed === false && ui.fixShownFixed === true && /大表情 总是小/.test(ui.sumFixed),
+      JSON.stringify({ m: ui.mFixed, on: ui.fixOnFixed, p: ui.probShownFixed, f: ui.fixShownFixed, s: ui.sumFixed }));
+    ok('子档点「大表情」：bigEmojiMode=big、摘要写「总是大」、子档点亮大表情',
+      ui.mBig === 'big' && /大表情 总是大/.test(ui.sumBig) && ui.fixOnBig === '大表情',
+      JSON.stringify({ m: ui.mBig, s: ui.sumBig, on: ui.fixOnBig }));
+    ok('子档点「小表情」：bigEmojiMode=small、摘要写「总是小」、子档点亮小表情',
+      ui.mSmall === 'small' && /大表情 总是小/.test(ui.sumSmall) && ui.fixOnSmall === '小表情',
+      JSON.stringify({ m: ui.mSmall, s: ui.sumSmall, on: ui.fixOnSmall }));
+    ok('点回「按概率」：bigEmojiMode=prob、摘要写 30%、概率行回来/子档收起，别位仍按概率',
+      ui.mProb === 'prob' && /大表情 30%/.test(ui.sumProb) &&
+      ui.probShownProb === true && ui.fixShownProb === false && ui.otherMode === 'prob',
+      JSON.stringify({ m: ui.mProb, s: ui.sumProb, p: ui.probShownProb, f: ui.fixShownProb, other: ui.otherMode }));
+    ok('概率 ≥50 时切固定档默认落大表情（不硬编码小）',
+      ui.mFixed60 === 'big', String(ui.mFixed60));
 
     ok('全程无页面异常', errors.length === 0, errors.slice(0, 3).join(' | '));
   } finally {

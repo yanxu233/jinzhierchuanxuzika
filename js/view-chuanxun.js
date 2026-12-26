@@ -612,20 +612,40 @@
     if (o.kind === 'fwd') { delete o.fwd; o.text = '[转发] ' + (((m.fwd && m.fwd.items) || []).length || 0) + ' 条消息'; }
     return o;
   }
+  /* 图消息的提要/缩略图素材（2026-12-25 用户报「翻出旧对话里其实点开【图片】里还有文字消息，
+     但是卡片里不显示全」）：图文并发（kind:'image' + m.text）只抄 quotePayloadOf 的
+     「[图片]」占位会把正文丢掉；快照与提要卡都从原消息补回正文，并认多图清单 m.imgs 第一张。 */
+  function fwdImagePreviewOf(m, fallbackText) {
+    var text = fallbackText || '', img = '', inline = '';
+    if (!m || (m.kind || '') !== 'image') return { text: text, img: img, inline: inline };
+    var cap = typeof m.text === 'string' ? m.text.trim() : '';
+    if (cap && cap !== '[图片]') text = cap + ' [图片]';
+    else if (!text) text = '[图片]';
+    img = m.media || ''; inline = m.inline || '';
+    if (!img && !inline && Array.isArray(m.imgs) && m.imgs.length) {
+      var f = m.imgs[0];
+      if (f && typeof f === 'object') { img = f.k || ''; inline = f.in || ''; }
+      else if (typeof f === 'string') img = f;
+    }
+    return { text: text, img: img, inline: inline };
+  }
   /* 转发卡里的一行快照：名字此刻取（转出去以后源会话删了也读得懂），
      原消息载荷留在 it.m，画图/卡片时交给原生渲染器。 */
   function fwdSnapshotOf(cid, m) {
     var p = quotePayloadOf(m) || { text: '' };
+    var pv = fwdImagePreviewOf(m, p.text || '');
+    if (!pv.img && p.img) pv.img = p.img;
+    if (!pv.inline && p.inline) pv.inline = p.inline;
     var it = {
       who: quoteWhoOf(cid, m),
-      text: p.text || '',
+      text: pv.text,
       kind: m.kind || '',
       t: m.t || Date.now(),
       m: fwdNativeOf(cid, m)
     };
-    if (p.img) it.img = p.img;
+    if (pv.img) it.img = pv.img;
     /* inline 只在没有钥匙时留，且别把几百 KB 的 dataURL 复制进另一条消息 */
-    if (!p.img && p.inline && p.inline.length <= 200000) it.inline = p.inline;
+    if (!pv.img && pv.inline && pv.inline.length <= 200000) it.inline = pv.inline;
     return it;
   }
   /* 源消息本身是一张转发卡时，把它里面的条目**摊平**带过去（2026-12-09 用户报
@@ -712,6 +732,7 @@
     if (!scX && !(sameBook && scH)) return null;
     if (!XZ.permOn('quote', by)) return null;
     var c = XZ.watchCfg();
+    if (c.quoteOn === false) return null;
     if (!(c.quotePct > 0) || Math.random() * 100 >= c.quotePct) return null;
     /* 与转来共用一条冷却钟：别一口气把别处的料全搬过来。 */
     if (!forceCid && XZ.watchLeakReady && !XZ.watchLeakReady(by)) return null;
@@ -849,6 +870,7 @@
     var scH = !!(XZ.watchScopeOn && XZ.watchScopeOn(by, 'history'));
     if (!scX && !scH) return null;
     var c = XZ.watchCfg();
+    if (c.leakOn === false) return null;
     if (!force) {
       if (!(c.leakPct > 0) || Math.random() * 100 >= c.leakPct) return null;
       if (!XZ.watchLeakReady || !XZ.watchLeakReady(by)) return null;
@@ -1224,7 +1246,7 @@
      补发不为答复另画卡，就是一条普通气泡。 */
   function taMaybeRecall(cid, s) {
     if (!XZ.permOn('recall', cid)) return;
-    var rp = s.rcProb == null ? 25 : s.rcProb;
+    var rp = s.rcProb == null ? 8 : s.rcProb;
     if (!(rp > 0) || Math.random() * 100 >= rp) return;
     var msgs = XZ.chat(cid).msgs;
     var target = null;
@@ -1332,7 +1354,7 @@
     if (callFastReply(cid)) delay = Math.min(delay, 600 + Math.random() * 1400);
     if (emptyText) delay = Math.min(delay, 1200);
     /* 群聊不掷整群那一次「已读不回」（群里说不出是谁已读）；单聊照旧。 */
-    var rnBase = isG ? 0 : (s.rnOn !== false ? Math.max(0, Math.min(100, s.rnProb == null ? 20 : s.rnProb)) : 0);
+    var rnBase = isG ? 0 : (s.rnOn !== false ? Math.max(0, Math.min(100, s.rnProb == null ? 10 : s.rnProb)) : 0);
     var forced = !rearm && !isG && streakN(cid) > 0 && !(rnBase >= 100);
     if (forced) delay = Math.min(delay, 45000);
     var dice = rearm ? obj.dice === true : (!forced && !isG);
@@ -1344,7 +1366,7 @@
        不能先演翻卡，到点却变成已读不回或拍一拍。老档/补钟没有这格时下面仍会现掷。 */
     var poke = false;
     if (!isG && silentKind !== 'rn' && XZ.permOn('poke', cid)) {
-      var ppPlan = s.pokeProb == null ? 10 : s.pokeProb;
+      var ppPlan = s.pokeProb == null ? 5 : s.pokeProb;
       poke = ppPlan > 0 && Math.random() * 100 < ppPlan;
     }
 
@@ -1599,7 +1621,7 @@
          拍一拍是换掉这一轮，不是多加一条）。
          群里不掷这枚（2026-11-21）：「TA 拍了拍我」在群里说不出主语，
          拍一拍成员走消息头像点开那套（pokeSender 那条线，见列表点击分发）。 */
-      var pp = s.pokeProb == null ? 10 : s.pokeProb;
+      var pp = s.pokeProb == null ? 5 : s.pokeProb;
       var pokeHit = planned && typeof planned.poke === 'boolean'
         ? planned.poke
         : (!isG && XZ.permOn('poke', cid) && pp > 0 && Math.random() * 100 < pp);
@@ -1696,12 +1718,12 @@
         if (!wdAuto && primary && watchGroupLeakOf(cid, primary) === primary) pendQuote = watchLeakQuote(cid, null, { by: primary });
       } else if (!wdAuto && XZ.watchAlways && XZ.watchAlways(cid)) pendQuote = watchLeakQuote(cid);
       if (!pendQuote) {
-        var qp = s.quoteProb == null ? 30 : s.quoteProb;
+        var qp = s.quoteProb == null ? 10 : s.quoteProb;
         if (XZ.permOn('quote', cid) && qp > 0 && Math.random() * 100 < qp) {
           /* 引谁的话（2026-12-11）：先按 quoteSelfProb 掷「引自己刚说的」，
              没中／自己还没话可引才回头引我最近一句。两份载荷形状一致，
              区别只在 from（'ta' 的署名由 quoteWho 现拼，群里带 sender）。 */
-          var sp = s.quoteSelfProb == null ? 15 : s.quoteSelfProb;
+          var sp = s.quoteSelfProb == null ? 10 : s.quoteSelfProb;
           var qt = (sp > 0 && Math.random() * 100 < sp) ? taQuoteSelfOf(cid, isG ? primary : '') : null;
           if (!qt) {
             var qm = taQuoteOf(cid);
@@ -2971,7 +2993,6 @@
         '<div class="cx-cardsearch" id="cxCardSearch" hidden>' +
         '<div class="cx-cardsearch-mask" data-cardsearch="close"></div>' +
         '<section class="cx-cardsearch-panel" role="dialog" aria-modal="true" aria-label="联系人正在翻字卡">' +
-        '<div class="cxcs-grip" aria-hidden="true"></div>' +
         '<header class="cxcs-head">' +
         '<span class="cxcs-ava" id="cxCardSearchAva" aria-hidden="true"></span>' +
         '<div class="cxcs-title"><b id="cxCardSearchName"></b><small id="cxCardSearchMeta">在能抽到的字卡里找一句</small></div>' +
@@ -6041,22 +6062,48 @@
                 (gNoN <= 0 ? '拒收' : (gNoN === 1 ? '还是不收' : '真的不收')) +
                 '</button></div>'
               : '';
-            /* 拆礼物仪式（2026-12-24）：TA 送的新礼带 wrap:1，先包成一张纸包，
+            /* 拆礼物仪式（2026-12-24）：TA 送的新礼按 wrapPct 掷中才带 wrap:1，
+               先包成一张随机配色的纸包（底纹/装饰贴纸/丝带由 wrapStyle 定）；
                三条模糊线索从品类派生；点「拆开看看」写 unwrapped 进 payload 后重画，
-               露出下面的礼物与拒收键。老档/我送的/量具夹具不带 wrap，一律照旧直出。 */
-            var gWrap = (gPend && m.from !== 'me' && gft.wrap && !gft.unwrapped)
-              ? '<div class="gift-wrap"><div class="gift-wrap-paper" aria-hidden="true">' +
-                '<span class="gift-wrap-ribbon"></span><span class="gift-wrap-bow"></span></div>' +
+               露出下面的礼物与拒收键。老档 wrap:1 没有 wrapStyle 的按名字算稳定样式；
+               我送的/没掷中包装的卡不带 wrap，照旧直出。 */
+            var gWrap = '';
+            if (gPend && m.from !== 'me' && gft.wrap && !gft.unwrapped) {
+              var wst = XZ.giftWrapStyleOf ? XZ.giftWrapStyleOf(gft)
+                : { p: 0, pat: 'dots', rib: 'cross', deco: ['🎀', '✨'] };
+              var wvars = XZ.giftWrapVars ? XZ.giftWrapVars(wst) : '';
+              var wcls = XZ.giftWrapCls ? XZ.giftWrapCls(wst) : 'gw-pat-dots gw-rib-cross';
+              var wdeco = (wst.deco || []).map(function (e, i) {
+                return '<span class="gw-deco gw-deco-' + (i + 1) + '" aria-hidden="true">' + XZ.esc(e) + '</span>';
+              }).join('');
+              gWrap = '<div class="gift-wrap ' + wcls + '" style="' + XZ.esc(wvars) + '">' +
+                '<div class="gift-wrap-pattern" aria-hidden="true"></div>' +
+                '<div class="gift-wrap-deco" aria-hidden="true">' + wdeco + '</div>' +
+                '<div class="gift-wrap-paper" aria-hidden="true">' +
+                '<svg class="gw-box" viewBox="0 0 72 72" focusable="false">' +
+                '<ellipse cx="36" cy="64" rx="21" ry="4" fill="rgba(60,30,30,.12)"/>' +
+                '<rect x="15" y="31" width="42" height="28" rx="6" fill="var(--gw-accent2)"/>' +
+                '<rect x="15" y="31" width="42" height="12" rx="6" fill="rgba(255,255,255,.12)"/>' +
+                '<rect x="11" y="21" width="50" height="14" rx="6" fill="var(--gw-accent)"/>' +
+                '<rect x="11" y="21" width="50" height="5" rx="2.5" fill="rgba(255,255,255,.2)"/>' +
+                '<rect class="gw-box-h" x="11" y="25" width="50" height="6" fill="#fffbf3" opacity=".92"/>' +
+                '<rect class="gw-box-v" x="31" y="21" width="10" height="38" fill="#fffbf3" opacity=".92"/>' +
+                '<path d="M36 23C29 11 17 12 19 19.5 20.5 24.5 29 24 36 23Z" fill="#fffbf3" opacity=".96"/>' +
+                '<path d="M36 23C43 11 55 12 53 19.5 51.5 24.5 43 24 36 23Z" fill="#fffbf3" opacity=".96"/>' +
+                '<circle cx="36" cy="23" r="4" fill="var(--gw-accent2)"/>' +
+                '<circle cx="36" cy="23" r="1.6" fill="rgba(255,255,255,.65)"/>' +
+                '</svg></div>' +
                 '<div class="gift-wrap-copy"><b>有一包东西给你</b><small>先猜猜，再拆开</small></div>' +
                 '<ul class="gift-wrap-clues">' + (XZ.giftClues ? XZ.giftClues(gft) : []).map(function (c) {
                   return '<li>' + XZ.esc(c) + '</li>';
                 }).join('') + '</ul>' +
                 '<button class="gift-wrap-open" type="button" data-giftwrap="' + XZ.esc(m.id) + '">拆开看看</button>' +
-                '</div>'
-              : '';
+                '</div>';
+            }
+            var gReveal = !!(gft.unwrappedAt && (Date.now() - gft.unwrappedAt) < 600);
             items.push({ k: keyOf(m),
               h: '<div class="msg gift" data-mid="' + XZ.esc(m.id) + '"><div class="gift-card' +
-                (gPend ? ' pend' : ' opened') + (gThud ? ' is-thud' : '') +
+                (gPend ? ' pend' : ' opened') + (gThud ? ' is-thud' : '') + (gReveal ? ' is-revealing' : '') +
                 '" data-gift="' + XZ.esc(m.id) + '">' +
                 gWrap +
                 '<div class="gift-poster">' +
@@ -7147,14 +7194,17 @@
         /* 没打开前是正常的聊天卡：只给一段提要，不把整串话摊在消息列表里 */
         var rows = items.slice(0, 3).map(function (it) {
           var who = (multi && it.src && it.src !== it.who ? it.src + ' · ' : '') + (it.who || '');
-          var img = (it.img || it.inline)
+          var pv = fwdImagePreviewOf(it.m || null, it.text || '');
+          var imgKey = it.img || pv.img || '';
+          var inlineSrc = it.inline || pv.inline || '';
+          var img = (imgKey || inlineSrc)
             ? '<img class="fwd-thumb" alt="转发的图片"' +
-              (it.img ? ' data-media="' + XZ.esc(it.img) + '"' : '') +
-              (it.inline ? ' src="' + XZ.esc(it.inline) + '"' : '') + '>'
+              (imgKey ? ' data-media="' + XZ.esc(imgKey) + '"' : '') +
+              (inlineSrc ? ' src="' + XZ.esc(inlineSrc) + '"' : '') + '>'
             : '';
           return '<div class="fwd-prev">' +
             (who ? '<b>' + XZ.esc(who) + '</b>' : '') +
-            '<span class="fwd-prev-tx">' + XZ.esc(it.text || '') + '</span>' + img + '</div>';
+            '<span class="fwd-prev-tx">' + XZ.esc(pv.text || '') + '</span>' + img + '</div>';
         }).join('');
         var more = items.length > 3 ? '<div class="fwd-prev-more">…… 还有 ' + (items.length - 3) + ' 条</div>' : '';
         return '<div class="fwd-card' + (f.leak ? ' leak' : '') + '" data-fwd-open>' +
@@ -7821,7 +7871,19 @@
           var wrapBtn = ev.target && ev.target.closest ? ev.target.closest('[data-giftwrap]') : null;
           if (wrapBtn) {
             ev.stopPropagation();
-            if (p.wrap && !p.unwrapped) { p.unwrapped = 1; XZ.touch(); }
+            var wrapEl = wrapBtn.closest ? wrapBtn.closest('.gift-wrap') : null;
+            var cardEl = wrapBtn.closest ? wrapBtn.closest('.gift-card') : null;
+            if ((wrapEl && wrapEl.classList.contains('is-opening')) || !p.wrap || p.unwrapped) return;
+            if (wrapEl) wrapEl.classList.add('is-opening');
+            if (cardEl) cardEl.classList.add('is-unwrapping');
+            var reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            var finishOpen = function () {
+              if (!p.wrap || p.unwrapped) return;
+              p.unwrapped = 1;
+              p.unwrappedAt = Date.now();
+              XZ.touch();
+            };
+            if (reduceMotion) finishOpen(); else setTimeout(finishOpen, 240);
             return;
           }
           /* 拒收是假键（2026-12-05 用户口径）：必须挡在「整卡＝领取」前面，

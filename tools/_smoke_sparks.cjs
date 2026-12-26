@@ -71,7 +71,7 @@ function getJSON(p) {
   ok('sparks：减少动态时爱心改短动画', /reduceMotion\(\)/.test(sp) && /rm \? 1\.4 :/.test(sp) && /is-rm/.test(sp));
   ok('sparks：一捧分远近两档（.is-far 更小更淡）', /is-far/.test(sp) && /far \? \(12 \+ rand\(7\)\) : \(18 \+ rand\(13\)\)/.test(sp));
   ok('sparks：间隔与概率按人存，0＝从不', /heartGapMin/.test(sp) && /fireGapMin/.test(sp) && /heartPct/.test(sp) && /firePct/.test(sp) && /MSG_COOL/.test(sp));
-  ok('sparks：烟花出厂回到 90 分 / 10%，回话那一路也认间隔', /GAP_DEF_F = 90/.test(sp) && /PCT_DEF_F = 10/.test(sp) && /kind === 'fire' && now\(\) - lastAt\('xz-fire-gap-at'/.test(sp));
+  ok('sparks：烟花出厂 90 分 / 3%，回话那一路也认间隔', /GAP_DEF_F = 90/.test(sp) && /PCT_DEF_F = 3/.test(sp) && /kind === 'fire' && now\(\) - lastAt\('xz-fire-gap-at'/.test(sp));
   ok('sparks：原因写在系统消息里', /HEART_WHY/.test(sp) && /FIRE_WHY/.test(sp) && /XZ\.push\('system'/.test(sp));
   ok('sparks：webdriver 里自动那两路不掷', /navigator\.webdriver/.test(sp));
   ok('sparks：mount/leave 成对导出', /mount: mount/.test(sp) && /leave: leave/.test(sp));
@@ -276,7 +276,7 @@ function getJSON(p) {
         XZ.behaviorOf(cid).heartPct = 100; XZ.save();
         var b0 = sparkN(); XZ.push('ta','今天也想你了。'); out.msgFire = sparkN() > b0;
         var c0 = sparkN(); XZ.push('ta','再说一遍。'); out.cooled = sparkN() === c0;
-        XZ.behaviorOf(cid).heartPct = 15; XZ.save();
+        XZ.behaviorOf(cid).heartPct = 4; XZ.save();
       } finally {
         Math.random = keep; try { delete navigator.webdriver; } catch(e) {}
       }
@@ -636,7 +636,7 @@ function getJSON(p) {
       out.gap=g&&g.value;
       return out;
     })()`);
-    ok('「TA 放爱心」一行在、概率格出厂 15%', p1.row === true && /TA 放爱心/.test(p1.name) && p1.pct === '15', JSON.stringify(p1));
+    ok('「TA 放爱心」一行在、概率格出厂 4%', p1.row === true && /TA 放爱心/.test(p1.name) && p1.pct === '4', JSON.stringify(p1));
     ok('改概率真落账（按人存、API 同读）', p1.after && p1.after.stored === 55 && p1.after.api === 55, JSON.stringify(p1.after));
     const p2 = await ev(`(function(){
       var row=document.querySelector('.ta-row[data-ta="fireTa"]');
@@ -648,7 +648,7 @@ function getJSON(p) {
       if(g){ g.value='90'; g.dispatchEvent(new Event('change',{bubbles:true})); }
       return out;
     })()`);
-    ok('「TA 放烟花」一行在，出厂 90 分／10%', p2.row === true && /TA 放烟花/.test(p2.name) && p2.pct === '10' && p2.gap === '90', JSON.stringify(p2));
+    ok('「TA 放烟花」一行在，出厂 90 分／3%', p2.row === true && /TA 放烟花/.test(p2.name) && p2.pct === '3' && p2.gap === '90', JSON.stringify(p2));
     ok('改间隔真落账（0~240 分）', p2.after && p2.after.stored === 40 && p2.after.api === 40, JSON.stringify(p2.after));
     const p3 = await ev(`(function(){
       var cid=XZ.contactId();
@@ -669,11 +669,11 @@ function getJSON(p) {
         petalPct:XZ.settingsOf(cid).petalPct, kissPct:XZ.settingsOf(cid).kissPct};
       return out;
     })()`);
-    ok('「TA 撒星星 / 飘花瓣 / 飞吻」三行在且出厂 60/15、60/15、90/10', p3.star && /TA 撒星星/.test(p3.starName) && p3.sp === '15' && p3.sg === '60' && p3.petal && /TA 飘花瓣/.test(p3.petalName) && p3.pp === '15' && p3.pg === '60' && p3.kiss && /TA 飞吻/.test(p3.kissName) && p3.kp === '10' && p3.kg === '90' && p3.tryIds === true && p3.libIds === true, JSON.stringify(p3));
+    ok('「TA 撒星星 / 飘花瓣 / 飞吻」三行在且出厂 60/4、60/4、90/3', p3.star && /TA 撒星星/.test(p3.starName) && p3.sp === '4' && p3.sg === '60' && p3.petal && /TA 飘花瓣/.test(p3.petalName) && p3.pp === '4' && p3.pg === '60' && p3.kiss && /TA 飞吻/.test(p3.kissName) && p3.kp === '3' && p3.kg === '90' && p3.tryIds === true && p3.libIds === true, JSON.stringify(p3));
     ok('新三行概率/间隔改完落账（按人存、API 同读）', p3.after && p3.after.starPct === 55 && p3.after.starGap === 40 && p3.after.starApiP === 55 && p3.after.starApiG === 40 && p3.after.petalPct === 25 && p3.after.kissPct === 35, JSON.stringify(p3.after));
     await ev(`(function(){ var b=XZ.behaviorOf(XZ.contactId()); delete b.starPct; delete b.starGapMin; delete b.petalPct; delete b.kissPct; XZ.save(); return 1; })()`);
     await ev(`XZ.closeSheet && XZ.closeSheet()`); await sleep(300);
-    await ev(`(function(){ var cid=XZ.contactId(); XZ.behaviorOf(cid).heartPct=15; XZ.save(); })()`);
+    await ev(`(function(){ var cid=XZ.contactId(); XZ.behaviorOf(cid).heartPct=4; XZ.save(); })()`);
 
     console.log('\n[7] 离开聊天页收干净、回来重新挂上');
     /* 先放一把爱心当对照：切页前层里确实有东西，才谈得上「收干净」 */

@@ -445,8 +445,8 @@ function getJSON(p) {
 
     console.log('\n[8] TA 自动送礼：独立概率、日额度、余额与闸门');
     const autoCfg = await ev(`(function(){var c=XZ.giftAutoCfg();return {pct:c.pct,daily:c.daily};})()`);
-    ok('出厂自动送礼＝5% / 每天 3 件', autoCfg.pct === 5 && autoCfg.daily === 3, JSON.stringify(autoCfg));
-    await ev(`XZ.giftAutoCfg().pct=0;XZ.giftAutoCfg().daily=3;XZ.data.giftAutoDay={};XZ.save()`);
+    ok('出厂自动送礼＝5% / 每天 10 件', autoCfg.pct === 5 && autoCfg.daily === 10, JSON.stringify(autoCfg));
+    await ev(`XZ.giftAutoCfg().pct=0;XZ.giftAutoCfg().daily=10;XZ.data.giftAutoDay={};XZ.save()`);
     ok('概率 0 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
     await ev(`XZ.giftAutoCfg().pct=100;XZ.permSet('giftAuto',false);XZ.save()`);
     ok('权限关 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
@@ -467,7 +467,7 @@ function getJSON(p) {
     await sleep(1700);
     const autoAfterDelay = await ev(`(function(){var cid=XZ.contactId(),ms=XZ.chat(cid).msgs,m=ms[ms.length-1];return {count:ms.length,last:m&&m.kind==='gift'&&m.from==='ta'&&m.gift&&m.gift.status==='pending'};})()`);
     ok('延迟后落一张 TA 的待领卡', autoAfterDelay.count === autoBefore.msgs + 1 && autoAfterDelay.last === true, JSON.stringify(autoAfterDelay));
-    await ev(`XZ.giftAutoCfg().daily=3;XZ.data.giftAutoDay={};XZ.save()`);
+    await ev(`XZ.giftAutoCfg().daily=10;XZ.data.giftAutoDay={};XZ.save()`);
     await ev(`(function(){window.__isGroup=XZ.isGroup;XZ.isGroup=function(){return true;};return true;})()`);
     ok('群聊闸 → 不送', await ev(`XZ.giftAutoTry(XZ.contactId())`) === null);
     await ev(`(function(){XZ.isGroup=window.__isGroup;delete window.__isGroup;return true;})()`);
@@ -477,7 +477,7 @@ function getJSON(p) {
     await restoreRand();
     await ev(`(function(){XZ.wishTaSet(XZ.contactId(), {share:window.__wSh, ask:window.__wAsk});
       delete window.__wSh;delete window.__wAsk;return true;})()`);
-    await ev(`XZ.giftAutoCfg().pct=5;XZ.giftAutoCfg().daily=3;XZ.save()`);
+    await ev(`XZ.giftAutoCfg().pct=5;XZ.giftAutoCfg().daily=10;XZ.save()`);
 
     console.log('\n[9] 发消息会独立调用自动送礼，不经过 giftRespond');
     await ev(`(function(){window.__giftAutoCalls=[];window.__giftAutoOld=XZ.giftAutoTry;XZ.giftAutoTry=function(cid){window.__giftAutoCalls.push(cid);return null;};return true;})()`);

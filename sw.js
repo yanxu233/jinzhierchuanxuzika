@@ -1,7 +1,7 @@
 ﻿/* 序字卡 · Service Worker
    只做两件事：壳缓存（离线能开）＋ 版本换代清旧。
    不做后台推送/定时同步 —— 通知走页面侧（见 js/notify.js）。 */
-const VER = 'xz-v120683';
+const VER = 'xz-v120707';
 const SHELL = [
   './',
   './index.html',

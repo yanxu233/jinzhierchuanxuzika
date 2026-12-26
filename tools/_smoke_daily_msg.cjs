@@ -185,10 +185,12 @@ function ok(name, cond, extra) {
                !!document.querySelector('#pfPane #stDay') && !!document.querySelector('#pfPane #stHist') &&
                !document.querySelector('#fdStatus') && !document.querySelector('#fdDaily');
       })()`));
-    ok('状态清单按天摊：节标题「今天」，今天换过的两条都在（新的在上）',
+    ok('状态清单默认全部档：标题「全部」，按天分组挂「今天」，今天换过的两条都在（新的在上）',
       await ev(`(function(){
         var items = [].slice.call(document.querySelectorAll('#stHist .dl-item'));
-        return document.querySelector('#stDay').textContent === '今天' &&
+        var sub = document.querySelector('#stHist .dl-daysub');
+        return document.querySelector('#stDay').textContent === '全部' &&
+               !!sub && sub.textContent === '今天' &&
                items.length === 2 &&
                items[0].textContent.indexOf('准备睡了') >= 0 &&
                items[1].textContent.indexOf('在听歌') >= 0 &&
@@ -387,12 +389,22 @@ function ok(name, cond, extra) {
       })()`));
     await ev(`document.querySelector('[data-act=date]').click()`);
     await sleep(300);
-    ok('日历面板有日／周／月三枚胶囊，默认落在「日」',
+    ok('日历面板有全部／日／周／月四枚胶囊，默认落在「全部」',
       await ev(`(function(){
         var sp = [].slice.call(document.querySelectorAll('#dsSpans .pf-span'));
-        if (sp.length !== 3) return false;
-        return sp[0].textContent === '日' && sp[0].classList.contains('sel') &&
-               document.querySelector('#dsDay').textContent.indexOf('今天') >= 0;
+        if (sp.length !== 4) return false;
+        return sp[0].textContent === '全部' && sp[0].classList.contains('sel') &&
+               document.querySelector('#dsDay').textContent.indexOf('全部') >= 0 &&
+               document.querySelector('.pf-daynav').classList.contains('is-all');
+      })()`));
+    /* 选回「日」档再量 ‹ 翻一天（默认全部档没有可翻区间，箭头收着） */
+    await ev(`document.querySelector('#dsSpans .pf-span[data-s=day]').click()`);
+    await sleep(120);
+    ok('切到「日」档：日期牌落到今天、箭头出来',
+      await ev(`(function(){
+        var b = document.querySelector('.pf-daynav [data-act=prev]');
+        return document.querySelector('#dsDay').textContent.indexOf('今天') >= 0 &&
+               !!b && getComputedStyle(b).display !== 'none';
       })()`));
     /* 2026-12-04 用户口径：「有记录的日子」整块撤掉 —— 这里改成反向断言，
        别照旧把它量回来（翻日子只走 ‹ ›）。 */

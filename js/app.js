@@ -485,6 +485,58 @@
     });
   };
 
+  /* ---------- 换头像邀请卡（2026-12-26） ----------
+     联系人主动给你换头像时按概率弹的强制弹窗：必须点「同意」或「拒绝」才收
+     （点遮罩、Esc、返回键都不替人答——照「必须点同意/拒绝才关」的口径）。
+     同意＝换上弹窗里这张；拒绝＝头像保持原样。返回 Promise<boolean>；
+     已经挂着一张时返回 false（core 那一轮直接作罢，不排队不叠层）。 */
+  var avaInviteEl = null;
+  XZ.avaInvite = function (cid, dataUrl) {
+    if (avaInviteEl && avaInviteEl.parentNode) return false;
+    var c = XZ.contact(cid);
+    if (!c || !dataUrl) return false;
+    var name = XZ.contactName(cid);
+    return new Promise(function (resolve) {
+      var box = document.createElement('div');
+      box.className = 'ava-invite';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.setAttribute('aria-label', '换头像邀请');
+      box.innerHTML =
+        '<div class="ava-invite-box">' +
+        '<h3></h3>' +
+        '<p class="ava-invite-sub">同意后立即换上新头像，拒绝则保持现在的样子</p>' +
+        '<div class="ava-invite-pv"><img alt=""></div>' +
+        '<div class="confirm-acts">' +
+        '<button class="pbtn ghost" type="button" data-r="0">拒 绝</button>' +
+        '<button class="pbtn" type="button" data-r="1">同 意</button>' +
+        '</div></div>';
+      box.querySelector('h3').textContent = name + ' 想给你换个头像';
+      box.querySelector('img').src = dataUrl;
+      function done(ok) {
+        if (avaInviteEl === box) avaInviteEl = null;
+        if (box.parentNode) box.parentNode.removeChild(box);
+        dropLayer(closer);
+        document.removeEventListener('keydown', onKey, true);
+        resolve(!!ok);
+      }
+      var closer = function () {};   /* 强制弹窗：Esc／返回键不替人作答 */
+      function onKey(e) { if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); e.stopPropagation(); } }
+      box.querySelector('[data-r="0"]').addEventListener('click', function () { done(false); });
+      box.querySelector('[data-r="1"]').addEventListener('click', function () { done(true); });
+      box.addEventListener('click', function (e) { if (e.target === box) { e.preventDefault(); e.stopPropagation(); } });
+      document.addEventListener('keydown', onKey, true);
+      avaInviteEl = box;
+      (document.getElementById('app') || document.body).appendChild(box);
+      pushLayer(closer, box);
+      try { box.scrollTop = 0; } catch (e) {}
+      setTimeout(function () {
+        try { box.querySelector('[data-r="1"]').focus({ preventScroll: true }); }
+        catch (e) { try { box.querySelector('[data-r="1"]').focus(); } catch (e2) {} }
+      }, 30);
+    });
+  };
+
   /* ---------- 忙碌态 ----------
      所有异步动作共用一个入口：给按钮上 .btn-busy 就转圈，
      给面板上 .sheet-busy 就压一层。页面只管加状态，不各自画 loading。 */
@@ -1646,7 +1698,9 @@
         }
         return (XZ.watchIntroDone && !XZ.watchIntroDone()) ? ('新 · ' + cm) : cm;
       }
-      if (k === 'cards') { var n = XZ.cardCount(); return n ? n + ' 张' : ''; }
+      /* 2026-12-25 用户：侧边栏这格原来走 XZ.cardCount()（只算 TA 此刻能抽到的
+         主字卡），只算了大众字卡；改成整座字卡库的总张数（三本书全部分类）。 */
+      if (k === 'cards') { var n = XZ.libCardTotal ? XZ.libCardTotal() : XZ.cardCount(); return n ? n + ' 张' : ''; }
       /* 功能开关（2026-12-03；2026-12-15 搬进设置页）：行尾直接报「已卸载几枚」。 */
       if (k === 'feats') { var fo = XZ.featsOffCount ? XZ.featsOffCount() : 0; return fo ? '已关闭 ' + fo + ' 项' : ''; }
       if (k === 'letter') { return XZ.unread('letter') ? '有新信' : ''; }
@@ -1738,13 +1792,16 @@
        去掉折角字卡矢量与楷体字标，只留无衬线字标「序字卡」+ 小号版本行（CSS v463 两行 lockup）。 */
     var html = '<span class="dw-qleft">' +
       '<button class="dw-brand" type="button" data-k="brand" aria-label="序字卡 v' + XZ.esc(ver) + ' · 版本更新与拉取更新" title="版本更新与拉取更新">' +
-      '<b>序字卡</b><small>v' + XZ.esc(ver) + '</small></button>';
+      '<b>序字卡</b><small>v' + XZ.esc(ver) + '</small></button>' +
+      '</span>';
     /* 电台（2026-12-24）：从「其他功能」列表搬到顶行，紧挨「序字卡」字标右侧；
-       功能开关收起时同一道 CSS 闸藏掉（html[data-feat-radio="0"]）。 */
+       功能开关收起时同一道 CSS 闸藏掉（html[data-feat-radio="0"]）。
+       2026-12-25 用户：「顶部四个功能按钮间距不对」——电台原来关在 .dw-qleft 里
+       跟着字标一组、另三枚靠右，中间空一大截、四枚间距不等；现在四枚都摆在
+       .dw-quickrow 同一层，由 space-between 等距排开。 */
     if (drawerFeatOn('radio')) {
       html += '<button class="dw-qbtn dw-qradio" type="button" data-k="radio" aria-label="电台" title="电台">' + DI.radio + '</button>';
     }
-    html += '</span>';
     if (!XZ.isGroup() && drawerFeatOn('spirit')) {
       html += '<button class="dw-qbtn" type="button" data-k="spirit" aria-label="TA 的精神体" title="TA 的精神体">' + DI.spirit + '</button>';
     }
@@ -8324,9 +8381,9 @@
     var bub = (XZ.Bubbles && XZ.Bubbles.gapMin) ? XZ.Bubbles.gapMin() : taD(s.bubGapMin, 60);
     var heart = (XZ.Sparks && XZ.Sparks.heartGap) ? XZ.Sparks.heartGap() : taD(s.heartGapMin, 60);
     var fire = (XZ.Sparks && XZ.Sparks.fireGap) ? XZ.Sparks.fireGap() : taD(s.fireGapMin, 90);
-    var pb = (XZ.Bubbles && XZ.Bubbles.taPct) ? XZ.Bubbles.taPct() : taD(s.taBubPct, 10);
-    var ph = (XZ.Sparks && XZ.Sparks.heartPct) ? XZ.Sparks.heartPct() : taD(s.heartPct, 15);
-    var pf = (XZ.Sparks && XZ.Sparks.firePct) ? XZ.Sparks.firePct() : taD(s.firePct, 10);
+    var pb = (XZ.Bubbles && XZ.Bubbles.taPct) ? XZ.Bubbles.taPct() : taD(s.taBubPct, 4);
+    var ph = (XZ.Sparks && XZ.Sparks.heartPct) ? XZ.Sparks.heartPct() : taD(s.heartPct, 4);
+    var pf = (XZ.Sparks && XZ.Sparks.firePct) ? XZ.Sparks.firePct() : taD(s.firePct, 3);
     return { bub: bub, heart: heart, fire: fire, pb: pb, ph: ph, pf: pf };
   }
   /* 「现在：…」那句也是现算的：单独改完某一行、或一起调之后，
@@ -8434,7 +8491,7 @@
   function mailReplySum() {
     var s = taS(), c = XZ.mailCfg();
     return '回信 ' + c.replyPct + '% · 等 ' + mailWaitSay(c.replyMin, c.replyMax) +
-      ' · 引用 ' + taD(s.quoteLetterPct, 25) + '% · 提及 ' + taD(s.mentionChatPct, 30) + '%';
+      ' · 引用 ' + taD(s.quoteLetterPct, 10) + '% · 提及 ' + taD(s.mentionChatPct, 15) + '%';
   }
   function mailImgSum() {
     var c = XZ.mailCfg();
@@ -8461,6 +8518,14 @@
      perm＝权限 id（有就带 data-perm，走 permOn/permSet——跟旧权限中心同一把尺）；
      sum＝状态摘要（实时算）；sumId＝摘要挂旧 id（mcSum/mailSum/dmSum，旧量具读它）；
      body＝展开后的参数区；desc＝没有参数的行给一句短说明。 */
+  /* emoji 大小模式两档（2026-12-26 再收）：主档只有「按概率 / 固定大小」两枚；
+     选固定大小后再选「小表情 / 大表情」（bigEmojiMode 内部仍是 prob/big/small 三值，老档不改）。
+     「固定成哪种」只在固定档出现；「大表情概率」只在按概率档出现。 */
+  var TA_BIG_EMOJI_MODE_OPTS = [
+    { v: 'prob', n: '按概率' },
+    { v: 'fixed', n: '固定大小' }
+  ];
+  var TA_BIG_EMOJI_MODE_TIP = '按概率＝每次发 emoji 按下面的大表情概率掷；固定大小＝关闭随机，这一位发 emoji 固定只用小表情或大表情';
   var TA_ROWS = [
     /* ---- 回话的样子 ---- */
     { g: 0, id: 'pace', name: '回话节奏',
@@ -8522,11 +8587,11 @@
     { g: 0, id: 'rn', name: '已读不回', swId: 'stRnOn', perm: 'rnOn',
       swGet: function () { return XZ.permOn('rnOn'); },
       swSet: function (v) { XZ.permSet('rnOn', v); },
-      sum: function () { var s = taS(); return taD(s.rnProb, 20) + '%'; },
+      sum: function () { var s = taS(); return taD(s.rnProb, 10) + '%'; },
       body: function () {
         var s = taS();
         return '<div class="row"><span class="k">概率<small>每轮回话前掷一次；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stRnProb" type="number" min="0" max="100" value="' + taD(s.rnProb, 20) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stRnProb" type="number" min="0" max="100" value="' + taD(s.rnProb, 10) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">连续时换说明语<small>连着第 2 次不回起，有概率换成一句小注（消息被阻挡 · 需要静心等待这类）</small></span>' +
           '<input type="checkbox" class="sw" id="stRnTipOn"' + (s.rnTipOn !== false ? ' checked' : '') + '></div>' +
           '<div class="row"><span class="k">换说明语概率<small>0＝一直写「对方已读不回」</small></span>' +
@@ -8557,38 +8622,59 @@
     { g: 0, id: 'poke', name: '拍一拍代替回话', more: true, perm: 'poke',
       swGet: function () { return XZ.permOn('poke'); },
       swSet: function (v) { XZ.permSet('poke', v); },
-      sum: function () { return taD(taS().pokeProb, 10) + '%'; },
+      sum: function () { return taD(taS().pokeProb, 5) + '%'; },
       body: function () {
         return '<div class="row"><span class="k">概率<small>这一轮不写字、改成拍你一下的概率；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stPoke" type="number" min="0" max="100" value="' + taD(taS().pokeProb, 10) + '"><span>%</span></div></div>';
+          '<div class="num"><input class="input" id="stPoke" type="number" min="0" max="100" value="' + taD(taS().pokeProb, 5) + '"><span>%</span></div></div>';
       } },
     { g: 0, id: 'media', name: '整条换成图或语音', perm: 'mediaWhole',
       swGet: function () { return XZ.permOn('mediaWhole'); },
       swSet: function (v) { XZ.permSet('mediaWhole', v); },
       seg: {
-        id: 'stBigEmojiMode', label: '联系人发 emoji 的模式',
-        get: function () { var m = taS().bigEmojiMode; return (m === 'big' || m === 'small') ? m : 'prob'; },
-        set: function (v) { taS().bigEmojiMode = (v === 'big' || v === 'small') ? v : 'prob'; XZ.touch(); },
-        opts: [{ v: 'prob', n: '按概率' }, { v: 'big', n: '总是大表情' }, { v: 'small', n: '总是小表情' }]
+        id: 'stBigEmojiMode', inBody: true, label: 'emoji 大小模式',
+        get: function () { var m = taS().bigEmojiMode; return (m === 'big' || m === 'small') ? 'fixed' : 'prob'; },
+        set: function (v) {
+          if (v === 'fixed') {
+            var cur = taS().bigEmojiMode;
+            if (cur !== 'big' && cur !== 'small') taS().bigEmojiMode = (Number(taS().bigEmojiProb) >= 50) ? 'big' : 'small';
+          } else taS().bigEmojiMode = (v === 'big' || v === 'small') ? v : 'prob';
+          XZ.touch();
+        },
+        opts: TA_BIG_EMOJI_MODE_OPTS
       },
-      tip: '按概率＝每次发 emoji 按下面的概率掷；总是大表情／总是小表情＝关闭随机，这一位发 emoji 固定只用这一种。',
+      tip: TA_BIG_EMOJI_MODE_TIP,
       sum: function () {
         var s = taS();
         var m = s.bigEmojiMode;
         var b = m === 'big' ? '总是大' : (m === 'small' ? '总是小' : (taD(s.bigEmojiProb, 30) + '%'));
-        return '表情包 ' + taD(s.stickerProb, 10) + ' · 图 ' + taD(s.imageProb, 5) + ' · 语音 ' + taD(s.voiceProb, 5) + ' · emoji ' + taD(s.emojiProb, 8) + ' · 大表情 ' + b;
+        return '表情包 ' + taD(s.stickerProb, 5) + ' · 图 ' + taD(s.imageProb, 3) + ' · 语音 ' + taD(s.voiceProb, 3) + ' · emoji ' + taD(s.emojiProb, 4) + ' · 大表情 ' + b;
       },
       body: function () {
         var s = taS();
+        var bm = (s.bigEmojiMode === 'big' || s.bigEmojiMode === 'small') ? s.bigEmojiMode : 'prob';
+        var mm = bm === 'prob' ? 'prob' : 'fixed';
+        var segHTML = '<div class="row stack ta-emoji-mode"><span class="k">emoji 大小模式<small>' + XZ.esc(TA_BIG_EMOJI_MODE_TIP) + '</small></span>' +
+          '<div class="seg ta-seg" id="stBigEmojiMode" role="group" aria-label="' + XZ.esc('联系人发 emoji 的模式') + '">' +
+          TA_BIG_EMOJI_MODE_OPTS.map(function (o) {
+            return '<button type="button" data-v="' + o.v + '"' + (o.v === mm ? ' class="on"' : '') +
+              ' aria-pressed="' + (o.v === mm ? 'true' : 'false') + '">' + XZ.esc(o.n) + '</button>';
+          }).join('') + '</div></div>' +
+          '<div class="row stack ta-emoji-mode" id="stBigEmojiFixedRow"' + (bm === 'prob' ? ' hidden' : '') + '>' +
+          '<span class="k">固定成哪种<small>关闭随机，这一位发 emoji 固定只用这一种</small></span>' +
+          '<div class="seg ta-subseg" id="stBigEmojiFixed" role="group" aria-label="固定 emoji 大小">' +
+          '<button type="button" data-v="small"' + (bm === 'small' ? ' class="on"' : '') + ' aria-pressed="' + (bm === 'small' ? 'true' : 'false') + '">小表情</button>' +
+          '<button type="button" data-v="big"' + (bm === 'big' ? ' class="on"' : '') + ' aria-pressed="' + (bm === 'big' ? 'true' : 'false') + '">大表情</button>' +
+          '</div></div>';
         return '<div class="row"><span class="k">表情包概率<small>整条换成表情包图（字卡库「表情包」类抽一张）；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stSticker" type="number" min="0" max="100" value="' + taD(s.stickerProb, 10) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stSticker" type="number" min="0" max="100" value="' + taD(s.stickerProb, 5) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">图片概率<small>整条换成图片（「图片」类抽一张，大图）；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stImage" type="number" min="0" max="100" value="' + taD(s.imageProb, 5) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stImage" type="number" min="0" max="100" value="' + taD(s.imageProb, 3) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">语音概率<small>整条换成语音条（「语音」类抽一条）；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stVoice" type="number" min="0" max="100" value="' + taD(s.voiceProb, 5) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stVoice" type="number" min="0" max="100" value="' + taD(s.voiceProb, 3) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">emoji 概率<small>整条换成一张 emoji 卡；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stEmoji" type="number" min="0" max="100" value="' + taD(s.emojiProb, 8) + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">大表情概率<small>TA 发 emoji 时，按此概率发成不带气泡的大表情；其余是气泡里的小表情；0＝总是小表情；仅「按概率」模式生效</small></span>' +
+          '<div class="num"><input class="input" id="stEmoji" type="number" min="0" max="100" value="' + taD(s.emojiProb, 4) + '"><span>%</span></div></div>' +
+          segHTML +
+          '<div class="row" id="stBigEmojiRow"' + (bm === 'prob' ? '' : ' hidden') + '><span class="k">大表情概率<small>TA 发 emoji 时，按此概率发成不带气泡的大表情；其余是气泡里的小表情；0＝总是小表情；仅「按概率」模式生效</small></span>' +
           '<div class="num"><input class="input" id="stBigEmoji" type="number" min="0" max="100" value="' + taD(s.bigEmojiProb, 30) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">表情包／图片附带文字<small>文字气泡里顺带几张图，同一条气泡发送；先掷图片概率、没中再掷表情包概率，一条只带一种</small></span>' +
           '<input type="checkbox" class="sw" id="stTsOn"' + (s.tsOn == null || s.tsOn ? ' checked' : '') + '></div>' +
@@ -8599,21 +8685,21 @@
     { g: 0, id: 'kao', name: '正文后附颜文字', more: true, perm: 'kaomoji',
       swGet: function () { return XZ.permOn('kaomoji'); },
       swSet: function (v) { XZ.permSet('kaomoji', v); },
-      sum: function () { return taD(taS().kaomojiProb, 5) + '%'; },
+      sum: function () { return taD(taS().kaomojiProb, 3) + '%'; },
       body: function () {
         return '<div class="row"><span class="k">概率<small>说完一句再附一张颜文字卡（不抢正文）；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stKao" type="number" min="0" max="100" value="' + taD(taS().kaomojiProb, 5) + '"><span>%</span></div></div>';
+          '<div class="num"><input class="input" id="stKao" type="number" min="0" max="100" value="' + taD(taS().kaomojiProb, 3) + '"><span>%</span></div></div>';
       } },
     { g: 0, id: 'quote', name: '引用', perm: 'quote',
       swGet: function () { return XZ.permOn('quote'); },
       swSet: function (v) { XZ.permSet('quote', v); },
-      sum: function () { var s = taS(); return '你的 ' + taD(s.quoteProb, 30) + '% · 自己 ' + taD(s.quoteSelfProb, 15) + '%'; },
+      sum: function () { var s = taS(); return '你的 ' + taD(s.quoteProb, 10) + '% · 自己 ' + taD(s.quoteSelfProb, 10) + '%'; },
       body: function () {
         var s = taS();
         return '<div class="row"><span class="k">引用你的话<small>回话带上你最近一条话的引用块；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stQuote" type="number" min="0" max="100" value="' + taD(s.quoteProb, 30) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stQuote" type="number" min="0" max="100" value="' + taD(s.quoteProb, 10) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">引用自己的话<small>掷中「引用」后，改引 TA 自己最近一句的概率；0＝永远只引你的话（自己还没说过话时也照旧引你的）</small></span>' +
-          '<div class="num"><input class="input" id="stQuoteSelf" type="number" min="0" max="100" value="' + taD(s.quoteSelfProb, 15) + '"><span>%</span></div></div>';
+          '<div class="num"><input class="input" id="stQuoteSelf" type="number" min="0" max="100" value="' + taD(s.quoteSelfProb, 10) + '"><span>%</span></div></div>';
       } },
     { g: 0, id: 'recall', name: '撤回又补发', more: true, perm: 'recall',
       swGet: function () { return XZ.permOn('recall'); },
@@ -8621,7 +8707,7 @@
       sum: function () { var s = taS(); return taD(s.rcProb, 25) + '% · 补发 ' + taD(s.rcRefix, 35) + '%'; },
       body: function () {
         return '<div class="row"><span class="k">撤回概率<small>一批回话落地后，把最后一条原地撤回的概率；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stRc" type="number" min="0" max="100" value="' + taD(taS().rcProb, 25) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stRc" type="number" min="0" max="100" value="' + taD(taS().rcProb, 8) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">撤回后补发概率<small>撤了以后再补一句的概率；0＝撤了就不补</small></span>' +
           '<div class="num"><input class="input" id="stRcFix" type="number" min="0" max="100" value="' + taD(taS().rcRefix, 35) + '"><span>%</span></div></div>';
       } },
@@ -8640,15 +8726,15 @@
       swSet: function (v) { XZ.watchSet({ on: !!v }); },
       sum: function () { return XZ.watchGlobalText ? XZ.watchGlobalText() : XZ.watchStatusText(); },
       body: function () {
-        var wcfg = XZ.watchCfg ? XZ.watchCfg() : { leakCoolMin: 0, fwdMin: 1, fwdMax: 3, quotePct: 15, leakPct: 10 };
+        var wcfg = XZ.watchCfg ? XZ.watchCfg() : { leakCoolMin: 0, fwdMin: 1, fwdMax: 3, quotePct: 5, leakPct: 2 };
         var wc = wcfg.leakCoolMin || 0;
         return '<p class="hint">监视是全天常驻的：开着的单聊联系人能看到你全部单聊、聊天历史、跨会话、使用时长与作息；群聊不参与。' +
           '平时不露标——只在某一位真的翻看的那一小段，聊天页才出现「正在翻看」；引用别处的话、转来一段则全天都可能（按冷却管节奏）。' +
           '逐位开关、露相节奏、休息、护眼与夜间限用都在「监视」页。</p>' +
-          '<div class="row"><span class="k">引用别处的话<small>全天监视时 TA 回话改成引用别处一句话的概率（0~100%，每轮掷一次）；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stQuotePct" type="number" min="0" max="100" value="' + (wcfg.quotePct == null ? 15 : wcfg.quotePct) + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">翻出旧对话 / 转来一段<small>全天监视时翻出本会话旧对话、把别处一段转来的概率（0~100%，每轮掷一次）；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="stLeakPct" type="number" min="0" max="100" value="' + (wcfg.leakPct == null ? 10 : wcfg.leakPct) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">引用别处的话<small>全天监视时 TA 回话改成引用别处一句话的概率（0~100%，每轮掷一次）；0＝从不；开关关掉＝完全不触发</small></span>' +
+          '<div class="num"><input type="checkbox" class="sw" id="stQuoteOn"' + (wcfg.quoteOn === false ? '' : ' checked') + ' aria-label="引用别处的话开关"><input class="input" id="stQuotePct" type="number" min="0" max="100" value="' + (wcfg.quotePct == null ? 5 : wcfg.quotePct) + '"' + (wcfg.quoteOn === false ? ' disabled' : '') + '><span>%</span></div></div>' +
+          '<div class="row"><span class="k">翻出旧对话 / 转来一段<small>全天监视时翻出本会话旧对话、把别处一段转来的概率（0~100%，每轮掷一次）；0＝从不；开关关掉＝完全不触发</small></span>' +
+          '<div class="num"><input type="checkbox" class="sw" id="stLeakOn"' + (wcfg.leakOn === false ? '' : ' checked') + ' aria-label="翻出旧对话 / 转来一段开关"><input class="input" id="stLeakPct" type="number" min="0" max="100" value="' + (wcfg.leakPct == null ? 2 : wcfg.leakPct) + '"' + (wcfg.leakOn === false ? ' disabled' : '') + '><span>%</span></div></div>' +
           '<div class="row"><span class="k">引用 / 转来冷却<small>全天监视时从别处引用、转来一段，两次之间至少隔多久；0＝无冷却（出厂默认）</small></span>' +
           '<div class="num"><input class="input" id="stLeakCoolMin" type="number" min="0" max="240" value="' + wc + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">翻出 / 转来几条<small>每次翻出旧对话或转来一段带几条的区间（1~9999 条，可自由设置，出厂 1~3）；两边都有旧话时优先一边一条</small></span>' +
@@ -8704,15 +8790,20 @@
       sum: function () {
         var a = XZ.giftAutoCfg();
         return (XZ.permOn('giftAuto') ? '' : '关 · ') + taD(a.pct, 5) + '% · 一天最多 ' + (a.daily || '不限') + ' 件' +
-          (a.noPct > 0 ? ' · 小戏 ' + a.noPct + '%' : '');
+          (a.noPct > 0 ? ' · 小戏 ' + a.noPct + '%' : '') +
+          (a.wrapPct > 0 ? ' · 包装 ' + a.wrapPct + '%' : '');
       },
       body: function () {
         var a = XZ.giftAutoCfg();
         return '<p class="hint">你发消息后独立掷一次，不是送你礼物的回赠；夜里和群聊不触发。</p>' +
           '<div class="row"><span class="k">概率<small>每次触发掷一次；0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stGiftPct" type="number" min="0" max="100" value="' + taD(a.pct, 5) + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">一天最多几件<small>发够就收手；0＝不限。钱从 TA 的余额里扣，不够也照送</small></span>' +
-          '<div class="num"><input class="input" id="stGiftDaily" type="number" min="0" max="99" value="' + taD(a.daily, 3) + '"><span>件</span></div></div>' +
+          '<div class="row"><span class="k">一天最多几件<small>发够就收手；0＝不限，最大 999。钱从 TA 的余额里扣，不够也照送</small></span>' +
+          '<div class="num"><input class="input" id="stGiftDaily" type="number" min="0" max="999" value="' + taD(a.daily, 10) + '"><span>件</span></div></div>' +
+          /* 拆礼物包装（2026-12-26 用户口径）：出卡时按这个概率先包成一张随机配色/装饰的
+             礼物纸（三条线索，点拆开）；没掷中就直送礼物卡、没有这层包装 UI。 */
+          '<div class="row"><span class="k">包成礼物 UI<small>掷中先包一层随机配色与装饰的礼物纸，点「拆开看看」才露出礼物；没掷中就直接送礼物卡。0＝总是直送，100＝总是包装</small></span>' +
+          '<div class="num"><input class="input" id="stGiftWrap" type="number" min="0" max="100" value="' + taD(a.wrapPct, 75) + '"><span>%</span></div></div>' +
           /* 拒收的小戏（2026-12-05）：摆在同一个面板里，与「送不送」分开——
              它管的是**他已经送到你手上那张卡**长什么样，不是他送不送。 */
           '<div class="row"><span class="k">拒收的小戏<small>他送的礼物卡上带一枚「拒收」——点了拒不掉：他会哄你几句，最后还是替你收下。0＝不出现</small></span>' +
@@ -8903,20 +8994,20 @@
       swGet: function () { return XZ.permOn('askBack'); },
       swSet: function (v) { XZ.permSet('askBack', v); },
       sum: function () {
-        var p = XZ.askBackPct ? XZ.askBackPct() : 15;
-        var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 10;
-        var ep = XZ.askEchoPct ? XZ.askEchoPct() : 15;
-        var cp = XZ.askChatPct ? XZ.askChatPct() : 8;
+        var p = XZ.askBackPct ? XZ.askBackPct() : 8;
+        var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 5;
+        var ep = XZ.askEchoPct ? XZ.askEchoPct() : 8;
+        var cp = XZ.askChatPct ? XZ.askChatPct() : 4;
         var tc = XZ.askTypes ? XZ.askTypes() : { on: true };
         var ac = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true };
         return (XZ.permOn('askBack') ? '' : '关 · ') + p + '% · 问卷 ' + sp + '% · 发出 ' + ep + '% · 闲聊 ' + cp + '%' +
           (tc.on ? ' · 换题型开' : '') + (ac.on ? ' · 答题换题型开' : '');
       },
       body: function () {
-        var p = XZ.askBackPct ? XZ.askBackPct() : 15;
-        var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 10;
-        var ep = XZ.askEchoPct ? XZ.askEchoPct() : 15;
-        var cp = XZ.askChatPct ? XZ.askChatPct() : 8;
+        var p = XZ.askBackPct ? XZ.askBackPct() : 8;
+        var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 5;
+        var ep = XZ.askEchoPct ? XZ.askEchoPct() : 8;
+        var cp = XZ.askChatPct ? XZ.askChatPct() : 4;
         var tc = XZ.askTypes ? XZ.askTypes() : { on: true, text: 20, single: 25 };
         var ac = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true, text: 15, multi: 20, single: 25 };
         var pendA = (XZ.Ask && XZ.Ask.pendingInfo) ? XZ.Ask.pendingInfo() : null;
@@ -9061,21 +9152,21 @@
       sum: function () {
         var s = taS();
         var gap = (XZ.Bubbles && XZ.Bubbles.gapMin) ? XZ.Bubbles.gapMin() : 60;
-        var sp = (XZ.Bubbles && XZ.Bubbles.showPct) ? XZ.Bubbles.showPct() : taD(s.bubPct, 100);
+        var sp = (XZ.Bubbles && XZ.Bubbles.showPct) ? XZ.Bubbles.showPct() : taD(s.bubPct, 35);
         return (XZ.permOn('bubTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟飘一次' : '从不自己飘') +
-          ' · 出现 ' + sp + '% · 换他吹 ' + taD(s.taBubPct, 10) + '%';
+          ' · 出现 ' + sp + '% · 换他吹 ' + taD(s.taBubPct, 4) + '%';
       },
       body: function () {
         var s = taS();
         var gap = (XZ.Bubbles && XZ.Bubbles.gapMin) ? XZ.Bubbles.gapMin() : 60;
-        var sp = (XZ.Bubbles && XZ.Bubbles.showPct) ? XZ.Bubbles.showPct() : taD(s.bubPct, 100);
+        var sp = (XZ.Bubbles && XZ.Bubbles.showPct) ? XZ.Bubbles.showPct() : taD(s.bubPct, 35);
         return '<p class="hint">聊天页平时会偶尔飘几串泡泡。每次到点先按「出现概率」掷一次，中了才飘一串；这一串再按「换他吹」掷一次，中了就由他吹（从他那一侧冒上来、聊天里落一条带原因的说明），没中时自己飘过去，也会在聊天里落一句关于泡泡的说明。他为什么吹？一个人坐久了有点闷、窗边风轻、或者刚喝完一盏茶——每次都会在聊天里落一条系统消息，把原因说一句（文案从 字卡库 → 小玩意 → 吹泡泡 里抽，可自己添/上传）。只影响「平时偶尔飘」，小册里点开一局照常；群聊不触发。</p>' +
           '<div class="row"><span class="k">隔多久飘一次<small>至少隔这么久；换页重进也不会提前冒。0＝从不自己飘。三件一起改见「小玩意一起调」</small></span>' +
           '<div class="num"><input class="input" id="stBubGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">出现概率<small>每次到点掷一次；中了才飘一串。0＝从不自己飘</small></span>' +
           '<div class="num"><input class="input" id="stBubPct" type="number" min="0" max="100" value="' + sp + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">换他吹<small>真飘的时候再掷一次；0＝从不换他吹（泡泡照旧自己飘）</small></span>' +
-          '<div class="num"><input class="input" id="stTaBubPct" type="number" min="0" max="100" value="' + taD(s.taBubPct, 10) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stTaBubPct" type="number" min="0" max="100" value="' + taD(s.taBubPct, 4) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场吹一串</small></span>' +
           '<button class="pbtn ghost" id="stBubTry" type="button">吹一串</button></div>' +
           toyLibRow('stBubLib', '吹泡泡');
@@ -9089,14 +9180,14 @@
       sum: function () {
         var s = taS();
         var gap = (XZ.PaperToy && XZ.PaperToy.gapMin) ? XZ.PaperToy.gapMin() : 60;
-        var pct = (XZ.PaperToy && XZ.PaperToy.showPct) ? XZ.PaperToy.showPct() : taD(s.paperPct, 100);
+        var pct = (XZ.PaperToy && XZ.PaperToy.showPct) ? XZ.PaperToy.showPct() : taD(s.paperPct, 35);
         return (XZ.permOn('paperFold') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟飞一架' : '从不自己飞') +
           (gap > 0 ? ' · 概率 ' + pct + '%' : '');
       },
       body: function () {
         var s = taS();
         var gap = (XZ.PaperToy && XZ.PaperToy.gapMin) ? XZ.PaperToy.gapMin() : 60;
-        var pct = (XZ.PaperToy && XZ.PaperToy.showPct) ? XZ.PaperToy.showPct() : taD(s.paperPct, 100);
+        var pct = (XZ.PaperToy && XZ.PaperToy.showPct) ? XZ.PaperToy.showPct() : taD(s.paperPct, 35);
         return '<p class="hint">平时不进小游戏，他也会偶尔折一架纸飞机从聊天里飞过去；每次到点先按「概率」掷一次，中了才飞。纸飞机夹着一张纸条：先从主字卡池抽一张，主字卡没有可抽的再用 字卡库 → 小玩意 → 纸飞机 的文案兜底（可自己添/上传），接住时摊开给你看。飞过来这一拍会在聊天里落一条系统消息（含纸条上的字），接不接得住都看得到。不催回复；只影响「平时偶尔飞」，小册里点开一局照常；群聊不触发。</p>' +
           '<div class="row"><span class="k">隔多久飞一架<small>至少隔这么久；换页重进也不会提前飞。0＝从不自己飞</small></span>' +
           '<div class="num"><input class="input" id="stPaperGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
@@ -9116,7 +9207,7 @@
         var s = taS();
         var gap = (XZ.Sparks && XZ.Sparks.heartGap) ? XZ.Sparks.heartGap() : 60;
         return (XZ.permOn('heartTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不放') +
-          ' · 概率 ' + taD(s.heartPct, 15) + '% · 回话也掷';
+          ' · 概率 ' + taD(s.heartPct, 4) + '% · 回话也掷';
       },
       body: function () {
         var s = taS();
@@ -9125,13 +9216,13 @@
           '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不放（回话那一路也一起停）。三件一起改见「小玩意一起调」</small></span>' +
           '<div class="num"><input class="input" id="stHeartGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不放</small></span>' +
-          '<div class="num"><input class="input" id="stHeartPct" type="number" min="0" max="100" value="' + taD(s.heartPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stHeartPct" type="number" min="0" max="100" value="' + taD(s.heartPct, 4) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场撒一把</small></span>' +
           '<button class="pbtn ghost" id="stHeartTry" type="button">撒一把</button></div>' +
           toyLibRow('stHeartLib', '撒爱心');
       } },
     /* TA 放烟花（2026-12-07，js/sparks.js）：与「TA 放爱心」同一副骨架，
-       火点升到半空炸开一圈火星；默认隔 90 分钟掷一次、概率 10%。 */
+       火点升到半空炸开一圈火星；默认隔 90 分钟掷一次、概率 3%。 */
     { g: 3, id: 'fireTa', name: 'TA 放烟花', perm: 'fireTa',
       swGet: function () { return XZ.permOn('fireTa'); },
       swSet: function (v) { XZ.permSet('fireTa', v); },
@@ -9139,7 +9230,7 @@
         var s = taS();
         var gap = (XZ.Sparks && XZ.Sparks.fireGap) ? XZ.Sparks.fireGap() : 90;
         return (XZ.permOn('fireTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不放') +
-          ' · 概率 ' + taD(s.firePct, 10) + '% · 回话也掷';
+          ' · 概率 ' + taD(s.firePct, 3) + '% · 回话也掷';
       },
       body: function () {
         var s = taS();
@@ -9148,13 +9239,13 @@
           '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不放（回话那一路也一起停）。三件一起改见「小玩意一起调」</small></span>' +
           '<div class="num"><input class="input" id="stFireGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不放</small></span>' +
-          '<div class="num"><input class="input" id="stFirePct" type="number" min="0" max="100" value="' + taD(s.firePct, 10) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stFirePct" type="number" min="0" max="100" value="' + taD(s.firePct, 3) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场放一发</small></span>' +
           '<button class="pbtn ghost" id="stFireTry" type="button">放一发</button></div>' +
           toyLibRow('stFireLib', '放烟花');
       } },
     /* TA 撒星星（2026-12-24，js/sparks.js）：与「TA 放爱心」同一副骨架，
-       几颗小星星从一侧飘上去、带一点闪烁，夜里更亮；默认 60 分钟 / 15%。 */
+       几颗小星星从一侧飘上去、带一点闪烁，夜里更亮；默认 60 分钟 / 4%。 */
     { g: 3, id: 'starTa', name: 'TA 撒星星', perm: 'starTa',
       swGet: function () { return XZ.permOn('starTa'); },
       swSet: function (v) { XZ.permSet('starTa', v); },
@@ -9162,7 +9253,7 @@
         var s = taS();
         var gap = (XZ.Sparks && XZ.Sparks.starGap) ? XZ.Sparks.starGap() : 60;
         return (XZ.permOn('starTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不撒') +
-          ' · 概率 ' + taD(s.starPct, 15) + '% · 回话也掷';
+          ' · 概率 ' + taD(s.starPct, 4) + '% · 回话也掷';
       },
       body: function () {
         var s = taS();
@@ -9171,12 +9262,12 @@
           '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不撒（回话那一路也一起停）</small></span>' +
           '<div class="num"><input class="input" id="stStarGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不撒</small></span>' +
-          '<div class="num"><input class="input" id="stStarPct" type="number" min="0" max="100" value="' + taD(s.starPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stStarPct" type="number" min="0" max="100" value="' + taD(s.starPct, 4) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场撒一把</small></span>' +
           '<button class="pbtn ghost" id="stStarTry" type="button">撒一把</button></div>' +
           toyLibRow('stStarLib', '撒星星');
       } },
-    /* TA 飘花瓣（2026-12-24，js/sparks.js）：几片花瓣旋转飘落；默认 60 分钟 / 15%。 */
+    /* TA 飘花瓣（2026-12-24，js/sparks.js）：几片花瓣旋转飘落；默认 60 分钟 / 4%。 */
     { g: 3, id: 'petalTa', name: 'TA 飘花瓣', perm: 'petalTa',
       swGet: function () { return XZ.permOn('petalTa'); },
       swSet: function (v) { XZ.permSet('petalTa', v); },
@@ -9184,7 +9275,7 @@
         var s = taS();
         var gap = (XZ.Sparks && XZ.Sparks.petalGap) ? XZ.Sparks.petalGap() : 60;
         return (XZ.permOn('petalTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不飘') +
-          ' · 概率 ' + taD(s.petalPct, 15) + '% · 回话也掷';
+          ' · 概率 ' + taD(s.petalPct, 4) + '% · 回话也掷';
       },
       body: function () {
         var s = taS();
@@ -9193,12 +9284,12 @@
           '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不飘（回话那一路也一起停）</small></span>' +
           '<div class="num"><input class="input" id="stPetalGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不飘</small></span>' +
-          '<div class="num"><input class="input" id="stPetalPct" type="number" min="0" max="100" value="' + taD(s.petalPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stPetalPct" type="number" min="0" max="100" value="' + taD(s.petalPct, 4) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场飘几片</small></span>' +
           '<button class="pbtn ghost" id="stPetalTry" type="button">飘几片</button></div>' +
           toyLibRow('stPetalLib', '飘花瓣');
       } },
-    /* TA 飞吻（2026-12-24，js/sparks.js）：小爱心沿弧线飞过来，配一声「啵」；默认 90 分钟 / 10%。 */
+    /* TA 飞吻（2026-12-24，js/sparks.js）：小爱心沿弧线飞过来，配一声「啵」；默认 90 分钟 / 3%。 */
     { g: 3, id: 'kissTa', name: 'TA 飞吻', perm: 'kissTa',
       swGet: function () { return XZ.permOn('kissTa'); },
       swSet: function (v) { XZ.permSet('kissTa', v); },
@@ -9206,7 +9297,7 @@
         var s = taS();
         var gap = (XZ.Sparks && XZ.Sparks.kissGap) ? XZ.Sparks.kissGap() : 90;
         return (XZ.permOn('kissTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟掷一次' : '从不飞吻') +
-          ' · 概率 ' + taD(s.kissPct, 10) + '% · 回话也掷';
+          ' · 概率 ' + taD(s.kissPct, 3) + '% · 回话也掷';
       },
       body: function () {
         var s = taS();
@@ -9215,7 +9306,7 @@
           '<div class="row"><span class="k">隔多久掷一次<small>至少隔这么久；0＝从不飞吻（回话那一路也一起停）</small></span>' +
           '<div class="num"><input class="input" id="stKissGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">概率<small>两路掷的都是这一枚；0＝从不飞吻</small></span>' +
-          '<div class="num"><input class="input" id="stKissPct" type="number" min="0" max="100" value="' + taD(s.kissPct, 10) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stKissPct" type="number" min="0" max="100" value="' + taD(s.kissPct, 3) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场飞一个吻</small></span>' +
           '<button class="pbtn ghost" id="stKissTry" type="button">飞一个</button></div>' +
           toyLibRow('stKissLib', '飞吻');
@@ -9231,7 +9322,7 @@
         var s = taS();
         var gap = (XZ.TaRua && XZ.TaRua.gapMin) ? XZ.TaRua.gapMin() : 60;
         return (XZ.permOn('ruaTa') ? '' : '关 · ') + (gap > 0 ? '隔 ' + gap + ' 分钟揉一回' : '从不自己揉') +
-          ' · 概率 ' + taD(s.ruaPct, 15) + '%';
+          ' · 概率 ' + taD(s.ruaPct, 4) + '%';
       },
       body: function () {
         var s = taS();
@@ -9240,7 +9331,7 @@
           '<div class="row"><span class="k">隔多久揉一回<small>至少隔这么久；换页重进也不会提前揉。0＝从不自己揉</small></span>' +
           '<div class="num"><input class="input" id="stRuaGapMin" type="number" min="0" max="240" value="' + gap + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">概率<small>每次该揉时掷一次；0＝从不揉</small></span>' +
-          '<div class="num"><input class="input" id="stRuaPct" type="number" min="0" max="100" value="' + taD(s.ruaPct, 15) + '"><span>%</span></div></div>' +
+          '<div class="num"><input class="input" id="stRuaPct" type="number" min="0" max="100" value="' + taD(s.ruaPct, 4) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">现在试一下<small>收起面板回聊天页，让他当场揉一揉</small></span>' +
           '<button class="pbtn ghost" id="stRuaTry" type="button">揉一揉</button></div>' +
           toyLibRow('stRuaLib', '揉精神体');
@@ -9381,7 +9472,7 @@
          不该再藏进展开区（用户找不到＝没有）。r.seg.get() 现读现值，点击由下面统一接线。
          独占一行（CSS v292），320 宽下两枚等分，不会把行名挤成一字一行。 */
       var seg = '';
-      if (r.seg) {
+      if (r.seg && !r.seg.inBody) {
         var cur = r.seg.get();
         seg = '<div class="seg ta-seg" id="' + r.seg.id + '" role="group" aria-label="' + XZ.esc(r.seg.label || r.name) + '">' +
           r.seg.opts.map(function (o) {
@@ -9600,7 +9691,7 @@
             /* 夹过的值照实写回框里（含被带着改的那一头），别让框和存档两副样。 */
             var setV = function (q, val) { var el = bd.querySelector(q); if (el) el.value = val; };
             setV('#stMin', taD(s.replyMin, 1)); setV('#stMax', taD(s.replyMax, 40));
-            setV('#stBub', taD(s.bubbles, 1)); setV('#stMention', taD(s.mentionChatPct, 30));
+            setV('#stBub', taD(s.bubbles, 1)); setV('#stMention', taD(s.mentionChatPct, 15));
             XZ.save();
             paint();
             if (id === 'stMin' || id === 'stMax') {
@@ -9608,7 +9699,7 @@
             } else if (id === 'stBub') {
               XZ.toast('已保存 · 一次最多 ' + taD(s.bubbles, 1) + ' 条');
             } else {
-              XZ.toast('已保存 · 回信里提及聊天 ' + taD(s.mentionChatPct, 30) + '%');
+              XZ.toast('已保存 · 回信里提及聊天 ' + taD(s.mentionChatPct, 15) + '%');
             }
           });
         });
@@ -10090,6 +10181,18 @@
             XZ.toast('已保存 · ' + p[2] + ' ' + v + '%');
           });
         });
+        [['stQuoteOn', 'quoteOn', 'stQuotePct', '引用别处的话'], ['stLeakOn', 'leakOn', 'stLeakPct', '翻出旧对话 / 转来']].forEach(function (p) {
+          var sw = bd.querySelector('#' + p[0]);
+          if (!sw) return;
+          sw.addEventListener('change', function () {
+            var patch = {}; patch[p[1]] = !!this.checked;
+            XZ.watchSet(patch);
+            var inp = bd.querySelector('#' + p[2]);
+            if (inp) inp.disabled = !this.checked;
+            paint();
+            XZ.toast((this.checked ? '已开启 · ' : '已关闭 · ') + p[3]);
+          });
+        });
         var watchGo = bd.querySelector('#stWatchGo');
         if (watchGo) watchGo.addEventListener('click', function () {
           XZ.closeSheet();
@@ -10130,6 +10233,18 @@
             r.seg.set(b.getAttribute('data-v'));
             paint();
           });
+        });
+        /* 固定大小再选小／大（2026-12-26）：它不挂 .ta-seg，免得被上面的 r.seg.set 当成主档
+           （主档只有 prob/fixed 两枚）；单独接线写回 bigEmojiMode 的 big/small。 */
+        var bigFixSeg = bd.querySelector('#stBigEmojiFixed');
+        if (bigFixSeg) bigFixSeg.addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('button[data-v]') : null;
+          if (!b || !bigFixSeg.contains(b)) return;
+          var v = b.getAttribute('data-v');
+          if (v !== 'big' && v !== 'small') return;
+          taS().bigEmojiMode = v;
+          XZ.touch();
+          paint();
         });
         /* 提醒形式四选：写的就是页面齿轮同一份 settings（letterMode），
            这里改完，写信页下次重画就跟着变；行里的预览当场跟着换。 */
@@ -10201,9 +10316,10 @@
           });
         });
         /* TA 自动送礼物的概率与日额度；开关本体走 permSet('giftAuto')。 */
-        var GIFT_NUM = { stGiftPct: { k: 'pct', lo: 0, hi: 100 }, stGiftDaily: { k: 'daily', lo: 0, hi: 99 },
+        var GIFT_NUM = { stGiftPct: { k: 'pct', lo: 0, hi: 100 }, stGiftDaily: { k: 'daily', lo: 0, hi: 999 },
           stGiftNo: { k: 'noPct', lo: 0, hi: 100 }, stGiftNoR: { k: 'noRounds', lo: 1, hi: 4 },
-          stGiftCardPct: { k: 'cardPct', lo: 0, hi: 100 } };
+          stGiftCardPct: { k: 'cardPct', lo: 0, hi: 100 },
+          stGiftWrap: { k: 'wrapPct', lo: 0, hi: 100 } };
         Object.keys(GIFT_NUM).forEach(function (id) {
           var el = bd.querySelector('#' + id);
           if (!el) return;
@@ -10546,6 +10662,21 @@
               x.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
           });
+          /* 固定大／小表情时：大表情概率行收起；固定档才露出「小表情／大表情」两枚子档。 */
+          var isBigFixed = !!(taS().bigEmojiMode === 'big' || taS().bigEmojiMode === 'small');
+          var bmRow = bd.querySelector('#stBigEmojiRow');
+          if (bmRow) bmRow.hidden = isBigFixed;
+          var fixRow = bd.querySelector('#stBigEmojiFixedRow');
+          if (fixRow) fixRow.hidden = !isBigFixed;
+          var fixSeg = bd.querySelector('#stBigEmojiFixed');
+          if (fixSeg) {
+            var fixCur = taS().bigEmojiMode === 'small' ? 'small' : 'big';
+            fixSeg.querySelectorAll('button[data-v]').forEach(function (x) {
+              var on = x.getAttribute('data-v') === fixCur;
+              x.classList.toggle('on', on);
+              x.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+          }
         }
         /* 每一行的摘要与关态。面板开着时计时在走，每 5 秒重画一遍
            「下一封约几分钟后」；面板关掉（节点脱离文档）就自己停。 */
@@ -14098,6 +14229,19 @@
         '<small class="hint">跳过概率当场换；至少两项可选并开了权限</small></div>' +
         '</div>' +
 
+        /* 2026-12-26（用户：「让他现在换一样，无法指定换哪个位置 头像还是昵称还是其他」）：
+           原来只有一枚随机钮，池子与权限凑齐时掷到哪项就换哪项。这里补一张指定卡：
+           六项各一枚，点哪一项就只换那一样（走 decoChange 的 force 口）；没开权限 /
+           池子不到两个可选的标灰，点了说清为什么换不了。 */
+        '<div class="dk-item dk-pickcard" id="dkPick">' +
+        '<div class="dk-pickhd"><span>指定换哪一样</span><small>点一项只换那一样，跳过概率与间隔</small></div>' +
+        '<div class="dk-picks">' +
+        [['ava', 'TA 头像'], ['nick', 'TA 昵称'], ['meAva', '我的头像'], ['meNick', '我的昵称'],
+          ['bub', '气泡'], ['bg', '背景']].map(function (o) {
+          return '<button class="dk-pickc" type="button" data-dk-item="' + o[0] + '">' + XZ.esc(o[1]) + '</button>';
+        }).join('') +
+        '</div></div>' +
+
         (
         sec('TA 的头像') +
         '<div class="dk-item">' +
@@ -14311,14 +14455,55 @@
       numBind('#dkMin', 'minMin', 1, 1440);
       numBind('#dkMax', 'maxMin', 1, 1440);
       /* 现在换一样（mailTest 同口径：跳过概率与额度，看的是机制通不通） */
+      function decoToast(item) {
+        if (XZ._decoRefused) { XZ._decoRefused = ''; return '已拒绝这次换头像'; }
+        if (item === 'nick') return taW + '把昵称换成了「' + XZ.contactName(cid) + '」';
+        if (item === 'meNick') {
+          var mn = XZ.meOf ? XZ.meOf(cid).name : '';
+          return taW + '把你的昵称改成了「' + (mn || '我') + '」';
+        }
+        return ({ ava: taW + '换了一枚新头像', bub: taW + '给气泡换了个样子',
+          bg: taW + '换了张背景', meAva: taW + '给你换了一枚新头像' })[item] ||
+          '还没得换：给一项至少两个选择，并开上权限';
+      }
+      /* 指定换哪一样（2026-12-26）：没开权限 / 池子不到两个可选的＝换不了，标灰并说清。 */
+      function pickWhy(item) {
+        var d = XZ.decoOf(cid), b = d[item];
+        if (!b) return '没有这一项';
+        if (!b.on) return '还没开「允许' + taW + '自己换」';
+        if (item === 'bub') {
+          return (b.pool.length >= 2 || !!(XZ.LOOK && XZ.LOOK.ta && XZ.LOOK.ta.length >= 2))
+            ? '' : '气泡池里还不到两样可选';
+        }
+        return b.pool.length >= 2 ? '' : '池子里还不到两个可选的';
+      }
+      var pickBox = q('#dkPick');
+      /* 逐项开关一动就得重标一次（2026-12-26 补审）：原来只 XZ.save() 不重画，
+         指定卡的灰态停在旧权限上——关了「允许TA自己换」胶囊看着还能点。 */
+      function refreshPick() {
+        if (!pickBox) return;
+        pickBox.querySelectorAll('.dk-pickc').forEach(function (b) {
+          var why = pickWhy(b.dataset.dkItem);
+          b.classList.toggle('off', !!why);
+          b.setAttribute('aria-disabled', why ? 'true' : 'false');
+          b.title = why || '现在就换这一样';
+        });
+      }
+      if (pickBox) {
+        refreshPick();
+        pickBox.addEventListener('click', function (ev) {
+          var btn = ev.target.closest ? ev.target.closest('.dk-pickc') : null;
+          if (!btn || !pickBox.contains(btn)) return;
+          var item = btn.dataset.dkItem, why = pickWhy(item);
+          if (why) { XZ.toast('换不了：' + why); return; }
+          XZ.decoChange(cid, item).then(function (got) {
+            XZ.toast(got ? decoToast(got) : '这一项暂时换不动：池子里的图取不到了，换一张再试');
+          });
+        });
+      }
       q('#dkTest').addEventListener('click', function () {
         XZ.decoChange(cid).then(function (item) {
-          XZ.toast(item
-            ? ({ ava: taW + '换了一枚头像', nick: taW + '换了昵称',
-                bub: taW + '给气泡换了个样子', bg: taW + '换了张背景',
-                meAva: taW + '给你换了一枚头像', meNick: taW + '改了你的昵称' })[item]
-            : '还没得换：给一项至少两个选择，并开上权限');
-          if (!item) return;
+          XZ.toast(decoToast(item));
         });
       });
       /* 逐项授权 */
@@ -14329,6 +14514,7 @@
         if (el) el.addEventListener('change', function (e) {
           XZ.decoOf(cid)[PERM[id]].on = e.target.checked;
           XZ.save();
+          refreshPick();
         });
       });
       /* 池子：点格用、× 删（成功那一下 xz:data 会替我们重画，别双画）。 */
@@ -14532,19 +14718,28 @@
           paint();
         });
       });
-      /* 气泡颜色/圆角：我来定（方案在用时它盖过色板；掷签是 TA 的权限那一半）。 */
+      /* 气泡颜色/圆角：我来定（方案在用时它盖过色板；掷签是 TA 的权限那一半）。
+         2026-12-25：真换了才落一行 system，与池子点选/钟响换装的记录口径一致。 */
       var bubTa = q('#dkBubTa');
       if (bubTa) bubTa.addEventListener('click', function (ev) {
         var b = ev.target.closest ? ev.target.closest('.dk-chip') : null;
         if (!b) return;
-        XZ.decoOf(cid).bub.ta = Number(b.dataset.ta) || 0;
+        var nv = Number(b.dataset.ta) || 0;
+        var bub = XZ.decoOf(cid).bub;
+        if (bub.ta !== nv) {
+          bub.ta = nv;
+          XZ.push('system', XZ.contactName(cid) + ' 给气泡换了个样子', null, cid);
+        }
         XZ.touch();
       });
       /* 天气主题：随天气＝auto，单挑一档＝档名，不用＝off（回色板）。
          touch 而不是 save——聊天页那层 .cx 要当场换上/摘掉 data-wx-bub。 */
       function pickWx(w) {
         if ((XZ.WX_BUB_TYPES || []).indexOf(w) < 0) return;
-        XZ.decoOf(cid).bub.wx = w;
+        var bub = XZ.decoOf(cid).bub;
+        var oldWx = bub.wx || 'off';
+        bub.wx = w;
+        if (oldWx !== w) XZ.push('system', XZ.contactName(cid) + ' 给气泡换了个样子', null, cid);
         /* 先当场换预览，别等 xz:data 重画（重画会滚回顶部）。 */
         var st = q('#dkWxPrevStage'), tp = q('#dkWxPrevTip');
         if (st) { if (w === 'off') st.removeAttribute('data-wx-bub'); else st.setAttribute('data-wx-bub', w); }
@@ -14572,7 +14767,12 @@
       if (bubRad) bubRad.addEventListener('click', function (ev) {
         var b = ev.target.closest ? ev.target.closest('.dk-chip') : null;
         if (!b) return;
-        XZ.decoOf(cid).bub.radius = Number(b.dataset.rad) || 0;
+        var nr = Number(b.dataset.rad) || 0;
+        var bub = XZ.decoOf(cid).bub;
+        if (bub.radius !== nr) {
+          bub.radius = nr;
+          XZ.push('system', XZ.contactName(cid) + ' 给气泡换了个样子', null, cid);
+        }
         XZ.touch();
       });
       /* 页签那一段接线随「三段一列」一起撤了（2026-12-01）：
@@ -14751,7 +14951,55 @@
           var made = XZ.addContact(patch);
           XZ.switchContact(made.id);
         } else {
+          /* 编辑面板手改头像/昵称都留系统消息（2026-12-25 用户：「为什么我更换联系人的
+             头像，没有在聊天里有系统消息」＋「联系人给我换头像也没有系统消息，还有类似
+             缺陷吗？」）：池子换头像走 decoUse/decoChange 会落行，这里直接上传却只静默
+             改字段。对比存前旧值，TA 头像 / 我的头像 / TA 昵称 / 我的昵称真变了才各落
+             一行；只改称呼或没动这些不落，免得每次存档都刷一行。 */
+          var oldAva = c.avatar || '';
+          var oldMeAva = (c.me && c.me.avatar) || '';
+          var oldName = c.name || '';
+          var oldMeName = (c.me && c.me.name) || '';
+          var oldGender = gender;
+          var before = XZ.contactName(c.id);
+          var taAvaChanged = String(patch.avatar || '') !== oldAva;
+          /* 你给 TA 换头像：50% 直接换上、50% 问 TA 一声（70% 同意 / 30% 拒绝＝头像保持原样）。
+             直接换上也写明是「你给「联系人」换的」，不再写成 TA 自己换了一枚新头像。 */
+          var taAvaRoll = taAvaChanged && XZ.avaRoll ? XZ.avaRoll('meToTa') : 'direct';
+          var taAvaRefused = taAvaChanged && taAvaRoll === 'refuse';
+          if (taAvaRefused) patch.avatar = oldAva;
           XZ.setContact(c.id, patch);
+          var chMsg = false;
+          if (taAvaChanged) {
+            if (taAvaRefused) {
+              XZ.push('system', before + ' 拒绝了你换头像的邀请，头像保持不变', null, c.id);
+              XZ.toast(before + ' 不想换头像');
+            } else if (taAvaRoll === 'agree') {
+              XZ.push('system', before + ' 同意了你换头像的邀请', null, c.id);
+            } else {
+              XZ.push('system', '你给「' + before + '」换了一枚新头像', null, c.id);
+            }
+            chMsg = true;
+          }
+          if (String(patch.me.avatar || '') !== oldMeAva) {
+            XZ.push('system', '你换了一枚新头像', null, c.id);
+            chMsg = true;
+          }
+          if (String(patch.name || '') !== oldName) {
+            XZ.push('system', before + ' 把昵称换成了「' + patch.name + '」', null, c.id);
+            chMsg = true;
+          }
+          if (String(patch.me.name || '') !== oldMeName) {
+            var newMeNm = String(patch.me.name || '');
+            XZ.push('system', newMeNm ? ('你把自己的昵称改成了「' + newMeNm + '」') : '你把自己的昵称改回了默认', null, c.id);
+            chMsg = true;
+          }
+          if (gPick.v !== oldGender) {
+            var gLbl = gPick.v === 'he' ? '他' : gPick.v === 'she' ? '她' : 'TA';
+            XZ.push('system', '你把「' + before + '」的称呼' + (gPick.v ? '改成了「' + gLbl + '」' : '改回了「TA」'), null, c.id);
+            chMsg = true;
+          }
+          if (chMsg) XZ.touch();
         }
         after();
       });
@@ -14917,6 +15165,7 @@
       XZ.esc(mine.name) + '" placeholder="我"></label>' +
       '<div class="lk-sec"><span>群成员</span><small class="hint" id="grCount" style="margin:0"></small></div>' +
       '<div class="member-list" id="grList">' + memberRows() + '</div>' +
+      '<div class="mp-cfgbox" id="grCfgBox" hidden></div>' +
       '<button class="pbtn wide" id="grSave" type="button">' + (isNew ? '建 群' : '存 下') + '</button>' +
       (isNew ? '' : '<div class="row" style="margin-top:12px"><span class="k">删除这个群<small>群里的聊天一起没，成员的聊天不受影响</small></span>' +
         '<button class="pbtn ghost" id="grDel" type="button">删 除</button></div>');
@@ -14956,61 +15205,76 @@
         });
       });
 
-      /* 按成员设置：点「设」不勾/取消勾选（stopPropagation），另开一张小 sheet。
+      /* 按成员设置（2026-12-25 修）：以前点「设」另开一张 XZ.sheet——XZ.sheet 会先
+         closeSheet，把整张群编辑器一起关掉，cfgMap 跟着丢、也回不到「存下」。
+         现在改成在群编辑器里摊开一张内嵌小卡（#grCfgBox），群编辑器与 cfgMap 都还活着；
+         存完重画名单时把成员勾选与「设」按钮两套监听一起补回来。
          nick 改的是群内署名，voice 交给朗读，bh 只是给管理员看的记号。 */
-      bindCfgButtons();
+      bindMemberList();
+      function bindMemberList() { bindCfgButtons(); bindPickRows(); }
+      function bindPickRows() {
+        /* 勾选/取消：只改 picked 与样式，存的时候才落盘——与称呼三枚同一口径。 */
+        bd.querySelectorAll('#grList .member-pick[data-pick]').forEach(function (row) {
+          row.addEventListener('click', function () {
+            var id = row.dataset.pick;
+            picked[id] = !picked[id];
+            row.classList.toggle('on', !!picked[id]);
+            row.setAttribute('aria-pressed', picked[id] ? 'true' : 'false');
+            repaintCount();
+          });
+        });
+        /* 已删成员的快照条目：点一下＝摘掉（留档快照就没了，历史署名会落「已退出的成员」）。 */
+        bd.querySelectorAll('#grList .member-pick[data-dead]').forEach(function (row) {
+          row.addEventListener('click', function () {
+            var id = row.dataset.dead;
+            deadKeep[id] = !deadKeep[id];
+            row.classList.toggle('on', !!deadKeep[id]);
+            repaintCount();
+          });
+        });
+      }
       function bindCfgButtons() {
         bd.querySelectorAll('#grList .mp-cfg').forEach(function (btn) {
           btn.addEventListener('click', function (e) {
             e.stopPropagation();
-            var mid = btn.dataset.cfg;
-            var who = '';
-            for (var i = 0; i < liveNow.length; i++) if (liveNow[i].id === mid) who = liveNow[i].name;
-            var cur = cfgMap[mid] || { nick: '', voice: '', bh: '' };
-            XZ.sheet('单独设置 · ' + who,
-              '<label class="field"><span>群内称呼</span><input class="input" id="mcNick" maxlength="16" value="' +
-              XZ.esc(cur.nick) + '" placeholder="空＝用他自己的名字"></label>' +
-              '<label class="field"><span>朗读音色</span><input class="input" id="mcVoice" maxlength="24" value="' +
-              XZ.esc(cur.voice) + '" placeholder="空＝用他自己那一份"></label>' +
-              '<label class="field"><span>群内记号</span><input class="input" id="mcBh" maxlength="24" value="' +
-              XZ.esc(cur.bh) + '" placeholder="只在这张册子里看得到"></label>' +
-              '<button class="pbtn wide" id="mcSave" type="button">存 下</button>',
-              function (mb) {
-                mb.querySelector('#mcSave').addEventListener('click', function () {
-                  cfgMap[mid] = {
-                    nick: mb.querySelector('#mcNick').value.trim(),
-                    voice: mb.querySelector('#mcVoice').value.trim(),
-                    bh: mb.querySelector('#mcBh').value.trim()
-                  };
-                  XZ.closeSheet();
-                  var listEl = bd.querySelector('#grList');
-                  if (listEl) listEl.innerHTML = memberRows();
-                  bindCfgButtons();
-                });
-              });
+            openMemberCfg(btn.dataset.cfg);
           });
         });
       }
-
-      /* 勾选/取消：只改 picked 与样式，存的时候才落盘——与称呼三枚同一口径。 */
-      bd.querySelectorAll('#grList .member-pick[data-pick]').forEach(function (row) {
-        row.addEventListener('click', function () {
-          var id = row.dataset.pick;
-          picked[id] = !picked[id];
-          row.classList.toggle('on', !!picked[id]);
-          row.setAttribute('aria-pressed', picked[id] ? 'true' : 'false');
+      function openMemberCfg(mid) {
+        var who = '';
+        for (var i = 0; i < liveNow.length; i++) if (liveNow[i].id === mid) who = liveNow[i].name;
+        var cur = cfgMap[mid] || { nick: '', voice: '', bh: '' };
+        var box = bd.querySelector('#grCfgBox');
+        if (!box) return;
+        box.innerHTML =
+          '<div class="mp-cfgtitle"><b>单独设置 · ' + XZ.esc(who) + '</b>' +
+          '<button class="mp-cfgx" id="mcCancel" type="button" aria-label="收起">×</button></div>' +
+          '<label class="field"><span>群内称呼</span><input class="input" id="mcNick" maxlength="16" value="' +
+          XZ.esc(cur.nick) + '" placeholder="空＝用他自己的名字"></label>' +
+          '<label class="field"><span>朗读音色</span><input class="input" id="mcVoice" maxlength="24" value="' +
+          XZ.esc(cur.voice) + '" placeholder="空＝用他自己那一份"></label>' +
+          '<label class="field"><span>群内记号</span><input class="input" id="mcBh" maxlength="24" value="' +
+          XZ.esc(cur.bh) + '" placeholder="只在这张册子里看得到"></label>' +
+          '<button class="pbtn wide" id="mcSave" type="button">存 下</button>';
+        box.hidden = false;
+        if (box.scrollIntoView) { try { box.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+        box.querySelector('#mcCancel').addEventListener('click', function () {
+          box.hidden = true; box.innerHTML = '';
+        });
+        box.querySelector('#mcSave').addEventListener('click', function () {
+          cfgMap[mid] = {
+            nick: box.querySelector('#mcNick').value.trim(),
+            voice: box.querySelector('#mcVoice').value.trim(),
+            bh: box.querySelector('#mcBh').value.trim()
+          };
+          box.hidden = true; box.innerHTML = '';
+          var listEl = bd.querySelector('#grList');
+          if (listEl) listEl.innerHTML = memberRows();
+          bindMemberList();
           repaintCount();
         });
-      });
-      /* 已删成员的快照条目：点一下＝摘掉（留档快照就没了，历史署名会落「已退出的成员」）。 */
-      bd.querySelectorAll('#grList .member-pick[data-dead]').forEach(function (row) {
-        row.addEventListener('click', function () {
-          var id = row.dataset.dead;
-          deadKeep[id] = !deadKeep[id];
-          row.classList.toggle('on', !!deadKeep[id]);
-          repaintCount();
-        });
-      });
+      }
 
       var after = function () {
         XZ.closeSheet();
@@ -15066,8 +15330,46 @@
           left.forEach(function (mm) {
             XZ.push('system', '「' + (mm.name || XZ.memberName(c.id, mm.id)) + '」离开了群聊', null, c.id);
           });
+          /* 2026-12-25：群头像 / 我在群里的头像 / 群名 / 我的群昵称同样按「真变了才落行」
+             留系统消息（与单聊编辑面板补上的头像/昵称同口径）。 */
+          var oldGrAva = c.avatar || '';
+          var oldGrMeAva = (c.me && c.me.avatar) || '';
+          var oldGrName = c.name || '';
+          var oldGrMeName = (c.me && c.me.name) || '';
+          var oldMemNick = {};
+          (c.members || []).forEach(function (mm) { if (mm && mm.id) oldMemNick[mm.id] = mm.nick || ''; });
           XZ.setContact(c.id, { name: name, members: members, avatar: grAva.v, me: mePatch });
-          if (joined.length || left.length) XZ.touch();
+          var grMsg = false;
+          if (String(grAva.v || '') !== oldGrAva) {
+            XZ.push('system', '你换了群头像', null, c.id);
+            grMsg = true;
+          }
+          if (String(grMeAva.v || '') !== oldGrMeAva) {
+            XZ.push('system', '你换了在群里的头像', null, c.id);
+            grMsg = true;
+          }
+          if (String(name || '') !== oldGrName) {
+            XZ.push('system', '你把群名改成了「' + name + '」', null, c.id);
+            grMsg = true;
+          }
+          if (String(mePatch.name || '') !== oldGrMeName) {
+            var newGrMeNm = String(mePatch.name || '');
+            XZ.push('system', newGrMeNm ? ('你把自己的群昵称改成了「' + newGrMeNm + '」') : '你把自己的群昵称改回了默认', null, c.id);
+            grMsg = true;
+          }
+          /* 某个成员在群里的称呼改了，群聊里说话署名会跟着换，也落一行。 */
+          members.forEach(function (mm) {
+            if (!mm || !mm.id || !Object.prototype.hasOwnProperty.call(oldMemNick, mm.id)) return;
+            var nowNick = mm.nick || '';
+            if (nowNick !== oldMemNick[mm.id]) {
+              var whoNm = mm.name || XZ.memberName(c.id, mm.id);
+              XZ.push('system', nowNick
+                ? ('你把「' + whoNm + '」在群里的称呼改成了「' + nowNick + '」')
+                : ('你把「' + whoNm + '」在群里的称呼改回了默认'), null, c.id);
+              grMsg = true;
+            }
+          });
+          if (joined.length || left.length || grMsg) XZ.touch();
         }
         after();
       });
@@ -18078,7 +18380,7 @@
          天气这一层与场景那一层各一条；天气音量就放在天气页里，选了场景也照样
          只改天气这一层（写天气键，不动场景音量）。 */
       '<div class="wx-sbox wx-vol-sbox">' +
-      '<div class="row wx-vol-row"><span class="k">天气音量<small>只调天气这一层；0–200%，也能直接输入</small></span>' +
+      '<div class="row wx-vol-row"><span class="k">天气音量<small>只调天气这一层；0–200%，100% 以上自动补齐各档响度</small></span>' +
       '<div class="wx-vol"><div class="num"><input class="input" type="range" id="wxNoiseVol" data-tap-silent min="0" max="200" value="' + (A.weatherVol !== undefined ? A.weatherVol : A.vol) + '">' +
       '<span id="wxNoiseVolVal">' + (A.weatherVol !== undefined ? A.weatherVol : A.vol) + '%</span></div>' +
       '<label class="wx-vol-num"><input class="input" type="number" id="wxNoiseVolNum" data-xz-blank-ok data-tap-silent min="0" max="200" step="1" value="' + (A.weatherVol !== undefined ? A.weatherVol : A.vol) + '" aria-label="天气音量"><span>%</span></label></div></div></div>' +
@@ -18110,7 +18412,7 @@
       '</div></div>' +
       /* 2026-12-18 用户：「不该显示为背景音，应该显示为场景才对，一个是天气，一个是场景」：
          场景音量单独一条，只调场景这一层（写场景键，不动天气音量）；没选场景时置灰。 */
-      '<div class="row wx-vol-row wx-scene-vol-row' + (A.scene ? '' : ' is-off') + '" id="wxSceneVolRow"><span class="k">场景音量<small id="wxSceneVolNote">' + (A.scene ? '只调场景这一层；0–200%，也能直接输入' : '先在上面选一个场景才单独生效') + '</small></span>' +
+      '<div class="row wx-vol-row wx-scene-vol-row' + (A.scene ? '' : ' is-off') + '" id="wxSceneVolRow"><span class="k">场景音量<small id="wxSceneVolNote">' + (A.scene ? '只调场景这一层；0–200%，100% 以上同样自动补齐响度' : '先在上面选一个场景才单独生效') + '</small></span>' +
       '<div class="wx-vol"><div class="num"><input class="input" type="range" id="wxSceneVol" data-tap-silent min="0" max="200" value="' + (A.sceneVol != null ? A.sceneVol : (A.weatherVol !== undefined ? A.weatherVol : A.vol)) + '"' + (A.scene ? '' : ' disabled') + '>' +
       '<span id="wxSceneVolVal">' + (A.sceneVol != null ? A.sceneVol : (A.weatherVol !== undefined ? A.weatherVol : A.vol)) + '%</span></div>' +
       '<label class="wx-vol-num"><input class="input" type="number" id="wxSceneVolNum" data-xz-blank-ok data-tap-silent min="0" max="200" step="1" value="' + (A.sceneVol != null ? A.sceneVol : (A.weatherVol !== undefined ? A.weatherVol : A.vol)) + '" aria-label="场景音量"' + (A.scene ? '' : ' disabled') + '><span>%</span></label></div></div>' +
@@ -18281,7 +18583,7 @@
           if (sceneVolVal) sceneVolVal.textContent = sVol + '%';
           if (sceneVolRow) sceneVolRow.classList.toggle('is-off', !curScene);
           if (sceneVolNote) sceneVolNote.textContent = curScene
-            ? '只调场景这一层；0–200%，也能直接输入'
+            ? '只调场景这一层；0–200%，100% 以上同样自动补齐响度'
             : '先在上面选一个场景才单独生效';
           /* 场景音：选了场景就顶替天气底噪，变体胶囊只在「跟着天气」时出现。 */
           var sceneText = '跟着天气走';
@@ -19266,6 +19568,13 @@
           return '<button type="button" data-v="' + o[0] + '"' + (dperms[o[0]] && dperms[o[0]].on ? ' class="on"' : '') +
             '>' + o[1] + '</button>';
         }).join('') + '</div></div>' +
+        /* 2026-12-26：现在换一样也可指定只换哪一项（与装扮权限页同一 force 口）。 */
+        '<div class="xzl-row"><span>换哪一样</span><select class="xzl-sel" data-k="dkPick">' +
+        '<option value="">随机</option>' +
+        [['ava', 'TA 头像'], ['nick', 'TA 昵称'], ['meAva', '我的头像'], ['meNick', '我的昵称'],
+          ['bub', '气泡'], ['bg', '背景']].map(function (o) {
+          return '<option value="' + o[0] + '">' + o[1] + '</option>';
+        }).join('') + '</select></div>' +
         '<button type="button" class="pbtn ghost xzl-act" data-k="dkTest">现在换一样</button>' }
     ];
     if (!secs.some(function (s) { return s.k === startSec; })) startSec = secs[0].k;
@@ -19390,7 +19699,14 @@
       });
     });
     var dkTest = dock.querySelector('[data-k="dkTest"]');
-    if (dkTest) dkTest.addEventListener('click', function () { if (XZ.decoChange) XZ.decoChange(cid); });
+    if (dkTest) dkTest.addEventListener('click', function () {
+      if (!XZ.decoChange) return;
+      var dkPick = dock.querySelector('[data-k="dkPick"]');
+      var force = dkPick && dkPick.value ? dkPick.value : undefined;
+      XZ.decoChange(cid, force).then(function (item) {
+        if (XZ.toast) XZ.toast(item ? '换好了' : '还没得换：给这一项至少两个选择，并开上权限');
+      });
+    });
     /* 换壁纸：字节跟美化页同一条 IDB 路，写同一份 look.bg，改完当场落在真聊天上。 */
     var bgUp = dock.querySelector('input[type=file][data-k="bgUp"]');
     if (bgUp) bgUp.addEventListener('change', function () {
@@ -20840,7 +21156,12 @@
             return '<div class="pane-empty"><b>还没有聊天记录</b>' +
               '<small>聊过之后，这里才有钟点、字数与陪伴天数。</small></div>';
           }
-          var days = Math.max(0, Math.floor((Date.now() - A.first) / 86400000));
+          /* 陪伴天数按自然日含头尾算：第一条消息就是今天时也算「1 天里」，
+             不再出现「从第一条消息…起的 0 天里」，也跟首页/时光线「相伴第 1 天」同口径。 */
+          var firstDay = new Date(A.first), nowDay = new Date();
+          firstDay.setHours(0, 0, 0, 0);
+          nowDay.setHours(0, 0, 0, 0);
+          var days = Math.max(1, Math.round((nowDay.getTime() - firstDay.getTime()) / 86400000) + 1);
           var acc = nm
             ? '从第一条消息（' + stWhen(A.first) + '）起的 ' + days + ' 天里，「' + XZ.esc(nm) + '」被你收进心里了'
             : '从第一条消息（' + stWhen(A.first) + '）起的 ' + days + ' 天里，这几位一直陪在你身边';

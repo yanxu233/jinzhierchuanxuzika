@@ -223,7 +223,7 @@
       var mainA = null;
       ann.forEach(function (a) { if (a && a.main) mainA = a; });
       if (mainA && XZ.annivDays) {
-        var dd = XZ.annivDays(mainA.date);
+        var dd = XZ.annivDays(mainA.date, mainA.yearly);
         if (dd && dd.kind === 'today') add('今天是「' + mainA.name + '」，我什么都没说，但我们都知道。');
         else if (dd && dd.kind === 'future' && dd.n <= 7) add('再过 ' + dd.n + ' 天就是「' + mainA.name + '」了。');
       }

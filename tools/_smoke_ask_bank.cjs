@@ -65,7 +65,7 @@ ok('survey.js 有 TA 问卷落消息/作答/交卷', /function taSend/.test(surv
   /function answerPick/.test(surveySrc) && /function submit/.test(surveySrc) &&
   /s\.by === 'ta'/.test(surveySrc));
 ok('core.js 收了 askTypes 且 asTick 有问卷钩子', /'askTypes'/.test(coreSrc) &&
-  /XZ\.askSurveyTick/.test(coreSrc) && /askSurveyPct: 10/.test(coreSrc));
+  /XZ\.askSurveyTick/.test(coreSrc) && /askSurveyPct: 5/.test(coreSrc));
 ok('回复设置那一行接了问卷/换题型', /stAskSurveyPct/.test(appSrc) && /stAskTypeOn/.test(appSrc));
 ok('CSS v345 有题库/子行/TA 问卷三族', /v345 · 提问二期/.test(cssSrc) &&
   /\.askh-bank-i\{/.test(cssSrc) && /\.svyc-sub\{/.test(cssSrc) && /\.dvhist-sub\{/.test(cssSrc));

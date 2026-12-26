@@ -28,8 +28,8 @@
   if (!XZ) return;
 
   var GAP_DEF = 60;              /* 出厂「隔多久揉一回」分钟（按人可调，落 ruaGapMin；2026-12-18 曾试 240 太离奇，调回 60） */
-  var PCT_DEF = 15;              /* 出厂「这一回真揉」概率（按人可调，落 ruaPct；2026-12-18 调回 15） */
-  var ENTRY_PCT = 0.05;          /* 进聊天页那一拍的小概率彩蛋 */
+  var PCT_DEF = 4;              /* 出厂「这一回真揉」概率（按人可调，落 ruaPct；2026-12-18 调回 15） */
+  var ENTRY_PCT = 0.015;          /* 进聊天页那一拍的小概率彩蛋 */
   var GAP_KEY = 'xz-rua-gap-at'; /* 上一次真揉的时刻；按联系人各记一格（本机存储） */
 
   var layer = null;

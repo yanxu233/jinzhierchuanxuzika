@@ -150,7 +150,7 @@
   }
   function monitorHTML() {
     var c = XZ.watchCfg();
-    var kn = c.knock || { on: true, pct: 15, coolMin: 8, daily: 4 };
+    var kn = c.knock || { on: true, pct: 6, coolMin: 8, daily: 4 };
     var ut = useText();
     return '<section class="wv-sec" data-wtab-body="monitor">' + introHTML() +
       '<div class="wv-card">' +
@@ -183,10 +183,10 @@
       '<div class="row"><span class="k">一次露多久<small>一段露相窗的长度（分钟）</small></span>' +
       '<div class="num"><input class="input" id="wvDurMin" type="number" min="1" max="180" value="' + c.durMin + '"><span>~</span>' +
       '<input class="input" id="wvDurMax" type="number" min="1" max="180" value="' + c.durMax + '"><span>分</span></div></div>' +
-      '<div class="row"><span class="k">引用别处的话<small>全天都可能：TA 回话改成引用别处一句话的概率（每轮掷一次）；0＝从不，0~100 自由设（出厂 15%）</small></span>' +
-      '<div class="num"><input class="input" id="wvQuote" type="number" min="0" max="100" value="' + c.quotePct + '"><span>%</span></div></div>' +
-      '<div class="row"><span class="k">翻出旧对话 / 转来一段<small>全天都可能：翻出本会话的旧对话、把别处一段转来的概率（每轮掷一次）；0＝从不，0~100 自由设（出厂 10%）</small></span>' +
-      '<div class="num"><input class="input" id="wvLeak" type="number" min="0" max="100" value="' + c.leakPct + '"><span>%</span></div></div>' +
+      '<div class="row"><span class="k">引用别处的话<small>全天都可能：TA 回话改成引用别处一句话的概率（每轮掷一次）；0＝从不，0~100 自由设（出厂 5%）；开关关掉＝完全不触发</small></span>' +
+      '<div class="num"><input type="checkbox" class="sw" id="wvQuoteOn"' + (c.quoteOn ? ' checked' : '') + ' aria-label="引用别处的话开关"><input class="input" id="wvQuote" type="number" min="0" max="100" value="' + c.quotePct + '"' + (c.quoteOn === false ? ' disabled' : '') + '><span>%</span></div></div>' +
+      '<div class="row"><span class="k">翻出旧对话 / 转来一段<small>全天都可能：翻出本会话的旧对话、把别处一段转来的概率（每轮掷一次）；0＝从不，0~100 自由设（出厂 2%）；开关关掉＝完全不触发</small></span>' +
+      '<div class="num"><input type="checkbox" class="sw" id="wvLeakOn"' + (c.leakOn ? ' checked' : '') + ' aria-label="翻出旧对话 / 转来一段开关"><input class="input" id="wvLeak" type="number" min="0" max="100" value="' + c.leakPct + '"' + (c.leakOn === false ? ' disabled' : '') + '><span>%</span></div></div>' +
       '<div class="row"><span class="k">两次之间至少隔<small>引用或转来之后歇一会儿（分钟）；0＝无冷却（出厂默认）</small></span>' +
       '<div class="num"><input class="input" id="wvLeakCool" type="number" min="0" max="240" value="' + c.leakCoolMin + '"><span>分</span></div></div>' +
       '<div class="row"><span class="k">翻出 / 转来几条<small>每次翻出旧对话或转来一段带几条的区间（1~9999 条，可自由设置，出厂 1~3）；两边都有旧话时优先一边一条</small></span>' +
@@ -891,6 +891,18 @@
       wireNum('wvLeakCool', function (v) { return { leakCoolMin: Math.max(0, Math.min(240, v)) }; });
       wireNum('wvFwdMin', function (v) { return { fwdMin: Math.max(1, Math.min(9999, v)) }; });
       wireNum('wvFwdMax', function (v) { return { fwdMax: Math.max(1, Math.min(9999, v)) }; });
+      /* 两条功能的开关（2026-12-25 用户：「还需要有开启或关闭的按钮」）：
+         关掉＝彻底不触发（概率照样留着，再开起来沿用原值）；关着时概率框置灰。 */
+      [['wvQuoteOn', 'quoteOn', 'wvQuote'], ['wvLeakOn', 'leakOn', 'wvLeak']].forEach(function (p) {
+        var sw = bd.querySelector('#' + p[0]);
+        if (!sw) return;
+        sw.addEventListener('change', function () {
+          var patch = {}; patch[p[1]] = !!this.checked;
+          XZ.watchSet(patch);
+          var inp = bd.querySelector('#' + p[2]);
+          if (inp) inp.disabled = !this.checked;
+        });
+      });
       /* 来敲门（2026-12-05）：概率与节奏落 settings.watch.knock。
          ⚠ watchSet 是「整格替换」，必须把四格一起递过去；只递一格会把其余清回出厂值。 */
       function knockPatch(patch) {

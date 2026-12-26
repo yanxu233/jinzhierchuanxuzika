@@ -300,7 +300,8 @@ function alphaOf(c) {
       return {upd:box(document.querySelector('.ver-upd')), day:box(document.querySelector('.ver-day')),
         all:box(document.querySelector('.ver-all')), gh:box(document.querySelector('.ver-upd .pbtn.ghost'))};
     })()`);
-    ok('版本更新：顶上检查/拉取卡与日期卡同副玻璃（半透＋模糊＋斜高光）', isGlass(vg.upd) && isGlass(vg.day), vg);
+    ok('版本更新：顶上检查/拉取卡是玻璃；日期长列表卡按 v530 去逐卡模糊、仍半透＋斜高光',
+      isGlass(vg.upd) && !!vg.day && alphaOf(vg.day.bg) >= 0.7 && alphaOf(vg.day.bg) <= 0.95 && /linear-gradient/.test(vg.day.bi) && !/blur/.test(vg.day.bf), vg);
     ok('版本更新：展开全部与检查更新（ghost）按钮吃玻璃小片',
       !!vg.all && alphaOf(vg.all.bg) > 0.2 && alphaOf(vg.all.bg) < 0.95 && /linear-gradient/.test(vg.all.bi) &&
       !!vg.gh && alphaOf(vg.gh.bg) > 0.2 && alphaOf(vg.gh.bg) < 0.95 && /linear-gradient/.test(vg.gh.bi),

@@ -183,11 +183,11 @@ function getJSON(p) {
       XZ.closeSheet();
       return out;
     })()`);
-    ok('已读不回 出厂 开·20·换说明语 开·35', panel.rnOn === true && panel.rnProb === '20' && panel.rnTipOn === true && panel.rnTipProb === '35', JSON.stringify(panel));
+    ok('已读不回 出厂 开·10·换说明语 开·35', panel.rnOn === true && panel.rnProb === '10' && panel.rnTipOn === true && panel.rnTipProb === '35', JSON.stringify(panel));
     ok('「话没说出口」行已随功能删除', panel.hasStray === false);
-    ok('引用/撤回/补发 出厂 30·25·35', panel.quote === '30' && panel.rc === '25' && panel.rcFix === '35', 'q=' + panel.quote + ' rc=' + panel.rc + ' fix=' + panel.rcFix);
-    ok('引自己的话 出厂 15（小概率回头接自己刚说的）', panel.quoteSelf === '15', 'quoteSelf=' + panel.quoteSelf);
-    ok('主动开口 出厂 开·30·1~10分·1~2条', panel.asOn === true && panel.asPct === '30' && panel.asMin === '1' && panel.asMax === '10' && panel.asNMin === '1' && panel.asNMax === '2', JSON.stringify(panel));
+    ok('引用/撤回/补发 出厂 10·8·35', panel.quote === '10' && panel.rc === '8' && panel.rcFix === '35', 'q=' + panel.quote + ' rc=' + panel.rc + ' fix=' + panel.rcFix);
+    ok('引自己的话 出厂 10（小概率回头接自己刚说的）', panel.quoteSelf === '10', 'quoteSelf=' + panel.quoteSelf);
+    ok('主动开口 出厂 开·10·1~10分·1~2条', panel.asOn === true && panel.asPct === '10' && panel.asMin === '1' && panel.asMax === '10' && panel.asNMin === '1' && panel.asNMax === '2', JSON.stringify(panel));
     const bindTest = await ev(`(function(){
       XZ.openReplySettings();
       var q = document.querySelector('#stQuote'), p = document.querySelector('#stAsPct');

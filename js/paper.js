@@ -46,8 +46,8 @@
   var HOOP_MOVE_MS = 2400;       /* 圈每隔这么久换一个位置（不是固定靶） */
   var RETURN_MS = 2600;      /* 他把飞机扔回来，等你接这么久 */
   var GAP_DEF = 60;          /* 出厂「隔多久才飞一架」分钟（按人可调，落 paperGapMin；2026-12-16 由 15 放宽） */
-  var SHOW_PCT = 100;        /* 出厂「到点这一回真飞」概率（按人可调，落 paperPct；2026-12-18 加，100＝保持原行为） */
-  var ENTRY_PCT = 0.07;      /* 进聊天页那一拍的小概率彩蛋（2026-12-16 由 18% 下调） */
+  var SHOW_PCT = 35;        /* 出厂「到点这一回真飞」概率（按人可调，落 paperPct；2026-12-18 加，100＝保持原行为） */
+  var ENTRY_PCT = 0.02;      /* 进聊天页那一拍的小概率彩蛋（2026-12-16 由 18% 下调） */
   var GAP_KEY = 'xz-paper-gap-at'; /* 上一次真飞过来的时刻；按联系人各记一格 */
   var PLANE_SVG =
     '<svg viewBox="0 0 64 44" fill="none" aria-hidden="true">' +

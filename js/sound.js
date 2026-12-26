@@ -484,6 +484,9 @@
     ]
   };
   var amb = null, visData = new Float32Array(256), visFreq = new Uint8Array(128);
+  /* 高出力自动补响度用的 RMS 窗（2026-12-25）：比示波器的 256 长得多，
+     低频风/雾档 5.8ms 的切片抖得看不出平均响度；2048 样本≈46ms。 */
+  var hiBuf = new Float32Array(2048);
   var wxSurpriseN = 0;
   var wxNormGain = 1, wxNormWeather = '', wxNormRms = 0, wxNormTarget = 0;
 
@@ -738,24 +741,34 @@
       }
       var aa = analyser(), ab = analyser(), ar = analyser(), ag = analyser(), ass = analyser();
       var output = analyser(), comp = c.createDynamicsCompressor();
+      /* 高音量补响度用：在 master 之前测各支路真实 RMS（不受 master 与压缩器影响），
+         直接算目标增益，不用慢半拍的闭环去猜。 */
+      var preBus = c.createGain(), preIn = c.createAnalyser();
+      preIn.fftSize = 2048; preIn.smoothingTimeConstant = 0;
+      preBus.connect(preIn); preIn.connect(master);
+      /* 压缩之后的真实输出（补响度闭环校压缩衰减；软限幅之前，读数不抖） */
+      var postIn = c.createAnalyser();
+      postIn.fftSize = 2048; postIn.smoothingTimeConstant = 0;
       /* 总输出一层很轻的高频柔化（5.2kHz 以上 -3dB）：粉红噪声已经不刺，
          再压掉滤波支路剩下的那点「沙沙尖」，长时间当背景听更不累。 */
       var shelf = c.createBiquadFilter();
       shelf.type = 'highshelf'; shelf.frequency.value = 5200; shelf.gain.value = -3;
-      comp.threshold.value = -8; comp.knee.value = 12;
-      comp.ratio.value = 12; comp.attack.value = .005; comp.release.value = .25;
+      /* 2026-12-25 高音量补响度：压缩器改为「只削峰」——门槛 -2dB、比率 4:1（原 -8dB／12:1
+         把晴天/薄雾这类低频弱信号压得几乎没声，200% 也拉不起来）。 */
+      comp.threshold.value = -2; comp.knee.value = 6;
+      comp.ratio.value = 4; comp.attack.value = .003; comp.release.value = .25;
       ga.gain.value = 0; gb.gain.value = 0; gr.gain.value = 0;
       gg.gain.value = 0; gs.gain.value = 0; master.gain.value = 0;
       srcGainA.connect(bp); srcGainB.connect(bp);
-      bp.connect(ga); ga.connect(aa); aa.connect(master);
+      bp.connect(ga); ga.connect(aa); aa.connect(preBus);
       srcGainA.connect(lp); srcGainB.connect(lp);
-      lp.connect(gb); gb.connect(ab); ab.connect(master);
+      lp.connect(gb); gb.connect(ab); ab.connect(preBus);
       srcGainA.connect(hpR); srcGainB.connect(hpR);
-      hpR.connect(lpR); lpR.connect(gr); gr.connect(ar); ar.connect(master);
+      hpR.connect(lpR); lpR.connect(gr); gr.connect(ar); ar.connect(preBus);
       srcGainA.connect(bpG); srcGainB.connect(bpG);
-      bpG.connect(gg); gg.connect(ag); ag.connect(master);
+      bpG.connect(gg); gg.connect(ag); ag.connect(preBus);
       srcGainA.connect(bpS); srcGainB.connect(bpS);
-      bpS.connect(gs); gs.connect(ass); ass.connect(master);
+      bpS.connect(gs); gs.connect(ass); ass.connect(preBus);
       /* 暖意副轨（2026-12-11，用户：「天气的背景音只有雪的声音，没有暖炉之类温暖的声音」）：
          从上面那两段噪声各分一路进 260Hz 低通＝炉火低燃的呼呼声，独立增益挂在
          同一枚 master 上。不新增 BufferSource（srcCount 仍是 2、零额外缓存），
@@ -765,8 +778,16 @@
       lpE.type = 'lowpass'; lpE.frequency.value = 260; lpE.Q.value = .6;
       var emberBed = c.createGain(); emberBed.gain.value = 0;
       srcGainA.connect(lpE); srcGainB.connect(lpE);
-      lpE.connect(emberBed); emberBed.connect(master);
-      master.connect(shelf); shelf.connect(comp); comp.connect(output); output.connect(c.destination);
+      lpE.connect(emberBed); emberBed.connect(preBus);
+      /* 末端软限幅（2026-12-25）：高出力补响度后瞬态可能冲过 1.0，tanh 平滑封顶不硬削波，
+         小信号保持线性（20%/100% 的响度口径不变）。 */
+      var soft = c.createWaveShaper();
+      try {
+        var sn = 4097, sc = new Float32Array(sn);
+        for (var si = 0; si < sn; si++) sc[si] = Math.tanh(((si / (sn - 1)) * 2 - 1) * 4);
+        soft.curve = sc; soft.oversample = '2x';
+      } catch (e) {}
+      master.connect(shelf); shelf.connect(comp); comp.connect(postIn); comp.connect(output); output.connect(soft); soft.connect(c.destination);
       /* 风雪那一路极慢地呼吸一点，幅度不超过那一档权重的 8%，不是节奏。
          另一条 0.045Hz 只推截止频率，做出很轻的一涨一落，不动音量。 */
       var lfo = c.createOscillator(), lg = c.createGain();
@@ -791,7 +812,7 @@
         srcCount: 2,
         filters: { rain: bp, wind: lp },
         meters: { rain: aa, wind: ab, rumble: ar, grit: ag, shimmer: ass },
-        output: output
+        output: output, preIn: preIn, preBus: preBus, postIn: postIn
       };
       return true;
     } catch (e) { return false; }
@@ -814,25 +835,61 @@
   function wxNormReset() {
     wxNormGain = 1; wxNormRms = 0; wxNormTarget = 0;
   }
+  /* 高音量自动补响度（2026-12-25 用户：「音量还是感觉特别小，我已经拉了200，还是非常小」）：
+     各档原始响度差很大（薄雾/晴天/夜里场景只有雨天的一成上下）；100% 以上不再只按线性推，
+     开到 200% 时按实际输出 RMS 自动补到目标响度（统一听感那套闭环，只是默认不落盘、不显示成「归一」）。
+     默认 20% 与 100% 原样不动；回到 ≤100% 立刻复位，不改变普通档位。 */
+  function wxAutoHi(cfg) {
+    return wxMixVol(cfg) > 100;
+  }
   function wxNormTick() {
     var cfg = wxCfg(), t = wxSoundKey(cfg);
-    if (!cfg.norm || !wxActive() || !amb || !actx) { wxNormReset(); return; }
+    var hi = !cfg.norm && wxAutoHi(cfg);
+    if ((!cfg.norm && !hi) || !wxActive() || !amb || !actx) { wxNormReset(); return; }
     if (wxNormWeather !== t) { wxNormWeather = t; wxNormGain = 1; }
+    var nv = wxMixVol(cfg), baseG = nv / 100 * 1.6;
+    var duck = wxDuckUntil > Date.now() ? .45 : 1;
+    if (hi) {
+      /* 前馈：量 master 之前的支路 RMS，直接算出「要到目标响度还差多少倍」。
+         200% 的目标 RMS 在原线性值上再抬一点（.11×2×1.3≈.29），静档也能拉起来。 */
+      wxNormTarget = nv / 100 * .11 * (1 + (nv - 100) / 100 * .3);
+      amb.preIn.getFloatTimeDomainData(hiBuf);
+      var hs = 0;
+      for (var hi2 = 0; hi2 < hiBuf.length; hi2++) hs += hiBuf[hi2] * hiBuf[hi2];
+      var preRms = Math.sqrt(hs / hiBuf.length);
+      if (preRms < .000001) return;
+      /* 压缩器对低频风雪的峰值衰减不能忽略：用压缩后的真实输出校一次衰减系数 */
+      var postRms = 0;
+      if (amb.postIn) {
+        amb.postIn.getFloatTimeDomainData(hiBuf);
+        var os = 0;
+        for (var oi = 0; oi < hiBuf.length; oi++) os += hiBuf[oi] * hiBuf[oi];
+        postRms = Math.sqrt(os / hiBuf.length);
+      }
+      var expect = preRms * baseG * Math.max(.01, wxNormGain);
+      var att = (postRms > .00001 && expect > .00001) ? postRms / expect : 1;
+      att = Math.max(.18, Math.min(1.15, att));
+      var wantHi = wxNormTarget / (Math.max(.000001, preRms * baseG) * att);
+      /* 上限 64 倍：再静的一档（晴天/夜里）也能拉到目标，别无限放大底噪。 */
+      wantHi = Math.max(.35, Math.min(64, wantHi));
+      wxNormGain += (wantHi - wxNormGain) * .45;
+      wxNormRms = preRms * baseG * wxNormGain;
+      try {
+        amb.master.gain.setTargetAtTime(baseG * wxNormGain * duck, actx.currentTime, .18);
+      } catch (e) {}
+      return;
+    }
+    /* 普通「统一听感」保持原闭环（4 倍上限，目标 .11×音量）。 */
     amb.output.getFloatTimeDomainData(visData);
     var sum = 0;
     for (var i = 0; i < visData.length; i++) sum += visData[i] * visData[i];
     wxNormRms = Math.sqrt(sum / visData.length);
-    var nv = wxMixVol(cfg);
     wxNormTarget = nv / 100 * .11;
     if (wxNormRms < .00001) return;
     var want = Math.max(.35, Math.min(4, wxNormTarget / wxNormRms));
     wxNormGain += (want - wxNormGain) * .25;
-    var duck = wxDuckUntil > Date.now() ? .45 : 1;
     try {
-      amb.master.gain.setTargetAtTime(
-        nv / 100 * 1.6 * wxNormGain * duck,
-        actx.currentTime, .8
-      );
+      amb.master.gain.setTargetAtTime(baseG * wxNormGain * duck, actx.currentTime, .8);
     } catch (e) {}
   }
   function wxApply() {
@@ -841,7 +898,7 @@
     var cfg = wxCfg(), t = wxSoundKey(cfg);
     var p = wxEffectivePreset(cfg), now = actx.currentTime, k = .35;
     if (wxNormWeather !== t) { wxNormWeather = t; wxNormGain = 1; }
-    if (!cfg.norm) wxNormGain = 1;
+    if (!cfg.norm && !wxAutoHi(cfg)) wxNormGain = 1;
     var duck = wxDuckUntil > Date.now() ? .45 : 1;
     function ramp(param, v) { param.setTargetAtTime(ok ? v : 0, now, k); }
     try {
@@ -1393,7 +1450,8 @@
       XZ.data.settings = XZ.data.settings || {};
       var cfg = wxCfg(); cfg.norm = !!on;
       XZ.data.settings.wxNoise = cfg;
-      if (!cfg.norm) wxNormReset();
+      /* 手动切「统一听感」时从头记增益：别把高出力自动补的那一档带进 4 倍闭环。 */
+      wxNormReset();
       wxPersist();
       return cfg.norm;
     },
@@ -1593,7 +1651,7 @@
     try { wxApply(); } catch (e) {}
   });
   document.addEventListener('xz:mute', function () { try { wxApply(); } catch (e) {} });
-  setInterval(function () { try { wxNormTick(); } catch (e) {} }, 600);
+  setInterval(function () { try { wxNormTick(); } catch (e) {} }, 300);
   /* 睡眠定时每 10 秒查一次到点；没设定时时 wxSleepCheck 立刻返回，不写盘不广播。 */
   setInterval(function () { try { wxSleepCheck(); } catch (e) {} }, 10000);
 

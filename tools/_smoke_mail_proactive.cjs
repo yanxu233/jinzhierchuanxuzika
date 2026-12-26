@@ -38,6 +38,7 @@ function makeCtx() {
   ctx.setInterval = setInterval;
   ctx.clearInterval = clearInterval;
   ctx.CustomEvent = function (n) { this.type = n; };
+  ctx.navigator = { userAgent: '' };
   ctx.document = {
     addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
     createElement() { return { style: {}, setAttribute() {}, appendChild() {} }; },
@@ -108,7 +109,7 @@ console.log('\n[1] 出厂口径');
   const c = XZ.mailCfg();
   ok('主动写信默认开', c.on === true);
   ok('每天最多 2 封（0＝不写）', c.daily === 2, '→ ' + c.daily);
-  ok('到点掷 60%', c.pct === 60, '→ ' + c.pct);
+  ok('到点掷 35%', c.pct === 35, '→ ' + c.pct);
   ok('间隔 1~30 分钟', c.minMin === 1 && c.maxMin === 30, '→ ' + c.minMin + '~' + c.maxMin);
   ok('一封信 10~25 张卡（2026-11-20 晚改小的出厂）', c.minCards === 10 && c.maxCards === 25, '→ ' + c.minCards + '~' + c.maxCards);
   ok('张数上限抬到 999（原先钉在 10）', (() => { XZ.behaviorOf('c0').mail = { minCards: 990, maxCards: 5 }; const t = XZ.mailCfg('c0'); const r = t.minCards === 990 && t.maxCards === 990; XZ.behaviorOf('c0').mail = {}; return r; })());

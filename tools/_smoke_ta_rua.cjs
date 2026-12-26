@@ -62,7 +62,7 @@ function getJSON(p) {
   ok('sw.js SHELL 登记 ta-rua.js', sw.indexOf("./js/ta-rua.js") >= 0);
   const core = readSrc('js/core.js');
   ok('core 权限行 ruaTa 落 taRuaOn', /id:\s*'ruaTa'[\s\S]{0,260}key:\s*'taRuaOn'/.test(core));
-  ok('core 出厂 taRuaOn/ruaGapMin/ruaPct', /taRuaOn:\s*true/.test(core) && /ruaGapMin:\s*60/.test(core) && /ruaPct:\s*15/.test(core));
+  ok('core 出厂 taRuaOn/ruaGapMin/ruaPct', /taRuaOn:\s*true/.test(core) && /ruaGapMin:\s*60/.test(core) && /ruaPct:\s*4/.test(core));
   ok('core 标量键收 taRuaOn/ruaGapMin/ruaPct', /'taRuaOn', 'ruaGapMin', 'ruaPct'/.test(core));
   const tr = readSrc('js/ta-rua.js');
   ok('ta-rua：mount/leave/rub 三口齐', /mount: mount/.test(tr) && /leave: leave/.test(tr) && /rub: show/.test(tr));
@@ -177,7 +177,7 @@ function getJSON(p) {
     })()`);
     ok('.cx-tarua 挂上了', !layerInfo.none, JSON.stringify(layerInfo));
     ok('是 .view.cx 的子节点、不吃点击、z=1', !!layerInfo.childOfCx && layerInfo.pe === 'none' && layerInfo.z === '1', JSON.stringify(layerInfo));
-    ok('出厂：开着 · 隔 60 分钟 · 概率 15%', layerInfo.on === true && layerInfo.gap === 60 && layerInfo.pct === 15, JSON.stringify(layerInfo));
+    ok('出厂：开着 · 隔 60 分钟 · 概率 4%', layerInfo.on === true && layerInfo.gap === 60 && layerInfo.pct === 4, JSON.stringify(layerInfo));
     ok('进场就排好了下一回那口钟', layerInfo.armed === true, String(layerInfo.armed));
 
     console.log('\n[2] 真揉一回：爪印 / 呼噜圈 / 小爱心 + 系统行');
@@ -253,13 +253,13 @@ function getJSON(p) {
       b.ruaPct = 0; XZ.save();
       out.pct0 = XZ.TaRua.pct(cid) === 0;
       delete b.ruaPct; XZ.save();
-      out.pctBack = XZ.TaRua.pct(cid) === 15;
+      out.pctBack = XZ.TaRua.pct(cid) === 4;
       return out;
     })()`);
     ok('权限关掉：force=false 的口不放', g1.permOff === true, JSON.stringify(g1));
     ok('权限开回来照旧', g1.permBack === true, JSON.stringify(g1));
     ok('间隔 0＝不排钟（0→改回 60 又排上）', g1.gap0 === true && g1.gapBack === true, JSON.stringify(g1));
-    ok('概率 0 读作 0，改回 15 照旧', g1.pct0 === true && g1.pctBack === true, JSON.stringify(g1));
+    ok('概率 0 读作 0，改回 4 照旧', g1.pct0 === true && g1.pctBack === true, JSON.stringify(g1));
     const g2 = await ev(`(function(){
       var cid=XZ.contactId();
       var keep=Math.random; var fired=false;
@@ -300,7 +300,7 @@ function getJSON(p) {
       gap.value='30'; gap.dispatchEvent(new Event('change',{bubbles:true}));
       var b=XZ.behaviorOf(cid);
       var out={pct:b.ruaPct, gap:b.ruaGapMin};
-      b.ruaPct=15; b.ruaGapMin=60; XZ.save();
+      b.ruaPct=4; b.ruaGapMin=60; XZ.save();
       XZ.closeSheet();
       return out;
     })()`);

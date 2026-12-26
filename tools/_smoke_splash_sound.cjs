@@ -76,7 +76,14 @@ function chk(name, ok, got) {
     chk('开屏天气背景音钩子都在', await ev('!!(window.XZ && typeof XZ.sound.splash === "function" && typeof XZ.sound.splashStop === "function" && typeof XZ.sound.splashProbe === "function" && typeof XZ.splash.wx === "function")') === true);
     chk('音效接口不吵醒页面天气底噪', await ev('!!(XZ.sound.ambient && XZ.sound.ambient.probe)') === true);
 
-    /* 设备天气设置的初值：整场都该保持这些数 */
+    /* 设备天气设置的初值：整场都该保持这些数。
+       ⚠ 先等主页面自己的天气把 data-weather 挂上——它是异步初始化的（冬季自动档会写 snow）：
+       不等的话初值读到 null、收尾时页面自己已经写成 snow，就成了「开屏写了页面天气」的假红
+       （2026-12-24 记过的既有偶发红，2026-12-26 修稳）。页面天气关着时它永远不来，等满就照常往下走。 */
+    for (let i = 0; i < 30; i++) {
+      if (await ev('!!document.documentElement.getAttribute("data-weather")')) break;
+      await sleep(150);
+    }
     const wx0 = await ev('(function(){var s=XZ.data&&XZ.data.settings;return JSON.stringify({w:s&&s.weather,season:s&&s.season,dom:document.documentElement.getAttribute("data-weather"),cur:XZ.weather&&XZ.weather.current?XZ.weather.current():null})})()');
 
     /* 冷启动（没手势）不许硬出声：探针记到档，但 played 为 false，无异常 */

@@ -20041,8 +20041,7 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
 }
 .cx-cardsearch.is-open .cx-cardsearch-panel{transform:translateY(0)}
 .cx-cardsearch.is-sent .cx-cardsearch-panel{overflow:visible}
-.cxcs-grip{width:38px;height:4px;border-radius:999px;background:var(--edge-strong);margin:9px auto 0;flex:0 0 auto}
-.cxcs-head{display:flex;align-items:center;gap:10px;padding:12px 18px 10px;flex:0 0 auto}
+.cxcs-head{display:flex;align-items:center;gap:10px;padding:16px 18px 10px;flex:0 0 auto}
 /* 头像（2026-12-06 用户「翻字卡里不显示联系人的头像」）：这枚圆框只写了尺寸，
    faceHTML 回来的 <img> 一条尺寸/裁切都没有——原图（常见 180~400px）铺开后被
    overflow 裁成左上角 38×38 的一小块；浅色头像那一角基本是白的，读起来就是空框。
@@ -28712,7 +28711,7 @@ html[data-chrome="dark"] .inv-hud{
    ② bodyOf 的纯图（无正文）与文字表情（kind:'sticker'）分支没调 quoteHTML。
    引用块沿用同一个 .msg-quote（样式 0~4 全认），这里只补图/表情气泡里的留白：
    .pic 原本 5px 内距，塞引用会贴边；文字表情原本已有气泡内距，只收一下底距。
-   大 emoji（.big-emoji）带引用时不再透明浮空——退回普通气泡底，免得引文悬在表情上。 */
+   大 emoji（.big-emoji）带引用时原退回气泡底；v538 起改回无气泡大表情＋上方引文签（两种形态收口）。 */
 .msg-bubble.pic.has-quote{padding:9px 10px 5px}
 .msg-bubble.pic.has-quote .msg-quote{margin:0 0 7px}
 .msg-bubble.pic:not(.photo).has-quote .msg-quote{max-width:min(220px,72vw)}
@@ -30303,34 +30302,163 @@ body[data-view="ta"] .pc-groups button i{font-size:11px}
 .dw-relax .dwr-tx small{font-size:11px}
 .drawer-list .drawer-item .dl small{font-size:11px}
 
-/* v517 · 拆礼物仪式（2026-12-24）：TA 送来的新礼先包成纸包，三条模糊线索
-   从品类派生；点「拆开看看」落 unwrapped 进 payload 重画，才露出礼物与拒收键。 */
+/* v517 · 拆礼物仪式（2026-12-24）：TA 送来的新礼按概率包成纸包，三条模糊线索
+   从品类派生；点「拆开看看」落 unwrapped 进 payload 重画，才露出礼物与拒收键。
+   2026-12-26 重做包装视觉：不透明彩纸，配色/底纹/贴纸/丝带由 core 随机生成写进
+   --gw-* 与 gw-pat-… / gw-rib-… 类；2026-12-26 二版视觉收口（用户：「还是有点丑，
+   怎么优化好」）：礼盒改成 SVG 手绘感礼盒（盒身/盒盖/丝带/蝴蝶结），彩纸加柔光与
+   内层细框、底纹压淡，贴纸改成小圆贴纸徽章，线索放进浅色纸签，拆开钮改墨底纸字。 */
 .gift-card .gift-wrap{
   position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:9px;padding:18px 16px;
-  background:linear-gradient(155deg,var(--paper),var(--paper-2));text-align:center;
+  align-items:center;justify-content:center;gap:5px;padding:14px 16px;
+  background:
+    radial-gradient(120% 95% at 12% 0%, rgba(255,255,255,.72), transparent 58%),
+    linear-gradient(155deg,var(--gw-bg,#fff7f5),var(--gw-bg2,#fce0da));
+  color:var(--gw-ink,#533039);text-align:center;overflow:hidden;border-radius:inherit;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.55), inset 0 -24px 34px -28px rgba(70,35,35,.24);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
 }
+.gift-card .gift-wrap::after{
+  content:"";position:absolute;inset:8px;z-index:1;border-radius:12px;pointer-events:none;
+  border:1px solid color-mix(in srgb,var(--gw-accent) 30%,transparent);
+}
+.gift-wrap-pattern{
+  position:absolute;inset:0;z-index:0;pointer-events:none;opacity:.9;
+  -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.9),rgba(0,0,0,.45));
+  mask-image:linear-gradient(180deg,rgba(0,0,0,.9),rgba(0,0,0,.45));
+}
+.gw-pat-dots .gift-wrap-pattern{
+  background-image:radial-gradient(circle,color-mix(in srgb,var(--gw-accent) 24%,transparent) 1.3px,transparent 1.7px);
+  background-size:16px 16px;
+}
+.gw-pat-stripes .gift-wrap-pattern{
+  background-image:repeating-linear-gradient(45deg,transparent 0 12px,color-mix(in srgb,var(--gw-accent) 12%,transparent) 12px 17px);
+}
+.gw-pat-plaid .gift-wrap-pattern{
+  background-image:
+    repeating-linear-gradient(0deg,color-mix(in srgb,var(--gw-accent) 10%,transparent) 0 5px,transparent 5px 18px),
+    repeating-linear-gradient(90deg,color-mix(in srgb,var(--gw-accent) 10%,transparent) 0 5px,transparent 5px 18px);
+}
+.gw-pat-grid .gift-wrap-pattern{
+  background-image:
+    linear-gradient(color-mix(in srgb,var(--gw-accent) 12%,transparent) 1px,transparent 1px),
+    linear-gradient(90deg,color-mix(in srgb,var(--gw-accent) 12%,transparent) 1px,transparent 1px);
+  background-size:16px 16px;
+}
+.gw-pat-waves .gift-wrap-pattern{
+  background-image:repeating-radial-gradient(circle at 0 0,transparent 0 9px,color-mix(in srgb,var(--gw-accent) 12%,transparent) 9px 10px,transparent 10px 18px);
+  background-size:36px 18px;opacity:.72;
+}
+.gw-pat-confetti .gift-wrap-pattern{
+  background-image:
+    radial-gradient(circle at 20% 25%,color-mix(in srgb,var(--gw-accent) 26%,transparent) 0 1.8px,transparent 2.4px),
+    radial-gradient(circle at 75% 35%,color-mix(in srgb,var(--gw-accent2) 22%,transparent) 0 1.8px,transparent 2.4px),
+    radial-gradient(circle at 45% 75%,color-mix(in srgb,var(--gw-accent) 20%,transparent) 0 1.6px,transparent 2.2px);
+  background-size:34px 34px,46px 46px,40px 40px;
+}
+.gift-wrap-deco{position:absolute;inset:0;z-index:2;pointer-events:none}
+.gw-deco{
+  position:absolute;width:24px;height:24px;border-radius:50%;
+  display:grid;place-items:center;font-size:12px;line-height:1;
+  background:rgba(255,252,247,.72);
+  box-shadow:0 3px 8px rgba(70,35,35,.12), inset 0 1px 0 rgba(255,255,255,.85);
+  opacity:.98;
+}
+.gw-deco-1{left:13px;top:12px;transform:rotate(-8deg)}
+.gw-deco-2{right:13px;top:12px;transform:rotate(8deg)}
+.gw-deco-3{right:14px;bottom:13px;transform:rotate(-6deg)}
 .gift-wrap-paper{
-  position:relative;width:70px;height:70px;border-radius:12px;
-  background:var(--card-2);border:1px solid var(--edge-line);
-  box-shadow:var(--shadow-2);transform:rotate(-3deg);
+  position:relative;z-index:2;width:64px;height:64px;flex:0 0 auto;
+  transform:rotate(-1deg);
+  filter:drop-shadow(0 8px 11px rgba(60,30,30,.2));
 }
-.gift-wrap-ribbon,.gift-wrap-bow{position:absolute;background:var(--text-3);opacity:.5}
-.gift-wrap-ribbon{left:50%;top:0;bottom:0;width:9px;transform:translateX(-50%)}
-.gift-wrap-ribbon::after{content:"";position:absolute;left:0;right:0;top:30px;height:9px}
-.gift-wrap-bow{left:50%;top:-7px;width:30px;height:13px;transform:translateX(-50%);border-radius:50% 50% 40% 40%;opacity:.32}
-.gift-wrap-copy b{display:block;font-family:var(--f-serif);font-size:15px;font-weight:500;color:var(--ink)}
-.gift-wrap-copy small{display:block;margin-top:3px;font-size:11px;color:var(--text-3)}
-.gift-wrap-clues{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:4px}
-.gift-wrap-clues li{font-size:11px;line-height:1.5;color:var(--text-2);font-family:var(--f-serif)}
+.gw-box{display:block;width:100%;height:100%;overflow:visible;animation:gwFloat 3.4s ease-in-out infinite}
+.gw-rib-vert .gw-box-h,
+.gw-rib-diag .gw-box-h{display:none}
+.gw-rib-diag .gw-box-v{transform:rotate(28deg);transform-origin:36px 36px}
+.gift-wrap-copy,.gift-wrap-clues,.gift-wrap-open{position:relative;z-index:2}
+.gift-wrap-copy b{
+  display:block;font-family:var(--f-serif);font-size:16px;font-weight:600;
+  color:var(--gw-ink,#533039);letter-spacing:.06em;line-height:1.35;
+}
+.gift-wrap-copy small{display:block;margin-top:1px;font-size:11px;color:var(--gw-soft,#8a5762);letter-spacing:.02em}
+.gift-wrap-clues{
+  list-style:none;margin:3px 0 0;padding:6px 13px;display:grid;gap:3px;
+  border-radius:12px;background:rgba(255,251,247,.5);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.5);
+}
+.gift-wrap-clues li{
+  position:relative;padding-left:10px;font-size:11.5px;line-height:1.45;
+  color:var(--gw-soft,#8a5762);font-family:var(--f-serif);letter-spacing:.02em;
+}
+.gift-wrap-clues li::before{
+  content:"";position:absolute;left:0;top:.62em;width:4px;height:4px;border-radius:50%;
+  background:var(--gw-accent);opacity:.85;
+}
 .gift-wrap-open{
-  margin-top:4px;padding:7px 18px;border-radius:999px;border:1px solid var(--edge-line);
-  background:var(--paper);color:var(--ink);font-size:12px;cursor:pointer;
+  margin-top:5px;padding:8px 22px;border-radius:999px;border:0;
+  background:var(--gw-ink,#533039);color:#fffaf4;
+  font-family:var(--f-sans);font-size:12px;font-weight:600;letter-spacing:.08em;cursor:pointer;
+  box-shadow:0 8px 16px -8px color-mix(in srgb,var(--gw-ink) 48%,transparent), inset 0 1px 0 rgba(255,255,255,.22);
+  transition:transform .12s var(--ease-out),filter .14s var(--ease-out);
 }
-.gift-wrap-open:active{background:var(--tint)}
-html[data-glass="1"] .gift-card .gift-wrap{
-  background:linear-gradient(155deg,color-mix(in srgb,var(--paper) 78%,transparent),color-mix(in srgb,var(--paper-2) 82%,transparent));
-  backdrop-filter:blur(12px);
+.gift-wrap-open:active{transform:translateY(1px);filter:brightness(.94)}
+/* 拆开过渡（2026-12-26 二版优化）：纸包轻抬淡出、礼盒翘一下，揭开后礼物卡轻微回弹；
+   只动 transform/opacity，不碰模糊；减少动态效果时整段关掉。 */
+.gift-wrap.is-opening,
+.gift-card.is-unwrapping .gift-wrap{
+  animation:gwOpenOut .24s cubic-bezier(.4,0,.2,1) both;pointer-events:none;
+}
+.gift-wrap.is-opening .gw-box,
+.gift-card.is-unwrapping .gw-box{animation:gwBoxLift .24s ease-out both}
+.gift-card.is-revealing{animation:gwReveal .34s cubic-bezier(.2,.7,.3,1) both}
+@keyframes gwFloat{
+  0%,100%{transform:translateY(0) rotate(-1deg)}
+  50%{transform:translateY(-3px) rotate(1deg)}
+}
+@keyframes gwOpenOut{
+  0%{opacity:1;transform:scale(1) translateY(0)}
+  55%{opacity:.82;transform:scale(1.02) translateY(-3px)}
+  100%{opacity:0;transform:scale(.94) translateY(-10px)}
+}
+@keyframes gwBoxLift{
+  0%{transform:translateY(0) rotate(0)}
+  100%{transform:translateY(-8px) rotate(-8deg)}
+}
+@keyframes gwReveal{
+  0%{opacity:.9;transform:scale(.97)}
+  100%{opacity:1;transform:scale(1)}
+}
+/* 夜间：彩纸降亮度/饱和度一点、柔光收弱，保持深色字对比不刺眼 */
+html[data-theme="night"] .gift-card .gift-wrap{
+  background:
+    radial-gradient(120% 95% at 12% 0%, rgba(255,255,255,.32), transparent 58%),
+    linear-gradient(155deg,
+      color-mix(in srgb,var(--gw-bg,#fff7f5) 88%, #d4d4da),
+      color-mix(in srgb,var(--gw-bg2,#fce0da) 86%, #c8c8d0));
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.26), inset 0 -24px 34px -28px rgba(0,0,0,.3);
+}
+html[data-theme="night"] .gift-card .gift-wrap::after{
+  border-color:color-mix(in srgb,var(--gw-accent) 24%,transparent);
+}
+html[data-theme="night"] .gw-deco{
+  background:rgba(255,252,247,.5);
+  box-shadow:0 3px 8px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.55);
+}
+html[data-theme="night"] .gift-wrap-clues{
+  background:rgba(255,251,247,.32);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.28);
+}
+html[data-theme="night"] .gift-wrap-open{
+  box-shadow:0 8px 16px -8px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);
+}
+@media (prefers-reduced-motion: reduce){
+  .gift-wrap .gw-box,
+  .gift-card.is-revealing,
+  .gift-wrap.is-opening,
+  .gift-card.is-unwrapping .gift-wrap,
+  .gift-wrap.is-opening .gw-box,
+  .gift-card.is-unwrapping .gw-box{animation:none!important}
 }
 
 /* v518 · 一起点 / 随单悄悄话（2026-12-24）：分栏、给谁挑、送达才浮出的那句话 */
@@ -31126,3 +31254,1033 @@ html[data-glass="1"] .view.lib .lib-body .lib-cats button{
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* ===================== v527 · 侧边栏顶部四枚功能钮等距（2026-12-25） =====================
+   用户：「顶部四个功能按钮间距不对」。电台原来关在 .dw-qleft 里跟着字标一组、
+   另三枚靠右，四枚之间一宽一窄（实测 8 / 50 / 8 / 8px）；现在电台也摆进
+   .dw-quickrow 同一层，字标在左、四枚钮与字标一起由 space-between 等距排开，
+   gap 8px 兜底不挤、窄屏也不横溢。 */
+.dw-quickrow{justify-content:space-between}
+.dw-quickrow .dw-qleft{margin-right:0;flex:0 0 auto}
+.dw-quickrow .dw-qbtn{flex:0 0 auto}
+@media (max-width:379px){
+  .dw-quickrow{gap:5px}
+  .dw-quickrow .dw-qbtn{width:32px;height:32px}
+  .dw-quickrow .dw-qbtn svg{width:18px;height:18px}
+  .dw-quickrow .dw-brand b{font-size:16px}
+}
+@media (max-width:339px){
+  .dw-quickrow{gap:3px}
+  .dw-quickrow .dw-qbtn{width:30px;height:30px}
+  .dw-quickrow .dw-qbtn svg{width:17px;height:17px}
+  .dw-quickrow .dw-brand{padding-right:4px}
+  .dw-quickrow .dw-brand b{font-size:15px}
+}
+
+
+/* ===================== v528 · 字符详情卡去左侧游离竖条 · 翻字卡面板去假拖拽把手（2026-12-25） =====================
+   用户（截图红框）：「圈起来的地方，ui 很奇怪。」
+   ① .gs-one::before 是 v135 纸卡时代留下的左侧 3px 装订线；v464 把 .gs-one 换成 16px 圆角玻璃卡后，
+      这条贴着 left:0 的竖条没撤，卡片圆角一收，它在上下圆角外露出两截（像一根游离的灰竖条/滚动条）。
+      撤掉 `::before`，卡面回到干净的一张玻璃卡；文字、间距、DOM 钩子一个字不动。
+   ② .cxcs-grip 是「联系人正在翻字卡」面板顶部那根 38×4 的灰胶囊，画成底部面板的拖拽把手，
+      可这块面板根本没有拖拽手势（只会自动滑入/收起），看着能拖却拖不动；顶部已有头像/标题/关闭钮，
+      直接去掉把手，头部上内距 12→16 补回呼吸。旧缓存 JS 带 .cxcs-grip 的也用 display:none 兜住。 */
+.gs-one::before{content:none!important;display:none!important}
+.cxcs-grip{display:none!important}
+
+/* ===================== v529 · 路由页透出环境底 · 外卖吸顶条并入玻璃（2026-12-25） =====================
+   接 v523 UI 统一收口第二轮（用户「继续做」，此前约定 iOS 可卡、也可用户取消透明玻璃）。
+   设置页 v523 已让出实底；其余 pane 路由页（ta / appearance / watch / perm / feats /
+   barbtn / records）与商场/外卖独立页仍铺不透明 --bg，玻璃卡 blur 的是一块纯灰纸，
+   和聊天/字卡库/主页/设置页不是同一种玻璃。现在一并透明，让 body 的环境光/用户壁纸
+   从卡片后面透上来；玻璃关掉（data-glass=0）时卡片自身回实纸，不改 --bg 令牌与灰阶量具，
+   不改 DOM/套类/字号/内距。
+   外卖页分类/搜索吸顶条原来用不透明 --bg 压滚动字；玻璃开时改成纸面玻璃＋轻模糊，
+   玻璃关时仍回 --bg 实底（原规则照旧命中）。不改 sticky / 高度 / 内距。 */
+html body[data-view] .view.pane-page,
+html body[data-view] .view.stpage,
+body[data-view] .shop-page,
+body[data-view] .takeout-page,
+.shop-page,
+.takeout-page{background-color:transparent;background-image:none}
+html[data-theme="night"] body[data-view] .view.pane-page,
+html[data-theme="night"] body[data-view] .view.stpage,
+html[data-theme="night"] body[data-view] .shop-page,
+html[data-theme="night"] body[data-view] .takeout-page,
+html[data-theme="night"] .shop-page,
+html[data-theme="night"] .takeout-page{background-color:transparent;background-image:none}
+
+html[data-glass="1"] #takeoutPanel.wm-page .wm-cats,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-searchbar{
+  background-color:color-mix(in srgb, var(--paper) 28%, transparent);
+  background-image:none;
+  border-radius:14px;
+  -webkit-backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--edge-paper-hi) 50%, transparent), 0 1px 0 var(--edge-hair);
+}
+html[data-theme="night"][data-glass="1"] #takeoutPanel.wm-page .wm-cats,
+html[data-theme="night"][data-glass="1"] #takeoutPanel.wm-page .wm-searchbar{
+  background-color:color-mix(in srgb, var(--paper) 30%, transparent);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10), 0 1px 0 var(--edge-hair);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] #takeoutPanel.wm-page .wm-cats,
+  html[data-glass="1"] #takeoutPanel.wm-page .wm-searchbar{
+    background-color:var(--bg);
+    background-image:none;
+  }
+}
+/* v529 追加：信箱搜索框与字卡库/商场搜索统一为玻璃小胶囊（单层 blur，玻璃关时回 --field-bg） */
+html[data-glass="1"] .lt-q{
+  background-color:color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.45)), transparent);
+  border-color:color-mix(in srgb, var(--edge-paper-hi) 60%, var(--edge-hair));
+  -webkit-backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  box-shadow:0 8px 20px rgba(42,54,72,.10), inset 0 1px 0 rgba(255,255,255,.76);
+}
+html[data-theme="night"][data-glass="1"] .lt-q{
+  background-color:color-mix(in srgb, var(--paper) 72%, transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
+}
+
+/* v529 追加：监视/权限路由根容器也透明（.wv-page 原写死 --bg） */
+html body .view.wv-page{background-color:transparent;background-image:none}
+html[data-theme="night"] body .view.wv-page{background-color:transparent;background-image:none}
+
+/* ===================== v530 · 全站深度巡检六项修复（2026-12-25） =====================
+   用户按巡检清单：「① 320 外卖卡 → ② 聊天顶栏遮挡 → ③ 320 统计页签 → ④ 统计“0 天里” → ⑤ 面板小字/热区 → ⑥ 版本页模糊层」。
+   ① 320~429 外卖菜单改单列（两列时 320 宽描述区只有 16px，字被折成一字一行）；420+ 仍两列。
+   ② 聊天滚动区顶部做渐隐遮罩（只对真聊天页、顶栏可见时生效）：消息滚到浮钮/头像/名字
+      底下时自动淡出，不再与顶栏文字叠在一起；滚到顶时 chat-list 130px 留白不受影响。
+   ③ ≤359 记录与统计页签收紧到一行，不再把「时光线」折到第二行撑成双行胶囊。
+   ⑤ 弹层小字统一 ≥11px、小热区抬到 ≥32px：一起解压 / 天气 ♪ / 真实天气 / 音效 /
+      装扮权限页签 / 提醒「不限」/ 存款标签 / 夜间「收起的范围」。
+   ⑥ 版本更新长列表：36 枚 .ver-day 不再逐卡 backdrop-filter（保留纸面半透＋斜高光＋亮缘，
+      只 .ver-upd 留一层模糊），省 iOS 同屏几十层模糊。
+   ④ 统计「0 天里」的 JS 口径在 js/app.js stOverviewHTML；只动文案与计算，不动 DOM 钩子。 */
+
+/* ① 外卖独立页：窄屏单列菜单卡，描述不再一字一行（430 仍两列） */
+@media (max-width:429px){
+  #takeoutPanel.wm-page .wm-menu{grid-template-columns:minmax(0,1fr)}
+  #takeoutPanel.wm-page .wm-item{
+    padding:11px 12px 10px;
+    grid-template-columns:44px minmax(0,1fr) auto;
+    gap:4px 10px;
+  }
+  #takeoutPanel.wm-page .wm-item .wm-emoji{width:44px;height:44px;flex-basis:44px;font-size:26px}
+  #takeoutPanel.wm-page .wm-item .wm-main small{font-size:11px;line-height:1.45}
+}
+
+/* ② 聊天顶部渐隐：滚动内容在顶栏浮钮/头像/名字下面淡出，滚到顶时首条 130px 留白仍完整 */
+@supports ((-webkit-mask-image: linear-gradient(to bottom, #000, transparent)) or (mask-image: linear-gradient(to bottom, #000, transparent))){
+  html:not([data-float]) .stage > .view.cx:not(.vstage) > .cx-hero:not(.cx-hero--hide) ~ .chat-scroll{
+    -webkit-mask-image:linear-gradient(to bottom,
+      transparent 0,
+      transparent calc(84px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
+      rgba(0,0,0,.28) calc(102px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
+      #000 calc(124px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)));
+    mask-image:linear-gradient(to bottom,
+      transparent 0,
+      transparent calc(84px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
+      rgba(0,0,0,.28) calc(102px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
+      #000 calc(124px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)));
+  }
+}
+
+/* ③ 320 宽记录与统计 6 枚页签：收小内距/字号，保持一行胶囊不折行 */
+@media (max-width:359px){
+  #stTabs{flex-wrap:nowrap;gap:2px;padding:3px}
+  #stTabs > button{
+    flex:1 1 0;min-width:0;
+    padding:6px 1px;font-size:11.5px;letter-spacing:0;
+  }
+}
+
+/* ⑤ 弹层小字与热区补齐 */
+.calm-sec{font-size:11px}
+.calm-sheet .calm-group .calm-sec em{font-size:11px}
+.calm-act .ca-tx em.ca-chal{font-size:11px}
+.calm-diffrow>span small{font-size:11px;line-height:1.45}
+.calm-diffrow .seg button{min-width:44px;min-height:32px;padding:5px 8px;font-size:11px}
+
+html .wx-curline span{font-size:11px}
+html .wx-foot{font-size:11px;line-height:1.65}
+html .wx-vol-num span{font-size:11px}
+.wx-pane-weather .row.wx-vol-row .k small,
+.wx-pane-weather .pcard.wx-color-card .k small{font-size:11px}
+html .wx-pane-weather .wx-grid .wx-hear{
+  width:24px;height:24px;right:2px;top:2px;
+  font-size:11px;opacity:.55;
+}
+html .wx-pane-weather .wx-grid .wx-hear::after{
+  content:"";position:absolute;inset:-4px;border-radius:50%;
+}
+@media (max-width:380px){
+  html .wx-pane-weather .wx-grid .wx-hear{width:20px;height:20px;right:1px;top:1px;font-size:11px}
+  html .wx-pane-weather .wx-grid .wx-hear::after{inset:-6px}
+}
+
+.rwx-kv span{font-size:11px}
+.rwx-meta{font-size:11px}
+
+.snd-lead{font-size:11px;line-height:1.75}
+.snd-pane .pcard-hd > span{font-size:11px}
+.snd-acts > button.pbtn.ghost{height:30px;padding:0 11px;font-size:11px}
+.snd-pane .snd-tones .snd-file,
+.snd-pane .snd-tones .snd-wxnow{font-size:11px}
+.snd-pane .snd-vol-k small{font-size:11px}
+.snd-pane .snd-vol-tick{font-size:11px}
+
+.bank-l{font-size:11px;letter-spacing:.08em}
+.wv-scopes>b{font-size:11px}
+.num .wv-rem-unlim span{font-size:11px}
+
+/* 装扮权限二级页签：给回横向内距 + 32px 高，别只剩 12px 宽的文字可点 */
+.sheet-full #dkWrap .pg-tabs{gap:4px;padding:3px;border:1px solid var(--edge-hair);border-radius:999px;background:var(--card-2)}
+.sheet-full #dkWrap .pg-tabs .pg-tab{
+  min-height:32px;padding:6px 12px;border-radius:999px;border-bottom:0;
+  font-size:12px;letter-spacing:.02em;
+}
+.sheet-full #dkWrap .pg-tabs .pg-tab.on{
+  padding-bottom:6px;border-bottom:0;border-radius:999px;
+  background:var(--card);box-shadow:var(--shadow-1);font-weight:600;
+}
+
+/* ⑥ 版本更新：长列表逐卡去 backdrop-filter，只留纸面＋高光＋亮缘 */
+html[data-glass="1"] .sheet-full .ver-wrap .ver-day.pcard{
+  background-color:color-mix(in srgb, var(--paper) 88%, transparent);
+  background-image:linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 68%, transparent), transparent 58%);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] .sheet-full .ver-wrap .ver-day.pcard{
+  background-color:color-mix(in srgb, var(--paper) 90%, transparent);
+  background-image:linear-gradient(145deg, rgba(255,255,255,.06), rgba(255,255,255,0) 58%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .sheet-full .ver-wrap .ver-day.pcard{
+    background-color:color-mix(in srgb, var(--paper) 94%, transparent);
+  }
+}
+
+/* ===================== v530 · 群成员「单独设置」内嵌卡（2026-12-25） =====================
+   以前点群成员行的「设」另开一张 XZ.sheet，会把整张群编辑器关掉、cfgMap 一起丢；
+   现在内嵌在 #grList 下方，这里只管它长什么样。 */
+.mp-cfgbox{
+  margin:10px 0 4px;padding:12px 13px 13px;
+  border:1px solid var(--edge-hair);border-radius:14px;
+  background:var(--card-2);
+  display:flex;flex-direction:column;gap:8px;
+}
+.mp-cfgbox[hidden]{display:none}
+.mp-cfgbox .field{margin:0}
+.mp-cfgbox .field > span{font-size:12px;color:var(--text-3)}
+.mp-cfgtitle{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font:600 13px/1.3 var(--f-sans);color:var(--text);
+}
+.mp-cfgbox .mp-cfgx{
+  flex:0 0 auto;width:28px;height:28px;border-radius:50%;
+  border:1px solid var(--edge-hair);background:var(--card);
+  color:var(--text-3);font-size:16px;line-height:1;cursor:pointer;
+}
+.mp-cfgbox .mp-cfgx:hover{background:var(--tint);color:var(--text)}
+
+/* ===================== v530 · 顶栏右侧文字标签统一为玻璃小胶囊（2026-12-25） =====================
+   商场 / 外卖顶栏右上的联系人名原是一枚 10px mono 裸字，和左/右圆玻璃钮不是同一副控件语言；
+   统一成 28px 高度的玻璃小胶囊（sans 11px，半透纸面＋轻模糊＋亮边），与顶栏圆钮同一排对齐；
+   只作用于被动 span 标签（.tb-acts > span.tb-txt），不碰占卜页那两枚 .tb.tb-txt 圆钮按钮；
+   玻璃关掉回 --card-2 薄片，不改 DOM/布局钩子。 */
+.topbar .tb-acts > span.tb-txt{
+  display:inline-flex;align-items:center;justify-content:center;
+  height:28px;padding:0 11px;margin:0;border-radius:999px;
+  font-family:var(--f-sans);font-size:11px;font-weight:500;letter-spacing:.02em;
+  color:var(--text-2);white-space:nowrap;
+  background-color:var(--card-2);
+  border:1px solid var(--edge-hair);
+}
+html[data-glass="1"] .topbar .tb-acts > span.tb-txt{
+  background-color:color-mix(in srgb, var(--paper) 48%, transparent);
+  border-color:color-mix(in srgb, var(--edge-paper-hi) 56%, var(--edge-hair));
+  -webkit-backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi), 0 4px 12px rgba(42,54,72,.08);
+}
+html[data-theme="night"][data-glass="1"] .topbar .tb-acts > span.tb-txt{
+  background-color:color-mix(in srgb, var(--paper) 46%, transparent);
+  border-color:rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
+}
+
+/* v530 追加：商城吸顶筛选条并入玻璃（原 .shop-filters 铺不透 --bg 压在透明页上是一条灰带） */
+html[data-glass="1"] .shop-panel .shop-filters{
+  background-color:color-mix(in srgb, var(--paper) 28%, transparent);
+  border-bottom-color:color-mix(in srgb, var(--edge-hair) 70%, transparent);
+  border-radius:0 0 18px 18px;
+  -webkit-backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  box-shadow:0 8px 22px rgba(42,54,72,.08), inset 0 -1px 0 var(--edge-hair);
+}
+html[data-theme="night"][data-glass="1"] .shop-panel .shop-filters{
+  background-color:color-mix(in srgb, var(--paper) 30%, transparent);
+  box-shadow:0 8px 22px rgba(0,0,0,.28), inset 0 -1px 0 rgba(255,255,255,.08);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .shop-panel .shop-filters{background-color:var(--bg)}
+}
+
+/* v530 修：商城筛选条玻璃化后，里面的 .shop-search 不再叠第二层 blur（父条已模糊一次，iOS 省一层），
+   只留半透纸面＋高光；同时顶栏右动作组给 34px 最小高，让 28px 的文字胶囊与左侧 34px 圆钮垂直居中。 */
+html[data-glass="1"] .shop-panel .shop-filters .shop-search{
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  background-color:color-mix(in srgb, var(--paper) 56%, transparent);
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+.topbar .tb-acts{min-height:34px}
+
+/* ===================== v531 · 残留三处小缺陷修补（2026-12-26） =====================
+   ① 监视/权限顶栏 .wv-bar 还铺着不透明 --bg，透明页上是一条灰带 → 改透明；
+   ② 回复设置 .pc-groups 吸顶时只有半透 --card-2、无模糊，滚动正文会从字缝里透出来
+      → 玻璃开时吃纸面 78% + blur-1 + 亮内环（玻璃关仍回原 --card-2 半透片）；
+   ③ .num 里的单位符号（%、分、次…）还停在 10px，低于全站 11px 可读下限 → 统一 11px。
+   只动 CSS，不改 DOM/类名/布局钩子。 */
+.wv-bar,
+html[data-theme="night"] .wv-bar{background:transparent}
+html[data-glass="1"] body[data-view="ta"] .pc-groups{
+  background-color:color-mix(in srgb, var(--paper) 78%, transparent);
+  -webkit-backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  backdrop-filter:var(--glass-blur-1, var(--glass-blur));
+  box-shadow:0 4px 14px rgba(42,54,72,.10), inset 0 0 0 1px var(--edge-hair);
+}
+html[data-theme="night"][data-glass="1"] body[data-view="ta"] .pc-groups{
+  background-color:color-mix(in srgb, var(--paper) 80%, transparent);
+  box-shadow:0 4px 14px rgba(0,0,0,.28), inset 0 0 0 1px rgba(255,255,255,.10);
+}
+.num > span{font-size:11px}
+
+/* ===================== v532 · 读信底栏动作条重排（2026-12-26） =====================
+   用户：「来信的ui还能怎么优化，底部按钮排版突兀」——读信底栏 v196 把主按钮做成墨底、
+   其余降成 11px 小药丸，但四枚都 flex:0 0 auto 按内容宽缩在左下，430 屏右侧空出大半条，
+   2 枚（聊天里摊开的「去信箱｜回一封信」）更像被甩在角落；点击热区也只有 29px。
+   本段只排底栏：一枚墨底主按钮吃右侧余宽，次级药丸（去信箱/收藏/标未读/删除）均分
+   其余空间，铺满整条且全部 44px 高；主按钮仍唯一墨底、次级仍轻一档，夜档/关玻璃
+   各自回实纸或低白，DOM/类名/id/行为一个不动。 */
+.sheet-ft .lf-acts{
+  display:flex;align-items:stretch;flex-wrap:nowrap;gap:8px;
+  width:100%;margin:0;
+}
+.sheet-ft .lf-acts .pbtn{
+  flex:1 1 0;min-width:0;min-height:44px;height:44px;
+  padding:0 10px;border-radius:999px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-family:var(--f-sans);font-size:12.5px;font-weight:500;letter-spacing:.02em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:var(--text-2);border:1px solid var(--edge-hair);
+  background-color:rgba(255,255,255,.46);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.44), rgba(255,255,255,0) 58%);
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi), 0 2px 8px rgba(32,32,32,.05);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  transition:transform .12s var(--ease-out),filter .16s var(--ease-out);
+}
+.sheet-ft .lf-acts .pbtn.ghost{
+  border-color:var(--edge-hair);
+  background-color:rgba(255,255,255,.40);
+  background-image:none;
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.sheet-ft .lf-acts #lfFav.on{color:var(--text);background-color:rgba(255,255,255,.62)}
+.sheet-ft .lf-acts #lfDel{color:var(--text-3)}
+.sheet-ft .lf-acts #lfReply{
+  flex:1.65 1 0;
+  font-size:13px;font-weight:600;letter-spacing:.06em;
+  color:var(--solid);border-color:var(--ink-fill);
+  background-color:var(--ink-fill);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,0) 46%, rgba(0,0,0,.12));
+  box-shadow:0 8px 20px color-mix(in srgb, var(--ink-fill) 22%, transparent),
+             inset 0 1px 0 rgba(255,255,255,.22),
+             inset 0 -1px 0 rgba(0,0,0,.12);
+}
+.sheet-ft .lf-acts .pbtn:active{transform:translateY(1px);filter:brightness(.96)}
+html[data-theme="night"] .sheet-ft .lf-acts .pbtn{
+  color:var(--text-2);border-color:rgba(255,255,255,.12);
+  background-color:rgba(255,255,255,.055);
+  background-image:linear-gradient(150deg, rgba(255,255,255,.10), rgba(255,255,255,0) 56%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 2px 8px rgba(0,0,0,.18);
+}
+html[data-theme="night"] .sheet-ft .lf-acts .pbtn.ghost{
+  background-color:rgba(255,255,255,.05);background-image:none;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+}
+html[data-theme="night"] .sheet-ft .lf-acts #lfReply{
+  color:var(--solid);border-color:var(--ink-fill);
+  background-color:var(--ink-fill);
+  background-image:linear-gradient(150deg, rgba(255,255,255,.16), rgba(255,255,255,0) 52%);
+  box-shadow:0 8px 20px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.18);
+}
+html[data-glass="0"] .sheet-ft .lf-acts .pbtn{
+  background-color:var(--paper);background-image:none;
+  border-color:var(--edge-hair);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+html[data-glass="0"] .sheet-ft .lf-acts #lfReply{
+  background-color:var(--ink-fill);background-image:none;
+  border-color:var(--ink-fill);color:var(--solid);box-shadow:none;
+}
+@media (max-width:359px){
+  .sheet-ft .lf-acts{gap:6px}
+  .sheet-ft .lf-acts .pbtn{font-size:11.5px;padding:0 6px;letter-spacing:0}
+  .sheet-ft .lf-acts #lfReply{font-size:12px;letter-spacing:.02em}
+}
+
+/* v532 续：读信抬头不再把写信人截成「阿…」——名字与日期放不下时，日期整段折到第二行右对齐；
+   430 宽正常仍是一行，不改字号、不改 DOM，窄屏长名字也能读全。 */
+.letter-full.lt-read .lt-hd{flex-wrap:wrap;row-gap:2px}
+.letter-full.lt-read .lt-hd .to{flex:1 1 auto;min-width:0;max-width:100%;overflow:visible;text-overflow:clip}
+.letter-full.lt-read .lt-hd em{flex:0 0 auto;margin-left:auto}
+
+/* ===================== v536 · 礼物包装留存（2026-12-26） =====================
+   用户：「当初发联系人包装成礼物ui，这个礼物UI也要显示在点击联系人头像打开的联系人主页的
+   礼物里。作为留存记录」。拆开后的聊天卡不再显示包装，但礼物册那条记录（giftAdd 返回的 e）
+   已带同一副 wrap/wrapStyle；本段让联系人主页「礼物」柜里带包装的礼物按当时的配色/底纹/
+   装饰贴纸/丝带再摆一遍——列表卡是缩小的彩纸礼物卡，点开详情同一副包装围着礼物；
+   没包过的礼物照旧白纸卡。选择器带 .pfpage .gb-card 压过玻璃/平铺/圆角那几档材质。 */
+html body .pfpage .gb-card.gb-wrapped.gb-wrapped{
+  position:relative;overflow:hidden;
+  background-color:var(--gw-bg,#fff7f5);
+  background-image:
+    radial-gradient(120% 95% at 12% 0%, rgba(255,255,255,.72), transparent 58%),
+    linear-gradient(155deg,var(--gw-bg,#fff7f5),var(--gw-bg2,#fce0da));
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  border-color:rgba(255,255,255,.45);
+  box-shadow:0 8px 20px -14px rgba(55,30,30,.42), inset 0 0 0 1px rgba(255,255,255,.55);
+}
+.pfpage .gb-card.gb-wrapped::after{
+  content:"";position:absolute;inset:6px;z-index:2;border-radius:11px;pointer-events:none;
+  border:1px solid color-mix(in srgb,var(--gw-accent) 28%,transparent);
+}
+.pfpage .gb-card.gb-wrapped > *{position:relative;z-index:1}
+.gb-card.gb-wrapped .gb-wrap-pattern{position:absolute;inset:0;z-index:0;pointer-events:none}
+.gb-card.gb-wrapped .gb-wrapdeco{position:absolute;inset:0;z-index:1;pointer-events:none}
+.gb-card.gb-wrapped .gb-gwdeco{
+  position:absolute;width:20px;height:20px;border-radius:50%;
+  display:grid;place-items:center;font-size:10.5px;line-height:1;
+  background:rgba(255,252,247,.72);
+  box-shadow:0 2px 6px rgba(70,35,35,.12), inset 0 1px 0 rgba(255,255,255,.85);
+  opacity:.98;
+}
+.gb-card.gb-wrapped .gb-gwdeco-1{left:8px;top:7px;transform:rotate(-8deg)}
+.gb-card.gb-wrapped .gb-gwdeco-2{right:8px;bottom:8px;transform:rotate(-6deg)}
+.gb-card.gb-wrapped .gb-gwdeco-3{left:8px;bottom:8px;transform:rotate(8deg)}
+.pfpage .gb-card.gb-wrapped .gb-emoji{
+  width:46px;height:46px;border-radius:13px;margin-bottom:4px;
+  background:
+    linear-gradient(90deg,transparent 42%,rgba(255,255,255,.55) 42% 58%,transparent 58%),
+    linear-gradient(0deg,transparent 42%,rgba(255,255,255,.55) 42% 58%,transparent 58%),
+    linear-gradient(135deg,var(--gw-accent),var(--gw-accent2));
+  box-shadow:0 5px 12px -7px rgba(55,30,30,.45), inset 0 1px 0 rgba(255,255,255,.5);
+  font-size:22px;
+}
+.gb-card.gb-wrapped .gb-name{color:var(--gw-ink,#533039)}
+.gb-card.gb-wrapped .gb-wish{color:var(--gw-soft,#8a5762)}
+.gb-card.gb-wrapped .gb-meta,
+.gb-card.gb-wrapped .gb-price,
+.gb-card.gb-wrapped .gb-wrapnote{color:color-mix(in srgb,var(--gw-soft,#8a5762) 85%,var(--gw-ink,#533039))}
+.gb-card.gb-wrapped .gb-wrapnote{
+  position:absolute;right:8px;top:8px;z-index:3;margin:0;padding:2px 7px;border-radius:999px;
+  background:rgba(255,252,247,.78);font-family:var(--f-sans);font-size:11px;line-height:1.25;
+  letter-spacing:.02em;box-shadow:inset 0 0 0 1px rgba(255,255,255,.65);pointer-events:none;
+  white-space:nowrap;
+}
+.gb-card.gb-wrapped .gb-forced{background:rgba(255,252,247,.78);color:var(--gw-ink,#533039)}
+/* 详情弹层里的包装：同一副彩纸包住礼物 emoji，下面一枚小字说明「当时包成了礼物」 */
+.gb-detail-box{
+  position:relative;overflow:hidden;width:112px;min-height:112px;margin:2px auto 0;
+  padding:12px 8px 8px;border-radius:20px;box-sizing:border-box;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  background:
+    radial-gradient(120% 95% at 12% 0%, rgba(255,255,255,.72), transparent 58%),
+    linear-gradient(155deg,var(--gw-bg,#fff7f5),var(--gw-bg2,#fce0da));
+  box-shadow:0 10px 24px -14px rgba(55,30,30,.45), inset 0 0 0 1px rgba(255,255,255,.55);
+}
+.gb-detail-box::after{
+  content:"";position:absolute;inset:6px;z-index:2;border-radius:14px;pointer-events:none;
+  border:1px solid color-mix(in srgb,var(--gw-accent) 28%,transparent);
+}
+.gb-detail-box > *{position:relative;z-index:1}
+.gb-detail-box .gift-wrap-pattern{position:absolute;inset:0;z-index:0;pointer-events:none}
+.gb-detail-box .gb-wrapdeco{position:absolute;inset:0;z-index:1;pointer-events:none}
+.gb-detail-box .gb-detail-emoji{display:block;font-size:40px;line-height:1;margin:0}
+.gb-detail-wrapnote{font-family:var(--f-sans);font-size:11px;letter-spacing:.04em;color:var(--gw-soft,#8a5762)}
+.gb-detail-box .gb-gwdeco{
+  position:absolute;width:19px;height:19px;border-radius:50%;
+  display:grid;place-items:center;font-size:10px;line-height:1;
+  background:rgba(255,252,247,.72);
+  box-shadow:0 2px 5px rgba(70,35,35,.12), inset 0 1px 0 rgba(255,255,255,.85);
+  opacity:.98;
+}
+.gb-detail-box .gb-gwdeco-1{left:10px;top:9px;transform:rotate(-8deg)}
+.gb-detail-box .gb-gwdeco-2{right:10px;top:9px;transform:rotate(8deg)}
+.gb-detail-box .gb-gwdeco-3{right:11px;bottom:11px;transform:rotate(-6deg)}
+html[data-theme="night"] body .pfpage .gb-card.gb-wrapped.gb-wrapped{
+  background-image:
+    radial-gradient(120% 95% at 12% 0%, rgba(255,255,255,.32), transparent 58%),
+    linear-gradient(155deg,
+      color-mix(in srgb,var(--gw-bg,#fff7f5) 88%, #d4d4da),
+      color-mix(in srgb,var(--gw-bg2,#fce0da) 86%, #c8c8d0));
+  box-shadow:0 8px 20px -14px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.26);
+}
+html[data-theme="night"] body .pfpage .gb-card.gb-wrapped .gb-wrapnote{background:rgba(255,252,247,.55)}
+html[data-theme="night"] .gb-detail-box{
+  background-image:
+    radial-gradient(120% 95% at 12% 0%, rgba(255,255,255,.32), transparent 58%),
+    linear-gradient(155deg,
+      color-mix(in srgb,var(--gw-bg,#fff7f5) 88%, #d4d4da),
+      color-mix(in srgb,var(--gw-bg2,#fce0da) 86%, #c8c8d0));
+  box-shadow:0 10px 24px -14px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.26);
+}
+html[data-theme="night"] .gb-card.gb-wrapped .gb-gwdeco,
+html[data-theme="night"] .gb-detail-box .gb-gwdeco{background:rgba(255,252,247,.5)}
+
+/* ===================== v533 · 占卜结果读数纸：多张牌签折行，不再把整页拖出屏幕（2026-12-26） =====================
+   用户截图：7 张结果页横拖以后整张读数纸被拖出左边，牌签一路排到右侧灰底上，
+   上方的结果卡、按钮全跟着滑走。病根：.dv-reading .dv-hand 继承了 .dv-hand 的单行
+   flex（nowrap），每枚 .dv-mini 又是 flex:0 0 auto，七枚牌签一行放不下就顶出读数纸；
+   .dv-stage 写的是 overflow-y:auto，按规范 overflow-x 的 visible 会变成 auto，
+   于是整块舞台成了横向滚动容器，手指一拖内容就滑出屏幕。
+   改法：读数纸里的牌签允许折行（flex-wrap:wrap + row-gap 6px），单枚限宽在纸内，
+   长牌名可折；.dv-reading 加 min-width:0／max-width:100%；.dv-stage 补 overflow-x:hidden
+   兜底，以后任何一行内容再长也只能折行或被裁住，不能把整页拖走。
+   只动 CSS，不改 DOM、类名、字号、钩子。 */
+.dv-reading{min-width:0;max-width:100%}
+.dv-reading .dv-hand{
+  flex-wrap:wrap;row-gap:6px;
+  min-width:0;max-width:100%;
+}
+.dv-reading .dv-mini{max-width:100%;min-width:0}
+.dv-reading .dv-mini .dv-fname{word-break:break-word;white-space:normal;overflow-wrap:anywhere}
+.dv-reading .dv-read{min-width:0;max-width:100%}
+.dv-reading .dv-read li{min-width:0;overflow-wrap:anywhere}
+.dv-reading .dv-reading-hd .cap{overflow-wrap:anywhere}
+.dv-page .dv-stage{overflow-x:hidden;overscroll-behavior-x:contain}
+
+/* ===================== v535 · 通话小卡长昵称不再截成「不能上…」（2026-12-26） =====================
+   用户：「联系人昵称过长时，通话小框无法显示昵称」——v236 为了小卡不宽，把名字压到 58px 单行
+   Ellipsis，六字昵称只剩「不能上…」。现放宽到最多 2 行、最宽 min(46vw,150px)，整名折行读全；
+   气泡档收起仍只留头像＋计时（原有更具体规则压过本段），字号/DOM/钩子一个不动。 */
+.call-mini .cm-name{
+  max-width:min(46vw,150px);
+  white-space:normal;overflow:hidden;text-overflow:clip;
+  word-break:break-word;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+}
+
+/* ===================== v534 · 装扮权限「指定换哪一样」（2026-12-26） =====================
+   用户：「让他现在换一样，无法指定换哪个位置 头像还是昵称还是其他」。
+   在「他会自己换装扮」卡下补一张指定卡：六枚胶囊各对一项（TA 头像/昵称、我的头像/昵称、
+   气泡、背景），点哪枚只换那一样；没开权限或池子不到两个时标灰，点了 toast 说清原因。
+   边看边调抽屉的「装扮」段同步加一枚下拉，跟面板走同一个 force 口。 */
+#dkWrap > .dk-pickcard{margin-top:10px;padding:11px 14px 12px}
+.dk-pickhd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.dk-pickhd span{font-family:var(--f-sans);font-size:12.5px;font-weight:600;color:var(--text)}
+.dk-pickhd small{font-family:var(--f-sans);font-size:11px;line-height:1.5;color:var(--text-3)}
+.dk-picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.dk-pickc{
+  appearance:none;cursor:pointer;width:100%;min-width:0;
+  border:1px solid var(--edge-line);border-radius:999px;background:var(--paper);
+  padding:7px 6px;min-height:30px;
+  font-family:var(--f-sans);font-size:11.5px;line-height:1.3;color:var(--text);
+  white-space:nowrap;text-align:center;-webkit-tap-highlight-color:transparent;
+}
+.dk-pickc:active{transform:translateY(1px)}
+.dk-pickc.off{opacity:.42;color:var(--text-3)}
+html[data-theme="night"] .dk-pickc{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14);color:var(--text-2)}
+html[data-glass="1"] .dk-pickc{
+  background-color:color-mix(in srgb,var(--paper) 60%,transparent);
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-glass="1"] .dk-pickc.off{background-color:transparent;box-shadow:none}
+html[data-theme="night"][data-glass="1"] .dk-pickc{
+  background-color:rgba(255,255,255,.05);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="night"][data-glass="1"] .dk-pickc.off{background-color:transparent;box-shadow:none}
+#xzLiveDock .xzl-sel{
+  width:auto;min-width:92px;height:26px;padding:3px 6px;
+  border:1px solid var(--edge-line);border-radius:7px;
+  background:var(--paper);font-family:var(--f-mono);font-size:11px;color:var(--text);
+}
+@media (max-width:340px){
+  .dk-picks{gap:5px}
+  .dk-pickc{padding:5px 4px;font-size:11px}
+}
+
+/* ===================== v535 · 联系人主页默认「全部」＋ 今日留言／纪念日速览（2026-12-26） =====================
+   用户三件：
+   ① 联系人主页各页签原来默认只看当天，改成默认摊**全部**；顶部「今天共 N 条消息」仍只统计当天；
+   ② 当日留言与纪念日原来只在右上角「日历」里，很多人不知道，主页现在恒摆两行速览；
+   ③ 日历里的纪念日与当日留言两块一起重新收拾一下（更像卡片、字号统一 ≥11px）。
+   只动 .pfpage 与日历面板里的 .an-* / #dsDaily；不改数据口径、DOM 钩子（#dsSpans/#dsAnn/#dsDaily…）。 */
+.pf-glance{
+  display:grid;grid-template-columns:1fr;gap:8px;
+  margin:14px 0 2px;
+}
+.pf-gcard{
+  width:100%;display:flex;align-items:center;gap:11px;
+  appearance:none;border:1px solid var(--edge-hair);cursor:pointer;text-align:left;
+  padding:11px 13px;border-radius:16px;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 88%,transparent),var(--paper) 72%);
+  color:var(--text);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--paper-edge);
+  transition:background .16s var(--ease-out),transform .12s var(--ease-out),box-shadow .16s var(--ease-out);
+}
+@media (hover:hover){.pf-gcard:hover{background:var(--tint)}}
+.pf-gcard:active{transform:scale(.995)}
+.pf-gcard[hidden]{display:none}
+.pf-gico{
+  flex:0 0 auto;width:34px;height:34px;border-radius:12px;
+  display:grid;place-items:center;color:var(--text-2);
+  background:var(--card-2);box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.pf-gico svg{width:18px;height:18px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.pf-gmain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pf-ghd{display:flex;align-items:center;gap:7px;min-width:0}
+.pf-gk{font-family:var(--f-sans);font-size:12.5px;font-weight:600;letter-spacing:.04em;color:var(--text)}
+.pf-gtag{
+  flex:0 0 auto;font-style:normal;font-family:var(--f-sans);font-size:11px;letter-spacing:.03em;
+  color:var(--text-3);padding:2px 7px;border-radius:999px;background:var(--card-2);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);white-space:nowrap;
+}
+.pf-gtag[hidden],.pf-gtag:empty{display:none}
+.pf-gtx{
+  font-family:var(--f-fang);font-size:12.5px;line-height:1.45;color:var(--text-2);
+  overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
+.pf-garr{flex:0 0 auto;display:grid;place-items:center;color:var(--text-4)}
+.pf-garr svg{width:15px;height:15px;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+html[data-theme="night"] .pf-gcard{
+  border-color:rgba(255,255,255,.10);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.07);
+}
+@media (hover:hover){html[data-theme="night"] .pf-gcard:hover{background:var(--tint)}}
+/* 主页美化 · 内页卡片材质/圆角也管这两行 */
+.pfpage[data-pf-card="glass"] .pf-gcard{
+  background:color-mix(in srgb,var(--paper) 62%,transparent);
+  -webkit-backdrop-filter:blur(14px) saturate(120%);
+  backdrop-filter:blur(14px) saturate(120%);
+  border-color:var(--edge-hair);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--paper-edge);
+}
+.pfpage[data-pf-card="bare"] .pf-gcard{
+  background:none;border-color:transparent;box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+.pfpage[data-pf-cardr="s"] .pf-gcard{border-radius:12px}
+.pfpage[data-pf-cardr="l"] .pf-gcard{border-radius:22px}
+
+/* 日历：全部档不摆 ‹ ›（没有可翻的区间）；四枚胶囊在 320 也一行放下 */
+.pf-daynav.is-all .pf-nav{display:none}
+.pf-daynav.is-all .pf-nav-d{text-align:center;letter-spacing:.1em}
+.pf-spans{gap:6px}
+.pf-span{letter-spacing:.06em;text-indent:.06em}
+@media (max-width:359px){
+  .pf-spans{gap:4px}
+  .pf-span{padding:8px 0;font-size:11px;letter-spacing:.02em;text-indent:.02em}
+  .pf-gcard{padding:10px 11px;gap:9px}
+  .pf-gico{width:31px;height:31px;border-radius:11px}
+}
+
+/* 日历 · 纪念日：卡片化（主纪念日带轻渐变，数字更立得住；空态虚线一行仍保持 <44px） */
+.an-head{margin:20px 0 9px}
+.an-add{font-size:11px;padding:7px 12px}
+.an-list{gap:8px}
+.an-card{
+  padding:12px 14px;border-radius:16px;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--paper) 88%,var(--tint)),var(--paper) 74%);
+  border:1px solid var(--edge-hair);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--paper-edge);
+}
+@media (hover:hover){.an-card:hover{background:var(--tint)}}
+.an-card .an-name{gap:7px}
+.an-card .an-nm{font-size:13.5px}
+.an-tag{
+  font-style:normal;font-family:var(--f-sans);font-size:11px;line-height:1.25;letter-spacing:.04em;
+  padding:2px 7px;border-radius:999px;color:var(--text-3);
+  background:var(--card-2);box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.an-date{font-size:11px;letter-spacing:.05em;color:var(--text-3)}
+.an-days em,.an-days small{font-size:11px}
+.an-days b{font-size:22px}
+.an-days .an-today{font-size:17px}
+.an-empty-line{
+  padding:10px 14px;border-radius:16px;
+  border:1px dashed var(--edge-line);
+  background:color-mix(in srgb,var(--paper) 52%,transparent);
+  font-size:12px;color:var(--text-2);
+}
+.an-empty-line::before{content:"＋";margin-right:8px;color:var(--text-3);font-family:var(--f-mono)}
+@media (hover:hover){.an-empty-line:hover{background:var(--tint);color:var(--text)}}
+.an-frow label,.an-cancel,.an-del{font-size:11px}
+html[data-theme="night"] .an-card{
+  border-color:rgba(255,255,255,.10);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.07);
+}
+html[data-theme="night"] .an-empty-line{border-color:rgba(255,255,255,.16)}
+
+/* 日历 · 当日留言：纸卡化，日期戳与回话钮分清层级 */
+.dm-day-d{font-size:11px;letter-spacing:.05em;color:var(--text-3);margin-bottom:9px}
+#dsDaily .dm-day{
+  padding:13px 14px;border-radius:16px;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 86%,var(--tint)),var(--paper) 74%);
+  border:1px solid var(--edge-hair);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--paper-edge);
+}
+#dsDaily .dm-thread{gap:7px}
+#dsDaily .dm-row{
+  font-size:13px;line-height:1.7;padding:8px 11px;border-radius:13px;
+  box-shadow:none;max-width:92%;
+}
+#dsDaily .ds-dmgo{
+  margin-top:11px;min-height:38px;padding:9px 12px;
+  font-size:11.5px;background:var(--card-2);
+}
+#dsDaily .dm-empty-row{
+  padding:12px 13px;border-radius:16px;
+  background:color-mix(in srgb,var(--paper) 52%,transparent);
+  border:1px dashed var(--edge-line);
+}
+#dsDaily .dm-empty-row .dm-empty{font-size:12px;color:var(--text-2)}
+#dsDaily .dm-empty-row .ds-dmgo{min-height:34px;padding:7px 12px}
+html[data-theme="night"] #dsDaily .dm-day{
+  border-color:rgba(255,255,255,.10);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.07);
+}
+html[data-theme="night"] #dsDaily .dm-empty-row{border-color:rgba(255,255,255,.16)}
+
+/* ===================== v534 · 换头像邀请卡（2026-12-26） =====================
+   联系人主动给你换头像时按概率弹的强制弹窗：预览新头像 + 拒绝/同意两枚钮；
+   必须点同意或拒绝才收（点遮罩/Esc/返回键不关）。挂在 #app 里 z-index 95
+   （盖过 sheet 70 与 confirm 90）；玻璃开时吃确认框同款纸面与轻模糊，夜里低白。 */
+.ava-invite{
+  position:absolute;inset:0;z-index:95;
+  display:flex;align-items:center;justify-content:center;
+  padding:calc(20px + var(--xzk-safe-top,env(safe-area-inset-top,0px))) 20px calc(20px + env(safe-area-inset-bottom,0px));
+  background:var(--scrim-soft);animation:ovin .18s ease;
+  overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+}
+.ava-invite-box{
+  width:100%;max-width:310px;margin:auto;
+  padding:22px 22px 18px;border-radius:var(--radius);
+  background:var(--sheet-bg);box-shadow:var(--shadow-3);
+  animation:shup .22s cubic-bezier(.22,.8,.3,1);
+  text-align:center;
+}
+.ava-invite-box h3{
+  margin:0 0 8px;font-family:var(--f-serif);font-size:15.5px;font-weight:600;
+  letter-spacing:.08em;color:var(--text);
+}
+.ava-invite-sub{margin:0;font-size:12.5px;line-height:1.8;color:var(--text-2)}
+.ava-invite-pv{margin:14px auto 0;display:flex;justify-content:center}
+.ava-invite-pv img{
+  width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;
+  background:var(--card-2);
+  box-shadow:0 10px 24px -12px rgba(42,54,72,.35), inset 0 0 0 1px var(--edge-hair);
+}
+.ava-invite .confirm-acts{margin-top:16px}
+html[data-glass="1"] .ava-invite-box{
+  background-color:var(--sheet-glass);
+  background-image:var(--glass-sheen);
+  border:1px solid var(--glass-edge-1);
+  box-shadow:var(--glass-shadow-2),var(--shadow-3);
+  -webkit-backdrop-filter:var(--glass-blur-1);
+  backdrop-filter:var(--glass-blur-1);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .ava-invite-box{background-color:var(--sheet-bg);background-image:none}
+}
+html[data-theme="night"] .ava-invite-pv img{
+  box-shadow:0 10px 24px -12px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.14);
+}
+/* ===================== v533 · 字卡库抽屉隔离与取卡比例提示（2026-12-26） =====================
+   用户：「字卡库莫名其妙说我没字卡／无法调整使用比例／不同抽屉没有完全隔开」。
+   新增：比例面板被抽屉挡住时的提示条（带切回全部钮）、抽屉条空抽屉警告、
+   组详情「当前抽屉只装了这组里的 N / M 张」横幅与「看整组」钮；11.5px 正文口径。 */
+.lib-dwwarn{
+  display:flex;align-items:center;gap:8px;
+  margin:8px 0 0;padding:8px 10px;
+  border-radius:12px;
+  background:var(--card-2);
+  border:1px solid var(--edge-hair);
+  font-size:11.5px;line-height:1.5;color:var(--text-2);
+}
+.lib-dwwarn span{flex:1;min-width:0}
+.lib-dwwarn button{
+  flex:0 0 auto;min-height:30px;padding:0 10px;
+  border-radius:999px;border:1px solid var(--edge-hair);
+  background:var(--paper);color:var(--text);
+  font-size:11px;font-weight:600;cursor:pointer;
+}
+.lib-dwonly{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin:8px 0 0;padding:8px 10px;border-radius:12px;
+  background:var(--card-2);border:1px solid var(--edge-hair);
+  font-size:11.5px;line-height:1.5;color:var(--text-2);
+}
+.lib-dwonly button{
+  margin-left:auto;min-height:30px;padding:0 10px;border-radius:999px;
+  border:1px solid var(--edge-hair);background:var(--paper);color:var(--text);
+  font-size:11px;font-weight:600;cursor:pointer;
+}
+.bp-blocked{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:10px 0 0;padding:10px 12px;border-radius:12px;
+  background:var(--card-2);
+  border:1px solid var(--edge-hair);
+  font-size:11.5px;line-height:1.55;color:var(--text-2);
+}
+.bp-blocked .bp-blk-tx{flex:1 1 180px;min-width:0}
+.bp-blocked .bp-blk-btn{flex:0 0 auto;min-height:32px;padding:0 12px;font-size:11.5px}
+html[data-theme="night"] .lib-dwwarn,
+html[data-theme="night"] .lib-dwonly,
+html[data-theme="night"] .bp-blocked{
+  background:rgba(255,255,255,.06);
+  border-color:rgba(255,255,255,.14);
+}
+
+/* ===================== v535 续 · 联系人主页速览压缩 + 纪念日每年循环（2026-12-26） =====================
+   用户：「还能怎么优化吗？」→ 做三项：
+   ① 美化设置里的主页实时预览补上速览（今日留言卡 + 纪念日胶囊）；
+   ② 纪念日加「每年重复」（生日／周年按今年/明年的月日算「还有 N 天」／「今天」）；
+   ③ 速览压缩：纪念日从整行大卡收成名片里与关系摘要同行的小胶囊，只留今日留言一张卡，
+      首屏多露出面板内容。只动排版与样式，旧 #pfAnnivCard 退场（改 #pfAnnivPill）。 */
+.pf-meta-row{
+  display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
+  margin:10px 0 0;
+}
+.pf-meta-row .pf-rel{margin:0}
+.pf-meta-row .pf-rel::after{display:none}
+.pfpage[data-pf-rel="0"] .pf-meta-row{display:none}
+.pf-annpill{
+  display:inline-flex;align-items:center;gap:5px;
+  max-width:100%;min-width:0;appearance:none;border:1px solid var(--edge-hair);cursor:pointer;
+  padding:4px 10px 4px 8px;border-radius:999px;
+  background:color-mix(in srgb,var(--paper) 76%,transparent);
+  color:var(--text-2);font-family:var(--f-sans);font-size:11.5px;letter-spacing:.02em;line-height:1.35;
+  box-shadow:inset 0 1px 0 var(--paper-edge);
+  transition:background .16s var(--ease-out),color .16s var(--ease-out),border-color .16s var(--ease-out);
+}
+.pf-annpill svg{flex:0 0 auto;width:13px;height:13px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;color:var(--text-3)}
+.pf-annpill .pf-annpill-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (hover:hover){.pf-annpill:hover{background:var(--tint);color:var(--text)}}
+.pf-annpill.is-today{color:var(--text);font-weight:600;border-color:var(--edge-line);background:var(--card)}
+html[data-theme="night"] .pf-annpill{border-color:rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+html[data-theme="night"] .pf-annpill.is-today{background:rgba(255,255,255,.08)}
+.pf-glance{margin:10px 0 2px}
+.pf-glance[hidden]{display:none}
+.pf-glance .pf-gcard{padding:9px 12px;border-radius:15px}
+.pf-glance .pf-gico{width:30px;height:30px;border-radius:10px}
+.pf-glance .pf-gico svg{width:17px;height:17px}
+.an-tag-yearly{color:var(--text-3)}
+@media (max-width:359px){
+  .pf-meta-row{gap:6px}
+  .pf-annpill{font-size:11px;padding:4px 9px 4px 7px}
+  .pf-glance .pf-gcard{padding:9px 10px}
+}
+
+/* v537 · 取卡比例行：某本被当前抽屉挡住时加小标记（title 说明），不只靠面板里提示 */
+.lib-pctbtn .lb-v.is-blocked{color:var(--text-2)}
+.lib-pctbtn .lb-warn{display:inline-block;margin-left:2px;font-family:var(--f-sans);font-size:11px;font-weight:700;line-height:1;color:var(--text-2)}
+
+/* ===================== v538 · 三种 emoji 形态收口成两种：有气泡＝小，无气泡＝大（2026-12-26） =====================
+   用户：「为什么联系人发送的emoji有气泡框还是大emoji？应该有气泡框是小emoji，无气泡框是大emoji」。
+   第三种形态来自 v498（上面 .big-emoji.has-quote 退回气泡底，免得引文悬在表情上），
+   结果大表情带引用时变成「有气泡的大 emoji」。现改为：
+   ① 大表情本体（.big-emoji）任何时候都透明无气泡无边无圆角，保持 64px 大透明表情；
+   ② 带引用时引用仍然照旧画成 .msg-quote，只是改成大表情上方一枚自带底/圆角的小纸签
+      （在同一个 .msg-bubble 里，DOM/类名/钩子不动），不把表情包进气泡；
+   ③ 小表情（.thing）带引用仍是普通气泡 32px（原本就是「有气泡＝小」）。
+   v498 那条回退规则被这条更高优先级覆盖；引用块自身的 0~4 样式颜色仍走 --q-ink。 */
+.cx .msg .msg-bubble.stk.big-emoji.has-quote{
+  display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+  padding:0!important;
+  background:transparent!important;
+  background-image:none!important;
+  border:0!important;border-radius:0!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  filter:none;
+  max-width:100%;
+}
+.cx .msg.msg-out .msg-bubble.stk.big-emoji.has-quote{align-items:flex-end}
+.cx .msg .msg-bubble.stk.big-emoji.has-quote .msg-quote{
+  margin:0;
+  padding:5px 10px;
+  max-width:min(220px,calc(100vw - 110px));
+  border:0;
+  border-radius:12px;
+  background:color-mix(in srgb,var(--msg-in-bg,rgba(255,255,255,.92)) 86%,var(--paper,#fff));
+  color:color-mix(in srgb,var(--msg-in-ink,#242424) 72%,transparent);
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi);
+  font-family:var(--f-sans);
+  font-size:12px;
+  line-height:1.55;
+  text-align:left;
+}
+.cx .msg.msg-out .msg-bubble.stk.big-emoji.has-quote .msg-quote{
+  background:color-mix(in srgb,var(--msg-out-bg,#e9e9e9) 86%,var(--paper,#fff));
+  color:color-mix(in srgb,var(--msg-out-ink,#272727) 72%,transparent);
+}
+.cx .msg .msg-bubble.stk.big-emoji.has-quote .msg-quote::before{content:none}
+.cx .msg .msg-bubble.stk.big-emoji.has-quote .msg-quote .qx-src{font-size:11px}
+
+/* ===================== v539 · 信箱 / 聊天配色并入全站玻璃体系（2026-12-26） =====================
+   用户：「颜色还能怎么优化，感觉信箱页面和我聊天界面的风格还有全站风格不符合」。
+   全站基准（v443 灰阶 + v475 环境光 + v491 玻璃）：冷近白底 #f4f3f5、纸白 72% 玻璃、
+   发丝边、轻影、中性墨；冰蓝只留给雪。对照出两处仍像另一套主题：
+     ① 信箱页残留 v222「信笺本」装饰：页名左侧 3×16 竖标、信箱题前 12×2 横标、
+        稿纸抬头上下双线、斜 6° 蜡印圆章、虚线工具分隔；大稿纸又是一整片纯白，
+        压在环境光上比别页的白玻璃更刺眼。
+     ② 聊天页顶栏浮钮 / 名字牌还是 v491 的「亮白贴纸」：三段亮白高光 + shadow-float，
+        和全站卡片/顶栏那层「纸白 + 发丝边 + 轻影」不是同一种材质；底栏两枚胶囊又是
+        白边 + 重影，与站内玻璃不一致。
+   本段只改颜色、材质与装饰，不改 DOM / id / 字号 / 布局 / 点击热区 / 玻璃开关：
+     玻璃关掉（data-glass=0）仍回 v464 实纸；自定义顶栏色（--chrome-head-bg）、
+     深色材质（data-chrome=dark）照旧生效。 */
+
+/* ---------- ① 信箱：撤旧信笺装饰，标题/抬头统一回全站 sans + 发丝线 ---------- */
+body[data-view="letter"] .lt-title{padding-left:0}
+body[data-view="letter"] .lt-title::before,
+body[data-view="letter"] .lt-boxhd .t::before{content:none;display:none}
+body[data-view="letter"] .lt-head{gap:8px;margin-bottom:12px}
+body[data-view="letter"] .lt-boxhd{padding-bottom:8px;border-bottom-color:var(--edge-hair)}
+body[data-view="letter"] .lt-boxhd .t{
+  font-family:var(--f-sans);font-size:12.5px;font-weight:600;letter-spacing:.02em;color:var(--text);
+}
+body[data-view="letter"] .lt-boxhd .t b{font-weight:500;color:var(--text-3)}
+
+/* 抬头：单条发丝线、称呼回到 sans；写信稿纸与读信纸同一副 */
+.lt-scroll > .lt-paper .lt-hd,
+.letter-full.lt-read .lt-hd{
+  border-top:0;border-bottom:1px solid var(--edge-hair);
+  padding-top:0;padding-bottom:10px;gap:8px;
+}
+.lt-scroll > .lt-paper .lt-hd .to,
+.letter-full.lt-read .lt-hd .to{
+  font-family:var(--f-sans);font-size:14px;font-weight:600;letter-spacing:.02em;color:var(--text);
+}
+.lt-scroll > .lt-paper .lt-hd em,
+.letter-full.lt-read .lt-hd em{
+  font-family:var(--f-mono);font-size:11px;letter-spacing:.06em;color:var(--text-3);
+}
+
+/* 蜡印：不做斜盖的旧纸圆章，收成一枚中性玻璃小印（仍是圆徽，仍是 SPAN） */
+.wax,
+.lt-paper .wax,
+.letter-full.lt-read .wax{
+  width:26px;height:26px;right:18px;bottom:14px;
+  background-color:var(--card-2);color:var(--text-3);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+  font-family:var(--f-sans);font-size:11px;font-weight:500;letter-spacing:0;
+  transform:none;
+}
+html[data-theme="night"] .wax,
+html[data-theme="night"] .lt-paper .wax,
+html[data-theme="night"] .letter-full.lt-read .wax{
+  background-color:rgba(255,255,255,.06);color:var(--text-3);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+}
+.lt-scroll > .lt-paper .lt-paper-tools{border-top:1px solid var(--edge-hair)}
+.lt-urge{border-color:var(--edge-hair)}
+.lt-urge .go{background:var(--card-2);border-color:var(--edge-hair);box-shadow:none}
+
+/* 稿纸 / 读信纸：72% 纯白收成 66% 玻璃，并带一角极淡环境灰，少一点白板感 */
+html[data-glass="1"] body[data-view="letter"] .lt-scroll > .lt-paper,
+html[data-glass="1"] body[data-view] .letter-full.lt-read{
+  background-color:color-mix(in srgb, var(--paper) 66%, transparent);
+  background-image:
+    linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 66%, transparent), transparent 58%),
+    radial-gradient(120% 82% at 100% 0%, color-mix(in srgb, var(--tint) 62%, transparent), transparent 64%);
+  box-shadow:var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] body[data-view="letter"] .lt-scroll > .lt-paper,
+html[data-theme="night"][data-glass="1"] body[data-view] .letter-full.lt-read{
+  background-color:color-mix(in srgb, var(--paper) 68%, transparent);
+  background-image:
+    linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%),
+    radial-gradient(120% 82% at 100% 0%, rgba(255,255,255,.04), rgba(255,255,255,0) 64%);
+  box-shadow:var(--shadow-2), inset 0 1px 0 rgba(255,255,255,.10);
+}
+/* 未读 / 已读用玻璃浓度分层：未读更实、已读淡一档；仍无左侧竖线 */
+html[data-glass="1"] body .lt-scroll .mail-row.unread{
+  background-color:color-mix(in srgb, var(--paper) 82%, transparent);
+  border-color:color-mix(in srgb, var(--edge-paper-hi) 72%, var(--edge-hair));
+}
+html[data-theme="night"][data-glass="1"] body .lt-scroll .mail-row.unread{
+  background-color:color-mix(in srgb, var(--paper) 82%, transparent);
+  border-color:rgba(255,255,255,.14);
+}
+
+/* ---------- ② 聊天：浮钮 / 名字牌 / 底栏胶囊改成全站卡片材质（仍实底，不透消息） ---------- */
+html .cx .cx-hero .cx-fab,
+html .cx .cx-watch,
+html .cx-callopt,
+html .cvs-expand,
+html .cvs-fold,
+html .cx-hero-reveal,
+html .cx-bub-hud,
+html .pt-hud,
+html .inv-hud{
+  background-color:var(--chrome-head-bg, var(--paper));
+  background-image:linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 58%, transparent), rgba(255,255,255,0) 58%);
+  border-color:var(--edge-hair);
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi), inset 0 0 0 1px rgba(255,255,255,.38);
+}
+html[data-theme="night"] .cx .cx-hero .cx-fab,
+html[data-theme="night"] .cx .cx-watch,
+html[data-theme="night"] .cx-callopt,
+html[data-theme="night"] .cvs-expand,
+html[data-theme="night"] .cvs-fold,
+html[data-theme="night"] .cx-hero-reveal,
+html[data-theme="night"] .cx-bub-hud,
+html[data-theme="night"] .pt-hud,
+html[data-theme="night"] .inv-hud{
+  background-color:var(--chrome-head-bg, var(--paper));
+  background-image:linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
+  border-color:rgba(255,255,255,.10);
+  box-shadow:var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.10), inset 0 0 0 1px rgba(255,255,255,.05);
+}
+/* 名字牌：默认材质换发丝边 + 轻影，跟顶栏其它页的 .tb 一致；自定义深底（data-chrome=dark）不动 */
+html:not([data-chrome="dark"]) .cx .cx-hero-mid .cx-namecard{
+  border-color:var(--edge-hair);
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"]:not([data-chrome="dark"]) .cx .cx-hero-mid .cx-namecard{
+  border-color:rgba(255,255,255,.10);
+  box-shadow:var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.10);
+}
+/* 底栏两枚玻璃胶囊：白边 + 重影改成站内统一发丝边 + 轻影。
+   选择器多带 body[data-skin]/[data-view] 提高权重：winter.css 在最后加载，
+   html[data-skin="snow"] .cx .composer-row 的白霜边/厚影同样被这组压回全站口径。 */
+html body .cx .composer-row,
+html body .cx .cx-nav,
+html[data-skin] body .cx .composer-row,
+html[data-skin] body .cx .cx-nav{
+  border-color:var(--edge-hair);
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"] body .cx .composer-row,
+html[data-theme="night"] body .cx .cx-nav,
+html[data-theme="night"][data-skin] body .cx .composer-row,
+html[data-theme="night"][data-skin] body .cx .cx-nav{
+  border-color:rgba(255,255,255,.12);
+  box-shadow:var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.10);
+}
+
+/* ===================== v540 · 回复设置「emoji 大小模式」两档：按概率 / 固定大小（2026-12-26） =====================
+   主档两枚胶囊（.ta-seg）沿用原来的等分铺满；选「固定大小」后露出的
+   「小表情 / 大表情」子档（.ta-subseg）也两枚等分铺满，窄屏不横溢。 */
+.ta-body .row.stack .ta-subseg button{flex:1 1 0;min-width:0;text-align:center}

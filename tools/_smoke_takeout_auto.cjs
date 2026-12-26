@@ -134,7 +134,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
         at:r.at.c0||0, now:Date.now(), orders:XZ.takeoutOf('c0').length,
         msgs:[].filter.call(XZ.chat('c0').msgs,function(m){return m.kind==='takeout'}).length};
     })()`);
-    ok('出厂 35% · 120~360 分 · 一天 1 顿', d0.cfg.pct === 35 && d0.cfg.min === 120 && d0.cfg.max === 360 && d0.cfg.daily === 1, JSON.stringify(d0.cfg));
+    ok('出厂 15% · 120~360 分 · 一天 1 顿', d0.cfg.pct === 15 && d0.cfg.min === 120 && d0.cfg.max === 360 && d0.cfg.daily === 1, JSON.stringify(d0.cfg));
     ok('权限项存在且默认开', d0.on === true && d0.perm === true && d0.permDef === true);
     ok('首拍只排期不落单', d0.at > d0.now && d0.orders === 0 && d0.msgs === 0, 'at-now=' + (d0.at - d0.now));
 
@@ -156,7 +156,7 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     })()`);
     ok('设置面板有这一行', ui.row === true, JSON.stringify(ui));
     ok('四个参数控件齐', ui.stWmAutoOn && ui.stWmPct && ui.stWmMin && ui.stWmMax && ui.stWmDaily);
-    ok('摘要带概率与每日上限（现行口径，不再重复间隔）', /35%/.test(ui.sum) && /一天最多 1 顿/.test(ui.sum) && !/120~360/.test(ui.sum), ui.sum);
+    ok('摘要带概率与每日上限（现行口径，不再重复间隔）', /15%/.test(ui.sum) && /一天最多 1 顿/.test(ui.sum) && !/120~360/.test(ui.sum), ui.sum);
     ok('改概率当场落进判定的那份配置', ui.saved === 77 && ui.restored === 35, ui.saved + '/' + ui.restored);
 
     /* 每次掷签前把钟拨到过点、额度清零、闸全开；不督查后台那只 30 秒的钟。 */

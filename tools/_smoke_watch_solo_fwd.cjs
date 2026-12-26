@@ -213,16 +213,25 @@ function getJSON(p) {
       /wireNum\('wvFwdMin'/.test(wSrc) && /wireNum\('wvFwdMax'/.test(wSrc) &&
       /id="stFwdMin"[^>]*max="9999"/.test(aSrc) && /id="stFwdMax"[^>]*max="9999"/.test(aSrc) &&
       /saveFwdRange/.test(aSrc) && /可自由设置/.test(wSrc));
-    /* 2026-12-24：引用别处的话 / 翻出旧对话转来 两条概率 0~100 自由设（出厂降到 15／10） */
-    ok('两条概率默认 15／10、0~100 自由设，旧出厂 40／25 一次迁移',
-      /quotePct:\s*mailNum\(w\.quotePct, 0, 100, 15\)/.test(cSrc) &&
-      /leakPct:\s*mailNum\(w\.leakPct, 0, 100, 10\)/.test(cSrc) &&
-      /quotePct:\s*15, leakPct:\s*10/.test(cSrc) &&
-      /watchProbBoot/.test(cSrc) &&
+    /* 2026-12-24／25：引用别处的话 / 翻出旧对话转来 两条概率 0~100 自由设（出厂再降到 5／2） */
+    ok('两条概率默认 5／2、0~100 自由设，旧出厂 40／25 与 15／10 两次一次性迁移',
+      /quotePct:\s*mailNum\(w\.quotePct, 0, 100, 5\)/.test(cSrc) &&
+      /leakPct:\s*mailNum\(w\.leakPct, 0, 100, 2\)/.test(cSrc) &&
+      /quotePct:\s*5, leakPct:\s*2/.test(cSrc) &&
+      /watchProbBoot/.test(cSrc) && /watchProbBoot2/.test(cSrc) &&
       /Number\(w\.quotePct\) === 40/.test(cSrc) && /Number\(w\.leakPct\) === 25/.test(cSrc) &&
+      /Number\(w\.quotePct\) === 15/.test(cSrc) && /Number\(w\.leakPct\) === 10/.test(cSrc) &&
       /id="stQuotePct"/.test(aSrc) && /id="stLeakPct"/.test(aSrc) &&
       /id="wvQuote"/.test(wSrc) && /id="wvLeak"/.test(wSrc) &&
       wSrc.indexOf('引用别处的话') >= 0 && wSrc.indexOf('翻出旧对话 / 转来一段') >= 0);
+    /* 2026-12-25：两条功能各带开启 / 关闭按钮 */
+    ok('两条功能各有开关（默认开；关掉＝彻底不触发、概率框置灰）',
+      /quoteOn:\s*true, leakOn:\s*true/.test(cSrc) &&
+      /quoteOn:\s*w\.quoteOn !== false/.test(cSrc) && /leakOn:\s*w\.leakOn !== false/.test(cSrc) &&
+      vSrc.indexOf('if (c.quoteOn === false) return null;') >= 0 &&
+      vSrc.indexOf('if (c.leakOn === false) return null;') >= 0 &&
+      /id="wvQuoteOn"/.test(wSrc) && /id="wvLeakOn"/.test(wSrc) &&
+      /id="stQuoteOn"/.test(aSrc) && /id="stLeakOn"/.test(aSrc));
 
     /* ============================================================
        [1] 造数据：只有一位联系人
@@ -380,6 +389,46 @@ function getJSON(p) {
         probUi.set.uiQ === '0' && probUi.set.uiL === '50'), JSON.stringify(probUi));
     await ev(`XZ.watchSet({quotePct:${probOrig.q}, leakPct:${probOrig.l}})`);
     ok('概率恢复原值', await ev(`(function(){var c=XZ.watchCfg();return c.quotePct===${probOrig.q} && c.leakPct===${probOrig.l};})()`));
+    /* 2026-12-25：两条功能的开关 */
+    const swUi = await ev(`(function(){
+      var qs=document.querySelector('#wvQuoteOn'), ls=document.querySelector('#wvLeakOn');
+      if(!qs||!ls) return null;
+      var out={ qOn:qs.checked, lOn:ls.checked };
+      qs.checked=false; qs.dispatchEvent(new Event('change',{bubbles:true}));
+      ls.checked=false; ls.dispatchEvent(new Event('change',{bubbles:true}));
+      out.off={ q:XZ.watchCfg().quoteOn, l:XZ.watchCfg().leakOn,
+        qDis:!!document.querySelector('#wvQuote').disabled,
+        lDis:!!document.querySelector('#wvLeak').disabled };
+      return out;
+    })()`);
+    ok('监视页两条功能各有开关，默认开',
+      !!(swUi && swUi.qOn === true && swUi.lOn === true), JSON.stringify(swUi));
+    ok('关掉后配置为 false 且概率框置灰',
+      !!(swUi && swUi.off && swUi.off.q === false && swUi.off.l === false && swUi.off.qDis && swUi.off.lDis), JSON.stringify(swUi));
+    const swGate = await ev(`(function(){
+      var c0 = ${JSON.stringify(ids.c0)};
+      XZ.watchSet({ quotePct: 100, leakPct: 100, quoteOn: false, leakOn: false });
+      var wb = XZ.data.watch.byCid[c0]; if (wb) wb.lastLeakAt = 0;
+      var q = XZ.watchLeakQuote(c0);
+      var m = XZ.watchMaybeLeak(c0, true);
+      return { q: !!q, m: !!m };
+    })()`);
+    ok('开关关掉：概率 100 且 force 也不引用、不翻出',
+      !!(swGate && swGate.q === false && swGate.m === false), JSON.stringify(swGate));
+    const swBack = await ev(`(function(){
+      var qs=document.querySelector('#wvQuoteOn'), ls=document.querySelector('#wvLeakOn');
+      qs.checked=true; qs.dispatchEvent(new Event('change',{bubbles:true}));
+      ls.checked=true; ls.dispatchEvent(new Event('change',{bubbles:true}));
+      var c0 = ${JSON.stringify(ids.c0)};
+      var wb = XZ.data.watch.byCid[c0]; if (wb) wb.lastLeakAt = 0;
+      var m = XZ.watchMaybeLeak(c0, true);
+      var c = XZ.watchCfg();
+      XZ.watchSet({ quotePct: ${probOrig.q}, leakPct: ${probOrig.l} });
+      return { qOn:c.quoteOn, lOn:c.leakOn, m: !!m,
+        qEn: !document.querySelector('#wvQuote').disabled, lEn: !document.querySelector('#wvLeak').disabled };
+    })()`);
+    ok('再打开：恢复触发且概率框可用（反向）',
+      !!(swBack && swBack.qOn === true && swBack.lOn === true && swBack.m === true && swBack.qEn && swBack.lEn), JSON.stringify(swBack));
 
     /* ============================================================
        [3] 同条件下自动引用也取得到本会话的过去
