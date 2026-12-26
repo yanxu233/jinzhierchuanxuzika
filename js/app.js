@@ -14376,14 +14376,14 @@
       var el;
       el = root.querySelector('#dkAvaCur');
       if (el) el.innerHTML = '现在用着：' +
-        (c.avatar ? '<img class="dk-curava" src="' + XZ.esc(c.avatar) + '" alt="">' : XZ.face());
+        (c.avatar ? '<img class="dk-curava" data-xz-ava="1" src="' + XZ.esc(c.avatar) + '" alt="">' : XZ.face());
       el = root.querySelector('#dkNickCur');
       if (el) el.textContent = '现在叫「' + (c.name || '联系人') + '」';
       el = root.querySelector('#dkBgCur');
       if (el) el.textContent = d.bg.at ? taW + '挑了池子里的一张' : '用整站背景';
       el = root.querySelector('#dkMeAvaCur');
       if (el) el.innerHTML = '现在用着：' +
-        (mine.avatar ? '<img class="dk-curava" src="' + XZ.esc(mine.avatar) + '" alt="">' : XZ.face());
+        (mine.avatar ? '<img class="dk-curava" data-xz-ava="1" src="' + XZ.esc(mine.avatar) + '" alt="">' : XZ.face());
       el = root.querySelector('#dkMeNickCur');
       if (el) el.textContent = mine.name ? '现在叫「' + mine.name + '」' : '现在还叫「我」';
       el = root.querySelector('#dkBubCur');
@@ -14859,7 +14859,7 @@
     var body =
       '<div class="cd-top">' +
       '<button class="cd-ava" id="cdAva" type="button" aria-label="换 TA 的头像">' +
-      (c.avatar ? '<img src="' + XZ.esc(c.avatar) + '" alt="">' : XZ.face()) +
+      (c.avatar ? '<img data-xz-ava="1" src="' + XZ.esc(c.avatar) + '" alt="">' : XZ.face()) +
       '</button>' +
       '<div class="cd-pick">' +
       '<input type="file" id="cdFile" accept="image/*" hidden>' +
@@ -14885,7 +14885,7 @@
       '<div class="lk-sec">我 · 在这本聊天里</div>' +
       '<div class="cd-top">' +
       '<button class="cd-ava me" id="cdMeAva" type="button" aria-label="换我的头像">' +
-      (mine.avatar ? '<img src="' + XZ.esc(mine.avatar) + '" alt="">' : XZ.face()) +
+      (mine.avatar ? '<img data-xz-ava="1" src="' + XZ.esc(mine.avatar) + '" alt="">' : XZ.face()) +
       '</button>' +
       '<div class="cd-pick">' +
       '<input type="file" id="cdMeFile" accept="image/*" hidden>' +
@@ -15139,7 +15139,7 @@
       /* 群头像（2026-11-26）：传了就用那一张，没传照旧拿成员的头像拼格。 */
       '<div class="cd-top">' +
       '<button class="cd-ava" id="grAva" type="button" aria-label="换群头像">' +
-      (!isNew && c.avatar ? '<img src="' + XZ.esc(c.avatar) + '" alt="">' :
+      (!isNew && c.avatar ? '<img data-xz-ava="1" src="' + XZ.esc(c.avatar) + '" alt="">' :
         (isNew ? XZ.face() : XZ.faceHTML(c.id))) +
       '</button>' +
       '<div class="cd-pick">' +
@@ -15154,7 +15154,7 @@
       '<div class="lk-sec">我 · 在这个群里</div>' +
       '<div class="cd-top">' +
       '<button class="cd-ava me" id="grMeAva" type="button" aria-label="换我的群头像">' +
-      (mine.avatar ? '<img src="' + XZ.esc(mine.avatar) + '" alt="">' : XZ.face()) +
+      (mine.avatar ? '<img data-xz-ava="1" src="' + XZ.esc(mine.avatar) + '" alt="">' : XZ.face()) +
       '</button>' +
       '<div class="cd-pick">' +
       '<input type="file" id="grMeFile" accept="image/*" hidden>' +

@@ -131,11 +131,13 @@ function getJSON(p) {
       pass(open.ovAnim === 'none', '全屏遮罩不做淡入（' + open.ovAnim + '）');
       pass(open.backface === 'hidden', '抽屉纸面 backface 已锁（' + open.backface + '）');
 
-      console.log('\n[2] 反向对照：撤状态位，毛玻璃必须回来');
-      const before = await ev(`getComputedStyle(document.querySelector('.cx-fab[data-act=menu]')).backdropFilter`);
+      console.log('\n[2] 反向对照：撤状态位，抽屉态的模糊闸必须放开');
+      /* v491／v539 后 .cx-fab 已按全站口径改成实底高光、不再挂 backdrop-filter，
+         所以这里量 v375 真正守的那枚令牌 --chrome-blur：抽屉态收成 none，撤位恢复模糊。 */
+      const before = await ev(`getComputedStyle(document.documentElement).getPropertyValue('--chrome-blur').trim()`);
       await ev(`document.documentElement.classList.remove('xz-drawer-open'); 1`);
-      const after = await ev(`getComputedStyle(document.querySelector('.cx-fab[data-act=menu]')).backdropFilter`);
-      pass(before === 'none' && after !== 'none', '同一节点去掉状态位后恢复模糊（' + before + ' → ' + after + '）');
+      const after = await ev(`getComputedStyle(document.documentElement).getPropertyValue('--chrome-blur').trim()`);
+      pass(before === 'none' && /blur\(/.test(after), '撤状态位后 --chrome-blur 恢复（' + before + ' → ' + after + '）');
 
       console.log('\n[3] 关场路径');
       await ev(`XZ.closeDrawer(); 1`);

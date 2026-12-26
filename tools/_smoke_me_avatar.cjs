@@ -156,7 +156,9 @@ function getJSON(p) {
     ok('XZ.meOf() 有 name/avatar 两格', (await ev(`JSON.stringify(Object.keys(XZ.meOf()).sort())`)) === '["avatar","name"]');
 
     console.log('\n[2] 上传过头像 / 改过昵称');
-    const AV = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+    /* 用完整可解码的 1×1 GIF：旧占位串 R0lGODlhAQABAAAAACw= 缺 LZW 数据与尾字节，
+       浏览器会报 error；现在坏头像图会自动回默认人形（不得当正常头像用）。 */
+    const AV = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     await ev(`XZ.setContact('c0',{me:{name:'阿言',avatar:${JSON.stringify(AV)}}})`);
     await sleep(200);
     const cus = await shape();

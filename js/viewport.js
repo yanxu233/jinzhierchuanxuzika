@@ -26,7 +26,7 @@
   var XZ = window.XZ = window.XZ || {};
   var root = document.documentElement;
   var vv = window.visualViewport || null;
-  var kb = 0, last = -1, queued = false, nudging = false;
+  var kb = 0, last = -1, queued = false, nudging = false, lastVvOver = false;
   /* 重画兜底只留给 APK 原生 WebView（2026-12-04 起，2026-12-26 收成能力判据）：
      下面 kickRepaint 那段是红米 K80 APK「键盘起落之后整页只剩底色」的补丁，
      挪 body 透明度会逼整棵树重新合成一次。iOS 没有那条病，跟着键盘
@@ -159,6 +159,13 @@
 
   function measure() {
     var px = 0;
+    /* 可视区有没有被平台整块顶上去（iOS 独立窗口点设置数字框那一类）。
+       记「刚跨过 0.5 这一拍」：根滚动/可视区拉回只在首次弹起或刚被顶起时
+       立刻排，不跟着键盘动画每一拍排两帧 rAF（Chrome 上偶尔顿一下的来源）。
+       停稳后的两拍补拉仍由 scheduleSettle 兜住，行为一字不改。 */
+    var vvOver = !!(vv && (Number(vv.offsetTop) || 0) > 0.5);
+    var vvRise = vvOver && !lastVvOver;
+    lastVvOver = vvOver;
     var active = document.activeElement;
     var focused = editable(active);
     var layoutAll = dynamicHeight();
@@ -250,7 +257,7 @@
       document.removeEventListener('touchmove', onTouchMove);
       guardOn = false;
     }
-    if (px > 0) pullRootBack();
+    if (px > 0 && (was <= 0 || vvRise)) pullRootBack();
     announce();
     /* 键盘量到新高（或第一次弹起）时，把正在输入的框滚进可见区。
        键盘是动画弹的，动画中途量到的可见区还偏大；以前每变一次就排三拍

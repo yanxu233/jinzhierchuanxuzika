@@ -5181,11 +5181,36 @@
      底盘（渐变方片）改由 CSS 画 —— 这里只留人形，颜色交给 currentColor，
      同一个占位在气泡里是整块头像、在相纸里是缩小的剪影，都能靠 CSS 调。 */
   XZ.face = function () {
-    return '<svg viewBox="0 0 40 40" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+    /* 2026-12-26：fill 同时钉在 <svg> 与 <path> 上，不依赖 transform 的 <g>
+       向上继承 currentColor —— 个别安卓 Chrome 内核在缩放 <g> 上丢 currentColor，
+       头像圆牌就成一片空白（APK WebView 正常、网页空白）。 */
+    return '<svg viewBox="0 0 40 40" aria-hidden="true" preserveAspectRatio="xMidYMid meet" fill="currentColor">' +
       '<g transform="translate(5 5) scale(1.25)" fill="currentColor">' +
-      '<path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>' +
+      '<path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>' +
       '</g></svg>';
   };
+  /* 坏头像图回默认人形（2026-12-26 小米 18 Pro Chrome 网页头像空白）：
+     存档里留着坏 data:image／迁移后丢图的 <img> 会占着圆牌一片空白，不落回
+     XZ.face()。error 不冒泡，用 document 捕获统一兜；只认 faceHTML／meHTML
+     打过 data-xz-ava 标记的头像图，替换一次即止，不碰别的图片。 */
+  XZ.avaImg = function (src) {
+    return '<img data-xz-ava="1" src="' + src + '" alt="">';
+  };
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('error', function (e) {
+      var t = e && e.target;
+      if (!t || t.tagName !== 'IMG' || t.getAttribute('data-xz-ava') !== '1') return;
+      if (t.__xzFaceFallback) return;
+      t.__xzFaceFallback = 1;
+      var box = t.parentNode;
+      if (!box || typeof XZ.face !== 'function') return;
+      try {
+        var wrap = document.createElement('span');
+        wrap.innerHTML = XZ.face();
+        if (wrap.firstChild) box.replaceChild(wrap.firstChild, t);
+      } catch (err) {}
+    }, true);
+  }
   /* 头像 src 白名单（2026-11-26）：整包导入能把任意字符串塞进 avatar，
      早先直接拼进 '<img src="' + a + '"' 的写法，一条 " onerror=… 就能跑出来。
      只放 data:image/、blob: 与同源 http(s)，其余当没头像、回落默认人形。
@@ -5222,20 +5247,20 @@
       /* 2026-11-26：群编辑器里上传过头像就用那一张；没传才回 2×2 拼格。
          走同一把 safeSrc，老档没这一键／脏值都自然落回拼格（量具那条还在）。 */
       var groupAva = safeSrc(c.avatar);
-      if (groupAva) return '<img src="' + groupAva + '" alt="">';
+      if (groupAva) return XZ.avaImg(groupAva);
       var cells = XZ.membersOf(c.id).slice(0, 4).map(function (mm) {
         var ava = '';
         var list = XZ.contacts();
         for (var i = 0; i < list.length; i++) {
           if (list[i].id === mm.id) { ava = safeSrc(list[i].avatar); break; }
         }
-        return '<span class="gava-cell">' + (ava ? '<img src="' + ava + '" alt="">' : XZ.face()) + '</span>';
+        return '<span class="gava-cell">' + (ava ? XZ.avaImg(ava) : XZ.face()) + '</span>';
       });
       if (!cells.length) return XZ.face();
       return '<span class="group-ava g' + cells.length + '">' + cells.join('') + '</span>';
     }
     var a = safeSrc(c.avatar);
-    return a ? '<img src="' + a + '" alt="">' : XZ.face();
+    return a ? XZ.avaImg(a) : XZ.face();
   };
 
   /* 「我」在这本聊天里的头像与称呼 —— 和 TA 那套对称，按会话各存一份。
@@ -5253,7 +5278,7 @@
   XZ.meHTML = function (cid) {
     var m = XZ.meOf(cid);
     var a = safeSrc(m.avatar);
-    return a ? '<img src="' + a + '" alt="">' : XZ.face();
+    return a ? XZ.avaImg(a) : XZ.face();
   };
   XZ.meName = function (cid) { return XZ.meOf(cid).name || '我'; };
 

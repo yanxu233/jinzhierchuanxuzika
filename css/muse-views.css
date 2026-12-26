@@ -32325,3 +32325,25 @@ html:not([data-bg="user"]) body[data-view="spirit"] .app::before{
 .sppage .sp-window .sp-page-kicker::before{background:var(--edge-strong);color:var(--text-3)}
 .sppage .sp-window .sp-person-k,
 .sppage .sp-window .sp-person-me .sp-person-k{color:var(--text-4)}
+
+/* ===================== v542 · 抽屉开合不再闪一下（2026-12-26） =====================
+   小米 18 Pro · 澎湃 OS 4.0.6.0（Chrome 直接打开与 APK 同报）：点左上角三条杠
+   开侧边栏、再点回去，整屏闪一下。APK 录屏逐帧（0.12s）量到：开时遮罩一帧
+   从无跳到全暗（平均亮度 233→148），关时抽屉滑完遮罩一帧从全暗跳回亮
+   （206→234）。
+   病根：v375 为躲 Mali 合成层交叉重建，把 .drawer-ov 的 opacity 淡入淡出
+   整条禁掉（html.xz-drawer-open .drawer-ov{animation:none} 与
+   .drawer-ov.closing{animation:none}），于是全屏遮罩硬开硬关；Adreno 上这记
+   全屏图层瞬切读作整屏闪白/闪黑。
+   改法：遮罩底色从 .drawer-ov 本身挪到独立的 ::before 伪元素，只给它做短促的
+   opacity 淡入/淡出；.drawer-ov 容器与 .drawer 本身都不再挂 opacity 动画，
+   v375 的顶栏去模糊与 backface 兜底一字不动。这样不会把「抽屉的父层」抬成
+   合成层，也不与抽屉位移动画交叉；全平台生效，不写 UA／机型分支。
+   关闭 180ms 淡出在 flyOut(node,200) 摘节点之前收完，不留残影。 */
+.drawer-ov{background:transparent;animation:none}
+.drawer-ov::before{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:var(--scrim);
+  animation:ovin .18s ease both;
+}
+.drawer-ov.closing::before{animation:ovout .18s ease both}

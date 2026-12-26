@@ -11,6 +11,28 @@
 
   XZ.CHANGELOG = [
     {
+  v: '0.5.8',
+  d: '2026-12-26',
+  name: '侧边栏开合闪一下、Chrome 网页默认头像空白、弹/收键盘偶发不跟手',
+  items: [
+    '侧边栏开合整屏闪一下（Chrome 网页与 APK 都有）：录屏逐帧量到抽屉开时遮罩一帧从无跳到全暗（亮度 233→148）、关时抽屉滑完一帧跳回亮（206→234）；此前为避让合成层交叉重建把 .drawer-ov 的 opacity 淡入淡出整条禁掉，遮罩硬开硬关。现把遮罩底色挪进独立 ::before 伪元素做 180ms 淡入/淡出，.drawer-ov 与 .drawer 本身不挂 opacity 动画，v375 顶栏去模糊与 backface 兜底保留，全平台生效不写机型分支',
+    'Chrome 网页头像空白、没有默认人形矢量图：XZ.face() 的 fill="currentColor" 三级钉死在 svg/g/path 上，避免个别安卓 Chrome 内核在缩放 <g> 上丢 currentColor；faceHTML／meHTML 生成的头像图统一带 data-xz-ava="1"，document 捕获阶段 error 兜底把坏图/丢图自动换回默认人形，不再留空白圆牌',
+    'Chrome 网页弹/收键盘偶尔顿一下、轻微不跟手：除上一版把 APK 专用的 body 透明度重合成补丁收回归原生壳外，viewport.js 的 pullRootBack 不再跟着键盘动画每一拍排两帧 rAF（只在首次弹起或可视区刚被顶起时立刻拉，停稳两拍补拉照旧）',
+    '量具：新增 _smoke_drawer_flash_avatar 14/0（源码＋dist 双跑；v542 遮罩淡入淡出、默认人形矢量实绘、坏头像图回默认人形、正常头像不误换、Chrome 0 次重合成且 pullRootBack 不每拍排＋反向对照）；改判 _smoke_drawer_flash 22/0（反向对照按 v491/v539 实底口径改量 --chrome-blur）、_smoke_me_avatar 22/0（测试占位 GIF 换完整 1×1 GIF）；回归抽屉组 28/0、16/16、55/0，头像组 6/0、25/0、9/0、11/0，键盘组 13/0、9/0、13/0、21/0；check-project 过'
+  ]
+},
+    {
+  v: '0.5.8',
+  d: '2026-12-26',
+  name: '侧边栏开合闪一下、Chrome 网页默认头像空白、弹/收键盘偶发不跟手',
+  items: [
+    '侧边栏开合整屏闪一下（Chrome 网页与 APK 都有）：录屏逐帧量到抽屉开时遮罩一帧从无跳到全暗（亮度 233→148）、关时抽屉滑完一帧跳回亮（206→234）；此前为避让合成层交叉重建把 .drawer-ov 的 opacity 淡入淡出整条禁掉，遮罩硬开硬关。现把遮罩底色挪进独立 ::before 伪元素做 180ms 淡入/淡出，.drawer-ov 与 .drawer 本身不挂 opacity 动画，v375 顶栏去模糊与 backface 兜底保留，全平台生效不写机型分支',
+    'Chrome 网页头像空白、没有默认人形矢量图：XZ.face() 的 fill="currentColor" 三级钉死在 svg/g/path 上，避免个别安卓 Chrome 内核在缩放 <g> 上丢 currentColor；faceHTML／meHTML 生成的头像图统一带 data-xz-ava="1"，document 捕获阶段 error 兜底把坏图/丢图自动换回默认人形，不再留空白圆牌',
+    'Chrome 网页弹/收键盘偶尔顿一下、轻微不跟手：除上一版把 APK 专用的 body 透明度重合成补丁收回归原生壳外，viewport.js 的 pullRootBack 不再跟着键盘动画每一拍排两帧 rAF（只在首次弹起或可视区刚被顶起时立刻拉，停稳两拍补拉照旧）',
+    '量具：新增 _smoke_drawer_flash_avatar 14/0（源码＋dist 双跑；v542 遮罩淡入淡出、默认人形矢量实绘、坏头像图回默认人形、正常头像不误换、Chrome 0 次重合成且 pullRootBack 不每拍排＋反向对照）；改判 _smoke_drawer_flash 22/0（反向对照按 v491/v539 实底口径改量 --chrome-blur）、_smoke_me_avatar 22/0（测试占位 GIF 换完整 1×1 GIF）；回归抽屉组 28/0、16/16、55/0，头像组 6/0、25/0、9/0、11/0，键盘组 13/0、9/0、13/0、21/0；check-project 过'
+  ]
+},
+    {
   v: '0.5.7',
   d: '2026-12-26',
   name: 'Chrome 主屏点键盘掉帧/黑带：整页重合成补丁只留给 APK 原生壳',
