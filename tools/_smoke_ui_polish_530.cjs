@@ -1,7 +1,7 @@
 /* _smoke_ui_polish_530.cjs — 全站深度巡检六项修复量具（2026-12-25）
    守：
    ① 320~429 外卖独立页菜单单列，菜名与描述不再一字一行；420+ 仍两列。
-   ② 聊天有历史时滚动区顶部带渐隐遮罩（只真聊天页、顶栏可见时）；顶栏隐藏时遮罩退场。
+   ② 聊天滚动区顶部不再渐隐/虚化（v545 撤掉 v530 的 mask 遮罩，名字牌无 backdrop-filter）。
    ③ 320 宽记录与统计 6 枚页签一行，不折成双行胶囊。
    ④ 统计页今天刚聊过写「起的 1 天里」，不再出现「0 天里」；跨 2 个自然日写 3 天。
    ⑤ 面板小字 ≥11px、一起解压难度钮 / 天气 ♪ / 装扮权限页签热区 ≥32/24px。
@@ -31,8 +31,12 @@ function ok(name, cond, extra) {
   const v530 = css.slice(css.lastIndexOf('v530 · 全站深度巡检六项修复'));
   ok('v530 段存在', v530.length > 1500, v530.length);
   ok('① ≤429 外卖菜单单列', /@media \(max-width:429px\)\{[\s\S]*?#takeoutPanel\.wm-page \.wm-menu\{grid-template-columns:minmax\(0,1fr\)\}/.test(v530));
-  ok('② 聊天滚动区顶部 mask 渐隐（限定真聊天页＋顶栏可见）',
-    /\.stage > \.view\.cx:not\(\.vstage\) > \.cx-hero:not\(\.cx-hero--hide\) ~ \.chat-scroll\{[\s\S]*?-webkit-mask-image:linear-gradient\(to bottom,[\s\S]*?mask-image:linear-gradient\(to bottom,/.test(v530));
+  ok('② 聊天滚动区顶部不再有 mask 渐隐（v545 撤掉遮罩）',
+    !/\.stage > \.view\.cx:not\(\.vstage\) > \.cx-hero:not\(\.cx-hero--hide\) ~ \.chat-scroll\{[\s\S]*?mask-image:linear-gradient\(to bottom,/.test(v530) &&
+    /v545 · 撤掉聊天顶栏虚化/.test(css) && /-webkit-mask-image:none;mask-image:none/.test(css));
+  ok('②b 名字牌 backdrop-filter 归零（不再挂模糊）',
+    /\.cx-namecard\{[\s\S]*?-webkit-backdrop-filter:none;backdrop-filter:none;/.test(css) &&
+    !/\.cx-namecard\{[^}]*-webkit-backdrop-filter:var\(--chrome-blur\)/.test(css));
   ok('③ ≤359 统计页签 nowrap 单行', /@media \(max-width:359px\)\{[\s\S]*?#stTabs\{flex-wrap:nowrap/.test(v530) && /#stTabs > button\{[\s\S]*?padding:6px 1px;font-size:11\.5px/.test(v530));
   ok('④ 统计陪伴天数按自然日含头尾、至少 1 天', /var days = Math\.max\(1, Math\.round\(\(nowDay\.getTime\(\) - firstDay\.getTime\(\)\) \/ 86400000\) \+ 1\);/.test(app) && !/Math\.max\(0, Math\.floor\(\(Date\.now\(\) - A\.first\)/.test(app));
   ok('⑤ 面板小字/热区补齐规则在', /\.calm-sec\{font-size:11px\}/.test(v530) && /\.calm-diffrow \.seg button\{min-width:44px;min-height:32px/.test(v530) &&
@@ -116,18 +120,19 @@ function ok(name, cond, extra) {
     await go('home');
     await W(430);
     await sleep(350);
-    const mask430 = await ev(`(function(){var sc=document.querySelector('#chatScroll');var cs=getComputedStyle(sc);var mi=cs.maskImage||cs.webkitMaskImage||'';return {mi:mi};})()`);
-    ok('430 真聊天页滚动区有 mask 渐隐', /linear-gradient/.test(mask430.mi), { has: !!mask430.mi });
+    const mask430 = await ev(`(function(){var sc=document.querySelector('#chatScroll');var cs=getComputedStyle(sc);var mi=cs.maskImage||cs.webkitMaskImage||'none';var nc=getComputedStyle(document.querySelector('.cx-namecard'));return {mi:mi,ncbf:nc.backdropFilter||nc.webkitBackdropFilter||'none'};})()`);
+    ok('430 真聊天页滚动区无 mask 渐隐', mask430.mi === 'none' || !/linear-gradient/.test(mask430.mi), mask430);
+    ok('430 名字牌无 backdrop-filter 模糊', mask430.ncbf === 'none', mask430);
     await ev(`(function(){var sc=document.querySelector('#chatScroll');sc.scrollTop=sc.scrollHeight;return 1})()`);
     await sleep(250);
     await killOv(); await shot('chat_bottom_430');
     const guard = await ev(`(function(){var h=document.querySelector('.cx-hero');if(!h)return null;h.classList.add('cx-hero--hide');var sc=document.querySelector('#chatScroll');var a=(getComputedStyle(sc).maskImage||getComputedStyle(sc).webkitMaskImage||'none');h.classList.remove('cx-hero--hide');var b=(getComputedStyle(sc).maskImage||getComputedStyle(sc).webkitMaskImage||'none');return {hidden:a,back:b};})()`);
-    ok('顶栏隐藏时遮罩退场（不误伤隐藏顶栏模式）', guard && guard.hidden === 'none' && /linear-gradient/.test(guard.back), guard);
+    ok('顶栏隐藏/显示都无 mask 渐隐', guard && guard.hidden === 'none' && guard.back === 'none', guard);
     await W(320);
     await ev(`(function(){var sc=document.querySelector('#chatScroll');sc.scrollTop=sc.scrollHeight;return 1})()`);
     await sleep(250); await killOv(); await shot('chat_bottom_320');
     const mask320 = await ev(`(function(){var sc=document.querySelector('#chatScroll');return getComputedStyle(sc).maskImage||getComputedStyle(sc).webkitMaskImage||'';})()`);
-    ok('320 同样生效', /linear-gradient/.test(mask320), { on: !!mask320 });
+    ok('320 同样无 mask 渐隐', mask320 === 'none' || !/linear-gradient/.test(mask320), { mi: mask320 });
     await W(430);
 
     console.log('\n[3] 320 统计页签一行');

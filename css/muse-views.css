@@ -10835,7 +10835,7 @@ html .cx .cx-hero-mid .cx-name{
      不透明度时才恢复透明。 */
   background:color-mix(in srgb,var(--solid) var(--chrome-head-op,100%),transparent);
   border:1px solid var(--chrome-line);box-shadow:var(--shadow-sm);
-  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
 }
 .cx .cx-hero-mid .cx-namecard .cx-name{
   margin:0;padding:0;background:transparent;border-radius:999px;box-shadow:none;
@@ -31373,22 +31373,6 @@ html[data-theme="night"] body .view.wv-page{background-color:transparent;backgro
   #takeoutPanel.wm-page .wm-item .wm-main small{font-size:11px;line-height:1.45}
 }
 
-/* ② 聊天顶部渐隐：滚动内容在顶栏浮钮/头像/名字下面淡出，滚到顶时首条 130px 留白仍完整 */
-@supports ((-webkit-mask-image: linear-gradient(to bottom, #000, transparent)) or (mask-image: linear-gradient(to bottom, #000, transparent))){
-  html:not([data-float]) .stage > .view.cx:not(.vstage) > .cx-hero:not(.cx-hero--hide) ~ .chat-scroll{
-    -webkit-mask-image:linear-gradient(to bottom,
-      transparent 0,
-      transparent calc(84px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
-      rgba(0,0,0,.28) calc(102px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
-      #000 calc(124px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)));
-    mask-image:linear-gradient(to bottom,
-      transparent 0,
-      transparent calc(84px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
-      rgba(0,0,0,.28) calc(102px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)),
-      #000 calc(124px + var(--cx-top-shift,0px) + var(--xzk-safe-top,0px)));
-  }
-}
-
 /* ③ 320 宽记录与统计 6 枚页签：收小内距/字号，保持一行胶囊不折行 */
 @media (max-width:359px){
   #stTabs{flex-wrap:nowrap;gap:2px;padding:3px}
@@ -32347,3 +32331,69 @@ html:not([data-bg="user"]) body[data-view="spirit"] .app::before{
   animation:ovin .18s ease both;
 }
 .drawer-ov.closing::before{animation:ovout .18s ease both}
+
+/* ===================== v543 · 联系人主页「全部」自动折叠：近 7 天 / 按周 / 按月（2026-12-26） =====================
+   用户：「但是这页面默认显示全部，没有自动折叠起来。按近7天，周，月」——
+   全部档不再把全部历史平铺：近 7 天展开按天；8~30 天按周分组折叠；30 天以前按月分组折叠；
+   每组标题带条数与箭头，点一下展开/收起，状态记在 view.fold（xz:data 重画不丢）。
+   只加折叠分组样式，不改数据口径与日/周/月档位。 */
+.dl-fold{margin:0}
+.dl-fold + .dl-fold{border-top:1px solid var(--edge-hair)}
+.dl-foldhd{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  min-height:44px;padding:9px 8px;margin:0;
+  appearance:none;-webkit-appearance:none;border:0;background:transparent;
+  color:var(--text);text-align:left;cursor:pointer;border-radius:10px;
+  transition:background .16s var(--ease-out);
+}
+@media (hover:hover){.dl-foldhd:hover{background:var(--tint)}}
+.dl-foldhd:active{background:var(--tint)}
+.dl-foldtt{display:flex;align-items:baseline;gap:8px;min-width:0}
+.dl-foldt{
+  font-family:var(--f-serif);font-size:13.5px;font-weight:600;
+  letter-spacing:.03em;color:var(--text);white-space:nowrap;
+}
+.dl-foldn{
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.04em;
+  color:var(--text-4);white-space:nowrap;
+}
+.dl-foldarr{
+  flex:0 0 auto;display:grid;place-items:center;color:var(--text-4);
+  transition:transform .16s var(--ease-out),color .16s var(--ease-out);
+}
+.dl-foldarr svg{width:15px;height:15px;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.dl-fold.is-open .dl-foldarr{transform:rotate(90deg);color:var(--text-2)}
+.dl-foldbd{padding:0 0 8px}
+.dl-foldbd[hidden]{display:none!important}
+.dl-foldbd > .dl-daysub:first-child{margin-top:4px}
+.dl-foldsec{
+  margin:14px 8px 4px;padding-top:10px;border-top:1px solid var(--edge-hair);
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.1em;color:var(--text-4);
+}
+.dl-foldsec + .dl-fold{border-top:0}
+.dl-foldsec + .dl-fold .dl-foldhd{padding-top:6px;min-height:38px}
+
+/* ===================== v544 · 今日留言收成名片下小胶囊（2026-12-26） =====================
+   用户：「但是直接在这里显示今日留言，这个UI在上面把我的页面变丑了。」
+   撤掉名片与页签之间那张整行今日留言卡（#pfGlance/#pfDailyCard），与纪念日一起收进
+   名片下方 .pf-meta-row 里的 .pf-pills 小胶囊（同款 .pf-annpill，点开仍是留言面板）；
+   关系摘要文案口径不动，上方不再被大卡挡住。 */
+.pf-meta-row{flex-direction:column;gap:6px}
+.pf-pills{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;max-width:100%}
+.pf-pills .pf-annpill{max-width:100%}
+.pf-dailypill svg{color:var(--text-3)}
+.pf-dailypill[hidden]{display:none}
+.pf-glance{display:none!important}
+
+/* ===================== v545 · 撤掉聊天顶栏虚化（2026-12-26） =====================
+   用户：「还是没有修好，非常莫名其妙。，去掉」。
+   ① v530 给 .chat-scroll 顶部加的 mask-image 渐隐遮罩整段撤掉，消息滚到顶栏下面不再淡出；
+   ② .cx-namecard 上残留的 backdrop-filter（旧顶栏玻璃）归零，名字牌不再挂模糊层。
+   只动遮罩与背景模糊两处，DOM / 字号 / 位置 / 其它样式不动。 */
+html:not([data-float]) .stage > .view.cx:not(.vstage) > .cx-hero ~ .chat-scroll{
+  -webkit-mask-image:none;mask-image:none;
+}
+html .cx .cx-hero-mid .cx-namecard,
+.cx-namecard{
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}

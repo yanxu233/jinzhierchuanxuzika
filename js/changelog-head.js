@@ -10,18 +10,62 @@
   var XZ = window.XZ = window.XZ || {};
 
   XZ.CHANGELOG_HEAD = {
-    "v": "0.5.8",
+    "v": "0.5.10",
     "d": "2026-12-26",
-    "name": "侧边栏开合闪一下、Chrome 网页默认头像空白、弹/收键盘偶发不跟手",
+    "name": "联系人主页「全部」自动折叠：近 7 天展开 · 按周 / 按月折叠",
     "items": [
-      "侧边栏开合整屏闪一下（Chrome 网页与 APK 都有）：录屏逐帧量到抽屉开时遮罩一帧从无跳到全暗（亮度 233→148）、关时抽屉滑完一帧跳回亮（206→234）；此前为避让合成层交叉重建把 .drawer-ov 的 opacity 淡入淡出整条禁掉，遮罩硬开硬关。现把遮罩底色挪进独立 ::before 伪元素做 180ms 淡入/淡出，.drawer-ov 与 .drawer 本身不挂 opacity 动画，v375 顶栏去模糊与 backface 兜底保留，全平台生效不写机型分支",
-      "Chrome 网页头像空白、没有默认人形矢量图：XZ.face() 的 fill=\"currentColor\" 三级钉死在 svg/g/path 上，避免个别安卓 Chrome 内核在缩放 <g> 上丢 currentColor；faceHTML／meHTML 生成的头像图统一带 data-xz-ava=\"1\"，document 捕获阶段 error 兜底把坏图/丢图自动换回默认人形，不再留空白圆牌",
-      "Chrome 网页弹/收键盘偶尔顿一下、轻微不跟手：除上一版把 APK 专用的 body 透明度重合成补丁收回归原生壳外，viewport.js 的 pullRootBack 不再跟着键盘动画每一拍排两帧 rAF（只在首次弹起或可视区刚被顶起时立刻拉，停稳两拍补拉照旧）",
-      "量具：新增 _smoke_drawer_flash_avatar 14/0（源码＋dist 双跑；v542 遮罩淡入淡出、默认人形矢量实绘、坏头像图回默认人形、正常头像不误换、Chrome 0 次重合成且 pullRootBack 不每拍排＋反向对照）；改判 _smoke_drawer_flash 22/0（反向对照按 v491/v539 实底口径改量 --chrome-blur）、_smoke_me_avatar 22/0（测试占位 GIF 换完整 1×1 GIF）；回归抽屉组 28/0、16/16、55/0，头像组 6/0、25/0、9/0、11/0，键盘组 13/0、9/0、13/0、21/0；check-project 过"
+      "联系人主页六个页签默认「全部」不再把全部历史平铺：近 7 天（今天起往前 7 天）默认展开按天分组；8~30 天的记录按周分组（周一至周日，显示日期区间与共几条）默认折叠；30 天以前的记录按月分组（如「2026 年 11 月 · 共 N 条」）默认折叠，长历史不再一下子撑长页面",
+      "每个分组标题可点开/收起（带箭头与条数，44px 触控热区，近 7 天也可收起），展开状态记在 view.fold 里，xz:data 重画或切页签回来仍保留；切到日 / 周 / 月档时仍按原来的单段清单显示，不套折叠",
+      "顺便保留并行线的今日留言小胶囊改版：名片下方两枚小胶囊（今日留言 + 纪念日）同行；折叠分组适用于日程 / 状态 / 信件 / 存款 / 礼物 / 外卖全部面板",
+      "量具：_smoke_profile_all_glance 36/0（源码＋dist 双跑，新增近 7 天展开/按周按月折叠/点标题展开收起/跨页签保留/日档折叠退场）；回归 _smoke_profile_look 41/0、_smoke_profile_mine 21/0、_smoke_daily_msg 42/0、_smoke_anniv_day 23/0、_smoke_profile_today_count 10/0、_smoke_profile_status 32/0、_smoke_profile_letter 15/0、_smoke_profile_foot 17/0、_smoke_radio_diary_room 95/0"
     ],
-    "dayVersions": 21,
-    "dayCount": 83,
+    "dayVersions": 23,
+    "dayCount": 91,
     "today": [
+      {
+        "v": "0.5.10",
+        "name": "联系人主页「全部」自动折叠：近 7 天展开 · 按周 / 按月折叠",
+        "items": [
+          {
+            "t": "联系人主页六个页签默认「全部」不再把全部历史平铺：近 7 天（今天起往前 7 天）默认展开按天分组；8~30 天的记录按周分组（周一至周日，显示日期区间与共几条）默认折叠；30 天以前的记录按月分组（如「2026 年 11 月 · 共 N 条」）默认折叠，长历史不再一下子撑长页面",
+            "cat": "improve"
+          },
+          {
+            "t": "每个分组标题可点开/收起（带箭头与条数，44px 触控热区，近 7 天也可收起），展开状态记在 view.fold 里，xz:data 重画或切页签回来仍保留；切到日 / 周 / 月档时仍按原来的单段清单显示，不套折叠",
+            "cat": "improve"
+          },
+          {
+            "t": "顺便保留并行线的今日留言小胶囊改版：名片下方两枚小胶囊（今日留言 + 纪念日）同行；折叠分组适用于日程 / 状态 / 信件 / 存款 / 礼物 / 外卖全部面板",
+            "cat": "improve"
+          },
+          {
+            "t": "量具：_smoke_profile_all_glance 36/0（源码＋dist 双跑，新增近 7 天展开/按周按月折叠/点标题展开收起/跨页签保留/日档折叠退场）；回归 _smoke_profile_look 41/0、_smoke_profile_mine 21/0、_smoke_daily_msg 42/0、_smoke_anniv_day 23/0、_smoke_profile_today_count 10/0、_smoke_profile_status 32/0、_smoke_profile_letter 15/0、_smoke_profile_foot 17/0、_smoke_radio_diary_room 95/0",
+            "cat": "new"
+          }
+        ]
+      },
+      {
+        "v": "0.5.9",
+        "name": "联系人主页今日留言收成小胶囊，不再用整行卡挡住页面",
+        "items": [
+          {
+            "t": "撤掉名片与页签之间那张整行「今日留言」卡（#pfGlance/#pfDailyCard），不再在上面直接摊开留言正文；今日留言收成名片下方与纪念日同排的小胶囊（点开仍是留言面板，标题/读屏保留今日留言状态）",
+            "cat": "improve"
+          },
+          {
+            "t": "名片下关系摘要仍一行（今天共 N 条消息 · 最近时刻），下方一行两枚小胶囊：今日留言 + 纪念日；两枚同高 25px、居中排布，主页首屏重新露出面板内容",
+            "cat": "improve"
+          },
+          {
+            "t": "美化设置的主页实时预览同步：今日留言与纪念日都改成小胶囊，不再有整行留言卡（仍不带真页 id）",
+            "cat": "improve"
+          },
+          {
+            "t": "量具：_smoke_profile_all_glance 更新到 36/0（源码＋dist 双跑）：静态断言无 #pfGlance/#pfDailyCard、有 #pfDailyPill/.pf-pills 与 v544 CSS；运行期断言两枚胶囊同排同高<36px、点今日留言仍开留言面板、日历默认全部/每年纪念日/折叠/预览/320 不横溢等全部回归；_smoke_tiny_fonts 25/0、_smoke_dist_assets 24/0",
+            "cat": "improve"
+          }
+        ]
+      },
       {
         "v": "0.5.8",
         "name": "侧边栏开合闪一下、Chrome 网页默认头像空白、弹/收键盘偶发不跟手",

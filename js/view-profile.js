@@ -349,17 +349,6 @@
     var ava = c.avatar ? '<img src="' + XZ.esc(c.avatar) + '" alt="">' : (XZ.face ? XZ.face() : '');
     var pfb = pfBasketBadge(cid);
     var gi = pfGlanceInfo(cid);
-    var prevDaily = gi.dailyOn
-      ? '<div class="pf-glance" aria-hidden="true">' +
-        '<span class="pf-gcard pf-gdaily">' +
-        '<span class="pf-gico">' + I.memo + '</span>' +
-        '<span class="pf-gmain">' +
-        '<span class="pf-ghd"><b class="pf-gk">今日留言</b><i class="pf-gtag">' + XZ.esc(gi.dailyTag) + '</i></span>' +
-        '<span class="pf-gtx">' + XZ.esc(gi.dailyText) + '</span>' +
-        '</span>' +
-        '<span class="pf-garr">' + I.right + '</span>' +
-        '</span></div>'
-      : '';
     var tabsHTML = tabs.length
       ? '<nav class="pf-tabs" aria-label="快捷入口">' + tabs.map(function (t, i) {
           return '<span class="pf-tab' + (i === 0 ? ' on' : '') + '">' + t.ico + '<span>' + t.label + '</span></span>';
@@ -383,10 +372,12 @@
       '<div class="pf-now"><span class="pf-nowico" aria-hidden="true">' + I.status + '</span>' +
       '<span class="pf-state' + (status ? '' : ' pf-none') + '">' + XZ.esc(stTxt) + '</span></div>' +
       '<div class="pf-meta-row"><p class="pf-rel">' + XZ.esc(pfPreviewRel(cid)) + '</p>' +
+      '<div class="pf-pills">' +
+      (gi.dailyOn ? '<span class="pf-annpill pf-dailypill">' + I.memo +
+        '<span class="pf-annpill-t">今日留言</span></span>' : '') +
       '<span class="pf-annpill' + (gi.annToday ? ' is-today' : '') + '">' + I.heartLine +
-      '<span class="pf-annpill-t">' + XZ.esc(gi.annText) + '</span></span></div>' +
+      '<span class="pf-annpill-t">' + XZ.esc(gi.annText) + '</span></span></div></div>' +
       '</section>' +
-      prevDaily +
       tabsHTML +
       '<div class="pf-pane">' + (tabs.length ? pfPreviewPane(cid, firstK) : '') + '</div>' +
       '</div></div>';
@@ -761,9 +752,92 @@
   /* 日期牌上的星期（2026-12-04）：翻到某一天，最先想知道的是那天星期几。 */
   var WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   /* 2026-12-26 用户口径：各页签默认摊**全部**（全部档按天分组摊开全部历史）；
-     日档只摊一天；周／月档把这一段摊开、按天分组。rows = [{t, html}]。 */
+     日档只摊一天；周／月档把这一段摊开、按天分组。rows = [{t, html}]。
+     同日晚再改：全部档记录多时默认不折叠太占屏，现按「近 7 天（展开）／按周（折叠）／
+     按月（折叠）」自动折起来：今天往前 7 天内摊开按天，8~30 天按周折叠，30 天以前按月折叠；
+     点分组标题展开／收起，状态记在 view.fold，xz:data 重画后不丢。 */
+  function dayGroupsHTML(rows) {
+    var out = '', cur = '';
+    rows.forEach(function (r) {
+      var k = keyOf(r.t);
+      if (k !== cur) {
+        cur = k;
+        out += '<div class="dl-daysub">' + XZ.esc(dayWord(k)) + '</div>';
+      }
+      out += r.html;
+    });
+    return out;
+  }
+  function foldRangeTitle(s, e) {
+    var a = new Date(s), b = new Date(e), cy = new Date().getFullYear();
+    function f(d) {
+      return (d.getFullYear() === cy ? '' : d.getFullYear() + '.') +
+        (d.getMonth() + 1) + '.' + d.getDate();
+    }
+    return f(a) + ' – ' + f(b);
+  }
+  function foldBoxHTML(key, title, count, inner, open) {
+    return '<div class="dl-fold' + (open ? ' is-open' : '') + '" data-fold="' + XZ.esc(key) + '">' +
+      '<button class="dl-foldhd" type="button" data-fold-btn aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      '<span class="dl-foldtt"><b class="dl-foldt">' + XZ.esc(title) + '</b>' +
+      '<span class="dl-foldn">共 ' + count + ' 条</span></span>' +
+      '<span class="dl-foldarr" aria-hidden="true">' + I.right + '</span></button>' +
+      '<div class="dl-foldbd"' + (open ? '' : ' hidden') + '>' + inner + '</div></div>';
+  }
+  function foldRows(rows, view) {
+    rows.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+    var folds = view.fold || (view.fold = {});
+    var d7 = new Date(); d7.setHours(0, 0, 0, 0); d7.setDate(d7.getDate() - 6);
+    var d30 = new Date(); d30.setHours(0, 0, 0, 0); d30.setDate(d30.getDate() - 29);
+    var cut7 = d7.getTime(), cut30 = d30.getTime();
+    var near = [], weeks = {}, wOrder = [], months = {}, mOrder = [];
+    rows.forEach(function (r) {
+      var t = r.t || 0;
+      if (t >= cut7) { near.push(r); return; }
+      if (t >= cut30) {
+        var wd = dayAt(keyOf(t));
+        wd.setDate(wd.getDate() - (wd.getDay() + 6) % 7);
+        var wk = wd.getTime();
+        if (!weeks[wk]) {
+          weeks[wk] = { key: 'w:' + keyOf(wk), start: wk, end: wk + 6 * 86400000, rows: [] };
+          wOrder.push(wk);
+        }
+        weeks[wk].rows.push(r);
+        return;
+      }
+      var md = new Date(t);
+      var mk = md.getFullYear() + '-' + ('0' + (md.getMonth() + 1)).slice(-2);
+      if (!months[mk]) { months[mk] = { key: 'm:' + mk, ym: mk, rows: [] }; mOrder.push(mk); }
+      months[mk].rows.push(r);
+    });
+    wOrder.sort(function (a, b) { return b - a; });
+    mOrder.sort().reverse();
+    var out = '';
+    function isOpen(key, def) { return folds[key] === undefined ? def : !!folds[key]; }
+    if (near.length) {
+      out += foldBoxHTML('near7', '近 7 天', near.length, dayGroupsHTML(near), isOpen('near7', true));
+    }
+    if (wOrder.length) {
+      out += '<div class="dl-foldsec">按周</div>';
+      wOrder.forEach(function (wk) {
+        var b = weeks[wk];
+        out += foldBoxHTML(b.key, foldRangeTitle(b.start, b.end), b.rows.length,
+          dayGroupsHTML(b.rows), isOpen(b.key, false));
+      });
+    }
+    if (mOrder.length) {
+      out += '<div class="dl-foldsec">按月</div>';
+      mOrder.forEach(function (mk) {
+        var b = months[mk], parts = mk.split('-');
+        out += foldBoxHTML(b.key, parts[0] + ' 年 ' + (+parts[1]) + ' 月', b.rows.length,
+          dayGroupsHTML(b.rows), isOpen(b.key, false));
+      });
+    }
+    return out;
+  }
   function spanRows(rows, view) {
     rows.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+    if (view.span === 'all') return foldRows(rows, view);
     var out = '', cur = '';
     rows.forEach(function (r) {
       var k = keyOf(r.t);
@@ -2291,29 +2365,19 @@
         '<span class="pf-state" id="pfState"></span>' +
         '</div>' +
         /* 关系摘要（2026-11-21 加，2026-11-28 改口径）：只统计今天的条数与最近一次，
-           用聊天账本现算，不落新字段。2026-12-26 速览压缩：纪念日收成同行小胶囊，
-           不再另占一整行卡。 */
+           用聊天账本现算，不落新字段。2026-12-26 二改：今日留言不再在名片与页签之间
+           摆整行卡（用户：「直接在这里显示今日留言，这个UI在上面把我的页面变丑了」），
+           与纪念日一起收成名片下方同行小胶囊，点开仍是留言面板；摘要文案口径不动。 */
         '<div class="pf-meta-row">' +
         '<p class="pf-rel" id="pfRel"></p>' +
+        '<div class="pf-pills">' +
+        '<button class="pf-annpill pf-dailypill" id="pfDailyPill" type="button" aria-label="今日留言" title="今日留言"></button>' +
         '<button class="pf-annpill" id="pfAnnivPill" type="button" aria-label="纪念日" title="纪念日"></button>' +
+        '</div>' +
         '</div>' +
         /* 抽字符 2026-12-01 按用户口径也撤了：名字旁已经能挂字符（抽屉联系人行的
            .c-gl），这一页不再摆「抽字符」这条；字池入口收进那枚挂饰的挑字面板
            （面板页脚「去字池抽一枚」）。别再在这里加回来。 */
-        '</section>' +
-
-        /* ---------- 速览：今日留言（2026-12-26 用户口径） ----------
-           今日留言原来只住在右上角「日历」里，很多人不知道有；现在名片下恒摆一张卡，
-           显示今天那句/写一句提示，点开留言面板。纪念日已收成名片里那枚小胶囊。 */
-        '<section class="pf-glance" id="pfGlance" aria-label="今日留言">' +
-        '<button class="pf-gcard pf-gdaily" id="pfDailyCard" type="button">' +
-        '<span class="pf-gico" aria-hidden="true">' + I.memo + '</span>' +
-        '<span class="pf-gmain">' +
-        '<span class="pf-ghd"><b class="pf-gk">今日留言</b><i class="pf-gtag" id="pfDailyTag"></i></span>' +
-        '<span class="pf-gtx" id="pfDailyTx"></span>' +
-        '</span>' +
-        '<span class="pf-garr" aria-hidden="true">' + I.right + '</span>' +
-        '</button>' +
         '</section>' +
 
         /* ---------- 六枚快捷入口：不换页，就地换 #pfPane ----------
@@ -2343,8 +2407,23 @@
       /* 默认停第一枚还开着的（原本写死 sched：关了日程就落进一块空面板）。 */
       var active = (TABS[0] && TABS[0].k) || '';
       /* 右上角日历按钮管的「正在看哪一段」：day 是锚点、span 是档位（全部／日／周／月），
-         各面板都听它；2026-12-26 用户口径：默认摊全部记录（顶部关系摘要仍只统计今天）。 */
-      var view = { day: todayKey(), span: 'all' };
+         各面板都听它；2026-12-26 用户口径：默认摊全部记录（顶部关系摘要仍只统计今天）。
+         view.fold 记全部档里「近 7 天／按周／按月」各组的展开状态（近 7 天默认开，周月默认折）。 */
+      var view = { day: todayKey(), span: 'all', fold: {} };
+      paneEl.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-fold-btn]') : null;
+        if (!btn || !paneEl.contains(btn)) return;
+        var wrap = btn.closest('.dl-fold');
+        if (!wrap) return;
+        var key = wrap.getAttribute('data-fold') || '';
+        var open = !wrap.classList.contains('is-open');
+        wrap.classList.toggle('is-open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        var bd = wrap.querySelector('.dl-foldbd');
+        if (bd) bd.hidden = !open;
+        view.fold = view.fold || {};
+        view.fold[key] = open;
+      });
 
       /* 各面板各画各的；xz:data 来了就重画当前这块。
          五块都是普通面板，自己 innerHTML 覆盖，不挂 document 级监听。
@@ -2402,23 +2481,20 @@
       /* 2026-11-28：页尾那句「先到这儿／下一次日常」整块删除（用户口径：很奇怪）。
          列表末尾留白即可，不再收口成一句话；I.clock / .pf-foot 一并退场。 */
 
-      /* 速览（今日留言卡＋名片里那枚纪念日胶囊）：主页一进来就看得见，
-         不再只藏在右上角日历里。数据口径统一走 pfGlanceInfo，与美化预览共用。 */
+      /* 速览（今日留言胶囊＋纪念日胶囊）：都收在名片下方 .pf-pills 里，不再占一整行卡；
+         点今日留言胶囊仍直接开留言面板。数据口径走 pfGlanceInfo，与美化预览共用。 */
       function paintGlance() {
         var canDaily = (!XZ.featOn || XZ.featOn('status', cid)) &&
           !(XZ.isGroup && XZ.isGroup(cid));
         if (canDaily) { XZ.dailyEnsure(cid); XZ.dailyEntry(todayKey(), cid); }
         var info = pfGlanceInfo(cid);
-        var gl = root.querySelector('#pfGlance');
-        var dCard = root.querySelector('#pfDailyCard');
-        if (gl) gl.hidden = !canDaily;
-        if (dCard) {
-          dCard.hidden = !canDaily;
+        var dp = root.querySelector('#pfDailyPill');
+        if (dp) {
+          dp.hidden = !canDaily;
           if (canDaily) {
-            root.querySelector('#pfDailyTx').textContent = info.dailyText;
-            var tg = root.querySelector('#pfDailyTag');
-            tg.textContent = info.dailyTag;
-            tg.hidden = !tg.textContent;
+            dp.innerHTML = I.memo + '<span class="pf-annpill-t">今日留言</span>';
+            dp.title = '今日留言' + (info.dailyTag ? ' · ' + info.dailyTag : '');
+            dp.setAttribute('aria-label', dp.title);
           }
         }
         var pill = root.querySelector('#pfAnnivPill');
@@ -2820,8 +2896,8 @@
       root.querySelector('[data-act="date"]').addEventListener('click', function () {
         openCalendarSheet({});
       });
-      /* 速览两行（2026-12-26）：今日留言直接开留言面板，纪念日开日历面板（空着时展开表单）。 */
-      root.querySelector('#pfDailyCard').addEventListener('click', function () {
+      /* 速览胶囊（2026-12-26）：今日留言直接开留言面板，纪念日开日历面板（空着时展开表单）。 */
+      root.querySelector('#pfDailyPill').addEventListener('click', function () {
         if (this.hidden) return;
         XZ.openDailyMsg(cid);
       });

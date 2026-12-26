@@ -48,14 +48,15 @@ function staticChecks() {
   const diary = fs.readFileSync(path.join(ROOT, 'js', 'diary.js'), 'utf8');
   const spirit = fs.readFileSync(path.join(ROOT, 'js', 'spirit.js'), 'utf8');
   ok('S1 默认 span=all、全部档进 inSpan/spanLabel、日历四枚胶囊',
-    /var view = \{ day: todayKey\(\), span: 'all' \}/.test(prof) &&
+    /var view = \{ day: todayKey\(\), span: 'all', fold: \{\} \}/.test(prof) &&
     /if \(span === 'all'\) return ts > 0/.test(prof) &&
     /if \(span === 'all'\) return '全部记录'/.test(prof) &&
     /data-s="all" type="button">全部<\/button>/.test(prof) &&
     /span === 'all' \? '全部' : spanLabel/.test(prof));
-  ok('S2 速览 DOM 与接线（#pfGlance/#pfDailyCard/#pfAnnivPill/paintGlance/pfGlanceInfo/openCalendarSheet）',
-    /id="pfGlance"/.test(prof) && /id="pfDailyCard"/.test(prof) && /id="pfAnnivPill"/.test(prof) &&
-    !/id="pfAnnivCard"/.test(prof) &&
+  ok('S2 速览胶囊 DOM 与接线（#pfDailyPill/#pfAnnivPill/.pf-pills/paintGlance/pfGlanceInfo/openCalendarSheet）',
+    /id="pfDailyPill"/.test(prof) && /id="pfAnnivPill"/.test(prof) &&
+    !/id="pfGlance"/.test(prof) && !/id="pfDailyCard"/.test(prof) &&
+    /class="pf-pills"/.test(prof) && !/id="pfAnnivCard"/.test(prof) &&
     /function pfGlanceInfo\(cid\)/.test(prof) &&
     /function paintGlance\(\)/.test(prof) && /function openCalendarSheet\(opts\)/.test(prof) &&
     /openCalendarSheet\(\{ annForm: !XZ\.annivOf\(cid\)\.length \}\)/.test(prof) &&
@@ -72,6 +73,10 @@ function staticChecks() {
     /#dsDaily \.dm-day\{/.test(v535) && /\.an-empty-line::before/.test(v535) &&
     /\.pf-meta-row\{/.test(v535) && /\.pf-annpill\{/.test(v535) &&
     /\.pfpage\[data-pf-rel="0"\] \.pf-meta-row\{display:none\}/.test(v535));
+  const v544 = css.slice(css.indexOf('v544 · 今日留言收成名片下小胶囊'));
+  ok('S4b v544 CSS：今日留言收成名片下小胶囊、旧整行卡隐藏',
+    v544.length > 0 && /\.pf-pills\{/.test(v544) && /\.pf-glance\{display:none!important\}/.test(v544) &&
+    /\.pf-dailypill/.test(v544) && /\.pf-meta-row\{flex-direction:column/.test(v544));
   ok('S5 留言快照带日期戳（全部档才补）',
     /var dSt = tmp\.span === 'day' \? ''/.test(prof) && /dm-day-d/.test(prof));
   ok('S6 每年纪念日：core 白名单/yearly 倒计时/tick 文案 + 表单 #anYearly + 卡片每年签 + 日记/精神体传 yearly',
@@ -84,10 +89,19 @@ function staticChecks() {
     /id="anYearly"/.test(prof) && /an-tag-yearly/.test(prof) && /· 每年/.test(prof) &&
     /XZ\.annivDays\(mainA\.date, mainA\.yearly\)/.test(diary) &&
     /XZ\.annivDays\(a\.date, a\.yearly\)/.test(spirit));
-  ok('S7 美化预览含速览（无 id 克隆，用 span）：meta 行 + 纪念日胶囊 + 今日留言卡 + 样张加高到 560',
+  ok('S7 美化预览含速览胶囊（无 id 克隆，用 span）：meta 行 + 今日留言/纪念日小胶囊 + 样张 560',
     /var gi = pfGlanceInfo\(cid\)/.test(prof) &&
-    /pf-meta-row/.test(prof) && /pf-annpill/.test(prof) && /prevDaily/.test(prof) &&
-    /var W = 430, H = 560;/.test(prof));
+    /pf-meta-row/.test(prof) && /pf-pills/.test(prof) && /pf-dailypill/.test(prof) && /pf-annpill/.test(prof) &&
+    !/prevDaily/.test(prof) && /var W = 430, H = 560;/.test(prof));
+  ok('S8 全部档自动折叠：近 7 天／按周／按月，view.fold 记状态 + 点击展开 + v543 CSS',
+    /function foldRows\(rows, view\)/.test(prof) &&
+    /foldBoxHTML\('near7', '近 7 天'/.test(prof) &&
+    /dl-foldsec">按周</.test(prof) && /dl-foldsec">按月</.test(prof) &&
+    /var view = \{ day: todayKey\(\), span: 'all', fold: \{\} \}/.test(prof) &&
+    /paneEl\.addEventListener\('click'/.test(prof) && /data-fold-btn/.test(prof) &&
+    /if \(view\.span === 'all'\) return foldRows\(rows, view\)/.test(prof) &&
+    v535.indexOf('.dl-foldhd{') >= 0 && v535.indexOf('.dl-foldbd[hidden]') >= 0 &&
+    /\.dl-fold\.is-open \.dl-foldarr\{transform:rotate\(90deg\)/.test(v535));
 }
 
 (async () => {
@@ -177,6 +191,7 @@ function staticChecks() {
       var raw = JSON.parse(localStorage.getItem('xuzika-v1') || '{}');
       var now = Date.now();
       var d0 = new Date(now), d1 = new Date(now - 86400000), d2 = new Date(now - 2 * 86400000), d3 = new Date(now - 3 * 86400000);
+      var d10 = new Date(now - 10 * 86400000), d45 = new Date(now - 45 * 86400000);
       raw.ver = 6;
       raw.contacts = [{ id: 'c0', name: '宝宝', sign: '', avatar: '', status: '在发呆' }];
       raw.activeChat = 'c0';
@@ -193,7 +208,9 @@ function staticChecks() {
       ] };
       raw.dailylife = { c0: { cur: { t: now - 3600000, place: '今天在地铁', action: '今天整理字卡', msg: '今天想说的话' }, log: [
         { t: now, place: '今天的地铁站', action: '今天在整理字卡', msg: '今天想说的话' },
-        { t: d2.getTime(), place: '两天前的地点', action: '两天前在做的事', msg: '' }
+        { t: d2.getTime(), place: '两天前的地点', action: '两天前在做的事', msg: '' },
+        { t: d10.getTime(), place: '十天前的地点', action: '十天前在做的事', msg: '' },
+        { t: d45.getTime(), place: '四十五天前的地点', action: '四十五天前的事', msg: '' }
       ], mine: [
         { id: 'dlm1', t: now, by: 'me', place: '今天我的地方', action: '今天我的日程', msg: '' },
         { id: 'dlm2', t: d2.getTime(), by: 'me', place: '两天我的地方', action: '两天前我的日程', msg: '' }
@@ -262,11 +279,82 @@ function staticChecks() {
     ok('顶部摘要仍只统计今天（不把昨天的旧消息算进来）',
       top.rel.indexOf('今天共 ' + top.todayN + ' 条消息') === 0 && top.totalN > top.todayN,
       JSON.stringify({ rel: top.rel, todayN: top.todayN, totalN: top.totalN }));
-    ok('日程页签默认全部：标题「全部」、共 2 条、今天与两天前都在且按天分组',
-      top.day === '全部' && top.count === '共 2 条' &&
+    ok('日程页签默认全部：标题「全部」、共 4 条、近 7 天内今天与两天前展开且按天分组',
+      top.day === '全部' && top.count === '共 4 条' &&
       top.hist.indexOf('今天的地铁站') >= 0 && top.hist.indexOf('两天前在做的事') >= 0 &&
       top.subs.indexOf('今天') >= 0 && top.subs.some(function (x) { return x.indexOf('26.') === 0; }),
-      JSON.stringify({ day: top.day, count: top.count, subs: top.subs, hist: top.hist.slice(0, 120) }));
+      JSON.stringify({ day: top.day, count: top.count, subs: top.subs, hist: top.hist.slice(0, 160) }));
+
+    /* 1b. 全部档自动折叠：近 7 天展开、8~30 天按周折叠、30 天以上按月折叠 */
+    const fold0 = await ev(`(function(){
+      var hist = document.querySelector('#dlHist');
+      var folds = [].slice.call(hist.querySelectorAll('.dl-fold'));
+      function info(f) {
+        if (!f) return null;
+        var bd = f.querySelector('.dl-foldbd');
+        return {
+          open: f.classList.contains('is-open'),
+          hidden: bd ? bd.hidden : true,
+          disp: bd ? getComputedStyle(bd).display : 'none',
+          aria: f.querySelector('.dl-foldhd').getAttribute('aria-expanded'),
+          text: f.querySelector('.dl-foldbd') ? f.querySelector('.dl-foldbd').textContent : '',
+          head: f.querySelector('.dl-foldhd').textContent
+        };
+      }
+      return {
+        n: folds.length,
+        near: info(folds.filter(function (f) { return f.getAttribute('data-fold') === 'near7'; })[0]),
+        wk: info(folds.filter(function (f) { return String(f.getAttribute('data-fold')).indexOf('w:') === 0; })[0]),
+        mo: info(folds.filter(function (f) { return String(f.getAttribute('data-fold')).indexOf('m:') === 0; })[0]),
+        secs: [].map.call(hist.querySelectorAll('.dl-foldsec'), function (x) { return x.textContent; }),
+        labels: folds.map(function (f) { return f.getAttribute('data-fold'); })
+      };
+    })()`);
+    ok('全部档自动折叠：近 7 天默认展开（今天/两天前），按周（10 天前）与按月（45 天前）默认折叠',
+      fold0.n === 3 && fold0.secs.indexOf('按周') >= 0 && fold0.secs.indexOf('按月') >= 0 &&
+      fold0.near && fold0.near.open && !fold0.near.hidden && fold0.near.disp !== 'none' &&
+      fold0.near.aria === 'true' && fold0.near.head.indexOf('近 7 天') >= 0 &&
+      fold0.near.head.indexOf('共 2 条') >= 0 && fold0.near.text.indexOf('今天的地铁站') >= 0 &&
+      fold0.wk && !fold0.wk.open && fold0.wk.hidden && fold0.wk.disp === 'none' &&
+      fold0.wk.aria === 'false' && fold0.wk.head.indexOf('共 1 条') >= 0 &&
+      fold0.wk.head.indexOf('–') >= 0 && fold0.wk.text.indexOf('十天前在做的事') >= 0 &&
+      fold0.mo && !fold0.mo.open && fold0.mo.hidden && fold0.mo.disp === 'none' &&
+      fold0.mo.head.indexOf('共 1 条') >= 0 && fold0.mo.head.indexOf('年') >= 0 &&
+      fold0.mo.text.indexOf('四十五天前的事') >= 0,
+      JSON.stringify(fold0));
+
+    /* 点周/月/近 7 天标题：展开收起 + 状态跨页签重画保留 */
+    const fold1 = await ev(`(function(){
+      var hist = document.querySelector('#dlHist');
+      var wk = hist.querySelector('.dl-fold[data-fold^="w:"]');
+      var mo = hist.querySelector('.dl-fold[data-fold^="m:"]');
+      var near = hist.querySelector('.dl-fold[data-fold="near7"]');
+      wk.querySelector('.dl-foldhd').click();
+      var wkOpen = { open: wk.classList.contains('is-open'), hidden: wk.querySelector('.dl-foldbd').hidden,
+        disp: getComputedStyle(wk.querySelector('.dl-foldbd')).display,
+        aria: wk.querySelector('.dl-foldhd').getAttribute('aria-expanded') };
+      mo.querySelector('.dl-foldhd').click();
+      var moOpen = { open: mo.classList.contains('is-open'), hidden: mo.querySelector('.dl-foldbd').hidden };
+      near.querySelector('.dl-foldhd').click();
+      var nearClosed = { open: near.classList.contains('is-open'), hidden: near.querySelector('.dl-foldbd').hidden,
+        disp: getComputedStyle(near.querySelector('.dl-foldbd')).display };
+      /* 切去状态页签再切回日程：周展开、近 7 天收起的状态仍在 */
+      document.querySelector('.pf-tab[data-k="status"]').click();
+      document.querySelector('.pf-tab[data-k="sched"]').click();
+      var hist2 = document.querySelector('#dlHist');
+      var wk2 = hist2.querySelector('.dl-fold[data-fold^="w:"]');
+      var near2 = hist2.querySelector('.dl-fold[data-fold="near7"]');
+      var persisted = { wkOpen: !!wk2 && wk2.classList.contains('is-open') && !wk2.querySelector('.dl-foldbd').hidden,
+        nearClosed: !!near2 && !near2.classList.contains('is-open') && near2.querySelector('.dl-foldbd').hidden };
+      if (near2) near2.querySelector('.dl-foldhd').click();
+      return { wkOpen: wkOpen, moOpen: moOpen, nearClosed: nearClosed, persisted: persisted };
+    })()`);
+    ok('点分组标题可展开/收起：周与月展开、近 7 天可收起；状态跨页签重画保留',
+      fold1.wkOpen.open && !fold1.wkOpen.hidden && fold1.wkOpen.disp !== 'none' && fold1.wkOpen.aria === 'true' &&
+      fold1.moOpen.open && !fold1.moOpen.hidden &&
+      !fold1.nearClosed.open && fold1.nearClosed.hidden && fold1.nearClosed.disp === 'none' &&
+      fold1.persisted.wkOpen && fold1.persisted.nearClosed,
+      JSON.stringify(fold1));
 
     const schedMine = await ev(`(function(){
       document.querySelector('#pfPane .pf-side-tabs .gb-tab[data-k="me"]').click();
@@ -322,32 +410,34 @@ function staticChecks() {
       tabs.wmList.indexOf('今天的小店') >= 0 && tabs.wmList.indexOf('两天前的小店') >= 0,
       JSON.stringify({ d: tabs.wmDay, n: tabs.wmCount }));
 
-    /* 2. 速览压缩：今日留言一张卡 + 名片里同行纪念日胶囊 */
+    /* 2. 速览胶囊：今日留言与纪念日并排小胶囊，不再有整行留言卡 */
     const glance0 = await ev(`(function(){
-      var d = document.querySelector('#pfDailyCard'), a = document.querySelector('#pfAnnivPill');
+      var d = document.querySelector('#pfDailyPill'), a = document.querySelector('#pfAnnivPill');
       if (!d || !a) return null;
-      var rel = document.querySelector('.pf-meta-row #pfRel');
-      var rg = a.getBoundingClientRect(), rr = rel ? rel.getBoundingClientRect() : null;
+      var pills = document.querySelector('.pf-pills');
+      var dr = d.getBoundingClientRect(), ar = a.getBoundingClientRect();
+      var pr = pills ? pills.getBoundingClientRect() : null;
       return {
-        dHidden: d.hidden, dR: d.getBoundingClientRect().height,
-        aR: rg.height,
-        sameRow: !!rr && Math.abs((rg.top + rg.height / 2) - (rr.top + rr.height / 2)) < 18,
+        dHidden: d.hidden, dH: dr.height, aH: ar.height,
+        pillsGrouped: !!pr && Math.abs(dr.top - ar.top) < 4 &&
+          dr.left >= pr.left - 1 && ar.right <= pr.right + 1,
+        tops: [Math.round(dr.top), Math.round(ar.top), Math.round(pr ? pr.top : -1), Math.round(pr ? pr.bottom : -1), Math.round(dr.bottom), Math.round(ar.bottom)],
+        noBigCard: !document.querySelector('#pfGlance') && !document.querySelector('#pfDailyCard'),
         hasOldCard: !!document.querySelector('#pfAnnivCard'),
-        dTx: document.querySelector('#pfDailyTx').textContent,
-        dTag: document.querySelector('#pfDailyTag').textContent,
-        aTx: a.textContent,
-        aToday: a.classList.contains('is-today')
+        dTitle: d.title || '', dTx: d.textContent,
+        aTx: a.textContent, aToday: a.classList.contains('is-today')
       };
     })()`);
-    ok('速览压缩：今日留言一张矮卡（<70px），纪念日收成与关系摘要同行的胶囊（<36px），旧大卡退场',
-      glance0 && !glance0.dHidden && glance0.dR > 40 && glance0.dR < 70 &&
-      glance0.aR > 20 && glance0.aR < 36 && glance0.sameRow && !glance0.hasOldCard &&
-      glance0.dTx.indexOf('今天也要好好吃饭') >= 0 && glance0.dTag.indexOf('回') >= 0 &&
+    ok('今日留言收成小胶囊：无整行卡/#pfGlance，与纪念日胶囊同排同高（<36px），点开仍可留言',
+      glance0 && !glance0.dHidden && glance0.noBigCard &&
+      glance0.dH > 20 && glance0.dH < 36 && glance0.aH > 20 && glance0.aH < 36 &&
+      glance0.pillsGrouped && !glance0.hasOldCard &&
+      /今日留言/.test(glance0.dTitle) && /今日留言/.test(glance0.dTx) &&
       glance0.aTx.indexOf('设一个') >= 0 && !glance0.aToday,
       JSON.stringify(glance0));
 
-    /* 点今日留言速览 → 打开留言面板 */
-    await ev(`document.querySelector('#pfDailyCard').click()`);
+    /* 点今日留言胶囊 → 打开留言面板 */
+    await ev(`document.querySelector('#pfDailyPill').click()`);
     await sleep(350);
     const dmSheet = await ev(`(function(){
       var s = document.querySelector('.sheet');
@@ -400,10 +490,12 @@ function staticChecks() {
     const dayView = await ev(`(function(){
       var t = document.querySelector('#dlHist').textContent;
       return { day: document.querySelector('#dlDay').textContent,
+        folds: document.querySelectorAll('#dlHist .dl-fold').length,
         hasToday: t.indexOf('今天的地铁站') >= 0, hasOld: t.indexOf('两天前在做的事') >= 0 };
     })()`);
-    ok('关掉日历回到面板：日档只摊今天，旧记录不串进来',
-      dayView.day === '今天' && dayView.hasToday && !dayView.hasOld, JSON.stringify(dayView));
+    ok('关掉日历回到面板：日档只摊今天，旧记录不串进来，折叠分组退场',
+      dayView.day === '今天' && dayView.hasToday && !dayView.hasOld && dayView.folds === 0,
+      JSON.stringify(dayView));
     await ev(`document.querySelector('[data-act=date]').click()`);
     await sleep(300);
     await ev(`document.querySelector('#dsSpans .pf-span[data-s=all]').click()`);
@@ -411,11 +503,16 @@ function staticChecks() {
     await ev(`XZ.closeSheet()`);
     await sleep(250);
     const allBack = await ev(`(function(){
+      var hist = document.querySelector('#dlHist');
+      var near = hist.querySelector('.dl-fold[data-fold="near7"]');
       return { day: document.querySelector('#dlDay').textContent,
-        hist: document.querySelector('#dlHist').textContent };
+        hist: hist.textContent,
+        folds: hist.querySelectorAll('.dl-fold').length,
+        nearOpen: !!near && near.classList.contains('is-open') };
     })()`);
-    ok('再切回「全部」：今天与旧记录重新摊开', allBack.day === '全部' &&
-      allBack.hist.indexOf('今天的地铁站') >= 0 && allBack.hist.indexOf('两天前在做的事') >= 0,
+    ok('再切回「全部」：近 7 天重新摊开、周月折叠分组回来', allBack.day === '全部' &&
+      allBack.hist.indexOf('今天的地铁站') >= 0 && allBack.hist.indexOf('两天前在做的事') >= 0 &&
+      allBack.folds === 3 && allBack.nearOpen,
       JSON.stringify(allBack));
 
     /* 4. 纪念日胶囊：空态点开直接展开表单 → 存下 → 速览更新 → 每年循环 → 再点开是列表 */
@@ -541,19 +638,24 @@ function staticChecks() {
       var pv = document.querySelector('#pfPv');
       if (!pv) return null;
       var pg = pv.querySelector('.pfpage');
-      var pill = pg.querySelector('.pf-annpill');
+      var pill = pg.querySelector('.pf-annpill:not(.pf-dailypill)');
+      var dpill = pg.querySelector('.pf-dailypill');
       return {
         metaRow: !!pg.querySelector('.pf-meta-row'),
-        card: !!pg.querySelector('.pf-glance .pf-gcard'),
+        pills: !!pg.querySelector('.pf-pills'),
+        card: !!pg.querySelector('.pf-glance, .pf-gcard'),
         pill: !!pill,
         pillTx: pill ? pill.textContent : '',
-        noIds: !pg.querySelector('#pfDailyCard') && !pg.querySelector('#pfAnnivPill') && !pg.querySelector('#pfRel'),
+        dpill: !!dpill,
+        dTx: dpill ? dpill.textContent : '',
+        noIds: !pg.querySelector('#pfDailyPill') && !pg.querySelector('#pfAnnivPill') && !pg.querySelector('#pfRel'),
         h: pv.querySelector('.pf-real').getBoundingClientRect().height,
         H: pg.offsetHeight
       };
     })()`);
-    ok('美化预览含速览两件（meta 行＋纪念日胶囊＋今日留言卡）、不带真页 id、样张按 560 加高',
-      pv && pv.metaRow && pv.card && pv.pill && pv.pillTx.indexOf('在一起') >= 0 &&
+    ok('美化预览含速览胶囊（meta 行＋今日留言/纪念日小胶囊、无旧整行卡）、不带真页 id、样张按 560',
+      pv && pv.metaRow && pv.pills && !pv.card && pv.pill && pv.dpill &&
+      /今日留言/.test(pv.dTx) && pv.pillTx.indexOf('在一起') >= 0 &&
       pv.noIds && pv.h > 120 && pv.H === 560, JSON.stringify(pv));
     await ev(`XZ.closeSheet()`);
     await sleep(200);
@@ -565,18 +667,18 @@ function staticChecks() {
     await sleep(150);
     const fit320 = await ev(`(function(){
       var de = document.documentElement;
-      var sizes = ['#pfDailyTx', '#pfDailyTag', '.pf-gk', '.pf-annpill'].map(function (sel) {
+      var sizes = ['#pfDailyPill', '#pfDailyPill .pf-annpill-t', '#pfAnnivPill', '.pf-rel'].map(function (sel) {
         var e = document.querySelector(sel);
         return e ? parseFloat(getComputedStyle(e).fontSize) : 99;
       });
-      var cards = [].slice.call(document.querySelectorAll('.pf-gcard,.pf-annpill')).map(function (e) {
+      var pills = [].slice.call(document.querySelectorAll('.pf-pills .pf-annpill')).map(function (e) {
         var r = e.getBoundingClientRect();
         return r.left >= -1 && r.right <= window.innerWidth + 1;
       });
-      return { over: de.scrollWidth - window.innerWidth, minFs: Math.min.apply(null, sizes), cardsOk: cards.every(Boolean) };
+      return { over: de.scrollWidth - window.innerWidth, minFs: Math.min.apply(null, sizes), pillsOk: pills.length >= 2 && pills.every(Boolean) };
     })()`);
-    ok('320 宽：整页不横溢、速览卡与胶囊都在屏内、可见字号 ≥11px',
-      fit320.over <= 1 && fit320.cardsOk && fit320.minFs >= 11, JSON.stringify(fit320));
+    ok('320 宽：整页不横溢、今日留言/纪念日胶囊都在屏内、可见字号 ≥11px',
+      fit320.over <= 1 && fit320.pillsOk && fit320.minFs >= 11, JSON.stringify(fit320));
 
     ok('全程无控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
 
