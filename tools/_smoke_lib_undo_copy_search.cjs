@@ -142,7 +142,7 @@ function ok(name, cond, extra) {
     const openGroup = async (gid) => {
       await goCards();
       const cat = await ev(`(function(){var g=XZ.groupById(${JSON.stringify(gid)});return g?g.category:'';})()`);
-      await ev(`(function(){var b=document.querySelector('#libBody [data-c="${cat}"]');if(b)b.click();return true;})()`);
+      await ev(`(function(){var b=document.querySelector('#libCats [data-c="${cat}"]');if(b)b.click();return true;})()`);
       await sleep(150);
       const hit = await ev(`(function(){
         var rows=document.querySelectorAll('#libBody .lib-row');

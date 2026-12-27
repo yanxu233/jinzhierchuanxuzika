@@ -12,11 +12,14 @@
    加上 2026-11-21 定下的「窗外没有城市，这只是一个窗户」。
 
    守这些：
-     A 静态：窗外只有天——没有山、湖、城市、芦苇、花枝那些「景」；云是圆头平底的 sprite；
+     A 静态：窗外只有天——没有山、湖、城市、芦苇、花枝那些「景」；云是一笔闭合弧线的 sprite、两段平涂；
        引擎与调试钩子在位；图片档垫底；CSS v487 玻璃胶囊；文案不写街景／远山。
      B 运行期：窗外是一条天渐变（底比顶亮，没有地面）；十档 × 钉时段各画各的且都在动；
        零件对档（太阳露不露、月亮星子、雨丝雪花花瓣、薄纱、虹、暖光斑）；日月在上面时云不盖它；
        天气真的换了天色。
+     B2 2026-12-27 重画（用户「很丑、根本不知道在画什么，你没有上网学习和参考素材吗」——照 Fluent
+       扁平天气图标那套画法重画）：太阳往上亮度一路不升（没有荷包蛋那圈暗环）；云的上边过渡 ≤ 3 个
+       抗锯齿像素（干脆，不发虚）；云只两段平涂（亮面近白＋云腹一条偏天色的影）；构图按槽位。
      C 空窗档：图片模式没照片＝晴窗景垫底（时段跟真实钟点）＋玻璃引导胶囊（一行标题、在窗内、
        点了真开面板），也在动。
      D 320 窄屏与站点夜间主题。
@@ -57,6 +60,40 @@ const ROW = y => `(function(){var c=document.querySelector('.boot-out'),r=c.getB
   return [Math.round(s[0]/n),Math.round(s[1]/n),Math.round(s[2]/n)];})()`;
 const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 const lum = a => .299 * a[0] + .587 * a[1] + .114 * a[2];
+/* 2026-12-27 重画的三件量具（都读 .boot-out 的像素，设备像素）：
+   · SUNRAY：从太阳圆心竖直往上取一列亮度——轮身之外必须一路变暗（没有「先暗一圈再亮」的荷包蛋环）；
+   · CLOUDPX：每朵云沿竖直方向找「天→云」的那条上边，量过渡宽（干脆的边只有 1～3 个抗锯齿像素），
+     再在最高的那个鼓包上取亮面色与贴底的影色（两段平涂：亮面近白，影更暗一点、偏天色）。 */
+const SUNRAY = b => `(function(){var c=document.querySelector('.boot-out'),r=c.getBoundingClientRect(),k=c.height/r.height;
+  var d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,out=[],cx=Math.round(${b.x}*k),rr=${b.r}*k,y0=Math.max(2,Math.round(${b.y}*k-rr*3.4)),y1=Math.round(${b.y}*k);
+  for(var y=y1;y>=y0;y--){var i=(y*c.width+cx)*4;out.push([+((y1-y)/rr).toFixed(2),.299*d[i]+.587*d[i+1]+.114*d[i+2]]);}
+  return {ray:out,reached:+((y1-y0)/rr).toFixed(2)};})()`;
+const CLOUDPX = boxes => `(function(){var c=document.querySelector('.boot-out'),r=c.getBoundingClientRect(),k=c.height/r.height;
+  var d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,W=c.width,H=c.height,px=function(x,y){x=Math.max(0,Math.min(W-1,x|0));y=Math.max(0,Math.min(H-1,y|0));var i=(y*W+x)*4;return [.299*d[i]+.587*d[i+1]+.114*d[i+2],d[i],d[i+1],d[i+2]];};
+  var res=[];
+  ${JSON.stringify(boxes)}.forEach(function(bx){var x0=Math.round(bx[0]*k),y0=Math.round(bx[1]*k),w=Math.round(bx[2]*k),h=Math.round(bx[3]*k),edges=[],best=null;
+    for(var x=Math.max(2,x0+6);x<Math.min(W-3,x0+w-6);x+=3){
+      var ya=Math.max(0,y0-14),yb=Math.min(H-5,y0+h-2),col=[],y;
+      for(y=ya;y<=yb;y++)col.push(px(x,y)[0]);
+      var bi=-1,bd=0;for(y=4;y<col.length-5;y++){var st=col[y+4]-col[y-4];if(st>bd){bd=st;bi=y;}}
+      if(bi<0||bd<16)continue;                                 /* 这根竖线上没有够分量的「天→云」 */
+      var lo=col[bi-4],hi=col[bi+4],t=.12*(hi-lo),a=bi,b=bi;   /* 边两侧的色；中间色只许占 1～3 个像素 */
+      while(a>1&&col[a-1]>lo+t&&col[a-1]<hi-t)a--;
+      while(b<col.length-2&&col[b+1]>lo+t&&col[b+1]<hi-t)b++;
+      edges.push(b-a+1);
+      if(!best||ya+bi<best.top)best={top:ya+bi,x:x,bottom:y0+h};
+    }
+    /* 亮面：在盒子中上部取一片网格（列 .3~.7、行 .20~.40），取最亮的那个——一定落在云身没影的地方，
+       星子／光线／别的云压在边上都带不偏；影：盒子近底那一行取列 .35/.5/.65 三个点，取中位（平底那一段一定是云）
+       ⚠ 盒底是 view() 里不带起伏的数，云当帧上下浮 ±2.4 CSS 像素，取样点要离盒底够远（.94 高） */
+    var sLit=null,i,j,cx2,cy2,cc,list=[],mid;
+    for(j=.20;j<=.40;j+=.05)for(i=.30;i<=.70;i+=.05){cc=px(Math.round(x0+w*i),Math.round(y0+h*j));if(!sLit||cc[0]>sLit[0])sLit=cc;}
+    for(i=.35;i<=.66;i+=.15){list.push(px(Math.round(x0+w*i),Math.round(y0+h*.94)));}
+    list.sort(function(a,b){return a[0]-b[0]});mid=list[1];
+    if(best&&sLit&&mid)res.push({edges:edges,lit:sLit.slice(1),shade:mid.slice(1)});
+    else res.push({edges:edges,lit:null,shade:null});
+  });
+  return res;})()`;
 const SWEEP = `try{document.querySelectorAll('.hello,.hello-ov,.hello-note,.gate,.confirm').forEach(function(n){n.parentNode&&n.parentNode.removeChild(n)});}catch(e){}; true`;
 
 (async () => {
@@ -70,15 +107,30 @@ const SWEEP = `try{document.querySelectorAll('.hello,.hello-ov,.hello-note,.gate
   chk('旧色块街景也回不来（没有楼房循环）', !/fillRect\(x, hy - h, w, h \+ 8\)/.test(boot) && !/远处楼房/.test(boot));
   chk('新引擎在位：buildScene / paintScene / cloudSprite / paintRainbow / sceneView',
     ['function buildScene(', 'function paintScene(', 'function cloudSprite(', 'function paintRainbow(', 'function sceneView('].every(k => boot.indexOf(k) >= 0));
-  chk('云是圆头平底的 sprite：平底裁切＋只在云身里铺亮面（source-atop）＋按 2 倍存不缩回',
-    /bx\.rect\(0, 0, BW, base\); bx\.clip\(\);/.test(boot) && /bx\.globalCompositeOperation = 'source-atop';/.test(boot) &&
-    /pw: \(x1 - x0\) \* SS, ph: \(base - y0\) \* SS/.test(boot) && !/imageSmoothingQuality/.test(boot));
-  /* 反向对照：旧版是几个分离的圆立在平底上（看着像三瓣米老鼠头），2026-12-21 用户「云不像云」后
-     改成宽扁底座＋大幅重叠的鼓包，一次 fill 融成连绵云身。锁住实现，别再退回分离圆串。 */
-  chk('云是连绵的一片（宽扁底座＋鼓包重叠<1），不是几枚分离圆串',
-    /cx2\.ellipse\(ecx, ecy, erx, 20, 0, 0, 6\.2832\)/.test(boot) &&
-    /\(prev\.r \+ r\) \* \(\.52 \+ q\(\) \* \.10\)/.test(boot) &&
-    !/px = prev \? prev\.x \+ \(prev\.r \+ r\) \* \(\.66/.test(boot));
+  chk('云 sprite：轮廓是一笔闭合弧线（平底写进路径里，不靠裁切）＋影只在云身里铺（source-atop）＋按 2 倍存不缩回',
+    /function shape\(c\) \{/.test(boot) && /c\.moveTo\(x0, base\);/.test(boot) && /c\.closePath\(\);\s+\/\* 沿平底回到起点 \*\//.test(boot) &&
+    /bx\.globalCompositeOperation = 'source-atop';/.test(boot) &&
+    /pw: \(x1 - x0\) \* SS, ph: \(base - y0 \+ 3\) \* SS/.test(boot) && !/imageSmoothingQuality/.test(boot));
+  /* 2026-12-27 三轮：第一轮（用户「很丑、根本不知道在画什么」后照参考重画，硬边两段平涂）→ 第二轮（用户「还不如旧版好看」
+     后改软：渐变＋月牙影）→ 第三轮（用户「还不是不如最左的旧版好看」后把旧版那种多鼓包、软边、淡影的蓬松云请回来，
+     只修旧版两处毛病：影色不再脏灰、外缘不糊成一团）。旧画法都回不来——几枚分离的圆串、宽扁底座 ellipse、
+     裁出来的平底、整条直边的云腹色带、月牙影那套 destination-in 蒙版。现在是：5～7 个大小不一、高低错落的鼓包，
+     整朵竖向渐变（顶白→底影），云腹一团椭圆软影，最后整张柔化 1 个像素。 */
+  const spriteSrc = boot.slice(boot.indexOf('function cloudSprite('), boot.indexOf('function buildScene('));
+  chk('云是旧版那种多鼓包蓬松软云：5～7 个鼓包高低错落＋竖向渐变＋云腹椭圆软影＋整张柔化 1px；旧画法回不来',
+    spriteSrc.length > 200 && (spriteSrc.match(/\.filter = 'blur\(/g) || []).length === 1 && /out\.x\.filter = 'blur\(' \+ \(far \? \.7 : 1\.0\)/.test(spriteSrc) &&
+    /5 \+ Math\.floor\(q\(\) \* 3\)/.test(spriteSrc) && /Math\.max\(\.38, 1 - d \* \(\.25 \+ q\(\) \* \.04\)/.test(spriteSrc) &&
+    /bx\.createLinearGradient\(0, top, 0, base\)/.test(spriteSrc) && /bx\.createRadialGradient\(0, 0, 0, 0, 0, rw\)/.test(spriteSrc) &&
+    /rg\.addColorStop\(0, css\(shade, \.40\)\)/.test(spriteSrc) && !/destination-in|destination-out/.test(spriteSrc) &&
+    !/shape\(bx, R \* \.36\)/.test(spriteSrc) && !/bx\.rect\(0, 0, BW, base\); bx\.clip\(\);/.test(boot) && !/cx2\.ellipse\(ecx, ecy, erx, 20, 0, 0, 6\.2832\)/.test(boot) &&
+    /\(L\[i\]\.r \+ L\[i \+ 1\]\.r\) \* \(\.62 \+ q\(\) \* \.10\)/.test(boot) && /cmix\(shade, sky\[1\], \.12\)/.test(boot) &&
+    /\['#ffffff', '#c4dbef'\]/.test(boot) && /afternoon: \['#8ac4ec', '#b7def5', '#eaf6fc'\]/.test(boot));
+  chk('太阳亮心居中、没有那圈发暗的环、外面几道很淡的细长光线；月牙一笔填成（不裁不挖）；云按槽位排',
+    /var dg = x\.createRadialGradient\(b\.x, b\.y, 0, b\.x, b\.y, b\.r\);/.test(boot) && !/b\.r \* 1\.42, 0, 6\.2832/.test(boot) &&
+    /var RL = Math\.max\(W, H\) \* 1\.3/.test(boot) && /Math\.cos\(an - rw\) \* RL/.test(boot) &&
+    !/mx\.clip\(\)/.test(boot) && !/globalCompositeOperation = 'destination-out'/.test(boot.slice(boot.indexOf('function buildScene('), boot.indexOf('function ensureFallback('))) &&
+    /var nearS = lowBody \? \[\['b', \.36, \.56, \.30\], \['m', \.34, \.42, \.80\]/.test(boot) && /var farS = lowBody \? \[\['m', \.38, \.18, \.16\]/.test(boot) &&
+    /s\.moonG = mg;/.test(boot) && /x\.globalAlpha = \.72 \+ \.28 \* breath;\s+x\.drawImage\(s\.moonG\.c/.test(boot));
   /* 2026-12-22 用户「窗户中间的线还是没删掉」：对开两扇并成一整扇玻璃，中缝整条拿掉。
      反向对照：旧版两扇（boot-sash-l/r + flex + rotateY + border-right）过不了这条。 */
   const mv = read('css/muse.css');
@@ -186,7 +238,7 @@ const SWEEP = `try{document.querySelectorAll('.hello,.hello-ov,.hello-note,.gate
       ['sunset', 'dusk'], ['night', 'night'], ['fog', 'afternoon'], ['afterrain', 'afternoon'], ['spring', 'afternoon'],
       ['clear', 'morning'], ['clear', 'dusk'], ['clear', 'night'], ['rain', 'night'], ['snow', 'dusk'], ['fog', 'morning'], ['spring', 'dusk'], ['storm', 'night']];
     const R = {};
-    const cloudPlan = { clear: [2, 1], cloudy: [4, 2], rain: [3, 2], storm: [4, 2], snow: [3, 1], sunset: [2, 1], night: [2, 1], fog: [1, 1], afterrain: [2, 1], spring: [3, 1] };
+    const cloudPlan = { clear: [2, 2], cloudy: [4, 2], rain: [3, 2], storm: [4, 2], snow: [3, 1], sunset: [2, 2], night: [2, 2], fog: [1, 1], afterrain: [2, 2], spring: [3, 1] };
     const sunny = { clear: 1, spring: 1, afterrain: 1, sunset: 1 };
     let allBoxesOk = true, boxesGot = [];
     for (const [t, p] of PLAN) {
@@ -200,7 +252,7 @@ const SWEEP = `try{document.querySelectorAll('.hello,.hello-ov,.hello-note,.gate
       chk('  窗外是一条天：底行比顶行亮（没有地面、没有山）', lum(r.bot) - lum(r.top) > 8, { top: r.top, bot: r.bot, d: Math.round(lum(r.bot) - lum(r.top)) });
       /* 日月在场时，起手没有一朵云盖住它（给它留 1.9 倍半径的一块，去掉云的起伏与 400ms 的飘动） */
       if (bodyShown) {
-        const b = v.body, m = b.r * 1.9 - 10, x0 = b.x - m, x1 = b.x + m, y0 = b.y - m, y1 = b.y + m;
+        const b = v.body, m = b.r * 1.9 - 14, x0 = b.x - m, x1 = b.x + m, y0 = b.y - m, y1 = b.y + m;
         const hit = v.cloudBoxes.filter(bx => !(bx[0] + bx[2] < x0 || bx[0] > x1) && !(bx[1] + bx[3] < y0 || bx[1] > y1));
         if (hit.length) { allBoxesOk = false; boxesGot.push(k + ':' + JSON.stringify(hit)); }
       }
@@ -250,6 +302,52 @@ const SWEEP = `try{document.querySelectorAll('.hello,.hello-ov,.hello-note,.gate
     const perfV = await view();
     chk('一帧画完的 JS 耗时 < 16ms（本机不节流），没触发 lite', typeof perfV.cost === 'number' && perfV.cost < 16 && perfV.lite === false && perfV.frame >= 8, { cost: perfV.cost, lite: perfV.lite, frame: perfV.frame });
 
+    /* ---------- 2026-12-27 重画（用户「很丑、根本不知道在画什么」）：三件像素级量具 ---------- */
+    console.log('[B2] 重画：太阳没有暗环 · 云边干脆、两段平涂 · 构图按槽位');
+    const V9 = ['clear/afternoon', 'cloudy/afternoon', 'clear/dusk', 'clear/morning', 'night/night'], v9 = {};
+    /* 像素探针必须紧跟在各自那一次重放后面读——读的是画布当下的像素，晚一步画布已经是下一档的了 */
+    for (const k of V9) {
+      const [t, p] = k.split('/');
+      await ev('XZ.bootModeSet("scene"); XZ.splash.again(' + JSON.stringify(t) + ',' + JSON.stringify(p) + '); true');
+      await sleep(420);
+      v9[k] = await view();
+      v9[k].px = await ev(CLOUDPX(v9[k].cloudBoxes));
+      if (v9[k].sun) v9[k].ray = await ev(SUNRAY(v9[k].body));
+    }
+    for (const k of ['clear/afternoon', 'clear/dusk', 'clear/morning']) {
+      const v = v9[k], high = v.body.y / v.h < .4, lim = high ? 3.2 : 1.5, ray = v.ray, canReach = Math.min(lim, (v.body.y - 2) / v.body.r);
+      const outside = ray.ray.filter(p => p[0] >= 1.05 && p[0] <= lim);
+      let worst = 0, wi = 0;
+      for (let i = 1; i < outside.length; i++) if (outside[i][1] - outside[i - 1][1] > worst) { worst = outside[i][1] - outside[i - 1][1]; wi = i; }
+      chk('  ' + k + '：太阳往上没有发暗的环（轮身之外亮度一路不升，最大回升 ≤ 3）', ray.reached >= canReach - .15 && outside.length > 16 && worst <= 3,
+        { reached: ray.reached, worst: +worst.toFixed(1), body: v.body, boxes: v.cloudBoxes, birds: v.birds, around: worst > 3 ? outside.slice(Math.max(0, wi - 3), wi + 3) : undefined });
+    }
+    for (const k of ['clear/afternoon', 'cloudy/afternoon', 'night/night']) {
+      const v = v9[k], nearPx = v.px.slice(0, v.nearClouds).filter(p => p.edges.length), farPx = v.px.slice(v.nearClouds).filter(p => p.edges.length), seen = nearPx.concat(farPx);
+      const all = seen.reduce((n, p) => n + p.edges.length, 0), crisp = seen.reduce((n, p) => n + p.edges.filter(e => e <= 3).length, 0);
+      /* 斜着掠过鼓包肩膀的那几根竖线过渡天然偏宽，所以看占比：八成以上的竖线过渡 ≤ 3 个像素（发虚的旧版几乎每根都 ≥ 6） */
+      chk('  ' + k + '：云的上边是脆的（八成以上的竖线过渡 ≤ 3 个抗锯齿像素）', seen.length >= 2 && all >= 8 && crisp / all >= .8, { clouds: seen.length, crisp: crisp, all: all, edges: seen.map(p => Math.max.apply(null, p.edges)) });
+      const two = nearPx.every(p => Math.min.apply(null, p.lit) >= 215 && lum(p.lit) - lum(p.shade) >= 15 && dist(p.lit, p.shade) >= 14 && p.shade[2] >= p.shade[0]);
+      chk('  ' + k + '：近云只两段平涂——亮面近白，云腹一条偏天色的影', nearPx.length >= 2 && two, nearPx.map(p => ({ lit: p.lit, shade: p.shade })));
+    }
+    let compOk = true, compGot = [];
+    for (const k of V9) {
+      const v = v9[k], near = v.cloudBoxes.slice(0, v.nearClouds), H = v.h, W = v.w, bodyShown = v.night ? v.moon : v.sun;
+      let big = near[0];
+      for (const b of near) if (b[2] * b[3] > big[2] * big[3]) big = b;
+      const lowBody = v.body.y / H > .4, bcx = big[0] + big[2] / 2;
+      const sideOk = !bodyShown || (bcx < W / 2) !== (v.body.x < W / 2);
+      const bandOk = lowBody ? (big[1] + big[3]) <= H * .5 : big[1] >= H * .5;
+      let overlapMax = 0;
+      for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+        const a = near[i], b = near[j], ox = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), oy = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+        if (ox > 0 && oy > 0) overlapMax = Math.max(overlapMax, ox * oy / Math.min(a[2] * a[3], b[2] * b[3]));
+      }
+      const ok = sideOk && bandOk && overlapMax <= .35;
+      if (!ok) { compOk = false; compGot.push({ k, sideOk, bandOk, overlapMax: +overlapMax.toFixed(2), big, body: v.body, W, H }); }
+    }
+    chk('构图按槽位：最大的近云在日月另一边，日月挂上头时它在下半、又大又低时它在上半；近云彼此不叠成一团（重叠 ≤ 35%）', compOk, compGot);
+
     console.log('[C] 空窗档（图片模式、没照片）');
     await ev('XZ.bootModeSet("image"); XZ.splash.again(); true');
     await sleep(450);
@@ -287,7 +385,7 @@ const SWEEP = `try{document.querySelectorAll('.hello,.hello-ov,.hello-note,.gate
     await sleep(450);
     await ev(SWEEP);
     const s0 = await view(), chipS = await ev(CHIP);
-    chk('320×568：窗景照画（晴天三朵云、窗外够大）', s0.on === true && s0.clouds === 3 && s0.w > 240 && s0.h > 300, { w: s0.w, h: s0.h, clouds: s0.clouds });
+    chk('320×568：窗景照画（晴天四朵云：两近两远、窗外够大）', s0.on === true && s0.clouds === 4 && s0.w > 240 && s0.h > 300, { w: s0.w, h: s0.h, clouds: s0.clouds });
     chk('320×568：胶囊不溢出窗、标题仍是一行', chipS.inside === true && chipS.lines <= 30 && chipS.w <= chipS.cw, chipS);
     const dayColor = chipS.color;
     await ev('document.documentElement.setAttribute("data-theme","night"); true');

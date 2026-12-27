@@ -86,10 +86,10 @@ function serve() {
 
   ok('settings 出厂 bigEmojiProb: 30 与 bigEmojiMode: \'prob\'',
     /bigEmojiProb:\s*30/.test(coreSrc) && /bigEmojiMode:\s*'prob'/.test(coreSrc));
-  ok('按人设置白名单含 bigEmojiProb / bigEmojiMode',
-    /'voiceProb', 'emojiProb', 'bigEmojiProb', 'bigEmojiMode', 'kaomojiProb'/.test(coreSrc));
-  ok('taEmojiMed 共用口：标 kind:\'sticker\'，固定模式优先、按概率时掷 big:1',
-    /function taEmojiMed\(t, s\)/.test(coreSrc) &&
+  ok('按人设置白名单含 kaoProb / bigEmojiProb / bigEmojiMode',
+    /'voiceProb', 'emojiProb', 'kaoProb', 'bigEmojiProb', 'bigEmojiMode', 'kaomojiProb'/.test(coreSrc));
+  ok('taEmojiMed 共用口（emoji／颜文字）：标 kind:\'sticker\'，固定模式优先、按概率时掷 big:1',
+    /function taEmojiMed\(t, s, cat\)/.test(coreSrc) &&
     /var ex = \{ kind: 'sticker', sticker: t\.card \}/.test(coreSrc) &&
     /s\.bigEmojiMode === 'big'/.test(coreSrc) && /s\.bigEmojiMode === 'small'/.test(coreSrc) &&
     /if \(mode === 'big'\) isBig = true;/.test(coreSrc) &&
@@ -110,7 +110,7 @@ function serve() {
   ok('回复设置有大表情模式主档两枚（按概率／固定大小）＋固定后子档（小表情／大表情），收在展开区',
     /var TA_BIG_EMOJI_MODE_OPTS = \[/.test(appSrc) &&
     /\{ v: 'prob', n: '按概率' \},\s*\n\s*\{ v: 'fixed', n: '固定大小' \}/.test(appSrc) &&
-    /inBody: true, label: 'emoji 大小模式'/.test(appSrc) &&
+    /inBody: true, label: 'emoji／颜文字大小模式'/.test(appSrc) &&
     /return \(m === 'big' \|\| m === 'small'\) \? 'fixed' : 'prob'/.test(appSrc) &&
     /class="row stack ta-emoji-mode"[\s\S]*?id="stBigEmojiMode"[\s\S]*?id="stBigEmojiFixed"/.test(appSrc) &&
     /data-v="small"[\s\S]{0,120}小表情[\s\S]{0,120}data-v="big"[\s\S]{0,120}大表情/.test(appSrc));

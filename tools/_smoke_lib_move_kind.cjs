@@ -155,7 +155,7 @@ function ok(name, cond, extra) {
       await goCards();
       const cat = await ev(`(function(){var g=XZ.groupById(${JSON.stringify(gid)});return g?g.category:'';})()`);
       await ev(`(function(){
-        var b=document.querySelector('#libBody [data-c="${cat}"]');
+        var b=document.querySelector('#libCats [data-c="${cat}"]');
         if(b){b.click();return true;}
         return false;
       })()`);

@@ -224,15 +224,15 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     ok('六枚频道按钮都在', await ev(`document.querySelectorAll('.rd-chan').length === 6`));
     ok('节目单已有稿子（>=4 句）', await ev(`document.querySelectorAll('.rd-qi').length >= 4`));
     ok('频道稿子已扩充：深夜台节目单 >= 18 句', await ev(`document.querySelectorAll('#rdQueue .rd-qi').length >= 18`));
-    ok('新增控件都在：声景滑杆 / 睡眠定时 / 单句循环 / 收藏本句',
+    ok('新增控件都在：声景滑杆 / 睡眠定时 / 单句循环 / 收藏本句（v551：状态写在 aria-label，名字与状态是两行小字）',
       await ev(`!!document.querySelector('#rdVol') && !!document.querySelector('#rdVolVal') &&
-        document.querySelector('#rdSleep').textContent === '睡眠 · 关' &&
+        document.querySelector('#rdSleep').getAttribute('aria-label') === '睡眠 · 关' &&
         document.querySelector('#rdLoop').getAttribute('aria-pressed') === 'false' &&
-        document.querySelector('#rdFav').textContent === '收藏本句'`));
+        document.querySelector('#rdFav').getAttribute('aria-label') === '收藏本句'`));
     const line0 = await ev(`document.querySelector('#rdLine').textContent`);
     await ev(`document.querySelector('#rdPlay').click(); 1`); await sleep(200);
     ok('点播放 → 正在播出 / 按钮变暂停',
-      await ev(`document.querySelector('#rdState').textContent === '正在播出' && document.querySelector('#rdPlay').textContent.indexOf('暂') >= 0`));
+      await ev(`document.querySelector('#rdState').textContent === '正在播出' && document.querySelector('#rdPlay').getAttribute('aria-label') === '暂停'`));
     await ev(`document.querySelector('#rdNext').click(); 1`); await sleep(150);
     ok('下一句换稿', await ev(`document.querySelector('#rdLine').textContent !== ${JSON.stringify(line0)}`));
     const nightLine = await ev(`document.querySelector('#rdLine').textContent`);
@@ -266,16 +266,16 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
         JSON.parse(localStorage.getItem('xuzika-radio-v1') || '{}').vol === 35`));
     await ev(`(function(){var b=document.querySelector('#rdSleep');b.click();return 1;})()`); await sleep(80);
     ok('睡眠定时点一下 → 15 分倒计时并落盘',
-      await ev(`document.querySelector('#rdSleep').textContent === '睡眠 · 15:00' &&
+      await ev(`document.querySelector('#rdSleep').getAttribute('aria-label') === '睡眠 · 15:00' &&
         document.querySelector('#rdSleep').getAttribute('aria-pressed') === 'true' &&
         JSON.parse(localStorage.getItem('xuzika-radio-v1') || '{}').sleepMin === 15`));
     await ev(`(function(){var b=document.querySelector('#rdSleep');b.click();return 1;})()`); await sleep(60);
     await ev(`(function(){var b=document.querySelector('#rdSleep');b.click();return 1;})()`); await sleep(60);
     ok('再点 → 30 / 60 分档',
-      await ev(`document.querySelector('#rdSleep').textContent === '睡眠 · 60:00'`));
+      await ev(`document.querySelector('#rdSleep').getAttribute('aria-label') === '睡眠 · 60:00'`));
     await ev(`(function(){var b=document.querySelector('#rdSleep');b.click();return 1;})()`); await sleep(60);
     ok('点回第四下 → 睡眠定时关',
-      await ev(`document.querySelector('#rdSleep').textContent === '睡眠 · 关' &&
+      await ev(`document.querySelector('#rdSleep').getAttribute('aria-label') === '睡眠 · 关' &&
         JSON.parse(localStorage.getItem('xuzika-radio-v1') || '{}').sleepMin === 0`));
     await ev(`document.querySelector('#rdLoop').click(); 1`); await sleep(60);
     ok('单句循环点开 → aria-pressed / 落盘都为真',
@@ -291,7 +291,7 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
       reqLine === '点播：今晚早点睡', reqLine);
     await ev(`document.querySelector('#rdFav').click(); 1`); await sleep(100);
     ok('点收藏本句 → 按钮变已收藏、收藏单里有这一句',
-      await ev(`document.querySelector('#rdFav').textContent === '★ 已收藏' &&
+      await ev(`document.querySelector('#rdFav').getAttribute('aria-label') === '已收藏' && document.querySelector('#rdFav .rd-tool-s').textContent === '已收藏' &&
         document.querySelector('#rdFav').getAttribute('aria-pressed') === 'true' &&
         document.querySelectorAll('#rdFavList .rd-fav-row').length === 1 &&
         (localStorage.getItem('xuzika-radio-fav-v1') || '').indexOf('今晚早点睡') >= 0`));
@@ -304,7 +304,7 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
       await ev(`(localStorage.getItem('xuzika-radio-fav-v1') || '[]') === '[]' &&
         document.querySelectorAll('#rdQueue .rd-qi').length >= 10 &&
         !!document.querySelector('#rdFavList .rd-empty') &&
-        document.querySelector('#rdFav').textContent === '收藏本句'`));
+        document.querySelector('#rdFav').getAttribute('aria-label') === '收藏本句'`));
 
     ok('点播管理列出这一条点播', await ev(`document.querySelectorAll('#rdReqList .rd-req-row').length === 1 &&
       document.querySelector('#rdReqList .rd-req-t').textContent === '今晚早点睡'`));
@@ -313,7 +313,7 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
        一句念完（onEnded）再接下一句；关掉朗读不发声；没绑音色回落「未接通」。 */
     const radioCid = await ev(`XZ.contactId()`);
     ok('没配 MiniMax → 朗读钮写「未接通」并提示去哪儿配',
-      await ev(`document.querySelector('#rdVoice').textContent === '朗读 · 未接通' &&
+      await ev(`document.querySelector('#rdVoice').getAttribute('aria-label') === '朗读 · 未接通' &&
         document.querySelector('#rdVoice').getAttribute('aria-pressed') === 'false' &&
         /MiniMax|音色|voice_id/.test(document.querySelector('#rdVoiceNote').textContent)`));
     await ev(`(function(){
@@ -330,7 +330,7 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
       return 1;
     })()`); await sleep(100);
     ok('接通后按钮写「朗读 · 开」并写出这一位的音色',
-      await ev(`document.querySelector('#rdVoice').textContent === '朗读 · 开' &&
+      await ev(`document.querySelector('#rdVoice').getAttribute('aria-label') === '朗读 · 开' &&
         /MiniMax/.test(document.querySelector('#rdVoiceNote').textContent)`));
     await ev(`document.querySelector('#rdPlay').click(); 1`); await sleep(120);
     ok('播放 → 用当前联系人的音色念当前这一句',
@@ -356,23 +356,23 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     await ev(`document.querySelector('#rdPlay').click(); 1`); await sleep(120);
     await ev(`document.querySelector('#rdVoice').click(); 1`); await sleep(150);
     ok('点朗读关掉 → 按钮写「关」、不再念',
-      await ev(`document.querySelector('#rdVoice').textContent === '朗读 · 关' &&
+      await ev(`document.querySelector('#rdVoice').getAttribute('aria-label') === '朗读 · 关' &&
         document.querySelector('#rdVoiceNote').textContent.indexOf('朗读关着') >= 0`));
     const spkOff = await ev(`window.__spk.length`);
     await sleep(400);
     ok('关掉朗读后播放不偷偷发声', await ev(`window.__spk.length === ${spkOff}`));
     await ev(`document.querySelector('#rdVoice').click(); 1`); await sleep(150);
     ok('再点朗读 → 开并立刻补念当前句',
-      await ev(`document.querySelector('#rdVoice').textContent === '朗读 · 开' && window.__spk.length === ${spkOff + 1}`));
+      await ev(`document.querySelector('#rdVoice').getAttribute('aria-label') === '朗读 · 开' && window.__spk.length === ${spkOff + 1}`));
     await ev(`document.querySelector('#rdPlay').click(); 1`); await sleep(100);
     await ev(`(function(){XZ.MiniMax.voiceFor = function(){ return ''; };document.dispatchEvent(new CustomEvent('xz:data'));return 1;})()`);
     await sleep(100);
     ok('没绑音色 → 回到「未接通」并提示 voice_id，点它不会翻成开',
-      await ev(`document.querySelector('#rdVoice').textContent === '朗读 · 未接通' &&
+      await ev(`document.querySelector('#rdVoice').getAttribute('aria-label') === '朗读 · 未接通' &&
         /voice_id/.test(document.querySelector('#rdVoiceNote').textContent)`));
     await ev(`document.querySelector('#rdVoice').click(); 1`); await sleep(100);
     ok('未接通时点朗读不翻成开',
-      await ev(`document.querySelector('#rdVoice').textContent === '朗读 · 未接通'`));
+      await ev(`document.querySelector('#rdVoice').getAttribute('aria-label') === '朗读 · 未接通'`));
     await ev(`document.querySelector('#rdReqList .rd-req-del').click(); 1`); await sleep(150);
     ok('删掉点播 → localStorage / 节目单 / 列表都不再有它',
       await ev(`(localStorage.getItem('xuzika-radio-req-v1') || '').indexOf('今晚早点睡') < 0 &&
@@ -522,7 +522,7 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     await ev(`document.querySelector('#rdChatLog .rd-msg-play').click(); 1`); await sleep(25);
     ok('播放中点听 TA 说：电台不停播，念的是聊天里那一句',
       await ev(`document.querySelector('#rdState').textContent === '正在播出' &&
-        document.querySelector('#rdPlay').textContent.indexOf('暂') >= 0 &&
+        document.querySelector('#rdPlay').getAttribute('aria-label') === '暂停' &&
         window.__spk.length >= ${spkBeforePlayChat + 1} &&
         window.__spk[window.__spk.length - 1].text === ${JSON.stringify(taText)}`), taText);
     await sleep(120);

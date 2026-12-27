@@ -622,15 +622,21 @@
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }
 
-  /* ---------- 窗外窗景（2026-12-20 重画：照用户初版「一扇小窗＋蓝天白云」）----------
+  /* ---------- 窗外窗景（2026-12-27 重画：照参考学画法——Fluent 扁平天气图标＋扁平插画云）----------
      用户初版（原话）：「一扇打开一点的小窗户，窗外是蓝天、白云和一点阳光；配色奶白、浅蓝、淡黄；
      风格软萌、清新、精致的扁平插画；避免文字、复杂装饰、过多天气元素」「我想让它看起来像一扇
      每天都能看到不同风景的小窗户」。
-     所以外面只有天——没有山、没有湖、没有城市（2026-11-21「这只是一个窗户而已」）：
-       · 天：三格渐变（天顶的蓝→半空→近处的奶白），一个时段一组；天气只把天色往一种灰里和；
-       · 云：圆头平底的奶白云（白身＋云腹一抹浅影），预渲染成 sprite，近的快、远的慢，轻轻起伏；
-       · 太阳：淡黄一轮＋柔光晕呼吸＋几团慢慢挪的暖光斑；夜里换成奶白月牙＋会眨的星子；
-       · 天气每档只添一样：雨丝＋玻璃水珠／雪花／花瓣／薄纱／雷闪／一道淡虹。
+     所以外面只有天——没有山、没有湖、没有城市（2026-11-21「这只是一个窗户而已」）。
+     2026-12-27 用户：「但是你画的东西就是很丑啊。根本不知道在画什么，你没有上网学习和参考素材吗？」
+     ——照着参考重画，规矩四条：
+       ① 云：一整条闭合弧线描出剪影（一个大鼓包偏在一侧＋一高一低两个肩膀，圆头落到平底上），边缘干脆、
+          不做模糊；只两段平涂——云身一个色，云腹一条影（整朵剪影 减去 整朵上提的剪影），影色＝天色调白。
+          旧版是几枚圆串在一起、底下压一层发灰的模糊阴影，看着像鹅卵石／棉花糖。
+       ② 太阳：亮心到暖边的实色圆＋一大片顺滑的奶油色光晕，亮心居中。不要发暗的那一圈环（旧版像荷包蛋），
+          也不要偏心的亮心（像一颗球）。
+       ③ 天：天顶较深的蓝 → 近处奶白，对比拉开，云才立得住（旧版上下一样淡）。
+       ④ 构图按槽位：日月挂上头时大云在另一侧下方、中云在日月正下方、远云小而淡地点在上半；
+          日月又大又低（清晨／傍晚）时云都在它上头。鸟只走顶上那条带，不从日月上过。
      动的全画在 .boot-out 上（每帧一整张）；玻璃 canvas 只管贴着玻璃的那层（凝雾、雨珠、雪花、花瓣）。
      ⚠ 别再往窗外加「景」：远山、湖面、芦苇、花枝都试过，用户不认——窗外就是天。 */
   var PERIOD_SKY = {
@@ -643,15 +649,15 @@
   /* 天气＝往一种灰里和：雨天蓝灰、雷雨青灰、雪天浅灰蓝、雾天奶灰；夜里各往深里和。 */
   var WX_GRAY_D = { cloudy: ['#aabbcd', .40], rain: ['#8da2b9', .64], storm: ['#66758a', .80], snow: ['#d6e2ed', .62], fog: ['#dde4ea', .80], afterrain: ['#b9e3f3', .12] };
   var WX_GRAY_N = { cloudy: ['#494f7d', .42], rain: ['#3b4664', .60], storm: ['#252c44', .76], snow: ['#58618d', .42], fog: ['#5b6187', .62] };
-  /* 日月：[光晕, 轮心]。太阳是淡黄的，月牙是奶白的。 */
-  var BODY_COL = { morning: ['#ffcf9f', '#fff0dc'], afternoon: ['#ffdf85', '#fff8dc'], dusk: ['#ffb474', '#ffe1b3'], night: ['#dfe6ff', '#fff7dc'] };
-  /* 云：[亮面, 云腹的影]。雨天往后各档另有四格（昼两格、夜两格）。 */
-  var CLOUD_COL = {
-    morning:   ['#ffffff', '#cfe0f0'],
-    afternoon: ['#ffffff', '#c4dbef'],
-    dusk:      ['#fff0ea', '#e2afc4'],
-    night:     ['#ebe9f6', '#9798cd']
+  /* 日月：halo＝光晕、disc＝轮身、core＝亮心。旧版那套淡奶白的太阳（不再用深黄圆片）。 */
+  var SUN_COL = {
+    morning:   { halo: '#ffcf9f', disc: '#fff0dc', core: '#fffaf0' },
+    afternoon: { halo: '#ffdf85', disc: '#fff8dc', core: '#fffdf2' },
+    dusk:      { halo: '#ffb474', disc: '#ffe1b3', core: '#fff3e2' },
+    night:     { halo: '#dfe6ff', disc: '#fff7dc', core: '#ffffff' }
   };
+  /* 云：[亮面, 云腹的影]——旧版那套淡色（影色再跟一点当时的天色）。雨天往后各档另有四格（昼两格、夜两格）。 */
+  var CLOUD_COL = { morning: ['#ffffff', '#cfe0f0'], afternoon: ['#ffffff', '#c4dbef'], dusk: ['#fff0ea', '#e2afc4'], night: ['#ebe9f6', '#9798cd'] };
   var CLOUD_WX = {
     cloudy: ['#f5f8fb', '#b6c9da', '#b7bbd6', '#5d6593'],
     rain:   ['#e3ebf3', '#9db0c3', '#8a95b4', '#434b6c'],
@@ -659,8 +665,8 @@
     snow:   ['#ffffff', '#ccdbec', '#d3d8ee', '#737cae'],
     fog:    ['#f3f5f7', '#d4dbe2', '#a6abc4', '#686e92']
   };
-  /* 每档几朵云：[近的, 远的]。 */
-  var CLOUD_PLAN = { clear: [2, 1], cloudy: [4, 2], rain: [3, 2], storm: [4, 2], snow: [3, 1], sunset: [2, 1], night: [2, 1], fog: [1, 1], afterrain: [2, 1], spring: [3, 1] };
+  /* 每档几朵云：[近的, 远的]。晴一点的档远云给两朵（远处一疏一密两小朵，天才有纵深）。 */
+  var CLOUD_PLAN = { clear: [2, 2], cloudy: [4, 2], rain: [3, 2], storm: [4, 2], snow: [3, 1], sunset: [2, 2], night: [2, 2], fog: [1, 1], afterrain: [2, 2], spring: [3, 1] };
   /* 哪些档太阳露脸（0＝藏着，只留一点光）。 */
   var SUN_A = { clear: 1, spring: 1, afterrain: 1, sunset: 1, cloudy: 0, rain: 0, storm: 0, snow: 0, fog: 0 };
   var pick = function (o, k, d) { return o[k] == null ? d : o[k]; };
@@ -690,86 +696,110 @@
     c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h));
     return { c: c, x: c.getContext('2d'), w: c.width, h: c.height };
   }
+  /* 两个圆的上交点（左圆 a、右圆 c）——描云的轮廓时，相邻两个鼓包就在这儿交接。 */
+  function circX(a, c) {
+    var dx = c.x - a.x, dy = c.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1e-4;
+    var aa = (a.r * a.r - c.r * c.r + d * d) / (2 * d), h = Math.sqrt(Math.max(0, a.r * a.r - aa * aa));
+    return { x: a.x + dx * aa / d + dy * h / d, y: a.y + dy * aa / d - dx * h / d };
+  }
   function scenePalette(kind, period) {
     var night = period === 'night', i, sky = [], base = PERIOD_SKY[period];
     for (i = 0; i < base.length; i++) sky.push(hx(base[i]));
     var g = (night ? WX_GRAY_N : WX_GRAY_D)[kind];
     /* 天顶往灰里和多一些、近处少一些：再糟的天气，窗的下沿也要比上头亮——天才有「往下去」的层次。 */
-    if (g) for (i = 0; i < sky.length; i++) sky[i] = cmix(sky[i], hx(g[0]), g[1] * (i === 0 ? .86 : (i === sky.length - 1 ? .72 : 1)));
-    if (kind === 'spring' && !night) sky[sky.length - 1] = cmix(sky[sky.length - 1], hx('#f9dfe5'), .55);
-    var body = BODY_COL[period], cl = CLOUD_COL[period], cw = CLOUD_WX[kind];
+    if (g) for (i = 0; i < sky.length; i++) sky[i] = cmix(sky[i], hx(g[0]), g[1] * (i === 0 ? .84 : (i === sky.length - 1 ? .70 : 1)));
+    if (kind === 'spring' && !night) sky[sky.length - 1] = cmix(sky[sky.length - 1], hx('#fadfe6'), .5);
+    var sun = SUN_COL[period];
+    var cl = CLOUD_COL[period], cw = CLOUD_WX[kind];
     var lit = hx(cl[0]), shade = hx(cl[1]);
     if (cw) { lit = hx(cw[night ? 2 : 0]); shade = hx(cw[night ? 3 : 1]); }
+    /* 云腹的影＝天色调白（云底是被天光照亮的，不是脏灰）；坏天气那几档自己带的影色再往天色里和一点。 */
+    shade = cmix(shade, sky[1], .12);                                     /* 影色跟一点此刻的天色 */
     var sunA = night ? 0 : pick(SUN_A, kind, 1);
     var star = pick({ night: 1, clear: 1, sunset: .9, spring: .9, cloudy: .5, afterrain: .75, snow: .3, fog: .2, rain: .07, storm: .04 }, kind, 1);
     return {
       kind: kind, period: period, night: night, sky: sky, stops: SKY_STOP[period],
-      lit: lit, shade: shade, glow: hx(body[0]), disc: hx(body[1]),
-      spot: cmix(hx(body[0]), [255, 255, 255], .35),                 /* 暖光斑：比光晕再淡一档 */
-      sunA: sunA, discA: sunA, glowA: sunA ? 1 : (kind === 'cloudy' ? .45 : 0),
+      lit: lit, shade: shade, halo: hx(sun.halo), disc: hx(sun.disc), core: hx(sun.core),
+      sunA: sunA, discA: sunA, glowA: sunA ? 1 : (kind === 'cloudy' ? .40 : 0),
       star: night ? star : 0,
-      ink: cmix(hx(night ? '#1a1e4a' : '#57758f'), sky[0], .25)       /* 鸟那一笔 */
+      ink: cmix(hx(night ? '#dfe4ff' : '#3f5f80'), sky[0], night ? .3 : .18)      /* 鸟那一笔 */
     };
   }
-  /* 云 sprite：圆头、平底的奶白云——扁平插画那种「软」云。
-     几个大小不一的圆叠出鼓包（中间的最高最胖、两头的矮），平底以下裁掉；
-     先整朵铺云腹的影色，再把同一组圆整体往上挪一点、只在云身里铺亮面（source-atop），
-     每个鼓包下面就各露出一片月牙影，连起来是一条云腹的影。
-     亮面与影的交界 blur 一点点（软萌，不要硬边）；按 2 倍画也按 2 倍存——画到 dpr 2 的窗上
-     差不多一比一，轮廓才是脆的（缩回 1 倍再放大会糊成一团）。
+  /* 云 sprite（2026-12-27 第三轮：用户「还不是不如最左的旧版好看」——把旧版那种多鼓包、软边、淡影的蓬松云请回来，
+     只修旧版两处毛病：云腹的影不再是脏灰（换成跟天色走的浅蓝／粉），外缘不糊成一团（只给一点点柔化）。
+     轮廓仍是一整条闭合弧线（相邻鼓包在上交点交接）：5～7 个大小不一的鼓包（远云 4 个），大鼓包偏在一侧、
+     两边一路小下去，鼓包高低错落（不是一顶圆顶加两只耳朵），鼓包叠得深连成一片。
+     上色：整朵竖向渐变——顶上近白、往下渐入影色；云腹再压一团很淡的椭圆影（source-atop，只落在云身里）；
+     最后整张柔化 1 个像素（外缘发软，像旧版，但不糊）。按 2 倍画也按 2 倍存。
      回的不只是画布，还有「有内容的那一块」（x0/y0/pw/ph 是 sprite 像素，w/h 是逻辑数）——每帧只拷这一块。 */
-  function cloudSprite(seed, lit, shade, cache) {
-    var key = seed + '|' + css(lit) + '|' + css(shade);
+  function cloudSprite(seed, lit, shade, far, cache) {
+    var key = seed + '|' + css(lit) + '|' + css(shade) + (far ? '|f' : '|n');
     if (cache[key]) return cache[key];
-    var q = rng(seed * 7331 + 71), i, j;
-    var BW = 300, BH = 140, base = 116, SS = 2;
-    var n = 3 + Math.floor(q() * 3), tall = q(), L = [], prev = null, mid, r, y, px;
+    var q = rng(seed * 7331 + 71), i;
+    var SS = 2, BW = 400, BH = 200, base = 180, R = 44 + q() * 10;
+    var n = far ? 4 : 5 + Math.floor(q() * 3), mainAt = 1 + Math.floor(q() * (n - 2)), L = [];
     for (i = 0; i < n; i++) {
-      mid = 1 - Math.abs((i + .5) / n - .5) * 2;                 /* 中间 1、两头 0 */
-      r = 18 + mid * 24 + q() * 6;                                /* 中间鼓包大、两端小 */
-      y = base - r * (.72 + mid * (.10 + tall * .28) + q() * .06);
-      px = prev ? prev.x + (prev.r + r) * (.52 + q() * .10) : 26 + r;  /* 大幅重叠，连成一片 */
-      L.push({ x: px, y: y, r: r });
-      prev = L[i];
+      var d = Math.abs(i - mainAt), end = i === 0 || i === n - 1;
+      var f = i === mainAt ? 1 : Math.max(.38, 1 - d * (.25 + q() * .04) + (q() - .5) * .04);
+      var r = R * f * (end ? .92 : 1);
+      var k = i === mainAt ? 1.0 : (end ? .76 + q() * .14 : .72 + q() * .24);     /* 高低错落：有的高有的矮 */
+      L.push({ r: r, x: 0, y: base - r * k });
     }
-    var top = base;
+    L[mainAt].x = BW / 2 + (q() - .5) * 16;
+    for (i = mainAt - 1; i >= 0; i--) L[i].x = L[i + 1].x - (L[i].r + L[i + 1].r) * (.62 + q() * .10);   /* 叠得深，连成一片 */
+    for (i = mainAt + 1; i < n; i++) L[i].x = L[i - 1].x + (L[i].r + L[i - 1].r) * (.62 + q() * .10);
+    var top = base, x0 = 0, x1 = 0;
     for (i = 0; i < n; i++) top = Math.min(top, L[i].y - L[i].r);
+    function shape(c) {                            /* 整朵云的轮廓：一条闭合弧线，从底线左端翻过每个鼓包落回底线右端 */
+      var e0 = L[0], eN = L[n - 1];
+      var dy0 = base - e0.y, dyN = base - eN.y;
+      var h0 = Math.sqrt(Math.max(0, e0.r * e0.r - dy0 * dy0)), hN = Math.sqrt(Math.max(0, eN.r * eN.r - dyN * dyN));
+      var P, Q, a0, a1;
+      x0 = e0.x - h0; x1 = eN.x + hN;
+      c.beginPath();
+      c.moveTo(x0, base);                                                 /* 左端鼓包与底线的交点 */
+      P = circX(e0, L[1]);
+      a0 = Math.atan2(dy0, -h0); a1 = Math.atan2(P.y - e0.y, P.x - e0.x);
+      if (a1 < a0) a1 += 6.2832;
+      c.arc(e0.x, e0.y, e0.r, a0, a1);                                    /* 翻上左端鼓包，到它与第二个鼓包的上交点 */
+      for (i = 1; i < n - 1; i++) {
+        P = circX(L[i - 1], L[i]); Q = circX(L[i], L[i + 1]);
+        a0 = Math.atan2(P.y - L[i].y, P.x - L[i].x); a1 = Math.atan2(Q.y - L[i].y, Q.x - L[i].x);
+        if (a1 < a0) a1 += 6.2832;
+        c.arc(L[i].x, L[i].y, L[i].r, a0, a1);                            /* 中间的鼓包：从左交点翻过顶到右交点 */
+      }
+      P = circX(L[n - 2], eN);
+      a0 = Math.atan2(P.y - eN.y, P.x - eN.x); a1 = Math.atan2(dyN, hN);
+      if (a1 < a0) a1 += 6.2832;
+      c.arc(eN.x, eN.y, eN.r, a0, a1);                                    /* 右端鼓包落回底线 */
+      c.closePath();                                                      /* 沿平底回到起点 */
+    }
     var body = mkRaw(BW * SS, BH * SS), bx = body.x;
     bx.setTransform(SS, 0, 0, SS, 0, 0);
+    shape(bx);
+    var gr = bx.createLinearGradient(0, top, 0, base);
+    gr.addColorStop(0, css(cmix(lit, [255, 255, 255], .5)));              /* 顶上近白 */
+    gr.addColorStop(.40, css(lit));
+    gr.addColorStop(.74, css(cmix(lit, shade, .42)));                     /* 往下渐入影色（软，不是一条直边） */
+    gr.addColorStop(1, css(cmix(lit, shade, .88)));
+    bx.fillStyle = gr; bx.fill();
+    /* 云腹再压一团很淡的椭圆影：只在云身里（source-atop），底下中间重一点、往两边散开 */
+    var cxm = (x0 + x1) / 2, rw = (x1 - x0) * .48, rh = Math.max(8, (base - top) * .44);
     bx.save();
-    bx.beginPath(); bx.rect(0, 0, BW, base); bx.clip();           /* 平底 */
-    function union(cx2, lift) {                                   /* 一片云：宽扁底座＋连绵鼓包；lift>0 整体上挪 */
-      var UP = lift * 22;
-      var bx0 = L[0].x - L[0].r, bx1 = prev.x + prev.r;
-      var ecx = (bx0 + bx1) / 2, erx = (bx1 - bx0) / 2 * .96, ecy = base - 12 - UP;
-      cx2.beginPath();
-      cx2.moveTo(ecx + erx, ecy);
-      cx2.ellipse(ecx, ecy, erx, 20, 0, 0, 6.2832);             /* 宽扁底座：把各鼓包下半连成一条云身 */
-      for (j = 0; j < n; j++) {
-        cx2.moveTo(L[j].x + L[j].r, L[j].y - UP);
-        cx2.arc(L[j].x, L[j].y - UP, L[j].r, 0, 6.2832);
-      }
-    }
-    union(bx, 0);
-    bx.fillStyle = css(shade); bx.fill();
-    var t = mkRaw(BW * SS, BH * SS), tx = t.x;                    /* 亮面：整体上提，底下的影就露出来了 */
-    tx.setTransform(SS, 0, 0, SS, 0, 0);
-    union(tx, .30);
-    var lg = tx.createLinearGradient(0, top - 4, 0, base);
-    lg.addColorStop(0, css(cmix(lit, [255, 255, 255], .55)));
-    lg.addColorStop(.62, css(lit));
-    lg.addColorStop(1, css(lit));
-    tx.fillStyle = lg; tx.fill();
-    var t2 = mkRaw(BW * SS, BH * SS);
-    try { t2.x.filter = 'blur(' + (1.7 * SS).toFixed(1) + 'px)'; } catch (e) {}
-    t2.x.drawImage(t.c, 0, 0);
     bx.globalCompositeOperation = 'source-atop';
-    bx.drawImage(t2.c, 0, 0, BW, BH);
-    bx.globalCompositeOperation = 'source-over';
+    bx.translate(cxm, base - rh * .15);
+    bx.scale(1, rh / rw);
+    var rg = bx.createRadialGradient(0, 0, 0, 0, 0, rw);
+    rg.addColorStop(0, css(shade, .40)); rg.addColorStop(.55, css(shade, .15)); rg.addColorStop(1, css(shade, 0));
+    bx.fillStyle = rg; bx.fillRect(-rw, -rw, rw * 2, rw * 2);
     bx.restore();
-    var x0 = Math.max(0, Math.floor(L[0].x - L[0].r) - 1), x1 = Math.min(BW, Math.ceil(prev.x + prev.r) + 1);
-    var y0 = Math.max(0, Math.floor(top) - 1);
-    return (cache[key] = { c: body.c, x0: x0 * SS, y0: y0 * SS, pw: (x1 - x0) * SS, ph: (base - y0) * SS, w: x1 - x0, h: base - y0 });
+    /* 整张柔化 1 个像素：外缘发软（旧版那种软乎，但不糊） */
+    var out = mkRaw(BW * SS, BH * SS);
+    try { out.x.filter = 'blur(' + (far ? .7 : 1.0) + 'px)'; } catch (e) {}
+    out.x.drawImage(body.c, 0, 0);
+    var y0 = Math.max(0, Math.floor(top) - 3);
+    x0 = Math.max(0, Math.floor(x0) - 3); x1 = Math.min(BW, Math.ceil(x1) + 3);
+    return (cache[key] = { c: out.c, x0: x0 * SS, y0: y0 * SS, pw: (x1 - x0) * SS, ph: (base - y0 + 3) * SS, w: x1 - x0, h: base - y0 + 3 });
   }
   function buildScene(kind, period, fallback) {
     var r = rng(((sceneSeed * 2654435761) >>> 0) + (fallback ? 97 : 3) + 1);
@@ -778,117 +808,132 @@
       birds: null, shoot: null, moonL: null, frame: 0, cost: 0, lite: false };
     var i, lowBody = period === 'morning' || period === 'dusk', right = r() < .5;
     s.lowBody = lowBody;
-    /* 日／月：清晨与傍晚又大又低（挨着窗的下沿），午后挂在上头，夜里月牙在中天偏上。
+    /* 日／月：清晨与傍晚又大又低（挨着窗的下沿），午后挂在上头偏一侧，夜里月牙在中天偏上。
        2026-12-22：窗户中间那条竖线已整条删掉（改成一整扇玻璃），日月不必再躲中缝，位置回到自由布局。 */
-    var b = s.body = { x: W * .5, y: H * .2, r: W * .082 };
-    if (period === 'morning') { b.r = W * .100; b.x = W * (.30 + r() * .40); b.y = H * (.55 + r() * .07); }
-    else if (period === 'dusk') { b.r = W * .110; b.x = W * (.30 + r() * .40); b.y = H * (.57 + r() * .07); }
-    else if (period === 'night') { b.r = W * .072; b.x = W * (right ? .64 + r() * .16 : .20 + r() * .16); b.y = H * (.12 + r() * .12); }
-    else { b.x = W * (right ? .62 + r() * .16 : .22 + r() * .16); b.y = H * (.13 + r() * .10); }
+    var b = s.body = { x: W * .5, y: H * .2, r: W * .09 };
+    if (lowBody) { b.r = W * .118; b.x = W * (.5 + (right ? .15 : -.15) + (r() - .5) * .06); b.y = H * (.585 + r() * .04); }
+    else { b.r = W * (P.night ? .078 : .088); b.x = W * (right ? .70 : .30) + (r() - .5) * W * .05; b.y = H * (.17 + r() * .05); }
     s.sunRight = b.x > W * .5;
+    s.showBody = P.night ? (kind === 'night' || kind === 'clear') : P.discA > 0;
 
-    /* ① 渐变天（静态）：天顶→半空→近处奶白；日月身后那一大片柔光烤在天里（活着的那一小圈在 paintBody 里呼吸）。 */
+    /* ① 渐变天（静态）：天顶的蓝→半空→近处奶白；日月身后那一大片柔光烤在天里（活着的那一小圈在 paintBody 里呼吸）。 */
     var sky = mkLayer(W, H, 1), sx = sky.x, g = sx.createLinearGradient(0, 0, 0, H), k;
     for (i = 0; i < P.sky.length; i++) g.addColorStop(P.stops[i], css(P.sky[i]));
     sx.fillStyle = g; sx.fillRect(0, 0, W, H);
     if (P.glowA > 0) {
       sx.save();
       sx.globalCompositeOperation = 'screen';
-      var gr = sx.createRadialGradient(b.x, b.y, 0, b.x, b.y, Math.max(W, H) * (lowBody ? .80 : .56));
-      gr.addColorStop(0, css(P.glow, (lowBody ? .48 : .40) * P.glowA));
-      gr.addColorStop(.30, css(P.glow, .15 * P.glowA));
-      gr.addColorStop(1, css(P.glow, 0));
+      var gr = sx.createRadialGradient(b.x, b.y, 0, b.x, b.y, Math.max(W, H) * (lowBody ? .82 : .60));
+      gr.addColorStop(0, css(P.halo, (lowBody ? .46 : .34) * P.glowA));
+      gr.addColorStop(.34, css(P.halo, .13 * P.glowA));
+      gr.addColorStop(1, css(P.halo, 0));
       sx.fillStyle = gr; sx.fillRect(0, 0, W, H);
       sx.restore();
     }
     s.skyL = sky;
 
-    /* ② 月牙：满月画在单独一层上，再用一枚偏开的圆 destination-out 挖掉——挖完把暗面
-       补一层极淡的地照。另起一层是为了不把光晕一起挖掉（光晕在 paintBody 里现画）。 */
-    if (P.night && (kind === 'night' || kind === 'clear')) {
+    /* ② 月牙：外圈沿满月的圆走一段、里圈沿一枚偏开的圆折回来，一笔填成月牙。不裁也不挖——
+       旧版「裁满月再 destination-out 挖」会在暗面留一圈虚点边（挖的那笔也被裁了一半）。
+       再在月牙里点三个浅浅的陨石坑（source-atop，只落在月牙里）。
+       光晕另烤一层：拿月牙自己当影子源晕开（光贴着亮的那一弯），暗面不另铺光——
+       旧版在月牙底下铺一片实心径向光，暗面被照成一枚浅盘，像多出一个圈。 */
+    if (P.night && s.showBody) {
       var side = Math.ceil(b.r * 2 + 4), ml = mkLayer(side, side, dpr), mx = ml.x, mc2 = side / 2, sd = r() < .5 ? -1 : 1;
-      mx.beginPath(); mx.arc(mc2, mc2, b.r, 0, 6.2832); mx.clip();
-      mx.fillStyle = css(P.disc);
-      mx.beginPath(); mx.arc(mc2, mc2, b.r, 0, 6.2832); mx.fill();
-      mx.globalCompositeOperation = 'destination-out';
-      mx.beginPath(); mx.arc(mc2 + b.r * .40 * sd, mc2 - b.r * .10, b.r * 1.02, 0, 6.2832); mx.fill();
+      var ox = b.r * .42 * sd, oy = -b.r * .12, R2 = b.r * 1.04, dd = Math.sqrt(ox * ox + oy * oy);
+      var aa = (b.r * b.r - R2 * R2 + dd * dd) / (2 * dd), hh = Math.sqrt(Math.max(0, b.r * b.r - aa * aa));
+      var ux = -oy / dd, uy = ox / dd;                                     /* 两圆的两个交点 */
+      var c1x = mc2 + ox * aa / dd + hh * ux, c1y = mc2 + oy * aa / dd + hh * uy, c2x = mc2 + ox * aa / dd - hh * ux, c2y = mc2 + oy * aa / dd - hh * uy;
+      var ccx = mc2 + ox, ccy = mc2 + oy;
+      var t1 = Math.atan2(c1y - mc2, c1x - mc2), t2 = Math.atan2(c2y - mc2, c2x - mc2);
+      if (t2 < t1) t2 += 6.2832;
+      if (Math.cos((t1 + t2) / 2) * ox + Math.sin((t1 + t2) / 2) * oy > 0) { var tt = t1; t1 = t2; t2 = tt + 6.2832; }   /* 外圈要走背着挖心的那半圈 */
+      var u1 = Math.atan2(c1y - ccy, c1x - ccx), u2 = Math.atan2(c2y - ccy, c2x - ccx), u1w = u1 < u2 ? u1 + 6.2832 : u1, um = (u2 + u1w) / 2;
+      var inX = ccx + R2 * Math.cos(um) - mc2, inY = ccy + R2 * Math.sin(um) - mc2;
+      mx.beginPath();
+      mx.arc(mc2, mc2, b.r, t1, t2);                                       /* 外圈：从交点 1 走到交点 2 */
+      mx.arc(ccx, ccy, R2, u2, inX * inX + inY * inY < b.r * b.r ? u1w : u1, inX * inX + inY * inY < b.r * b.r ? false : true);   /* 里圈：沿挖心的圆折回去（落在满月里的那一段） */
+      mx.closePath();
+      mx.fillStyle = css(P.disc); mx.fill();
+      mx.globalCompositeOperation = 'source-atop';
+      mx.fillStyle = 'rgba(236,205,120,.55)';
+      mx.beginPath(); mx.arc(mc2 - b.r * .50 * sd, mc2 + b.r * .30, b.r * .13, 0, 6.2832); mx.fill();
+      mx.beginPath(); mx.arc(mc2 - b.r * .22 * sd, mc2 + b.r * .66, b.r * .09, 0, 6.2832); mx.fill();
+      mx.beginPath(); mx.arc(mc2 - b.r * .62 * sd, mc2 - b.r * .26, b.r * .07, 0, 6.2832); mx.fill();
       mx.globalCompositeOperation = 'source-over';
-      mx.fillStyle = 'rgba(214,214,240,.16)';
-      mx.beginPath(); mx.arc(mc2 + b.r * .40 * sd, mc2 - b.r * .10, b.r * 1.02, 0, 6.2832); mx.fill();
       s.moonL = ml;
+      var pad2 = Math.ceil(b.r * 4.2), mg = mkLayer(pad2 * 2, pad2 * 2, dpr);
+      mg.x.shadowColor = css(P.halo, .62);
+      mg.x.shadowBlur = b.r * 1.25 * dpr;              /* shadowBlur 不吃 ctx 变换，要自己乘 dpr */
+      mg.x.drawImage(ml.c, pad2 - side / 2, pad2 - side / 2, side, side);
+      s.moonG = mg;
     }
-    s.showBody = P.night ? !!s.moonL : P.discA > 0;
 
-    /* ③ 云：按天气给几张；远的更小更淡更慢（往天色里和一点＝离得远），近的又大又白跑在前头。
-       起手两件事：别把太阳／月亮盖住（日月在上面，近云就全待在它下面；日落挨着窗下沿，云就全待在它上面），
-       云和云也别叠成一团——挑十次，挑不着就随它（云飘过太阳本来就好看）。 */
-    var plan = CLOUD_PLAN[kind] || [2, 1], dir = r() < .5 ? 1 : -1;
+    /* ③ 云：按槽位排。槽位＝[竖向锚点, 锚点位置, 宽, 横向位置]：b＝云底贴在这条线上、m＝云心在这条线上。
+       日月挂上头（午后／夜里）：大云在另一侧下方、中云在日月正下方、小云右下角、第四朵近云左上，远云点在空档里；
+       日月又大又低（清晨／傍晚）：云全在它上头，底下只留矮的。日月在哪一边，整张就照着镜子排。
+       离日月近的云，云身往暖里和一点（被照亮的那一面）；远的更小更淡更慢（往天色里和一点＝离得远）。 */
+    var plan = CLOUD_PLAN[kind] || [2, 1], mirror = b.x < W * .5;
+    var nearS = lowBody ? [['b', .36, .56, .30], ['m', .34, .42, .80], ['b', .96, .40, .26], ['b', .96, .30, .78]]
+                        : [['b', .88, .62, .30], ['m', .47, .44, .70], ['b', .96, .36, .80], ['m', .20, .34, .26]];
+    var farS = lowBody ? [['m', .38, .18, .16], ['m', .12, .14, .86], ['m', .52, .12, .92], ['m', .22, .11, .50]]
+                       : [['m', .37, .20, .28], ['m', .10, .15, .44], ['m', .70, .13, .71], ['m', .33, .11, .10]];
     var speed = kind === 'storm' ? 2.6 : (kind === 'rain' ? 1.5 : (wxType === 'wind' ? 2.4 : 1));
-    var farLit = cmix(P.lit, P.sky[1], .22), farShade = cmix(P.shade, P.sky[1], .30), cache = {};
-    var bx0 = b.x - b.r * 1.9, bx1 = b.x + b.r * 1.9, by0 = b.y - b.r * 1.9, by1 = b.y + b.r * 1.9;
+    var dir = r() < .5 ? 1 : -1, cache = {};
+    var farLit = cmix(P.lit, P.sky[1], .34), farShade = cmix(P.shade, P.sky[1], .40);
+    /* 日月的留空：给 1.9 倍半径的一块（去掉云的起伏），槽位本来就避开它，万一随机偏进去了就推开。 */
+    var m = b.r * 1.9 - 10, kx0 = b.x - m, kx1 = b.x + m, ky0 = b.y - m, ky1 = b.y + m;
     for (i = 0; i < plan[0] + plan[1]; i++) {
-      var far = i >= plan[0];
-      var cw = W * (far ? .22 + r() * .13 : .36 + r() * .24);
-      var spr = cloudSprite(1 + Math.floor(r() * 7), far ? farLit : P.lit, far ? farShade : P.shade, cache);
-      var ch = spr.h * cw / spr.w;
-      var yTop = far ? H * .05 : (lowBody ? H * .06 : Math.max(H * .30, s.showBody ? by1 : 0));
-      var yBot = Math.max(yTop, Math.min((far ? H * .58 : H * .88) - ch, s.showBody && (lowBody || far) ? by0 - ch : H));
-      var cy = yTop, cx = 0, k3, k4, bad, ox, oy, o;
-      for (k3 = 0; k3 < 10; k3++) {
-        cx = -cw * .3 + r() * (W - cw * .4);
-        cy = yTop + r() * Math.max(2, yBot - yTop);
-        bad = s.showBody && !(cx + cw < bx0 || cx > bx1) && !(cy + ch < by0 || cy > by1);
-        for (k4 = 0; k4 < s.clouds.length && !bad; k4++) {
-          o = s.clouds[k4];
-          if (o.far !== far) continue;
-          ox = Math.min(cx + cw, o.x + o.w) - Math.max(cx, o.x);
-          oy = Math.min(cy + ch, o.y + o.h) - Math.max(cy, o.y);
-          if (ox > Math.min(cw, o.w) * .34 && oy > Math.min(ch, o.h) * .34) bad = true;
-        }
-        if (!bad) break;
+      var far = i >= plan[0], slots = far ? farS : nearS, sl = slots[i % plan[far ? 1 : 0] % slots.length];
+      var cw = W * sl[2] * (.90 + r() * .20);
+      var cx = W * (mirror ? 1 - sl[3] : sl[3]) + (r() - .5) * W * .07;
+      var nearSun = s.showBody && !P.night && Math.abs(cx - b.x) < W * .45 && Math.abs(H * sl[1] - b.y) < H * .45;
+      var spr = cloudSprite(1 + Math.floor(r() * 7), far ? farLit : (nearSun ? cmix(P.lit, P.core, .30) : P.lit), far ? farShade : P.shade, far, cache);
+      var ch = spr.h * cw / spr.w, ay = H * (sl[1] + (r() - .5) * .04), cy = sl[0] === 'b' ? ay - ch / 2 : ay;
+      if (s.showBody && !(cx + cw / 2 < kx0 || cx - cw / 2 > kx1) && !(cy + ch / 2 < ky0 || cy - ch / 2 > ky1)) {
+        if (ky0 - ch >= 0 && cy > b.y) cy = ky0 - ch / 2 - 2;
+        else if (ky1 + ch <= H) cy = ky1 + ch / 2 + 2;
+        else cx = cx < b.x ? kx0 - cw / 2 - 2 : kx1 + cw / 2 + 2;
       }
-      if (bad && s.showBody) {                              /* 十次都没挑着：按日月的上下左右硬塞到一侧 */
-        if (by0 - ch >= yTop) cy = yTop;
-        else if (by1 <= (far ? H * .58 : H * .88) - ch) cy = by1 + 2;
-        else cx = bx0 >= W - bx1 ? bx0 - cw - 2 : bx1 + 2;
-      }
-      s.clouds.push({ spr: spr, far: far, x: cx, y: cy, w: cw, h: ch,
-        v: (far ? 7 + r() * 4 : 16 + r() * 10) * speed * dir,
-        a: pick({ night: .94, fog: .55 }, kind, 1) * (far ? .88 : 1), ph: r() * 6.2832, bob: far ? 1.5 : 3 });
+      s.clouds.push({ spr: spr, far: far, x: cx - cw / 2, y: cy - ch / 2, w: cw, h: ch,
+        v: (far ? 4 + r() * 3 : 9 + r() * 6) * speed * dir,
+        a: pick({ night: .94, fog: .55 }, kind, 1) * (far ? .96 : 1), ph: r() * 6.2832, bob: far ? 1.2 : 2.4 });
     }
-    /* 暖光斑：晴天、日落、春日、雨后、多云才有的几团淡黄，慢慢往上飘——「一点阳光」。 */
+    /* 暖光斑：晴天、日落、春日、雨后、多云才有的几团淡黄，围着日月慢慢往上飘——「一点阳光」。 */
     if (!P.night && P.glowA > 0) {
       var sn2 = kind === 'clear' ? 4 : 3;
       for (i = 0; i < sn2; i++)
-        s.spots.push({ x: r() * W, y: H * (.18 + r() * .68), r: W * (.11 + r() * .13), v: 5 + r() * 8, ph: r() * 6.2832, a: (.10 + r() * .09) * P.glowA });
+        s.spots.push({ x: b.x + (r() - .5) * W * .9, y: Math.max(H * .14, Math.min(H * .84, b.y + (r() - .3) * H * .6)), r: W * (.035 + r() * .035), v: 4 + r() * 6, ph: r() * 6.2832, a: (.12 + r() * .10) * P.glowA });
       s.spotL = mkLayer(64, 64, 1);
       var sg = s.spotL.x.createRadialGradient(32, 32, 2, 32, 32, 31);
-      sg.addColorStop(0, css(P.spot, .85)); sg.addColorStop(.55, css(P.spot, .34)); sg.addColorStop(1, css(P.spot, 0));
+      sg.addColorStop(0, css(P.halo, .9)); sg.addColorStop(.55, css(P.halo, .40)); sg.addColorStop(1, css(P.halo, 0));
       s.spotL.x.fillStyle = sg; s.spotL.x.fillRect(0, 0, 64, 64);
     }
-    /* 星：夜里撒一把小星，越靠天顶越亮；另有几颗四角的大星一眨一眨。 */
+    /* 星：夜里撒一把小星（多数很小、一成半中等个头），越靠天顶越亮；另有几颗四角的大星一眨一眨。 */
     if (P.night) {
-      var sn = Math.round((70 + r() * 40) * P.star), syMax = H * .82;
+      var sn = Math.round((70 + r() * 40) * P.star), syMax = H * .86;
       for (i = 0; i < sn; i++) {
-        var sy = Math.pow(r(), 1.25) * syMax;
-        s.stars.push({ x: r() * W, y: sy, r: .45 + Math.pow(r(), 2.2) * 1.0, b: .5 + .5 * (1 - sy / syMax), ph: r() * 6.2832, sp: .9 + r() * 1.6, big: false });
+        var sy = Math.pow(r(), 1.2) * syMax, mid = r() < .14;
+        s.stars.push({ x: r() * W, y: sy, r: mid ? 1.15 + r() * .55 : .35 + Math.pow(r(), 1.8) * .75, b: .5 + .5 * (1 - sy / syMax), ph: r() * 6.2832, sp: .9 + r() * 1.6, big: false });
       }
       if (P.star > .3) {
         s.starL = mkLayer(32, 32, 2);
         var kx = s.starL.x;
-        kx.fillStyle = '#ffffff';
+        kx.fillStyle = '#fffbe8';
         kx.beginPath(); kx.moveTo(16, 1);
         kx.quadraticCurveTo(17.6, 14.4, 31, 16); kx.quadraticCurveTo(17.6, 17.6, 16, 31);
         kx.quadraticCurveTo(14.4, 17.6, 1, 16); kx.quadraticCurveTo(14.4, 14.4, 16, 1);
         kx.fill();
-        for (i = 0; i < 7; i++) s.stars.push({ x: r() * W, y: r() * H * .62, r: 2.6 + r() * 1.8, b: .9, ph: r() * 6.2832, sp: .7 + r() * .9, big: true });
+        for (i = 0; i < 7; i++) s.stars.push({ x: r() * W, y: r() * H * .70, r: 2.4 + r() * 1.6, b: .9, ph: r() * 6.2832, sp: .7 + r() * .9, big: true });
       }
     }
-    /* 鸟群：白天、不糟的天气才掠过一队（小小几笔，给一点生活气息）。 */
+    /* 鸟群：白天、不糟的天气才掠过一队（小小几笔，给一点生活气息）。只走顶上那条带——
+       日月挂上头时走另一侧，日月又大又低（大云占着左上）时走右上；不从日月身上过。 */
     if (!P.night && kind !== 'rain' && kind !== 'storm' && kind !== 'fog' && kind !== 'snow' && r() < (kind === 'clear' || kind === 'spring' || kind === 'afterrain' ? .6 : .3)) {
       var bn = 3 + Math.floor(r() * 3), list = [], dr = r() < .5 ? 1 : -1;
-      for (i = 0; i < bn; i++) list.push({ dx: -i * (8 + r() * 5) * dr, dy: (i % 2 ? -1 : 1) * i * (2.5 + r() * 2), s: (2.6 + r() * 1.4) * Math.max(.8, W / 370), ph: r() * 6.2832 });
-      s.birds = { x: W * (.22 + r() * .56), y: H * (.13 + r() * .15), vx: dr * (16 + r() * 8), list: list };
+      for (i = 0; i < bn; i++) list.push({ dx: -i * (8 + r() * 5) * dr, dy: (i % 2 ? -1 : 1) * i * (2.5 + r() * 2), s: (2.8 + r() * 1.4) * Math.max(.8, W / 370), ph: r() * 6.2832 });
+      var bx2 = W * (lowBody ? .56 + r() * .36 : .08 + r() * .36);
+      if (mirror) bx2 = W - bx2;
+      s.birds = { x: bx2, y: H * (.07 + r() * .13), vx: dr * (16 + r() * 8), list: list };
     }
     /* 薄纱：雾天四道横着慢慢挪的奶白纱。 */
     if (kind === 'fog') {
@@ -1041,33 +1086,49 @@
       x.beginPath(); x.moveTo(tx, ty); x.lineTo(hx2, hy2); x.stroke();
     }
   }
+  /* 日月。月亮：奶白月牙（自带陨石坑）＋一圈冷白柔光。太阳：一大片奶油色光晕（四档顺滑渐开、慢慢呼吸）
+     ＋一轮「亮心→暖边」的实色圆——亮心居中，不要偏心高光（像球），也不要外面那圈发暗的环（像荷包蛋）。 */
   function paintBody(x, s, t) {
-    var P = s.P, b = s.body, breath = .92 + .08 * Math.sin(t * 1.2);
+    var P = s.P, b = s.body, breath = .94 + .06 * Math.sin(t * 1.1);
     if (P.night) {
       if (!s.moonL) return;
-      var pad = b.r * 4.2;
-      var hg = x.createRadialGradient(b.x, b.y, b.r, b.x, b.y, pad);
-      hg.addColorStop(0, 'rgba(224,228,252,' + (.30 * breath).toFixed(3) + ')');
-      hg.addColorStop(1, 'rgba(200,206,246,0)');
-      x.fillStyle = hg; x.fillRect(b.x - pad, b.y - pad, pad * 2, pad * 2);
+      var pad = s.moonG ? s.moonG.w / 2 : 0;          /* 光贴着亮的那一弯呼吸；暗面透出的是天 */
+      if (s.moonG) {
+        x.globalAlpha = .72 + .28 * breath;
+        x.drawImage(s.moonG.c, b.x - pad, b.y - pad, pad * 2, pad * 2);
+        x.globalAlpha = 1;
+      }
       x.drawImage(s.moonL.c, b.x - s.moonL.w / 2, b.y - s.moonL.h / 2, s.moonL.w, s.moonL.h);
       return;
     }
     if (!P.discA) return;
-    /* 太阳：一轮淡黄的圆＋外面一圈平平的柔光环＋一大片呼吸的光晕（大片的那一层烤在 skyL 里）。 */
-    var core = b.r * (s.lowBody ? 4.0 : 3.2) * breath;
+    var core = b.r * 4.4 * breath, i;
+    /* 几道很淡的细长光线：从轮心放出去，隔着光晕看只是「那边天亮了一点」；角度基本不动，只在很慢地呼吸 */
+    if (s.kind !== 'cloudy') {
+      var RL = Math.max(W, H) * 1.3, rw = .034 + .010 * Math.sin(t * .4);
+      x.save();
+      x.translate(b.x, b.y);
+      x.rotate(.38);
+      x.fillStyle = css(P.halo, s.lowBody ? .085 : .055);
+      for (i = 0; i < 8; i++) {
+        var an = i * 6.2832 / 8;
+        x.beginPath(); x.moveTo(0, 0);
+        x.lineTo(Math.cos(an - rw) * RL, Math.sin(an - rw) * RL);
+        x.lineTo(Math.cos(an + rw) * RL, Math.sin(an + rw) * RL);
+        x.closePath(); x.fill();
+      }
+      x.restore();
+    }
     var cg = x.createRadialGradient(b.x, b.y, b.r * .6, b.x, b.y, core);
-    cg.addColorStop(0, css(P.glow, .44)); cg.addColorStop(1, css(P.glow, 0));
+    cg.addColorStop(0, css(P.halo, .55)); cg.addColorStop(.22, css(P.halo, .28)); cg.addColorStop(.55, css(P.halo, .09)); cg.addColorStop(1, css(P.halo, 0));
     x.fillStyle = cg; x.fillRect(b.x - core, b.y - core, core * 2, core * 2);
-    x.fillStyle = css(P.glow, .30);
-    x.beginPath(); x.arc(b.x, b.y, b.r * 1.42, 0, 6.2832); x.fill();
-    var dg = x.createRadialGradient(b.x - b.r * .2, b.y - b.r * .2, 0, b.x, b.y, b.r);
-    dg.addColorStop(0, css(cmix(P.disc, [255, 255, 255], .6))); dg.addColorStop(1, css(P.disc));
+    var dg = x.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);          /* 亮心居中；轮身外缘往光晕里化一点，不要硬边圆片 */
+    dg.addColorStop(0, css(P.core)); dg.addColorStop(.5, css(P.disc)); dg.addColorStop(1, css(cmix(P.disc, P.halo, .3)));
     x.fillStyle = dg; x.beginPath(); x.arc(b.x, b.y, b.r, 0, 6.2832); x.fill();
   }
   function paintRainbow(x, s, t) {
     var cols = ['#f3bcbc', '#f6d3ae', '#f4ecb6', '#c6e5c9', '#bcdcef', '#d5c9ec'];
-    var a = Math.min(1, t / 1.4) * .22 * (.82 + .18 * Math.sin(t * .7)), R = W * .62, cx = W * .5, cy = H * .80, i, k;
+    var a = Math.min(1, t / 1.4) * .26 * (.82 + .18 * Math.sin(t * .7)), R = W * .62, cx = W * .5, cy = H * .80, i, k;
     x.save();
     x.lineCap = 'round';
     for (k = 0; k < 2; k++) {                      /* 两遍由宽到窄叠出柔边 */
@@ -1082,8 +1143,8 @@
   }
   function paintBirds(x, s, t) {
     var bd = s.birds, i, o, flap, wy;
-    x.strokeStyle = css(s.P.ink, .62);
-    x.lineWidth = 1.1; x.lineCap = 'round';
+    x.strokeStyle = css(s.P.ink, .70);
+    x.lineWidth = 1.25; x.lineCap = 'round';
     for (i = 0; i < bd.list.length; i++) {
       o = bd.list[i];
       flap = Math.sin(t * 11 + o.ph);

@@ -140,6 +140,26 @@ function ok(name, cond, extra) {
     }
     await sleep(450);
 
+    /* 夜里 23 点之后进页会弹「夜间免打扰」确认框（.confirm），定时通知会弹浮光横幅（.fg-stack .fg，
+       z 80）——两者都会盖住顶栏吃掉真鼠标点击；与 _smoke_mail_back / _smoke_lib_drawer_visible
+       的 sweep 同口径先关掉（选「先不用」+ 摘横幅），量具不随钟点／定时器变红。 */
+    const dismissDnd = async () => {
+      for (let i = 0; i < 25; i++) {
+        const dnd = await ev(`(function(){
+          var c = document.querySelector('.confirm');
+          var did = 0;
+          if (c && c.querySelector('h3') && /夜里免打扰/.test(c.querySelector('h3').textContent)) {
+            var x = c.querySelector('[data-r="0"]'); if (x) x.click(); else c.remove();
+            did = 1;
+          }
+          document.querySelectorAll('.fg-stack .fg').forEach(function(f){ f.remove(); });
+          return did;
+        })()`).catch(() => 0);
+        if (dnd) { await sleep(200); return; }
+        await sleep(120);
+      }
+    };
+
     /* 造数据 */
     await ev(`
       (function(){
@@ -186,6 +206,7 @@ function ok(name, cond, extra) {
       await sleep(100);
     }
     await sleep(300);
+    await dismissDnd();
     await clickAt('[data-act="search"]');
     const opened = await ev(snap);
     ok('搜索条显形 + 聚焦', opened.hidden === false && opened.focused === true, JSON.stringify({ hidden: opened.hidden, focused: opened.focused }));
@@ -218,6 +239,7 @@ function ok(name, cond, extra) {
       /verifySearchSoon\(\)/.test(searchBlock), 'block=' + searchBlock.length);
     /* B1: 终态 input 带 isComposing=true（有些安卓输入法终态仍标 composing）
        —— 不跑（防甩光标口径不变），st.q 不动。 */
+    await dismissDnd();
     await clickAt('[data-act="search"]');
     await ev(`(function(){
       var i = document.querySelector('#libSearchInput');
@@ -376,6 +398,7 @@ function ok(name, cond, extra) {
       await sleep(100);
     }
     await sleep(300);
+    await dismissDnd();
     await ev(`(function(){
       var i = document.querySelector('#libSearchInput');
       document.querySelector('[data-act="search"]').click();

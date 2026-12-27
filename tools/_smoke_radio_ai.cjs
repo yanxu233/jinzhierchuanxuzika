@@ -256,24 +256,25 @@ function aiChainOK(src) {
     })()`));
     /* v509 视觉：AI 卡有玻璃承托、按钮不再纯灰也不再 opacity:.5、徽标待接通 */
     const visualProbe = `(function(){
-      var box=document.querySelector('#rdAiBox'), g=document.querySelector('#rdAiGen'), b=document.querySelector('#rdAiBadge');
+      var box=document.querySelector('.rd-listcard'), g=document.querySelector('#rdAiGen'), b=document.querySelector('#rdAiBadge');
       var bs=getComputedStyle(box), gs=getComputedStyle(g);
       function lum(c){var m=(c||'').match(/[\\d.]+/g);if(!m||m.length<3)return -1;return (+m[0])*0.299+(+m[1])*0.587+(+m[2])*0.114;}
       return JSON.stringify({
-        cardBg:bs.backgroundColor, cardRadius:bs.borderRadius,
+        cardBg:bs.backgroundColor, cardRadius:bs.borderRadius, inCard:!!document.querySelector('#rdAiBox').closest('.rd-listcard'),
         btnBg:gs.backgroundColor, btnFg:gs.color, btnOpacity:gs.opacity, btnH:g.getBoundingClientRect().height,
         badge:b.textContent, badgeOn:b.classList.contains('on'),
         contrast:Math.abs(lum(gs.backgroundColor)-lum(gs.color))
       });
     })()`;
     const vOff = JSON.parse(await ev(visualProbe));
-    ok('视觉：AI 卡玻璃承托（16px 圆角 + 非透底），按钮不灰掉（opacity=1、非 #f4f4f5、≥44px）',
-      vOff.cardBg !== 'rgba(0, 0, 0, 0)' && vOff.cardRadius === '16px' &&
+    /* v551（2026-12-27 重排）：主播现写不再是单独一张卡，收进「今日节目单」卡头下——玻璃承托量外面那张卡 */
+    ok('视觉：主播现写收在节目单卡里（20px 圆角 + 非透底），按钮不灰掉（opacity=1、非 #f4f4f5、≥44px）',
+      vOff.inCard && vOff.cardBg !== 'rgba(0, 0, 0, 0)' && vOff.cardRadius === '20px' &&
       vOff.btnOpacity === '1' && vOff.btnBg !== 'rgb(244, 244, 245)' && vOff.btnH >= 44 &&
       vOff.badge === '待接通' && !vOff.badgeOn, JSON.stringify(vOff));
     /* 反向对照：注入旧纯灰 + opacity:.5 规则，视觉判据必须抓出 */
     await ev(`(function(){var s=document.createElement('style');s.id='__oldAiStyle';s.textContent=
-      '.rd-page .rd-aibox{background:transparent!important;border:0!important}' +
+      '.rd-listcard{background:transparent!important;border:0!important}' +
       '.rd-page .rd-airow #rdAiGen{background:var(--tint)!important;opacity:.5!important}';
       document.head.appendChild(s);return 1})()`);
     const vRev = JSON.parse(await ev(visualProbe));

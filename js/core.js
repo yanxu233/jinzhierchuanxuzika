@@ -3973,8 +3973,8 @@
     { id: 'quote',     group: 'manner',     name: '引用你的话',         desc: '回话挂上一句引用（多半是你的，偶尔他自己的）', go: { p: 'rp', tab: 'chat', a: 'TA 的语气' }, key: '' },
     { id: 'recall',    group: 'manner',     name: 'TA 撤回又补发',     desc: '发出的话有时撤了再补',           go: { p: 'rp', tab: 'chat', a: 'TA 的语气' }, key: '' },
     { id: 'poke',      group: 'manner',     name: '用拍一拍代替回话',   desc: '这一轮不写字，拍你一下',         go: { p: 'rp', tab: 'chat', a: '拍一拍' }, key: '' },
-    { id: 'mediaWhole',group: 'manner',     name: '整条换成图或语音',   desc: '回话偶尔是表情包／图片／语音',   go: { p: 'rp', tab: 'chat', a: 'TA 发什么' }, key: '' },
-    { id: 'kaomoji',   group: 'manner',     name: '正文后附颜文字',     desc: '说完一句再附一张颜文字',         go: { p: 'rp', tab: 'chat', a: 'TA 发什么' }, key: '' },
+    { id: 'mediaWhole',group: 'manner',     name: '整条换成图、语音或表情', desc: '回话偶尔是表情包／图片／语音／emoji／颜文字', go: { p: 'rp', tab: 'chat', a: 'TA 发什么' }, key: '' },
+    { id: 'kaomoji',   group: 'manner',     name: '颜文字',             desc: 'TA 发颜文字（正文后附，或整条换成一张）', go: { p: 'rp', tab: 'chat', a: 'TA 发什么' }, key: '' },
     { id: 'attach',    group: 'manner',     name: '文字气泡附带图片',   desc: '字照说，气泡下面跟几张图',       go: { p: 'rp', tab: 'chat', a: 'TA 发什么' }, key: 'tsOn' },
     { id: 'stkFav',    group: 'manner',     name: '自动收进表情架子',   desc: '用过的表情记进【喜欢】',         go: { p: 'rp', tab: 'chat', a: '表情收纳' }, key: '' },
 
@@ -7248,6 +7248,19 @@
     return p ? p.card : '';
   };
 
+  /* 老档没有 kaoProb（2026-12-28 补）：如果此前已把表情包 / 图片 / 语音 / emoji /
+     正文后附颜文字的概率都填成 0（整类媒体已经关掉），升级后别凭空按新出厂 4%
+     冒出整条颜文字；其余老档（没刻意全关）照常按 4% 兜底。 */
+  function legacyKaoProbOff(s) {
+    if (!s) return false;
+    if (s.kaoProb != null && s.kaoProb !== '') return false;
+    var keys = ['stickerProb', 'imageProb', 'voiceProb', 'emojiProb', 'kaomojiProb'];
+    for (var i = 0; i < keys.length; i++) {
+      var v = s[keys[i]];
+      if (v == null || v === '' || Number(v) !== 0) return false;
+    }
+    return true;
+  }
   /* TA 发 emoji／颜文字 这一条长什么样（2026-12-24 为 emoji，2026-12-27 与颜文字统一）：
      整条换成一张卡（kind:'sticker'，小气泡里按对应类排版；cat 不传＝emoji），
      再按 settings.bigEmojiMode / bigEmojiProb（按人各记，emoji 与颜文字共用）定大小：
@@ -7290,6 +7303,7 @@
     function hit(k, def, gate) {
       /* 权限中心的总闸在掷签之前：关掉时一颗骰子都不掷，概率原样留着。 */
       if (gate && !XZ.permOn(gate, cid)) return false;
+      if (k === 'kaoProb' && legacyKaoProbOff(s)) return false;
       var v = s[k];
       var p = v == null ? def : Math.max(0, Math.min(100, Math.round(+v || 0)));
       return p > 0 && Math.random() * 100 < p;
@@ -7322,7 +7336,9 @@
     }
     if (stkOn && hit('emojiProb', 8, 'mediaWhole') && (t = textOf('emoji')))
       return taEmojiMed(t, s);
-    if (stkOn && hit('kaoProb', 4, 'mediaWhole') && (t = textOf('颜文字')))
+    /* 整条换成颜文字也是「颜文字」权限的一部分（关掉它＝TA 不再发任何颜文字）：
+       原先那枚权限只管正文后附，整条换成若绕过它，关了权限仍会冒出颜文字。 */
+    if (stkOn && XZ.permOn('kaomoji', cid) && hit('kaoProb', 4, 'mediaWhole') && (t = textOf('颜文字')))
       return taEmojiMed(t, s, '颜文字');
     if (hit('kaomojiProb', 5, 'kaomoji') && (t = textOf('颜文字')) && text)
       return { text: XZ.joinCards([text, t.card], false, cid), extra: null, label: XZ.joinCards([text, t.card], false, cid),
@@ -7371,8 +7387,8 @@
       return taEmojiMed(t, s2);
     /* 颜文字同口径兜底：kaoProb 显式填 0 才不发，非 0 不额外掷概率。 */
     var kp2 = s2 && s2.kaoProb;
-    var kaoOff = kp2 != null && kp2 !== '' && Math.round(+kp2 || 0) <= 0;
-    if (stkOn2 && !kaoOff && (t = textOf('颜文字')))
+    var kaoOff = (kp2 != null && kp2 !== '' && Math.round(+kp2 || 0) <= 0) || legacyKaoProbOff(s2);
+    if (stkOn2 && !kaoOff && XZ.permOn('kaomoji', who) && (t = textOf('颜文字')))
       return taEmojiMed(t, s2, '颜文字');
     return null;
   };
@@ -8824,12 +8840,13 @@
   /* 那口钟。页面每 30 秒叫一次（app.js 的 boot 里起），刷新后第一次叫也走这里：
        ① 每一位各一条钟，没有排期 → 只排一个未来时刻，当场不投（不然一进站先来一封信，像 bug）；
        ② 到点 → 过四道闸（开关 / 每日额度 / 掷概率 / 库里有卡）→ 写一封；
-          过点太久（后台冻结、关页面）＝过期，只重排不补发（言字卡 _SCHED_GRACE_MS 同口径）；
+          过点（后台冻结、关页面回来）照常到点兑现：只掷一次、最多写一封，随即重排
+          ——iOS 主屏 PWA 没有后台定时器，靠这一条保证「到点的那封」回前台时补上
+          （与 asTick 2026-12-27 同一口径）；
        ③ 回信那只钟到点 → 组装一封回信（planLetter 里已含引用与提及），
           **不等宽限**：那是「你寄出那封的答复」，离开期间到点也照递（言字卡 #1083）。
      返回这一拍做了什么，量具与面板都用得上：
-       { wrote:'proactive'|'reply'|'', reason:'scheduled'|'off'|'night'|'daily'|'miss'|'empty'|'stale'|'' } */
-  var MAIL_GRACE = 3 * 60000;   // 主动信过期宽限：过点超过 3 分钟就不补发
+       { wrote:'proactive'|'reply'|'', reason:'scheduled'|'off'|'night'|'daily'|'miss'|'empty'|'' } */
 
   XZ.mailTick = function (opts) {
     if (!XZ.data || !XZ.data.settings) return { wrote: '', reason: '' };
@@ -8860,13 +8877,9 @@
         continue;
       }
       if (now < at) continue;
-      if (now - at > MAIL_GRACE) {
-        /* 过期不补发：重新排期（后台冻结回来一口气收到三封才像 bug） */
-        XZ.data.mailAt[who] = now + mailGap(who);
-        dirty = true;
-        res.reason = res.reason || 'stale';
-        continue;
-      }
+      /* 到点兑现（2026-12-27，与 asTick 同一口径）：过点的钟不再按 MAIL_GRACE 丢弃，
+         iOS 主屏切后台回来时照常走下面的夜间/关闭/额度/概率闸，只掷一次、最多写一封，
+         随后重排到未来；夜里/关闭/额度满仍只重排不补。 */
       /* 夜间免打扰（2026-11-20）：只拦【TA 主动】这一支——夜里到点的信让过去，
          钟往后排不补发；下面 ② 的回信不归它管（你寄出的信照常到）。 */
       if (XZ.nightOn && XZ.nightOn()) {
@@ -9945,12 +9958,8 @@
         return;
       }
       if (now < b.peekNextAt) return;
-      if (now - b.peekNextAt > MAIL_GRACE) {
-        b.peekNextAt = now + watchGap(c);
-        dirty = true;
-        res.reason = res.reason || 'stale';
-        return;
-      }
+      /* 到点兑现（2026-12-27，与 asTick 同一口径）：露相窗到点不再按 MAIL_GRACE 丢弃，
+         iOS 主屏切后台回来照常开窗（每拍仍最多开 2 位）并把下一次排到未来。 */
       if (started >= 2) return;
       /* 到点就露相：不再掷「这次要不要看」的概率（2026-12-04）。
          监视是全天常驻的，露相窗只是它偶尔露出来的那一截。 */
@@ -10051,8 +10060,9 @@
      「当前用的」永远镜像在联系人本体上（contacts[i].avatar/name）——
      老渲染零迁移；池子里的真图只存本机（idb: 钥匙），data 里不放 base64。
      钟走 asTick 同骨架：data.deco[cid].nextAt 存绝对时刻，首拍只排期、
-     过点超 3 分钟（MAIL_GRACE）只重排不补发；到点掷 settings.deco.pct，
-     中了从「开了权限、且至少有两个选择」的项里挑一样换，聊天里落一行 system。
+     过点照常兑现（只掷一次、最多换一样再重排，2026-12-27 与 asTick 同口径）；
+     到点掷 settings.deco.pct，中了从「开了权限、且至少有两个选择」的项里挑一样换，
+     聊天里落一行 system。
      气泡只挑 LOOK 色板（聊天美化那份，索引顺序锁死）——别引入新色相（红线 #5）。 */
   /* 装扮池不设张数上限（2026-11-28 用户口径「不要上限 12 张」）：旧的 XZ.DECO_MAX=12
      连常量带裁剪一起撤了。真图只留 IDB 钥匙，写不进的那张自己跳过，不再按固定数丢旧图。 */
@@ -10679,13 +10689,8 @@
         continue;
       }
       if (now < at) continue;
-      if (now - at > MAIL_GRACE) {
-        /* 过期不补：回来一口气换三样才像 bug。 */
-        d.nextAt = now + decoGap(who);
-        dirty = true;
-        res.reason = res.reason || 'stale';
-        continue;
-      }
+      /* 到点兑现（2026-12-27，与 asTick 同一口径）：过点的钟不再按 MAIL_GRACE 丢弃，
+         iOS 主屏切后台回来照常走夜间/关闭/概率闸，只掷一次、最多换一样，随即重排。 */
       /* 夜间免打扰（2026-11-20）：换装本身不响，但它会往聊天里落一行
          「TA 换了…」的系统行——那也是 TA 主动的动静，夜里让过去，钟往后排。 */
       if (XZ.nightOn && XZ.nightOn()) {
@@ -17665,7 +17670,7 @@
   function takeoutAutoGap(c) {
     return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
   }
-  /* 这一拍做了什么：{ ordered:cid|'', reason:'scheduled'|'night'|'off'|'daily'|'busy'|'miss'|'empty'|'stale'|'' }
+  /* 这一拍做了什么：{ ordered:cid|'', reason:'scheduled'|'night'|'off'|'daily'|'busy'|'miss'|'empty'|'' }
      app.js 的 boot 与 30 秒一拍都叫它（含隐藏那一拍，跟 takeoutSettleAll 同族——
      送饭是到点兑现的事，不等人盯不盯着屏幕）。 */
   XZ.takeoutAutoTick = function () {
@@ -17686,13 +17691,8 @@
         continue;
       }
       if (now < at) continue;
-      if (now - at > MAIL_GRACE) {
-        /* 关了一整天回来不补一串：只重排下一次。 */
-        root.at[who] = now + takeoutAutoGap(c);
-        dirty = true;
-        res.reason = res.reason || 'stale';
-        continue;
-      }
+      /* 到点兑现（2026-12-27，与 asTick 同一口径）：过点的钟不再按 MAIL_GRACE 丢弃，
+         iOS 主屏切后台回来照常走夜间/权限/额度/概率闸，只掷一次、最多下一单，随即重排。 */
       /* 夜里不送饭：这一轮让过去，钟往后排，不攒账。 */
       if (XZ.nightOn && XZ.nightOn()) {
         root.at[who] = now + takeoutAutoGap(c);

@@ -164,10 +164,11 @@ function ok(name, cond, extra) {
     ok('四组都在', ['甲组一', '甲组二', '乙组一', '外组'].every(function (n) { return r.indexOf(n) >= 0; }), r.join('、'));
     ok('计数回到 5', (await catN()) === '5');
 
-    console.log('\n[4] 同时模式（甲＋乙）：并集，仍不含外组');
+    console.log('\n[4] 同时模式（甲＋乙）：首进全亮，放下全部与空的丙 = 并集，仍不含外组');
     await ev(`document.querySelector('#libDwMode [data-m="together"]').click(); 1`);
-    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.a}"]').click(); 1`);
-    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.b}"]').click(); 1`);
+    /* 2026-12-27：同时模式是纯多选、首进全部点亮；点「全部」与空的丙放下，只留甲＋乙 */
+    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="all"]').click(); 1`);
+    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.c}"]').click(); 1`);
     r = await rows();
     ok('甲乙并集在列', ['甲组一', '甲组二', '乙组一'].every(function (n) { return r.indexOf(n) >= 0; }), r.join('、'));
     ok('外组仍不出现', r.indexOf('外组') < 0);

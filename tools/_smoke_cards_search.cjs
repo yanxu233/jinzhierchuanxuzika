@@ -70,6 +70,16 @@ function ok(name, cond, extra) {
       return r.result.result.value;
     };
     const click = async sel => {
+      /* 夜里 23 点后的「夜间免打扰」确认框与定时通知的浮光横幅（.fg-stack .fg，z 80）
+         会盖住顶部坐标吃掉真鼠标点击——每次点之前顺手摘掉（_smoke_mail_back 同口径）。 */
+      await ev(`(function(){
+        document.querySelectorAll('.fg-stack .fg').forEach(function(f){ f.remove(); });
+        var c = document.querySelector('.confirm');
+        if (c && c.querySelector('h3') && /夜里免打扰/.test(c.querySelector('h3').textContent)) {
+          var x = c.querySelector('[data-r="0"]'); if (x) x.click(); else c.remove();
+        }
+        return 1;
+      })()`);
       const p = await ev(`(function(){var e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;var r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
       if (!p) throw new Error('点不到 ' + sel);
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });

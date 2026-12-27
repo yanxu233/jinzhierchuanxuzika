@@ -158,7 +158,7 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
       /XZ\.stkAutoClose = function/.test(srcCode) && /XZ\.stkAutoCloseSet = function/.test(srcCode));
     ok('JS 有大 emoji 偏好接口', /XZ\.STK_BIG_KEY = 'xuzika-stk-big'/.test(srcCode) &&
       /XZ\.stkBigEmoji = function/.test(srcCode) && /XZ\.stkBigEmojiSet = function/.test(srcCode));
-    ok('sendSticker 按偏好标 big', /cat === 'emoji' && XZ\.stkBigEmoji && XZ\.stkBigEmoji\(\)\) extra\.big = 1/.test(srcCode));
+    ok('sendSticker 按共用偏好标 big（emoji 与 颜文字 统一）', /\(cat === 'emoji' \|\| cat === '颜文字'\) && XZ\.stkBigEmoji && XZ\.stkBigEmoji\(\)\) extra\.big = 1/.test(srcCode));
     ok('sendPic/sendSticker 按偏好决定关面板', /if \(!XZ\.stkAutoClose \|\| XZ\.stkAutoClose\(\)\) hidePanels\(\)/.test(srcCode));
     ok('渲染按 m.big 出 big-emoji', /\(m\.big \? ' big-emoji' : ''\)/.test(srcCode));
     ok('CSS v480 序字卡版式：单列主区 + 书册/分类玻璃胶囊 + 双开关 + 大 emoji',

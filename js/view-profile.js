@@ -1110,7 +1110,17 @@
       box.querySelectorAll('img[data-ref]').forEach(function (img) {
         var key = img.getAttribute('data-ref');
         if (key && XZ.media && XZ.media.src) {
-          XZ.media.src(key).then(function (u) { if (u) img.src = u; }).catch(function () {});
+          function gone() {
+            if (!img || !img.parentNode) return;
+            var span = document.createElement('span');
+            span.className = 'img-missing';
+            span.textContent = '图不见了';
+            try { img.parentNode.replaceChild(span, img); } catch (e) {}
+          }
+          XZ.media.src(key).then(function (u) {
+            if (u) { if (img.isConnected) img.src = u; }
+            else gone();
+          }, gone);
         }
       });
     }

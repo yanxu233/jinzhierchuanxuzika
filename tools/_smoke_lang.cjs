@@ -378,19 +378,29 @@ ok('源码：lang.js 不再把 <html lang> 写成 zh-Hant，英文档也不切 l
     const enBook = await ev(`(document.querySelector('#libBook') || {}).textContent || ''`);
     const enTabsTxt = await ev(`(document.querySelector('#libTabs') || {}).textContent || ''`);
     ok('英文档：书名只写名字（Public，不再复读张数）', /^Public$/.test(String(enBook)), JSON.stringify(enBook));
-    ok('英文档：页签里仍报读数（cards / group）', /cards/.test(String(enTabsTxt)) && /group/.test(String(enTabsTxt)), JSON.stringify(enTabsTxt).slice(0, 80));
+    /* 三层版 v552（2026-12-27）：三本书签收成单行「名＋N 张」（组数改放 title），英文档报 N cards。 */
+    ok('英文档：页签里仍报读数（N cards，全英文）',
+      /cards/.test(String(enTabsTxt)) && !/[\u4e00-\u9fa5]/.test(String(enTabsTxt)), JSON.stringify(enTabsTxt).slice(0, 80));
     ok('字卡库头部不再有眉标（#libEyebrow 已撤）',
       (await ev(`!document.querySelector('#libEyebrow')`)) === true);
 
     /* 12b. 字卡库工具栏与分类胶囊（2026-12-08）：这类短标签进词表；
         但**卡片正文与组名不进**——下面用一张正文写着「名称」的卡做反向对照。 */
-    /* 「排序」是那一行的 .k 标签，不是按钮——两边一起拼（只读 [data-lsort] 会漏掉它）。 */
-    const sortTxt = await ev(`(function(){
-      var k=document.querySelector('.lib-sortrow .k');
-      var bs=[].slice.call(document.querySelectorAll('[data-lsort]')).map(function(b){return b.textContent;});
-      return [k?k.textContent:''].concat(bs).join('|');
+    /* 三层版 v552（2026-12-27）：排序收进 ⋯ 菜单——「列表排序」那行的按钮报当前排序（英文档 Default），
+       点开小面板三选一（Default|Name|Cards）全英文。 */
+    await ev(`document.querySelector('.lib-bar [data-act="more"]').click(); 1`);
+    await sleep(400);
+    const sortRowTxt = await ev(`(function(){
+      var b = document.querySelector('[data-a="sort"]');
+      return b ? b.textContent.trim() : '';
     })()`);
-    ok('工具栏转英文（Sort/Default/Name/Cards）', sortTxt === 'Sort|Default|Name|Cards', JSON.stringify(sortTxt));
+    ok('⋮ 菜单「列表排序」当前项转英文（Default）', sortRowTxt === 'Default', JSON.stringify(sortRowTxt));
+    await ev(`document.querySelector('[data-a="sort"]').click(); 1`);
+    await sleep(400);
+    const sortTxt = await ev(`[].slice.call(document.querySelectorAll('#libSortPick [data-lsort]')).map(function(b){return b.textContent;}).join('|')`);
+    ok('排序小面板转英文（Default|Name|Cards）', sortTxt === 'Default|Name|Cards', JSON.stringify(sortTxt));
+    await ev(`XZ.closeSheet(); 1`);
+    await sleep(250);
     ok('「＋ 新建分组」转英文',
       (await ev(`(document.querySelector('#libNew')||{}).textContent||''`)).indexOf('+ New group') === 0,
       JSON.stringify(await ev(`(document.querySelector('#libNew')||{}).textContent||''`)));

@@ -537,7 +537,7 @@ function ok(name, cond, extra) {
         var chips = [].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]'));
         var allOn = chips.length === 3 && chips.every(function(b){ return b.classList.contains('on'); });
         var ct = document.querySelector('.lib-blist .lib-brow .ct');
-        var hd = document.querySelector('.lib-dw-hdtxt small');
+        var hd = document.querySelector('.lib-dw-sum');
         return allOn && !!document.querySelector('#libDwAllOn') && !!ct &&
           ct.textContent.replace(/\\s/g,'') === '5张' &&
           !!hd && hd.textContent.indexOf('全部') >= 0;

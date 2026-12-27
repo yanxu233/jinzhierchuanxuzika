@@ -28,9 +28,23 @@
        世界观 + 人设现写一期有开场/主段/转场/收尾的节目单（9~12 句），接进节目单直接播；
        「换一期」轮换切入角度并避开上一期开场与意象；
        同一台同一天缓存本机（xuzika-radio-ai-v1），「换一期」才重新调接口扣费；
-       「更多设置」里「开播自动生成」默认关、webdriver 里永不自动触发（防量具污染）。
+       「开播自动生成」默认关、webdriver 里永不自动触发（防量具污染）。
        未接通/群聊/失败都给状态提示，可取消、可重试；离开时 abort 干净。
-   ⚠ 频道/节目单/点播/收藏/聊天记录都只活在这一页与本机；离开时 cleanup 会把钟、声景与朗读停干净。 */
+     · 重排（2026-12-27，用户：「电台功能ui太丑，不方便使用」）：
+       DOM 顺序 播放台 → 换台条 → 今日节目单卡 → 点播/收藏/主播页签 → 页外吸底迷你条；
+       ① 播放台：台名＋副标在左、频率读数在右，当前句是主角；走带是三枚圆钮
+          （上一句 / 播放暂停 / 下一句），下面一排「朗读 · 收藏 · 睡眠 · 循环」四枚
+          图标开关＋声景滑杆——原先折在「更多设置」里的控件全部常驻，不再藏。
+       ② 换台条：六个台并成一行胶囊（紧跟播放台），选中那枚是滑过去的白胶囊
+          （.rd-thumb 跟着 .rd-chan.on 走；条横向溢出时把选中那枚滚到中间）。
+          收藏单状态下六枚全灭、胶囊收起（收藏单不是频道）。
+       ③ 节目单收进有高度上限的卡里自己滚（#rdQList），当前句跑出可视区才挪到
+          中间（followQueue 只动这张单，不带着整页跳）；主播现写收在卡头下。
+       ④ 点播 / 收藏 / 主播 合成一组分段页签（.rd-tab ↔ .rd-panel，一次只摊开一格，
+          记在本机 tab 键）；主播页签里就是「主播卡＋和主播聊聊」。
+       ⑤ 迷你播放条（#rdMini）：播放台整张滚出 .rd-body 才浮出来（IntersectionObserver
+          以 .rd-body 为根，露出任何一点就收回），台名＋当前句＋走带，点文字回播放台。
+       ⚠ 频道/节目单/点播/收藏/聊天记录都只活在这一页与本机；离开时 cleanup 会把钟、声景与朗读停干净。 */
 (function () {
   'use strict';
   var XZ = window.XZ;
@@ -190,7 +204,8 @@
       day: '白天的清晨台重播，像又开了一次窗。',
       evening: '把清晨的声音放到晚上，像把一天重新过了一遍。'
     } },
-    { k: 'whisper', n: 'TA 的私语台', freq: 'FM 52.0', sub: '从你们的聊天里现剪', lines: [
+    /* sn＝换台条上的短名（一行放六个台，长名在播放台抬头里显示）。 */
+    { k: 'whisper', n: 'TA 的私语台', sn: '私语台', freq: 'FM 52.0', sub: '从你们的聊天里现剪', lines: [
       '这里是 TA 的私语台，今天的话从你们的账里现剪。',
       '这些话不是凭空来的，是一天天攒下来的。',
       '听的时候可以想一想，此刻 TA 在做什么。',
@@ -218,6 +233,23 @@
     dawn:    { level: 0.048 },
     whisper: { level: 0.038 }
   };
+
+  /* 电台页自己的几枚矢量：24 格、1.5~1.7 细线、圆头圆角，跟聊天页底栏那排同一语言，
+     颜色跟所在容器的字色走（不用强调色）。view-chuanxun.js 那套 I 在深链 #/radio
+     时不一定加载过，这里自备一份，别去拿那一套。 */
+  var IC = {
+    prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 5.6v12.8"/><path d="M18.4 6.7v10.6L9.6 12l8.8-5.3Z"/></svg>',
+    next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17.2 5.6v12.8"/><path d="M5.6 6.7v10.6L14.4 12 5.6 6.7Z"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.4 5.3v13.4c0 .8.9 1.3 1.6.9l10.4-6.7c.6-.4.6-1.4 0-1.8L10 4.4c-.7-.4-1.6.1-1.6.9Z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.4" y="5" width="4" height="14" rx="1.5"/><rect x="13.6" y="5" width="4" height="14" rx="1.5"/></svg>',
+    voice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.9Z"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.6 14.4A7.8 7.8 0 0 1 9.6 4.4a7.9 7.9 0 1 0 10 10Z"/></svg>',
+    loop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 10V9a4 4 0 0 1 4-4h10.2"/><path d="m15.8 2.6 3 2.4-3 2.4"/><path d="M19.4 14v1a4 4 0 0 1-4 4H5.2"/><path d="m8.2 21.4-3-2.4 3-2.4"/></svg>',
+    wave: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 9.6v4.8M16 5.6v12.8M20 9v6"/></svg>'
+  };
+  /* 一枚三根柱的小音量表：播放中才跳（.rd-page.is-playing），没播时是三根矮柱。 */
+  var EQ = '<i class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></i>';
 
   function esc(s) { return XZ.esc ? XZ.esc(s) : String(s == null ? '' : s); }
   function hash32(s) {
@@ -257,7 +289,8 @@
       sleepLeft: sl,
       pos: pos,
       aiAuto: o.aiAuto === true,  /* 开播自动生成：出厂关，绝不默认调接口 */
-      aiAngle: Math.max(0, Math.floor(Number(o.aiAngle) || 0)) /* 换一期角度跨会话轮换 */
+      aiAngle: Math.max(0, Math.floor(Number(o.aiAngle) || 0)), /* 换一期角度跨会话轮换 */
+      tab: (o.tab === 'fav' || o.tab === 'host') ? o.tab : 'req'  /* 点播/收藏/主播页签：回电台还停在原来那一格 */
     };
   }
   function saveSave(o) {
@@ -630,11 +663,18 @@
         aiErr: '',
         aiStamp: 0,
         aiAngle: saved.aiAngle,
+        tab: saved.tab,
         listPauses: []
       };
       var bed = null, actx = null;
       var alive = true;
 
+      /* 工具钮：圆图标 ＋ 名字 ＋ 状态小字（状态由各 paint 写进 .rd-tool-s）。
+         aria-label 也由 paint 写成「朗读 · 开」这种整串，读屏念得全。 */
+      function tool(id, ico, label) {
+        return '<button class="rd-tool" id="' + id + '" type="button" aria-pressed="false" title="' + label + '">' +
+          '<i class="rd-tool-ico">' + ico + '</i><span class="rd-tool-t">' + label + '</span><small class="rd-tool-s"></small></button>';
+      }
       root.innerHTML =
         '<div class="view rd-page">' +
         '<header class="topbar rd-bar">' +
@@ -642,86 +682,88 @@
         '<span class="tb-title">序 字 卡 电 台</span>' +
         '</header>' +
         '<div class="vbody rd-body">' +
+        /* ① 播放台：台名/频率 → 当前句 → 进度 → 走带 → 四枚开关 → 声景 */
         '<section class="rd-hero">' +
-        '<div class="rd-dial">' +
-        '<span class="rd-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
-        '<b id="rdFreq">FM 23.0</b>' +
-        '<small id="rdChanSub"></small>' +
+        '<div class="rd-hd">' +
+        '<div class="rd-hd-l"><b class="rd-stn" id="rdChanName"></b><small id="rdChanSub"></small></div>' +
+        '<b class="rd-freqv" id="rdFreq"></b>' +
         '</div>' +
-        '<div class="rd-now" id="rdNow">' +
-        '<span class="rd-state" id="rdState">未开播</span>' +
-        '<b class="rd-line" id="rdLine">按一下播放，电台就开始读今天的节目单。</b>' +
-        '</div>' +
+        '<div class="rd-now" id="rdNow"><b class="rd-line" id="rdLine">按一下播放，电台就开始读今天的节目单。</b></div>' +
         '<div class="rd-prog"><i id="rdBar"></i></div>' +
+        '<div class="rd-sub">' +
+        '<span class="rd-state" id="rdState" data-on="0">' + EQ + '<span class="rd-state-t">未开播</span></span>' +
+        '<span class="rd-pos" id="rdPos"></span>' +
+        '</div>' +
         '<div class="rd-ctrl">' +
-        '<button class="rd-btn ghost" id="rdPrev" type="button">上一句</button>' +
-        '<button class="rd-btn main" id="rdPlay" type="button">播 放</button>' +
-        '<button class="rd-btn ghost" id="rdNext" type="button">下一句</button>' +
+        '<button class="rd-skip" id="rdPrev" type="button" aria-label="上一句" title="上一句">' + IC.prev + '</button>' +
+        '<button class="rd-play" id="rdPlay" type="button" aria-label="播放" title="播放">' +
+        '<span class="i-play">' + IC.play + '</span><span class="i-pause">' + IC.pause + '</span></button>' +
+        '<button class="rd-skip" id="rdNext" type="button" aria-label="下一句" title="下一句">' + IC.next + '</button>' +
         '</div>' +
-        '<div class="rd-favrow">' +
-        '<button class="rd-chip" id="rdVoice" type="button" aria-pressed="false">朗读</button>' +
-        '<button class="rd-chip" id="rdFav" type="button" aria-pressed="false">收藏本句</button>' +
-        '<button class="rd-chip rd-more" id="rdMore" type="button" aria-expanded="false">更多设置</button></div>' +
-        '<div class="rd-morebox" id="rdMoreBox" hidden>' +
-        '<p class="rd-vnote" id="rdVoiceNote"></p>' +
-        '<div class="rd-opt">' +
-        '<label class="rd-vol"><span>声景</span><input type="range" id="rdVol" min="0" max="100" step="1" aria-label="声景音量"><small id="rdVolVal"></small></label>' +
-        '<div class="rd-opt-row">' +
-        '<button class="rd-chip" id="rdSleep" type="button" aria-pressed="false">睡眠 · 关</button>' +
-        '<button class="rd-chip" id="rdLoop" type="button" aria-pressed="false">单句循环</button>' +
+        '<div class="rd-tools">' +
+        tool('rdVoice', IC.voice, '朗读') + tool('rdFav', IC.star, '收藏') +
+        tool('rdSleep', IC.moon, '睡眠') + tool('rdLoop', IC.loop, '循环') +
         '</div>' +
-        '<div class="rd-opt-row">' +
-        '<button class="rd-chip" id="rdAiAuto" type="button" aria-pressed="false">开播自动生成 · 关</button>' +
-        '</div>' +
-        '</div>' +
-        '</div>' +
+        '<label class="rd-vol"><i class="rd-vol-ico">' + IC.wave + '</i><span class="rd-vol-t">声景</span>' +
+        '<input type="range" id="rdVol" min="0" max="100" step="1" aria-label="声景音量"><small id="rdVolVal"></small></label>' +
+        /* 朗读没接通的原因：读屏念得到、屏幕上不占地方（点「朗读」会 toast 同一句）。 */
+        '<p class="rd-vnote rd-sr" id="rdVoiceNote"></p>' +
         '</section>' +
-        '<section class="rd-sec">' +
-        '<h2 class="rd-h">频 道</h2>' +
-        '<div class="rd-chans" id="rdChans">' +
+        /* ② 换台：紧跟播放台的一行胶囊，选中那枚是滑过去的白胶囊 */
+        '<nav class="rd-chans" id="rdChans" aria-label="频道"><div class="rd-track">' +
+        '<i class="rd-thumb no-anim" id="rdThumb" aria-hidden="true"></i>' +
         CHANNELS.map(function (c) {
-          return '<button class="rd-chan" type="button" data-ch="' + c.k + '">' +
-            '<b>' + esc(c.n) + '</b><small>' + esc(c.sub) + '</small></button>';
+          return '<button class="rd-chan" type="button" data-ch="' + c.k + '" aria-pressed="false"><b>' + esc(c.sn || c.n) + '</b></button>';
         }).join('') +
-        '</div>' +
-        '</section>' +
-        '<section class="rd-sec">' +
-        '<div class="rd-qhd"><h2 class="rd-h">今 日 节 目 单</h2><span class="rd-meta" id="rdCount"></span></div>' +
+        '</div></nav>' +
+        /* ③ 今日节目单（主播现写收在卡头下；单子自己滚） */
+        '<section class="rd-sec rd-listcard">' +
+        '<div class="rd-qhd"><h2 class="rd-h" id="rdListTitle">今日节目单</h2><span class="rd-meta" id="rdCount"></span></div>' +
         '<div class="rd-aibox" id="rdAiBox">' +
         '<div class="rd-aihd">' +
         '<span class="rd-aititle">✦ 主播现写</span>' +
         '<span class="rd-aistate" id="rdAiBadge"></span>' +
-        '</div>' +
+        '<div class="rd-ainav" id="rdAiNav" hidden>' +
+        '<button class="rd-aistep" id="rdAiPrev" type="button" aria-label="上一期" title="上一期">‹</button>' +
+        '<span class="rd-aipage" id="rdAiPage"></span>' +
+        '<button class="rd-aistep" id="rdAiNext" type="button" aria-label="下一期" title="下一期">›</button>' +
+        '</div></div>' +
         '<div class="rd-airow">' +
         '<button class="rd-btn main" id="rdAiGen" type="button">✦ AI 生成一期节目</button>' +
         '<button class="rd-chip" id="rdAiRedo" type="button" hidden>换一期</button>' +
         '</div>' +
-        '<div class="rd-ainav" id="rdAiNav" hidden>' +
-        '<button class="rd-aistep" id="rdAiPrev" type="button">‹ 上一期</button>' +
-        '<span class="rd-aipage" id="rdAiPage"></span>' +
-        '<button class="rd-aistep" id="rdAiNext" type="button">下一期 ›</button>' +
-        '</div>' +
+        '<div class="rd-aifoot">' +
         '<p class="rd-aihint" id="rdAiHint"></p>' +
-        '</div>' +
-        '<ol class="rd-queue" id="rdQueue"></ol>' +
+        '<button class="rd-chip" id="rdAiAuto" type="button" aria-pressed="false">开播自动生成 · 关</button>' +
+        '</div></div>' +
+        '<div class="rd-qlist" id="rdQList"><ol class="rd-queue" id="rdQueue"></ol></div>' +
         '</section>' +
-        '<section class="rd-sec">' +
-        '<h2 class="rd-h">点 播</h2>' +
+        /* ④ 点播 / 收藏 / 主播：一组分段页签，一次只摊开一格 */
+        '<div class="rd-tabs" role="tablist" aria-label="点播、收藏与主播">' +
+        '<button class="rd-tab on" id="rdTabReq" type="button" role="tab" aria-controls="rdReqSec" data-tab="req" aria-selected="true">点播</button>' +
+        '<button class="rd-tab" id="rdTabFav" type="button" role="tab" aria-controls="rdFavSec" data-tab="fav" aria-selected="false">收藏<i class="rd-tab-n" id="rdTabFavN"></i></button>' +
+        '<button class="rd-tab" id="rdTabHost" type="button" role="tab" aria-controls="rdHostSec" data-tab="host" aria-selected="false">主播</button>' +
+        '</div>' +
+        '<section class="rd-sec rd-panel" id="rdReqSec" role="tabpanel" aria-labelledby="rdTabReq" data-panel="req">' +
         '<div class="rd-req">' +
         '<input class="input" id="rdReqIn" maxlength="80" placeholder="写一句想在这一台里听到的话…">' +
         '<button class="rd-btn main" id="rdReqGo" type="button">点 播</button>' +
         '</div>' +
-        '<p class="hint">点播只存在这台设备上；每台频道都会播一次，也能让 TA 念出来；播过的点播在下面可删。</p>' +
         '<ol class="rd-reqs" id="rdReqList"></ol>' +
         '</section>' +
-        '<section class="rd-sec" id="rdFavSec">' +
-        '<div class="rd-qhd"><h2 class="rd-h">我 的 收 藏 <span class="rd-favmode" id="rdFavMode" hidden>正在播这一单</span></h2><span class="rd-meta" id="rdFavCount"></span></div>' +
+        '<section class="rd-sec rd-panel" id="rdFavSec" role="tabpanel" aria-labelledby="rdTabFav" data-panel="fav" hidden>' +
+        '<div class="rd-qhd"><h2 class="rd-h">我的收藏 <span class="rd-favmode" id="rdFavMode" hidden>正在播这一单</span></h2>' +
+        '<span class="rd-meta" id="rdFavCount"></span></div>' +
         '<ol class="rd-favs" id="rdFavList"></ol>' +
         '</section>' +
-        '<section class="rd-sec rd-hostsec">' +
-        '<div class="rd-qhd"><h2 class="rd-h">主 播 · <span id="rdHostName"></span></h2><span class="rd-meta" id="rdHostState"></span></div>' +
-        '<p class="rd-hostline" id="rdHostLine"></p>' +
-        '<div class="rd-opt">' +
+        '<section class="rd-sec rd-panel rd-hostsec" id="rdHostSec" role="tabpanel" aria-labelledby="rdTabHost" data-panel="host" hidden>' +
+        '<div class="rd-hostcard">' +
+        '<span class="rd-host-ava" id="rdHostAva" aria-hidden="true"></span>' +
+        '<div class="rd-host-meta">' +
+        '<div class="rd-host-nr"><b id="rdHostName"></b><span class="rd-meta rd-hoststate" id="rdHostState"></span></div>' +
+        '<p class="rd-hostline" id="rdHostLine"></p></div>' +
+        '</div>' +
+        '<div class="rd-opt rd-hostbtns">' +
         '<button class="rd-chip" id="rdHostEdit" type="button" aria-expanded="false">编辑世界观与人设</button>' +
         '<button class="rd-chip" id="rdChatJump" type="button">和 TA 聊话题</button>' +
         '</div>' +
@@ -733,9 +775,8 @@
         '<div class="rd-opt"><button class="rd-btn main" id="rdHostSave" type="button">保存主播设定</button>' +
         '<button class="rd-chip" id="rdHostClose" type="button">收起</button></div>' +
         '</div>' +
-        '</section>' +
-        '<section class="rd-sec rd-chatsec" id="rdChatSec">' +
-        '<div class="rd-qhd"><h2 class="rd-h">和 主 播 聊 聊</h2><span class="rd-meta" id="rdChatState"></span></div>' +
+        '<div class="rd-chatsec" id="rdChatSec">' +
+        '<div class="rd-qhd"><h2 class="rd-h">和主播聊聊</h2><span class="rd-meta" id="rdChatState"></span></div>' +
         '<p class="hint" id="rdChatHint"></p>' +
         '<div class="rd-req">' +
         '<input class="input" id="rdTopicIn" maxlength="120" placeholder="聊一个话题，或问 TA 一句…">' +
@@ -743,15 +784,31 @@
         '</div>' +
         '<ol class="rd-chatlog" id="rdChatLog"></ol>' +
         '<div class="rd-opt"><button class="rd-chip" id="rdChatClear" type="button">清空聊天记录</button></div>' +
+        '</div>' +
         '</section>' +
+        '</div>' +
+        /* ⑤ 吸底迷你播放条：播放台整张滚出去才浮出来 */
+        '<div class="rd-mini" id="rdMini">' +
+        '<button class="rd-mini-t" id="rdMiniGo" type="button" aria-label="回到播放台">' + EQ +
+        '<span class="rd-mini-stn" id="rdMiniStn"></span><span class="rd-mini-line" id="rdMiniLine"></span></button>' +
+        '<button class="rd-mini-b" id="rdMiniPrev" type="button" aria-label="上一句" title="上一句">' + IC.prev + '</button>' +
+        '<button class="rd-mini-b main" id="rdMiniPlay" type="button" aria-label="播放" title="播放">' +
+        '<span class="i-play">' + IC.play + '</span><span class="i-pause">' + IC.pause + '</span></button>' +
+        '<button class="rd-mini-b" id="rdMiniNext" type="button" aria-label="下一句" title="下一句">' + IC.next + '</button>' +
         '</div>' +
         '</div>';
 
+      var page = root.querySelector('.rd-page');
+      var hero = root.querySelector('.rd-hero');
+      var elBody = root.querySelector('.rd-body');
       var elFreq = root.querySelector('#rdFreq');
+      var elName = root.querySelector('#rdChanName');
       var elSub = root.querySelector('#rdChanSub');
       var elState = root.querySelector('#rdState');
       var elLine = root.querySelector('#rdLine');
       var elBar = root.querySelector('#rdBar');
+      var elPos = root.querySelector('#rdPos');
+      var elQList = root.querySelector('#rdQList');
       var elQueue = root.querySelector('#rdQueue');
       var elCount = root.querySelector('#rdCount');
       var elPlay = root.querySelector('#rdPlay');
@@ -759,12 +816,15 @@
       var elVoiceNote = root.querySelector('#rdVoiceNote');
       var elReqList = root.querySelector('#rdReqList');
       var elFavList = root.querySelector('#rdFavList');
+      var elChans = root.querySelector('#rdChans');
+      var elThumb = root.querySelector('#rdThumb');
+      var elMini = root.querySelector('#rdMini');
 
       function persist() {
         saveSave({
           ch: state.ch, voice: state.voice, vol: state.vol,
           loop: state.loop, sleepMin: state.sleepMin, sleepLeft: state.sleepLeft, pos: state.pos,
-          aiAuto: state.aiAuto, aiAngle: state.aiAngle
+          aiAuto: state.aiAuto, aiAngle: state.aiAngle, tab: state.tab
         });
       }
       /* 节目单里主播回复是运行时临时插的行；记进度时扣掉它们，免得刷新/切台后错位。 */
@@ -973,10 +1033,25 @@
         loadFavs().forEach(function (x) { favSet[x.t] = 1; });
         elCount.textContent = state.list.length ? '共 ' + state.list.length + ' 句' : '';
         elQueue.innerHTML = state.list.map(function (t, i) {
-          return '<li class="rd-qi' + (i === state.idx ? ' on' : '') + (favSet[t] ? ' is-fav' : '') +
+          /* 播过的句子退一档、当前句白底浮起（号码位换成小音量表）、点播/主播句前挂一枚小签。 */
+          var cur = i === state.idx, host = isHostLine(t), req = String(t).indexOf('点播：') === 0;
+          return '<li class="rd-qi' + (cur ? ' on' : (i < state.idx ? ' is-past' : '')) + (favSet[t] ? ' is-fav' : '') +
             (ps[i] ? ' is-breath' : '') + '" data-qi="' + i + '">' +
-            '<span class="rd-qn">' + (i + 1) + '</span><span class="rd-qt">' + esc(t) + '</span></li>';
+            '<span class="rd-qn">' + (cur ? EQ : (i + 1)) + '</span><span class="rd-qt">' +
+            ((req || host) ? '<span class="rd-tag">' + esc(req ? '点播：' : '主播：') + '</span>' + esc(t.slice(3)) : esc(t)) +
+            '</span></li>';
         }).join('');
+        followQueue();
+      }
+      /* 节目单自己滚：当前句跑出这张单的可视区才把它挪到中间。只动 #rdQList，
+         不用 scrollIntoView——那会连整页一起带着跳，翻到下面页签时每换一句就震一下。 */
+      function followQueue() {
+        var row = elQueue.children[state.idx];
+        if (!row) return;
+        var top = row.offsetTop - elQList.clientTop, h = row.offsetHeight;
+        var vh = elQList.clientHeight, st = elQList.scrollTop;
+        if (top >= st + 6 && top + h <= st + vh - 6) return;
+        elQList.scrollTop = Math.max(0, top - (vh - h) / 2);
       }
       function paintReqs() {
         var a = loadReqs();
@@ -990,11 +1065,13 @@
         var a = loadFavs();
         var cnt = root.querySelector('#rdFavCount');
         if (cnt) cnt.textContent = a.length ? a.length + ' 句' : '';
+        var tn = root.querySelector('#rdTabFavN');
+        if (tn) tn.textContent = a.length ? String(a.length) : '';
         elFavList.innerHTML = a.length ? a.map(function (x, i) {
           return '<li class="rd-fav-row">' +
             '<button class="rd-fav-t" type="button" data-fi="' + i + '">' + esc(x.t) + '</button>' +
             '<button class="rd-fav-del" type="button" data-fdel="' + i + '" aria-label="删掉这条收藏">×</button></li>';
-        }).join('') : '<li class="rd-empty">播到喜欢的一句，点上面的「收藏本句」就留在这里。</li>';
+        }).join('') : '<li class="rd-empty">播到喜欢的一句，点播放器里的「收藏」就留在这里。</li>';
       }
       function paintFavBtn() {
         var b = root.querySelector('#rdFav');
@@ -1002,7 +1079,33 @@
         var on = isFav(curLine());
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        b.textContent = on ? '★ 已收藏' : '收藏本句';
+        var s = b.querySelector('.rd-tool-s');
+        if (s) s.textContent = on ? '已收藏' : '本句';
+        var lab = on ? '已收藏' : '收藏本句';
+        b.title = lab;
+        b.setAttribute('aria-label', lab);
+      }
+      /* ---------- 页签：点播 / 收藏 / 主播（一次只摊开一格，记在本机 tab 键） ---------- */
+      function switchTab(name) {
+        if (name !== 'fav' && name !== 'host') name = 'req';
+        state.tab = name;
+        root.querySelectorAll('.rd-tab').forEach(function (b) {
+          var on = b.getAttribute('data-tab') === name;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        root.querySelectorAll('.rd-panel').forEach(function (p) {
+          p.hidden = p.getAttribute('data-panel') !== name;
+        });
+        persist();
+      }
+      /* 从下面的页签里点了一条（点播/收藏）回播放台：播放台不在屏里才平滑滚回去，
+         别让用户点了没看见动静。 */
+      function backToPlayer() {
+        var hr = hero.getBoundingClientRect(), br = elBody.getBoundingClientRect();
+        if (hr.bottom <= br.top + 0.5) {
+          try { elBody.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { elBody.scrollTop = 0; }
+        }
       }
       /* ---------- 主播设定与话题聊天（主播＝当前联系人） ---------- */
       function hostName() {
@@ -1395,12 +1498,17 @@
         var grp = isGroupChat();
         var hn = root.querySelector('#rdHostName'); if (hn) hn.textContent = nm;
         var pn = root.querySelector('#rdPersonaName'); if (pn) pn.textContent = nm;
+        /* 主播卡头像：就是这一位在聊天里的那一张（没传过落默认人形；群聊没有单独主播，落人形）。 */
+        var av = root.querySelector('#rdHostAva');
+        if (av && XZ.face) {
+          try { av.innerHTML = grp ? XZ.face() : (XZ.faceHTML ? XZ.faceHTML(cid) : XZ.face()); } catch (e) {}
+        }
         var w = hostWorldview().trim(), p = hostPersona().trim();
         var hl = root.querySelector('#rdHostLine');
         if (hl) hl.textContent = grp
           ? '群聊里没有单独的联系人：世界观仍共用，这一位的人设与 TA 的音色要在单聊里用。'
-          : '世界观：' + (w ? '已设（' + w.length + ' 字）' : '未设') +
-            ' · 「' + nm + '」人设：' + (p ? '已设（' + p.length + ' 字）' : '未设');
+          : '世界观：' + (w ? '已设 ' + w.length + ' 字' : '未设') +
+            ' · 人设：' + (p ? '已设 ' + p.length + ' 字' : '未设');
         var hs = root.querySelector('#rdHostState');
         if (hs) hs.textContent = grp ? '群聊无单独主播' : (chatReady() ? 'MiniMax API 已接通' : 'MiniMax API 未接通');
         var hint = root.querySelector('#rdChatHint');
@@ -1606,18 +1714,54 @@
       }
       function paintChannel() {
         var st = stationOf(state.ch);
+        page.setAttribute('data-ch', state.ch);
+        page.classList.toggle('is-fav', !!state.favMode);
         /* 收藏单是隐藏状态：不标明的话，呼号不变、六个台全灭，看着像换台坏了。 */
         elFreq.textContent = state.favMode ? 'FM · 收藏' : st.freq;
+        elFreq.classList.toggle('is-txt', !!state.favMode);
+        elName.textContent = state.favMode ? '收藏单' : st.n;
         elSub.textContent = state.favMode ? '正在播你的收藏单' : st.sub;
+        var ms = root.querySelector('#rdMiniStn');
+        if (ms) ms.textContent = state.favMode ? '收藏单' : st.n;
+        var lt = root.querySelector('#rdListTitle');
+        if (lt) lt.textContent = state.favMode ? '正在播收藏单' : '今日节目单';
         var fm = root.querySelector('#rdFavMode');
         if (fm) fm.hidden = !state.favMode;
         var fs = root.querySelector('#rdFavSec');
         if (fs) fs.classList.toggle('on', !!state.favMode);
+        paintTuner();
+      }
+      /* 换台条：选中那枚亮起，白胶囊滑过去；条横向溢出时把选中那枚滚到中间。 */
+      function paintTuner() {
+        var pill = null;
         root.querySelectorAll('.rd-chan').forEach(function (b) {
           var on = b.getAttribute('data-ch') === state.ch && !state.favMode;
           b.classList.toggle('on', on);
           b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          if (on) pill = b;
         });
+        if (!pill) return;
+        var w = pill.offsetWidth, left = pill.offsetLeft;
+        if (!w) return;                    /* 页面还没排好（宽 0）：下一拍再来 */
+        elThumb.style.width = w + 'px';
+        elThumb.style.transform = 'translateX(' + left + 'px)';
+        var cw = elChans.clientWidth;
+        if (cw > 0 && elChans.scrollWidth > cw + 1) {
+          var to = left - (cw - w) / 2;
+          var still = elThumb.classList.contains('no-anim');
+          try { elChans.scrollTo({ left: to, behavior: still ? 'auto' : 'smooth' }); }
+          catch (e) { elChans.scrollLeft = to; }
+        }
+      }
+      function paintState() {
+        elState.setAttribute('data-on', state.playing ? '1' : '0');
+        var t = elState.querySelector('.rd-state-t');
+        if (t) t.textContent = state.playing ? '正在播出' : (state.startedAt ? '已暂停' : '未开播');
+      }
+      function paintPos() {
+        if (elPos) elPos.textContent = state.list.length ? ((state.idx + 1) + ' / ' + state.list.length) : '';
+        var ml = root.querySelector('#rdMiniLine');
+        if (ml) ml.textContent = state.list.length ? (curLine() || '') : '';
       }
       function paintLine() {
         var t = curLine();
@@ -1625,53 +1769,58 @@
         elBar.style.width = '0%';
         paintQueue();
         paintFavBtn();
-        elState.textContent = state.playing ? '正在播出' : (state.startedAt ? '已暂停' : '未开播');
+        paintPos();
+        paintState();
       }
       function paintPlay() {
-        elPlay.textContent = state.playing ? '暂 停' : '播 放';
-        elPlay.classList.toggle('on', state.playing);
         var vr = voiceReason();
         var on = !!(state.voice && vr.ok);
         var name = (vr.cid && XZ.contactName) ? XZ.contactName(vr.cid) : '';
         elVoice.classList.toggle('on', on);
         elVoice.classList.toggle('is-off', !vr.ok);
         elVoice.setAttribute('aria-pressed', on ? 'true' : 'false');
-        elVoice.textContent = !vr.ok ? '朗读 · 未接通' : (on ? '朗读 · 开' : '朗读 · 关');
+        var sv = elVoice.querySelector('.rd-tool-s');
+        if (sv) sv.textContent = !vr.ok ? '未接通' : (on ? '开' : '关');
         elVoice.title = !vr.ok ? vr.why : (on ? '正在用「' + name + '」的 MiniMax 音色念（点一下关掉）' : '点一下用「' + name + '」的 MiniMax 音色念');
-        elVoice.setAttribute('aria-label', elVoice.title);
+        elVoice.setAttribute('aria-label', !vr.ok ? '朗读 · 未接通' : (on ? '朗读 · 开' : '朗读 · 关'));
         if (elVoiceNote) {
           if (!vr.ok) elVoiceNote.textContent = '朗读未接通：' + vr.why;
           else if (on) elVoiceNote.textContent = '朗读：用「' + name + '」的 MiniMax 音色念每一句';
           else elVoiceNote.textContent = '朗读关着：点「朗读」让「' + name + '」念给你听';
         }
-        elState.textContent = state.playing ? '正在播出' : (state.startedAt ? '已暂停' : '未开播');
+        paintState();
       }
       function paintSleep() {
         var b = root.querySelector('#rdSleep');
         if (!b) return;
+        var s = b.querySelector('.rd-tool-s');
         if (state.sleepMin > 0) {
           b.classList.add('on');
           b.setAttribute('aria-pressed', 'true');
-          b.textContent = '睡眠 · ' + sleepLabel(state.sleepLeft);
-          b.title = '到点自动停播；再点一下换下一档';
+          if (s) s.textContent = sleepLabel(state.sleepLeft);
+          b.title = '睡眠 · ' + sleepLabel(state.sleepLeft) + '（到点自动停播；再点一下换下一档）';
         } else {
           b.classList.remove('on');
           b.setAttribute('aria-pressed', 'false');
-          b.textContent = '睡眠 · 关';
-          b.title = '睡眠定时：关 → 15 分 → 30 分 → 60 分';
+          if (s) s.textContent = '关';
+          b.title = '睡眠 · 关（点一下：15 分 → 30 分 → 60 分 → 关）';
         }
+        b.setAttribute('aria-label', '睡眠 · ' + (state.sleepMin > 0 ? sleepLabel(state.sleepLeft) : '关'));
       }
       function paintLoop() {
         var b = root.querySelector('#rdLoop');
         if (!b) return;
         b.classList.toggle('on', state.loop);
         b.setAttribute('aria-pressed', state.loop ? 'true' : 'false');
-        b.title = state.loop ? '这一句会一直重播' : '一句接一句往下播';
+        var s = b.querySelector('.rd-tool-s');
+        if (s) s.textContent = state.loop ? '单句' : '关';
+        b.title = state.loop ? '单句循环开着：这一句会一直重播' : '单句循环关着：一句接一句往下播';
+        b.setAttribute('aria-label', state.loop ? '单句循环 · 开' : '单句循环 · 关');
       }
       function paintVol() {
         var inp = root.querySelector('#rdVol');
         var vv = root.querySelector('#rdVolVal');
-        if (inp) inp.value = String(state.vol);
+        if (inp) { inp.value = String(state.vol); inp.style.setProperty('--p', state.vol + '%'); }
         if (vv) vv.textContent = String(state.vol);
       }
       function rebuild(keepIdx) {
@@ -1719,9 +1868,20 @@
         paintSleep();
         if (XZ.toast) XZ.toast('睡眠定时到了，电台先睡了。');
       }
+      /* 播放态只从这里翻：根节点挂 is-playing（走带图标、小音量表、迷你条都认它），
+         播放钮的读屏名同步换成「播放／暂停」。 */
+      function setPlaying(on) {
+        state.playing = on;
+        page.classList.toggle('is-playing', on);
+        var lb = on ? '暂停' : '播放';
+        elPlay.setAttribute('aria-label', lb);
+        elPlay.title = lb;
+        var mp = root.querySelector('#rdMiniPlay');
+        if (mp) { mp.setAttribute('aria-label', lb); mp.title = lb; }
+      }
       function play() {
         if (state.playing) return;
-        state.playing = true;
+        setPlaying(true);
         state.startedAt = Date.now();
         state.sleepLast = Date.now();  /* 睡眠按真实时间差扣，暂停期间不累计 */
         if (!state.list.length) rebuild();
@@ -1751,7 +1911,7 @@
         }
       }
       function pause() {
-        state.playing = false;
+        setPlaying(false);
         if (state.auto) { clearTimeout(state.auto); state.auto = 0; }
         if (state.tick) { clearInterval(state.tick); state.tick = 0; }
         stopBed(false);
@@ -1811,16 +1971,40 @@
       root.querySelector('#rdBack').addEventListener('click', function () {
         if (XZ.back) XZ.back('home'); else XZ.go('home');
       });
-      (function () {
-        var btn = root.querySelector('#rdMore');
-        var box = root.querySelector('#rdMoreBox');
-        btn.addEventListener('click', function () {
-          var open = box.hidden;
-          box.hidden = !open;
-          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-          btn.textContent = open ? '收起设置' : '更多设置';
-        });
-      })();
+      /* 页签（点播 / 收藏 / 主播）与迷你播放条。 */
+      root.querySelector('.rd-tabs').addEventListener('click', function (ev) {
+        var b = ev.target.closest ? ev.target.closest('.rd-tab') : null;
+        if (b) switchTab(b.getAttribute('data-tab'));
+      });
+      root.querySelector('#rdMiniGo').addEventListener('click', function () {
+        try { elBody.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { elBody.scrollTop = 0; }
+      });
+      root.querySelector('#rdMiniPrev').addEventListener('click', function () { gotoTrack(state.idx - 1); });
+      root.querySelector('#rdMiniPlay').addEventListener('click', function () {
+        if (state.playing) pause(); else play();
+      });
+      root.querySelector('#rdMiniNext').addEventListener('click', function () { gotoTrack(state.idx + 1); });
+      /* 迷你条出没：播放台整张滚出 .rd-body 才浮出来，露出任何一点就收回。
+         以 .rd-body 为根量（这页是它自己在滚，不是 window）；没有 IO 的老内核退回监听滚动。 */
+      var heroIO = null;
+      function syncMiniByRect() {
+        var hr = hero.getBoundingClientRect(), br = elBody.getBoundingClientRect();
+        elMini.classList.toggle('on', hr.bottom <= br.top + 0.5);
+      }
+      if (typeof IntersectionObserver === 'function') {
+        try {
+          heroIO = new IntersectionObserver(function (ents) {
+            var e = ents && ents[0];
+            if (!e) return;
+            elMini.classList.toggle('on', !(e.intersectionRect && e.intersectionRect.height > 0.5));
+          }, { root: elBody, threshold: 0 });
+          heroIO.observe(hero);
+        } catch (e) { heroIO = null; }
+      }
+      if (!heroIO) elBody.addEventListener('scroll', syncMiniByRect, { passive: true });
+      /* 横竖屏/折屏/字号变了，白胶囊得重新对到选中那枚上。 */
+      function onResize() { paintTuner(); }
+      window.addEventListener('resize', onResize);
       root.querySelector('#rdPlay').addEventListener('click', function () {
         if (state.playing) pause(); else play();
       });
@@ -1866,6 +2050,7 @@
         state.vol = n;
         var vv = root.querySelector('#rdVolVal');
         if (vv) vv.textContent = String(n);
+        volIn.style.setProperty('--p', n + '%');   /* 滑杆已滑过的一段填深色 */
         applyBedVol();
         persist();
       });
@@ -1930,6 +2115,7 @@
         paintChannel();
         paintLine();
         if (state.playing) startLine();
+        backToPlayer();
       });
       elReqList.addEventListener('click', function (ev) {
         var del = ev.target.closest ? ev.target.closest('.rd-req-del') : null;
@@ -1953,6 +2139,7 @@
         paintChannel();
         paintLine();
         if (state.playing) startLine();
+        backToPlayer();
       });
       function doReq() {
         var inp = root.querySelector('#rdReqIn');
@@ -1987,6 +2174,7 @@
         paintChannel();
         paintLine();
         if (state.playing) startLine();
+        /* 写完点播留在输入框这儿（多半还要接着点下一句）；迷你条上已经能看到它成了当前句。 */
         if (XZ.toast) XZ.toast('点播已经排在节目单里了。');
       }
       root.querySelector('#rdReqGo').addEventListener('click', doReq);
@@ -2036,13 +2224,13 @@
       root.querySelector('#rdChatJump').addEventListener('click', function () {
         var sec = root.querySelector('#rdChatSec');
         var ti = root.querySelector('#rdTopicIn');
-        /* 聊天区在页尾：先 focus 输入框（阻止浏览器默认瞬跳），再自己平滑滚过去，
-           给一句提示，免得滚动距离长、用户以为点了没反应。 */
+        /* 聊天区就在主播卡下面：先 focus 输入框（阻止浏览器默认瞬跳），再自己平滑滚过去。
+           量具会隔着页签直接点它——先把主播页签翻开，输入框才点得着。 */
+        switchTab('host');
         if (ti) { try { ti.focus({ preventScroll: true }); } catch (e) { ti.focus(); } }
         if (sec && sec.scrollIntoView) {
-          try { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+          try { sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
         }
-        if (XZ.toast) XZ.toast('往下滚到「和主播聊聊」了，说一句吧。');
       });
       root.querySelector('#rdTopicGo').addEventListener('click', function () {
         if (state.chatBusy) cancelChat(); else sendTopic();
@@ -2082,10 +2270,22 @@
       paintHost();
       paintChatLog();
       paintChatBusy();
+      switchTab(state.tab);
       paintChannel();
       paintPlay();
       paintLine();
       paintAI();
+      setPlaying(false);
+      /* 白胶囊先不带队动画地贴到选中那枚上（首帧宽度可能还没排好，下一拍再校一次），
+         校完才放开过渡——之后换台才是「滑过去」。 */
+      try {
+        var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+        raf(function () {
+          if (!alive) return;
+          paintTuner();
+          raf(function () { if (alive) elThumb.classList.remove('no-anim'); });
+        });
+      } catch (e) { elThumb.classList.remove('no-anim'); }
 
       /* 开播自动生成：出厂关、群聊不触发、webdriver（量具）里永不自动触发；
          当天该台已有缓存就只载入不重调。放进下一拍，先把页面 paint 完。 */
@@ -2102,6 +2302,9 @@
         if (state.chatAbort) { try { state.chatAbort.abort(); } catch (e) {} state.chatAbort = null; }
         if (state.aiAbort) { try { state.aiAbort.abort(); } catch (e) {} state.aiAbort = null; }
         document.removeEventListener('xz:data', onData);
+        window.removeEventListener('resize', onResize);
+        if (heroIO) { try { heroIO.disconnect(); } catch (e) {} }
+        else elBody.removeEventListener('scroll', syncMiniByRect);
         if (state.auto) { clearTimeout(state.auto); state.auto = 0; }
         if (state.tick) { clearInterval(state.tick); state.tick = 0; }
         savePos();

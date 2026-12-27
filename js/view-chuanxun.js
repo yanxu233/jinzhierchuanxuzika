@@ -523,6 +523,14 @@
     /* 擦雾卡（2026-12-05）：擦开了才引用得出玻璃上那句；没擦开只给「写了一句」，不剧透。 */
     else if (k === 'calm') t = '[擦雾] ' + ((m.calm && m.calm.status === 'done') ? (m.calm.text || '') : (m.text || ''));
     else if (k === 'invite') t = '[一起] ' + (m.text || '');
+    /* 日程卡（2026-12-27）：引用/转发预览把日程文字连同它的配图一起带上
+       （与图片消息的 img/inline 同形；无图日程只给文字，不挂缩略图）。 */
+    else if (k === 'dl') {
+      t = m.text || '';
+      if (m.dlImg || m.dlImgInline) {
+        return { text: t, img: m.dlImg || '', inline: m.dlImgInline || '', mid: mid };
+      }
+    }
     /* 转发/转来（2026-11-30）：引用只给一句提要，逐条正文在卡片里。 */
     else if (k === 'fwd') t = (m.fwd && m.fwd.leak ? '[转来] ' : '[转发] ') +
       (((m.fwd && Array.isArray(m.fwd.items)) ? m.fwd.items.length : 0) || 0) + ' 条消息';
@@ -4597,11 +4605,28 @@
          （气泡里没有正文，点它就是点里面那张图，手指好按）。 */
       function bubblePicOf(t) {
         if (!t || !t.closest) return null;
+        /* 日程卡里的配图缩略图也能点开看大图（与图片气泡同一盏灯）。 */
+        var dimg = t.closest('.msg-bubble.dlmsg .dl-thumb img');
+        if (dimg) return dimg;
+        /* 提问卡里的配图（题目配图 .askc-qi / 选项配图 .askc-oi / 答出来的配图
+           .askc-draw-oi）也点开看大图（2026-12-27 用户：“提问功能里的图片无法点击查看”）。
+           选项正可点作答时那枚图住在 button.askc-opt 里，那一下归作答，不开灯；
+           引用块里的小缩略图照旧不算。 */
+        var aimg = t.closest('.msg-bubble.askc img');
+        if (aimg) {
+          if (aimg.closest('.msg-quote') || aimg.classList.contains('q-thumb')) return null;
+          return aimg.closest('button.askc-opt') ? null : aimg;
+        }
         var img = t.closest('.msg-bubble.pic img');
         if (img) return (img.classList.contains('q-thumb') || img.closest('.msg-quote')) ? null : img;
         var bub = t.closest('.msg-bubble.pic');
         if (!bub || bub.classList.contains('with-txt') || t.closest('.msg-quote')) return null;
         return bub.querySelector('img:not(.q-thumb)') || null;
+      }
+      function bubblePicSel(img) {
+        if (img && img.closest && img.closest('.msg-bubble.dlmsg')) return '.msg-bubble.dlmsg .dl-thumb img';
+        if (img && img.closest && img.closest('.msg-bubble.askc')) return '.msg-bubble.askc img';
+        return '.msg-bubble.pic img';
       }
       function picTapDown(e) {
         picTap = null;
@@ -4613,7 +4638,7 @@
         var row = img.closest('.msg[data-mid]');
         var idx = -1;
         if (row) {
-          var all = row.querySelectorAll('.msg-bubble.pic img');
+          var all = row.querySelectorAll(bubblePicSel(img));
           for (var i = 0; i < all.length; i++) if (all[i] === img) { idx = i; break; }
         }
         picTap = { img: img, mid: row ? (row.getAttribute('data-mid') || '') : '', idx: idx,
@@ -4633,7 +4658,7 @@
           /* 按住那一拍整表重画了：按消息 id＋第几张找回现在这张（长按菜单同一手） */
           var list = root.querySelector('#chatList');
           var row = list && list.querySelector('.msg[data-mid="' + (window.CSS && CSS.escape ? CSS.escape(p.mid) : p.mid) + '"]');
-          var now = row ? row.querySelectorAll('.msg-bubble.pic img') : null;
+          var now = row ? row.querySelectorAll(bubblePicSel(img)) : null;
           if (now && now.length > p.idx) img = now[p.idx];
         }
         if (!img || !img.isConnected) return;
@@ -12578,9 +12603,10 @@
 
   /* ---------- TA 来电（言字卡 maybeTriggerIncomingCall 同口径）----------
      30 秒一拍的心跳里调（app.js 已接）。排期在 data.callAt（XZ.callSchedule 写）；
-     到点且没在通话中＝全屏来电；排期丢了／过了宽限＝重排不弹（冷启动不吓人）；
+     到点且没在通话中＝全屏来电；到点兑现（2026-12-27，与 asTick 同一口径）：
+     过点的钟不再按 CALL_GRACE_MS 丢弃，iOS 主屏切后台回来照常打来（开屏/内测门
+     压着时由 introBusy 往后再挪 20 秒，冷启动不压着开屏响）；排期丢了才重排；
      正在通话＝这通占了线，把下一通往后排。总闸关着＝清钟不排。 */
-  var CALL_GRACE_MS = 10 * 60 * 1000;
   XZ.callTick = function () {
     var d = XZ.data;
     if (XZ.featOn && !XZ.featOn('callset')) {
@@ -12607,7 +12633,7 @@
       return;
     }
     var nextAt = Number(d.callAt) || 0;
-    if (!nextAt || Date.now() - nextAt > CALL_GRACE_MS) { XZ.callSchedule(tcid); return; }
+    if (!nextAt) { XZ.callSchedule(tcid); return; }
     if (Date.now() < nextAt) return;
     /* 夜间免打扰（2026-11-20，言字卡「不会主动打来」同口径）：夜里到点的这通让过去，
        重排下一次——早上不补打；你自己拨的不归它管。 */

@@ -70,44 +70,6 @@
   function libWritePins() {
     try { localStorage.setItem(LIB_PIN_KEY, JSON.stringify(libPins)); } catch (e) {}
   }
-  /* 字卡库顶部那条说明（2026-12-24）：联系人在聊天里发送的字卡也能从已有字卡中截断内容来用；
-     说明本身可关闭（点 × 记在本机，不进存档、不随导出走）。 */
-  var LIB_NOTE_KEY = 'xz-lib-cardnote-off';
-  function libNoteOff() {
-    try { return localStorage.getItem(LIB_NOTE_KEY) === '1'; } catch (e) { return false; }
-  }
-  function libNoteHtml() {
-    if (libNoteOff()) return '';
-    return '<div class="lib-note" id="libNote" role="note">' +
-      '<div class="lib-note-main">' +
-      '<button type="button" class="lib-note-hd" data-libnote-t="1" aria-expanded="false">' +
-      '<b>说明</b><span class="lib-note-brief">聊天里发来的字卡可以按句截断使用</span>' +
-      '<i class="lib-note-arw" aria-hidden="true">展开</i></button>' +
-      '<span class="lib-note-tx">联系人在聊天里发送的字卡也可以从已有字卡中截断内容来用——像「单独撤回其中的字卡」那样按句读拆成单张直接使用，不必等撤回之后才能用（普通通话里长字卡会先按句读截成一句再落进聊天，原字卡本身不动）。不想这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，去 通话设置 → 通话里的动静 切到「高频通话」（整张说）或「装饰挂机」（不增加主动开口频率）。</span>' +
-      '</div>' +
-      '<button type="button" class="lib-note-x" data-libnote-x="1" aria-label="关闭这条说明">×</button></div>';
-  }
-  function wireLibNote(root) {
-    /* 说明默认折成一行（2026-12-24 玻璃重做）：原全文太长，首屏被它吃掉大半屏；
-       点标题行展开／收起，点 × 照旧记本机不再显示。全文仍在 DOM 里。 */
-    var t = root.querySelector('[data-libnote-t]');
-    if (t) t.addEventListener('click', function () {
-      var n = t.closest ? t.closest('.lib-note') : null;
-      if (!n) return;
-      var open = n.classList.toggle('is-open');
-      t.setAttribute('aria-expanded', open ? 'true' : 'false');
-      var a = t.querySelector('.lib-note-arw');
-      if (a) a.textContent = open ? '收起' : '展开';
-    });
-    var b = root.querySelector('[data-libnote-x]');
-    if (!b) return;
-    b.addEventListener('click', function () {
-      try { localStorage.setItem(LIB_NOTE_KEY, '1'); } catch (e) {}
-      var n = b.closest ? b.closest('.lib-note') : null;
-      if (n && n.parentNode) n.parentNode.removeChild(n);
-    });
-  }
-
   /* 「本次导入」标记（2026-12-04）：导入落库后把这一回碰到的组 id 记在本机
      （localStorage，不进存档、不随导出走），字卡库列表顶部据此给一格入口。
      ids＝所有收到卡的组（新建＋并进老组），newIds＝这一回新建的组——
@@ -492,8 +454,9 @@
            上下两行同一句话。 */
         '<h1 class="lib-book" id="libBook"></h1>' +
         '<div class="lib-tabs" id="libTabs"></div>' +
-        /* 2026-12-04：TA 取卡用哪本书、各占多少（三本合起来 100%） */
-        '<div class="lib-bookpct" id="libBookPct"></div>' +
+        /* 2026-12-27 三层版（参考稿同款「页签 → 筛选 → 列表」）：分类页签收进固定页头，
+           随时可切；「TA 取卡」那一行挪进滚动区第一行，随内容滚走。 */
+        '<div class="lib-cats" id="libCats" role="tablist" aria-label="分类"></div>' +
         '</div></div>' +
         '<div class="lib-search" id="libSearch">' +
         '<input class="input" type="search" id="libSearchInput" placeholder="搜组名或字卡内容" aria-label="搜索字卡" autocomplete="off">' +
@@ -507,7 +470,7 @@
       }
       var bodyEl = root.querySelector('#libBody');
       var tabsEl = root.querySelector('#libTabs');
-      var pctEl = root.querySelector('#libBookPct');
+      var catsEl = root.querySelector('#libCats');
       var bookEl = root.querySelector('#libBook');
       var headEl = root.querySelector('.lib-head');
       var searchEl = root.querySelector('#libSearch');
@@ -838,10 +801,12 @@
         /* 顺序按用户口径（2026-12-04）：大众字卡 → 公用字卡 → 专属字卡。 */
         tabsEl.innerHTML = ['mass', 'public', 'own'].map(function (s) {
           var m = bookMeta(s);
+          /* 2026-12-27 三层版：三本书收成单行分段（名＋张数），组数放 title；
+             原来两行字在下沿被裁掉半个字，也不该让分段条吃掉 50px。 */
           return '<button class="lib-tab' + (st.scope === s ? ' on' : '') +
-            '" type="button" data-s="' + s + '">' +
+            '" type="button" data-s="' + s + '" title="' + m.text + '">' +
             '<span class="bt">' + scopeLabel(s) + '</span>' +
-            '<span class="bc">' + m.text + '</span></button>';
+            '<span class="bc">' + m.cards + ' 张</span></button>';
         }).join('');
         tabsEl.querySelectorAll('.lib-tab').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -853,10 +818,30 @@
             paint();
           });
         });
-        paintPct();
+        paintCats();
       }
-      /* 「TA 取卡用哪本书」那一行整块是按钮（委托挂在页头上，重画不丢监听）。 */
-      headEl.addEventListener('click', function (e) {
+      /* 分类页签（2026-12-27 三层版）：从滚动区收进固定页头，随时可切；
+         计数照旧吃当前抽屉（dwGroupOk / dwCount），抽屉一换 paint() 会重画。 */
+      function paintCats() {
+        if (!catsEl) return;
+        var dsel = drawerSel(st.scope);
+        var catN = catCounts(st.scope, dsel);
+        catsEl.innerHTML = XZ.LIVE_CATS.map(function (c) {
+          var n = catN[c] || 0;
+          return '<button type="button" data-c="' + c + '" role="tab" aria-selected="' + (st.cat === c) + '"' +
+            (st.cat === c ? ' class="on"' : '') + '>' + c + '<i>' + n + '</i></button>';
+        }).join('');
+        catsEl.querySelectorAll('button').forEach(function (b) {
+          b.addEventListener('click', function () {
+            st.cat = b.dataset.c;
+            st.listLimit = LIST_PAGE;
+            paint();
+          });
+        });
+      }
+      /* 「TA 取卡用哪本书」那一行整块是按钮（2026-12-27 三层版起它在滚动区第一行，
+         委托挂在滚动容器 bodyEl 上（每次重挂重建，重画不丢监听）。 */
+      bodyEl.addEventListener('click', function (e) {
         var b = e.target && e.target.closest ? e.target.closest('#libBookPctGo') : null;
         if (b) openBookPct();
       });
@@ -894,7 +879,11 @@
           }).join('') +
           '<span class="lib-go">改</span></button>';
       }
-      function paintPct() { if (pctEl) pctEl.innerHTML = pctLine(); }
+      /* #libBookPct 挪进滚动区后每次 paintList 重新造，现查现写（搜索态／组详情没有它）。 */
+      function paintPct() {
+        var el = bodyEl.querySelector('#libBookPct');
+        if (el) el.innerHTML = pctLine();
+      }
       function openBookPct() {
         /* 群聊里列群成员（他们用的还是各自单聊那一本）；单聊里列全部单聊。 */
         var list = libWhoPool();
@@ -1299,7 +1288,6 @@
             ' · ' + groups.length + ' 个组名' + (qscope === 'all' ? ' · 三本' : '') + '</span>'
           : '';
         bodyEl.innerHTML =
-          libNoteHtml() +
           segHtml +
           '<div class="lib-list' + (any ? ' stamped' : '') + '">' +
           stamp +
@@ -1322,7 +1310,6 @@
           '<p class="hint lib-hint">' + (qscope === 'all' ? '在三本书里' : qscope === 'dw' ? '在这只抽屉装的分组里' : '在当前这本书里') +
           '搜组名和文字内容；图片与语音没有可搜的文字。' +
           (moreN ? '命中多时先显示 ' + shown.length + ' 条，点「显示更多」往后接。' : '') + '</p>';
-        wireLibNote(bodyEl);
         bodyEl.querySelectorAll('[data-qs]').forEach(function (b) {
           b.addEventListener('click', function () {
             st.qscope = b.dataset.qs;
@@ -1427,12 +1414,6 @@
         var onList = cfg.mode === 'together' ? cfg.list.filter(function (d) { return d.on; }) : [];
         var summary = active ? active.name : (onList.length ? onList.map(function (d) { return d.name; }).join('、') : '未选择');
         var onlyAll = cfg.list.length <= 1;
-        var hint = (st.scope === 'own' ? '专属只给这一位，换人另一叠。' : '') +
-          (onlyAll
-            ? '现在只有「全部」这一叠，点「＋ 新建抽屉」可以把分组分成不同抽屉。'
-            : (cfg.mode === 'together'
-              ? '同时＝点亮哪几只就一起用，可点「全选」；「全部」开着＝整本都算 · 长按抽屉可改名或删除'
-              : '点一下切到别的抽屉 · 长按抽屉可改名或删除'));
         /* 当前抽屉把这一本整本挡住时明说 + 一键切回全部（2026-12-26）：
            以前这里不提示，TA 取卡比例／池子悄悄变空，用户只觉得「莫名其妙没字卡」。 */
         var dsel0 = drawerSel(st.scope);
@@ -1454,22 +1435,26 @@
               '<button type="button" id="libDwWarnAll">切回「全部」</button></div>';
           }
         }
-        /* 2026-12-24 用户：「字卡库 UI 杂、不方便查看不同抽屉，用户根本不知道还有其他抽屉」，
-           抽屉条改常显：标题、只数、当前用法、模式、管理钮、所有抽屉芯片与新建一路摊开，
-           不再收进一行可折叠的摘要卡。 */
-        return '<div class="lib-dw-hd">' +
-          '<div class="lib-dw-hdtxt"><b>抽屉</b><span class="lib-dw-num">' + cfg.list.length + '</span>' +
-          '<small>' + (cfg.mode === 'switch' ? '现在用「' : '同时用「') + XZ.esc(summary) + '」</small></div>' +
-          '<div class="lib-dwtools"><div class="seg lib-dwmode" id="libDwMode" role="group" aria-label="抽屉怎么用">' +
+        /* 抽屉条常显（0.4.66 用户口径：「根本不知道还有其他抽屉」）但压成一行：
+           第一行＝「抽屉 N」＋所有抽屉芯片＋新建；有自建抽屉时才出第二行
+           （切换／同时、全选、管理抽屉、现在用「…」）。只有「全部」这一叠时
+           不摆没用的模式与管理——新建抽屉的面板里会讲清怎么分抽屉。
+           旧的长段提示（.lib-dwhint）撤掉，不再白吃两三行。 */
+        var tools = onlyAll ? '' :
+          '<div class="lib-dwtools">' +
+          '<div class="seg lib-dwmode" id="libDwMode" role="group" aria-label="抽屉怎么用">' +
           '<button type="button" data-m="switch"' + (cfg.mode === 'switch' ? ' class="on"' : '') + '>切换</button>' +
           '<button type="button" data-m="together"' + (cfg.mode === 'together' ? ' class="on"' : '') + '>同时</button>' +
           '</div>' +
           (cfg.mode === 'together' ? '<button class="lib-dwset" type="button" id="libDwAllOn">全选</button>' : '') +
-          '<button class="lib-dwset" type="button" id="libDwSet">管理抽屉</button></div></div>' +
-          '<div class="lib-dw-row"><div class="lib-dwlist" id="libDwList">' + chips + '</div>' +
+          '<button class="lib-dwset" type="button" id="libDwSet">管理抽屉</button>' +
+          '<small class="lib-dw-sum">' + (cfg.mode === 'switch' ? '现在用「' : '同时用「') + XZ.esc(summary) + '」</small></div>';
+        return '<div class="lib-dw-row">' +
+          '<span class="lib-dw-hdtxt"><b>抽屉</b><span class="lib-dw-num">' + cfg.list.length + '</span></span>' +
+          '<div class="lib-dwlist" id="libDwList">' + chips + '</div>' +
           '<button class="lib-dw lib-dwadd" type="button" id="libDwNew" aria-label="新建抽屉"><span class="n">＋ 新建抽屉</span></button></div>' +
-          warn +
-          '<p class="lib-dwhint">' + hint + '</p>';
+          tools +
+          warn;
       }
       function paintList() {
         if (st.q) { paintSearch(); return; }
@@ -1489,24 +1474,18 @@
             if (scopeOf(g) === st.scope && dwGroupOk(dsel, g)) anyInDw = true;
           });
         }
-        var catN = catCounts(st.scope, dsel);
-        var cats = XZ.LIVE_CATS.map(function (c) {
-          var n = catN[c] || 0;
-          return '<button type="button" data-c="' + c + '"' + (st.cat === c ? ' class="on"' : '') + '>' +
-            c + '<i>' + n + '</i></button>';
-        }).join('');
-
         var src = '';
         if (st.scope === 'own') {
           var who = libWho();
           var s = XZ.srcOf(who);
-          src = whoChipsHTML(who) +
+          /* 2026-12-27 三层版：这一位＋从哪儿取卡并成一行（左边芯片已点名，标签不再复读人名）。 */
+          src = '<div class="lib-ownrow">' + whoChipsHTML(who) +
             '<div class="lib-src">' +
-            '<span class="k">' + XZ.esc(libWhoName()) + ' 从哪儿取卡</span>' +
+            '<span class="k">从哪儿取卡</span>' +
             '<div class="seg lib-seg">' +
             '<button type="button" data-src="pub"' + (s.pub ? ' class="on"' : '') + '>公用 ' + (s.pub ? '开' : '关') + '</button>' +
             '<button type="button" data-src="own"' + (s.own ? ' class="on"' : '') + '>专属 ' + (s.own ? '开' : '关') + '</button>' +
-            '</div></div>';
+            '</div></div></div>';
         }
 
         var list = XZ.groups().filter(function (g) {
@@ -1578,49 +1557,26 @@
             '</div>'
           : '';
         bodyEl.innerHTML =
+          '<div class="lib-bookpct" id="libBookPct"></div>' +
           src +
-          libNoteHtml() +
           '<div class="lib-dwbar" id="libDwBar">' + drawerBarHtml() + '</div>' +
-          '<div class="lib-cats" id="libCats">' + cats + '</div>' +
           impBar +
-          '<div class="lib-sortrow"><span class="k">排序</span>' +
-          [['default', '默认'], ['name', '名称'], ['count', '张数']].map(function (o) {
-            return '<button type="button" data-lsort="' + o[0] + '"' +
-              (libSort === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>';
-          }).join('') +
-          '<button type="button" class="lib-sortdup" id="libDupOpen" title="同一句话落在多个组时，一句只留一处">跨组查重</button>' +
-          '<button class="lib-new" type="button" id="libNew">＋ 新建分组</button>' +
-          '</div>' +
-          '<div class="lib-blist lib-list' + (shown.length ? '' : ' is-empty') + '">' + rows + '</div>' +
+          '<div class="lib-blist lib-list' + (shown.length ? '' : ' is-empty') + '">' +
+          '<button class="lib-new lib-newrow" type="button" id="libNew">＋ 新建分组</button>' +
+          rows + '</div>' +
           (list.length > shown.length
             ? '<button class="pbtn wide lib-more-groups" type="button" id="libMoreGroups">还有 ' +
               (list.length - shown.length) + ' 组 · 显示更多</button>'
             : '') +
           '<details class="lib-help"><summary>使用说明</summary>' +
           '<p class="hint lib-hint">下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「管理抽屉」。长按分组可置顶／停用／改书／加抽屉；' +
-          '同一句话散在多组时用上面的「跨组查重」。导入在右上角 ⋯；' +
+          '列表排序（默认／名称／张数）与「跨组查重」在右上角 ⋯，导入导出也在 ⋯；' +
           '组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；' +
           '组设置里还能整组换类。' +
           '表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。' +
           '联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。</p></details>';
+        paintPct();
 
-        wireLibNote(bodyEl);
-        bodyEl.querySelectorAll('#libCats button').forEach(function (b) {
-          b.addEventListener('click', function () {
-            st.cat = b.dataset.c;
-            st.listLimit = LIST_PAGE;
-            paint();
-          });
-        });
-        bodyEl.querySelectorAll('[data-lsort]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            libSort = b.dataset.lsort;
-            libWriteSort();
-            paint();
-          });
-        });
-        var dupOpen = bodyEl.querySelector('#libDupOpen');
-        if (dupOpen) dupOpen.addEventListener('click', openCrossDup);
         var moreGroups = bodyEl.querySelector('#libMoreGroups');
         if (moreGroups) moreGroups.addEventListener('click', function () {
           st.listLimit += LIST_PAGE;
@@ -3682,6 +3638,8 @@
            搜索条在页头外面，同一刻手动跟着收：组里只留组内搜索。 */
         headEl.hidden = !!st.gid;
         searchEl.hidden = !!st.gid || !searchOpen;
+        /* 搜索不看分类（结果跨分类、按范围和抽屉筛），分类页签在搜索态先收起。 */
+        if (catsEl) catsEl.hidden = !!st.q;
         if (st.gid !== lastGid) {
           lastGid = st.gid;
           lg.q = '';
@@ -5969,8 +5927,35 @@
       }
 
       /* ---------- 右上 ⋯ ---------- */
+      var LIB_SORT_OPTS = [['default', '默认'], ['name', '名称'], ['count', '张数']];
+      /* 列表排序（2026-12-27 三层版）：从列表上方那条工具条收进右上 ⋯；
+         选完记本机、回列表立刻重排（置顶仍永远在前）。 */
+      function openSortPick() {
+        XZ.sheet('列表排序',
+          '<div class="seg lib-sortpick" id="libSortPick" role="group" aria-label="分组按什么顺序排">' +
+          LIB_SORT_OPTS.map(function (o) {
+            return '<button type="button" data-lsort="' + o[0] + '"' +
+              (libSort === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>';
+          }).join('') +
+          '</div><p class="hint">置顶的分组永远排在最前；其余按这里选的顺序。默认保持建组的先后。</p>',
+          function (bd) {
+            bd.querySelectorAll('[data-lsort]').forEach(function (b) {
+              b.addEventListener('click', function () {
+                libSort = b.dataset.lsort;
+                libWriteSort();
+                XZ.closeSheet();
+                paint();
+              });
+            });
+          });
+      }
       function openMore() {
+        var sortName = LIB_SORT_OPTS.filter(function (o) { return o[0] === libSort; })[0] || LIB_SORT_OPTS[0];
         XZ.sheet('更多',
+          '<div class="row"><span class="k">列表排序<small>分组按什么顺序排</small></span>' +
+          '<button class="pbtn ghost" type="button" data-a="sort">' + sortName[1] + '</button></div>' +
+          '<div class="row"><span class="k">跨组查重<small>同一句话落在多个组时，一句只留一处</small></span>' +
+          '<button class="pbtn ghost" type="button" data-a="dup">打开</button></div>' +
           '<div class="row"><span class="k">管理分组<small>改名／停用／删除／新建，一张册子列全</small></span>' +
           '<button class="pbtn ghost" type="button" data-a="manage">管理</button></div>' +
           '<div class="row"><span class="k">导入字卡<small>序字卡 JSON：换机器／恢复备份用这个</small></span>' +
@@ -5982,6 +5967,14 @@
           '<div class="row"><span class="k">导出成别的格式<small>按类型分桶、按组、纯文字那几种</small></span>' +
           '<button class="pbtn ghost" type="button" data-a="formats">挑选</button></div>',
           function (bd) {
+            bd.querySelector('[data-a="sort"]').addEventListener('click', function () {
+              XZ.closeSheet();
+              openSortPick();
+            });
+            bd.querySelector('[data-a="dup"]').addEventListener('click', function () {
+              XZ.closeSheet();
+              openCrossDup();
+            });
             bd.querySelector('[data-a="manage"]').addEventListener('click', function () {
               XZ.closeSheet();
               openGrpManage();

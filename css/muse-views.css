@@ -32434,6 +32434,8 @@ html .cx .cx-hero-mid .cx-namecard,
 /* 竖长图不再把缩略图撑成一张长图：主页日程条目与聊天日程卡共用 1:1 缩略图（居中裁切） */
 .dl-thumb{aspect-ratio:1/1}
 .dl-thumb img{display:block;width:100%;height:100%;aspect-ratio:1/1;object-fit:cover}
+/* 图读不进来时 hydrateMedia 换上的「图不见了」占位也撑满那格 1:1 缩略图 */
+.dl-thumb .img-missing{min-height:0;height:100%;border-radius:9px}
 .gb-grid > .dl-fold,
 .gb-grid > .dl-foldsec{grid-column:1/-1;min-width:0}
 .gb-grid .dl-foldbd{
@@ -32471,3 +32473,606 @@ html .cx .cx-hero-mid .cx-namecard,
 @media (max-width:360px){
   .cx .msg .msg-bubble.stk.face.big-emoji{font-size:clamp(26px,10vw,38px)}
 }
+
+/* ===================== v549 · 商城 / 礼物柜 / 礼盒卡的自添图补齐尺寸（2026-12-27） =====================
+   同类图片容器漏了尺寸：自添商品/菜品上传的图（data-gfimg / data-gift-img）落在
+   .gi-media / .gs-emoji / .gbl-emoji 里时没有宽高与 object-fit，只按原图尺寸撑开
+   （大图会撑破商品格、礼物柜行与礼盒卡行）。统一给容器与图封口：大格按 76% 居中
+   contain（与 .gi-emoji.has-img 同口径），行内小格 16/20px cover，读不出来隐藏图。 */
+.shop-panel .gi-media.has-img{overflow:hidden}
+.shop-panel .gi-media.has-img .gi-emoji{display:none}
+.shop-panel .gi-media.has-img .gi-userimg{
+  display:block;width:76%;height:76%;object-fit:contain;border-radius:10px;
+}
+.gs-emoji{
+  position:relative;display:inline-flex;align-items:center;justify-content:center;
+  flex:none;width:20px;height:20px;overflow:hidden;border-radius:4px;
+}
+.gs-emoji .gs-userimg{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
+.gs-emoji.has-img .shop-art-drawn{display:none}
+.gs-userimg.is-missing{display:none}
+.gbl-emoji{
+  position:relative;display:inline-flex;align-items:center;justify-content:center;
+  flex:none;width:16px;height:16px;overflow:hidden;border-radius:4px;
+}
+.gbl-emoji .gbl-userimg{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
+.gbl-emoji.has-img .shop-art-drawn{display:none}
+.gbl-userimg.is-missing{display:none}
+/* 另外两处竖长图预览同样封顶，避免撑长整张卡/浮窗。 */
+.dlc-now-img{max-height:160px;object-fit:contain}
+.wf-bimg{max-height:200px;object-fit:contain}
+
+
+/* ===================== v550 · 点输入框不再冒黑框（2026-12-27） =====================
+   用户：「为什么很多页面点击输入栏之后，外面的框会变成黑色，变得很丑啊，
+   以我现在的灰白UI不符。」
+   病根：muse.css 的 .input:focus{border-color:var(--text)}（日间 --text 近黑
+   #242424／冬季墨 #2a2a2a）＋ .filepick:focus-within 与 .cd-q:focus 同一条
+   「聚焦＝墨黑描边」——全站 237 处 .input 与搜索/文件框，一点进去就换成一圈黑框，
+   跟灰白玻璃界面格格不入。
+   改法：聚焦描边不再吃正文墨色，统一提一档到中性灰白自己的 --edge-strong
+   （日间/冬季 rgba(32,32,32,.22)、夜间 rgba(255,255,255,.22)），并加一圈极淡
+   --accent-soft 光晕（与占卜/提问输入聚焦同款）；.rp-input 的聚焦底线也不再压到
+   深灰 --text-2。只改聚焦外观，不动尺寸/圆角/底色，不碰任何输入行为。 */
+.input:focus,
+.filepick:focus-within,
+.cd-q:focus{
+  border-color:var(--edge-strong);
+  box-shadow:0 0 0 3px var(--accent-soft);
+}
+.rp-input:focus{border-bottom-color:var(--edge-strong)}
+
+
+/* ===================== v551 · 电台页重做：播放器卡 · 换台条 · 节目单收拢 · 页签 · 吸底迷你条（2026-12-27） =====================
+   用户：「电台功能ui太丑，不方便使用」。
+   病根（审查记录 _scratch/_probe_radio_audit.out.txt）：
+     ① 一条长单列七段：播放台 257px ＋ 2×3 频道格 233px ＋ AI 卡 167px 才轮到节目单，节目单本身
+        是 952px 的墙，整页 2421px；往下翻一句，播放键和换台就都被顶出屏幕；声景/睡眠/循环
+        还折在「更多设置」里，要点两下才摸得到。
+     ② 玻璃模式下 v502 的 .rd-chan 玻璃底（0,2,1）压过 .rd-chan.on 的 --tint（0,2,0）：
+        六个频道卡选中没选中一个样，根本看不出在哪个台。
+     ③ 满页 10.5~12px 的说明灰字（AI 提示、点播说明、主播说明、聊天说明）。
+   改法（DOM 在 js/view-radio.js；旧 .rd-* 段原样留着，这里按新结构覆盖）：
+     · 播放台：台名＋副标在左、等宽频率读数在右，当前句是主角（19px 楷体、保两行高不跳版）；
+       进度条下是状态胶囊（播出中墨底＋小音量表）与「第几句 / 共几句」；走带＝三枚圆钮
+       （46 / 64 / 46，播放是墨底主角）；一排「朗读 · 收藏 · 睡眠 · 循环」四枚图标开关
+       （圆图标＋名字＋状态小字，开＝浮起的纸白圆）＋一条声景滑杆（滑过的一段填深色）。
+     · 换台条：六个台并成一行胶囊紧跟播放台，选中那枚是滑过去的纸白胶囊（.rd-thumb）；
+       条横向溢出时自己横滚、不露滚动条。
+     · 节目单收进卡里自己滚（上限 min(46vh,360px)）：播过的句子退一档、当前句纸白浮起、
+       点播/主播句前挂小签；主播现写收在同一张卡的卡头下，提示最多两行。
+     · 点播 / 收藏 / 主播＝一组分段页签（v466 那副玻璃胶囊，选中＝浮起纸白胶囊）。
+     · 迷你播放条：播放台整张滚出去才浮出来的一枚玻璃胶囊，点文字回播放台。
+     · 每个台一层极淡的环境光（雨＝冰蓝、炉火＝暖、海＝青、清晨＝鹅黄…），只在播放台里，
+       浓度对齐全站 --amb-a/--amb-b 那一档；夜间再压一半，玻璃关 / 自定义背景时不铺。
+   ⚠ 旧 id／钩子（#rdFreq/#rdState/#rdLine/#rdPlay…、.rd-hero/.rd-chan/.rd-chan/.rd-queue/.rd-msg…）
+     全部保留，只换布局与外观；播放、AI、聊天的事件逻辑未动。 */
+
+/* ---------- 0. 页面壳 ---------- */
+body[data-view="radio"] .rd-page{position:relative}
+/* 底部留出迷你条那一截（56 ＋ 上下留白），最后一张卡才不会被它盖住 */
+body[data-view="radio"] .rd-page .rd-body{padding:10px 12px calc(88px + env(safe-area-inset-bottom,0px))}
+body[data-view="radio"] .rd-page .rd-sec{margin:0}
+/* 读屏念得到、屏幕上看不见（朗读未接通的原因） */
+.rd-sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;
+  clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* ---------- 1. 卡面：同一副玻璃（v491/v502 令牌） ---------- */
+body[data-view="radio"] .rd-hero{position:relative;isolation:isolate;overflow:hidden;margin:0;
+  padding:16px 16px 12px;border-radius:22px}
+body[data-view="radio"] :is(.rd-listcard,.rd-panel,.rd-chans,.rd-tabs){
+  border:1px solid var(--edge-hair);border-radius:20px;background:var(--card);box-shadow:var(--shadow-1)}
+body[data-view="radio"] :is(.rd-chans,.rd-tabs){border-radius:999px}
+html[data-glass="1"] body[data-view="radio"] :is(.rd-listcard,.rd-panel){
+  background-color:color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter:var(--glass-blur-2, var(--glass-blur));backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+  box-shadow:var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi)}
+html[data-glass="1"] body[data-view="radio"] :is(.rd-chans,.rd-tabs){
+  background-color:color-mix(in srgb, var(--paper) var(--glass-pct, 72%), transparent);
+  background-image:linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 72%, transparent), transparent 58%);
+  -webkit-backdrop-filter:var(--glass-blur-2, var(--glass-blur));backdrop-filter:var(--glass-blur-2, var(--glass-blur));
+  box-shadow:var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi)}
+html[data-theme="night"][data-glass="1"] body[data-view="radio"] :is(.rd-listcard,.rd-panel,.rd-chans,.rd-tabs){
+  background-image:linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%)}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] body[data-view="radio"] :is(.rd-listcard,.rd-panel,.rd-chans,.rd-tabs){
+    background-color:color-mix(in srgb, var(--paper) 94%, transparent)}
+}
+
+/* ---------- 2. 播放台 ---------- */
+/* 每个台一层极淡的环境光：铺在玻璃底之上、内容之下 */
+body[data-view="radio"] .rd-hero::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  background:
+    radial-gradient(115% 95% at 12% -4%, var(--rd-ga,transparent) 0%, rgba(0,0,0,0) 62%),
+    radial-gradient(95% 80% at 96% 104%, var(--rd-gb,transparent) 0%, rgba(0,0,0,0) 60%);
+  transition:opacity .4s var(--ease-out)}
+body[data-view="radio"] .rd-page[data-ch="night"]{--rd-ga:rgba(116,130,166,.20);--rd-gb:rgba(140,150,180,.10)}
+body[data-view="radio"] .rd-page[data-ch="rain"]{--rd-ga:rgba(124,156,182,.27);--rd-gb:rgba(140,172,201,.13)}
+body[data-view="radio"] .rd-page[data-ch="fire"]{--rd-ga:rgba(218,158,98,.22);--rd-gb:rgba(214,176,140,.14)}
+body[data-view="radio"] .rd-page[data-ch="sea"]{--rd-ga:rgba(104,164,190,.26);--rd-gb:rgba(124,156,182,.14)}
+body[data-view="radio"] .rd-page[data-ch="dawn"]{--rd-ga:rgba(226,194,112,.22);--rd-gb:rgba(238,204,150,.12)}
+body[data-view="radio"] .rd-page[data-ch="whisper"]{--rd-ga:rgba(166,140,174,.20);--rd-gb:rgba(204,186,162,.12)}
+html[data-theme="night"] body[data-view="radio"] .rd-page[data-ch="night"]{--rd-ga:rgba(120,140,210,.16);--rd-gb:rgba(150,160,220,.08)}
+html[data-theme="night"] body[data-view="radio"] .rd-page[data-ch="rain"]{--rd-ga:rgba(124,160,200,.17);--rd-gb:rgba(140,172,220,.09)}
+html[data-theme="night"] body[data-view="radio"] .rd-page[data-ch="fire"]{--rd-ga:rgba(226,160,96,.15);--rd-gb:rgba(214,176,140,.08)}
+html[data-theme="night"] body[data-view="radio"] .rd-page[data-ch="sea"]{--rd-ga:rgba(104,170,200,.16);--rd-gb:rgba(124,156,210,.09)}
+html[data-theme="night"] body[data-view="radio"] .rd-page[data-ch="dawn"]{--rd-ga:rgba(232,198,110,.14);--rd-gb:rgba(238,204,150,.07)}
+html[data-theme="night"] body[data-view="radio"] .rd-page[data-ch="whisper"]{--rd-ga:rgba(176,146,190,.14);--rd-gb:rgba(204,186,220,.08)}
+/* 玻璃关 / 自己换了背景照片：跟全站环境光同一口径，不铺 */
+html[data-glass="0"] body[data-view="radio"] .rd-hero::before,
+html[data-bg="user"] body[data-view="radio"] .rd-hero::before{display:none}
+
+/* 抬头：台名＋副标 ｜ 频率读数 */
+body[data-view="radio"] .rd-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+body[data-view="radio"] .rd-hd-l{flex:1 1 auto;min-width:0}
+body[data-view="radio"] .rd-stn{display:block;font-family:var(--f-kai,var(--f-sans));font-size:18px;font-weight:700;
+  line-height:1.3;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-view="radio"] .rd-hd-l small{display:block;margin-top:2px;font-size:11.5px;line-height:1.45;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-view="radio"] .rd-freqv{flex:0 0 auto;font-family:var(--f-mono);font-size:20px;font-weight:600;line-height:1.35;
+  letter-spacing:.02em;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+body[data-view="radio"] .rd-freqv.is-txt{font-family:var(--f-sans);font-size:14.5px;line-height:31px;letter-spacing:0}
+/* 当前句：字号仍吃 v475 的 19px（≤360 宽 17px），保两行高，换句不跳版 */
+body[data-view="radio"] .rd-now{margin-top:14px;min-height:calc(19px * 1.55 * 2)}
+body[data-view="radio"] .rd-line{display:block;font-weight:700;color:var(--text);word-break:break-word}
+@media (max-width:360px){
+  body[data-view="radio"] .rd-now{min-height:calc(17px * 1.55 * 2)}
+}
+/* 进度 ＋ 状态行 */
+body[data-view="radio"] .rd-prog{height:4px;margin-top:12px;border-radius:999px;background:var(--edge-line)}
+body[data-view="radio"] .rd-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+body[data-view="radio"] .rd-state{display:inline-flex;align-items:center;gap:6px;min-height:24px;margin:0;
+  padding:2px 9px 2px 8px;border-radius:999px;background:var(--tint);color:var(--text-2);
+  font-size:11.5px;font-weight:600;letter-spacing:.04em;line-height:1.2;
+  transition:background .2s var(--ease-out),color .2s var(--ease-out)}
+body[data-view="radio"] .rd-state[data-on="1"]{background:var(--ink-fill);color:var(--bg)}
+body[data-view="radio"] .rd-pos{font-family:var(--f-mono);font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+/* 小音量表：三根柱，播放中才跳 */
+.rd-eq{display:inline-flex;align-items:flex-end;justify-content:center;gap:2px;width:12px;height:11px;flex:0 0 auto}
+.rd-eq>i{display:block;width:2.5px;height:3px;border-radius:2px;background:currentColor}
+.rd-page.is-playing .rd-eq>i{animation:rdEq 1s ease-in-out infinite}
+.rd-page.is-playing .rd-eq>i:nth-child(2){animation-delay:.24s}
+.rd-page.is-playing .rd-eq>i:nth-child(3){animation-delay:.48s}
+@keyframes rdEq{0%,100%{height:3px}50%{height:11px}}
+/* 状态胶囊里：没在播时三根柱收成一枚小圆点（「… 未开播」读着像加载中） */
+.rd-state[data-on="0"] .rd-eq>i{width:6px;height:6px;border-radius:50%}
+.rd-state[data-on="0"] .rd-eq>i:nth-child(1),.rd-state[data-on="0"] .rd-eq>i:nth-child(3){display:none}
+/* 走带：三枚圆钮，播放是墨底主角 */
+body[data-view="radio"] .rd-ctrl{display:flex;align-items:center;justify-content:center;gap:26px;margin-top:14px;flex-wrap:nowrap}
+.rd-skip,.rd-play{appearance:none;-webkit-appearance:none;flex:0 0 auto;display:grid;place-items:center;
+  margin:0;padding:0;border:0;border-radius:50%;cursor:pointer;color:var(--text);-webkit-tap-highlight-color:transparent;
+  transition:transform .12s var(--ease-out),background .16s var(--ease-out),box-shadow .16s var(--ease-out)}
+.rd-skip{width:46px;height:46px;background:var(--card);box-shadow:inset 0 0 0 1px var(--edge-hair),var(--shadow-1)}
+.rd-skip svg{display:block;width:21px;height:21px}
+.rd-play{width:64px;height:64px;background-color:var(--ink-fill);
+  background-image:linear-gradient(158deg, rgba(255,255,255,.18), rgba(255,255,255,0) 46%, rgba(0,0,0,.14));
+  color:var(--bg);
+  box-shadow:0 8px 22px color-mix(in srgb, var(--ink-fill) 30%, transparent), inset 0 1px 0 rgba(255,255,255,.24)}
+.rd-play svg{display:block;width:26px;height:26px}
+.rd-play .i-play,.rd-play .i-pause{display:grid;place-items:center}
+.rd-play .i-play svg{margin-left:3px}
+.rd-play .i-pause{display:none}
+.rd-page.is-playing .rd-play .i-play{display:none}
+.rd-page.is-playing .rd-play .i-pause{display:grid}
+.rd-skip:active{transform:scale(.94)}
+.rd-play:active{transform:translateY(1px) scale(.97)}
+/* 四枚工具开关：圆图标 ＋ 名字 ＋ 状态小字；开＝浮起的纸白圆 */
+body[data-view="radio"] .rd-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:16px}
+.rd-tool{appearance:none;-webkit-appearance:none;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;
+  margin:0;padding:4px 2px 2px;border:0;border-radius:14px;background:transparent;cursor:pointer;color:var(--text-2);
+  font:inherit;-webkit-tap-highlight-color:transparent}
+.rd-tool-ico{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;color:var(--text-3);
+  background:transparent;box-shadow:inset 0 0 0 1px var(--edge-line);
+  transition:background .18s var(--ease-out),box-shadow .18s var(--ease-out),color .18s var(--ease-out),transform .12s var(--ease-out)}
+.rd-tool-ico svg{display:block;width:20px;height:20px}
+.rd-tool-t{font-size:12px;line-height:1.25;font-weight:500;color:var(--text)}
+.rd-tool-s{min-height:13.2px;font-size:11px;line-height:1.2;color:var(--text-3);font-variant-numeric:tabular-nums}
+.rd-tool.on .rd-tool-ico{background:var(--paper);color:var(--text);box-shadow:var(--shadow-1), inset 0 0 0 1px var(--edge-hair)}
+.rd-tool.on .rd-tool-s{color:var(--text);font-weight:600}
+.rd-tool.is-off .rd-tool-ico{color:var(--text-4);box-shadow:inset 0 0 0 1px var(--edge-hair)}
+.rd-tool:active .rd-tool-ico{transform:scale(.94)}
+#rdFav.on .rd-tool-ico svg path{fill:currentColor}
+html[data-theme="night"] .rd-tool.on .rd-tool-ico{box-shadow:var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.10)}
+/* 声景滑杆：滑过的一段填深色（--p 由 paintVol / input 写进去） */
+body[data-view="radio"] .rd-vol{display:flex;align-items:center;gap:8px;flex:none;min-width:0;min-height:36px;
+  margin-top:10px;padding:4px 12px 4px 10px;border-radius:999px;font-size:11.5px;color:var(--text-3);
+  background:color-mix(in srgb, var(--tint) 62%, transparent);box-shadow:inset 0 0 0 1px var(--edge-hair)}
+.rd-vol-ico{display:grid;place-items:center;color:var(--text-3)}
+.rd-vol-ico svg{display:block;width:16px;height:16px}
+.rd-vol-t{flex:0 0 auto}
+body[data-view="radio"] .rd-vol input[type="range"]{-webkit-appearance:none;appearance:none;flex:1 1 auto;min-width:40px;width:auto;
+  height:24px;margin:0;padding:0;border:0;background:transparent;cursor:pointer}
+body[data-view="radio"] .rd-vol input[type="range"]::-webkit-slider-runnable-track{height:4px;border-radius:999px;
+  background:linear-gradient(90deg, var(--text-2) var(--p,70%), var(--edge-line) var(--p,70%))}
+body[data-view="radio"] .rd-vol input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
+  width:18px;height:18px;margin-top:-7px;border-radius:50%;background:var(--paper);border:1px solid var(--edge-line);box-shadow:var(--shadow-1)}
+body[data-view="radio"] .rd-vol input[type="range"]::-moz-range-track{height:4px;border-radius:999px;background:var(--edge-line)}
+body[data-view="radio"] .rd-vol input[type="range"]::-moz-range-progress{height:4px;border-radius:999px;background:var(--text-2)}
+body[data-view="radio"] .rd-vol input[type="range"]::-moz-range-thumb{width:18px;height:18px;border:1px solid var(--edge-line);
+  border-radius:50%;background:var(--paper);box-shadow:var(--shadow-1)}
+body[data-view="radio"] .rd-vol input[type="range"]:focus-visible{outline:1px solid var(--edge-strong);outline-offset:3px}
+body[data-view="radio"] .rd-vol small{flex:0 0 24px;min-width:0;text-align:right;font-family:var(--f-mono);font-size:11px;
+  color:var(--text-3);font-variant-numeric:tabular-nums}
+body[data-view="radio"] .rd-vnote{margin:0}
+
+/* ---------- 3. 换台条 ---------- */
+body[data-view="radio"] .rd-chans{display:block;position:relative;margin-top:10px;padding:4px;border-radius:999px;
+  overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;-webkit-tap-highlight-color:transparent}
+body[data-view="radio"] .rd-chans::-webkit-scrollbar{display:none}
+.rd-track{position:relative;display:flex;align-items:center;gap:2px;width:max-content;min-width:100%}
+/* 页签本身素排：玻璃只在整条胶囊上（v512 同一教训——别让六枚各自再铺一层玻璃） */
+body[data-view="radio"] .rd-chans .rd-chan{flex:1 0 auto;position:relative;z-index:1;display:block;min-width:0;margin:0;
+  padding:8px 12px;border:0;border-radius:999px;background:transparent;background-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;
+  color:var(--text-3);font:inherit;font-size:12.5px;line-height:1.25;text-align:center;white-space:nowrap;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;transition:color .2s var(--ease-out)}
+body[data-view="radio"] .rd-chans .rd-chan b{font-size:inherit;font-weight:500}
+body[data-view="radio"] .rd-chans .rd-chan.on{background:transparent;border-color:transparent;color:var(--text)}
+body[data-view="radio"] .rd-chans .rd-chan.on b{font-weight:700}
+.rd-thumb{position:absolute;top:0;bottom:0;left:0;width:0;border-radius:999px;background:var(--paper);
+  box-shadow:var(--shadow-1), inset 0 0 0 1px var(--edge-hair);pointer-events:none;
+  transition:transform .28s var(--ease-out),width .28s var(--ease-out),opacity .2s}
+.rd-thumb.no-anim{transition:none}
+.rd-page.is-fav .rd-thumb{opacity:0}
+html[data-theme="night"] .rd-thumb{box-shadow:var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.10)}
+@media (hover:hover){
+  body[data-view="radio"] .rd-chans .rd-chan:not(.on):hover{color:var(--text)}
+}
+
+/* ---------- 4. 今日节目单卡 ---------- */
+body[data-view="radio"] .rd-listcard{margin-top:12px;padding:14px 12px 10px}
+body[data-view="radio"] .rd-qhd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-height:20px}
+body[data-view="radio"] .rd-h{display:flex;align-items:center;flex-wrap:wrap;margin:0;
+  font-size:13px;font-weight:600;letter-spacing:.06em;color:var(--text)}
+body[data-view="radio"] .rd-meta{font-size:11.5px;color:var(--text-3);white-space:nowrap}
+/* 主播现写：不再是单独一张卡，收在节目单卡头下（透明、无边）；提示最多两行；
+   收藏单不是频道，现写那一组整块不露 */
+body[data-view="radio"] .rd-listcard .rd-aibox{margin:12px 0 0;padding:0;border:0;border-radius:0;
+  background:transparent;background-image:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.rd-page.is-fav .rd-aibox{display:none}
+body[data-view="radio"] .rd-aihd{display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:0}
+body[data-view="radio"] .rd-aititle{font-size:12.5px;font-weight:600;letter-spacing:.04em;color:var(--text)}
+body[data-view="radio"] .rd-aistate{font-size:11px;padding:2px 8px}
+body[data-view="radio"] .rd-ainav{display:flex;align-items:center;gap:2px;margin:0 0 0 auto;padding:0;border:0;border-radius:0;
+  background:transparent}
+body[data-view="radio"] .rd-ainav[hidden]{display:none}
+body[data-view="radio"] .rd-aistep{min-width:30px;min-height:30px;padding:0 8px;border-radius:999px;
+  font-family:var(--f-sans);font-size:17px;line-height:1;color:var(--text-2)}
+body[data-view="radio"] .rd-airow{display:flex;align-items:stretch;gap:8px;margin-top:8px}
+body[data-view="radio"] .rd-airow #rdAiGen{padding:9px 12px;border-radius:14px}
+body[data-view="radio"] .rd-airow #rdAiRedo{min-height:44px;padding:0 14px;border:0;border-radius:14px;
+  background:var(--card);color:var(--text);font-size:12.5px}
+body[data-view="radio"] .rd-aifoot{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 10px;margin-top:8px}
+body[data-view="radio"] .rd-aihint{flex:1 1 170px;min-width:0;margin:0;padding:0;border-radius:0;background:transparent;
+  font-size:11.5px;line-height:1.55;color:var(--text-3);word-break:break-word;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body[data-view="radio"] .rd-aihint.is-err{padding:6px 10px;border-radius:10px;background:var(--accent-soft);color:var(--text);
+  -webkit-line-clamp:4}
+body[data-view="radio"] .rd-aihint:empty{display:none}
+body[data-view="radio"] #rdAiAuto{flex:0 0 auto;min-height:28px;padding:4px 10px;border-radius:999px;font-size:11px}
+/* 单子自己滚：上限 min(46vh,360px)，不露滚动条；滚到头接着滚整页（不 overscroll-behavior:contain） */
+body[data-view="radio"] .rd-qlist{position:relative;margin-top:10px;max-height:min(46vh,360px);
+  overflow-y:auto;overscroll-behavior-y:auto;padding:4px;border-radius:16px;scrollbar-width:none;
+  background:color-mix(in srgb, var(--tint) 62%, transparent);box-shadow:inset 0 0 0 1px var(--edge-hair)}
+body[data-view="radio"] .rd-qlist::-webkit-scrollbar{display:none}
+html[data-theme="night"] body[data-view="radio"] .rd-qlist{background:color-mix(in srgb, #000 14%, transparent)}
+body[data-view="radio"] .rd-queue{margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
+body[data-view="radio"] .rd-qi{display:flex;align-items:flex-start;gap:10px;margin:0;padding:8px 10px;border-radius:12px;
+  font-size:13.5px;line-height:1.5;color:var(--text-2);
+  transition:background .16s var(--ease-out),color .16s var(--ease-out)}
+body[data-view="radio"] .rd-qi .rd-qn{flex:0 0 20px;font-size:11px;line-height:20px;color:var(--text-4)}
+body[data-view="radio"] .rd-qi .rd-qt{flex:1 1 auto;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden}
+body[data-view="radio"] .rd-qi.is-past{color:var(--text-3)}
+body[data-view="radio"] .rd-qi.on{background:var(--paper);color:var(--text);font-weight:500;
+  box-shadow:var(--shadow-1), inset 0 0 0 1px var(--edge-hair)}
+body[data-view="radio"] .rd-qi.on .rd-qn{color:var(--text)}
+body[data-view="radio"] .rd-qi.on .rd-eq{margin-top:4.5px}
+html[data-theme="night"] body[data-view="radio"] .rd-qi.on{box-shadow:var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.08)}
+.rd-tag{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;background:var(--accent-soft);
+  color:var(--text-2);font-size:11px;line-height:18px;font-weight:600;letter-spacing:.02em;vertical-align:1px}
+@media (hover:hover){
+  body[data-view="radio"] .rd-qi:not(.on):hover{background:color-mix(in srgb, var(--paper) 55%, transparent);color:var(--text)}
+}
+
+/* ---------- 5. 页签（点播 / 收藏 / 主播）与三格面板 ---------- */
+body[data-view="radio"] .rd-tabs{display:flex;align-items:center;gap:3px;margin-top:12px;padding:3px}
+.rd-tab{appearance:none;-webkit-appearance:none;flex:1 1 0;min-width:0;min-height:36px;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;margin:0;padding:7px 0;
+  border:0;border-radius:999px;background:transparent;box-shadow:none;color:var(--text-3);
+  font:inherit;font-size:12.5px;font-weight:400;letter-spacing:.02em;line-height:1.2;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:background .18s var(--ease-out),color .18s var(--ease-out),box-shadow .18s var(--ease-out)}
+.rd-tab.on{background:var(--paper);color:var(--text);font-weight:600;box-shadow:var(--shadow-1)}
+html[data-theme="night"] .rd-tab.on{box-shadow:var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.08)}
+.rd-tab-n{font-style:normal;font-family:var(--f-mono);font-size:10.5px;line-height:1;color:var(--text-3)}
+.rd-tab-n:empty{display:none}
+.rd-tab.on .rd-tab-n{color:var(--text-2)}
+body[data-view="radio"] .rd-panel{margin-top:10px;padding:14px}
+body[data-view="radio"] .rd-panel[hidden]{display:none!important}
+/* 输入行：主钮统一墨底纸字（跟全站主钮同一口径） */
+body[data-view="radio"] .rd-req{display:flex;gap:8px}
+body[data-view="radio"] .rd-req .input{flex:1 1 auto;min-width:0;height:42px;padding:0 13px;border-radius:14px;font-size:14px}
+body[data-view="radio"] .rd-req .rd-btn{flex:0 0 auto;min-width:0;min-height:42px;margin:0;padding:0 18px;border:0;border-radius:14px;
+  background:var(--ink-fill);color:var(--bg);font-size:13px;font-weight:600;letter-spacing:.06em;cursor:pointer;
+  box-shadow:0 6px 16px color-mix(in srgb, var(--ink-fill) 22%, transparent);
+  transition:transform .12s var(--ease-out),filter .16s var(--ease-out)}
+body[data-view="radio"] .rd-req .rd-btn:active{transform:translateY(1px) scale(.99);filter:brightness(.95)}
+/* 点播 / 收藏 清单 */
+body[data-view="radio"] :is(.rd-reqs,.rd-favs){margin-top:10px;gap:4px}
+body[data-view="radio"] :is(.rd-req-t,.rd-fav-t){min-height:40px;padding:8px 12px;border:0;border-radius:12px;
+  background:color-mix(in srgb, var(--tint) 72%, transparent);font-size:13px;color:var(--text);
+  box-shadow:inset 0 0 0 1px var(--edge-hair)}
+body[data-view="radio"] :is(.rd-req-del,.rd-fav-del){flex:0 0 36px;width:36px;height:36px;border:0;border-radius:50%;
+  background:transparent;color:var(--text-3);font-size:17px}
+body[data-view="radio"] .rd-empty{padding:22px 8px;text-align:center;font-size:12px;line-height:1.6;color:var(--text-3)}
+/* 主播卡：头像 ＋ 名字 ＋ 设定摘要 ｜ 接通状态 */
+body[data-view="radio"] .rd-hostcard{display:flex;align-items:center;gap:12px}
+.rd-host-ava{flex:0 0 52px;width:52px;height:52px;border-radius:50%;overflow:hidden;display:grid;place-items:center;
+  background:var(--tint);color:var(--text-3);box-shadow:inset 0 0 0 1px var(--edge-hair)}
+.rd-host-ava svg{width:38px;height:38px}
+.rd-host-ava img{display:block;width:100%;height:100%;object-fit:cover}
+.rd-host-meta{flex:1 1 auto;min-width:0}
+/* 名字与接通状态同一行：状态胶囊不再把下面的设定摘要挤成两行 */
+.rd-host-nr{display:flex;align-items:center;gap:8px;min-width:0}
+.rd-host-nr b{flex:1 1 auto;min-width:0;display:block;font-size:15px;font-weight:600;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-view="radio"] .rd-hostline{margin:3px 0 0;font-size:11.5px;line-height:1.5;color:var(--text-3)}
+body[data-view="radio"] .rd-hoststate{flex:0 0 auto;padding:3px 8px;border-radius:999px;background:var(--card-2);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);font-size:11px;line-height:1.4;white-space:nowrap}
+body[data-view="radio"] .rd-hostbtns{flex-wrap:nowrap;gap:8px;margin-top:12px}
+body[data-view="radio"] .rd-hostbtns .rd-chip{flex:1 1 0;min-width:0;min-height:38px;padding:7px 6px;border:0;border-radius:12px;
+  background:var(--tint);color:var(--text);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-view="radio"] .rd-host-edit{margin-top:10px;padding:12px;border-radius:14px}
+body[data-view="radio"] .rd-host-edit .rd-opt .rd-btn{flex:1 1 auto;min-width:0;min-height:40px;border:0;border-radius:12px;
+  background:var(--ink-fill);color:var(--bg);font-size:13px;font-weight:600}
+/* 和主播聊聊：同一格里顺着往下 */
+body[data-view="radio"] .rd-chatsec{margin-top:14px;padding-top:14px;border-top:1px solid var(--edge-hair)}
+body[data-view="radio"] #rdChatHint{margin:0 0 10px;font-size:11.5px;line-height:1.55;color:var(--text-3);
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+body[data-view="radio"] .rd-chatlog{margin-top:12px;max-height:320px;gap:8px}
+body[data-view="radio"] .rd-chatsec .rd-opt{margin-top:10px}
+body[data-view="radio"] .rd-chatsec .rd-opt .rd-chip{min-height:32px;padding:5px 12px;border:0;border-radius:999px;
+  background:var(--card-2);font-size:11.5px}
+body[data-view="radio"] .rd-msg-play{min-height:28px;padding:4px 11px;font-size:11px}
+
+/* ---------- 6. 吸底迷你播放条 ---------- */
+.rd-mini{position:absolute;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:20;
+  display:flex;align-items:center;gap:2px;height:56px;margin:0;padding:5px 6px 5px 14px;border-radius:999px;
+  border:1px solid var(--edge-hair);background-color:var(--sheet-glass,var(--card));background-image:var(--glass-sheen);
+  -webkit-backdrop-filter:var(--glass-blur-2,var(--glass-blur));backdrop-filter:var(--glass-blur-2,var(--glass-blur));
+  box-shadow:var(--shadow-2), inset 0 1px 0 var(--edge-paper-hi);color:var(--text);
+  opacity:0;pointer-events:none;transform:translateY(calc(100% + 16px + env(safe-area-inset-bottom,0px)));
+  transition:transform .28s var(--ease-out),opacity .2s var(--ease-out)}
+.rd-mini.on{opacity:1;pointer-events:auto;transform:none}
+html[data-glass="0"] .rd-mini{-webkit-backdrop-filter:none;backdrop-filter:none;background-image:none}
+.rd-mini-t{appearance:none;-webkit-appearance:none;flex:1 1 auto;min-width:0;min-height:44px;display:flex;align-items:center;gap:8px;
+  margin:0;padding:0 10px 0 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rd-mini-stn{flex:0 0 auto;min-width:0;max-width:40%;font-size:12px;font-weight:600;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-mini-line{flex:1 1 auto;min-width:0;font-family:var(--f-kai,var(--f-sans));font-size:13.5px;color:var(--text-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-mini-b{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:42px;height:42px;margin:0;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;background:transparent;color:var(--text);cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:transform .12s var(--ease-out)}
+.rd-mini-b svg{display:block;width:20px;height:20px}
+.rd-mini-b .i-play,.rd-mini-b .i-pause{display:grid;place-items:center}
+.rd-mini-b .i-play svg{margin-left:2px}
+.rd-mini-b.main{width:44px;height:44px;background:var(--ink-fill);color:var(--bg)}
+.rd-mini-b .i-pause{display:none}
+.rd-page.is-playing .rd-mini-b .i-play{display:none}
+.rd-page.is-playing .rd-mini-b .i-pause{display:grid}
+.rd-mini-b:active{transform:scale(.94)}
+/* 键盘升起来时底距跟着收（跟聊天底栏 v304 同一式）：home 指示条那一段被键盘盖住多少就收多少 */
+@supports (bottom: max(0px, 1px)){
+  html[data-kb] .rd-mini{bottom:calc(10px + max(0px, env(safe-area-inset-bottom,0px) - var(--xzk-kb,0px)))}
+}
+
+/* ---------- 7. 焦点与动效 ---------- */
+.rd-skip:focus-visible,.rd-play:focus-visible,.rd-tool:focus-visible,.rd-chan:focus-visible,
+.rd-tab:focus-visible,.rd-mini-b:focus-visible,.rd-mini-t:focus-visible{
+  outline:2px solid var(--text-2);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+  .rd-page.is-playing .rd-eq>i{animation:none;height:6px}
+  .rd-thumb,.rd-mini,.rd-tool-ico,.rd-chan,.rd-tab,.rd-qi,.rd-state{transition:none}
+}
+
+
+/* ===================== v552 · 字卡库「聊天字卡」页三层化：固定页签 → 筛选两行 → 纸面列表（2026-12-27） =====================
+   用户：「字卡库的ui太丑，不方便使用」。
+   病根（430×900 实测，_shots/_lib_ui_now/01）：首屏 54%（专属书 66%）是同款玻璃胶囊工具条——
+   固定页头 181px（顶栏＋用途页签＋两行高书签＋TA 取卡）＋滚动区里说明条 45 / 抽屉卡 128 /
+   分类胶囊 36 / 排序行 35，分组列表从 484px（专属 590px）才开始；书签第二行「12 张 · 2 组」
+   被裁半个字；分类与书签、抽屉芯片长一个样，没有主次；内容在页头下缘被硬切半截。
+   改法（照参考稿 v2 的「页签 → 筛选 → 列表」三层，DOM 在 js/view-cards.js）：
+     ① 固定页头只留纯导航：用途页签＋三本书单行分段条＋七类文字页签（细下划线，随时可切）；
+        「TA 取卡」挪进滚动区第一行随内容滚走（不让一行设置常驻）。
+     ② 抽屉条常显（0.4.66 用户口径「根本不知道还有其他抽屉」）但压成一行：抽屉 N＋芯片＋新建；
+        有自建抽屉时才出第二行工具（切换／同时、全选、管理抽屉、现在用「…」）；提示长段撤掉。
+     ③ 分组列表是一张纸面（实底＝纸，玻璃＝沿用 v509/v510 玻璃面），「＋ 新建分组」是列表第一行；
+        说明条撤掉（内容已在底部使用说明）；排序与跨组查重收进 ⋯。
+     ④ 组详情：标题回衬线 600，组内搜索 36px／圆角 12，操作钮 30px 安静片，上段间距收紧。
+   材质不动：书签轨道与列表面仍吃 v509/v510 玻璃；分类页签／抽屉带／搜索范围行不再是浮空玻璃面。
+   数据／事件／存档／抽屉结构一字不动；旧段原样留着，这里按后置覆盖（同前缀压过玻璃态）。 */
+
+/* ---------- ① 固定页头：书签单行 · 分类文字页签 ---------- */
+.view.lib .lib-head > .dlc-tabs{margin-bottom:6px}
+.view.lib .lib-head .lib-hd{padding-bottom:2px}
+.view.lib .lib-head .lib-tabs{display:flex;gap:4px;margin-top:4px;padding:3px;border-radius:12px}
+.view.lib .lib-head .lib-tab{
+  flex:1 1 0;display:flex;align-items:baseline;justify-content:center;gap:5px;
+  min-height:36px;height:auto;padding:7px 4px;border-radius:9px;white-space:nowrap;
+}
+.view.lib .lib-head .lib-tab .bt{font-size:12.5px;line-height:1.25}
+.view.lib .lib-head .lib-tab .bc{margin-top:0;font-size:11px;line-height:1.25;white-space:nowrap}
+@media (max-width:350px){
+  .view.lib .lib-head .lib-tab .bc{display:none}
+}
+
+.view.lib .lib-head .lib-cats{
+  display:flex;align-items:center;gap:18px;width:auto;
+  margin:8px 0 0;padding:0 0 2px;overflow-x:auto;scrollbar-width:none;
+  border-bottom:1px solid var(--edge-hair);
+}
+.view.lib .lib-head .lib-cats::-webkit-scrollbar{display:none}
+.view.lib .lib-head .lib-cats[hidden]{display:none!important}
+.view.lib .lib-head .lib-cats button{
+  position:relative;flex:0 0 auto;min-width:0;z-index:0;
+  border:0;border-radius:0;background:none;box-shadow:none;
+  margin:0;padding:7px 0 8px;
+  font-family:var(--f-sans);font-size:12.5px;font-weight:400;letter-spacing:.02em;line-height:1.3;
+  color:var(--text-3);white-space:nowrap;overflow:visible;text-overflow:clip;opacity:1;
+}
+.view.lib .lib-head .lib-cats button:not(.on){margin-bottom:0;opacity:1}
+.view.lib .lib-head .lib-cats button::after{
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:transparent;
+}
+.view.lib .lib-head .lib-cats button.on{
+  padding:7px 0 8px;margin-bottom:0;background:none;border-color:transparent;box-shadow:none;
+  color:var(--text);font-weight:600;
+}
+.view.lib .lib-head .lib-cats button.on::after{background:var(--text)}
+.view.lib .lib-head .lib-cats button i{margin-left:4px;font-family:var(--f-mono);font-size:10.5px;font-style:normal;color:var(--text-4)}
+.view.lib .lib-head .lib-cats button.on i{display:inline}
+@media (hover:hover){.view.lib .lib-head .lib-cats button:not(.on):hover{color:var(--text-2)}}
+@media (max-width:374px){
+  .view.lib .lib-head .lib-cats{gap:14px}
+  .view.lib .lib-head .lib-cats button.on i{display:none}
+}
+@media (max-width:350px){
+  .view.lib .lib-head .lib-cats{flex-wrap:wrap;overflow-x:visible;gap:0 14px;row-gap:0}
+}
+
+/* ---------- ② 滚动区：取卡比例一行 · 专属一行 · 抽屉带一行 ---------- */
+.view.lib .lib-body .lib-bookpct{margin:0 0 2px}
+.view.lib .lib-body .lib-pctbtn{font-size:11px}
+.view.lib .lib-body .lib-pctbtn .lb-k,.view.lib .lib-body .lib-pctbtn .lb-v,
+.view.lib .lib-body .lib-pctbtn .lb-v i,.view.lib .lib-body .lib-pctbtn .lib-go{font-size:11px}
+
+.view.lib .lib-ownrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:8px 0 0}
+.view.lib .lib-ownrow .lib-whorow{flex:0 1 auto;min-width:0;padding:0;gap:6px}
+.view.lib .lib-ownrow .lib-src{flex:0 1 auto;min-width:0;padding:0;gap:5px;flex-wrap:nowrap}
+.view.lib .lib-ownrow .lib-whok{font-size:11px}
+.view.lib .lib-ownrow .lib-src .k{font-size:11px}
+.view.lib .lib-ownrow .lib-seg button{min-height:32px;padding:4px 9px;font-size:11px}
+
+.view.lib .lib-dwbar{margin:10px 0 0;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+html[data-glass="1"] .view.lib .lib-dwbar,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar{
+  margin:10px 0 0;padding:0;border:0;border-radius:0;
+  background:none;background-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  box-shadow:none;
+}
+.view.lib .lib-dw-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0}
+.view.lib .lib-dw-row .lib-dw-hdtxt{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;margin-right:2px}
+.view.lib .lib-dw-row .lib-dw-hdtxt b{font-size:12px;letter-spacing:.04em;color:var(--text-2)}
+.view.lib .lib-dw-row .lib-dwlist{
+  display:flex;align-items:center;flex:1 1 auto;min-width:0;margin:0;padding:1px 1px 3px;gap:5px;
+  overflow-x:auto;scrollbar-width:none;
+}
+.view.lib .lib-dw-row .lib-dwlist::-webkit-scrollbar{display:none}
+.view.lib .lib-dwbar .lib-dw-num{font-size:10px}
+.view.lib .lib-dwtools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 0}
+.view.lib .lib-dwtools .lib-dw-sum{
+  margin-left:auto;max-width:55%;font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;
+  color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* ---------- ③ 分组列表：一张纸面 · 「＋ 新建分组」是列表第一行 ---------- */
+.view.lib .lib-body .lib-blist{
+  position:relative;margin-top:10px;padding:0 14px;overflow:hidden;
+  background:var(--paper);border:1px solid var(--edge-hair);border-radius:var(--radius);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--edge-paper-hi);
+}
+/* 空态也留面：里面还有「＋ 新建分组」这一行，不能只剩一块光秃秃的空话 */
+html[data-glass="1"] .view.lib .lib-body .lib-blist.is-empty{
+  padding:0 14px;margin-top:10px;border:1px solid color-mix(in srgb, var(--edge-line) 64%, transparent);
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.6)), transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--edge-paper-hi) 78%, transparent), transparent 56%);
+  -webkit-backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  backdrop-filter: var(--glass-blur-2, var(--glass-blur));
+  box-shadow: 0 12px 30px rgba(42,54,72,.12), var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+.view.lib .lib-blist .lib-brow{margin-top:0}
+.view.lib .lib-blist .lib-brow:last-child{border-bottom:0}
+.view.lib .lib-blist .lib-brow .ct{font-size:10.5px}
+.view.lib .lib-blist .lib-new{
+  display:flex;align-items:center;width:100%;min-height:44px;margin:0;padding:10px 2px;
+  border:0;border-bottom:1px solid var(--edge-hair);border-radius:0;background:transparent;box-shadow:none;
+  font-family:var(--f-sans);font-size:12px;font-weight:500;letter-spacing:.02em;color:var(--text-3);
+  text-align:left;cursor:pointer;
+}
+.view.lib .lib-blist .lib-new:active{background:var(--tint)}
+@media (hover:hover){.view.lib .lib-blist .lib-new:hover{background:var(--tint)}}
+.view.lib .lib-blist .lib-bempty{padding:26px 2px 28px}
+
+/* 搜索范围那一行（.lib-sortrow 只留这一处）：去玻璃槽，安静文字行 */
+.view.lib .lib-sortrow{margin:2px 0 8px;padding:0 2px;gap:8px}
+.view.lib .lib-sortrow .k{font-size:11px;color:var(--text-3)}
+.view.lib .lib-sortrow button{min-height:30px;padding:4px 9px;border-radius:999px;border:1px solid transparent;font-size:11.5px;color:var(--text-3)}
+.view.lib .lib-sortrow button.on{background:var(--tint);color:var(--text);font-weight:600;box-shadow:none}
+html[data-glass="1"] .view.lib .lib-sortrow{
+  padding:0 2px;border:0;border-radius:0;background:none;background-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;
+}
+html[data-glass="1"] .view.lib .lib-sortrow button.on{
+  background-color:var(--tint);background-image:none;border-color:transparent;box-shadow:none;
+}
+html[data-theme="night"][data-glass="1"] .view.lib .lib-sortrow button.on{background-image:none;border-color:transparent;box-shadow:none}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-glass="1"] .view.lib .lib-sortrow,
+  html[data-glass="1"] .view.lib .lib-dwbar{background:none;border:0;box-shadow:none}
+}
+
+/* ---------- ④ 组详情：标题回衬线 · 搜索／操作钮收紧凑 ---------- */
+.view.lib .lib-body--group .lib-crumb{padding:6px 0 2px;font-size:11px}
+.view.lib .lib-body--group .lib-name{font-family:var(--f-serif);font-weight:600;letter-spacing:.04em;padding:2px 0 6px}
+.view.lib .lib-body--group .lib-gmeta{padding-bottom:8px;font-size:10.5px;letter-spacing:.06em}
+.view.lib .lib-body--group .lib-lgbar{margin:8px 0 0}
+.view.lib .lib-body--group .lib-lgfind .input{height:36px;border-radius:12px;font-size:13px}
+.view.lib .lib-body--group .lib-lgacts{margin-top:8px;gap:6px}
+.view.lib .lib-body--group .lib-lgacts button{min-height:30px;padding:4px 11px;font-size:11.5px}
+
+/* ===================== v553 · 侧边栏去掉虚化、入场放缓（2026-12-27） =====================
+   用户：「打开侧边栏的时候，莫名其妙有虚化效果，而且侧边栏出现的动画感觉非常突兀」。
+   病根：v475 把 .drawer 与里面四张卡都换成高透玻璃——抽屉底 --drawer-glass（82% 透）
+   ＋ blur(28px) saturate(190%)，四张卡再各套一层 blur(20px)。抽屉底下就是聊天页，
+   于是一打开就透过抽屉看到一团被糊掉的聊天内容，正是用户说的「莫名其妙虚化」；
+   滑入时这五层模糊还要跟着每帧重算，且 drawerin 的曲线 .22,.8,.3,1 前段过猛
+   （一半时间已走完 93%），260ms 里大半一下甩到位，读作「突兀」。
+   改法：① 抽屉回不透明浅灰白纸（--dw-bg：#f4f3f5，夜档 --bg-2），撤掉玻璃底、
+   backdrop-filter、玻璃亮边与玻璃影，恢复右缘发丝边＋ --shadow-side；内部四张卡
+   撤掉第二层模糊与玻璃高光/描边，只留原有圆角与软影（底已实，不用再透）。
+   ⚠ 玻璃关（html[data-glass="0"]）的规则仍在前面、特异度更高，照旧实底。
+   ② 入场抽屉 .34s cubic-bezier(.32,.72,0,1)（先稳起步、后半程缓缓收住），
+   遮罩淡入同步 .26s ease；关闭的 drout .2s 与 200ms 摘节点不动（量具 D3 照过）。 */
+.drawer{
+  background-color:var(--dw-bg);
+  background-image:none;
+  border-right:1px solid var(--edge-hair);
+  box-shadow:var(--shadow-side);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  animation:drawerin .34s cubic-bezier(.32,.72,0,1);
+}
+html[data-theme="night"] .drawer{background-color:var(--dw-bg)}
+.drawer-list > .dw-top,
+.drawer-list .dw-fn,
+.drawer .dw-foot{
+  background-image:none;
+  box-shadow:var(--dw-card-shadow);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+.drawer-list .dw-cbook{
+  background-image:none;
+  box-shadow:0 6px 20px rgba(32,32,32,.05);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+html[data-theme="night"] .drawer-list .dw-cbook{box-shadow:var(--shadow-1)}
+.drawer-ov::before{animation:ovin .26s ease both}

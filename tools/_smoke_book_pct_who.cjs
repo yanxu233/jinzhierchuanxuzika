@@ -298,9 +298,13 @@ function ok(name, cond, extra) {
         var on = document.querySelector('#libWho .bp-whobtn.on');
         return !!on && on.dataset.bpwho === 'c0';
       })()`));
-    ok('取卡总闸那一行写着宝宝的名字', await ev(`(function(){
+    /* 三层版 v552（2026-12-27）：从哪儿取卡的标签不再复读人名（左边「这一位」芯片已点名），
+       只写「从哪儿取卡」；人看 #libWho .bp-whobtn.on。 */
+    ok('取卡总闸那一行标签写「从哪儿取卡」（不复读人名），这一位选中宝宝', await ev(`(function(){
       var k = document.querySelector('.lib-src .k');
-      return !!k && k.textContent.indexOf('宝宝') >= 0 && k.textContent.indexOf('从哪儿取卡') >= 0;
+      var on = document.querySelector('#libWho .bp-whobtn.on');
+      return !!k && k.textContent === '从哪儿取卡' && k.textContent.indexOf('宝宝') < 0 &&
+        !!on && on.dataset.bpwho === 'c0';
     })()`));
 
     /* 在这一页切到阿澈：总闸跟过去，聊天没跟着换 */
@@ -311,7 +315,12 @@ function ok(name, cond, extra) {
         var on = document.querySelector('#libWho .bp-whobtn.on');
         return !!on && on.dataset.bpwho === ${JSON.stringify(cid2)};
       })()`));
-    ok('总闸那一行换成阿澈', await ev(`document.querySelector('.lib-src .k').textContent.indexOf('阿澈') >= 0`));
+    ok('总闸跟着换到阿澈（这一位选中阿澈、标签仍「从哪儿取卡」）',
+      await ev(`(function(){
+        var on = document.querySelector('#libWho .bp-whobtn.on');
+        return !!on && on.dataset.bpwho === ${JSON.stringify(cid2)} &&
+          document.querySelector('.lib-src .k').textContent === '从哪儿取卡';
+      })()`));
 
     /* 替阿澈关掉「公用」：只落他那份 */
     await ev(`document.querySelector('[data-src="pub"]').click()`);
@@ -338,7 +347,7 @@ function ok(name, cond, extra) {
       await ev(`(function(){
         var on = document.querySelector('#libWho .bp-whobtn.on');
         return !!on && on.dataset.bpwho === ${JSON.stringify(cid2)} &&
-          document.querySelector('.lib-src .k').textContent.indexOf('阿澈') >= 0;
+          document.querySelector('.lib-src .k').textContent === '从哪儿取卡';
       })()`));
 
     /* ---------- [G] 群聊：这一排只列群成员，抽屉也读成员那一叠 ----------

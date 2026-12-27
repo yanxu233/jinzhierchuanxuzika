@@ -131,9 +131,12 @@ const lum = (c) => c ? Math.round((c[0] + c[1] + c[2]) / 3) : -1;
       if (okc) break;
       await sleep(150);
     }
-    await ev(`XZ.go('cards')`);
+    /* 三层版（2026-12-27）：选中态抓三处仍吃 --tint 的——抽屉模式「切换/同时」、抽屉芯片、
+       分类文字页签的下划线（分类不再是胶囊底；排序行已收进 ⋯）。抽屉模式段只在有自建抽屉时出现，先建一只。 */
+    await ev(`(function(){ try { XZ.drawerNew('public', '甲'); } catch(e){} return 1; })()`);
+    await ev(`XZ.go('cards'); 1`);
     for (let i = 0; i < 100; i++) {
-      const okc = await ev("!!document.querySelector('.lib-body #libCats')").catch(() => false);
+      const okc = await ev("!!document.querySelector('#libCats') && !!document.querySelector('.lib-blist') && !!document.querySelector('.lib-dwmode button.on')").catch(() => false);
       if (okc) break;
       await sleep(150);
     }
@@ -144,27 +147,29 @@ const lum = (c) => c ? Math.round((c[0] + c[1] + c[2]) / 3) : -1;
         cats:!!document.querySelector('#libCats'),
         bodyLen:(document.querySelector('#libBody')||{}).innerHTML ? document.querySelector('#libBody').innerHTML.length : 0,
         modeOn:!!document.querySelector('.lib-dwmode button.on'),
-        catOn:!!document.querySelector('.lib-body .lib-cats button.on'),
-        sortOn:!!document.querySelector('.lib-sortrow button.on')
+        chipOn:!!document.querySelector('#libDwBar .lib-dw.on'),
+        catOn:!!document.querySelector('#libCats button.on')
       };
     })()`);
-    const ready = diag.modeOn && diag.catOn && diag.sortOn;
-    ok('三处选中态都在 DOM 上', ready === true, JSON.stringify(diag));
-    if (ready !== true) throw new Error('字卡库书架版未就绪，无法量色');
+    const ready = diag.modeOn && diag.chipOn && diag.catOn;
+    ok('三处选中态都在 DOM 上（抽屉模式／抽屉芯片／分类下划线）', ready === true, JSON.stringify(diag));
+    if (ready !== true) throw new Error('字卡库三层版未就绪，无法量色');
 
     const MEASURE = `(function(){
       function bg(sel){var e=document.querySelector(sel);return e?getComputedStyle(e).backgroundColor:null;}
+      var catOn=document.querySelector('#libCats button.on');
       return {
         mode:bg('.lib-dwmode button.on'),
-        cat:bg('.lib-body .lib-cats button.on'),
-        sort:bg('.lib-sortrow button.on'),
+        chip:bg('#libDwBar .lib-dw.on'),
+        cat:catOn?getComputedStyle(catOn,'::after').backgroundColor:null,
         tint:getComputedStyle(document.documentElement).getPropertyValue('--tint').trim()
       };
     })()`;
+    const KEYS = ['mode', 'chip', 'cat'];
 
-    /* [A] 出厂：三处均为中性灰 */
+    /* [A] 出厂：三处均为中性灰（分类下划线吃 --text，也须中性） */
     const a = await ev(MEASURE);
-    ['mode', 'cat', 'sort'].forEach((k) => {
+    KEYS.forEach((k) => {
       const c = rgbOf(a[k]);
       ok('[A] ' + k + ' 中性灰（R≈G≈B）', spread(c) <= 2, a[k] + ' spread=' + spread(c));
     });
@@ -174,14 +179,12 @@ const lum = (c) => c ? Math.round((c[0] + c[1] + c[2]) / 3) : -1;
     /* [B] 反向对照：注入旧实现，判据必须翻红（否则量具空转） */
     await ev(`(function(){
       var s=document.createElement('style');s.id='__oldbrown';
-      s.textContent='.lib-dwmode button.on,.lib-body .lib-cats button.on,.lib-sortrow button.on{background:#ddd9d1!important}';
+      s.textContent='.lib-dwmode button.on,.lib-dwbar .lib-dw.on,#libCats button.on::after{background:#ddd9d1!important}';
       document.head.appendChild(s);return true;
     })()`);
-    /* ⚠ .lib-cats button 带 background .16s transition——注入后立刻 getComputedStyle
-       读到的是动画起始值（旧坑：把 229 误判成「注入没生效」）。等它走完再量。 */
     await sleep(250);
     const b = await ev(MEASURE);
-    ['mode', 'cat', 'sort'].forEach((k) => {
+    KEYS.forEach((k) => {
       const c = rgbOf(b[k]);
       ok('[B] 反向对照 ' + k + ' 翻红（旧棕被抓到）', c && spread(c) >= 8 && c[0] - c[2] >= 8,
         b[k] + ' spread=' + spread(c) + ' R-B=' + (c ? c[0] - c[2] : 'n/a'));
@@ -191,16 +194,16 @@ const lum = (c) => c ? Math.round((c[0] + c[1] + c[2]) / 3) : -1;
     await ev(`(function(){var s=document.getElementById('__oldbrown');if(s)s.remove();return true;})()`);
     await sleep(250);
     const c = await ev(MEASURE);
-    ['mode', 'cat', 'sort'].forEach((k) => {
+    KEYS.forEach((k) => {
       const cc = rgbOf(c[k]);
       ok('[C] 移除注入后 ' + k + ' 回中性', spread(cc) <= 2, c[k] + ' spread=' + spread(cc));
     });
 
-    /* [D] night 档：仍中性且亮度下降，证明吃变量而非写死浅色 */
+    /* [D] night 档：仍中性且 --tint 底亮度下降（分类下划线吃 --text，夜里反而变亮，只验中性） */
     await ev(`(function(){document.documentElement.setAttribute('data-theme','night');return true;})()`);
     await sleep(250);
     const d = await ev(MEASURE);
-    ['mode', 'cat', 'sort'].forEach((k) => {
+    KEYS.forEach((k) => {
       const cc = rgbOf(d[k]);
       ok('[D] night ' + k + ' 仍中性', spread(cc) <= 2, d[k] + ' spread=' + spread(cc));
     });

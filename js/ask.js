@@ -3170,6 +3170,17 @@
             paintThumbs();
             return;
           }
+          /* 点缩略图看大图（2026-12-27 用户：「提问功能里的图片无法点击查看」）：
+             预览地址已在内存里，直接开全站看图灯箱（XZ.imgLight，与聊天同一盏）。 */
+          var thImg = e.target.closest ? e.target.closest('.ask-th img') : null;
+          if (thImg) {
+            var thSrc = thImg.getAttribute('src') || '';
+            if (thSrc && XZ.imgLight) {
+              e.preventDefault();
+              XZ.imgLight(thSrc, 'xzAskLight', { x: e.clientX, y: e.clientY });
+            }
+            return;
+          }
           var b = e.target.closest ? e.target.closest('.ask-th-x') : null;
           if (!b) return;
           pair[1].splice(+b.getAttribute('data-i'), 1);
@@ -5801,6 +5812,25 @@
       });
 
       bd.addEventListener('click', function (e) {
+        /* 记录里摊开的提问卡配图也能点开看大图（2026-12-27 用户：「提问功能里的图片
+           无法点击查看」）：走全站看图灯箱 XZ.imgLight，与聊天里点图同一盏。 */
+        var hImg = e.target && e.target.closest ? e.target.closest('.askh-card img') : null;
+        if (hImg) {
+          e.preventDefault();
+          var hSeed = { x: e.clientX, y: e.clientY };
+          var hSrc = hImg.getAttribute('src') || '';
+          if (hSrc) {
+            if (XZ.imgLight) XZ.imgLight(hSrc, 'xzAskLight', hSeed);
+          } else {
+            var hKey = hImg.getAttribute('data-media') || '';
+            if (hKey && XZ.media && XZ.media.src) {
+              XZ.media.src(hKey).then(function (u) {
+                if (u && XZ.imgLight) XZ.imgLight(u, 'xzAskLight', hSeed);
+              });
+            }
+          }
+          return;
+        }
         /* 空态那枚「去提一道题」：收起记录页，就地打开出题面板。 */
         if (e.target.closest('[data-goask]')) {
           XZ.closeSheet();

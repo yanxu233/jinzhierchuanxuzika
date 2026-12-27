@@ -4,7 +4,7 @@
 
    量这些：
    0. 出厂配置／权限默认开／首拍只排期不落单／设置面板那一行可调；
-   1. 概率 0、权限关、夜间、过期、一天封顶、路上已有单都挡得住（均有反向对照）；
+   1. 概率 0、权限关、夜间、一天封顶、路上已有单都挡得住（均有反向对照）；过点照常到点兑现；
    2. 命中：TA 付钱、我的余额不动、TA 侧小票卡带「请你」题签、账与卡同 id；
    3. 送达：TA 专属回执必来一次、删了卡就不回、自己点那一档仍掷一半；
    4. 群聊不排期、刷新后排期／订单／卡都在、控制台无异常。
@@ -198,9 +198,12 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('夜间让过去（反向）', night.reason === 'night' && sNight.n === 0, night.reason);
 
     await arm(100);
-    const stale = await ev(`(function(){XZ.takeoutAutoRoot().at.c0=Date.now()-20*60*1000; return XZ.takeoutAutoTick()})()`);
-    const sStale = await snap();
-    ok('过点太久只重排不补（反向）', stale.reason === 'stale' && sStale.n === 0, stale.reason);
+    const overdue = await ev(`(function(){XZ.takeoutAutoRoot().at.c0=Date.now()-20*60*1000; return XZ.takeoutAutoTick()})()`);
+    const sOverdue = await snap();
+    ok('过点 20 分钟回前台照常到点兑现下一单并重排未来',
+      overdue.ordered === 'c0' && sOverdue.pro === 1 && sOverdue.at > sOverdue.now, JSON.stringify(overdue));
+    /* 这一单是兑现验证造的：清掉订单与额度，免得挡住下面「命中落账」那一段 */
+    await ev(`(function(){ XZ.data.takeout.c0 = []; XZ.takeoutAutoDay('c0').n = 0; XZ.touch(); return true; })()`);
 
     console.log('\n[2] 命中落账：TA 付钱、TA 侧小票卡');
     await arm(100);

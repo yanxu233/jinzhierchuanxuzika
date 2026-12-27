@@ -49,9 +49,10 @@ function ok(name, cond, extra) {
   const lang = fs.readFileSync(path.join(ROOT, 'js/lang-en.js'), 'utf8');
   ok('旧折叠摘要已撤（无 libDwToggle / libDwDetail / lib-dw-summary）',
     !/libDwToggle/.test(src) && !/libDwDetail/.test(src) && !/lib-dw-summary/.test(src));
-  ok('抽屉条常显结构：标题＋只数＋当前用法＋模式＋管理抽屉＋芯片＋新建',
-    /lib-dw-hd/.test(src) && /lib-dw-hdtxt/.test(src) && /lib-dw-num/.test(src) &&
-    /lib-dwmode/.test(src) && /libDwSet[\s\S]{0,40}管理抽屉/.test(src) &&
+  ok('抽屉条常显结构（三层版 v552：一行芯片＋有自建抽屉时的第二行工具）',
+    /lib-dw-hdtxt/.test(src) && /lib-dw-num/.test(src) &&
+    /lib-dwmode/.test(src) && /lib-dwtools/.test(src) && /lib-dw-sum/.test(src) &&
+    /libDwSet[\s\S]{0,40}管理抽屉/.test(src) &&
     /lib-dwlist/.test(src) && /libDwNew/.test(src) && /＋ 新建抽屉/.test(src));
   ok('CSS v503 有抽屉常显与卡片样式（min-height ≥44 触控）',
     /v503 · 字卡库：抽屉条常显/.test(css) &&
@@ -163,6 +164,7 @@ function ok(name, cond, extra) {
         if (c && c.querySelector('h3') && /夜里免打扰/.test(c.querySelector('h3').textContent)) {
           var x=c.querySelector('[data-r="0"]'); if (x) x.click(); else c.remove();
         }
+        document.querySelectorAll('.fg-stack .fg').forEach(function(f){ f.remove(); });
         return 1;
       })()`);
     };
@@ -204,7 +206,7 @@ function ok(name, cond, extra) {
     await sleep(500);
     await sweep();
 
-    console.log('\n=== B. 公用书：抽屉条常显 ===');
+    console.log('\n=== B. 公用书：抽屉条常显（三层版：一行芯片＋第二行工具） ===');
     const bar0 = JSON.parse(await ev(`(function(){
       var bar=document.querySelector('#libDwBar');
       var chips=[].slice.call(bar.querySelectorAll('#libDwList .lib-dw[data-dw]'));
@@ -214,11 +216,13 @@ function ok(name, cond, extra) {
       return JSON.stringify({
         n:chips.length, chips:rs, add:!!add, addH:ar?Math.round(ar.height):0,
         addTxt:add?add.textContent.trim():'', setTxt:set?set.textContent.trim():'',
+        h:Math.round(bar.getBoundingClientRect().height),
         title:(bar.querySelector('.lib-dw-hdtxt b')||{}).textContent||'',
         num:(bar.querySelector('.lib-dw-num')||{}).textContent||'',
-        sum:(bar.querySelector('.lib-dw-hdtxt small')||{}).textContent||'',
+        sum:(bar.querySelector('.lib-dw-sum')||{}).textContent||'',
         toggle:!!document.querySelector('#libDwToggle'), detail:!!document.querySelector('#libDwDetail'),
-        hint:(bar.querySelector('.lib-dwhint')||{}).textContent||''
+        tools:!!bar.querySelector('.lib-dwtools'), mode:!!document.querySelector('#libDwMode'),
+        hint:!!bar.querySelector('.lib-dwhint')
       });
     })()`));
     ok('没有折叠钮；三只抽屉芯片默认就渲染出来（全部／睡前／早安屉）',
@@ -227,12 +231,14 @@ function ok(name, cond, extra) {
       JSON.stringify(bar0.chips.map(c => c.n)));
     ok('芯片默认可见且好点（高度 ≥44、宽度 >0）',
       bar0.chips.every(c => c.h >= 44 && c.w > 0), JSON.stringify(bar0.chips));
-    ok('标题写「抽屉」＋只数 3 ＋现在用「全部」',
-      bar0.title === '抽屉' && bar0.num === '3' && bar0.sum.indexOf('现在用「全部」') >= 0,
+    ok('标题写「抽屉」＋只数 3 ＋第二行工具写「现在用「全部」」',
+      bar0.title === '抽屉' && bar0.num === '3' && bar0.tools === true && bar0.mode === true &&
+      bar0.sum.indexOf('现在用「全部」') >= 0,
       bar0.title + ' / ' + bar0.num + ' / ' + bar0.sum);
     ok('「＋ 新建抽屉」常显且高度 ≥44', bar0.add && bar0.addH >= 44 && /新建抽屉/.test(bar0.addTxt), bar0.addTxt + ' h=' + bar0.addH);
     ok('「管理抽屉」钮常显', bar0.setTxt === '管理抽屉', bar0.setTxt);
-    ok('多抽屉时说明写明点芯片切换／长按改名', /点一下切到别的抽屉/.test(bar0.hint) && /长按抽屉可改名或删除/.test(bar0.hint), bar0.hint.slice(0, 40));
+    ok('三层版：抽屉带压成两行（≤112），长段提示 .lib-dwhint 撤掉',
+      bar0.h > 60 && bar0.h <= 112 && bar0.hint === false, 'h=' + bar0.h);
 
     /* 点芯片睡前：active 切换、列表筛成那一只、标题跟着改 */
     await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.d1}"]').click(); 1`);
@@ -243,7 +249,7 @@ function ok(name, cond, extra) {
       var rows=[].slice.call(document.querySelectorAll('#libBody .lib-brow .nm')).map(function(e){return e.textContent;});
       return JSON.stringify({active:cfg.active, onName:on?(on.querySelector('.n')||{}).textContent.trim():'',
         ck:!!(on&&on.querySelector('.lib-dwck')),
-        sum:(document.querySelector('.lib-dw-hdtxt small')||{}).textContent||'', rows:rows});
+        sum:(document.querySelector('.lib-dw-sum')||{}).textContent||'', rows:rows});
     })()`));
     ok('点「睡前」：active 切到它、芯片挂 on＋✓、标题写「现在用「睡前」」',
       afterChip.active === ID.d1 && afterChip.onName.indexOf('睡前') >= 0 && afterChip.ck &&
@@ -272,12 +278,17 @@ function ok(name, cond, extra) {
       return JSON.stringify({
         n:bar.querySelectorAll('#libDwList .lib-dw[data-dw]').length,
         num:(bar.querySelector('.lib-dw-num')||{}).textContent||'',
-        hint:(bar.querySelector('.lib-dwhint')||{}).textContent||''
+        h:Math.round(bar.getBoundingClientRect().height),
+        tools:!!document.querySelector('.lib-dwtools'), mode:!!document.querySelector('#libDwMode'),
+        addTxt:(document.querySelector('#libDwNew')||{}).textContent||'',
+        hint:!!bar.querySelector('.lib-dwhint')
       });
     })()`));
     ok('大众书只有「全部」1 只，标题报 1',
       massBar.n === 1 && massBar.num === '1', JSON.stringify(massBar));
-    ok('说明写明「现在只有「全部」这一叠」并教点新建', /现在只有「全部」这一叠/.test(massBar.hint) && /新建抽屉/.test(massBar.hint), massBar.hint);
+    ok('只有「全部」时不出工具行（切换/同时/管理抽屉），抽屉带压成一行（≤64）',
+      massBar.tools === false && massBar.mode === false && massBar.h <= 64 && massBar.hint === false &&
+      /新建抽屉/.test(massBar.addTxt), JSON.stringify(massBar));
 
     console.log('\n=== D. 专属书：这一位在抽屉上面；新建分组在首屏 ===');
     await ev(`(document.querySelector('.lib-tab[data-s="own"]')||{click:function(){}}).click(); 1`);
@@ -288,13 +299,15 @@ function ok(name, cond, extra) {
       var nb=document.querySelector('#libNew'); var nr=nb?nb.getBoundingClientRect():null;
       var bl=document.querySelector('.lib-blist'); var br=bl?bl.getBoundingClientRect():null;
       return JSON.stringify({who:!!who, src:!!src, bar:!!bar, whoBefore:before(who,bar), srcBefore:before(src,bar),
-        newBeforeList:before(nb,bl), newVisible:!!nr && nr.top>=0 && nr.top<window.innerHeight && nr.width>0,
+        newBeforeList:before(nb, document.querySelector('.lib-brow')),
+        inSheet:!!(bl && bl.querySelector('#libNew')),
+        newVisible:!!nr && nr.top>=0 && nr.top<window.innerHeight && nr.width>0,
         newTxt:nb?nb.textContent.trim():''});
     })()`));
     ok('专属书：这一位＋从哪儿取卡都排在抽屉条前面',
       own.who && own.src && own.bar && own.whoBefore && own.srcBefore, JSON.stringify(own));
-    ok('「＋ 新建分组」在列表上方且首屏可见（不用滚到底）',
-      own.newBeforeList && own.newVisible && /新建分组/.test(own.newTxt), JSON.stringify({ vis: own.newVisible, txt: own.newTxt }));
+    ok('「＋ 新建分组」是纸面第一行（首组上方、在纸面里）且首屏可见（不用滚到底）',
+      own.newBeforeList && own.inSheet && own.newVisible && /新建分组/.test(own.newTxt), JSON.stringify({ vis: own.newVisible, in: own.inSheet, txt: own.newTxt }));
 
     console.log('\n=== E. 320 窄屏不横溢 ===');
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 727, deviceScaleFactor: 1, mobile: true });
@@ -350,8 +363,9 @@ function ok(name, cond, extra) {
     ok('搜索条默认收起（搜索词为空时）', clean.searchHidden === true, JSON.stringify(clean));
     ok('书名只在 DOM 留语义（不重复占首屏）', clean.bookInDom && clean.bookW <= 1, String(clean.bookW));
     ok('三本书签收成一条分段条（flex＋高度 ≤50px）', clean.tabsDisplay === 'flex' && clean.tabsH > 30 && clean.tabsH <= 50, String(clean.tabsH));
-    ok('首屏能直接看到分组列表（首组顶 < 视口 55%）且抽屉卡 ≤160px',
-      clean.firstTop > 0 && clean.firstTop < clean.vh * 0.55 && clean.dwH <= 160,
+    /* 这一段是公用书·三只抽屉（多抽屉两行抽屉带），首组顶仍 < 视口 42%、抽屉带 ≤112px */
+    ok('首屏能直接看到分组列表（首组顶 < 视口 42%）且抽屉带 ≤112px',
+      clean.firstTop > 0 && clean.firstTop < clean.vh * 0.42 && clean.dwH <= 112,
       JSON.stringify(clean));
     await ev(`document.querySelector('.lib-bar [data-act="search"]').click(); 1`);
     await sleep(250);
@@ -380,26 +394,33 @@ function ok(name, cond, extra) {
         glass:document.documentElement.getAttribute('data-glass'),
         tabs:st('.lib-head .lib-tabs'), dwbar:st('#libDwBar'), blist:st('.lib-body .lib-blist'),
         cat:st('#libCats button:not(.on)'), catOn:st('#libCats button.on'),
-        sort:st('.lib-sortrow'), newB:st('.lib-sortrow .lib-new'),
+        catAfter:(oncat?getComputedStyle(oncat,'::after').backgroundColor:''),
+        sort:st('.lib-sortrow'), newB:st('.lib-blist .lib-new'),
+        newInSheet:!!(document.querySelector('.lib-blist')&&document.querySelector('.lib-blist #libNew')),
         dwChip:st('#libDwBar .lib-dw:not(.on)'), dwOn:st('#libDwBar .lib-dw.on'),
         pct:st('.lib-pctbtn')
       });
     })()`));
     ok('默认开着玻璃（data-glass=1）', glassInfo.glass === '1');
-    ['tabs','dwbar','blist'].forEach(k => {
+    ['tabs','blist'].forEach(k => {
       const g = glassInfo[k];
       ok('玻璃主面 ' + k + '：半透（0.3~0.95）＋模糊＋高光＋大圆角',
         !!g && g.a >= 0.3 && g.a <= 0.95 && /blur/.test(g.bf) && /gradient/.test(g.bi) && g.r >= 16,
         JSON.stringify(g));
     });
+    ok('三层版：抽屉带不再是浮空玻璃面（无底、无模糊、无圆角）',
+      !!glassInfo.dwbar && glassInfo.dwbar.a <= 0.05 && !/blur/.test(glassInfo.dwbar.bf) && glassInfo.dwbar.r <= 2,
+      JSON.stringify(glassInfo.dwbar));
     ok('取卡比例收成玻璃小胶囊（半透＋模糊）',
       !!glassInfo.pct && glassInfo.pct.a >= 0.2 && glassInfo.pct.a <= 0.8 && /blur/.test(glassInfo.pct.bf), JSON.stringify(glassInfo.pct));
-    ok('分类胶囊：未选半透（不挂逐枚模糊，省 iOS）、选中更实（均非纯白实底）',
-      !!glassInfo.cat && glassInfo.cat.a >= 0.2 && glassInfo.cat.a <= 0.75 && !/blur/.test(glassInfo.cat.bf) &&
-      !!glassInfo.catOn && glassInfo.catOn.a >= 0.7 && glassInfo.catOn.a <= 0.98, JSON.stringify([glassInfo.cat, glassInfo.catOn]));
-    ok('排序工具条半透＋模糊，新建分组是玻璃片',
-      !!glassInfo.sort && glassInfo.sort.a >= 0.15 && glassInfo.sort.a <= 0.75 && /blur/.test(glassInfo.sort.bf) &&
-      !!glassInfo.newB && glassInfo.newB.a >= 0.5 && glassInfo.newB.a <= 0.95, JSON.stringify([glassInfo.sort, glassInfo.newB]));
+    ok('分类页签是文字页签：未选无底无模糊、选中带下划线（不再逐枚玻璃胶囊）',
+      !!glassInfo.cat && glassInfo.cat.a <= 0.05 && !/blur/.test(glassInfo.cat.bf) &&
+      !!glassInfo.catOn && glassInfo.catOn.a <= 0.05 && glassInfo.catAfter !== 'rgba(0, 0, 0, 0)' && glassInfo.catAfter !== '',
+      JSON.stringify([glassInfo.cat, glassInfo.catOn, glassInfo.catAfter]));
+    ok('列表页不再有排序行；「＋ 新建分组」是纸面第一行（静默行，不是玻璃片）',
+      !glassInfo.sort && glassInfo.newInSheet === true &&
+      !!glassInfo.newB && glassInfo.newB.a <= 0.05 && !/blur/.test(glassInfo.newB.bf),
+      JSON.stringify([glassInfo.sort, glassInfo.newB, glassInfo.newInSheet]));
     ok('抽屉芯片：未选轻玻璃、选中更实（玻璃上的玻璃）',
       !!glassInfo.dwChip && glassInfo.dwChip.a >= 0.25 && glassInfo.dwChip.a <= 0.75 &&
       !!glassInfo.dwOn && glassInfo.dwOn.a >= 0.75 && glassInfo.dwOn.a <= 0.98,
@@ -452,13 +473,13 @@ function ok(name, cond, extra) {
     /* 浓度滑杆端点：100% 回到不透明实底，0% 接近全透（不把用户的滑杆锁死在 72%×系数） */
     await ev(`XZ.glassSet({ on: true, pct: 100 }); 1`);
     await sleep(300);
-    const a100 = await ev(`(function(){var e=document.querySelector('#libDwBar');var c=getComputedStyle(e).backgroundColor;
+    const a100 = await ev(`(function(){var e=document.querySelector('.lib-blist');var c=getComputedStyle(e).backgroundColor;
       if(c.indexOf('rgb(')===0) return 1; if(c.indexOf('color(srgb')===0 && c.indexOf('/')<0) return 1;
       var m=c.split('/')[1]; return m?(parseFloat(m)||1):1;})()`);
     ok('玻璃浓度 100%：主面回到不透实底（alpha≈1）', a100 >= 0.98, String(a100));
     await ev(`XZ.glassSet({ on: true, pct: 0 }); 1`);
     await sleep(300);
-    const a0 = await ev(`(function(){var e=document.querySelector('#libDwBar');var c=getComputedStyle(e).backgroundColor;
+    const a0 = await ev(`(function(){var e=document.querySelector('.lib-blist');var c=getComputedStyle(e).backgroundColor;
       if(c.indexOf('/')>=0) return parseFloat(c.split('/')[1])||0; if(c.indexOf('transparent')>=0) return 0; return 1;})()`);
     ok('玻璃浓度 0%：主面基本全透（alpha≤0.08）', a0 <= 0.08, String(a0));
     await ev(`XZ.glassSet({ on: true, pct: 72 }); 1`);

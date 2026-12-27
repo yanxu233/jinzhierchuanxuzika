@@ -12,7 +12,7 @@
      昵称/头像真镜像进联系人；池子只有 1 个＝''（反向）；
      文本按原文去重（反向）；气泡只从 LOOK 色板挑。
    E decoTick：首拍只排期；到点 pct=100 必换；pct=0 / on=false 反向；
-     过期（超 3 分钟宽限）只重排不换；间隔落在 [minMin,maxMin]。
+     过点十分钟照常兑现换一样并重排未来；间隔落在 [minMin,maxMin]。
    F 聊天页接线：bub 色板/圆角挂 .cx 那一层（随主题＝摘掉，反向）；
      背景挂 .deco-cx；TA 换头像后聊天页旧气泡跟着换（红线 #10 同族）；
      手改头像/昵称＝脱离池子（at 清空）。
@@ -332,8 +332,9 @@ function getJSON(p) {
       XZ.decoCfg('c0').on = true; XZ.decoCfg('c0').pct = 100;
       const name0 = XZ.contactName('c0');
       d.nextAt = Date.now() - 10 * 60000; const r = XZ.decoTick();
-      return { reason: r.reason, at: d.nextAt, same: XZ.contactName('c0') === name0 }; })()`);
-    ok('E23 过期（超 3 分钟宽限）只重排不补换', stale && stale.reason === 'stale' && stale.at > Date.now() && stale.same === true,
+      return { changed: r.changed, at: d.nextAt, now: Date.now(), nameMoved: XZ.contactName('c0') !== name0 }; })()`);
+    ok('E23 过期 10 分钟回前台：照常到点兑现换一样并重排未来',
+      stale && stale.changed === 'c0' && stale.at > stale.now && stale.nameMoved === true,
       JSON.stringify(stale));
 
     const gap = await ev(`(() => { const d = XZ.decoOf('c0');

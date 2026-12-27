@@ -8635,7 +8635,7 @@
         return '<div class="row"><span class="k">概率<small>这一轮不写字、改成拍你一下的概率；0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stPoke" type="number" min="0" max="100" value="' + taD(taS().pokeProb, 5) + '"><span>%</span></div></div>';
       } },
-    { g: 0, id: 'media', name: '整条换成图或语音', perm: 'mediaWhole',
+    { g: 0, id: 'media', name: '整条换成图、语音或表情', perm: 'mediaWhole',
       swGet: function () { return XZ.permOn('mediaWhole'); },
       swSet: function (v) { XZ.permSet('mediaWhole', v); },
       seg: {
@@ -22193,7 +22193,9 @@
        「主动发消息概率 100% 也不会发消息」）：iOS Safari 主屏切后台/锁屏把整页
        定时器挂起，回前台后 30 秒心跳不一定立刻补上；core 的 asTick 现在对过点的钟
        照常兑现（只落一轮再重排），这里等 adoptStored 认领完主档就补跑一拍，
-       不必再干等下一拍 30 秒。同屏几路事件连发只排一次，隐藏时不跑。 */
+       不必再干等下一拍 30 秒。2026-12-27 同族复查：各支主动钟（来信/换装/外卖/来电/
+       露相/状态/日程/抽字符/留言/纪念日）都有同一道过期丢弃与 30 秒等待，一并改成
+       到点兑现并在这一拍里按 30 秒拍同一顺序补跑；同屏几路事件连发只排一次，隐藏时不跑。 */
     var chatClockTimer = 0;
     function resumeChatClock() {
       if (document.hidden) return;
@@ -22201,7 +22203,12 @@
       chatClockTimer = setTimeout(function () {
         chatClockTimer = 0;
         if (document.hidden) return;
-        try { if (XZ.asTick) XZ.asTick(); } catch (e) {}
+        try { if (XZ.nightTick) XZ.nightTick(); } catch (e) {}
+        ['mailTick', 'dailyTick', 'dailyCardTick', 'dlTick', 'statusTick',
+         'takeoutSettleAll', 'takeoutAutoTick', 'asTick', 'watchTick', 'careTick',
+         'annivTick', 'glyphTick', 'decoTick', 'callTick'].forEach(function (name) {
+          if (typeof XZ[name] === 'function') { try { XZ[name](); } catch (e) {} }
+        });
       }, 120);
     }
     /* 兜底：真有残留暂停位时，下一记触摸/点击就自愈——不用让用户重开。
@@ -22312,7 +22319,7 @@
     if (XZ.takeoutAutoTick) XZ.takeoutAutoTick();
     /* TA 主动开口的钟（2026-11-19，言字卡「主动发送」同口径）：boot 先排期一遍
        （没排过＝只排期不投，一进站不会先来一句），此后 30 秒一拍；隐藏那一拍让位，
-       回前台后过点的按宽限口径处理（超 3 分钟只重排不补发）。 */
+       回前台/唤醒时过点的钟到点兑现（只掷一次、最多落一轮再重排）。 */
     XZ.asTick();
     /* 被监视状态的钟（2026-11-30）：boot 先排期一遍（没排过＝只排期不进入，
        一进站不会先被看着），此后跟下面那只 30 秒钟一起走。它只改
@@ -22330,7 +22337,7 @@
       XZ.glyphTick();
       /* 装扮权限的钟（2026-11-19）：boot 先排期一遍（没排过＝只排期不换，
          一进站不会先换一样），此后 30 秒一拍；隐藏那一拍让位（跟 asTick 同一族），
-         回前台后过点的按宽限口径处理（超 3 分钟只重排不换）。 */
+         回前台/唤醒时过点的钟到点兑现（只掷一次、最多换一样再重排）。 */
       XZ.decoTick();
       /* 夜间免打扰的钟（2026-11-20）：到点自动开／早上自动解／「每晚问我」弹一问。
          放在下面那一排主动钟**前面**——夜里要先把这个档挂上，再轮到它们过闸。
@@ -22367,8 +22374,9 @@
          /* 「TA 主动开口」这一拍不再为「人不在 app 里」让位（2026-11-30，用户点头）：
             APK 里不看小窗开关——切出去 TA 也照自己的节奏发消息，靠系统通知送到；
             小窗开着时消息落库那一处（core 的 push）会顺手把小窗刷成新内容。
-            夜里让位、通话增频让路、过期不补发这些闸都还在 asTick 自己里面。
-            浏览器先不动：后台标签的定时器本来就被节流，且这条要的是系统通知。 */
+            夜里让位、通话增频让路这些闸都还在 asTick 自己里面。
+            浏览器先不动：后台标签的定时器本来就被节流，且这条要的是系统通知；
+            回前台时由 resumeChatClock 立刻按同一口径补跑各支主动钟。 */
          if (XZ.apk && XZ.apk.on && XZ.apk.on()) tick('asTick');
          tick('watchTick');
          tick('careTick');

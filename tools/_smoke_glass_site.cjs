@@ -240,8 +240,12 @@ function alphaOf(c) {
     const gPh = await glassAt('.pd-hero'), gPc2 = await glassAt('.pd-cal');
     ok('经期：状态卡与月历卡半透＋模糊', isGlass(gPh) && isGlass(gPc2), { gPh, gPc2 });
     await ev(`XZ.go('radio')`); await sleep(850);
-    const gRh = await glassAt('.rd-hero'), gRc = await glassAt('.rd-chan');
-    ok('电台：主播放卡与频道卡半透＋模糊', isGlass(gRh) && isGlass(gRc), { gRh, gRc });
+    /* v551（2026-12-27 电台重排）：玻璃只在整条换台胶囊上（六枚页签素排，v512 同一教训），
+       所以「频道卡」量 .rd-chans；主播放卡 .rd-hero 照旧。 */
+    const gRh = await glassAt('.rd-hero'), gRc = await glassAt('.rd-chans');
+    const chanPlain = await ev(`(function(){var b=document.querySelector('.rd-chan:not(.on)');if(!b)return null;var s=getComputedStyle(b);
+      return s.backgroundColor==='rgba(0, 0, 0, 0)' && (s.backdropFilter||s.webkitBackdropFilter||'none')==='none' && s.backgroundImage==='none';})()`);
+    ok('电台：主播放卡与换台条半透＋模糊（六枚频道钮本身透明、不各铺一层玻璃）', isGlass(gRh) && isGlass(gRc) && chanPlain === true, { gRh, gRc, chanPlain });
 
     console.log('\n[3c] 天气气泡也吃玻璃（雪天 + 随天气；2026-12-24 修）');
     await ev(`XZ.go('home')`); await sleep(700);

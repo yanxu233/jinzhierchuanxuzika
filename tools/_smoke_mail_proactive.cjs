@@ -6,7 +6,7 @@
    1. 出厂口径：XZ.mailCfg() 每一格与 defaults 对齐；
    2. 那口钟：**按人各一条钟**（mailAt[cid]）；首次点检只排期不投；
       到点掷中才落一封，落给那一位、聊天里同时多一行带 letter 的指针；
-      过点太久（>3 分钟宽限）只重排不补发（言字卡 _SCHED_GRACE_MS）；
+      过点（回前台/唤醒）照常到点兑现：只掷一次、最多写一封，随即重排未来；
    3. 反向对照：pct=0 / on=false / 额度满 三种闸都得真挡住；
    4. 分册：信带 cid；letterBook 只给这一位的；mailTodayCount 按人各计；
       老信没有 cid 一律归主联系人（旧档零迁移）；
@@ -165,18 +165,18 @@ console.log('\n[2] 钟：按人各一条，首次只排期');
   ok('另一位那条钟没被动过', XZ.data.mailAt.c0 > before);
 }
 
-/* ---------- 3. 过期宽限：不补发，只重排 ---------- */
-console.log('\n[3] 宽限：过点太久只重排');
+/* ---------- 3. 到点兑现：回前台照常写一封、只写一封 ---------- */
+console.log('\n[3] 到点兑现：过点十分钟回前台照常写一封');
 {
   const XZ = fresh({});
+  XZ.nightOn = function () { return false; };
   XZ.mailTick();                                   // 先排期
-  XZ.data.mailAt.c0 = Date.now() - 10 * 60000;      // 过点十分钟（后台冻结一类）
+  XZ.data.mailAt.c0 = Date.now() - 10 * 60000;      // 过点十分钟（iOS 主屏挂起回来）
   const r = XZ.mailTick();
-  ok('过期不补发（0 封）', lettersOf(XZ).length === 0, '→ ' + lettersOf(XZ).length + ' 封');
-  ok('这一拍记 stale 并重排', r.reason === 'stale' && XZ.data.mailAt.c0 > Date.now(), '→ ' + r.reason);
-  XZ.data.mailAt.c0 = Date.now() - 1000;            // 宽限内（3 分钟）
+  ok('过期 10 分钟照常兑现写一封', lettersOf(XZ).length === 1, '→ ' + lettersOf(XZ).length + ' 封');
+  ok('兑现后重排下一次（wrote=proactive）', r.wrote === 'proactive' && XZ.data.mailAt.c0 > Date.now(), '→ ' + r.wrote);
   const r2 = XZ.mailTick();
-  ok('宽限内到点照写（不等下一轮）', r2.wrote === 'proactive', '→ wrote=' + r2.wrote);
+  ok('再拍不连发（钟已在未来）', r2.wrote === '' && lettersOf(XZ).length === 1, '→ wrote=' + r2.wrote);
 }
 
 /* ---------- 4. 反向对照：三道闸 ---------- */

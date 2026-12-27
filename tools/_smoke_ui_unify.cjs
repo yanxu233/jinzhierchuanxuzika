@@ -129,16 +129,19 @@ function rgbOf(c) {
     const dark = o => { const bg = rgbOf(o && o.bg), fg = rgbOf(o && o.fg); return !!bg && !!fg && bg[0] < 90 && bg[1] < 90 && bg[2] < 90 && fg[0] > 170; };
     ok('占卜「开始抽牌」墨底纸字（不再是淡冰蓝）', dark(dv), dv);
     await ev(`XZ.go('radio'); 1`); await sleep(900); await ev(clean);
-    const rd = await ev(`(function(){var b=document.querySelector('.rd-ctrl .rd-btn.main');if(!b)return null;var s=getComputedStyle(b);return {bg:s.backgroundColor,fg:s.color};})()`);
-    ok('电台「播放」墨底纸字（不再是浅灰）', dark(rd), rd);
+    /* v551（2026-12-27 电台重排）：播放钮换成 64px 墨底圆钮 .rd-play，仍吃 --ink-fill。 */
+    const rd = await ev(`(function(){var b=document.querySelector('.rd-ctrl .rd-play')||document.querySelector('.rd-ctrl .rd-btn.main');if(!b)return null;var s=getComputedStyle(b);return {bg:s.backgroundColor,fg:s.color};})()`);
+    ok('电台「播放」墨底纸字（64px 圆钮 .rd-play 仍吃 --ink-fill）', dark(rd), rd);
 
     console.log('\n[5] 字卡库分类去逐枚模糊');
     await ev(`XZ.go('cards'); 1`); await sleep(1000); await ev(clean);
-    const lib = await ev(`(function(){var c=document.querySelector('.lib-body .lib-cats button:not(.on)');var d=document.querySelector('#libDwBar');if(!c||!d)return null;
+    /* 三层版 v552（2026-12-27）：分类页签收进页头成文字页签（更不挂逐枚 blur），
+       外层玻璃主面换成列表纸面 .lib-blist（抽屉带不再是浮空玻璃面）。 */
+    const lib = await ev(`(function(){var c=document.querySelector('#libCats button:not(.on)');var d=document.querySelector('.lib-blist');if(!c||!d)return null;
       function bf(e){var s=getComputedStyle(e);return s.backdropFilter||s.webkitBackdropFilter||'none';}
       return {cat:bf(c),dw:bf(d),catA:0,bg:getComputedStyle(c).backgroundColor};})()`);
     if (lib) lib.catA = alphaOf(lib.bg);
-    ok('分类胶囊不挂逐枚 blur，外层抽屉仍玻璃', !!lib && lib.cat === 'none' && /blur/.test(lib.dw) && lib.catA <= 0.7, lib);
+    ok('分类页签不挂逐枚 blur，外层列表纸面仍玻璃', !!lib && lib.cat === 'none' && /blur/.test(lib.dw) && lib.catA <= 0.7, lib);
 
     console.log('\n[6] 零异常');
     ok('全程无运行时异常', errs.length === 0, errs.slice(0, 3));

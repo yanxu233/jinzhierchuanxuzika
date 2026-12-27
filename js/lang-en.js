@@ -412,6 +412,11 @@
     '固定 emoji 与颜文字大小': 'Fixed emoji／kaomoji size',
     '颜文字概率': 'Kaomoji chance',
     '整条换成一张颜文字卡（「颜文字」类抽一张）；大小与 emoji 共用下面的大小模式；0＝从不': 'Replace the whole message with a kaomoji card (drawn from Kaomoji); its size shares the emoji size mode below; 0 = never',
+    '整条换成图、语音或表情': 'Replace with image, voice or expression',
+    '整条换成图或语音': 'Replace with image or voice',
+    '回话偶尔是表情包／图片／语音／emoji／颜文字': 'Occasionally replies with a sticker, image, voice, emoji or kaomoji',
+    '颜文字': 'Kaomoji',
+    'TA 发颜文字（正文后附，或整条换成一张）': 'They send kaomoji (appended to text, or as a whole card)',
     '按概率': 'By chance',
     '固定大小': 'Fixed size',
     '固定成哪种': 'Fixed to',
@@ -455,16 +460,16 @@
     '管理抽屉': 'Manage drawers',
     '抽屉': 'Drawers',
     '＋ 新建抽屉': '+ New drawer',
-    '现在只有「全部」这一叠（整本分组都算在里面）。点「＋ 新建抽屉」可以把分组分到不同抽屉，让 TA 只从某几叠里抽卡。':
-      'There is only the All drawer right now (the whole book). Tap + New drawer to split groups into drawers and make them draw only from some of them.',
-    '点抽屉切换要看哪一叠；「管理抽屉」把分组装进抽屉；长按抽屉可改名或删掉。':
-      'Tap a drawer to switch which stack you are viewing; Manage drawers puts groups into a drawer; long-press a drawer to rename or delete it.',
-    '专属抽屉只属于这一位，换了联系人就是另一叠。':
-      'Exclusive drawers belong to this contact only; another contact gets another set.',
     '切换': 'Switch',
     '同时': 'Together',
     '新建抽屉': 'New drawer',
     '抽屉 · 这一本怎么用': 'Drawer · how this book uses it',
+    '列表排序': 'List order',
+    '分组按什么顺序排': 'How groups are ordered',
+    '同一句话落在多个组时，一句只留一处': 'Keep one place when the same line sits in several groups',
+    '打开': 'Open',
+    '从哪儿取卡': 'Draw from',
+    '置顶的分组永远排在最前；其余按这里选的顺序。默认保持建组的先后。': 'Pinned groups always stay on top; the rest follow this order. Default keeps the order they were created in.',
     /* 七类分类名（`.lib-cats` 那排）：表情包/语音两条已经为了底栏进表，
        其余几条不补就会混着中英（「主字卡 颜文字 emoji Stickers 图片 拍一拍 Voice」）。 */
     '主字卡': 'Main',
@@ -493,12 +498,10 @@
     '这批卡混着文字和字节，不能一起搬；先分开再搬。': 'These cards mix text and media bytes and cannot move together; separate them first.',
     '改类后这组里的卡跟着按新分类抽取；文字卡可在主字卡 / 颜文字 / emoji / 拍一拍之间互改。': 'Changing the type re-reads every card in this group under the new type; text cards can switch freely between Main, Kaomoji, emoji and Poke.',
     '组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；组设置里还能整组换类。': 'Tap a card in a group to edit or move it: text cards can move between Main, Kaomoji, emoji and Poke, and the move panel can create a target group on the spot. Group settings can also re-type the whole group.',
-    '下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「管理抽屉」。长按分组可置顶／停用／改书／加抽屉；同一句话散在多组时用上面的「跨组查重」。导入在右上角 ⋯；组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；组设置里还能整组换类。表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。':
-      'This list follows the drawer: switch mode shows only the groups in the active drawer, All shows the whole book. The drawer only decides which stack they draw from — groups and cards never move. Put new groups into a drawer with Manage drawers. Long-press a group to pin it, disable it, move it to another book or add a drawer. When the same line sits in several groups, use Duplicates above. Import is under ⋯ at the top right; tap a card in a group to edit or move it — text cards can move between Main, Kaomoji, emoji and Poke, and the move panel can create a target group on the spot; group settings can re-type the whole group. Sticker, image and voice bytes live on this device, and Export cards under ⋯ writes them into the bundle so another machine can open them.',
-    '下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「管理抽屉」。长按分组可置顶／停用／改书／加抽屉；同一句话散在多组时用上面的「跨组查重」。导入在右上角 ⋯；组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；组设置里还能整组换类。表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。':
-      'This list follows the drawer: switch mode shows only the groups in the active drawer, All shows the whole book. The drawer only decides which stack they draw from — groups and cards never move. Put new groups into a drawer with Manage drawers. Long-press a group to pin it, disable it, move it to another book or add a drawer. When the same line sits in several groups, use Duplicates above. Import is under ⋯ at the top right; tap a card in a group to edit or move it — text cards can move between Main, Kaomoji, emoji and Poke, and the move panel can create a target group on the spot; group settings can re-type the whole group. Sticker, image and voice bytes live on this device, and Export cards under ⋯ writes them into the bundle so another machine can open them. Cards the contact sends in chat are drawn from here too: a message can join several existing cards, or use content cut from an existing card (split by punctuation like the cards listed under “revoked N cards”; in Normal call mode, long cards are cut to one sentence before landing in the chat, and the original card itself is untouched). To turn this off: turn off the Card library feature under Feature switches; to stop call truncation, switch this contact or the whole app to High-frequency call or Decor standby.',
-    '联系人在聊天里发送的字卡也可以从已有字卡中截断内容来用——像「单独撤回其中的字卡」那样按句读拆成单张直接使用，不必等撤回之后才能用（普通通话里长字卡会先按句读截成一句再落进聊天，原字卡本身不动）。不想这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，去 通话设置 → 通话里的动静 切到「高频通话」（整张说）或「装饰挂机」（不增加主动开口频率）。':
-      'Cards the contact sends in chat can also use content cut from existing cards — split into single cards by punctuation like the cards listed under “revoked N cards”, used directly without waiting for a recall (in Normal call mode, long cards are cut to one sentence before landing in the chat; the original card itself stays untouched). To turn this off: turn off the Card library feature under Feature switches; to stop call truncation, go to Call settings → Call activity and switch to High-frequency call (whole card) or Decor standby (does not increase proactive speaking frequency).',
+
+    /* 字卡库列表底下的使用说明（整串键：改 view-cards 文案时两边一起改）。 */
+    '下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「管理抽屉」。长按分组可置顶／停用／改书／加抽屉；列表排序（默认／名称／张数）与「跨组查重」在右上角 ⋯，导入导出也在 ⋯；组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；组设置里还能整组换类。表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。':
+      'This list follows the drawer: switch mode shows only the groups in the active drawer, All shows the whole book. The drawer only decides which stack they draw from — groups and cards never move. Put new groups into a drawer with Manage drawers. Long-press a group to pin it, disable it, move it to another book or add a drawer. Sort the list (Default / Name / Cards) and Duplicates are under ⋯ at the top right, with import and export there too; tap a card in a group to edit or move it — text cards can move between Main, Kaomoji, emoji and Poke, and the move panel can create a target group on the spot; group settings can re-type the whole group. Sticker, image and voice bytes live on this device, and Export cards under ⋯ writes them into the bundle so another machine can open them. Cards the contact sends in chat are drawn from here too: a message can join several existing cards, or use content cut from an existing card (split by punctuation like the cards listed under “revoked N cards”; in Normal call mode, long cards are cut to one sentence before landing in the chat, and the original card itself is untouched). To turn this off: turn off the Card library feature under Feature switches; to stop call truncation, switch this contact or the whole app to High-frequency call or Decor standby.',
 
     /* ---------- 语言面板 ---------- */
     '界面文字': 'Interface text',
@@ -701,6 +704,38 @@
     '主播正在写这一期的节目单，写完会插进上面的节目单直接播。': 'The host is writing this episode — it will play from the list above when done.',
     '群聊里没有单独的主播，回单聊再让 AI 写节目。': 'No solo host in group chat — switch to a private chat to have AI write one.',
     '还没接通 MiniMax API：去「这一位 → MiniMax 语音」打开并填 API Key，接通后就能让主播现写一期节目。': 'MiniMax API not connected: open it in this contact → MiniMax Voice and add your API key, then the host can write an episode.',
+    /* 电台页重排（2026-12-27）：走带圆钮 / 四枚工具钮 / 换台条 / 页签 / 迷你条的壳文案。
+       工具钮的名字与状态是两个文字节点（「朗读」＋「开」），所以「开／关」单独成键。 */
+    '播放': 'Play',
+    '暂停': 'Pause',
+    '朗读': 'Voice',
+    '收藏': 'Favorite',
+    '睡眠': 'Sleep',
+    '循环': 'Repeat',
+    '开': 'On',
+    '关': 'Off',
+    '本句': 'This line',
+    '已收藏': 'Favorited',
+    '单句': 'One line',
+    '单句循环 · 开': 'Repeat line · on',
+    '单句循环 · 关': 'Repeat line · off',
+    '单句循环开着：这一句会一直重播': 'Repeat line is on: this line loops',
+    '单句循环关着：一句接一句往下播': 'Repeat line is off: lines play in order',
+    '收藏单': 'Favorites',
+    '正在播收藏单': 'Playing your favorites',
+    '私语台': 'Whisper',
+    '频道': 'Channels',
+    '今日节目单': 'Today’s schedule',
+    '我的收藏': 'Favorites',
+    '点播、收藏与主播': 'Request, favorites & host',
+    '主播': 'Host',
+    '和主播聊聊': 'Chat with the host',
+    '上一期': 'Previous episode',
+    '下一期': 'Next episode',
+    '回到播放台': 'Back to the player',
+    '按一下播放，电台就开始读今天的节目单。': 'Press play and the radio starts reading today’s schedule.',
+    '这一台暂时没有稿子。': 'Nothing to read on this channel yet.',
+    '播到喜欢的一句，点播放器里的「收藏」就留在这里。': 'Favorite a line in the player and it stays here.',
     /* 翻字卡动画：联系人权限页入口与聊天小字提示（2026-12-24） */
     '翻字卡动画': 'Card-flip animation',
     '回复前自己翻几张字卡': 'Flips through cards before replying',
@@ -790,6 +825,9 @@
      ⚠ 顺序是「先命中先用」：单数那几条必须排在通用条目前面，
         否则「1 组」会先被 `(\d+) 组` 吃掉，写成 1 groups。 */
   XZ.LANG_EN_PAT = [
+    /* 电台「睡眠」钮的两条长提示排在短的那条前面（先命中先用）。 */
+    [/^睡眠 · (\d+):(\d+)（到点自动停播；再点一下换下一档）$/, 'Sleep · $1:$2 (stops at zero; tap for the next length)'],
+    [/^睡眠 · 关（点一下：15 分 → 30 分 → 60 分 → 关）$/, 'Sleep · off (tap: 15 → 30 → 60 min → off)'],
     [/^睡眠 · (\d+):(\d+)$/, 'Sleep · $1:$2'],
     [/^共 (\d+) 句$/, '$1 lines'],
     [/^这一台今天存了 (\d+) 期 AI 节目，当前第 (\d+) 期（(.+)）。点「换一期」换个角度重写，留最近 3 期可翻看。$/, 'This channel has $1 AI episodes today, showing #$2 ($3). Tap New episode for a fresh angle; the last 3 are kept.'],
@@ -797,6 +835,8 @@
     [/^已翻到第 (\d+) 期。$/, 'Switched to episode $1.'],
     [/^已选 (\d+) 条$/, '$1 selected'],
     [/^还有 (\d+) 组 · 显示更多$/, '$1 more groups · show'],
+    [/^现在用「(.+)」$/, 'Using “$1”'],
+    [/^同时用「(.+)」$/, 'Together: “$1”'],
     [/^还有 (\d+) 条 · 显示更多$/, '$1 more · show'],
     [/^1 张 · 1 组 · 1 屉$/, '1 card · 1 group · 1 drawer'],
     [/^1 张 · 1 组 · (\d+) 屉$/, '1 card · 1 group · $1 drawers'],

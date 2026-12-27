@@ -10,8 +10,9 @@
       · 老档无 sleepLeft → 回落满档不报错；脏值夹取；
       · 播放中进度按真实时间推进，朗读 done 回调把条补满到 100%；
       · 点播同一句两次 → 列表仍一条、toast 提示已点播、跳到那一句；
-      · 点「和 TA 聊话题」→ 有 toast 且输入框聚焦、聊天区在视口；
+      · 点「和 TA 聊话题」→ 主播页签翻开、输入框聚焦、聊天区在视口（v551 起不弹 toast）；
       · 430/320 不横溢、零异常。
+   ⚠ v551（2026-12-27 电台页重排）起：睡眠钮是「名字＋状态」两行小字，档位读 aria-label。
    =========================================================== */
 'use strict';
 const fs = require('fs'); const http = require('http'); const os = require('os'); const path = require('path');
@@ -47,9 +48,11 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
   ok('③ 点播去重：pushReq 认重复并返回 dup、doReq 提示',
     /function pushReq\(text\)/.test(r) && /dup: true/.test(r) &&
     /这句已经点播过了/.test(r) && /for \(var i = 0; i < a\.length; i\+\+\) if \(a\[i\]\.t === t\)/.test(r));
-  ok('④ 聊话题跳转：focus preventScroll + 平滑滚 + toast',
-    /ti\.focus\(\{ preventScroll: true \}\)/.test(r) && /scrollIntoView\(\{ behavior: 'smooth'/.test(r) &&
-    /往下滚到「和主播聊聊」了/.test(r));
+  /* v551（2026-12-27 电台页重排）：聊天区并进「主播」页签、就在主播卡下面——
+     点「和 TA 聊话题」先翻开主播页签再 focus＋平滑滚，不再弹「往下滚到…」那句 toast。 */
+  ok('④ 聊话题跳转：先翻开主播页签 + focus preventScroll + 平滑滚',
+    /switchTab\('host'\)/.test(r) && /ti\.focus\(\{ preventScroll: true \}\)/.test(r) &&
+    /scrollIntoView\(\{ behavior: 'smooth'/.test(r) && !/往下滚到「和主播聊聊」了/.test(r));
 })();
 
 (async () => {
@@ -112,20 +115,20 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
     /* 把 sleepLeft 改成 3 分钟，重进应续上 03:00 而不是回到 15:00 */
     await ev(`(function(){var s=JSON.parse(localStorage.getItem('xuzika-radio-v1')||'{}');s.sleepLeft=180000;localStorage.setItem('xuzika-radio-v1',JSON.stringify(s));return 1;})()`);
     await reloadRadio();
-    const lab = await ev(`document.querySelector('#rdSleep').textContent`);
+    const lab = await ev(`document.querySelector('#rdSleep').getAttribute('aria-label')`);
     ok('重进电台 → 续上 03:00（不再回到满档 15:00）',
       /睡眠 · 03:00/.test(String(lab)), String(lab));
 
     /* 老档无 sleepLeft → 回落满档 */
     await ev(`(function(){var s=JSON.parse(localStorage.getItem('xuzika-radio-v1')||'{}');delete s.sleepLeft;localStorage.setItem('xuzika-radio-v1',JSON.stringify(s));return 1;})()`);
     await reloadRadio();
-    const lab2 = await ev(`document.querySelector('#rdSleep').textContent`);
+    const lab2 = await ev(`document.querySelector('#rdSleep').getAttribute('aria-label')`);
     ok('老档无 sleepLeft → 回落满档 15:00 不报错', /睡眠 · 15:00/.test(String(lab2)), String(lab2));
 
     /* 脏值夹取：负数→满档 */
     await ev(`(function(){var s=JSON.parse(localStorage.getItem('xuzika-radio-v1')||'{}');s.sleepLeft=-5;localStorage.setItem('xuzika-radio-v1',JSON.stringify(s));return 1;})()`);
     await reloadRadio();
-    ok('脏 sleepLeft（负数）夹回满档', /睡眠 · 15:00/.test(String(await ev(`document.querySelector('#rdSleep').textContent`))));
+    ok('脏 sleepLeft（负数）夹回满档', /睡眠 · 15:00/.test(String(await ev(`document.querySelector('#rdSleep').getAttribute('aria-label')`))));
     /* reload 冲掉了 toast 打桩，重打一次 */
     await ev(`(function(){window.__toasts=[];var o=XZ.toast;XZ.toast=function(t){window.__toasts.push(String(t));return o&&o.apply(this,arguments);};return 1;})()`);
 
@@ -157,9 +160,8 @@ process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: tr
 
     console.log('\n[4] 聊话题跳转提示');
     await ev(`document.querySelector('#rdChatJump').click();1`); await sleep(200);
-    ok('点「和 TA 聊话题」→ toast 提示 + 输入框聚焦',
-      await ev(`(window.__toasts||[]).some(function(t){return t.indexOf('和主播聊聊')>=0;}) &&
-        document.activeElement===document.querySelector('#rdTopicIn')`));
+    ok('点「和 TA 聊话题」→ 主播页签翻开 + 输入框聚焦（v551：聊天区就在主播卡下面，不再弹「往下滚」提示）',
+      await ev(`!document.querySelector('#rdHostSec').hidden && document.activeElement===document.querySelector('#rdTopicIn')`));
 
     console.log('\n[5] 布局与异常');
     const lay = await ev(`(function(){var b=document.querySelector('.rd-body');return {sw:b.scrollWidth,cw:b.clientWidth};})()`);
