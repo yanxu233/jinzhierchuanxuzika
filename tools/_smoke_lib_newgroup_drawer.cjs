@@ -239,9 +239,8 @@ function ok(name, cond, extra) {
     console.log('\n=== D. 同时档：新组挂进勾上的几只 ===');
     const bothCase = JSON.parse(await ev(`(function(){
       XZ.drawerSetMode('public', 'together');
+      /* 首进同时＝所有抽屉点亮；点「全部」放下整本，只留两只自定义抽屉开着 */
       XZ.drawerToggle('public', 'all');
-      XZ.drawerToggle('public', ${JSON.stringify(ID.d1)});
-      XZ.drawerToggle('public', ${JSON.stringify(ID.d2)});
       var g=XZ.newGroup({name:'同时新组', category:'主字卡', scope:'public'});
       XZ.touch();
       var d1=XZ.drawerById('public', ${JSON.stringify(ID.d1)});

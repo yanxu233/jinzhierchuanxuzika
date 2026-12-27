@@ -69,7 +69,7 @@ function getJSON(p) {
   ok('S1 sendPic 发送时带上 pendingQuote 并收起引用条',
     /function sendPic\([\s\S]{0,1200}var pq = pendingQuote;\s*pendingQuote = null;[\s\S]{0,600}if \(pq\) exPic\.quote = pq;[\s\S]{0,200}if \(pq\) paintQuoteBar\(\);/.test(src));
   ok('S2 sendSticker 发送时带上 pendingQuote 并收起引用条',
-    /function sendSticker\([\s\S]{0,800}var pq = pendingQuote;\s*pendingQuote = null;[\s\S]{0,500}if \(pq\) extra\.quote = pq;[\s\S]{0,300}if \(pq\) paintQuoteBar\(\);/.test(src));
+    /function sendSticker\([\s\S]{0,800}var pq = pendingQuote;\s*pendingQuote = null;[\s\S]{0,500}if \(pq\) extra\.quote = pq;[\s\S]{0,500}if \(pq\) paintQuoteBar\(\);/.test(src));
   ok('S3 文字表情分支调 quoteHTML',
     /if \(m\.kind === 'sticker'\) \{[\s\S]{0,400}quoteHTML\(m\)[\s\S]{0,200}XZ\.esc\(m\.text\)/.test(src));
   ok('S4 纯图分支调 quoteHTML 并挂 has-quote',

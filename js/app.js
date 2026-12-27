@@ -3081,7 +3081,7 @@
        你发消息按平时等待回）/ normal 普通通话（偶尔说一句、限字数像聊天、发消息很快回）/
        boost 高频通话（偶尔说整张字卡、发消息很快回）。
        频率档 boostStyle 由 normal 与 boost 共用（三档整体调稀成「偶尔」）。 */
-    if (c.chatMode === 'decor') return '装饰挂机（不主动开口，回复按平时等待）';
+    if (c.chatMode === 'decor') return '装饰挂机（不增加主动开口频率，回复按平时等待）';
     var st = c.boostStyle;
     var freq;
     if (st === 'auto') freq = '各挑各的 · 每位联系人自己挑频率档（三档都是偶尔开口）';
@@ -3232,13 +3232,12 @@
            高频通话（偶尔说整张，原高频保留原名）。三档都保留，只是把频率调合理。
            通话页胶囊三态循环，按一下换一档，与这里同一本账（data-m 值一字不改，量具照旧下钩只用 boost/decor）。 */
         '<div class="seg" id="ckChatMode" style="margin:4px 0 10px">' +
-        '<button type="button" data-m="decor"' + (c.chatMode === 'decor' ? ' class="on"' : '') + '>装饰挂机 · 不主动</button>' +
+        '<button type="button" data-m="decor"' + (c.chatMode === 'decor' ? ' class="on"' : '') + '>装饰挂机 · 不加频</button>' +
         '<button type="button" data-m="normal"' + (c.chatMode === 'normal' ? ' class="on"' : '') + '>普通通话 · 偶尔一句</button>' +
         '<button type="button" data-m="boost"' + (c.chatMode === 'boost' ? ' class="on"' : '') + '>高频通话 · 偶尔整卡</button>' +
         '</div>' +
         (c.chatMode === 'decor'
-          ? '<p class="hint">装饰挂机（默认第一档）：通话只挂着当装饰，不会增加主动发消息的频率——TA 不在通话里主动开口（全屏、半屏、小框都一样）；你发消息后也按平时聊天的等待时间回（在「回复设置 → 这一位 → 回话节奏」里调），不会压成 1~2 秒。视频里亲手点「实时回复」才临时快回。' +
-            '平时聊天里的「TA 主动开口」照旧、不受这条影响，那条在「回复设置 → 这一位 → TA 主动开口」里调。' +
+          ? '<p class="hint">装饰挂机（默认第一档）：通话只挂着当装饰，不增加主动开口的频率——电话里不额外找话说（全屏、半屏、小框都一样），但平时聊天里的「TA 主动开口」照旧、不受这条影响（按这一位自己的间隔与概率走，在「回复设置 → 这一位 → TA 主动开口」里调）；你发消息后也按平时聊天的等待时间回（在「回复设置 → 这一位 → 回话节奏」里调），不会压成 1~2 秒。视频里亲手点「实时回复」才临时快回。' +
             '通话页那枚胶囊按一下也能换到普通通话。</p>'
           : '<p class="hint">' +
             (c.chatMode === 'boost'
@@ -3403,7 +3402,7 @@
           var top = scr.querySelector('.cs-try-top'), line = scr.querySelector('.cs-try-line');
           var bubs = scr.querySelector('.cs-try-bubs');
           var g = cc.voiceGreetEnable ? '今晚有雾，别走河边。' : '（问候关着）';
-          var t = XZ.callTalks(cc.chatMode) ? '绕远路了，慢十分钟。' : '（装饰挂机，通话里不主动开口）';
+          var t = XZ.callTalks(cc.chatMode) ? '绕远路了，慢十分钟。' : '（装饰挂机，通话不额外增加主动开口频率）';
           tryBtn.disabled = true; tryBtn.textContent = '正在试…';
           [
             [0, '语音通话 · 响 ' + cc.ringMin + '~' + cc.ringMax + ' 秒', '正在呼叫…', ''],
@@ -4159,9 +4158,17 @@
       if (!tracking || id !== ident) return;
       var mx = x - startX, my = y - startY;
       if (!dragging) {
-        /* 竖着动 or 还没动够 → 不接管，交回列表滚动/点击。 */
-        if (Math.abs(my) > Math.abs(mx) && Math.abs(my) > 8) { tracking = false; return; }
+        /* 方向锁先看纵向：竖向压过横向且过了 8px → 这一把整手交回列表滚动。
+           旧顺序是「mx 过 -6 就先接管」，起手斜着一点（如 dx=-11、dy=-11，
+           或 dx=-7、dy=-4）就被当成侧滑：preventDefault 把列表滚动掐掉，
+           抽屉被拉偏几 px，松手又回弹——用户看到的「侧边栏里滑动页面
+           莫名其妙往回拉」就是这一条。锁成纵向后不再回头接管。 */
+        var ax = Math.abs(mx), ay = Math.abs(my);
+        if (ay > 8 && ay > ax) { tracking = false; return; }
         if (mx >= -6) return;
+        /* 横向同样要真占优才接管：横移不足 12px、或横向没压过纵向 1.2 倍时
+           继续观望，等方向明朗；别在斜向起手时提前挂 transform/preventDefault。 */
+        if (ax < 12 || ax < ay * 1.2) return;
         dragging = true;
         /* 掐掉入场动画与过渡，跟手才不打架；退场样式统一在 settle 里还原。 */
         dwEl.style.animation = 'none';
@@ -8518,14 +8525,15 @@
      perm＝权限 id（有就带 data-perm，走 permOn/permSet——跟旧权限中心同一把尺）；
      sum＝状态摘要（实时算）；sumId＝摘要挂旧 id（mcSum/mailSum/dmSum，旧量具读它）；
      body＝展开后的参数区；desc＝没有参数的行给一句短说明。 */
-  /* emoji 大小模式两档（2026-12-26 再收）：主档只有「按概率 / 固定大小」两枚；
-     选固定大小后再选「小表情 / 大表情」（bigEmojiMode 内部仍是 prob/big/small 三值，老档不改）。
-     「固定成哪种」只在固定档出现；「大表情概率」只在按概率档出现。 */
+  /* emoji／颜文字 共用的大小模式两档（2026-12-26 为 emoji 收成两档，2026-12-27 统一到颜文字）：
+     主档只有「按概率 / 固定大小」两枚；选固定大小后再选「小表情 / 大表情」
+     （bigEmojiMode 内部仍是 prob/big/small 三值，老档不改）。
+     「固定成哪种」只在固定档出现；「大表情概率」只在按概率档出现；emoji 与颜文字共用同一格。 */
   var TA_BIG_EMOJI_MODE_OPTS = [
     { v: 'prob', n: '按概率' },
     { v: 'fixed', n: '固定大小' }
   ];
-  var TA_BIG_EMOJI_MODE_TIP = '按概率＝每次发 emoji 按下面的大表情概率掷；固定大小＝关闭随机，这一位发 emoji 固定只用小表情或大表情';
+  var TA_BIG_EMOJI_MODE_TIP = '按概率＝每次发 emoji 或颜文字按下面的大表情概率掷；固定大小＝关闭随机，这一位发 emoji 与颜文字固定只用小表情或大表情';
   var TA_ROWS = [
     /* ---- 回话的样子 ---- */
     { g: 0, id: 'pace', name: '回话节奏',
@@ -8631,7 +8639,7 @@
       swGet: function () { return XZ.permOn('mediaWhole'); },
       swSet: function (v) { XZ.permSet('mediaWhole', v); },
       seg: {
-        id: 'stBigEmojiMode', inBody: true, label: 'emoji 大小模式',
+        id: 'stBigEmojiMode', inBody: true, label: 'emoji／颜文字大小模式',
         get: function () { var m = taS().bigEmojiMode; return (m === 'big' || m === 'small') ? 'fixed' : 'prob'; },
         set: function (v) {
           if (v === 'fixed') {
@@ -8647,21 +8655,21 @@
         var s = taS();
         var m = s.bigEmojiMode;
         var b = m === 'big' ? '总是大' : (m === 'small' ? '总是小' : (taD(s.bigEmojiProb, 30) + '%'));
-        return '表情包 ' + taD(s.stickerProb, 5) + ' · 图 ' + taD(s.imageProb, 3) + ' · 语音 ' + taD(s.voiceProb, 3) + ' · emoji ' + taD(s.emojiProb, 4) + ' · 大表情 ' + b;
+        return '表情包 ' + taD(s.stickerProb, 5) + ' · 图 ' + taD(s.imageProb, 3) + ' · 语音 ' + taD(s.voiceProb, 3) + ' · emoji ' + taD(s.emojiProb, 4) + ' · 颜文字 ' + taD(s.kaoProb, 4) + ' · 大表情 ' + b;
       },
       body: function () {
         var s = taS();
         var bm = (s.bigEmojiMode === 'big' || s.bigEmojiMode === 'small') ? s.bigEmojiMode : 'prob';
         var mm = bm === 'prob' ? 'prob' : 'fixed';
-        var segHTML = '<div class="row stack ta-emoji-mode"><span class="k">emoji 大小模式<small>' + XZ.esc(TA_BIG_EMOJI_MODE_TIP) + '</small></span>' +
-          '<div class="seg ta-seg" id="stBigEmojiMode" role="group" aria-label="' + XZ.esc('联系人发 emoji 的模式') + '">' +
+        var segHTML = '<div class="row stack ta-emoji-mode"><span class="k">emoji／颜文字大小模式<small>' + XZ.esc(TA_BIG_EMOJI_MODE_TIP) + '</small></span>' +
+          '<div class="seg ta-seg" id="stBigEmojiMode" role="group" aria-label="' + XZ.esc('联系人发 emoji 与颜文字的模式') + '">' +
           TA_BIG_EMOJI_MODE_OPTS.map(function (o) {
             return '<button type="button" data-v="' + o.v + '"' + (o.v === mm ? ' class="on"' : '') +
               ' aria-pressed="' + (o.v === mm ? 'true' : 'false') + '">' + XZ.esc(o.n) + '</button>';
           }).join('') + '</div></div>' +
           '<div class="row stack ta-emoji-mode" id="stBigEmojiFixedRow"' + (bm === 'prob' ? ' hidden' : '') + '>' +
-          '<span class="k">固定成哪种<small>关闭随机，这一位发 emoji 固定只用这一种</small></span>' +
-          '<div class="seg ta-subseg" id="stBigEmojiFixed" role="group" aria-label="固定 emoji 大小">' +
+          '<span class="k">固定成哪种<small>关闭随机，这一位发 emoji 与颜文字固定只用这一种</small></span>' +
+          '<div class="seg ta-subseg" id="stBigEmojiFixed" role="group" aria-label="固定 emoji 与颜文字大小">' +
           '<button type="button" data-v="small"' + (bm === 'small' ? ' class="on"' : '') + ' aria-pressed="' + (bm === 'small' ? 'true' : 'false') + '">小表情</button>' +
           '<button type="button" data-v="big"' + (bm === 'big' ? ' class="on"' : '') + ' aria-pressed="' + (bm === 'big' ? 'true' : 'false') + '">大表情</button>' +
           '</div></div>';
@@ -8671,10 +8679,12 @@
           '<div class="num"><input class="input" id="stImage" type="number" min="0" max="100" value="' + taD(s.imageProb, 3) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">语音概率<small>整条换成语音条（「语音」类抽一条）；0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stVoice" type="number" min="0" max="100" value="' + taD(s.voiceProb, 3) + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">emoji 概率<small>整条换成一张 emoji 卡；0＝从不</small></span>' +
+          '<div class="row"><span class="k">emoji 概率<small>整条换成一张 emoji 卡；大小按下面的大小模式；0＝从不</small></span>' +
           '<div class="num"><input class="input" id="stEmoji" type="number" min="0" max="100" value="' + taD(s.emojiProb, 4) + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">颜文字概率<small>整条换成一张颜文字卡（「颜文字」类抽一张）；大小与 emoji 共用下面的大小模式；0＝从不</small></span>' +
+          '<div class="num"><input class="input" id="stKaoWhole" type="number" min="0" max="100" value="' + taD(s.kaoProb, 4) + '"><span>%</span></div></div>' +
           segHTML +
-          '<div class="row" id="stBigEmojiRow"' + (bm === 'prob' ? '' : ' hidden') + '><span class="k">大表情概率<small>TA 发 emoji 时，按此概率发成不带气泡的大表情；其余是气泡里的小表情；0＝总是小表情；仅「按概率」模式生效</small></span>' +
+          '<div class="row" id="stBigEmojiRow"' + (bm === 'prob' ? '' : ' hidden') + '><span class="k">大表情概率<small>TA 发 emoji 或颜文字时，按此概率发成不带气泡的大表情；其余是气泡里的小表情／正常颜文字；0＝总是小表情；仅「按概率」模式生效</small></span>' +
           '<div class="num"><input class="input" id="stBigEmoji" type="number" min="0" max="100" value="' + taD(s.bigEmojiProb, 30) + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">表情包／图片附带文字<small>文字气泡里顺带几张图，同一条气泡发送；先掷图片概率、没中再掷表情包概率，一条只带一种</small></span>' +
           '<input type="checkbox" class="sw" id="stTsOn"' + (s.tsOn == null || s.tsOn ? ' checked' : '') + '></div>' +
@@ -9008,8 +9018,8 @@
         var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 5;
         var ep = XZ.askEchoPct ? XZ.askEchoPct() : 8;
         var cp = XZ.askChatPct ? XZ.askChatPct() : 4;
-        var tc = XZ.askTypes ? XZ.askTypes() : { on: true, text: 20, single: 25 };
-        var ac = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true, text: 15, multi: 20, single: 25 };
+        var tc = XZ.askTypes ? XZ.askTypes() : { on: true, text: 20, sat: 5, single: 25 };
+        var ac = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true, text: 15, sat: 5, multi: 20, single: 25 };
         var pendA = (XZ.Ask && XZ.Ask.pendingInfo) ? XZ.Ask.pendingInfo() : null;
         return (!XZ.permOn('askBack') ? '<p class="hint" id="stAskBackOff">「TA 反问我」总开关关着：下面这些概率都不会生效——把这一行开头的开关打开。</p>' : '') +
           (pendA ? '<p class="hint" id="stAskBackPend">TA 还有一张' + (pendA.kind === 'survey' ? '问卷' : '题卡') + '在等你答：先答完（或去「提问记录」清掉这张），下一轮才会再问。</p>' : '') +
@@ -9025,6 +9035,7 @@
           '<div class="num">' +
           '<input type="checkbox" class="sw" id="stAskTypeOn" role="switch" aria-label="反问时换题型"' + (tc.on ? ' checked' : '') + '>' +
           '<span>文字</span><input class="input" id="stAskTypeText" type="number" min="0" max="100" value="' + tc.text + '"><span>%</span>' +
+          '<span>改成评分</span><input class="input" id="stAskTypeSat" type="number" min="0" max="100" value="' + tc.sat + '"><span>%</span>' +
           '<span>多选转单选</span><input class="input" id="stAskTypeSingle" type="number" min="0" max="100" value="' + tc.single + '"><span>%</span>' +
           '</div></div>' +
           '<div class="row"><span class="k">答题换题型<small>你发单选 / 多选题时，TA 作答前按概率换个题型答（只改你问 TA 的）</small></span>' +
@@ -9033,6 +9044,7 @@
           '<span>单选→多选</span><input class="input" id="stAskAnsTypeMulti" type="number" min="0" max="100" value="' + ac.multi + '"><span>%</span>' +
           '<span>多选→单选</span><input class="input" id="stAskAnsTypeSingle" type="number" min="0" max="100" value="' + ac.single + '"><span>%</span>' +
           '<span>改成文字</span><input class="input" id="stAskAnsTypeText" type="number" min="0" max="100" value="' + ac.text + '"><span>%</span>' +
+          '<span>改成评分</span><input class="input" id="stAskAnsTypeSat" type="number" min="0" max="100" value="' + ac.sat + '"><span>%</span>' +
           '</div></div>' +
           '<p class="hint">题从「提问记录」里的单题、问卷里答过的题和「题型库」一起挑（默认全部可用，取消勾选才禁用）；同一份问卷最多把一道改成文字题。参数也都在提问记录页里能调；想让 TA 接 API 自己出题，在提问记录 → 题型库 →「AI 出题」里接。</p>';
       } },
@@ -9707,7 +9719,7 @@
            这里只接参数与「换说明语」这枚正文开关。 */
         var CHAT_PCT = {
           stSticker: 'stickerProb', stImage: 'imageProb', stVoice: 'voiceProb',
-          stEmoji: 'emojiProb', stBigEmoji: 'bigEmojiProb', stKao: 'kaomojiProb',
+          stEmoji: 'emojiProb', stKaoWhole: 'kaoProb', stBigEmoji: 'bigEmojiProb', stKao: 'kaomojiProb',
           stFavLike: 'stkLikePct',
           stQuote: 'quoteProb', stQuoteSelf: 'quoteSelfProb', stRc: 'rcProb', stRcFix: 'rcRefix',
           /* 拍一拍代替回话（2026-12-08 补接线）：这一格原来在面板里有框、
@@ -10064,19 +10076,21 @@
           };
           setTimeout(run, 320);
         });
-        /* 换题型（2026-12-04 第六轮）：开关与两个百分比都落 taS().askTypes，
+        /* 换题型（2026-12-04 第六轮；2026-12-27 加评分）：开关与三格百分比都落 taS().askTypes，
            与提问记录页那三格写同一处（XZ.askTypesSet 夹值）。 */
         (function () {
           var onEl = bd.querySelector('#stAskTypeOn');
           var txEl = bd.querySelector('#stAskTypeText');
+          var stEl = bd.querySelector('#stAskTypeSat');
           var sgEl = bd.querySelector('#stAskTypeSingle');
-          if (!onEl && !txEl && !sgEl) return;
+          if (!onEl && !txEl && !stEl && !sgEl) return;
           function saveTypes() {
             if (!XZ.askTypesSet) return;
-            var cur = XZ.askTypes ? XZ.askTypes() : { on: true, text: 20, single: 25 };
+            var cur = XZ.askTypes ? XZ.askTypes() : { on: true, text: 20, sat: 5, single: 25 };
             var next = XZ.askTypesSet(XZ.contactId(), {
               on: onEl ? !!onEl.checked : cur.on,
               text: txEl ? txEl.value : cur.text,
+              sat: stEl ? stEl.value : cur.sat,
               single: sgEl ? sgEl.value : cur.single
             });
             /* 夹过的值写回框里（2026-12-08）：askTypesSet 会把百分比夹到 0~100，
@@ -10084,27 +10098,30 @@
                关掉再开才回 100。 */
             if (next) {
               if (txEl) txEl.value = next.text;
+              if (stEl) stEl.value = next.sat;
               if (sgEl) sgEl.value = next.single;
             }
             paint();
           }
-          [onEl, txEl, sgEl].forEach(function (el) {
+          [onEl, txEl, stEl, sgEl].forEach(function (el) {
             if (el) el.addEventListener('change', saveTypes);
           });
         })();
-        /* 答题换题型（2026-12-24）：勾选框取消整项；三格概率落 askAnsTypes，与提问记录页写同一处。 */
+        /* 答题换题型（2026-12-24；2026-12-27 加评分）：勾选框取消整项；四格概率落 askAnsTypes，与提问记录页写同一处。 */
         (function () {
           var onEl = bd.querySelector('#stAskAnsTypeOn');
           var muEl = bd.querySelector('#stAskAnsTypeMulti');
           var sgEl = bd.querySelector('#stAskAnsTypeSingle');
           var txEl = bd.querySelector('#stAskAnsTypeText');
-          if (!onEl && !muEl && !sgEl && !txEl) return;
+          var stEl = bd.querySelector('#stAskAnsTypeSat');
+          if (!onEl && !muEl && !sgEl && !txEl && !stEl) return;
           function saveAnsTypes() {
             if (!XZ.askAnsTypesSet) return;
-            var cur = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true, text: 15, multi: 20, single: 25 };
+            var cur = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true, text: 15, sat: 5, multi: 20, single: 25 };
             var next = XZ.askAnsTypesSet(XZ.contactId(), {
               on: onEl ? !!onEl.checked : cur.on,
               text: txEl ? txEl.value : cur.text,
+              sat: stEl ? stEl.value : cur.sat,
               multi: muEl ? muEl.value : cur.multi,
               single: sgEl ? sgEl.value : cur.single
             });
@@ -10112,10 +10129,11 @@
               if (muEl) muEl.value = next.multi;
               if (sgEl) sgEl.value = next.single;
               if (txEl) txEl.value = next.text;
+              if (stEl) stEl.value = next.sat;
             }
             paint();
           }
-          [onEl, muEl, sgEl, txEl].forEach(function (el) {
+          [onEl, muEl, sgEl, txEl, stEl].forEach(function (el) {
             if (el) el.addEventListener('change', saveAnsTypes);
           });
         })();
@@ -14986,7 +15004,8 @@
             chMsg = true;
           }
           if (String(patch.name || '') !== oldName) {
-            XZ.push('system', before + ' 把昵称换成了「' + patch.name + '」', null, c.id);
+            /* 是我在编辑面板里给 TA 换的昵称，别写成「旧名 把昵称换成了…」像是 TA 自己换的。 */
+            XZ.push('system', '你把「' + before + '」的昵称换成了「' + patch.name + '」', null, c.id);
             chMsg = true;
           }
           if (String(patch.me.name || '') !== oldMeName) {
@@ -22162,13 +22181,29 @@
           try { Promise.resolve(XZ.native.perm()).catch(function () {}); } catch (e) {}
         }
         resumeWeather(awayFor > 15000);
+        resumeChatClock();
       }
     });
     /* 从 bfcache 恢复 / 系统切回应用（Capacitor 的 appstate）时补一发：
        有些 WebView 在长后台这一支不派 visibilitychange。 */
-    window.addEventListener('pageshow', function () { resumeWeather(false); });
-    window.addEventListener('focus', function () { if (!document.hidden) resumeWeather(false); });
-    document.addEventListener('resume', function () { resumeWeather(false); });
+    window.addEventListener('pageshow', function () { resumeWeather(false); resumeChatClock(); });
+    window.addEventListener('focus', function () { if (!document.hidden) { resumeWeather(false); resumeChatClock(); } });
+    document.addEventListener('resume', function () { resumeWeather(false); resumeChatClock(); });
+    /* 回前台立刻补一口「TA 主动开口」的钟（2026-12-27，iPhone 主屏 PWA 报
+       「主动发消息概率 100% 也不会发消息」）：iOS Safari 主屏切后台/锁屏把整页
+       定时器挂起，回前台后 30 秒心跳不一定立刻补上；core 的 asTick 现在对过点的钟
+       照常兑现（只落一轮再重排），这里等 adoptStored 认领完主档就补跑一拍，
+       不必再干等下一拍 30 秒。同屏几路事件连发只排一次，隐藏时不跑。 */
+    var chatClockTimer = 0;
+    function resumeChatClock() {
+      if (document.hidden) return;
+      if (chatClockTimer) clearTimeout(chatClockTimer);
+      chatClockTimer = setTimeout(function () {
+        chatClockTimer = 0;
+        if (document.hidden) return;
+        try { if (XZ.asTick) XZ.asTick(); } catch (e) {}
+      }, 120);
+    }
     /* 兜底：真有残留暂停位时，下一记触摸/点击就自愈——不用让用户重开。
        只在「类挂着但真实栈是空」或「data-hidden 挂着但页面可见」时才动，别的路径零开销。 */
     document.addEventListener('pointerdown', function () {

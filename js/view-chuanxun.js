@@ -56,6 +56,9 @@
        全站矢量口径不变：24 格、1.5 细线（底栏实尺 1.8）、圆头圆角、currentColor。
        ⚠ 同一枚常量也画外卖小票卡头（.wm-a-bag），换图标只改这一处。 */
     takeout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 8.4h16.8v10a2 2 0 0 1-2 2H5.6a2 2 0 0 1-2-2Z"/><path d="M8.4 8.4V7.2a3.6 3.6 0 0 1 7.2 0v1.2"/><path d="M3.6 12.2h16.8"/></svg>',
+    /* 日程：一枚图钉（与联系人主页日程入口同一枚，24 格 1.5 细线圆头圆角）。
+       聊天页的日程小卡（kind:'dl' 带配图）卡头用这一枚。 */
+    sched: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6.5-5.4 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.4"/></svg>',
     /* 拍一拍：一只手（举起的手，掌心朝前）。⚠ 2026-11-18 起这枚图标已从底栏撤下
        （红包占了那一格），拍一拍面板改从「字卡」抽屉里进——图标留着，
        用户哪天想把拍一拍请回底栏，直接换回来就行。
@@ -481,15 +484,23 @@
     if (k === 'image') return { text: '[图片]', img: m.media || '', inline: m.inline || '', mid: mid };
     var t = '';
     if (!k || k === 'daily') {
-      /* 撤过字卡的那条（2026-11-19）：引用只给剩下的卡——撤回的原文
-         不借引用再露一次；全撤光了给一枚占位，免得引用块只剩「名字：」。 */
-      t = (Array.isArray(m.cardRetracted) && m.cardRetracted.length && XZ.liveTextOf)
-        ? (XZ.liveTextOf(m) || '[字卡已撤回]') : (m.text || '');
+      /* 撤过字卡的那条（2026-11-19）：引用先给剩下的卡；全撤光了不能只剩
+         一枚占位让引用变空白（2026-12-27 用户：「联系人引用已撤回的消息，
+         看不了内容」）——原文还在 m.text 里，退回原文让引用读得出来，
+         与悬浮窗引用（core 的 quickQuoteOf）同口径。 */
+      if (Array.isArray(m.cardRetracted) && m.cardRetracted.length && XZ.liveTextOf) {
+        t = XZ.liveTextOf(m) || m.text || '[字卡已撤回]';
+      } else t = m.text || '';
     }
     else if (k === 'voice') t = '[语音]';
-    else if (k === 'poke') t = XZ.pokeSay(m.from, m.text, XZ.contactId(),
-      (m.pokeWho && XZ.isGroup()) ? XZ.memberName(XZ.contactId(), m.pokeWho) : '',
-      m.pokeFmt, m.pokeTpl);
+    /* 拍一拍引用只给动作本身，主语由 quoteHTML 的「谁：」现拼（2026-12-27 修重名） */
+    else if (k === 'poke') t = XZ.pokeQuoteText
+      ? XZ.pokeQuoteText(m.from, m.text, XZ.contactId(),
+        (m.pokeWho && XZ.isGroup()) ? XZ.memberName(XZ.contactId(), m.pokeWho) : '',
+        m.pokeFmt, m.pokeTpl)
+      : XZ.pokeSay(m.from, m.text, XZ.contactId(),
+        (m.pokeWho && XZ.isGroup()) ? XZ.memberName(XZ.contactId(), m.pokeWho) : '',
+        m.pokeFmt, m.pokeTpl);
     else if (k === 'rp') t = '[红包]';
     else if (k === 'gift') t = '[礼物] ' + ((m.gift && m.gift.name) || '礼物');
     /* 礼盒（2026-12-24 补）：m.text 是留言，没写留言时引用块不能空着 */
@@ -597,6 +608,7 @@
      按白名单深拷（不 copy id/t/recall 这些无关字段），inline 太大时丢掉——
      有 media 钥匙就从本机取字节，没钥匙才用 inline。 */
   var FWD_MSG_KEYS = ['kind', 'text', 'media', 'inline', 'imgs', 'imgKind', 'dur',
+    'dlImg', 'dlImgInline',
     'ask', 'divine', 'rp', 'gift', 'giftbox', 'wish', 'takeout',
     'glyph', 'plinv', 'mentions', 'sender', 'pokeWho', 'q', 'cardRetracted',
     'letter', 'quote', 'sticker', 'fwdFrom'];
@@ -1309,7 +1321,7 @@
   }
 
   /* 通话接通时我发消息的回话节奏跟着这一位的三档走：
-     · 装饰挂机 decor：通话不改变聊天行为——不增加主动消息，你发消息也按平时聊天的
+     · 装饰挂机 decor：通话不改变聊天行为——不增加主动开口频率，你发消息也按平时聊天的
        等待时间回（replyMin~replyMax），不压成 1~2 秒（2026-12-24 用户报「装饰挂机也
        和普通通话一样 1~2 秒回复」）；视频里亲手点「实时回复」才临时快回。
      · 普通通话 normal / 高频通话 boost：对讲快回（0.6~2 秒）；视频那枚「实时回复」
@@ -2003,7 +2015,8 @@
 
   /* ---------- 表情包面板：发送后自动关闭 ＋ 大 emoji 发送（2026-12-18，照 yanio 表情包页） ----------
      · 发送后关闭（默认开）：点一张直接发出的卡后面板跟着收；关掉后点发送面板留在原地，方便连发。
-     · 大 emoji（默认关，只对 emoji 类有效）：点 emoji 时发成不带气泡的大透明表情（消息带 big:1）；
+     · 大表情（默认关，对 emoji 与 颜文字 两类统一生效）：点 emoji／颜文字 时发成不带气泡的大透明表情
+       （消息带 big:1）；两类共用同一格偏好，与回复设置里 TA 的 emoji／颜文字大小模式是同一套口径；
        这是两枚本机偏好（跟点击行为同一课：不进 data、不随导出跑）。 */
   XZ.STK_AUTO_KEY = 'xuzika-stk-autoclose';
   XZ.stkAutoClose = function () {
@@ -4726,10 +4739,23 @@
       function quoteTextOf(m) {
         return quotePayloadOf(m).text;
       }
+      /* 橱窗卡能否长按快捷购买并赠送（2026-12-26）：只认 TA 发来的 wish 卡，
+         且卡上得真有能买的东西（整店档只有店招，买不了）；求购卡（ask=1）只认
+         还没应下的两态（open/declined），与卡上「买给他」同一枚口径。 */
+      function wishQuickGiftOk(m) {
+        if (!m || m.kind !== 'wish' || !m.wish || m.from !== 'ta') return false;
+        var w = m.wish;
+        if (!Array.isArray(w.items) || !w.items.length) return false;
+        if (w.ask && w.status !== 'open' && w.status !== 'declined') return false;
+        if (XZ.featOn && !XZ.featOn(w.domain === 'takeout' ? 'takeout' : 'gift')) return false;
+        return true;
+      }
       function menuItemsFor(m) {
         var its = [];
         if (copyTextOf(m)) its.push({ act: 'copy', label: '复制', icon: I.copy });
         its.push({ act: 'quote', label: '引用', icon: I.quote });
+        /* TA 发来的橱窗卡（给你看看）/ 求购卡：长按一键买下并送给 TA（2026-12-26）。 */
+        if (wishQuickGiftOk(m)) its.push({ act: 'wishgift', label: '买下送TA', icon: I.gift });
         /* TA 发来的题卡（反问卡）：长按可以直接把这题原样问回给 TA；
            我自己的题卡不摆这一项（那会变成自问自答）。 */
         if (m && m.kind === 'ask' && m.ask && m.ask.by === 'ta') {
@@ -4759,6 +4785,11 @@
       function doMsgAct(act, m) {
         if (act === 'copy') copyMsgText(m);
         else if (act === 'quote') setQuote(m);
+        else if (act === 'wishgift') {
+          follow = true;
+          if (XZ.wishQuickGift(XZ.contactId(), m && m.id)) XZ.toast('买下了，送给 ' + XZ.contactName() + ' 了');
+          else XZ.toast('这件这会儿买不了，换一样试试');
+        }
         else if (act === 'xquote') XZ.openWatchQuotePicker();
         else if (act === 'askecho') {
           var echoed = (XZ.Ask && XZ.Ask.echoToTa) ? XZ.Ask.echoToTa(m && m.id) : null;
@@ -5841,6 +5872,8 @@
             sender（群聊署名，2026-11-21）同族：同一轮换人重发时旧气泡得跟着换脸。 */
         return [m.id, m.from, m.sender || '', m.kind, m.t, m.text, m.media, inlineSig(m.inline),
           m.imgs ? payloadSig(m.imgs) : '',
+          m.dlImg || '',
+          m.dlImgInline ? inlineSig(m.dlImgInline) : '',
           m.ask ? payloadSig(m.ask) : '',
           m.divine ? payloadSig(m.divine) : '',
           m.rp ? payloadSig(m.rp) : '',
@@ -7449,6 +7482,22 @@
           return '<div class="msg-bubble stk ' + g + (m.big ? ' big-emoji' : '') + (m.quote ? ' has-quote' : '') + '">' +
             quoteHTML(m) + XZ.esc(m.text) + '</div>';
         }
+        /* 日程卡（2026-12-27 用户：「日程里文字和图片没有合并到一个卡片消息里」）：
+           自动更新推来的 kind:'dl' 把配图挂在 dlImg（本机 idb 钥匙）或 dlImgInline（内联图）上，
+           文字与 104px 缩略图合成同一张纸卡；没有配图的老日程仍走普通文字气泡。 */
+        if (m.kind === 'dl' && (m.dlImg || m.dlImgInline)) {
+          return '<div class="msg-bubble dlmsg">' + quoteHTML(m) +
+            '<span class="dlmsg-hd">' +
+            '<span class="dlmsg-ico" aria-hidden="true">' + I.sched + '</span>' +
+            '<span class="dlmsg-t">' + markedText(m) + '</span>' +
+            '</span>' +
+            '<span class="dl-thumb">' +
+            '<img alt="日程配图"' +
+            (m.dlImg ? ' data-media="' + XZ.esc(m.dlImg) + '"' : '') +
+            (!m.dlImg && m.dlImgInline ? ' src="' + XZ.esc(m.dlImgInline) + '"' : '') +
+            '>' +
+            '</span></div>';
+        }
         /* 拍一拍不在这里画：paintList 里已经截成居中的系统一行，走不到 bodyOf。 */
         if (m.kind === 'image') {
           /* 两档：相册/图片＝photo 大档 220，表情包＝小档 110。
@@ -7563,9 +7612,84 @@
         q.setAttribute('aria-expanded', 'true');
         return true;
       }
+      /* 引文正文的最终读法（2026-12-27 修两处引用显示）：
+         ① 拍一拍：老档里 m.quote.text 存的是 pokeSay 整句（自带主语），quoteHTML
+            再拼「谁：」就成了「老婆：老婆 把好猫抱在怀里」。按 q.mid 找回原拍一拍，
+            用 pokeQuoteText 重算成不带主语的动作（无 mid 的老档按同文反查）；
+            原条被整条撤回的，recall.kind==='poke' 也认。
+         ② 撤过字卡 / 整条撤回的消息：老档引用可能只省下「[字卡已撤回]」占位；
+            原文还在原消息里（m.text / m.recall），找回原文让引用读得出来。 */
+      function quoteOrigOf(q, m) {
+        if (!q || !q.mid) return null;
+        var cid = q.xcid || (m && m.__srcCid) || (XZ.contactId ? XZ.contactId() : '');
+        if (!cid) return null;
+        var cobj = (XZ.data && XZ.data.chats) ? XZ.data.chats[cid] : null;
+        var arr = (cobj && cobj.msgs) || [];
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i] && arr[i].id === q.mid) return { m: arr[i], cid: cid };
+        }
+        return null;
+      }
+      function pokeQuoteOfMsg(om, cid) {
+        var act = om.text, f = om.from;
+        if (om.kind === 'revoke') {
+          if (!om.recall || om.recall.kind !== 'poke') return '';
+          act = om.recall.text || '';
+        }
+        var whoN = (om.pokeWho && XZ.isGroup && XZ.isGroup(cid)) ? XZ.memberName(cid, om.pokeWho) : '';
+        return XZ.pokeQuoteText
+          ? XZ.pokeQuoteText(f, act, cid, whoN, om.pokeFmt, om.pokeTpl)
+          : XZ.pokeSay(f, act, cid, whoN, om.pokeFmt, om.pokeTpl);
+      }
+      function quoteTextOfPayload(q, m) {
+        if (!q || q.recall) return (q && q.text) || '';
+        var orig = quoteOrigOf(q, m);
+        if (orig) {
+          var om = orig.m, oc = orig.cid;
+          if (om.kind === 'poke' || (om.kind === 'revoke' && om.recall && om.recall.kind === 'poke')) {
+            var pt = pokeQuoteOfMsg(om, oc);
+            if (pt) return pt;
+          }
+          if (q.text === '[字卡已撤回]' || q.text === '（字卡已撤回）') {
+            if (Array.isArray(om.cardRetracted) && om.cardRetracted.length) {
+              var lv = XZ.liveTextOf ? XZ.liveTextOf(om) : '';
+              return lv || om.text || q.text;
+            }
+            if (om.kind === 'revoke' && om.recall && om.recall.text) return om.recall.text;
+          }
+          return q.text || '';
+        }
+        /* 老档没有 mid：在会话里按同文反查 */
+        var cid = q.xcid || (m && m.__srcCid) || (XZ.contactId ? XZ.contactId() : '');
+        var cobj2 = (cid && XZ.data && XZ.data.chats) ? XZ.data.chats[cid] : null;
+        var arr = (cobj2 && cobj2.msgs) || [];
+        if (q.text === '[字卡已撤回]' || q.text === '（字卡已撤回）') {
+          for (var i = arr.length - 1; i >= 0; i--) {
+            var cm = arr[i];
+            if (!cm || (q.from && cm.from !== q.from)) continue;
+            if (Array.isArray(cm.cardRetracted) && cm.cardRetracted.length) {
+              var l2 = XZ.liveTextOf ? XZ.liveTextOf(cm) : '';
+              if (!l2 && cm.text) return cm.text;
+            }
+          }
+          return q.text;
+        }
+        if (q.from && q.text) {
+          for (var j = arr.length - 1; j >= 0; j--) {
+            var pm = arr[j];
+            if (!pm || pm.kind !== 'poke' || pm.from !== q.from) continue;
+            var whoN2 = (pm.pokeWho && XZ.isGroup && XZ.isGroup(cid)) ? XZ.memberName(cid, pm.pokeWho) : '';
+            var full = XZ.pokeSay ? XZ.pokeSay(pm.from, pm.text, cid, whoN2, pm.pokeFmt, pm.pokeTpl) : '';
+            var qt2 = XZ.pokeQuoteText ? XZ.pokeQuoteText(pm.from, pm.text, cid, whoN2, pm.pokeFmt, pm.pokeTpl) : '';
+            if (q.text === full || q.text === qt2) return qt2 || full;
+          }
+        }
+        return q.text || '';
+      }
       function quoteHTML(m) {
         if (!m.quote) return '';
         var q = m.quote;
+        var qtext = quoteTextOfPayload(q, m);
         var who = XZ.esc(quoteWho(q));
         /* 点引用跳回原话（2026-12-05）：真消息上的引用块可点。
            撤回留底（q.recall）没有原话可落，不给点的手势；
@@ -7602,7 +7726,7 @@
             : ((qMe ? '翻到了你' : ('翻到了' + who)) + agoLabel(q.tago) + '说的');
           return '<div class="' + qcls + ' xchat' + (img ? ' qimg' : '') + '"' + qattr + '>' +
             '<span class="qx-src">' + XZ.esc(srcLine) + '</span>' +
-            '<span class="qx-in">' + who + '：' + (img || XZ.esc(q.text || '')) + '</span></div>';
+            '<span class="qx-in">' + who + '：' + (img || XZ.esc(qtext || '')) + '</span></div>';
         }
         if (q.xcid) {
           var xname = XZ.contact(q.xcid) ? XZ.contactName(q.xcid) : (q.xname || '');
@@ -7617,11 +7741,11 @@
             : '';
           return '<div class="' + qcls + ' xchat' + (img ? ' qimg' : '') + '"' + qattr + '>' +
             '<span class="qx-src">' + xsrc + '</span>' +
-            '<span class="qx-in">' + who + '：' + (img || XZ.esc(q.text || '')) + '</span>' +
+            '<span class="qx-in">' + who + '：' + (img || XZ.esc(qtext || '')) + '</span>' +
             xgo + '</div>';
         }
         if (img) return '<div class="' + qcls + ' qimg"' + qattr + '>' + who + '：' + img + '</div>';
-        return '<div class="' + qcls + '"' + qattr + '>' + who + '：' + XZ.esc(q.text || '') + '</div>';
+        return '<div class="' + qcls + '"' + qattr + '>' + who + '：' + XZ.esc(qtext || '') + '</div>';
       }
 
       /* 图片与语音的字节在本机 IndexedDB 里，取出来才填进去。
@@ -7715,7 +7839,8 @@
 
       /* ---------- 心愿卡上的两枚动作（2026-12-04） ----------
          钱与卡都在 core 里落（wishBuyTa / wishDeclineTa），这里只管点。
-         ⚠ 不挂长按手势：这张卡与礼物卡同族，长按菜单（复制/引用）照常可用。 */
+         ⚠ 卡本身不挂长按手势：长按菜单（复制/引用/买下送TA）照常可用，
+           快捷购买并赠送走 core 的 wishQuickGift（见 menuItemsFor / doMsgAct）。 */
       function wireWishCard(card) {
         if (XZ.featOn && !XZ.featOn('gift') && !XZ.featOn('takeout')) return;
         card.addEventListener('click', function (e) {
@@ -8599,8 +8724,9 @@
         var bigOn = XZ.stkBigEmoji ? XZ.stkBigEmoji() : false;
         var mngNow = stk.book === 'mine' && stk.mng;
         /* 分类名与张数已印在分类页签与分组 chips 上，不再另起一行标题（省下的高度留给网格）；
-           小气泡/大表情只在 emoji 类露，收进抬头右侧与发送后关闭同一排胶囊。 */
-        var bigBtn = stk.cat === 'emoji'
+           小气泡/大表情统一的这一枚只在 emoji 与 颜文字 两类露（共用同一格偏好、同一个词），
+           收进抬头右侧与发送后关闭同一排胶囊。 */
+        var bigBtn = (stk.cat === 'emoji' || stk.cat === '颜文字')
           ? '<button class="stk-big' + (bigOn ? ' on' : '') + '" type="button" data-act="stk-big"' +
             ' aria-pressed="' + (bigOn ? 'true' : 'false') + '"' +
             ' title="' + (bigOn ? '当前：大透明表情（点击切回小气泡）' : '当前：小气泡（点击切换大透明表情）') + '">' +
@@ -8798,7 +8924,7 @@
           b.addEventListener('click', function () {
             var next = !(XZ.stkBigEmoji ? XZ.stkBigEmoji() : false);
             if (XZ.stkBigEmojiSet) XZ.stkBigEmojiSet(next);
-            XZ.toast(next ? '已切换：点 emoji 发成不带气泡的大表情' : '已切换：点 emoji 发成小气泡文字');
+            XZ.toast(next ? '已切换：点 emoji／颜文字发成不带气泡的大表情' : '已切换：点 emoji／颜文字发成小气泡文字');
             paintStickers();
           });
         });
@@ -9001,8 +9127,9 @@
         if (!XZ.stkAutoClose || XZ.stkAutoClose()) hidePanels(); /* 先收面板再落消息（sendPic 同口径） */
         var extra = { kind: 'sticker', sticker: t };
         if (pq) extra.quote = pq;
-        /* 大 emoji：emoji 类打开这枚偏好时，发出去那条标 big:1（渲染成不带气泡的大透明表情）。 */
-        if (cat === 'emoji' && XZ.stkBigEmoji && XZ.stkBigEmoji()) extra.big = 1;
+        /* 大表情：emoji 与 颜文字 两类共用同一格偏好，打开时发出去那条标 big:1
+           （渲染成不带气泡的大透明表情，大颜文字走 .face.big-emoji 那一档字号）。 */
+        if ((cat === 'emoji' || cat === '颜文字') && XZ.stkBigEmoji && XZ.stkBigEmoji()) extra.big = 1;
         var sentSticker = XZ.push('me', t, extra);
         if (pq) paintQuoteBar();
         XZ.touch();
@@ -11359,11 +11486,12 @@
        ⚠ var 只提升声明不提升赋值，放 paintMode 下面会让开拨第一拍读到 undefined。 */
     /* 2026-12-23 第一档回到装饰挂机（用户：「装饰挂机模式就是通话并不会增加主动发消息的
        频率。应该放在默认的第一档。原来的其他两个模式不是删除，而是修改为合理的模式」）：
-       三档都保留：装饰挂机 decor（默认第一档、不增加主动消息）→ 普通通话 normal
-       （偶尔主动说一句）→ 高频通话 boost（偶尔主动说整张字卡）。 */
+       三档都保留：装饰挂机 decor（默认第一档、不增加主动开口频率——通话本身不额外加话，
+       平时聊天的主动开口照旧）→ 普通通话 normal（偶尔主动说一句）→
+       高频通话 boost（偶尔主动说整张字卡）。 */
     var MODE_NEXT = { decor: 'normal', normal: 'boost', boost: 'decor' };
     var MODE_LABEL = {
-      decor: ['装饰挂机', '不主动开口 · 回复按平时等待'],
+      decor: ['装饰挂机', '不增加主动开口频率 · 回复按平时等待'],
       normal: ['普通通话', '偶尔主动一句 · 回复很快'],
       boost: ['高频通话', '偶尔主动整卡 · 回复很快']
     };
@@ -11420,7 +11548,7 @@
       var ct = XZ.contact && XZ.contact(cid);
       return !!(ct && ct.kind === 'group');
     }
-    /* 2026-12-12 三档：decor 装饰挂机（默认第一档，不增加主动消息）/ normal 普通通话
+    /* 2026-12-12 三档：decor 装饰挂机（默认第一档，不增加主动开口频率）/ normal 普通通话
        （偶尔说一句，限字数像聊天）/ boost 高频通话（偶尔说整张字卡）。
        胶囊三态循环：装饰挂机 → 普通通话 → 高频通话 → 装饰挂机；档位值 normal/boost/decor。 */
     function chatModeNow() {
@@ -11432,7 +11560,7 @@
       return '<button type="button" class="call-mode" data-act="mode" aria-pressed="true">' +
         '<span class="cm-led" aria-hidden="true"></span>' +
         '<span class="cm-tx"><span class="cm-t1">装饰挂机</span>' +
-        '<span class="cm-t2">不主动开口 · 回复按平时等待</span></span>' +
+        '<span class="cm-t2">不增加主动开口频率 · 回复按平时等待</span></span>' +
         '</button>';
     }
     /* 两个台面（全屏页／聊天页半屏舞台）的胶囊一起刷新；舞台这时可能还没建（null）。
@@ -11872,10 +12000,11 @@
     }
 
     /* 装饰挂机档（chatMode='decor'，默认第一档；2026-11-21 言字卡「声音关了频率还是太高」的现行口径）：
-       通话里 TA 只有接通那串问候，**不自发刷消息**——全屏、半屏舞台、悬浮小框一视同仁；
-       想聊就在聊天页打字，但回话按平时聊天的等待时间走（replyMin~replyMax），不压成
+       通话本身**不增加主动开口的频率**——不额外刷对话（全屏、半屏舞台、悬浮小框一视同仁），
+       但平时聊天里的「TA 主动开口」（core 的 asTick）在装饰档照旧，按这一位自己的间隔走
+       （2026-12-27 口径订正：装饰挂机不是「不主动开口」，只是通话不加频）；
+       想聊就在聊天页打字，回话按平时聊天的等待时间走（replyMin~replyMax），不压成
        1~2 秒（2026-12-24 改回：装饰挂机＝通话不改变聊天，只有普通/高频才快回）。
-       平时的「TA 主动开口」（core 的 asTick）在装饰档照旧，按这一位自己的间隔走。
        ⚠ 2026-12-01（用户：「通话切换…没有实际应用，联系人一直在发消息频率过高」）：
        原来这里还有一枚「视频小框低频掷签」miniTalkTick（12~28 秒掷一枚、45% 中一句），
        它只按 talkEnable 放行、**不看 chatMode**——于是切到「正常聊天」反倒比「安静档增频」

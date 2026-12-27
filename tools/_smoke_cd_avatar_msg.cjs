@@ -46,17 +46,17 @@ const PNG2 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAA
     /XZ\.push\('system', '你给「' \+ before \+ '」换了一枚新头像', null, c\.id\)/.test(saveBlock));
   ok('S3 我的头像真变了 → 落 system「你换了一枚新头像」',
     /String\(patch\.me\.avatar \|\| ''\) !== oldMeAva[\s\S]{0,180}XZ\.push\('system', '你换了一枚新头像', null, c\.id\)/.test(saveBlock));
-  ok('S4 昵称真变了 → 落 system「联系人名 把昵称换成了『新名』」/「你把自己的昵称改成了『新名』」',
-    /String\(patch\.name \|\| ''\) !== oldName[\s\S]{0,180}XZ\.push\('system', before \+ ' 把昵称换成了「' \+ patch\.name \+ '」'/.test(saveBlock) &&
+  ok('S4 昵称真变了 → 落 system「你把「旧名」的昵称换成了『新名』」/「你把自己的昵称改成了『新名』」',
+    /String\(patch\.name \|\| ''\) !== oldName[\s\S]{0,240}XZ\.push\('system', '你把「' \+ before \+ '」的昵称换成了「' \+ patch\.name \+ '」'/.test(saveBlock) &&
     /String\(patch\.me\.name \|\| ''\) !== oldMeName[\s\S]{0,260}你把自己的昵称改成了/.test(saveBlock));
   ok('S5 只在非新建分支落系统行（isNew 新建不刷）',
     /if \(isNew\) \{[\s\S]{0,220}\} else \{[\s\S]{0,1400}XZ\.push\('system'/.test(saveBlock));
   ok('S6 池子换头像旧路仍在（不回归；你给 TA 换也走同意/拒绝掷签）',
     /XZ\.decoUse = function[\s\S]{0,6500}item === 'ava'[\s\S]{0,1100}你给「' \+ before \+ '」换了一枚新头像/.test(fs.readFileSync(path.join(SRC, 'js/core.js'), 'utf8')));
   const coreSrc = fs.readFileSync(path.join(SRC, 'js/core.js'), 'utf8');
-  ok('S7 池子点昵称/我的昵称/背景/气泡方案也补落 system 行',
-    /item === 'nick' \|\| item === 'meNick'[\s\S]{0,420}把昵称换成了/.test(coreSrc) &&
-    /把昵称换成了[\s\S]{0,300}把你的昵称改成了/.test(coreSrc) &&
+  ok('S7 池子点昵称/我的昵称/背景/气泡方案也补落 system 行（点 TA 昵称写明是你换的）',
+    /item === 'nick' \|\| item === 'meNick'[\s\S]{0,460}你把「' \+ before \+ '」的昵称换成了「' \+ v \+ '」/.test(coreSrc) &&
+    /你把「' \+ before \+ '」的昵称换成了「' \+ v \+ '」[\s\S]{0,340}把你的昵称改成了/.test(coreSrc) &&
     /item === 'bg'[\s\S]{0,220}给这场聊天换了张背景/.test(coreSrc) &&
     /给气泡换了一套样式/.test(coreSrc) && /给气泡换回了色板的样子/.test(coreSrc));
   ok('S8 装扮页气泡颜色/天气/圆角点选真变了才落 system 行',
@@ -198,9 +198,9 @@ const PNG2 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAA
         last: last ? { from: last.from, text: last.text } : null };
     })()`);
     ok('昵称已改', r2.name === '改了个名', r2.name);
-    ok('多出一行 system「旧名 把昵称换成了『改了个名』」且不是头像行',
+    ok('多出一行 system「你把「旧名」的昵称换成了『改了个名』」且不是头像行',
       r2.n === n1 + 1 && r2.last && r2.last.from === 'system' &&
-      r2.last.text === beforeName + ' 把昵称换成了「改了个名」' && !/新头像/.test(r2.last.text),
+      r2.last.text === '你把「' + beforeName + '」的昵称换成了「改了个名」' && !/新头像/.test(r2.last.text),
       JSON.stringify(r2.last));
 
     console.log('\n[2b] 只改我的昵称 → 落「你把自己的昵称改成了『…』」');

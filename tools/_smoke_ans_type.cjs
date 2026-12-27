@@ -49,8 +49,9 @@ const cssSrc = src('css/muse-views.css');
 
 console.log('[A] 静态接线');
 ok('core.js 出厂 askAnsTypes 并进行为白名单',
-  /askAnsTypes:\s*\{\s*on:\s*true,\s*text:\s*15,\s*multi:\s*20,\s*single:\s*25\s*\}/.test(coreSrc) &&
-  /'askAnsTypes'/.test(coreSrc));
+  /askAnsTypes:\s*\{\s*on:\s*true,\s*text:\s*15,\s*sat:\s*5,\s*multi:\s*20,\s*single:\s*25\s*\}/.test(coreSrc) &&
+  /'askAnsTypes'/.test(coreSrc) &&
+  /askTypes:\s*\{\s*on:\s*true,\s*text:\s*20,\s*sat:\s*5,\s*single:\s*25\s*\}/.test(coreSrc));
 ok('ask.js 有三枚出口与 judge 接线',
   /function ansTypesCfg\(/.test(askSrc) && /function ansTypeRoll\(/.test(askSrc) &&
   /function ansTypeApply\(/.test(askSrc) && /ansTypeApply\(a, cid \|\| XZ\.contactId\(\)\)/.test(askSrc) &&
@@ -65,13 +66,23 @@ ok('长按聊天题卡重新提问接线（ask / survey / 聊天菜单）',
   /function reaskAsk\(/.test(askSrc) && /reask:\s*reaskAsk/.test(askSrc) &&
   /function reask\(/.test(surveySrc) && /reask:\s*reask/.test(surveySrc) &&
   /act:\s*'reask'/.test(cxSrc) && /重新提问/.test(cxSrc));
-ok('两处设置 UI 都有开关与三格概率',
+ok('两处设置 UI 都有开关与四格概率（含改成评分）',
   /id="stAskAnsTypeOn"/.test(appSrc) && /id="stAskAnsTypeMulti"/.test(appSrc) &&
   /id="stAskAnsTypeSingle"/.test(appSrc) && /id="stAskAnsTypeText"/.test(appSrc) &&
+  /id="stAskAnsTypeSat"/.test(appSrc) && /id="stAskTypeSat"/.test(appSrc) &&
   /id="askhAnsTypesOn"/.test(askSrc) && /id="askhAnsTypeMulti"/.test(askSrc) &&
-  /id="askhAnsTypeSingle"/.test(askSrc) && /id="askhAnsTypeText"/.test(askSrc));
-ok('CSS v500 补了三格窄屏样式',
-  /v500 · 答题换题型/.test(cssSrc) && /\.askh-ans-tset/.test(cssSrc));
+  /id="askhAnsTypeSingle"/.test(askSrc) && /id="askhAnsTypeText"/.test(askSrc) &&
+  /id="askhAnsTypeSat"/.test(askSrc) && /id="askhTypeSat"/.test(askSrc));
+ok('CSS v500 三格窄屏 + v546 改成评分排布',
+  /v500 · 答题换题型/.test(cssSrc) && /\.askh-ans-tset/.test(cssSrc) &&
+  /v546 · 换题型加「改成评分」/.test(cssSrc) &&
+  /askh-back-tset:not\(\.askh-ans-tset\) \.askh-back-tf:last-child/.test(cssSrc) &&
+  /askh-ans-tset \.askh-back-tf:last-child\{grid-column:auto\}/.test(cssSrc));
+ok('ask.js / survey.js 认 changed=sat 并渲染「改成评分」来路',
+  /changed === 'sat'/.test(askSrc) && /TA 改成了评分/.test(askSrc) &&
+  /changed === 'sat'/.test(surveySrc) && /→ 评分/.test(surveySrc) &&
+  /askTypesSet = function[\s\S]*?sat:/.test(askSrc) &&
+  /askAnsTypesSet = function[\s\S]*?sat:/.test(askSrc));
 ok('改成多选由 TA 先随机定区间（ask.js）',
   /function multiRangeRoll\(/.test(askSrc) && /a\.pickMin = rg\.min/.test(askSrc) &&
   /a\.pickMax = rg\.max/.test(askSrc) && !/a\.pickMax = Math\.max\(2, Math\.min\(3/.test(askSrc) &&
@@ -164,25 +175,46 @@ const server = http.createServer((req, res) => {
 
     console.log('\n[1] 配置：出厂值 / 夹值 / 开关 / 概率');
     const cfg0 = await ev(`XZ.askAnsTypes()`);
-    ok('出厂 on + 15 / 20 / 25', cfg0 && cfg0.on === true && cfg0.text === 15 && cfg0.multi === 20 && cfg0.single === 25, cfg0);
-    const clamped = await ev(`XZ.askAnsTypesSet(XZ.contactId(), { text:150, multi:-5, single:88 })`);
-    ok('百分比夹到 0~100', clamped.text === 100 && clamped.multi === 0 && clamped.single === 88, clamped);
+    ok('出厂 on + 15 / 5 / 20 / 25（含评分小概率 5）',
+      cfg0 && cfg0.on === true && cfg0.text === 15 && cfg0.sat === 5 && cfg0.multi === 20 && cfg0.single === 25, cfg0);
+    const tc0 = await ev(`XZ.askTypes()`);
+    ok('反问换题型出厂含 sat 5', tc0 && tc0.on === true && tc0.text === 20 && tc0.sat === 5 && tc0.single === 25, tc0);
+    const legacy = await ev(`(function(){
+      var cid=XZ.contactId();
+      XZ.settingSet(cid,'askTypes',{on:true,text:0,single:0});
+      XZ.settingSet(cid,'askAnsTypes',{on:true,text:0,multi:0,single:0});
+      var a={t:XZ.askTypes(), a:XZ.askAnsTypes()};
+      XZ.settingSet(cid,'askTypes',{on:true,text:0,single:25});
+      var b={t:XZ.askTypes()};
+      XZ.askTypesSet(cid,{on:true,text:20,sat:5,single:25});
+      XZ.askAnsTypesSet(cid,{on:true,text:15,sat:5,multi:20,single:25});
+      return {allZeroT:a.t.sat, allZeroA:a.a.sat, partial:b.t.sat};
+    })()`);
+    ok('老档全 0 的配置不凭空开 5% 评分，其余老档按 5% 兜底',
+      legacy.allZeroT === 0 && legacy.allZeroA === 0 && legacy.partial === 5, legacy);
+    const clamped = await ev(`XZ.askAnsTypesSet(XZ.contactId(), { text:150, sat:-7, multi:-5, single:88 })`);
+    ok('百分比夹到 0~100（含 sat）', clamped.text === 100 && clamped.sat === 0 && clamped.multi === 0 && clamped.single === 88, clamped);
     const off = await ev(`(function(){ var r=XZ.askAnsTypesSet(XZ.contactId(), { on:false }); return { r:r, pick:XZ.askAnsTypePick(XZ.contactId(),'choice') }; })()`);
     ok('开关关掉＝不换（概率保留）', off.r.on === false && off.r.text === 100 && off.pick === 'choice', off);
     const roll = await ev(`(function(){
       var cid=XZ.contactId(), r0=Math.random, out={};
-      XZ.askAnsTypesSet(cid, { on:true, text:0, multi:20, single:0 });
+      XZ.askAnsTypesSet(cid, { on:true, text:0, sat:0, multi:20, single:0 });
       Math.random=function(){ return 0.19; }; out.hit=XZ.askAnsTypePick(cid,'choice');
       Math.random=function(){ return 0.21; }; out.miss=XZ.askAnsTypePick(cid,'choice');
-      XZ.askAnsTypesSet(cid, { on:true, text:50, multi:100, single:100 });
+      XZ.askAnsTypesSet(cid, { on:true, text:0, sat:5, multi:100, single:100 });
+      Math.random=function(){ return 0.04; }; out.satHit=XZ.askAnsTypePick(cid,'choice');
+      Math.random=function(){ return 0.06; }; out.satMiss=XZ.askAnsTypePick(cid,'choice');
+      XZ.askAnsTypesSet(cid, { on:true, text:50, sat:100, multi:100, single:100 });
       Math.random=function(){ return 0.10; }; out.textFirst=XZ.askAnsTypePick(cid,'choice');
       Math.random=r0;
       return out;
     })()`);
-    ok('概率按百分比命中/不中，文字优先', roll.hit === 'multi' && roll.miss === 'choice' && roll.textFirst === 'text', roll);
+    ok('概率按百分比命中/不中，文字优先、评分次之',
+      roll.hit === 'multi' && roll.miss === 'choice' && roll.satHit === 'sat' &&
+      roll.satMiss === 'multi' && roll.textFirst === 'text', roll);
 
     console.log('\n[2] 单题卡：TA 作答前换题型');
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, multi:100, single:0 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, sat:0, multi:100, single:0 }); true`);
     const askCM = await ev(`(function(){
       var m=XZ.push('me','单选变多选',{kind:'ask',ask:{type:'choice',opts:['甲','乙','丙'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
       XZ.Ask.sweep();
@@ -196,7 +228,7 @@ const server = http.createServer((req, res) => {
     ok('单题卡题面下说明「原题是单选，TA 改成了多选」并写 TA 勾的',
       /原题是单选，TA 改成了多选/.test(askCM.text) && /TA 勾的 \d+ 项/.test(askCM.text), askCM.text.slice(0,120));
 
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, multi:0, single:100 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, sat:0, multi:0, single:100 }); true`);
     const askMS = await ev(`(function(){
       var m=XZ.push('me','多选变单选',{kind:'ask',ask:{type:'multi',opts:['甲','乙','丙'],optImgs:null,imgs:[],pickMax:3,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
       XZ.Ask.sweep();
@@ -210,7 +242,7 @@ const server = http.createServer((req, res) => {
     ok('单题卡说明「原题是多选，TA 收成了单选」并写 TA 选的',
       /原题是多选，TA 收成了单选/.test(askMS.text) && /TA 选的/.test(askMS.text), askMS.text.slice(0,120));
 
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:100, multi:0, single:0 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:100, sat:0, multi:0, single:0 }); true`);
     const askCT = await ev(`(function(){
       var m=XZ.push('me','单选改文字',{kind:'ask',ask:{type:'choice',opts:['甲','乙'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
       XZ.Ask.sweep();
@@ -251,7 +283,7 @@ const server = http.createServer((req, res) => {
     console.log('\n[2b] 改成多选：TA 自己随机定区间，再在区间里随机勾');
     const rangeHit = await ev(`(function(){
       var cid=XZ.contactId();
-      XZ.askAnsTypesSet(cid, { on:true, text:0, multi:100, single:0 });
+      XZ.askAnsTypesSet(cid, { on:true, text:0, sat:0, multi:100, single:0 });
       var m=XZ.push('me','六选变多选宽',{kind:'ask',ask:{type:'choice',opts:['甲','乙','丙','丁','戊','己'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
       var r0=Math.random, q=[0.9,0.9,0.9]; Math.random=function(){ return q.length?q.shift():0.9; };
       XZ.Ask.sweep();
@@ -268,7 +300,7 @@ const server = http.createServer((req, res) => {
 
     const rangeNarrow = await ev(`(function(){
       var cid=XZ.contactId();
-      XZ.askAnsTypesSet(cid, { on:true, text:0, multi:100, single:0 });
+      XZ.askAnsTypesSet(cid, { on:true, text:0, sat:0, multi:100, single:0 });
       var m=XZ.push('me','六选变多选窄',{kind:'ask',ask:{type:'choice',opts:['甲','乙','丙','丁','戊','己'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
       var r0=Math.random, q=[0,0,0]; Math.random=function(){ return q.length?q.shift():0; };
       XZ.Ask.sweep();
@@ -280,8 +312,44 @@ const server = http.createServer((req, res) => {
       rangeNarrow.pickMin === 2 && rangeNarrow.pickMax === 2 && rangeNarrow.n === 2 &&
       /原题是单选，TA 改成了多选（随机定 2 个）/.test(rangeNarrow.text), rangeNarrow);
 
+    console.log('\n[2c] 改成评分：TA 把单选 / 多选题答成评分（小概率，可调可关）');
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, sat:100, multi:0, single:0 }); true`);
+    const askCSat = await ev(`(function(){
+      var m=XZ.push('me','单选改评分',{kind:'ask',ask:{type:'choice',opts:['甲','乙','丙'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
+      XZ.Ask.sweep();
+      var el=document.querySelector('.msg[data-mid="'+m.id+'"] .msg-bubble.askc');
+      return { id:m.id, type:m.ask.type, changed:m.ask.changed, from:m.ask.fromType,
+        satMax:m.ask.satMax, pickIdx:m.ask.pickIdx, opts:m.ask.opts, text:el?el.textContent:'' };
+    })()`);
+    ok('单选→评分：type=sat、changed=sat、随机打了 1~10 分',
+      askCSat.type === 'sat' && askCSat.changed === 'sat' && askCSat.from === 'choice' &&
+      askCSat.satMax === 10 && Number.isInteger(askCSat.pickIdx) &&
+      askCSat.pickIdx >= 0 && askCSat.pickIdx < 10 && askCSat.opts.join('|') === '甲|乙|丙', askCSat);
+    ok('单题卡写「原题是单选，TA 改成了评分」并显示分数',
+      /原题是单选，TA 改成了评分/.test(askCSat.text) && /TA 打了/.test(askCSat.text), askCSat.text.slice(0,160));
+    const askSatReuse = await ev(`(function(){
+      var m=null; XZ.chat().msgs.forEach(function(x){ if(x.id===${JSON.stringify(askCSat.id)}) m=x; });
+      XZ.Ask.reuse(m);
+      var panel=document.querySelector('#askPanel');
+      var on=panel?panel.querySelector('#askType button.on'):null;
+      var rows=[].slice.call(panel?panel.querySelectorAll('.ask-row-in'):[]).map(function(i){return i.value;});
+      var out={ type:on?on.getAttribute('data-type'):'', q:(panel&&panel.querySelector('#askQ')||{}).value, rows:rows };
+      XZ.Ask.close();
+      return out;
+    })()`);
+    ok('改成评分后「再问一次」按原题单选还原',
+      askSatReuse.type === 'choice' && askSatReuse.q === '单选改评分' &&
+      askSatReuse.rows.join('|') === '甲|乙|丙', askSatReuse);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, sat:0, multi:0, single:0 }); true`);
+    const askSatOff = await ev(`(function(){
+      var m=XZ.push('me','关掉评分不换',{kind:'ask',ask:{type:'choice',opts:['甲','乙'],optImgs:null,imgs:[],pickMax:null,status:'waiting',pickIdx:null,picksIdx:null,order:null,parts:null,noAns:false,dueAt:Date.now()-1}});
+      XZ.Ask.sweep();
+      return { type:m.ask.type, changed:m.ask.changed, pickIdx:m.ask.pickIdx };
+    })()`);
+    ok('评分概率 0 时原样单选作答', askSatOff.type === 'choice' && askSatOff.changed === undefined && Number.isInteger(askSatOff.pickIdx), askSatOff);
+
     console.log('\n[3] 批量问卷：TA 逐题作答前换题型');
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, multi:100, single:0 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, sat:0, multi:100, single:0 }); true`);
     const svyCM = await ev(`(function(){
       var m=XZ.push('me','问卷 · 1 题：换题型',{kind:'survey',survey:{by:'me',qs:[{type:'choice',text:'选一个',opts:['甲','乙','丙'],max:null}],answers:[],status:'waiting',gapMs:5000,dueAt:0,noticed:false}});
       XZ.Survey.step(m, XZ.contactId());
@@ -298,7 +366,7 @@ const server = http.createServer((req, res) => {
 
     const svyRange = await ev(`(function(){
       var cid=XZ.contactId();
-      XZ.askAnsTypesSet(cid, { on:true, text:0, multi:100, single:0 });
+      XZ.askAnsTypesSet(cid, { on:true, text:0, sat:0, multi:100, single:0 });
       var m=XZ.push('me','问卷 · 1 题：随机区间',{kind:'survey',survey:{by:'me',qs:[{type:'choice',text:'五选',opts:['甲','乙','丙','丁','戊'],max:null}],answers:[],status:'waiting',gapMs:5000,dueAt:0,noticed:false}});
       var r0=Math.random, q=[0.5,0.5,0]; Math.random=function(){ return q.length?q.shift():0; };
       XZ.Survey.step(m, cid);
@@ -314,7 +382,26 @@ const server = http.createServer((req, res) => {
     ok('问卷卡写「原题单选 → 多选（随机定 3 个）」',
       /原题单选 → 多选（随机定 3 个）/.test(svyRange.text), svyRange.text.slice(0,160));
 
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, multi:0, single:100 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, sat:100, multi:0, single:0 }); true`);
+    const svySat = await ev(`(function(){
+      var m=XZ.push('me','问卷 · 1 题：改评分',{kind:'survey',survey:{by:'me',qs:[{type:'choice',text:'打个分',opts:['甲','乙'],max:null}],answers:[],status:'waiting',gapMs:5000,dueAt:0,noticed:false}});
+      XZ.Survey.step(m, XZ.contactId());
+      var q=m.survey.qs[0], a=m.survey.answers[0]||{};
+      var el=document.querySelector('.msg[data-mid="'+m.id+'"] .msg-bubble.svyc');
+      var re=XZ.Survey.reask(m.id);
+      return { id:m.id, type:q.type, changed:q.changed, from:q.fromType, satMax:q.satMax,
+        idx:a.idx, opts:q.opts, card:el?el.textContent:'',
+        re: re ? { type:re.survey.qs[0].type, opts:re.survey.qs[0].opts } : null };
+    })()`);
+    ok('问卷单选→评分：type=sat、changed=sat、答案是 1~10 的整数',
+      svySat.type === 'sat' && svySat.changed === 'sat' && svySat.from === 'choice' &&
+      svySat.satMax === 10 && Number.isInteger(svySat.idx) && svySat.idx >= 0 && svySat.idx < 10, svySat);
+    ok('问卷卡写「原题单选 → 评分」并写 TA 打了分',
+      /原题单选 → 评分/.test(svySat.card) && /TA 打了/.test(svySat.card), svySat.card.slice(0,160));
+    ok('改成评分的问卷「重新提问」按原题单选与选项还原',
+      svySat.re && svySat.re.type === 'choice' && svySat.re.opts.join('|') === '甲|乙', svySat.re);
+
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:0, sat:0, multi:0, single:100 }); true`);
     const svyMS = await ev(`(function(){
       var m=XZ.push('me','问卷 · 1 题：多选收单选',{kind:'survey',survey:{by:'me',qs:[{type:'multi',text:'选几个',opts:['甲','乙','丙'],max:3}],answers:[],status:'waiting',gapMs:5000,dueAt:0,noticed:false}});
       XZ.Survey.step(m, XZ.contactId());
@@ -330,7 +417,7 @@ const server = http.createServer((req, res) => {
     ok('问卷卡写「原题多选 → 单选」并写 TA 选了',
       /原题多选 → 单选/.test(svyMS.text) && /TA 选了/.test(svyMS.text), svyMS.text.slice(0,140));
 
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:100, multi:0, single:0 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:100, sat:0, multi:0, single:0 }); true`);
     const svyCT = await ev(`(function(){
       var m=XZ.push('me','问卷 · 1 题：改文字',{kind:'survey',survey:{by:'me',qs:[{type:'choice',text:'说一句',opts:['甲','乙'],max:null}],answers:[],status:'waiting',gapMs:5000,dueAt:0,noticed:false}});
       XZ.Survey.step(m, XZ.contactId());
@@ -438,37 +525,52 @@ const server = http.createServer((req, res) => {
       svyReask.neu.nAns === 0 && svyReask.neu.gap === 5000, svyReask);
 
     console.log('\n[4] 提问记录 → 设置：复选框与三格概率');
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:15, multi:20, single:25 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:15, sat:5, multi:20, single:25 }); true`);
     await ev(`XZ.permSet('askBack', true); XZ.Ask.history(); true`);
     for (let i = 0; i < 30 && !(await has('#askhAnsTypesOn')); i++) await sleep(100);
-    ok('提问记录设置页有答题换题型的一组控件',
-      (await ev(`!!document.querySelector('#askhAnsTypesOn') && !!document.querySelector('#askhAnsTypeMulti') && !!document.querySelector('#askhAnsTypeSingle') && !!document.querySelector('#askhAnsTypeText')`)) === true);
+    ok('提问记录设置页有答题换题型的一组控件（含改成评分）',
+      (await ev(`!!document.querySelector('#askhAnsTypesOn') && !!document.querySelector('#askhAnsTypeMulti') && !!document.querySelector('#askhAnsTypeSingle') && !!document.querySelector('#askhAnsTypeText') && !!document.querySelector('#askhAnsTypeSat') && !!document.querySelector('#askhTypeSat')`)) === true);
+    ok('两处概率回显出厂值（含改成评分 5）',
+      (await ev(`document.querySelector('#askhAnsTypeSat').value === '5' && document.querySelector('#askhTypeSat').value === '5'`)) === true);
     await ev(`(function(){ var b=document.querySelector('#askhAnsTypeMulti'); b.value=66; b.dispatchEvent(new Event('change',{bubbles:true})); })()`);
     await sleep(160);
     ok('改「单选→多选」概率落账', (await ev(`XZ.askAnsTypes().multi`)) === 66, String(await ev(`XZ.askAnsTypes().multi`)));
+    await ev(`(function(){ var b=document.querySelector('#askhAnsTypeSat'); b.value=9; b.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+    await sleep(160);
+    ok('改「改成评分」概率落账', (await ev(`XZ.askAnsTypes().sat`)) === 9, String(await ev(`XZ.askAnsTypes().sat`)));
+    await ev(`(function(){ var b=document.querySelector('#askhTypeSat'); b.value=7; b.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+    await sleep(160);
+    ok('改「反问换成评分」概率落账', (await ev(`XZ.askTypes().sat`)) === 7, String(await ev(`XZ.askTypes().sat`)));
     await ev(`document.querySelector('#askhAnsTypesOn').click()`);
     await sleep(160);
     const histOff = await ev(`(function(){ var c=XZ.askAnsTypes(); return { on:c.on, multi:document.querySelector('#askhAnsTypeMulti').disabled,
-      text:document.querySelector('#askhAnsTypeText').disabled, single:document.querySelector('#askhAnsTypeSingle').disabled }; })()`);
-    ok('取消勾选＝整项关掉，三格一起灰', histOff.on === false && histOff.multi && histOff.text && histOff.single, histOff);
+      text:document.querySelector('#askhAnsTypeText').disabled, single:document.querySelector('#askhAnsTypeSingle').disabled,
+      sat:document.querySelector('#askhAnsTypeSat').disabled }; })()`);
+    ok('取消勾选＝整项关掉，四格一起灰', histOff.on === false && histOff.multi && histOff.text && histOff.single && histOff.sat, histOff);
     await ev(`document.querySelector('#askhAnsTypesOn').click()`);
     await sleep(160);
-    ok('再勾回来恢复', (await ev(`XZ.askAnsTypes().on && !document.querySelector('#askhAnsTypeMulti').disabled`)) === true);
+    ok('再勾回来恢复', (await ev(`XZ.askAnsTypes().on && !document.querySelector('#askhAnsTypeMulti').disabled && !document.querySelector('#askhAnsTypeSat').disabled`)) === true);
     await ev(`XZ.closeSheet(); true`);
 
     console.log('\n[5] 回复设置「TA 反问我」：同一组控件');
-    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:15, multi:20, single:25 }); true`);
+    await ev(`XZ.askAnsTypesSet(XZ.contactId(), { on:true, text:15, sat:5, multi:20, single:25 }); XZ.askTypesSet(XZ.contactId(), { on:true, text:20, sat:5, single:25 }); true`);
     await ev(`XZ.openTaPanel()`);
     await sleep(420);
     await ev(`document.querySelector('.ta-row[data-ta="askback"] .ta-k').click()`);
     await sleep(180);
     ok('回复设置行摘要写「答题换题型开」',
       /答题换题型开/.test(await ev(`document.querySelector('.ta-row[data-ta="askback"] .ta-sum').textContent`)));
-    ok('展开有 #stAskAnsTypeOn / Multi / Single / Text',
-      (await ev(`!!document.querySelector('#stAskAnsTypeOn') && !!document.querySelector('#stAskAnsTypeMulti') && !!document.querySelector('#stAskAnsTypeSingle') && !!document.querySelector('#stAskAnsTypeText')`)) === true);
+    ok('展开有 #stAskAnsTypeOn / Multi / Single / Text / Sat 与 #stAskTypeSat',
+      (await ev(`!!document.querySelector('#stAskAnsTypeOn') && !!document.querySelector('#stAskAnsTypeMulti') && !!document.querySelector('#stAskAnsTypeSingle') && !!document.querySelector('#stAskAnsTypeText') && !!document.querySelector('#stAskAnsTypeSat') && !!document.querySelector('#stAskTypeSat')`)) === true);
     await ev(`(function(){ var b=document.querySelector('#stAskAnsTypeSingle'); b.value=77; b.dispatchEvent(new Event('change',{bubbles:true})); })()`);
     await sleep(160);
     ok('回复设置改「多选→单选」概率落账并回写框', (await ev(`XZ.askAnsTypes().single === 77 && document.querySelector('#stAskAnsTypeSingle').value === '77'`)) === true);
+    await ev(`(function(){ var b=document.querySelector('#stAskAnsTypeSat'); b.value=11; b.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+    await sleep(160);
+    ok('回复设置改「改成评分」概率落账并回写框', (await ev(`XZ.askAnsTypes().sat === 11 && document.querySelector('#stAskAnsTypeSat').value === '11'`)) === true);
+    await ev(`(function(){ var b=document.querySelector('#stAskTypeSat'); b.value=8; b.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+    await sleep(160);
+    ok('回复设置改「反问改成评分」概率落账并回写框', (await ev(`XZ.askTypes().sat === 8 && document.querySelector('#stAskTypeSat').value === '8'`)) === true);
     await ev(`document.querySelector('#stAskAnsTypeOn').click()`);
     await sleep(180);
     ok('回复设置取消勾选＝关', (await ev(`XZ.askAnsTypes().on`)) === false);

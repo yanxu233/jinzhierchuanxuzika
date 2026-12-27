@@ -250,6 +250,7 @@
         var chgRng = q.changed === 'multi' ? multiRangeTextQ(q) : '';
         html += '<div class="svyc-chgline"><span class="svyc-chg">改</span>' + esc(q.changed === 'text'
           ? '原题' + typeName(q.fromType) + ' → 文字题'
+          : q.changed === 'sat' ? '原题' + typeName(q.fromType) + ' → 评分'
           : q.changed === 'multi' ? '原题单选 → 多选' + (chgRng ? '（随机定 ' + chgRng + ' 个）' : '') : '原题多选 → 单选') + '</div>';
       }
       if (type === 'sat') {
@@ -387,8 +388,9 @@
     var to = XZ.askAnsTypePick(cid || XZ.contactId(), fromType);
     if (!to || to === fromType) return;
     q.fromType = fromType;
-    q.changed = to === 'text' ? 'text' : (to === 'multi' ? 'multi' : 'single');
+    q.changed = to === 'text' ? 'text' : (to === 'multi' ? 'multi' : (to === 'sat' ? 'sat' : 'single'));
     q.type = to;
+    if (to === 'sat') q.satMax = satMaxOfQ(q);
     if (to === 'multi') {
       var n = (q.opts || []).filter(function (o) { return String(o || '').trim(); }).length;
       var rg = multiRangeRoll(n);

@@ -290,9 +290,64 @@ const server = http.createServer((req, res) => {
       typeText.changed === 'text' && typeText.fromType === 'multi' && !typeText.opts, typeText);
     await ev(`XZ.Ask.answerText(${JSON.stringify(cid)}, ${JSON.stringify(typeText.id)}, '随便写一句'); true`);
 
+    const typeSat = await ev(`(function(){
+      var cid=${JSON.stringify(cid)};
+      XZ.askTypesSet(cid,{on:true,text:0,sat:100,single:0});
+      var r=XZ.askBackTry(cid);
+      var ms=XZ.chat(cid).msgs, m=null;
+      for(var i=ms.length-1;i>=0;i--){ if(ms[i].ask&&ms[i].ask.by==='ta'){m=ms[i];break;} }
+      return { ok:r.ok, id:m&&m.id, type:m&&m.ask.type, changed:m&&m.ask.changed,
+        fromType:m&&m.ask.fromType, opts:m&&m.ask.opts, satMax:m&&m.ask.satMax,
+        text:m&&m.ask ? (document.querySelector('.msg[data-mid="'+m.id+'"] .askc')||{}).textContent : '' };
+    })()`);
+    ok('改成评分 100%：反问卡变成评分题、选项撤掉、满分 10', typeSat.ok && typeSat.type === 'sat' &&
+      typeSat.changed === 'sat' && typeSat.fromType === 'multi' && !typeSat.opts && typeSat.satMax === 10, typeSat);
+    ok('反问卡写「原题是多选，TA 改成了评分」', /原题是多选，TA 改成了评分/.test(typeSat.text || ''), (typeSat.text || '').slice(0, 160));
+    await ev(`XZ.Ask.answer(${JSON.stringify(cid)}, ${JSON.stringify(typeSat.id)}, [0]); true`);
+
+    /* TA 组卷也会按同一条 typeRoll 掷到评分：问卷题落 sat / changed='sat'，
+       问卷卡按评分摆 10 格并能作答交卷；作答后清掉待答，别影响后面的反问。 */
+    const surveySat = await ev(`(async function(){
+      var cid=${JSON.stringify(cid)};
+      XZ.askBackMarkAll(cid,true);
+      XZ.askTypesSet(cid,{on:true,text:0,sat:100,single:0});
+      var r=XZ.askSurveyTry(cid);
+      var ms=XZ.chat(cid).msgs, m=null;
+      for(var i=ms.length-1;i>=0;i--){ if(ms[i].survey&&ms[i].survey.by==='ta'){m=ms[i];break;} }
+      var qs=m?m.survey.qs:[];
+      var satQ=qs.filter(function(q){return q.type==='sat'&&q.changed==='sat'&&q.fromType&&q.satMax===10;})[0];
+      XZ.Ask.dropPending(cid);
+      var one=XZ.Survey.taSend(cid,[{type:'sat',text:'换算评分的问卷题',opts:[],max:null,satMax:10,changed:'sat',fromType:'choice'}]);
+      await new Promise(function(z){setTimeout(z,260);});
+      var el=document.querySelector('.msg[data-mid="'+one.id+'"] .msg-bubble.svyc');
+      var cells=el?el.querySelectorAll('.svyc-sat').length:0;
+      var txt=el?el.textContent:'';
+      var picked=XZ.Survey.answerPick(cid,one.id,0,4);
+      var done=XZ.Survey.submit(cid,one.id);
+      var got=XZ.chat(cid).msgs.filter(function(x){return x.id===one.id;})[0];
+      var ans=got&&got.survey&&got.survey.answers&&got.survey.answers[0];
+      /* 恢复本节后续用例的题池：只留题库第一道（多选）开着。 */
+      XZ.askBackMarkAll(cid,false);
+      var bb=XZ.askBank(cid).items[0];
+      if(bb) XZ.askBankMark(cid,bb.id,true);
+      return { ok:r.ok, n:qs.length, sats:qs.filter(function(q){return q.type==='sat'&&q.changed==='sat';}).length,
+        satQ: satQ?{type:satQ.type,changed:satQ.changed,from:satQ.fromType,satMax:satQ.satMax,opts:satQ.opts}:null,
+        cells:cells, hasChg:/原题单选 → 评分/.test(txt), picked:picked, done:done,
+        ans:ans&&ans.idx, status:got&&got.survey&&got.survey.status };
+    })()`);
+    ok('TA 组卷按概率换评分：卷题成为 sat、changed=sat、满分 10、选项清空',
+      surveySat.ok && surveySat.sats >= 1 && surveySat.satQ &&
+      surveySat.satQ.type === 'sat' && surveySat.satQ.changed === 'sat' &&
+      (surveySat.satQ.from === 'multi' || surveySat.satQ.from === 'choice') && surveySat.satQ.satMax === 10 &&
+      (!surveySat.satQ.opts || surveySat.satQ.opts.length === 0), surveySat);
+    ok('问卷卡：换算后的评分题摆 10 格、写「原题单选 → 评分」，点一格并交卷',
+      surveySat.cells === 10 && surveySat.hasChg && surveySat.picked === true &&
+      surveySat.ans === 4 && surveySat.done === true && surveySat.status === 'done', surveySat);
+    await ev(`XZ.Ask.dropPending(${JSON.stringify(cid)}); true`);
+
     const typeSingle = await ev(`(function(){
       var cid=${JSON.stringify(cid)};
-      XZ.askTypesSet(cid,{on:true,text:0,single:100});
+      XZ.askTypesSet(cid,{on:true,text:0,sat:0,single:100});
       var r=XZ.askBackTry(cid);
       var ms=XZ.chat(cid).msgs, m=null;
       for(var i=ms.length-1;i>=0;i--){ if(ms[i].ask&&ms[i].ask.by==='ta'){m=ms[i];break;} }

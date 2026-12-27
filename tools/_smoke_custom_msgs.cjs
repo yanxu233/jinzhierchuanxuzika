@@ -34,8 +34,8 @@ const PNG2 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAA
   console.log('\n[0] 静态：同类入口都已接线');
   const appSrc = fs.readFileSync(path.join(SRC, 'js/app.js'), 'utf8');
   const coreSrc = fs.readFileSync(path.join(SRC, 'js/core.js'), 'utf8');
-  ok('S1 core: 池子点昵称/我的昵称落行',
-    /把昵称换成了「' \+ v \+ '」/.test(coreSrc) && /把你的昵称改成了「' \+ v \+ '」/.test(coreSrc));
+  ok('S1 core: 池子点昵称/我的昵称落行（点 TA 昵称写明是你换的）',
+    /你把「' \+ before \+ '」的昵称换成了「' \+ v \+ '」/.test(coreSrc) && /把你的昵称改成了「' \+ v \+ '」/.test(coreSrc));
   ok('S2 core: 池子点背景/气泡方案/退回色板落行',
     /给这场聊天换了张背景/.test(coreSrc) && /给气泡换了一套样式/.test(coreSrc) &&
     /给气泡换回了色板的样子/.test(coreSrc) && /把这场聊天的背景换回去了/.test(coreSrc));
@@ -159,8 +159,8 @@ const PNG2 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAA
       return { out: out, nm: nm, nick: XZ.contact(cid).name, meNick: (XZ.meOf(cid)||{}).name, bgAt: d.bg.at, bubAt: d.bub.at };
     })()`);
     const ao = A.out || {};
-    ok('点昵称缩略图 → 换名并落「旧名 把昵称换成了『昵称甲』」',
-      ao.nick && ao.nick.n === 1 && ao.nick.last && ao.nick.last.from === 'system' && ao.nick.last.text === A.nm + ' 把昵称换成了「昵称甲」',
+    ok('点昵称缩略图 → 换名并落「你把「旧名」的昵称换成了『昵称甲』」',
+      ao.nick && ao.nick.n === 1 && ao.nick.last && ao.nick.last.from === 'system' && ao.nick.last.text === '你把「' + A.nm + '」的昵称换成了「昵称甲」',
       JSON.stringify(ao.nick));
     ok('点我的昵称缩略图 → 落「昵称甲 把你的昵称改成了『小名甲』」',
       ao.meNick && ao.meNick.n === 1 && ao.meNick.last && ao.meNick.last.text === '昵称甲 把你的昵称改成了「小名甲」',

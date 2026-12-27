@@ -10,7 +10,7 @@
    量这些：
      A. 静态：bookDiag/bookLive/bookPctShown/blocked、drawerUseAll、drawerSel/dwCardOk,
         抽屉条警告 #libDwWarn/#libDwWarnAll、比例面板 .bp-blocked、组详情 #libDwOnly/#lgDwAll、
-        CSS v533、同时模式全部/自定义互斥、drawerMoveCardRef 同本判断。
+        CSS v533、同时模式全部/自定义并存（全选、隔离）、drawerMoveCardRef 同本判断。
      B. 公用书被空抽屉挡住：
         - bookLive 仍 true（书里有卡）；bookLiveNow false；bookPctShown blocked.public true；
         - 列表那行仍报大众/公用两格（data-blocked="public"）；
@@ -70,8 +70,12 @@ function ok(name, cond, extra) {
   ok('bookDiag 按 groupUsableFor / cardIsOff / drawerFilter 判，并分开记 live 与 now',
     /XZ\.bookDiag = function[\s\S]{0,1600}XZ\.groupUsableFor\(g, who\)[\s\S]{0,900}XZ\.cardIsOff\(g, c\)[\s\S]{0,300}inDrawer\(g, c\)/.test(core) &&
     /s\.blocked = s\.live && !s\.now/.test(core));
-  ok('同时模式归一：有自定义 on 就把「全部」放下',
-    /if \(list\.some\(function \(d\) \{ return !d\.all && d\.on; \}\)\) \{\s*list\.forEach\(function \(d\) \{ if \(d\.all\) d\.on = false; \}\);/.test(core));
+  ok('同时模式并存：纯多选不再互相踢、首进同时全亮、有「全选」抽屉口',
+    !/var fullAll =/.test(core) &&
+    /XZ\.drawerAllOn = function/.test(core) &&
+    /if \(onN <= 1\) return \{ ok: false, why: 'last' \};/.test(core) &&
+    /d\.on = !!\(last\.length \? last\.indexOf\(d\.id\) >= 0 : true\)/.test(core) &&
+    /id="libDwAllOn"/.test(src) && /XZ\.drawerAllOn\(st\.scope, dCid\(st\.scope\)\)/.test(src));
   ok('drawerMoveCardRef 同本判断（sameBook / scope）',
     /XZ\.drawerMoveCardRef = function[\s\S]{0,900}sameBook = scopeT === scope/.test(core));
   ok('view-cards 有 drawerSel / dwCardOk / dwCount / dwGroupOk',
@@ -441,9 +445,9 @@ function ok(name, cond, extra) {
     await ev(`(function(){ var c=document.querySelector('#libSearchClear'); if(c) c.click(); return 1; })()`);
     await sleep(300);
 
-    /* ---- E. 同时模式：全部与自定义互斥 ---- */
-    console.log('\n=== E. 同时模式归一（全部 + 自定义不能并着开） ===');
-    ok('手写 raw 同时开全部与一卡屉 → drawerCfg 读回后全部 off、自定义留 on，抽屉筛只放 M2',
+    /* ---- E. 同时模式：纯多选，全部与自定义并存（2026-12-27 二改） ---- */
+    console.log('\n=== E. 同时模式：纯多选，全部与自定义并存（同时用所有抽屉＝并集整本） ===');
+    ok('手写 raw 同时开全部与一卡屉 → 读回两只都还 on，抽屉筛放行整本（M1~M4）',
       await ev(`(function(){
         var cfg = XZ.drawerCfg('mass');
         cfg.mode = 'together';
@@ -451,10 +455,123 @@ function ok(name, cond, extra) {
         var cfg2 = XZ.drawerCfg('mass');
         var allD = cfg2.list.filter(function(d){ return d.all; })[0];
         var one = cfg2.list.filter(function(d){ return d.id === ${JSON.stringify(dwId)}; })[0];
-        if (allD.on || !one.on) return false;
+        if (!allD.on || !one.on) return false;
+        var f = XZ.drawerFilter('c0');
+        var g = XZ.groupById(${JSON.stringify(gids.m)});
+        return f(g, 'M1') === true && f(g, 'M2') === true && f(g, 'M3') === true && f(g, 'M4') === true;
+      })()`));
+    ok('只留一卡屉 on（全部放下）→ 抽屉筛仍只放 M2（抽屉隔离不丢）',
+      await ev(`(function(){
+        var cfg = XZ.drawerCfg('mass');
+        cfg.list.forEach(function(d){ d.on = (d.id === ${JSON.stringify(dwId)}); });
+        XZ.drawerCfg('mass');
         var f = XZ.drawerFilter('c0');
         var g = XZ.groupById(${JSON.stringify(gids.m)});
         return f(g, 'M2') === true && f(g, 'M1') === false && f(g, 'M3') === false;
+      })()`));
+    ok('首进同时（没 lastTogether）→ 所有抽屉都点亮（全部＋自定义）',
+      await ev(`(function(){
+        XZ.drawerSetMode('mass', 'switch');
+        var cfg = XZ.drawerCfg('mass');
+        delete cfg.lastTogether;
+        XZ.drawerSetMode('mass', 'together');
+        var c2 = XZ.drawerCfg('mass');
+        var allD = c2.list.filter(function(d){ return d.all; })[0];
+        var one = c2.list.filter(function(d){ return d.id === ${JSON.stringify(dwId)}; })[0];
+        return allD.on === true && one.on === true;
+      })()`));
+    ok('同时模式点一只自定义＝纯开关它自己（全选下只关它，其它不动；再点开回来）',
+      await ev(`(function(){
+        XZ.drawerToggle('mass', ${JSON.stringify(dwId)});
+        var c1 = XZ.drawerCfg('mass');
+        var allD1 = c1.list.filter(function(d){ return d.all; })[0];
+        var one1 = c1.list.filter(function(d){ return d.id === ${JSON.stringify(dwId)}; })[0];
+        if (allD1.on !== true || one1.on !== false) return false;
+        XZ.drawerToggle('mass', ${JSON.stringify(dwId)});
+        var c2 = XZ.drawerCfg('mass');
+        var one2 = c2.list.filter(function(d){ return d.id === ${JSON.stringify(dwId)}; })[0];
+        return one2.on === true;
+      })()`));
+    ok('点「全部」只关它自己：自定义留 on、筛只放 M2；再点「全部」回来＝整本',
+      await ev(`(function(){
+        XZ.drawerToggle('mass', 'all');
+        var c1 = XZ.drawerCfg('mass');
+        var all1 = c1.list.filter(function(d){ return d.all; })[0];
+        var one1 = c1.list.filter(function(d){ return d.id === ${JSON.stringify(dwId)}; })[0];
+        var f1 = XZ.drawerFilter('c0');
+        var g = XZ.groupById(${JSON.stringify(gids.m)});
+        if (all1.on !== false || one1.on !== true) return false;
+        if (!(f1(g, 'M2') === true && f1(g, 'M1') === false)) return false;
+        XZ.drawerToggle('mass', 'all');
+        var c2 = XZ.drawerCfg('mass');
+        var all2 = c2.list.filter(function(d){ return d.all; })[0];
+        var f2 = XZ.drawerFilter('c0');
+        return all2.on === true && f2(g, 'M1') === true && f2(g, 'M2') === true;
+      })()`));
+    ok('drawerAllOn 全选：全部抽屉一起点亮',
+      await ev(`(function(){
+        var cfg = XZ.drawerCfg('mass');
+        cfg.list.forEach(function(d){ d.on = d.id === ${JSON.stringify(dwId)}; });
+        XZ.drawerAllOn('mass');
+        var c2 = XZ.drawerCfg('mass');
+        return c2.list.every(function(d){ return d.on === true; });
+      })()`));
+
+    /* ---- E2. UI：同时档纯多选 · 全选按钮 · 切回整本（2026-12-27 二改） ---- */
+    await goCards();
+    await ev(`document.querySelector('.lib-head .lib-tab[data-s="mass"]').click(); 1`);
+    await sleep(400);
+    await ev(`(function(){
+      var d = XZ.drawerNew('mass', '二卡屉');
+      XZ.drawerSet('mass', d.id, { cards: [{ g: ${JSON.stringify(gids.m)}, t: 'M3' }] });
+      var cfg = XZ.drawerCfg('mass');
+      cfg.mode = 'switch'; delete cfg.lastTogether;
+      cfg.active = ${JSON.stringify(dwId)};
+      cfg.list.forEach(function(x){ x.on = x.id === ${JSON.stringify(dwId)}; });
+      XZ.flush(); return 1;
+    })()`);
+    await ev(`document.querySelector('#libDwMode [data-m="together"]').click(); 1`);
+    await sleep(450);
+    ok('UI 切到同时档：首进没 lastTogether → 全部＋两只自定义都点亮，出现「全选」钮，列表整本（5 张）',
+      await ev(`(function(){
+        var chips = [].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]'));
+        var allOn = chips.length === 3 && chips.every(function(b){ return b.classList.contains('on'); });
+        var ct = document.querySelector('.lib-blist .lib-brow .ct');
+        var hd = document.querySelector('.lib-dw-hdtxt small');
+        return allOn && !!document.querySelector('#libDwAllOn') && !!ct &&
+          ct.textContent.replace(/\\s/g,'') === '5张' &&
+          !!hd && hd.textContent.indexOf('全部') >= 0;
+      })()`));
+    ok('UI 全选状态点一只自定义芯片', await ev(`(function(){ var b=document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]'); if(!b) return false; b.click(); return true; })()`));
+    await sleep(450);
+    ok('UI 点自定义只是关掉它自己（全部仍亮；整本不受影响仍 5 张）',
+      await ev(`(function(){
+        var allB = document.querySelector('#libDwList .lib-dw[data-dw="all"]');
+        var one = document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]');
+        var ct = document.querySelector('.lib-blist .lib-brow .ct');
+        return allB && one && allB.classList.contains('on') && !one.classList.contains('on') &&
+          ct && ct.textContent.replace(/\\s/g,'') === '5张';
+      })()`));
+    ok('UI 再点这只自定义开回来', await ev(`(function(){ var b=document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]'); if(!b) return false; b.click(); return true; })()`));
+    await sleep(450);
+    ok('UI 点「全部」芯片', await ev(`(function(){ var b=document.querySelector('#libDwList .lib-dw[data-dw="all"]'); if(!b) return false; b.click(); return true; })()`));
+    await sleep(450);
+    ok('UI 放下「全部」后：自定义仍亮、计数 3 / 5 张',
+      await ev(`(function(){
+        var allB = document.querySelector('#libDwList .lib-dw[data-dw="all"]');
+        var one = document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]');
+        var ct = document.querySelector('.lib-blist .lib-brow .ct');
+        return allB && one && !allB.classList.contains('on') && one.classList.contains('on') &&
+          ct && ct.textContent.replace(/\\s/g,'') === '3/5张';
+      })()`));
+    ok('UI 点「全选」钮', await ev(`(function(){ var b=document.querySelector('#libDwAllOn'); if(!b) return false; b.click(); return true; })()`));
+    await sleep(450);
+    ok('UI 点全选后：三只芯片全亮、列表回整本 5 张',
+      await ev(`(function(){
+        var chips = [].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]'));
+        var allOn = chips.length === 3 && chips.every(function(b){ return b.classList.contains('on'); });
+        var ct = document.querySelector('.lib-blist .lib-brow .ct');
+        return allOn && ct && ct.textContent.replace(/\\s/g,'') === '5张';
       })()`));
     ok('复原切换档 + 一卡屉（供 F 段）', await ev(`(function(){
       var cfg = XZ.drawerCfg('mass');

@@ -353,15 +353,15 @@
   /* TA 出问卷 / 换题型（2026-12-04 第六轮）：
        · askSurveyPct：答完你的题、或 TA 主动开口那一拍，按这个概率组一份问卷问你。
          0＝从不出问卷；总开关仍走 perm.askBack（反问与问卷共用一把闸）。
-       · askTypes：{on,text,single}——每题被问回来时，可概率改成文字题；
+       · askTypes：{on,text,sat,single}——每题被问回来时，可概率改成文字题或评分题；
          多选题在文字未命中时，可概率收成单选。只作用于 TA 问我，我发出去的题不换。
      两格都按人落 settings.byCid[cid]，出厂值在这里兜底。 */
   var ASK_SURVEY_PCT = 5;
-  var ASK_TYPE_TEXT = 20, ASK_TYPE_SINGLE = 25;
-  /* 答题时换题型（2026-12-24）：你发单选题 / 多选题给 TA，TA 作答前按概率换一种题型答。
-       text＝改成文字题（单选/多选都可能）；multi＝单选题改多选答；single＝多选题收成单选答。
-       只作用于你问 TA 的题（单题卡与问卷都算），落 settings.byCid[cid].askAnsTypes。 */
-  var ASK_ANS_TYPE_TEXT = 15, ASK_ANS_TYPE_MULTI = 20, ASK_ANS_TYPE_SINGLE = 25;
+  var ASK_TYPE_TEXT = 20, ASK_TYPE_SAT = 5, ASK_TYPE_SINGLE = 25;
+  /* 答题时换题型（2026-12-24；2026-12-27 加评分）：你发单选题 / 多选题给 TA，TA 作答前按概率换一种题型答。
+       text＝改成文字题（单选/多选都可能）；sat＝改成评分题（小概率）；multi＝单选题改多选答；
+       single＝多选题收成单选答。只作用于你问 TA 的题（单题卡与问卷都算），落 settings.byCid[cid].askAnsTypes。 */
+  var ASK_ANS_TYPE_TEXT = 15, ASK_ANS_TYPE_SAT = 5, ASK_ANS_TYPE_MULTI = 20, ASK_ANS_TYPE_SINGLE = 25;
   /* 发出提问时当场反问（2026-12-04 第八轮）：你按下「发出这道题」那一刻，
      按这个概率让 TA 立刻问回来；命中后一半是「把你刚问的这道问回来」，
      另一半从历史/题型库的题池里随机抽。答完之后的自动反问（askBackPct）另算。 */
@@ -396,7 +396,15 @@
       if (!isFinite(x)) x = def;
       return Math.max(0, Math.min(100, Math.round(x)));
     }
-    return { on: o.on !== false, text: n(o.text, ASK_TYPE_TEXT), single: n(o.single, ASK_TYPE_SINGLE) };
+    /* 老档没有 sat 字段：如果用户早先把文字 / 多选收单选的概率都设成 0
+       （靠概率 0 停掉换题型），别凭空给他开出 5% 评分；其余情况按新出厂 5% 兜底。 */
+    var legacySatOff = o.sat === undefined && Number(o.text) === 0 && Number(o.single) === 0;
+    return {
+      on: o.on !== false,
+      text: n(o.text, ASK_TYPE_TEXT),
+      sat: n(o.sat, legacySatOff ? 0 : ASK_TYPE_SAT),
+      single: n(o.single, ASK_TYPE_SINGLE)
+    };
   }
   /* 「TA 出的问卷」题目从哪来：历史（我答过的题）/ 题型库。默认两边都开；
      单题反问不受它管（那边永远两边一起抽）。 */
@@ -406,15 +414,17 @@
       ? s.askSurveyFrom : {};
     return { history: o.history !== false, bank: o.bank !== false };
   }
-  /* 换题型：每题最多换一次；文字题优先，未命中时多选才可能收成单选。
+  /* 换题型：每题最多换一次；文字题优先，未命中时再按小概率改成评分题，
+     最后多选才可能收成单选。
      budget 只在「组一份问卷」时传（{text:1}）——一份卷最多一道改成文字题，
      不然四题全是输入框。单题反问不传 budget，不限。 */
   function typeRoll(cid, type, budget) {
     var c = typesCfg(cid);
-    /* 评分题不参与「换题型」：分数题改成文字题就丢了刻度，多选收单选更无从谈起。 */
+    /* 原题是文字题或评分题不再二次互换：文字题没有选项、评分题丢了刻度都不好回退。 */
     if (!c.on || type === 'text' || type === 'sat') return type;
     var canText = !budget || budget.text > 0;
     if (canText && c.text > 0 && Math.random() * 100 < c.text) return 'text';
+    if (c.sat > 0 && Math.random() * 100 < c.sat) return 'sat';
     if (type === 'multi' && c.single > 0 && Math.random() * 100 < c.single) return 'choice';
     return type;
   }
@@ -429,20 +439,26 @@
       if (!isFinite(x)) x = def;
       return Math.max(0, Math.min(100, Math.round(x)));
     }
+    /* 老档没有 sat 字段：三格概率全为 0 说明用户本来就不要换题型，评分也按 0 兜底；
+       其余按新出厂 5% 走。 */
+    var legacySatOff = o.sat === undefined &&
+      Number(o.text) === 0 && Number(o.multi) === 0 && Number(o.single) === 0;
     return {
       on: o.on !== false,
       text: n(o.text, ASK_ANS_TYPE_TEXT),
+      sat: n(o.sat, legacySatOff ? 0 : ASK_ANS_TYPE_SAT),
       multi: n(o.multi, ASK_ANS_TYPE_MULTI),
       single: n(o.single, ASK_ANS_TYPE_SINGLE)
     };
   }
   /* 抽一次答题题型：只认单选题 / 多选题（排序、文字、评分不参与）；
-     文字题优先，未命中时单选题才可能改多选、多选题才可能收成单选。 */
+     文字题优先，未命中时按小概率改成评分题，再轮到单选题改多选、多选题收成单选。 */
   function ansTypeRoll(cid, type) {
     if (type !== 'choice' && type !== 'multi') return type;
     var c = ansTypesCfg(cid);
     if (!c.on) return type;
     if (c.text > 0 && Math.random() * 100 < c.text) return 'text';
+    if (c.sat > 0 && Math.random() * 100 < c.sat) return 'sat';
     if (type === 'choice' && c.multi > 0 && Math.random() * 100 < c.multi) return 'multi';
     if (type === 'multi' && c.single > 0 && Math.random() * 100 < c.single) return 'choice';
     return type;
@@ -474,8 +490,9 @@
     var to = ansTypeRoll(cid, fromType);
     if (to === fromType) return a;
     a.fromType = fromType;
-    a.changed = to === 'text' ? 'text' : (to === 'multi' ? 'multi' : 'single');
+    a.changed = to === 'text' ? 'text' : (to === 'multi' ? 'multi' : (to === 'sat' ? 'sat' : 'single'));
     a.type = to;
+    if (to === 'sat') a.satMax = satMaxClamp(a.satMax);
     if (to === 'multi') {
       var rg = multiRangeRoll(optCount(a));
       a.pickMin = rg.min;
@@ -980,7 +997,7 @@
     };
     if (type !== fromType) {
       ask.fromType = fromType;
-      ask.changed = type === 'text' ? 'text' : 'single';
+      ask.changed = type === 'text' ? 'text' : (type === 'sat' ? 'sat' : 'single');
     }
     return XZ.push('ta', it.backText || backSay(cid, it.text, !!it.backHe), {
       kind: 'ask',
@@ -1165,7 +1182,7 @@
       };
       if (type !== fromType) {
         q.fromType = fromType;
-        q.changed = type === 'text' ? 'text' : 'single';
+        q.changed = type === 'text' ? 'text' : (type === 'sat' ? 'sat' : 'single');
       }
       return q;
     });
@@ -2074,9 +2091,11 @@
       html += '<div class="askc-chgline">' + tw(
         a.changed === 'text'
           ? '原题是' + (TYPE_LABEL[a.fromType] || '选择题') + '，TA 改成了文字题'
-          : a.changed === 'multi'
-            ? '原题是单选，TA 改成了多选' + (chgRng ? '（随机定 ' + chgRng + ' 个）' : '')
-            : '原题是多选，TA 收成了单选'
+          : a.changed === 'sat'
+            ? '原题是' + (TYPE_LABEL[a.fromType] || '选择题') + '，TA 改成了评分'
+            : a.changed === 'multi'
+              ? '原题是单选，TA 改成了多选' + (chgRng ? '（随机定 ' + chgRng + ' 个）' : '')
+              : '原题是多选，TA 收成了单选'
       ) + '</div>';
     }
 
@@ -4027,9 +4046,11 @@
         var miniRng = q.changed === 'multi' ? multiRangeText(q) : '';
         h += '<div class="askc-chgline">' + tw(q.changed === 'text'
           ? '原题是' + (TYPE_LABEL[q.fromType] || '选择题') + '，TA 改成了文字题'
-          : q.changed === 'multi'
-            ? '原题是单选，TA 改成了多选' + (miniRng ? '（随机定 ' + miniRng + ' 个）' : '')
-            : '原题是多选，TA 收成了单选') + '</div>';
+          : q.changed === 'sat'
+            ? '原题是' + (TYPE_LABEL[q.fromType] || '选择题') + '，TA 改成了评分'
+            : q.changed === 'multi'
+              ? '原题是单选，TA 改成了多选' + (miniRng ? '（随机定 ' + miniRng + ' 个）' : '')
+              : '原题是多选，TA 收成了单选') + '</div>';
       }
       if (t === 'seq') {
         var od = ans && Array.isArray(ans.order) ? ans.order : [];
@@ -4402,16 +4423,18 @@
       '<span class="askh-back-lb">换题型</span>' +
       '<span class="askh-back-more-t">反问时可以让 TA 换个问法</span>' +
       '<input type="checkbox" class="sw" id="askhTypesOn" role="switch" aria-label="反问时换题型">' +
-      /* 两个概率不再挤在标题那一行：换成第二行两格（改成文字 / 多选收成单选），
-         关掉时两格一起灰下去，读作「这一组不生效」。 */
+      /* 概率不再挤在标题那一行：第二行两格（改成文字 / 改成评分）＋多选收成单选；
+         2026-12-27 加评分小概率，关掉时整组一起灰下去，读作「这一组不生效」。 */
       '<div class="askh-back-tset">' +
       '<label class="askh-back-tf"><span>改成文字</span>' +
       '<span class="askh-back-pct"><input id="askhTypeText" type="number" min="0" max="100" inputmode="numeric" aria-label="改成文字题的概率"><span>%</span></span></label>' +
+      '<label class="askh-back-tf"><span>改成评分</span>' +
+      '<span class="askh-back-pct"><input id="askhTypeSat" type="number" min="0" max="100" inputmode="numeric" aria-label="改成评分题的概率"><span>%</span></span></label>' +
       '<label class="askh-back-tf"><span>多选收成单选</span>' +
       '<span class="askh-back-pct"><input id="askhTypeSingle" type="number" min="0" max="100" inputmode="numeric" aria-label="多选收成单选的优先"><span>%</span></span></label>' +
       '</div>' +
       '</div>' +
-      /* 答题时换题型（2026-12-24）：你发单选题 / 多选题给 TA，TA 作答前按概率换题型答。
+      /* 答题时换题型（2026-12-24；2026-12-27 加评分）：你发单选题 / 多选题给 TA，TA 作答前按概率换题型答。
          与回复设置「TA 反问我」那一行写同一格（settings.byCid[cid].askAnsTypes）。 */
       '<div class="askh-back-row askh-back-types askh-back-anstypes">' +
       '<span class="askh-back-lb">答题换题型</span>' +
@@ -4424,6 +4447,8 @@
       '<span class="askh-back-pct"><input id="askhAnsTypeSingle" type="number" min="0" max="100" inputmode="numeric" aria-label="多选题收成单选作答的概率"><span>%</span></span></label>' +
       '<label class="askh-back-tf"><span>改成文字</span>' +
       '<span class="askh-back-pct"><input id="askhAnsTypeText" type="number" min="0" max="100" inputmode="numeric" aria-label="改成文字题作答的概率"><span>%</span></span></label>' +
+      '<label class="askh-back-tf"><span>改成评分</span>' +
+      '<span class="askh-back-pct"><input id="askhAnsTypeSat" type="number" min="0" max="100" inputmode="numeric" aria-label="改成评分题作答的概率"><span>%</span></span></label>' +
       '</div>' +
       '</div>' +
       /* 问卷题目从哪抽：历史（我答过的题）／题型库。默认两边都开；
@@ -4699,11 +4724,13 @@
       var chatPctIn = bd.querySelector('#askhChatPct');
       var typesOn = bd.querySelector('#askhTypesOn');
       var typeTextIn = bd.querySelector('#askhTypeText');
+      var typeSatIn = bd.querySelector('#askhTypeSat');
       var typeSingleIn = bd.querySelector('#askhTypeSingle');
       var ansTypesOn = bd.querySelector('#askhAnsTypesOn');
       var ansTypeMultiIn = bd.querySelector('#askhAnsTypeMulti');
       var ansTypeSingleIn = bd.querySelector('#askhAnsTypeSingle');
       var ansTypeTextIn = bd.querySelector('#askhAnsTypeText');
+      var ansTypeSatIn = bd.querySelector('#askhAnsTypeSat');
       var srcHis = bd.querySelector('#askhSurveySrcHis');
       var srcBank = bd.querySelector('#askhSurveySrcBank');
       var pendEl = bd.querySelector('#askhPend');
@@ -4729,12 +4756,14 @@
         var tc = typesCfg(cid);
         if (typesOn) typesOn.checked = tc.on;
         if (typeTextIn) { typeTextIn.value = tc.text; typeTextIn.disabled = !tc.on; }
+        if (typeSatIn) { typeSatIn.value = tc.sat; typeSatIn.disabled = !tc.on; }
         if (typeSingleIn) { typeSingleIn.value = tc.single; typeSingleIn.disabled = !tc.on; }
         var ac = ansTypesCfg(cid);
         if (ansTypesOn) ansTypesOn.checked = ac.on;
         if (ansTypeMultiIn) { ansTypeMultiIn.value = ac.multi; ansTypeMultiIn.disabled = !ac.on; }
         if (ansTypeSingleIn) { ansTypeSingleIn.value = ac.single; ansTypeSingleIn.disabled = !ac.on; }
         if (ansTypeTextIn) { ansTypeTextIn.value = ac.text; ansTypeTextIn.disabled = !ac.on; }
+        if (ansTypeSatIn) { ansTypeSatIn.value = ac.sat; ansTypeSatIn.disabled = !ac.on; }
         var sf = surveyFrom(cid);
         if (srcHis) srcHis.checked = sf.history;
         if (srcBank) srcBank.checked = sf.bank;
@@ -4822,37 +4851,39 @@
         if (typesOn) {
           typesOn.addEventListener('change', function () {
             var tc = typesCfg(cid);
-            XZ.askTypesSet(cid, { on: !!typesOn.checked, text: tc.text, single: tc.single });
+            XZ.askTypesSet(cid, { on: !!typesOn.checked, text: tc.text, sat: tc.sat, single: tc.single });
             paintBackCfg();
           });
         }
-        [typeTextIn, typeSingleIn].forEach(function (el) {
+        [typeTextIn, typeSatIn, typeSingleIn].forEach(function (el) {
           if (!el) return;
           el.addEventListener('change', function () {
             var tc = typesCfg(cid);
             XZ.askTypesSet(cid, {
               on: tc.on,
               text: typeTextIn ? typeTextIn.value : tc.text,
+              sat: typeSatIn ? typeSatIn.value : tc.sat,
               single: typeSingleIn ? typeSingleIn.value : tc.single
             });
             paintBackCfg();
           });
         });
-        /* 答题换题型（2026-12-24）：开关与三格概率写 settings.byCid[cid].askAnsTypes。 */
+        /* 答题换题型（2026-12-24；2026-12-27 加评分）：开关与四格概率写 settings.byCid[cid].askAnsTypes。 */
         if (ansTypesOn) {
           ansTypesOn.addEventListener('change', function () {
             var ac = ansTypesCfg(cid);
-            XZ.askAnsTypesSet(cid, { on: !!ansTypesOn.checked, text: ac.text, multi: ac.multi, single: ac.single });
+            XZ.askAnsTypesSet(cid, { on: !!ansTypesOn.checked, text: ac.text, sat: ac.sat, multi: ac.multi, single: ac.single });
             paintBackCfg();
           });
         }
-        [ansTypeMultiIn, ansTypeSingleIn, ansTypeTextIn].forEach(function (el) {
+        [ansTypeMultiIn, ansTypeSingleIn, ansTypeTextIn, ansTypeSatIn].forEach(function (el) {
           if (!el) return;
           el.addEventListener('change', function () {
             var ac = ansTypesCfg(cid);
             XZ.askAnsTypesSet(cid, {
               on: ac.on,
               text: ansTypeTextIn ? ansTypeTextIn.value : ac.text,
+              sat: ansTypeSatIn ? ansTypeSatIn.value : ac.sat,
               multi: ansTypeMultiIn ? ansTypeMultiIn.value : ac.multi,
               single: ansTypeSingleIn ? ansTypeSingleIn.value : ac.single
             });
@@ -6228,16 +6259,18 @@
     var next = {
       on: patch && patch.on !== undefined ? !!patch.on : cur.on,
       text: patch && patch.text !== undefined ? patch.text : cur.text,
+      sat: patch && patch.sat !== undefined ? patch.sat : cur.sat,
       single: patch && patch.single !== undefined ? patch.single : cur.single
     };
     next.text = Math.max(0, Math.min(100, Math.round(Number(next.text) || 0)));
+    next.sat = Math.max(0, Math.min(100, Math.round(Number(next.sat) || 0)));
     next.single = Math.max(0, Math.min(100, Math.round(Number(next.single) || 0)));
     if (XZ.settingSet) XZ.settingSet(cid, 'askTypes', next);
     XZ.touch();
     return next;
   };
-  /* 答题时换题型（2026-12-24）：与提问记录页「答题换题型」、回复设置那一行写同一格。
-     · askAnsTypes(cid)              {on,text,multi,single}
+  /* 答题时换题型（2026-12-24；2026-12-27 加评分）：与提问记录页「答题换题型」、回复设置那一行写同一格。
+     · askAnsTypes(cid)              {on,text,sat,multi,single}
      · askAnsTypesSet(cid, patch)    写配置（缺格保留现值，百分比夹 0~100）
      · askAnsTypePick(cid, type)     按配置抽一次（survey.js 与量具共用） */
   XZ.askAnsTypes = function (cid) { return ansTypesCfg(cid || XZ.contactId()); };
@@ -6247,10 +6280,12 @@
     var next = {
       on: patch && patch.on !== undefined ? !!patch.on : cur.on,
       text: patch && patch.text !== undefined ? patch.text : cur.text,
+      sat: patch && patch.sat !== undefined ? patch.sat : cur.sat,
       multi: patch && patch.multi !== undefined ? patch.multi : cur.multi,
       single: patch && patch.single !== undefined ? patch.single : cur.single
     };
     next.text = Math.max(0, Math.min(100, Math.round(Number(next.text) || 0)));
+    next.sat = Math.max(0, Math.min(100, Math.round(Number(next.sat) || 0)));
     next.multi = Math.max(0, Math.min(100, Math.round(Number(next.multi) || 0)));
     next.single = Math.max(0, Math.min(100, Math.round(Number(next.single) || 0)));
     if (XZ.settingSet) XZ.settingSet(cid, 'askAnsTypes', next);

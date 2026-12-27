@@ -83,7 +83,7 @@
       '<button type="button" class="lib-note-hd" data-libnote-t="1" aria-expanded="false">' +
       '<b>说明</b><span class="lib-note-brief">聊天里发来的字卡可以按句截断使用</span>' +
       '<i class="lib-note-arw" aria-hidden="true">展开</i></button>' +
-      '<span class="lib-note-tx">联系人在聊天里发送的字卡也可以从已有字卡中截断内容来用——像「单独撤回其中的字卡」那样按句读拆成单张直接使用，不必等撤回之后才能用（普通通话里长字卡会先按句读截成一句再落进聊天，原字卡本身不动）。不想这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，去 通话设置 → 通话里的动静 切到「高频通话」（整张说）或「装饰挂机」（通话里不主动开口）。</span>' +
+      '<span class="lib-note-tx">联系人在聊天里发送的字卡也可以从已有字卡中截断内容来用——像「单独撤回其中的字卡」那样按句读拆成单张直接使用，不必等撤回之后才能用（普通通话里长字卡会先按句读截成一句再落进聊天，原字卡本身不动）。不想这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，去 通话设置 → 通话里的动静 切到「高频通话」（整张说）或「装饰挂机」（不增加主动开口频率）。</span>' +
       '</div>' +
       '<button type="button" class="lib-note-x" data-libnote-x="1" aria-label="关闭这条说明">×</button></div>';
   }
@@ -1430,7 +1430,9 @@
         var hint = (st.scope === 'own' ? '专属只给这一位，换人另一叠。' : '') +
           (onlyAll
             ? '现在只有「全部」这一叠，点「＋ 新建抽屉」可以把分组分成不同抽屉。'
-            : '点一下切到别的抽屉 · 长按抽屉可改名或删除');
+            : (cfg.mode === 'together'
+              ? '同时＝点亮哪几只就一起用，可点「全选」；「全部」开着＝整本都算 · 长按抽屉可改名或删除'
+              : '点一下切到别的抽屉 · 长按抽屉可改名或删除'));
         /* 当前抽屉把这一本整本挡住时明说 + 一键切回全部（2026-12-26）：
            以前这里不提示，TA 取卡比例／池子悄悄变空，用户只觉得「莫名其妙没字卡」。 */
         var dsel0 = drawerSel(st.scope);
@@ -1461,7 +1463,9 @@
           '<div class="lib-dwtools"><div class="seg lib-dwmode" id="libDwMode" role="group" aria-label="抽屉怎么用">' +
           '<button type="button" data-m="switch"' + (cfg.mode === 'switch' ? ' class="on"' : '') + '>切换</button>' +
           '<button type="button" data-m="together"' + (cfg.mode === 'together' ? ' class="on"' : '') + '>同时</button>' +
-          '</div><button class="lib-dwset" type="button" id="libDwSet">管理抽屉</button></div></div>' +
+          '</div>' +
+          (cfg.mode === 'together' ? '<button class="lib-dwset" type="button" id="libDwAllOn">全选</button>' : '') +
+          '<button class="lib-dwset" type="button" id="libDwSet">管理抽屉</button></div></div>' +
           '<div class="lib-dw-row"><div class="lib-dwlist" id="libDwList">' + chips + '</div>' +
           '<button class="lib-dw lib-dwadd" type="button" id="libDwNew" aria-label="新建抽屉"><span class="n">＋ 新建抽屉</span></button></div>' +
           warn +
@@ -1689,6 +1693,11 @@
             dMode(st.scope, b.dataset.m);
             paint();
           });
+        });
+        var allOnBtn = bodyEl.querySelector('#libDwAllOn');
+        if (allOnBtn) allOnBtn.addEventListener('click', function () {
+          XZ.drawerAllOn(st.scope, dCid(st.scope));
+          paint();
         });
         var setBtn = bodyEl.querySelector('#libDwSet');
         if (setBtn) setBtn.addEventListener('click', function () { openDrawerPicker(); });
@@ -1963,7 +1972,7 @@
             ? '<p class="hint">「全部」是固定抽屉：这本书里的卡都在里面，不能改名、不能删；其余抽屉可以自己装内容。</p>'
             : '<label class="field"><span>这个抽屉叫什么</span><input class="input" id="dwName" maxlength="12" value="' +
               XZ.esc(d0.name) + '"></label>') +
-          '<div class="row"><span class="k">这一本的抽屉怎么用<small>切换＝只用一个；同时＝勾上的几个一起用</small></span>' +
+          '<div class="row"><span class="k">这一本的抽屉怎么用<small>切换＝只用一个；同时＝勾上的几个一起用（「全部」＝整本）</small></span>' +
           modeHtml() + '</div>' +
           (isAll ? '' :
             '<div class="row" id="dwUseRow"><span class="k">切换模式下只用一只' +

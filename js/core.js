@@ -485,14 +485,21 @@
         imageProb: 3,
         voiceProb: 3,
         emojiProb: 4,
-        /* TA 发 emoji 的大表情概率（2026-12-24）：掷中 emoji 概率、整条换成一张 emoji 卡后，
-           再按这一格掷一次「发成不带气泡的大透明表情（消息标 big:1）」；没掷中＝气泡里的小表情。
+        /* TA 整条换成一张颜文字卡（2026-12-27，与 emoji 统一）：从「颜文字」类抽一张，
+           大小与 emoji 共用下面的 bigEmojiMode / bigEmojiProb（小气泡或大透明大表情同一套）；
+           0＝从不；按人各记。与「正文后附颜文字」的 kaomojiProb（拼在正文后面）是两码事。 */
+        kaoProb: 4,
+        /* TA 发 emoji／颜文字 的大表情概率（2026-12-24 起为 emoji，2026-12-27 统一到颜文字）：
+           掷中 emoji 或颜文字概率、整条换成一张卡后，再按这一格掷一次
+           「发成不带气泡的大透明表情（消息标 big:1）」；没掷中＝气泡里的小表情。
            0＝总是小表情、100＝总是大表情。按人各记（byCid 可覆盖）。出厂 30（言字卡同口径）。 */
         bigEmojiProb: 30,
-        /* 联系人发 emoji 的模式（2026-12-24）：prob＝按上面的概率掷（出厂）；
-           big＝总是大表情 / small＝总是小表情——关闭随机，这一位发 emoji 固定只用一种。
+        /* 联系人发 emoji／颜文字 的模式（2026-12-24 起为 emoji，2026-12-27 统一到颜文字）：
+           prob＝按上面的概率掷（出厂）；big＝总是大表情 / small＝总是小表情——
+           关闭随机，这一位发 emoji 与颜文字固定只用一种。
            老档缺键＝prob，按人各记（byCid 可覆盖）。 */
         bigEmojiMode: 'prob',
+        /* 正文后附颜文字（拼在正文后面，不抢正文；独立概率，与整条换成颜文字不是同一条路）。 */
         kaomojiProb: 3,
         /* 图文并发（2026-11-19，言字卡 tsEnabled/tsMin/tsMax 同口径）：TA 的文字气泡
            可以顺带几张表情包／图片，**同一条气泡**发送。先掷「图片概率」、没中再掷
@@ -644,15 +651,15 @@
            留空或旧档都按 normal；各模块读不到时同样退回 normal。 */
         fightDiff: 'normal',
         bubDiff: 'normal',
-        /* 反问时换题型（2026-12-04 第六轮）：每题被问回来时，
-           text＝改成文字题的概率；single＝多选收成单选的优先（文字未命中时）。
+        /* 反问时换题型（2026-12-04 第六轮；2026-12-27 加评分）：
+           text＝改成文字题的概率；sat＝改成评分题的小概率；single＝多选收成单选的优先（文字未命中时）。
            只作用于 TA 问我；我发出去的题不换。on=false＝完全不换。 */
-        askTypes: { on: true, text: 20, single: 25 },
-        /* 答题时换题型（2026-12-24）：你发单选题 / 多选题给 TA，TA 作答时按概率换一种
-           题型来答：text＝改成文字题（单选/多选都可能）；multi＝单选题改多选答；
-           single＝多选题收成单选答。只作用于你问 TA 的题（单题卡与问卷都算）；
-           on=false＝完全不换。 */
-        askAnsTypes: { on: true, text: 15, multi: 20, single: 25 },
+        askTypes: { on: true, text: 20, sat: 5, single: 25 },
+        /* 答题时换题型（2026-12-24；2026-12-27 加评分）：你发单选题 / 多选题给 TA，
+           TA 作答时按概率换一种题型来答：text＝改成文字题（单选/多选都可能）；
+           sat＝改成评分题；multi＝单选题改多选答；single＝多选题收成单选答。
+           只作用于你问 TA 的题（单题卡与问卷都算）；on=false＝完全不换。 */
+        askAnsTypes: { on: true, text: 15, sat: 5, multi: 20, single: 25 },
         /* 反问的最短间隔（2026-12-04 第四轮）：**默认关**。
            on=true 时，两次「自动反问」之间至少隔 askBackGap 分钟（1~1440，出厂 30）；
            手动「试一个」不受它管。落 settings.byCid[cid]（按人可调）。 */
@@ -1285,6 +1292,33 @@
     wrapped.forEach(function (o) { msgs.push(o.m); });
     return true;
   }
+  /* 旧版日程自动更新把正文与配图拆成了两条消息（kind:'dl' 的「更新了一条日程」＋
+     紧跟一条空的 kind:'image'）——2026-12-27 用户报「日程里文字和图片没有合并到
+     一个卡片消息里」，聊天里那张大图显得又大又孤立。新推送已改成单条 dl 消息
+     （配图挂在 dlImg / dlImgInline 上）；这里把老档里成对的旧消息合并回同一条，
+     只认紧邻、同向 ta、无正文的图片、时间差 8 秒内，避免误并用户自己连发的图。 */
+  function mergeLegacyDlMsgs(msgs) {
+    if (!Array.isArray(msgs) || msgs.length < 2) return false;
+    var changed = false;
+    for (var i = msgs.length - 2; i >= 0; i--) {
+      var a = msgs[i], b = msgs[i + 1];
+      if (!a || !b) continue;
+      if (a.kind !== 'dl' || a.from !== 'ta' || !a.text ||
+          String(a.text).indexOf('更新了一条日程') < 0) continue;
+      if (b.from !== 'ta' || b.kind !== 'image' || b.text) continue;
+      /* 只并日程补的那张照片：表情包（用户/回话连发的 sticker）与多图清单不碰。 */
+      if (b.imgKind === 'sticker' || (Array.isArray(b.imgs) && b.imgs.length > 1)) continue;
+      if (Math.abs((Number(b.t) || 0) - (Number(a.t) || 0)) > 8000) continue;
+      var key = b.media || '', inl = b.inline || '';
+      if (!key && !inl) continue;
+      if (key) a.dlImg = key;
+      else a.dlImgInline = inl;
+      msgs.splice(i + 1, 1);
+      i--;
+      changed = true;
+    }
+    return changed;
+  }
   function readArchive(storedRaw) {
     var stored = (storedRaw === undefined) ? readStoredRaw() : storedRaw;
     var raw = null;
@@ -1860,7 +1894,10 @@
     });
     Object.keys(d.chats).forEach(function (cid) {
       var ch = d.chats[cid];
-      if (ch && Array.isArray(ch.msgs)) sortChatMsgs(ch.msgs);
+      if (ch && Array.isArray(ch.msgs)) {
+        sortChatMsgs(ch.msgs);
+        mergeLegacyDlMsgs(ch.msgs);
+      }
     });
     /* 存量气泡 CSS 改名迁移（2026-11-21，见 XZ.migrateBubCss 上面那段注释）：
        装扮权限的气泡方案池里还写着 .bub / --me-bg 这些旧名字的，在这里改写。 */
@@ -2686,7 +2723,7 @@
   var BEHAVIOR_SCALAR_KEYS = ['replyMin', 'replyMax', 'bubbles', 'csTriggerName', 'csNormal',
     'cardSearchAutoOn', 'cardSearchPct', 'cardSearchCoolMin',
     'rnOn', 'rnProb', 'rnTipOn', 'rnTipProb', 'pokeProb', 'stickerProb', 'imageProb',
-    'voiceProb', 'emojiProb', 'bigEmojiProb', 'bigEmojiMode', 'kaomojiProb', 'quoteProb', 'quoteSelfProb', 'rcProb', 'rcRefix',
+    'voiceProb', 'emojiProb', 'kaoProb', 'bigEmojiProb', 'bigEmojiMode', 'kaomojiProb', 'quoteProb', 'quoteSelfProb', 'rcProb', 'rcRefix',
     'stkLikePct', 'quoteLetterPct', 'mentionChatPct', 'msgDelete',
     'askBackPct', 'askEchoPct', 'askChatPct', 'askSurveyPct',
     'letterMode', 'tsOn', 'tsMin', 'tsMax', 'heroFade',
@@ -5453,6 +5490,79 @@
       '</svg></button>';
   };
 
+  /* ---------- 缩放画图：竖长图不再画成一张空白（2026-12-27） ----------
+     用户（iQOO Neo7）：「发长图会看不见内容，图片显示是一片空白，正常长度的图片可以显示」。
+     病根：readImageScaled 把原图 drawImage 进小画布时，个别安卓机型（硬件加速画布 +
+     高画质重采样 + 竖长原图）会画出整张全透明画布，toDataURL 编出的 WebP 也是全透明；
+     字节存进本机后，聊天里只剩一个透出气泡底色的空白框。
+     做法：竖长图/超大图先用软件画布（willReadFrequently）画；画完抽检像素——
+     全透明就依次换 createImageBitmap 缩放、竖条分段画再试；还画不出来且原图不大
+     就直接交回原图，宁可大一点也绝不存一张空白图。
+     正常尺寸的图仍走原来的快路（GPU 画布 + high），画质与速度不变。 */
+  function canvasHasInk(c) {
+    if (!c || !c.width || !c.height) return false;
+    try {
+      var w = c.width, h = c.height;
+      /* 大画布（背景图最多 2560 长边）不整张读回：缩到 128×128 探针抽检，
+         省掉十几 MB 的 ImageData 与安卓上的一次大拷贝。 */
+      if (w * h > 1000000) {
+        var p = document.createElement('canvas');
+        p.width = 128; p.height = 128;
+        var pg = null;
+        try { pg = p.getContext('2d', { willReadFrequently: true }); } catch (e0) { pg = null; }
+        if (!pg) pg = p.getContext('2d');
+        if (!pg) return true;
+        try { pg.imageSmoothingEnabled = true; } catch (e1) {}
+        pg.drawImage(c, 0, 0, 128, 128);
+        var pd = pg.getImageData(0, 0, 128, 128).data;
+        for (var k = 3; k < pd.length; k += 4) {
+          if (pd[k] > 2) return true;
+        }
+        return false;
+      }
+      var g = c.getContext('2d', { willReadFrequently: true }) || c.getContext('2d');
+      if (!g) return true;
+      var d = g.getImageData(0, 0, w, h).data;
+      var step = Math.max(1, Math.round(Math.sqrt((w * h) / 24000)));
+      var stride = step * 4;
+      for (var i = 3; i < d.length; i += stride) {
+        if (d[i] > 2) return true;
+      }
+      return false;
+    } catch (e) { return true; }   /* 读不了像素（个别老内核）就按画出来了算，别误伤 */
+  }
+  function drawScaledCanvas(img, sw, sh, tw, th, how) {
+    var c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    var g = null;
+    try {
+      g = (how === 'soft' || how === 'tile')
+        ? c.getContext('2d', { willReadFrequently: true })
+        : c.getContext('2d');
+    } catch (e) { g = null; }
+    if (!g) { try { g = c.getContext('2d'); } catch (e2) { g = null; } }
+    if (!g) return null;
+    /* 缩图默认是 low：三千像素缩到两千，边缘会先被拍扁一道。
+       high 让浏览器按面积平均，细线（窗格、发丝）才留得住。 */
+    try { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; } catch (e3) {}
+    try {
+      if (how === 'tile') {
+        /* 竖条分段：一次只画 1024px 高的一条，避开整张竖长图进 GPU 纹理。 */
+        var band = Math.max(256, Math.min(sh, 1024));
+        for (var sy = 0; sy < sh; sy += band) {
+          var sy2 = Math.min(sh, sy + band);
+          var dy0 = Math.floor((sy * th) / sh);
+          var dy1 = Math.min(th, Math.ceil((sy2 * th) / sh));
+          if (dy1 <= dy0) dy1 = Math.min(th, dy0 + 1);
+          g.drawImage(img, 0, sy, sw, sy2 - sy, 0, dy0, tw, dy1 - dy0);
+        }
+      } else {
+        g.drawImage(img, 0, 0, tw, th);
+      }
+    } catch (e4) { return null; }
+    return c;
+  }
+
   /* 图片读进来先压到 240px 再进 data（头像、信件配图共用）。
      onErr 可选（2026-11-20 补）：解不开的图必须给回调——装扮批量上传旧写法等齐
      每张的回调才落库，一张 HEIC/坏图解不开就整批卡死（用户报「传不上去」）。 */
@@ -5463,12 +5573,26 @@
       var img = new Image();
       if (onErr) img.onerror = onErr;
       img.onload = function () {
-        var k = Math.min(1, 240 / Math.max(img.width, img.height));
-        var c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(img.width * k));
-        c.height = Math.max(1, Math.round(img.height * k));
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        try { cb(c.toDataURL('image/jpeg', 0.82)); } catch (e) { cb(fr.result); }
+        var sw = img.naturalWidth || img.width || 0, sh = img.naturalHeight || img.height || 0;
+        if (!sw || !sh) { if (onErr) onErr(new Error('这张图打不开')); return; }
+        var k = Math.min(1, 240 / Math.max(sw, sh));
+        var tw = Math.max(1, Math.round(sw * k));
+        var th = Math.max(1, Math.round(sh * k));
+        function enc(c) {
+          if (!c) return '';
+          try { return c.toDataURL('image/jpeg', 0.82); } catch (e) { return ''; }
+        }
+        /* 竖长头像/配图同 readImageScaled：先软件画布，空白就分段画，再不行交回原图 */
+        var tries = (sh > sw * 1.6 || Math.max(sw, sh) > 4096) ? ['soft', 'tile'] : ['plain', 'soft', 'tile'];
+        var last = null;
+        for (var i = 0; i < tries.length; i++) {
+          var c = drawScaledCanvas(img, sw, sh, tw, th, tries[i]);
+          if (!c) continue;
+          last = c;
+          if (canvasHasInk(c)) { cb(enc(c) || fr.result); return; }
+        }
+        if (last && fr.result && String(fr.result).length > 12 * 1024 * 1024) { cb(enc(last) || fr.result); return; }
+        cb(fr.result);
       };
       try { img.src = fr.result; } catch (e) { if (onErr) onErr(e); }
     };
@@ -5554,39 +5678,97 @@
      **原样留字节**（2026-12-12 起不设大小上限），不画 canvas；其余颜色与尺寸照旧压缩。
      大动图直接交回 File/Blob（见上），小动图仍回 dataURL。 */
   XZ.readImageScaled = function (file, maxPx, cb, onErr, opts) {
-    /* 压缩那一路（老口径，一个字节没改） */
+    /* 压缩那一路：正常尺寸走原来的快路，竖长图另走安全画法（见上 canvasHasInk 注释） */
     function compress() {
       var fr = new FileReader();
       fr.onload = function () {
         var img = new Image();
         img.onload = function () {
-          var k = Math.min(1, maxPx / Math.max(img.width, img.height));
-          var c = document.createElement('canvas');
-          c.width = Math.max(1, Math.round(img.width * k));
-          c.height = Math.max(1, Math.round(img.height * k));
-          var g = c.getContext('2d');
-          /* 缩图默认是 low：三千像素缩到两千，边缘会先被拍扁一道。
-             high 让浏览器按面积平均，细线（窗格、发丝）才留得住。 */
-          try { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; } catch (e) {}
-          try {
-            g.drawImage(img, 0, 0, c.width, c.height);
-          } catch (e) {
-            if (onErr) onErr(e);
-            return;
+          var sw = img.naturalWidth || img.width || 0, sh = img.naturalHeight || img.height || 0;
+          if (!sw || !sh) { if (onErr) onErr(new Error('这张图打不开')); return; }
+          var k = Math.min(1, maxPx / Math.max(sw, sh));
+          var tw = Math.max(1, Math.round(sw * k));
+          var th = Math.max(1, Math.round(sh * k));
+          function enc(c) {
+            if (!c) return '';
+            try {
+              var out = '';
+              if (webpOK()) out = c.toDataURL('image/webp', 0.9);
+              if (out.indexOf('data:image/') !== 0 || out.indexOf('data:image/png') === 0) {
+                out = c.toDataURL('image/jpeg', 0.92);
+              }
+              /* 一张图超过约 900KB 就退一档质量：背景要清楚，但不能把
+                 localStorage（整份存档同住一个 5MB）一口吃干。 */
+              if (out.length > 1.2e6) {
+                out = c.toDataURL(webpOK() ? 'image/webp' : 'image/jpeg', webpOK() ? 0.8 : 0.85);
+              }
+              return out;
+            } catch (e) { return ''; }
           }
-          try {
-            var out = '';
-            if (webpOK()) out = c.toDataURL('image/webp', 0.9);
-            if (out.indexOf('data:image/') !== 0 || out.indexOf('data:image/png') === 0) {
-              out = c.toDataURL('image/jpeg', 0.92);
+          function deliver(c) {
+            var out = enc(c);
+            cb(out || fr.result);
+          }
+          var lastC = null;
+          function accept(c) {
+            if (!c) return false;
+            lastC = c;
+            if (!canvasHasInk(c)) return false;
+            deliver(c);
+            return true;
+          }
+          /* 安全路（竖长图/大图/快路画成空白）：软件画布 → createImageBitmap 缩放 → 竖条分段 → 原图 */
+          function nextSafe(stage) {
+            if (stage === 0) {
+              if (!accept(drawScaledCanvas(img, sw, sh, tw, th, 'soft'))) nextSafe(1);
+              return;
             }
-            /* 一张图超过约 900KB 就退一档质量：背景要清楚，但不能把
-               localStorage（整份存档同住一个 5MB）一口吃干。 */
-            if (out.length > 1.2e6) {
-              out = c.toDataURL(webpOK() ? 'image/webp' : 'image/jpeg', webpOK() ? 0.8 : 0.85);
+            if (stage === 1) {
+              if (typeof createImageBitmap === 'function') {
+                var bmP = null;
+                try {
+                  bmP = createImageBitmap(img, { resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' });
+                } catch (e) { bmP = null; }
+                if (bmP && typeof bmP.then === 'function') {
+                  bmP.then(function (bm) {
+                    var c = null;
+                    try {
+                      c = document.createElement('canvas');
+                      c.width = tw; c.height = th;
+                      var cg = null;
+                      try { cg = c.getContext('2d', { willReadFrequently: true }); } catch (e) { cg = null; }
+                      if (!cg) cg = c.getContext('2d');
+                      if (cg) {
+                        try { cg.imageSmoothingEnabled = true; cg.imageSmoothingQuality = 'high'; } catch (e) {}
+                        cg.drawImage(bm, 0, 0, tw, th);
+                      } else c = null;
+                    } catch (e) { c = null; }
+                    try { if (bm && bm.close) bm.close(); } catch (e) {}
+                    if (!accept(c)) nextSafe(2);
+                  }, function () { nextSafe(2); });
+                  return;
+                }
+              }
+              nextSafe(2);
+              return;
             }
-            cb(out);
-          } catch (e) { cb(fr.result); }
+            if (stage === 2) {
+              if (!accept(drawScaledCanvas(img, sw, sh, tw, th, 'tile'))) {
+                /* 全都画不出像素：原图不大就交回原图（透明图也能照常显示），
+                   原图太大再退回最后一版画布，至少别把选图卡死。 */
+                if (fr.result && String(fr.result).length <= 12 * 1024 * 1024) { cb(fr.result); return; }
+                if (lastC) { deliver(lastC); return; }
+                if (onErr) onErr(new Error('这张图压不出来'));
+              }
+            }
+          }
+          var risk = (sh > sw * 1.6) || Math.max(sw, sh) > 4096;
+          if (!risk) {
+            if (accept(drawScaledCanvas(img, sw, sh, tw, th, 'plain'))) return;
+            nextSafe(0);
+          } else {
+            nextSafe(0);
+          }
         };
         /* 图片本身解不开（格式不对、或文件损坏）：别闷着，要把话讲出来 */
         img.onerror = function () {
@@ -6234,8 +6416,44 @@
         .replace(/\{被拍\}/g, other)
         .replace(/\{动作\}/g, actY);
     }
-    if (from === 'me') return me + act.replace(/你(?!们)/g, name);
+    /* 表情/符号起头的动作（如「🤏」）跟名字贴在一起会读成「阿野🤏」——
+       这里只给非汉字起头的动作补一个空格；中文动词照旧紧贴（阿野摸了摸小海）。 */
+    if (from === 'me') {
+      var c0 = actY.charCodeAt(0);
+      var cjk = c0 >= 0x4e00 && c0 <= 0x9fff;
+      return me + (cjk ? '' : ' ') + actY;
+    }
     return name + ' ' + act.replace(/你(?!们)/g, me);
+  };
+  /* 引用块里怎么念一件拍一拍（2026-12-27 用户：「联系人引用我的拍一拍发出来，
+     发的是 emoji 时，格式不正常」）。
+     quoteHTML 的格式是「谁：引文」——引文本身不能再带一遍主语，否则就成了
+     「老婆：老婆 把好猫抱在怀里」。这里跟 pokeSay 同一套人称/格式/模板口径，
+     只把主语那一段摘掉（raw 原文与模板没带主语时原样给）。同一条拍一拍被
+     引用时也靠它把老档里存进去的重复主语洗掉（view-chuanxun 的 quoteTextOfPayload）。 */
+  XZ.pokeQuoteText = function (from, action, cid, whoName, fmt, tpl) {
+    var name = whoName || XZ.contactName(cid);
+    var me = XZ.meName(cid) || '我';
+    var a = String(action == null ? '' : action).trim();
+    if (!a) return '拍了拍' + (from === 'me' ? name : me);
+    fmt = XZ.POKE_FMTS.indexOf(fmt) >= 0 ? fmt : 'std';
+    if (fmt === 'raw') return a;
+    var act = a.replace(/^我/, '');
+    var actY = act.replace(/你(?!们)/g, from === 'me' ? name : me);
+    var who = from === 'me' ? me : name;
+    var other = from === 'me' ? name : me;
+    if (fmt === 'tpl') {
+      var t = String(tpl == null ? '' : tpl).trim() || XZ.POKE_TPL_DEF;
+      t = t.replace(/\{我\}/g, me)
+        .replace(/\{TA\}/g, name)
+        .replace(/\{拍\}/g, who)
+        .replace(/\{被拍\}/g, other)
+        .replace(/\{动作\}/g, actY);
+      /* 模板开头若自己带了主语（默认 {拍} {动作} 就带），摘掉免得跟「谁：」重头 */
+      if (who && t.indexOf(who) === 0) t = t.slice(who.length).replace(/^\s+/, '');
+      return t;
+    }
+    return actY;
   };
 
   XZ.setContact = function (cid, patch) {
@@ -7007,7 +7225,7 @@
      表情收纳要凭这两枚把 TA 用过的卡归回原架子——只给一个字符串就不知道它属于谁。 */
   XZ.pickCatAt = function (cat, cid, chat) {
     if (XZ.featOn && !XZ.featOn('lib')) return null;
-    if (XZ.featOn && (cat === '表情包' || cat === 'emoji') && !XZ.featOn('sticker')) return null;
+    if (XZ.featOn && (cat === '表情包' || cat === 'emoji' || cat === '颜文字') && !XZ.featOn('sticker')) return null;
     if (XZ.featOn && cat === '语音' && !XZ.featOn('mic')) return null;
     var who = cid || XZ.contactId();
     var pool = [];
@@ -7030,15 +7248,16 @@
     return p ? p.card : '';
   };
 
-  /* TA 发 emoji 这一条长什么样（2026-12-24，言字卡同款）：
-     整条换成一张 emoji 卡（kind:'sticker'，小气泡里按 emoji 类排版），
-     再按 settings.bigEmojiMode / bigEmojiProb（按人各记）定大小：
+  /* TA 发 emoji／颜文字 这一条长什么样（2026-12-24 为 emoji，2026-12-27 与颜文字统一）：
+     整条换成一张卡（kind:'sticker'，小气泡里按对应类排版；cat 不传＝emoji），
+     再按 settings.bigEmojiMode / bigEmojiProb（按人各记，emoji 与颜文字共用）定大小：
        · prob（出厂）＝按 bigEmojiProb（出厂 30）掷一次，掷中带 big:1（无气泡大透明表情），
-         没掷中＝气泡里的小表情；
+         没掷中＝气泡里的小表情／正常颜文字；
        · big＝总是大表情 / small＝总是小表情（关闭随机，固定只用一种，不耗骰子）。
-     两条会发 emoji 的路（bubbleMedia 回话掷签／mediaReply 空池兜底）共用这一口，
+     两条会发 emoji／颜文字 的路（bubbleMedia 回话掷签／mediaReply 空池兜底）共用这一口，
      别各自写一份概率。 */
-  function taEmojiMed(t, s) {
+  function taEmojiMed(t, s, cat) {
+    var c = cat || 'emoji';
     var ex = { kind: 'sticker', sticker: t.card };
     var mode = (s && s.bigEmojiMode === 'big') ? 'big' : ((s && s.bigEmojiMode === 'small') ? 'small' : 'prob');
     var isBig = false;
@@ -7049,7 +7268,7 @@
       if (p > 0 && Math.random() * 100 < p) isBig = true;
     }
     if (isBig) ex.big = 1;
-    return { text: t.card, extra: ex, label: t.card, cat: 'emoji', card: t.card, book: t.book };
+    return { text: t.card, extra: ex, label: t.card, cat: c, card: t.card, book: t.book };
   }
 
   /* 聊天回话的媒体掷签（2026-11-18，言字卡 sticker/image/voice/emoji/kaomoji-prob 同口径）：
@@ -7059,7 +7278,8 @@
        语音   → 整条换成语音条（kind:'voice'；库里的语音没存时长，秒数现掷只做展示，
                 点开播的是真字节）
        emoji  → 整条换成一张 emoji 卡（文本类）
-       颜文字 → 附加：正文不动，后面拼一张颜文字卡（joinCards 口径，拼接符号照常掷）
+       颜文字 → 整条换成一张颜文字卡（文本类；与 emoji 共用大小模式/大表情概率，正常小气泡或大无气泡）
+       颜文字附加 → 正文不动，后面再拼一张颜文字卡（kaomojiProb，joinCards 口径，拼接符号照常掷）
      三档真图从「表情包/图片/语音」类抽（卡里是 `idb:key` 钥匙，这里剥前缀给推送）；
      两类文本从「emoji/颜文字」类抽。哪档库空着就落空、看下一档——
      全部落空返回 null＝这条照常发字。判定只在这一处，面板（app.js）只调参。
@@ -7102,6 +7322,8 @@
     }
     if (stkOn && hit('emojiProb', 8, 'mediaWhole') && (t = textOf('emoji')))
       return taEmojiMed(t, s);
+    if (stkOn && hit('kaoProb', 4, 'mediaWhole') && (t = textOf('颜文字')))
+      return taEmojiMed(t, s, '颜文字');
     if (hit('kaomojiProb', 5, 'kaomoji') && (t = textOf('颜文字')) && text)
       return { text: XZ.joinCards([text, t.card], false, cid), extra: null, label: XZ.joinCards([text, t.card], false, cid),
         cat: '颜文字', card: t.card, book: t.book };
@@ -7147,6 +7369,11 @@
     var emojiOff = ep2 != null && ep2 !== '' && Math.round(+ep2 || 0) <= 0;
     if (stkOn2 && !emojiOff && (t = textOf('emoji')))
       return taEmojiMed(t, s2);
+    /* 颜文字同口径兜底：kaoProb 显式填 0 才不发，非 0 不额外掷概率。 */
+    var kp2 = s2 && s2.kaoProb;
+    var kaoOff = kp2 != null && kp2 !== '' && Math.round(+kp2 || 0) <= 0;
+    if (stkOn2 && !kaoOff && (t = textOf('颜文字')))
+      return taEmojiMed(t, s2, '颜文字');
     return null;
   };
 
@@ -8831,7 +9058,8 @@
      主动开口**不掷**拍一拍/引用/撤回/已读不回——那些是「你说话之后的回应」的形态；
      也不画「正在输入」：它是 core 直接落账（与信箱往聊天里落一行同性质），
      页面收到 xz:data 自己增量接上。
-     过点超过 3 分钟（后台冻结/关页面回来）＝只重排不补发（mailTick MAIL_GRACE 同口径）。
+     过点（后台冻结/关页面回来）照常兑现：只掷一次、最多落一轮，随即重排到未来
+     ——iOS 主屏 PWA 没有后台定时器，靠这一条保证「到点的那次」在回前台时补上。
      首次点检只排期不投（mailTick 同口径，不然一进站先来一句）。 */
   XZ.asCfg = function (cid) {
     var s = XZ.settingsOf(cid);
@@ -8874,7 +9102,7 @@
     return out;
   };
   /* 返回这一拍做了什么（量具与面板用得上）：
-     { spoke:cid|'', reason:'scheduled'|'off'|'night'|'miss'|'empty'|'stale'|'' } */
+     { spoke:cid|'', reason:'scheduled'|'off'|'night'|'call'|'survey'|'calm'|'invite'|'miss'|'empty'|'' } */
   XZ.asTick = function () {
     if (!XZ.data || !XZ.data.settings) return { spoke: '', reason: '' };
     var now = Date.now();
@@ -8899,13 +9127,13 @@
         continue;
       }
       if (now < at) continue;
-      if (now - at > MAIL_GRACE) {
-        /* 过期不补发：重排（回来一口气三句才像 bug） */
-        XZ.data.asAt[who] = now + asGap(who);
-        dirty = true;
-        res.reason = res.reason || 'stale';
-        continue;
-      }
+      /* 到点兑现（2026-12-27，iPhone 17 Pro Max 主屏 PWA 报「主动发消息概率 100%
+         也不会发消息」）：以前过点超过 3 分钟（MAIL_GRACE）只重排不补发——
+         iOS Safari 主屏切后台/锁屏会挂起整页定时器，回来时这口钟几乎必然已经过点，
+         于是每一轮都被当 stale 丢掉，概率调到 100% 也一句不落。
+         现在过点的钟照常走下面的闸：只掷一次、最多落一轮（minN~maxN），随即重排
+         到未来；夜里免打扰／关掉／通话中照旧让过去不补。下面全是同步代码，
+         30 秒拍与回前台补拍撞在一起也不会重入落两轮。 */
       /* 夜间免打扰（2026-11-20，言字卡 _activeSendTick 的 muted 同口径）：
          夜里这一轮让过去，钟往后排——不攒账，早上不补发。 */
       if (XZ.nightOn && XZ.nightOn()) {
@@ -10232,7 +10460,8 @@
       if (item === 'nick') {
         if (XZ.contact(cid).name !== v) {
           XZ.contact(cid).name = v;
-          XZ.push('system', before + ' 把昵称换成了「' + v + '」', null, cid);
+          /* 点池子缩略图＝我动手给 TA 换的，不写成 TA 自己换的（只有 decoChange 才是 TA 自己换）。 */
+          XZ.push('system', '你把「' + before + '」的昵称换成了「' + v + '」', null, cid);
         }
       } else {
         if (XZ.meOf(cid).name !== v) {
@@ -11023,12 +11252,10 @@
       raw.active = list[0].id;
     }
     if (raw.mode === 'together') {
-      /* 「同时」里「全部」与自定义抽屉互斥（2026-12-26 修）：旧档／导入包可能把
-         两边同时留成 on，并集就是整本，自定义抽屉形同虚设。只要有一枚自定义
-         开着，就把「全部」放下。 */
-      if (list.some(function (d) { return !d.all && d.on; })) {
-        list.forEach(function (d) { if (d.all) d.on = false; });
-      }
+      /* 同时模式＝所有 on 的抽屉并集，每只各管各的（2026-12-27 修）：
+         「全部」与自定义抽屉可以一起勾着——用户要「同时用所有抽屉」时
+         「全部」＋几只自定义都得留下，并集就是整本；以前有自定义 on 就
+         把「全部」放下，点一圈芯片最后只剩最后点的那只（只用了选择的抽屉）。 */
       /* 同时模式下一枚都没勾＝取卡池空，自愈回「全部」 */
       if (!list.some(function (d) { return d.on; })) list[0].on = true;
       /* active 只指向一盏开着的抽屉：切回「切换」时不会落到没勾的那只 */
@@ -11056,13 +11283,14 @@
        「只留 active」，在「同时」里再点一次「同时」就把多选全抹掉了。 */
     if (cfg.mode === target) return cfg;
     if (target === 'together') {
-      /* 从切换切过来：先恢复上一次「同时」勾过的那几只（还存在的），
-         没有记录或记录全失效时才退回「只开当前这一只」——
-         免得切一下「切换」再切回来，原来勾好的几只全没了。 */
+      /* 从切换切过来：先恢复上一次「同时」勾过的那几只（还存在的）；
+         头一回进同时、没有记录时把所有抽屉都点亮（同时用所有抽屉＝并集整本，
+         想只看某一只点它就切到那一只），免得只留当前那只让人以为「同时」
+         等于只用一只。 */
       var last = Array.isArray(cfg.lastTogether) ? cfg.lastTogether : [];
       var any = false;
       cfg.list.forEach(function (d) {
-        d.on = last.indexOf(d.id) >= 0;
+        d.on = !!(last.length ? last.indexOf(d.id) >= 0 : true);
         if (d.on) any = true;
       });
       if (!any) cfg.list.forEach(function (d) { d.on = d.id === cfg.active; });
@@ -11088,8 +11316,11 @@
     XZ.touch();
     return cfg;
   };
-  /* 「同时」模式下点一枚抽屉：全部与自定义互斥——
-     勾自定义就放下「全部」；点「全部」就清掉其余。 */
+  /* 「同时」模式下点一枚抽屉（2026-12-27 二改：纯多选，不再有隐藏的特殊分支）：
+     · 每只抽屉（包括「全部」）都是独立的勾：点一下开、再点一下关；
+     · 开着的并集就是取卡池；「全部」开着＝整本都算，和自定义一起开也照算；
+     · 最后一只开着的不让关（至少要留一只，免得池子空）；
+     · 想一次点亮全部抽屉：drawerAllOn（字卡库抽屉条的「全选」）。 */
   XZ.drawerToggle = function (scope, id, cid) {
     var cfg = XZ.drawerCfg(scope, cid);
     var d = XZ.drawerById(scope, id, cid);
@@ -11099,25 +11330,24 @@
       XZ.touch();
       return { ok: true };
     }
-    if (d.all) {
-      cfg.list.forEach(function (x) { x.on = !!x.all; });
+    var onN = 0;
+    cfg.list.forEach(function (x) { if (x.on) onN++; });
+    if (d.on) {
+      if (onN <= 1) return { ok: false, why: 'last' };
+      d.on = false;
+    } else {
+      d.on = true;
       cfg.active = d.id;
-      XZ.touch();
-      return { ok: true };
     }
-    var allD = null, onOthers = 0;
-    cfg.list.forEach(function (x) {
-      if (x.all) allD = x;
-      else if (x.on) onOthers++;
-    });
-    /* 关掉最后一只自定义抽屉时，若「全部」还开着＝仍有卡可抽，不必拦；
-       只有「全部」也关着才拦，免得把池子关空。 */
-    if (d.on && onOthers <= 1 && !(allD && allD.on)) return { ok: false, why: 'last' };
-    if (allD) allD.on = false;
-    d.on = !d.on;
-    cfg.active = d.id;
     XZ.touch();
     return { ok: true };
+  };
+  /* 同时模式「全选」：把所有抽屉（含「全部」）一起点亮。 */
+  XZ.drawerAllOn = function (scope, cid) {
+    var cfg = XZ.drawerCfg(scope, cid);
+    cfg.list.forEach(function (d) { d.on = true; });
+    XZ.touch();
+    return cfg;
   };
   XZ.drawerActivate = function (scope, id, cid) {
     var cfg = XZ.drawerCfg(scope, cid);
@@ -13331,14 +13561,15 @@
       var sayTxt = cur.whole
         ? '更新了一条日程——「' + cur.whole + '」。'
         : '更新了一条日程——「' + cur.place + '，' + cur.action + '」。';
-      var dlm = XZ.push('ta', XZ.ta(sayTxt, c), { kind: 'dl' }, c);
+      /* 2026-12-27 用户口径：「日程里文字和图片没有合并到一个卡片消息里」——
+         有配图就挂在这同一条 dl 消息上（dlImg 走本机 idb 钥匙，dlImgInline 走内联图），
+         聊天页画成「文字＋小缩略图」一张卡，不再另推一条大图消息。 */
+      var dExtra = { kind: 'dl' };
+      if (cur.img && XZ.isIdbKey(cur.img)) dExtra.dlImg = cur.img.slice(XZ.IDB_PREFIX.length);
+      else if (cur.img && /^data:/i.test(cur.img)) dExtra.dlImgInline = cur.img;
+      var dlm = XZ.push('ta', XZ.ta(sayTxt, c), dExtra, c);
       /* 这条是钟自己到点发生的，人不在聊天页时要有提示（2026-12-01）。 */
       XZ.notifyTa(c, dlm);
-      /* 带图的日子随手补一张照片（kind:'image' 同 bubbleMedia 的形状）；
-         通知只跟正文那一条走，图不另响。 */
-      if (cur.img && XZ.isIdbKey(cur.img)) {
-        XZ.push('ta', '', { kind: 'image', imgKind: 'image', media: cur.img.slice(XZ.IDB_PREFIX.length) }, c);
-      }
     }
     XZ.touch();
     return cur;
@@ -13959,6 +14190,64 @@
     XZ.touch();
     return true;
   };
+  /* 快捷购买并赠送（2026-12-26 用户口径：「联系人在聊天里发送给我看的礼物，长按以后
+     可以有快捷购买并赠送的功能」）：TA 发来的「给你看看」橱窗卡（ask=0）本来没有按钮，
+     长按菜单里给一键「买下送TA」——照卡上那件/那单直接买下，钱从我的账上扣
+     （可透支，与 wishBuyTa / sendGift 同一条口径），落一张我送 TA 的礼物卡或外卖单，
+     原卡只记 ref/doneAt，不改 ask/status 语义（橱窗卡不走进「应下/婉拒」那套状态机）。
+     求购卡（ask=1）照旧转给 wishBuyTa，两边共用同一份扣钱与落卡口径。 */
+  XZ.wishQuickGift = function (cid, mid) {
+    cid = cid || XZ.contactId();
+    var c = XZ.chat(cid), m = null;
+    (c.msgs || []).forEach(function (x) { if (x && x.id === mid) m = x; });
+    var w = XZ.wishOf(m);
+    if (!w || m.from !== 'ta') return false;
+    if (w.ask) return XZ.wishBuyTa(cid, mid);
+    var items = Array.isArray(w.items) ? w.items : [];
+    if (!items.length) return false;            /* 整店档没有具体东西，买不了 */
+    var domain = w.domain === 'takeout' ? 'takeout' : 'gift';
+    if (XZ.featOn && !XZ.featOn(domain)) return false;
+    if (w.domain === 'takeout') {
+      var lines = items.map(function (x) {
+        return { id: x.id, qty: x.qty || 1, spec: x.spec, extra: 0 };
+      });
+      var o = XZ.takeoutAutoOrder(cid, {
+        shopId: w.shopId, lines: lines, to: 'ta', by: 'me', pay: 'me',
+        note: w.note || '给你点的，趁热。'
+      });
+      if (!o) return false;
+      var last = (XZ.chat(cid).msgs || []).slice(-1)[0];
+      w.ref = last ? last.id : '';
+      w.doneAt = Date.now();
+      XZ.touch();
+      return true;
+    }
+    var it = items[0] || {};
+    var total = Math.round(Number(w.fen) || 0);
+    if (!total) {
+      total = items.reduce(function (s, x) {
+        return s + Math.round(Number(x && x.fen) || 0) * Math.max(1, Math.round((x && x.qty) || 1));
+      }, 0);
+    }
+    var name = items.length > 1 ? XZ.wishWhatOf(w) : (it.name || '礼物');
+    var wish = w.note || it.wish || '给你买的';
+    XZ.rpWalletAdd('my', -total, cid);
+    var e = XZ.giftAdd(cid, 'out', name, it.emoji || '🎁', wish, total);
+    var gm = XZ.push('me', wishPick(XZ.WISH_SAY.yesShop), {
+      kind: 'gift',
+      gift: {
+        id: it.id || '', cat: it.cat || '', imgRef: it.imgRef || '', lid: e.id,
+        name: name, emoji: it.emoji || '🎁', fen: total, wish: wish,
+        ts: Date.now(), status: 'pending', reps: []
+      }
+    }, cid);
+    w.ref = gm.id;
+    w.doneAt = Date.now();
+    XZ.touch();
+    setTimeout(function () { if (XZ.giftRespond) XZ.giftRespond(cid, gm.id); }, 3000 + Math.floor(Math.random() * 5000));
+    return true;
+  };
+
   /* TA 主动问我要（挂进两支现成的掷签，不新开钟）：一天最多一张。 */
   /* TA 那一侧的取料：商场一件 / 外卖一道菜，偶尔一整家店。
      ask 只影响备注与整店概率——「给你看看」和「想让你给我买」共用同一套货。 */
@@ -14749,9 +15038,13 @@
     if (k === 'image') return { from: m.from, sender: m.sender || '', text: '[图片]', img: m.media || '', inline: m.inline || '', mid: m.id || '' };
     if (!k || k === 'daily') text = XZ.liveTextOf ? (XZ.liveTextOf(m, cid) || m.text || '') : (m.text || '');
     else if (k === 'voice') text = '[语音]';
-    else if (k === 'poke') text = XZ.pokeSay ? XZ.pokeSay(m.from, m.text, cid,
-      (m.pokeWho && XZ.isGroup(cid)) ? XZ.memberName(cid, m.pokeWho) : '',
-      m.pokeFmt, m.pokeTpl) : '[拍一拍]';
+    else if (k === 'poke') text = XZ.pokeQuoteText
+      ? XZ.pokeQuoteText(m.from, m.text, cid,
+        (m.pokeWho && XZ.isGroup(cid)) ? XZ.memberName(cid, m.pokeWho) : '',
+        m.pokeFmt, m.pokeTpl)
+      : (XZ.pokeSay ? XZ.pokeSay(m.from, m.text, cid,
+        (m.pokeWho && XZ.isGroup(cid)) ? XZ.memberName(cid, m.pokeWho) : '',
+        m.pokeFmt, m.pokeTpl) : '[拍一拍]');
     else if (k === 'rp') text = '[红包]';
     else if (k === 'gift') text = '[礼物] ' + ((m.gift && m.gift.name) || '礼物');
     else if (k === 'wish') text = (m.wish && m.wish.ask ? '[想让你买] ' : '[橱窗] ') + XZ.wishWhatOf(m.wish);
@@ -14863,6 +15156,8 @@
       media: m.media || '',
       inline: m.inline || '',
       imgKind: m.imgKind || '',
+      dlImg: m.dlImg || '',
+      dlImgInline: m.dlImgInline || '',
       dur: m.dur || 0,
       imgs: Array.isArray(m.imgs) ? m.imgs : null,
       quote: m.quote || null
@@ -14870,7 +15165,7 @@
     m.kind = 'revoke';
     m.text = '';
     m.media = ''; m.inline = '';
-    ['ask', 'divine', 'rp', 'gift', 'giftbox', 'wish', 'takeout', 'plinv', 'quote', 'sticker', 'imgKind', 'dur', 'letter', 'imgs', 'cardRetracted', 'fwd', 'calm', 'invite'].forEach(function (k) {
+    ['ask', 'divine', 'rp', 'gift', 'giftbox', 'wish', 'takeout', 'plinv', 'quote', 'sticker', 'imgKind', 'dlImg', 'dlImgInline', 'dur', 'letter', 'imgs', 'cardRetracted', 'fwd', 'calm', 'invite'].forEach(function (k) {
       delete m[k];
     });
     return m;
@@ -17715,8 +18010,8 @@
     /* 通话里的动静（2026-11-28 用户口径「通话时应该会增加联系人主动发消息的频率」；
        2026-12-12 三档改造，用户：「通话频率时应该像聊天一样出字，一个字卡可能很多字，
        堆起来几百字非常不合理；原通话频率不要删除，改为高频通话模式」）：
-       · decor＝装饰挂机（**出厂默认、第一档**）：通话里不会增加主动发消息的频率——TA 不在
-         通话里主动加话，通话只是挂着当装饰；你发消息后也按平时聊天的等待时间回（不压成
+       · decor＝装饰挂机（**出厂默认、第一档**）：通话里不会增加主动开口的频率——通话本身
+         不额外加话（当装饰挂着），平时聊天的主动开口照旧；你发消息后也按平时聊天的等待时间回（不压成
          1~2 秒，视频里亲手点「实时回复」才临时快回）；平时聊天里的那路主动开口照旧。
        · normal＝普通通话：通话里 TA **偶尔**主动说一句，按频率档偶尔开口；
          但**按真人聊天的长度出字**——一整张字卡先按句读断句取第一句、再按 callSayMax 硬截，
@@ -17853,8 +18148,9 @@
   };
 
   /* 这一档会不会在通话里说话（2026-12-12 三档改造）：normal 普通 / boost 高频都说话，
-     decor 装饰挂机（出厂默认）不主动开口。凡是原来写 `chatMode === 'boost'` 的「要不要开口」
-     判断一律改走这里，否则普通档会一声不吭。档名对齐 callNorm 白名单，怪话按「不说」处理。 */
+     decor 装饰挂机（出厂默认）＝通话不增加主动开口频率、通话本身不额外加话（平时聊天的
+     主动开口照旧）。凡是原来写 `chatMode === 'boost'` 的「通话要不要额外开口」判断
+     一律改走这里，否则普通档会一声不吭。档名对齐 callNorm 白名单，怪话按「不说」处理。 */
   XZ.callTalks = function (mode) { return mode === 'normal' || mode === 'boost'; };
 
   /* 普通通话频率「按真人一句话出字」（2026-12-12 用户口径）：一整张字卡可能几十上百字，

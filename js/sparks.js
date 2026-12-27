@@ -527,11 +527,14 @@
   var STAR_SVG =
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     '<path d="M12 2.8c.7 4.9 2.3 6.5 7.2 7.2-4.9.7-6.5 2.3-7.2 7.2-.7-4.9-2.3-6.5-7.2-7.2 4.9-.7 6.5-2.3 7.2-7.2Z"/></svg>';
+  /* 2026-12-27 用户：「撒星星的动画没什么颜色 看不清」——旧色板是浅奶黄/浅蓝的低饱和
+     淡色，在浅色聊天背景上几乎与底色融在一起。现在换成四枚饱和色（金/天蓝/玫红/紫），
+     每枚配一条同色系深描边 --st-s 与更实的彩色光晕；夜档仍用更亮的 --st-n 但保留饱和度。 */
   var STAR_HUES = [
-    { c: 'rgba(255,232,160,.96)', n: 'rgba(255,247,212,.98)', g: 'rgba(255,214,120,.58)' },
-    { c: 'rgba(214,234,255,.95)', n: 'rgba(236,246,255,.98)', g: 'rgba(170,208,255,.55)' },
-    { c: 'rgba(255,214,228,.94)', n: 'rgba(255,236,242,.98)', g: 'rgba(255,176,200,.52)' },
-    { c: 'rgba(228,214,255,.94)', n: 'rgba(242,234,255,.98)', g: 'rgba(206,180,255,.52)' }
+    { c: 'rgba(255,184,42,.98)',  s: 'rgba(170,98,0,.72)',   n: 'rgba(255,224,122,.99)', g: 'rgba(255,176,36,.82)' },
+    { c: 'rgba(68,164,255,.97)',  s: 'rgba(14,88,182,.70)',  n: 'rgba(160,216,255,.99)', g: 'rgba(64,152,255,.80)' },
+    { c: 'rgba(255,96,148,.97)',  s: 'rgba(186,32,88,.68)',  n: 'rgba(255,186,208,.99)', g: 'rgba(255,86,144,.80)' },
+    { c: 'rgba(160,112,255,.97)', s: 'rgba(90,44,186,.68)',  n: 'rgba(210,186,255,.99)', g: 'rgba(148,98,255,.80)' }
   ];
   function spawnStar(o) {
     if (!layer) return;
@@ -540,12 +543,12 @@
     var h = lr.height || 600;
     var rm = reduceMotion();
     var far = Math.random() < 0.3;
-    var size = o.size || (far ? (9 + rand(5)) : (12 + rand(8)));
+    var size = o.size || (far ? (10 + rand(5)) : (13 + rand(8)));
     var dur = o.dur || (rm ? 1.4 : (4.6 + Math.random() * 2.4));
     var x = (o.x == null) ? (5 + Math.random() * 32) : o.x;    /* TA 那一侧（左）往上飘 */
     var riseV = h * (0.5 + Math.random() * 0.35) + size;
     var inward = (x < 50 ? 1 : -1) * (10 + Math.random() * 32);
-    var opV = far ? (0.55 + Math.random() * 0.2) : (0.78 + Math.random() * 0.2);
+    var opV = far ? (0.74 + Math.random() * 0.16) : (0.92 + Math.random() * 0.08);
     var hue = STAR_HUES[rand(STAR_HUES.length)];
     var el = document.createElement('span');
     el.className = 'cx-st' + (far ? ' is-far' : '') + (rm ? ' is-rm' : '');
@@ -561,6 +564,7 @@
     el.style.setProperty('--r12', (-riseV * 0.12).toFixed(0) + 'px');
     el.style.setProperty('--tw', (0.85 + Math.random() * 0.7).toFixed(2) + 's');
     el.style.setProperty('--st-c', hue.c);
+    el.style.setProperty('--st-s', hue.s);
     el.style.setProperty('--st-n', hue.n);
     el.style.setProperty('--st-g', hue.g);
     el.innerHTML = '<span class="cx-st-in">' + STAR_SVG + '</span>';
@@ -595,9 +599,9 @@
         if (inner && !rm && typeof inner.animate === 'function') {
           try {
             inner.animate([
-              { opacity: .35, transform: 'scale(.72) rotate(0deg)' },
-              { opacity: 1, transform: 'scale(1.12) rotate(20deg)', offset: .5 },
-              { opacity: .42, transform: 'scale(.78) rotate(40deg)' }
+              { opacity: .62, transform: 'scale(.78) rotate(0deg)' },
+              { opacity: 1, transform: 'scale(1.15) rotate(20deg)', offset: .5 },
+              { opacity: .68, transform: 'scale(.84) rotate(40deg)' }
             ], { duration: (0.85 + Math.random() * 0.7) * 1000, easing: 'ease-in-out', iterations: Infinity, direction: 'alternate' });
             inner.style.animation = 'none';
           } catch (e) {}

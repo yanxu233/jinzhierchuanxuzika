@@ -255,12 +255,17 @@ function getJSON(p) {
     const after = await ev(`JSON.stringify({ a: XZ.callCfg(window.__cidA).chatMode, g: XZ.callCfg().chatMode, own: XZ.callOwn(window.__cidA), b: XZ.callCfg(window.__cidB).chatMode })`);
     ok('按一下＝这一位 decor，顺手开单独账；全局与小乙照旧 boost',
       after === '{"a":"decor","g":"boost","own":true,"b":"boost"}', after);
-    ok('胶囊翻面：不亮、写「装饰挂机」＋「不主动开口 · 回复按平时等待」', await ev(`(function(){
+    ok('胶囊翻面：不亮、写「装饰挂机」＋「不增加主动开口频率 · 回复按平时等待」', await ev(`(function(){
       var m=document.querySelector('.call-ov .call-mode');
       return !m.classList.contains('is-on') && m.getAttribute('aria-pressed')==='false' &&
         m.querySelector('.cm-t1').textContent==='装饰挂机' &&
-        m.querySelector('.cm-t2').textContent.indexOf('不主动开口') >= 0 &&
+        m.querySelector('.cm-t2').textContent.indexOf('不增加主动开口频率') >= 0 &&
         m.querySelector('.cm-t2').textContent.indexOf('回复按平时等待') >= 0;
+    })()`));
+    ok('装饰挂机胶囊加长文案在屏内、不裁字（393 宽）', await ev(`(function(){
+      var m=document.querySelector('.call-ov .call-mode'), t2=m.querySelector('.cm-t2');
+      var r=m.getBoundingClientRect();
+      return r.left>=0 && r.right<=window.innerWidth && t2.scrollWidth<=t2.clientWidth+1;
     })()`));
     await hangup();
     await nav();

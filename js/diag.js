@@ -177,13 +177,15 @@
         bank = items.length + '（这一位可问 ' + can + '）';
       }
       var tc = XZ.askTypes ? XZ.askTypes(cid) : null;
+      var ac = XZ.askAnsTypes ? XZ.askAnsTypes(cid) : null;
       var sf = XZ.askSurveyFrom ? XZ.askSurveyFrom(cid) : null;
       return '反问 ' + (XZ.askBackPct ? XZ.askBackPct(cid) : '?') + '%'
         + ' · 问卷 ' + (XZ.askSurveyPct ? XZ.askSurveyPct(cid) : '?') + '%'
         + ' · 发出 ' + (XZ.askEchoPct ? XZ.askEchoPct(cid) : '?') + '%'
         + ' · 闲聊 ' + (XZ.askChatPct ? XZ.askChatPct(cid) : '?') + '%'
         + (sf ? '（' + (sf.history ? '历史' : '') + (sf.bank ? (sf.history ? '+题库' : '题库') : '') + '）' : '')
-        + (tc ? ' · 换题型 ' + (tc.on ? '开（文字' + tc.text + '% / 多选转单选' + tc.single + '%）' : '关') : '')
+        + (tc ? ' · 换题型 ' + (tc.on ? '开（文字' + tc.text + '% / 评分' + (tc.sat || 0) + '% / 多选转单选' + tc.single + '%）' : '关') : '')
+        + (ac ? ' · 答题换题型 ' + (ac.on ? '开（文字' + ac.text + '% / 评分' + (ac.sat || 0) + '% / 多选' + ac.multi + '% / 单选' + ac.single + '%）' : '关') : '')
         + ' · 题池 ' + pool + '/' + all + ' · 题库 ' + bank;
     }, '?'));
     return parts.join(' · ');

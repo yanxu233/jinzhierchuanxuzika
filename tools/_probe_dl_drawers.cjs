@@ -11,7 +11,7 @@
       联系人页日程条目渲染 .dl-thumb。
    6. pic 孤儿防删：同一张图挂两组，删一组图还在，删光才收走 idb 字节。
    7. 状态 miscPool 合并聊天主字卡；miscSrcSet 全关同样被拦。
-   8. 日程自动更新推送：正文＋（有图时）一条 kind:'image' 消息。
+   8. 日程自动更新推送：正文与配图合并成一条 kind:'dl' 卡片消息（配图挂 dlImg）。
    =========================================================== */
 'use strict';
 
@@ -235,7 +235,7 @@ function ok(name, cond, extra) {
     /* -- 8. 自动更新推送：正文＋图片两条（media 只认 idb 钥匙，先用真 idb 图） -- */
     await ev(`XZ.idbSet('probe-img', ${JSON.stringify(tinyPng)}).then(function(){ return true; })`);
     await ev(`XZ.dlAddTo('own', 'pic', '', 'idb:probe-img', 'c0')`);
-    ok('带图日程推送：正文后跟一条 kind:image',
+    ok('带图日程推送：文字与配图合并成一条 kind:dl 卡（dlImg＝probe-img，不再另推 image）',
       await ev(`(function(){
         var d = XZ.data.dailylife.c0;
         /* 池里此时有内联 tinyPng 与 idb:probe-img 两张：先摘掉内联那张，
@@ -253,9 +253,9 @@ function ok(name, cond, extra) {
         XZ.dlRefresh('c0', true);
         XZ.DL_PUSH_PCT = oldPct;
         var msgs = XZ.chat('c0').msgs.slice(before);
-        var text = msgs.filter(function (m) { return m.text && m.text.indexOf('更新了一条日程') >= 0; });
-        var img = msgs.filter(function (m) { return m.kind === 'image' && m.imgKind === 'image' && m.media === 'probe-img'; });
-        return text.length === 1 && img.length === 1;
+        var dl = msgs.filter(function (m) { return m.kind === 'dl' && m.text && m.text.indexOf('更新了一条日程') >= 0; });
+        var img = msgs.filter(function (m) { return m.kind === 'image'; });
+        return dl.length === 1 && dl[0].dlImg === 'probe-img' && img.length === 0;
       })()`));
 
     /* -- 6. pic 孤儿防删（真 idb 钥匙：同一张图挂 pub/own 两册） -- */

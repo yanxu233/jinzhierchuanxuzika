@@ -29950,11 +29950,10 @@ html[data-tstyle="pill"] .cx .msg-out.msg-has-time .mt{left:auto;right:0}
   will-change:transform,opacity;
 }
 .cx-st-in{position:absolute;inset:0;animation:xz-st-twinkle var(--tw,1.3s) ease-in-out infinite alternate}
-.cx-st-in svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 3px var(--st-g,rgba(255,224,150,.55)))}
-.cx-st-in path{fill:var(--st-c,rgba(255,232,160,.96))}
-html[data-theme="night"] .cx-st-in svg{filter:drop-shadow(0 0 5px var(--st-g,rgba(255,224,150,.8))) drop-shadow(0 0 10px rgba(255,238,180,.35))}
-html[data-theme="night"] .cx-st-in path{fill:var(--st-n,rgba(255,247,212,.98))}
-.cx-st.is-far{filter:saturate(.85)}
+.cx-st-in svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 1px rgba(50,34,10,.34)) drop-shadow(0 0 4px var(--st-g,rgba(255,176,36,.82)))}
+.cx-st-in path{fill:var(--st-c,rgba(255,184,42,.98));stroke:var(--st-s,rgba(170,98,0,.72));stroke-width:1.1;stroke-linejoin:round;paint-order:stroke fill}
+html[data-theme="night"] .cx-st-in svg{filter:drop-shadow(0 0 5px var(--st-g,rgba(255,190,70,.9))) drop-shadow(0 0 11px rgba(255,214,120,.45))}
+html[data-theme="night"] .cx-st-in path{fill:var(--st-n,rgba(255,224,122,.99))}
 @keyframes xz-st-float{
   0%{opacity:0;transform:translate3d(0,18px,0) scale(.45) rotate(-12deg)}
   12%{opacity:var(--op,.9);transform:translate3d(var(--d12,0px),var(--r12,-50px),0) scale(1) rotate(0deg)}
@@ -29962,8 +29961,8 @@ html[data-theme="night"] .cx-st-in path{fill:var(--st-n,rgba(255,247,212,.98))}
   100%{opacity:0;transform:translate3d(var(--drift,0px),var(--riseneg,-420px),0) scale(.82) rotate(14deg)}
 }
 @keyframes xz-st-twinkle{
-  from{opacity:.35;transform:scale(.72) rotate(0deg)}
-  to{opacity:1;transform:scale(1.12) rotate(20deg)}
+  from{opacity:.62;transform:scale(.78) rotate(0deg)}
+  to{opacity:1;transform:scale(1.15) rotate(20deg)}
 }
 .cx-st.is-rm{animation:xz-st-fade 1.4s ease-out forwards}
 .cx-st.is-rm .cx-st-in{animation:none;opacity:1}
@@ -32396,4 +32395,79 @@ html:not([data-float]) .stage > .view.cx:not(.vstage) > .cx-hero ~ .chat-scroll{
 html .cx .cx-hero-mid .cx-namecard,
 .cx-namecard{
   -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+
+/* ===================== v546 · 换题型加「改成评分」小概率（2026-12-27） =====================
+   用户：「提问功能的概率触发互换题型，之前是只有单选，多选，文字题三个可以换，
+   应该再加上评分；小概率；把相关概率放进去，可以自由设置和开关功能」。
+   两处设置卡都多一格「改成评分」：反问换题型那组 2 列 + 第三格占满一行；
+   答题换题型那组四格按 2×2 排（覆盖 v500 的末格占满一行）。 */
+.askh-back-tset:not(.askh-ans-tset) .askh-back-tf:last-child{grid-column:1/-1}
+.askh-ans-tset .askh-back-tf:last-child{grid-column:auto}
+
+/* ===================== v548 · 日程聊天卡合并文字＋配图 · 礼物柜折叠分组铺满两列（2026-12-27） =====================
+   ① 用户：「为什么联系人单独发的图片这么大，其实问题是日程里文字和图片没有合并到一个卡片消息里」——
+      dlRefresh 改为只推一条 kind:'dl' 消息（配图挂 dlImg / dlImgInline），聊天页在这里画成
+      一张小纸卡：左上图钉＋日程原文，下面 104px 圆角缩略图（复用 .dl-thumb），
+      不再是「文字气泡＋一条 220px 大图气泡」两条消息。
+   ② 用户：「图三页面ui也不正常」——礼物柜 #gbGrid 是两列网格，spanRows 返回的
+      .dl-fold / .dl-foldsec 直接成了网格子项、各占一列，右半屏空着且「按周」跑到右栏；
+      折叠分组横跨整行，组内礼物卡仍按两列排（天标/空态照旧跨两列）。 */
+.msg-bubble.dlmsg{
+  display:block;max-width:min(300px,78vw);padding:10px 12px 12px;
+  background:var(--paper);color:var(--text);
+  border-radius:var(--chat-bubble-radius,18px);box-shadow:var(--shadow-2);
+}
+.msg-bubble.dlmsg .dlmsg-hd{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.msg-bubble.dlmsg .dlmsg-ico{
+  flex:none;width:24px;height:24px;margin-top:1px;border-radius:8px;
+  display:grid;place-items:center;background:var(--card-2);color:var(--text-3);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.msg-bubble.dlmsg .dlmsg-ico svg{width:14px;height:14px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.msg-bubble.dlmsg .dlmsg-t{
+  display:block;min-width:0;font-family:var(--f-fang);font-size:13.5px;line-height:1.6;
+  color:var(--text);word-break:break-word;white-space:pre-wrap;
+}
+.msg-bubble.dlmsg .dl-thumb{margin-top:8px;width:104px;max-width:100%;border-radius:10px}
+.msg-bubble.dlmsg .dl-thumb img{display:block;width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;border-radius:9px}
+/* 竖长图不再把缩略图撑成一张长图：主页日程条目与聊天日程卡共用 1:1 缩略图（居中裁切） */
+.dl-thumb{aspect-ratio:1/1}
+.dl-thumb img{display:block;width:100%;height:100%;aspect-ratio:1/1;object-fit:cover}
+.gb-grid > .dl-fold,
+.gb-grid > .dl-foldsec{grid-column:1/-1;min-width:0}
+.gb-grid .dl-foldbd{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;
+}
+.gb-grid .dl-foldbd[hidden]{display:none!important}
+
+/* ===================== v547 · 超大颜文字：无气泡大透明颜文字（2026-12-27） =====================
+   用户：「超大颜文字，为什么联系人可以发送？但是用户无法发送颜文字，可不可以发送超大颜文字？
+   没有气泡框的这种」。
+   颜文字类打开「大颜文字」偏好时，发出去那条带 big:1，渲染成 .msg-bubble.stk.face.big-emoji：
+   沿用大表情的透明无气泡形态（背景/边/圆角/模糊/投影由 .big-emoji 那条兜住）；
+   颜文字通常比单个 emoji 长，字号按屏宽收一档并允许折行，长颜文字不横溢。 */
+.cx .msg .msg-bubble.stk.face.big-emoji{
+  font-family:var(--f-sans);
+  font-size:clamp(30px,10.5vw,46px);
+  line-height:1.25;
+  letter-spacing:.02em;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+  max-width:100%;
+}
+/* 自己发的大表情/大颜文字带引用：v498 那条出向气泡底（7 类！important）压过 v538 的透明底（6 类），
+   补一条同权重更靠后的，出向同样保持无气泡＋上方引文小纸签。 */
+.cx .msg.msg-out .msg-bubble.stk.big-emoji.has-quote{
+  padding:0!important;
+  background:transparent!important;
+  background-image:none!important;
+  border:0!important;border-radius:0!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  filter:none;
+}
+@media (max-width:360px){
+  .cx .msg .msg-bubble.stk.face.big-emoji{font-size:clamp(26px,10vw,38px)}
 }

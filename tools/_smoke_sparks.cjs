@@ -119,6 +119,12 @@ function getJSON(p) {
   const lang = fs.readFileSync(path.join(__dirname, '..', 'js', 'lang-en.js'), 'utf8');
   ok('lang-en：新三册名字与我的小册词条', /'撒星星': 'Stars'/.test(lang) && /'飘花瓣': 'Petals'/.test(lang) && /'飞吻': 'Kiss'/.test(lang) && /'撒一把星星': 'Send a handful of stars'/.test(lang) && /'飞一个吻': 'Blow a kiss'/.test(lang));
   ok('CSS：星星/花瓣/飞吻三组样式与 keyframes', /\.cx-st\{[\s\S]{0,200}xz-st-float/.test(css) && /@keyframes xz-st-twinkle/.test(css) && /\.cx-pt\{[\s\S]{0,200}xz-pt-fall/.test(css) && /@keyframes xz-pt-spin/.test(css) && /\.cx-ks\{/.test(css) && /\.cx-ks-in path/.test(css));
+  ok('星星颜色更清楚（2026-12-27 用户「没什么颜色 看不清」）：饱和色板＋深描边＋抬高不透明度',
+    /rgba\(255,184,42,\.98\)/.test(sp) && /rgba\(68,164,255,\.97\)/.test(sp) && /rgba\(255,96,148,\.97\)/.test(sp) && /rgba\(160,112,255,\.97\)/.test(sp) &&
+    /--st-s/.test(sp) && /stroke:var\(--st-s/.test(css) && /paint-order:stroke fill/.test(css) &&
+    /far \? \(0\.74 \+ Math\.random\(\) \* 0\.16\) : \(0\.92 \+ Math\.random\(\) \* 0\.08\)/.test(sp) &&
+    !/\.cx-st\.is-far\{filter:saturate\(\.85\)\}/.test(css) &&
+    /from\{opacity:\.62;transform:scale\(\.78\)/.test(css));
 })();
 
 (async () => {
@@ -560,6 +566,16 @@ function getJSON(p) {
     await sleep(650);
     const taStarN = await ev(`XZ.Sparks.starCount()`);
     ok('stars 强制口：TA 撒星星（系统行带原因／小条「TA 撒的」／≥3 颗）', taStar.r === true && taStar.add === 1 && taStar.from === 'system' && taStar.spark === 'star' && /星星/.test(String(taStar.text)) && /撒的$/.test(String(taStar.whisper)) && taStarN >= 3, JSON.stringify({ taStar: taStar, n: taStarN }));
+    const starVis = await ev(`(function(){
+      var all=[].slice.call(document.querySelectorAll('.cx-sparks .cx-st'));
+      if(!all.length) return null;
+      var el=all[0], p=el.querySelector('path'), cs=p?getComputedStyle(p):null;
+      return { c: el.style.getPropertyValue('--st-c'), s: el.style.getPropertyValue('--st-s'), g: el.style.getPropertyValue('--st-g'),
+        op: parseFloat(el.style.getPropertyValue('--op'))||0, stroke: cs?cs.stroke:'', sw: cs?parseFloat(cs.strokeWidth)||0:0 };
+    })()`);
+    ok('星星实绘：四枚饱和色之一＋深描边（stroke>0）＋不透明≥.7',
+      starVis && /rgba\((255,184,42|68,164,255|255,96,148|160,112,255)/.test(starVis.c) && /rgba\(/.test(starVis.s) &&
+      starVis.stroke !== 'none' && starVis.sw > 0 && starVis.op >= 0.7, JSON.stringify(starVis));
     await ev(`(function(){ [].slice.call(document.querySelectorAll('.cx-bub-whisper')).forEach(function(x){ if(x.parentNode)x.parentNode.removeChild(x); }); return 1; })()`);
     const taPetal = await ev(`(function(){
       var cid=XZ.contactId(), n0=XZ.chat(cid).msgs.length;

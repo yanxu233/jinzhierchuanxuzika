@@ -745,6 +745,8 @@ function getJSON(p) {
 
     /* ============ [5] 主动开口 asChat / asTick ============ */
     console.log('\n[5] TA 主动开口：排钟、掷中、反向、持久');
+    /* 本段专量主动开口：问卷概率归 0，免得 5% 问卷顶掉普通开口把断言搅成 flaky */
+    await ev(`(function(){ XZ.settingSet(XZ.contactId(), 'askSurveyPct', 0); XZ.save(); })()`);
     /* a) 没钟＝只排期不投 */
     await ev(`(function(){ delete XZ.data.asAt.c0; XZ.save(); })()`);
     let nA = await taN();
@@ -773,11 +775,19 @@ function getJSON(p) {
     await ev(`(function(){ var c = XZ.asCfg(); c.on = false; XZ.behaviorOf(XZ.contactId()).asChat = c; XZ.data.asAt.c0 = Date.now() - 1000; XZ.save(); })()`);
     let rD = await ev(`XZ.asTick()`);
     ok('反向 on=false：钟照走、话不说', rD.reason === 'off', JSON.stringify(rD));
-    /* e) 过期（超 3 分钟宽限）＝只重排不补发 */
-    await ev(`(function(){ var c = XZ.asCfg(); c.on = true; c.pct = 100; XZ.behaviorOf(XZ.contactId()).asChat = c; XZ.data.asAt.c0 = Date.now() - 10 * 60000; XZ.save(); })()`);
+    /* e) 过期（超 3 分钟宽限）＝到点兑现（2026-12-27 iOS 主屏 PWA 口径）：
+       后台挂起错过的那一拍，回前台时照常掷一次、只落一轮，随即重排到未来 */
+    await ev(`(function(){ var c = XZ.asCfg(); c.on = true; c.pct = 100; c.minN = 2; c.maxN = 2; XZ.behaviorOf(XZ.contactId()).asChat = c; XZ.data.asAt.c0 = Date.now() - 10 * 60000; XZ.save(); })()`);
     nA = await taN();
     let rE = await ev(`XZ.asTick()`);
-    ok('过期不补发：只重排（后台冻结回来的口径）', rE.reason === 'stale' && (await taN()) === nA, JSON.stringify(rE));
+    ok('过期 10 分钟回前台：照常兑现落一轮（spoke=c0，2 条）',
+      rE.spoke === 'c0' && (await taN()) - nA === 2, JSON.stringify(rE));
+    ok('兑现完钟重排在未来（只一轮，不连发）', await clockAhead());
+    /* e2) 反向：过期但 pct=0 → 重排不投 */
+    await ev(`(function(){ var c = XZ.asCfg(); c.on = true; c.pct = 0; XZ.behaviorOf(XZ.contactId()).asChat = c; XZ.data.asAt.c0 = Date.now() - 10 * 60000; XZ.save(); })()`);
+    nA = await taN();
+    let rE2 = await ev(`XZ.asTick()`);
+    ok('过期但 pct=0：只重排不投', rE2.reason === 'miss' && (await taN()) === nA, JSON.stringify(rE2));
     /* f) asAt 进 load 白名单：写档刷新后那只钟还在 */
     const stamp = Date.now() + 12345678;
     await ev(`(function(){ XZ.data.asAt.c0 = ${stamp}; XZ.save(); XZ.flush(); })()`);
@@ -787,6 +797,7 @@ function getJSON(p) {
     /* g) 字卡库空着＝重排不投（没话可说不硬编） */
     const emptyRes = await ev(`(function(){
       var keep = XZ.data.groups; XZ.data.groups = [];
+      var c = XZ.asCfg(); c.on = true; c.pct = 100; XZ.behaviorOf(XZ.contactId()).asChat = c;
       var r = (function(){
         XZ.data.asAt.c0 = Date.now() - 1000;
         return XZ.asTick();

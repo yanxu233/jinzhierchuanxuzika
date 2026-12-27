@@ -51,8 +51,8 @@ module.exports = async function run() {
   ok('S7 taSayLine 普通档调 callSayText', /cm === 'normal' && XZ\.callSayText/.test(view));
   ok('S8 boostSpan/boostTick 走 callTalks', (view.match(/XZ\.callTalks\(cc\.chatMode\)/g) || []).length >= 2);
   ok('S9 胶囊三态循环 MODE_NEXT（装饰挂机→普通→高频）', /MODE_NEXT\s*=\s*\{\s*decor:\s*'normal',\s*normal:\s*'boost',\s*boost:\s*'decor'/.test(view));
-  ok('S10 面板三枚 seg（装饰挂机·不主动 / 普通通话·偶尔一句 / 高频通话·偶尔整卡）',
-    /data-m="decor"[\s\S]{0,140}装饰挂机 · 不主动/.test(app) &&
+  ok('S10 面板三枚 seg（装饰挂机·不加频 / 普通通话·偶尔一句 / 高频通话·偶尔整卡）',
+    /data-m="decor"[\s\S]{0,140}装饰挂机 · 不加频/.test(app) &&
     /data-m="normal"[\s\S]{0,140}普通通话 · 偶尔一句/.test(app) &&
     /data-m="boost"[\s\S]{0,140}高频通话 · 偶尔整卡/.test(app));
   ok('S11 boostText 报普通档字数', /普通通话（偶尔说一句，每句最多 ' \+ c\.callSayMax/.test(app));
@@ -62,9 +62,10 @@ module.exports = async function run() {
   ok('S13 回话快慢跟档位：callFastReply 只给普通/高频快回（装饰挂机按平时等待）',
     /function callFastReply\(cid\)/.test(view) && /callModeTalks\(sess\)/.test(view) &&
     /if \(callFastReply\(cid\)\) delay = Math\.min/.test(view));
-  ok('S14 三档说明写清「装饰挂机默认」「按平时等待」「普通/高频回复很快」',
+  ok('S14 三档说明写清「装饰挂机默认＝不增加主动开口频率」「按平时等待」「普通/高频回复很快」',
     /装饰挂机（默认第一档）：/.test(app) && /不会压成 1~2 秒/.test(app) && /不会刷屏/.test(app) &&
-    /回复很快/.test(app) && /不主动开口 · 回复按平时等待/.test(view) && /偶尔主动一句 · 回复很快/.test(view));
+    /不增加主动开口的频率/.test(app) && /回复很快/.test(app) &&
+    /不增加主动开口频率 · 回复按平时等待/.test(view) && /偶尔主动一句 · 回复很快/.test(view));
 
   /* ---------- 浏览器 ---------- */
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
@@ -286,6 +287,20 @@ module.exports = async function run() {
     })()`, 9000);
     ok('R3 装饰挂机回话真到且等了 ≥4.5 秒', r3 && await ev(`window.__rTa - window.__r0 >= 4500`), await ev(`window.__rTa - window.__r0`));
     ok('R3b 上一轮回话收口', await until(`!XZ.cxPending(window.__cidA)`, 3000));
+    /* R3c 2026-12-27 口径订正：装饰挂机＝通话不增加主动开口频率，不是「不主动开口」——
+       平时聊天那路主动开口（asTick）照常按这位自己的间隔与概率落话。 */
+    const r3c = await ev(`(function(){
+      var cid=window.__cidA;
+      XZ.callSet({ chatMode:'decor' }, cid);
+      var s=XZ.asCfg(cid); s.on=true; s.pct=100; s.minN=1; s.maxN=1; s.grpPct=0;
+      XZ.behaviorOf(cid).asChat=s;
+      XZ.data.asAt[cid]=Date.now()-1000;
+      var before=XZ.data.chats[cid].msgs.length;
+      var r=XZ.asTick();
+      return { spoke:r.spoke, reason:r.reason, added:XZ.data.chats[cid].msgs.length-before, cid:cid };
+    })()`);
+    ok('R3c 装饰挂机通话中：平时聊天主动开口照常落话（不增加频率、不是不开口）',
+      r3c && r3c.spoke === r3c.cid && r3c.added >= 1, r3c);
     await ev(`document.querySelector('.call-ov .call-mode').click()`);
     ok('R4 点胶囊→普通通话：实时回复自动亮、胶囊写清「回复很快」', await ev(`(function(){
       var m=document.querySelector('.call-ov .call-mode'), b=document.querySelector('.call-ov [data-act="rt"]');
