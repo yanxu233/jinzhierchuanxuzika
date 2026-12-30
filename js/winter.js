@@ -110,14 +110,17 @@
   }
 
   /* 每一档的件数。求稳求静：雪不多到糊屏，雨不密到吵眼。 */
+  /* 2026-12-31：雪花件数收两成（16→12 / 10→8 等）——每片都是一枚带遮罩、投影与
+     逐帧动画的独立节点，手机高刷屏上 20 枚同转就是主线程持续重算样式。少几片
+     仍是满屏飘雪，密度变化肉眼几乎看不出来，交互帧率稳得多。 */
   function dotCount(t) {
     if (!night() || !snowpiece(t)) return 0;
-    return t === 'snow' ? 12 : 8;
+    return t === 'snow' ? 10 : 7;
   }
   function flakeCount(t) {
-    if (t === 'snow') return night() ? 10 : 16;
-    if (t === 'flake') return night() ? 6 : 9;      /* 小雪：只几片 */
-    if (t === 'sleet') return night() ? 4 : 6;      /* 雨夹雪：雪只作陪 */
+    if (t === 'snow') return night() ? 8 : 12;
+    if (t === 'flake') return night() ? 5 : 7;      /* 小雪：只几片 */
+    if (t === 'sleet') return night() ? 4 : 5;      /* 雨夹雪：雪只作陪 */
     return 0;
   }
   function rainCount(t) {

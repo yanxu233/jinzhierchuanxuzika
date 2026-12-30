@@ -1,24 +1,22 @@
 /* ===========================================================
-   _smoke_input_focus_neutral.cjs — 点输入框不再冒黑框，聚焦描边走灰白
+   _smoke_input_focus_neutral.cjs — 点输入框不再冒黑框；聚焦不加光晕/底色层
    跑法：node tools/_smoke_input_focus_neutral.cjs（自起静态服务 + 无头 Chrome）
          加 XZ_SERVE=dist 量 dist（静态断言仍读源码）
 
-   用户口径（2026-12-27）：
-     「为什么很多页面点击输入栏之后，外面的框会变成黑色，变得很丑啊，
-      以我现在的灰白UI不符。」
-   病根：muse.css 的 .input:focus{border-color:var(--text)}（近黑）＋
-         .filepick:focus-within、.cd-q:focus 同一条墨黑描边；.input 全站 237 处。
-   修：灰白口径的 --edge-strong ＋ 极淡 --accent-soft 光晕（CSS v550）。
+   用户口径（2026-12-27）：「点输入栏外面的框变黑，很丑，与灰白UI不符」→ v550 改灰白描边。
+   用户口径（2026-12-30）：「还有点击输入栏后有一层颜色也非常丑，不需要」→ v558 去掉
+     v550 的 3px --accent-soft 光晕（及提问/占卜/礼物屋那几处聚焦光晕与底色翻白），
+     只留中性描边 --edge-strong。
    覆盖：
-     0. 静态：v550 段存在、三类控件聚焦归 --edge-strong、rp-input 底线同口径、
-        muse-views.css 加载在 muse.css 之后、旧黑描边已被后段覆盖
-     1. 运行期（真实鼠标点击）：回复设置里点数字输入框 → :focus 生效、描边是
-        --edge-strong（不是 --text 近黑）、外圈是 3px --accent-soft 光晕、
-        未聚焦的邻框描边保持 --edge-hair
-     2. 夜间主题：同一框聚焦后描边仍是 --edge-strong（亮一档的低对比描边），
-        不是 --text
+     0. 静态：v550 段存在、聚焦描边归 --edge-strong；v558 段在末尾、聚焦 box-shadow:none、
+        占卜/礼物搜索那几处聚焦底色不翻白；旧黑描边已被后段覆盖
+     1. 运行期（真实鼠标点击）：点回复设置数字框 → :focus 生效、描边是 --edge-strong
+        （不是 --text 近黑）、box-shadow 为 none（没有光晕层）、邻框保持原描边
+     2. 夜间主题：同一框聚焦后描边仍是 --edge-strong，box-shadow 仍 none
      3. rp-input 书写线：聚焦底线变 --edge-strong，不再是 --text-2 深灰
-     4. 零运行时异常
+     4. 探针：ask-q-in/ask-num/ask-fill-num 聚焦无光晕；dv-ask-line/dv-count-in/dv-range-in/
+        gf-search rp-input 聚焦底色不翻白（与未聚焦同色）
+     5. 零运行时异常
    =========================================================== */
 'use strict';
 
@@ -77,18 +75,29 @@ function serve() {
   const cssSrc = src('css/muse-views.css');
   const baseCss = src('css/muse.css');
   const htmlSrc = src('index.html');
-  const m550 = cssSrc.slice(cssSrc.lastIndexOf('/* ===================== v550 · 点输入框不再冒黑框'));
+  const m550 = cssSrc.slice(cssSrc.lastIndexOf('/* ===================== v550 · 点输入框不再冒黑框'), cssSrc.lastIndexOf('/* ===================== v551'));
   ok('S1 v550 段存在', /v550 · 点输入框不再冒黑框/.test(cssSrc) && m550.length > 100);
-  ok('S2 三类输入控件聚焦描边归 --edge-strong ＋ 3px --accent-soft 光晕',
+  ok('S2 v550 三类输入控件聚焦描边归 --edge-strong（旧光晕规则留作对照）',
     /\.input:focus,\s*\.filepick:focus-within,\s*\.cd-q:focus\{[\s\S]{0,120}border-color:var\(--edge-strong\);[\s\S]{0,120}box-shadow:0 0 0 3px var\(--accent-soft\)/.test(m550));
   ok('S3 rp-input 聚焦底线归 --edge-strong（不再 --text-2 深灰）',
     /\.rp-input:focus\{border-bottom-color:var\(--edge-strong\)\}/.test(m550));
   const m550Rule = m550.replace(/\/\*[\s\S]*?\*\//g, '');
   ok('S4 v550 段内不再出现 border-color:var(--text) 的旧黑描边',
     !/border-color:\s*var\(--text\)/.test(m550Rule));
+  const at558 = cssSrc.lastIndexOf('/* ===================== v558 · 输入框聚焦去掉外圈光晕与底色层');
+  const m558 = at558 >= 0 ? cssSrc.slice(at558) : '';
+  ok('S5 v558 段存在且在末尾（覆盖 v550 的光晕）', at558 >= 0 && m558.length > 200);
+  const rule558 = m558.replace(/\/\*[\s\S]*?\*\//g, '');
+  ok('S6 v558 聚焦 box-shadow:none（含 .input/.filepick/.cd-q 与三处提问输入）',
+    /\.input:focus,\s*\.filepick:focus-within,\s*\.cd-q:focus,\s*\.ask-q-in:focus,\s*\.ask-num:focus,\s*\.ask-fill-num:focus\s*\{[\s\S]*?box-shadow:\s*none;/.test(rule558));
+  ok('S7 v558 聚焦不换底色（占卜问句/张数格/范围格/礼物搜索改回各自静止底）',
+    /\.dv-page \.dv-setup \.dv-ask-line:focus-within\s*\{[\s\S]*?background:\s*var\(--tint\);/.test(rule558) &&
+    /\.dv-page \.dv-setup \.dv-count-in:focus,\s*\.dv-page \.dv-setup \.dv-range-in:focus\s*\{[\s\S]*?background:\s*var\(--tint\);/.test(rule558) &&
+    /\.gf-search \.rp-input:focus\s*\{[\s\S]*?background:\s*var\(--field-bg\);/.test(rule558) &&
+    !/--accent-soft/.test(rule558));
   const linkMuse = htmlSrc.search(/<link[^>]+href="css\/muse\.css/);
   const linkViews = htmlSrc.search(/<link[^>]+href="css\/muse-views\.css/);
-  ok('S5 旧病根仍在 muse.css（反向对照），muse-views.css 后加载覆盖',
+  ok('S8 旧病根仍在 muse.css（反向对照），muse-views.css 后加载覆盖',
     /\.input:focus\{border-color:var\(--text\)\}/.test(baseCss) &&
     linkMuse >= 0 && linkViews > linkMuse, linkMuse + ' < ' + linkViews);
 
@@ -245,8 +254,8 @@ function serve() {
     ok('R3 聚焦描边是 --edge-strong（不是 --text 近黑）',
       focusInfo && focusInfo.border === tokenProbe.edge && focusInfo.border !== tokenProbe.ink,
       focusInfo && (focusInfo.border + ' vs ink ' + tokenProbe.ink));
-    ok('R4 外圈是 3px --accent-soft 光晕（与占卜/提问聚焦同款）',
-      focusInfo && focusInfo.shadow === tokenProbe.soft && /3px/.test(focusInfo.shadow),
+    ok('R4 聚焦不再叠光晕层（box-shadow 为 none）',
+      focusInfo && focusInfo.shadow === 'none',
       focusInfo && focusInfo.shadow);
     ok('R5 未聚焦的邻框保持原发丝描边（不动非聚焦态）',
       focusInfo && focusInfo.otherBorder === station.otherBorder && focusInfo.otherBorder !== tokenProbe.edge,
@@ -281,7 +290,7 @@ function serve() {
     ok('R6 夜间主题聚焦描边仍是 --edge-strong（不是 --text）',
       nightFocus && nightFocus.focus && nightFocus.border === nightTok.edge && nightFocus.border !== nightTok.ink,
       JSON.stringify(nightFocus) + ' tok=' + JSON.stringify(nightTok));
-    ok('R7 夜间主题光晕仍在', nightFocus && /3px/.test(nightFocus.shadow || ''), nightFocus && nightFocus.shadow);
+    ok('R7 夜间主题聚焦也不叠光晕（box-shadow 仍 none）', nightFocus && nightFocus.shadow === 'none', nightFocus && nightFocus.shadow);
 
     /* ---------- [3] rp-input 书写线聚焦底线 ---------- */
     await ev(`(function(){
@@ -317,8 +326,69 @@ function serve() {
       rpInfo && rpInfo.active === 'xzRpProbe' && rpInfo.focus && rpInfo.bottom === rpInfo.edge,
       JSON.stringify(rpInfo));
 
-    ok('R9 全程零运行时异常', errors.length === 0, errors.join(' | '));
+    /* ---------- [4] 探针：提问输入 / 占卜问句 / 张数格 / 礼物搜索 ---------- */
     await ev(`(function(){ var b=document.getElementById('xz-focus-test-rp'); if(b) b.remove(); return 1; })()`);
+    const fp = await ev(`(function(){
+      var old=document.getElementById('xz-focus-probe'); if(old) old.remove();
+      var stOld=document.getElementById('xz-focus-probe-st'); if(stOld) stOld.remove();
+      var st=document.createElement('style'); st.id='xz-focus-probe-st';
+      st.textContent='#xz-focus-probe,#xz-focus-probe *{transition:none!important}';
+      document.head.appendChild(st);
+      var d=document.createElement('div'); d.id='xz-focus-probe';
+      d.style.cssText='position:fixed;left:20px;top:80px;width:320px;z-index:99999;background:#fff;padding:8px';
+      d.innerHTML =
+        '<input id="fpAsk" class="input" value="a">' +
+        '<input id="fpAskQ" class="ask-q-in" value="q">' +
+        '<input id="fpAskNum" class="ask-num" value="3">' +
+        '<input id="fpAskFill" class="ask-fill-num" value="1">' +
+        '<div class="dv-page"><div class="dv-setup">' +
+          '<div class="dv-ask-line" id="fpDvLine"><textarea id="fpDvAsk" class="dv-ask">x</textarea></div>' +
+          '<input id="fpDvCount" class="dv-count-in" value="1">' +
+          '<input id="fpDvRange" class="dv-range-in" value="1">' +
+        '</div></div>' +
+        '<div class="gf-search"><input id="fpGf" class="rp-input" value="s"></div>';
+      document.body.appendChild(d);
+      var ids = ['fpAsk','fpAskQ','fpAskNum','fpAskFill','fpDvAsk','fpDvCount','fpDvRange','fpGf'];
+      function snap(id){
+        var el = document.getElementById(id), cs = getComputedStyle(el);
+        var o = { bg: cs.backgroundColor, shadow: cs.boxShadow, border: cs.borderTopColor };
+        if (id === 'fpDvAsk') {
+          var line = document.getElementById('fpDvLine');
+          o.lineBg = getComputedStyle(line).backgroundColor;
+          o.lineBorder = getComputedStyle(line).borderTopColor;
+        }
+        return o;
+      }
+      var out = { before: {}, focus: {}, active: {} };
+      ids.forEach(function(id){ out.before[id] = snap(id); });
+      ids.forEach(function(id){
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        var el = document.getElementById(id);
+        el.focus();
+        out.active[id] = document.activeElement === el;
+        out.focus[id] = snap(id);
+      });
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      d.remove(); st.remove();
+      return out;
+    })()`);
+    const fpIds = ['fpAsk','fpAskQ','fpAskNum','fpAskFill','fpDvAsk','fpDvCount','fpDvRange','fpGf'];
+    ok('R9 探针八个输入框都能拿到焦点',
+      !!fp && fpIds.every(function(id){ return fp.active[id] === true; }),
+      JSON.stringify(fp && fp.active));
+    ok('R10 探针聚焦后都没有 box-shadow 光晕层',
+      !!fp && fpIds.every(function(id){ return fp.focus[id].shadow === 'none'; }),
+      fp && fpIds.map(function(id){ return id + '=' + fp.focus[id].shadow; }).join(' | '));
+    ok('R11 探针聚焦后底色与未聚焦一致（不翻白、不叠色层）',
+      !!fp && fpIds.every(function(id){
+        if (id === 'fpDvAsk') return fp.focus[id].lineBg === fp.before[id].lineBg;
+        return fp.focus[id].bg === fp.before[id].bg;
+      }),
+      fp && fpIds.map(function(id){
+        return id + ': ' + (id === 'fpDvAsk' ? fp.before[id].lineBg + '→' + fp.focus[id].lineBg : fp.before[id].bg + '→' + fp.focus[id].bg);
+      }).join(' | '));
+
+    ok('R12 全程零运行时异常', errors.length === 0, errors.join(' | '));
   } catch (e) {
     fail++;
     console.log('  FAIL  harness: ' + (e && (e.stack || e.message || e)));

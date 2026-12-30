@@ -357,11 +357,12 @@
          多选题在文字未命中时，可概率收成单选。只作用于 TA 问我，我发出去的题不换。
      两格都按人落 settings.byCid[cid]，出厂值在这里兜底。 */
   var ASK_SURVEY_PCT = 5;
-  var ASK_TYPE_TEXT = 20, ASK_TYPE_SAT = 5, ASK_TYPE_SINGLE = 25;
-  /* 答题时换题型（2026-12-24；2026-12-27 加评分）：你发单选题 / 多选题给 TA，TA 作答前按概率换一种题型答。
+  /* 2026-12-30 用户：「提问功能联系人改题型的概率太高了」——两套换题型出厂概率都调低。 */
+  var ASK_TYPE_TEXT = 5, ASK_TYPE_SAT = 1, ASK_TYPE_SINGLE = 5;
+  /* 答题时换题型（2026-12-24；2026-12-27 加评分；2026-12-30 调低）：你发单选题 / 多选题给 TA，TA 作答前按概率换一种题型答。
        text＝改成文字题（单选/多选都可能）；sat＝改成评分题（小概率）；multi＝单选题改多选答；
        single＝多选题收成单选答。只作用于你问 TA 的题（单题卡与问卷都算），落 settings.byCid[cid].askAnsTypes。 */
-  var ASK_ANS_TYPE_TEXT = 15, ASK_ANS_TYPE_SAT = 5, ASK_ANS_TYPE_MULTI = 20, ASK_ANS_TYPE_SINGLE = 25;
+  var ASK_ANS_TYPE_TEXT = 5, ASK_ANS_TYPE_SAT = 1, ASK_ANS_TYPE_MULTI = 5, ASK_ANS_TYPE_SINGLE = 5;
   /* 发出提问时当场反问（2026-12-04 第八轮）：你按下「发出这道题」那一刻，
      按这个概率让 TA 立刻问回来；命中后一半是「把你刚问的这道问回来」，
      另一半从历史/题型库的题池里随机抽。答完之后的自动反问（askBackPct）另算。 */

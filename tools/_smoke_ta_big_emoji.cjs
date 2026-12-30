@@ -88,17 +88,18 @@ function serve() {
     /bigEmojiProb:\s*30/.test(coreSrc) && /bigEmojiMode:\s*'prob'/.test(coreSrc));
   ok('按人设置白名单含 kaoProb / bigEmojiProb / bigEmojiMode',
     /'voiceProb', 'emojiProb', 'kaoProb', 'bigEmojiProb', 'bigEmojiMode', 'kaomojiProb'/.test(coreSrc));
-  ok('taEmojiMed 共用口（emoji／颜文字）：标 kind:\'sticker\'，固定模式优先、按概率时掷 big:1',
+  ok('taEmojiMed 共用口（emoji／颜文字）：标 kind:\'sticker\'，颜文字不进大小模式、emoji 固定模式优先、按概率时掷 big:1',
     /function taEmojiMed\(t, s, cat\)/.test(coreSrc) &&
     /var ex = \{ kind: 'sticker', sticker: t\.card \}/.test(coreSrc) &&
+    /if \(c !== '颜文字'\)/.test(coreSrc) &&
     /s\.bigEmojiMode === 'big'/.test(coreSrc) && /s\.bigEmojiMode === 'small'/.test(coreSrc) &&
     /if \(mode === 'big'\) isBig = true;/.test(coreSrc) &&
     /else if \(mode === 'prob'\)/.test(coreSrc) &&
     /var p = v == null \? 30 : Math\.max\(0, Math\.min\(100, Math\.round\(\+v \|\| 0\)\)\)/.test(coreSrc) &&
     /if \(p > 0 && Math\.random\(\) \* 100 < p\) isBig = true;/.test(coreSrc) &&
     /if \(isBig\) ex\.big = 1;/.test(coreSrc));
-  ok('bubbleMedia 的 emoji 分支受表情包功能闸并走 taEmojiMed',
-    /if \(stkOn && hit\('emojiProb', 8, 'mediaWhole'\) && \(t = textOf\('emoji'\)\)\)\s*\n\s*return taEmojiMed\(t, s\);/.test(coreSrc));
+  ok('bubbleMedia 的 emoji 分支受表情包功能闸并走 taEmojiMed（默认 4 与颜文字一致）',
+    /if \(stkOn && hit\('emojiProb', 4, 'mediaWhole'\) && \(t = textOf\('emoji'\)\)\)\s*\n\s*return taEmojiMed\(t, s\);/.test(coreSrc));
   ok('mediaReply 空池兜底的 emoji 分支同样受闸并走 taEmojiMed（emoji 概率 0＝从不也兜底不出）',
     /var s2 = XZ\.settingsOf\(who\)/.test(coreSrc) &&
     /var emojiOff = ep2 != null && ep2 !== '' && Math\.round\(\+ep2 \|\| 0\) <= 0;/.test(coreSrc) &&
@@ -110,7 +111,7 @@ function serve() {
   ok('回复设置有大表情模式主档两枚（按概率／固定大小）＋固定后子档（小表情／大表情），收在展开区',
     /var TA_BIG_EMOJI_MODE_OPTS = \[/.test(appSrc) &&
     /\{ v: 'prob', n: '按概率' \},\s*\n\s*\{ v: 'fixed', n: '固定大小' \}/.test(appSrc) &&
-    /inBody: true, label: 'emoji／颜文字大小模式'/.test(appSrc) &&
+    /inBody: true, label: 'emoji 大小模式'/.test(appSrc) &&
     /return \(m === 'big' \|\| m === 'small'\) \? 'fixed' : 'prob'/.test(appSrc) &&
     /class="row stack ta-emoji-mode"[\s\S]*?id="stBigEmojiMode"[\s\S]*?id="stBigEmojiFixed"/.test(appSrc) &&
     /data-v="small"[\s\S]{0,120}小表情[\s\S]{0,120}data-v="big"[\s\S]{0,120}大表情/.test(appSrc));

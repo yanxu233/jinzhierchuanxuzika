@@ -44,7 +44,7 @@ const cssSrc = src('css/muse-views.css');
 
 console.log('[A] 静态接线');
 const notifyStart = appSrc.indexOf('XZ.openNotifySettings = function');
-const notifyBody = appSrc.slice(notifyStart, notifyStart + 16000);
+const notifyBody = appSrc.slice(notifyStart, notifyStart + 28000);
 ok('消息提醒面板里有分段接线（key=notify-panel、headSel=.pcard-hd）',
   /XZ\.sectionSeg\(bd,\s*\{/.test(notifyBody) && /key: 'notify-panel'/.test(notifyBody) &&
   /headSel: '\.pcard-hd'/.test(notifyBody));
@@ -106,6 +106,9 @@ const server = http.createServer((req, res) => {
     await send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/index.html#/home' });
     for (let i = 0; i < 60; i++) { const got = await ev("typeof XZ==='object' && !!XZ.data && !!document.querySelector('.cx')"); if (got) break; await sleep(200); }
     await sleep(900);
+    /* 23:00 后首次打开会弹夜间免打扰询问（.confirm），先摘掉免得盖住页签与顶部命中测试。 */
+    await ev("(function(){var n=document.querySelector('.confirm [data-r=\"off\"]'); if(n)n.click(); return 1;})()");
+    await sleep(150);
 
     console.log('\n[B] 面板：段条与切段');
     await ev("XZ.openNotifySettings()");

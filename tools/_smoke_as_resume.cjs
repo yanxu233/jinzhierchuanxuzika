@@ -72,8 +72,11 @@ function getJSON(p) {
     /window\.addEventListener\('focus', function \(\) \{ if \(!document\.hidden\) \{ resumeWeather\(false\); resumeChatClock\(\); \} \}\)/.test(app) &&
     /document\.addEventListener\('resume', function \(\) \{ resumeWeather\(false\); resumeChatClock\(\); \}\)/.test(app));
   ok('源码：补钟 120ms 合并多次事件、隐藏不跑、按 30 秒拍顺序补跑各支主动钟',
-    /chatClockTimer = setTimeout\(function \(\) \{[\s\S]{0,260}if \(document\.hidden\) return;[\s\S]{0,260}XZ\.nightTick/.test(app) &&
-    /\['mailTick', 'dailyTick', 'dailyCardTick', 'dlTick', 'statusTick',[\s\S]{0,280}'asTick', 'watchTick', 'careTick',[\s\S]{0,220}'annivTick', 'glyphTick', 'decoTick', 'callTick'\]/.test(app));
+    app.indexOf('chatClockTimer = setTimeout(function () {') > 0 &&
+    app.indexOf('if (document.hidden && !force) return;') > 0 &&
+    app.indexOf('function resumeChatClockNow(force)') > 0 &&
+    app.indexOf("'asTick', 'watchTick', 'careTick'") > 0 &&
+    app.indexOf("'annivTick', 'glyphTick', 'decoTick', 'callTick'") > 0);
 
   /* ---------- B. 运行期 ---------- */
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);

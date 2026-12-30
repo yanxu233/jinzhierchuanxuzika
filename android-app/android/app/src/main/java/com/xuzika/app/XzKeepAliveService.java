@@ -39,6 +39,17 @@ public class XzKeepAliveService extends Service {
 
     private static final String PREFS = "xzk_keepalive";
     private static final String KEY_WANTED = "wanted";
+    /* 这一次前台服务真正开始的时刻（2026-12-30）：设置页「今天保活时段」按真实
+       起止钟点统计，不拿「页面自己算了多久」充数；服务重建（被杀后自愈 / 用户重开）
+       会刷新它，所以网页读 since 就能分辨「同一段连续保活」还是「断过又接上」。 */
+    private static final String KEY_SINCE = "since";
+
+    static long since(Context ctx) {
+        try { return prefs(ctx).getLong(KEY_SINCE, 0L); } catch (Throwable e) { return 0L; }
+    }
+    private static void setSince(Context ctx, long at) {
+        try { prefs(ctx).edit().putLong(KEY_SINCE, Math.max(0L, at)).apply(); } catch (Throwable ignored) {}
+    }
 
     /* 用户意图的原生影子（网页 settings.keepAlive）。默认开＝跟出厂一致；
        只有网页明确关过才落 false，避免网页还没起来时 App 一进来就不守。 */
@@ -126,6 +137,7 @@ public class XzKeepAliveService extends Service {
     static void stop(Context ctx) {
         XzLog.trace("keepAliveService.stop（网页侧收的）");
         running = false;
+        setSince(ctx, 0L);
         /* 用户主动关掉：两条内部闹钟一起撤，别留着空转（心跳醒来见 wanted=false 也会自己停，
            但先撤干净更省电）。 */
         XzQuickActionReceiver.cancelHeartbeat(ctx);
@@ -165,6 +177,9 @@ public class XzKeepAliveService extends Service {
            文件里没有这行＝服务当时就不在——后台保活失效时先看这里。 */
         XzLog.trace("keepAliveService.onCreate");
         running = true;
+        /* 服务真正起这一刻落真实钟点：这是「今天保活时段」每一段的起点，
+           也用来认出「同一场连续保活」——网页不会凭页面计时猜。 */
+        setSince(this, System.currentTimeMillis());
         createChannel(this);
         startForegroundCompat(buildNotification());
         /* 心跳从这里武装（2026-12-04）：服务只要起来过，15 分钟一拍就自己续上；
@@ -224,6 +239,7 @@ public class XzKeepAliveService extends Service {
            只有这一行没有 stop 行＝被系统拿走的（诊断后台保活用）。 */
         XzLog.trace("keepAliveService.onDestroy");
         running = false;
+        setSince(this, 0L);
         try { if (screenRx != null) unregisterReceiver(screenRx); } catch (Throwable ignored) {}
         screenRx = null;
         /* 用户没关（wanted 还是 true）＝这次是被系统收掉的：3 秒后补一枪，

@@ -47,6 +47,9 @@ function ok(name, cond, extra) {
 
 const mainJava = fs.readFileSync(path.join(ROOT,
   'android-app/android/app/src/main/java/com/xuzika/app/MainActivity.java'), 'utf8');
+const floatJava = fs.readFileSync(path.join(ROOT,
+  'android-app/android/app/src/main/java/com/xuzika/app/XzChatFloat.java'), 'utf8');
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const museCss = fs.readFileSync(path.join(ROOT, 'css/muse.css'), 'utf8');
 const viewsCss = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
 
@@ -56,6 +59,20 @@ const viewsCss = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
   console.log('\nA. 静态守卫');
   ok('A1 APK 开了 wide viewport（尊重 viewport meta）', /setUseWideViewPort\(true\)/.test(mainJava));
   ok('A2 APK 开了 overview 模式（按设备宽度铺满）', /setLoadWithOverviewMode\(true\)/.test(mainJava));
+  /* 2026-12-30（用户：「apk 莫名其妙可以双指放大页面」）：
+     wide viewport 打开后 WebView 的 setSupportZoom 默认 true，双指能把整页放大；
+     主窗、浮窗、viewport meta 三处都得把缩放关掉（textZoom 字体校准不受影响）。 */
+  ok('A2a APK 主窗关了手势缩放 + 内置缩放控件 + 缩放按钮',
+    /setSupportZoom\(false\)/.test(mainJava) &&
+    /setBuiltInZoomControls\(false\)/.test(mainJava) &&
+    /setDisplayZoomControls\(false\)/.test(mainJava));
+  ok('A2b 浮窗 WebView 同口径关了缩放',
+    /ws\.setSupportZoom\(false\)/.test(floatJava) &&
+    /ws\.setBuiltInZoomControls\(false\)/.test(floatJava) &&
+    /ws\.setDisplayZoomControls\(false\)/.test(floatJava));
+  ok('A2c viewport meta 锁住缩放（maximum-scale=1 + user-scalable=no）',
+    /<meta name="viewport" content="[^"]*maximum-scale=1[^"]*user-scalable=no/.test(indexHtml) &&
+    /viewport-fit=cover/.test(indexHtml));
   /* 桌面壳那条媒体查询必须同时认 hover，触屏宽视口不能命中。 */
   const shellMQ = (museCss.match(/@media \(min-width:520px\)[^{]*/) || [''])[0];
   ok('A3 桌面壳媒体查询带 hover:hover', /min-width:520px/.test(shellMQ) && /hover\s*:\s*hover/.test(shellMQ), shellMQ.trim());

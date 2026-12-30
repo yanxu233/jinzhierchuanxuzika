@@ -1102,6 +1102,11 @@ public final class XzChatFloat {
             ws.setDatabaseEnabled(true);
             ws.setMediaPlaybackRequiresUserGesture(false);
             ws.setAllowFileAccess(false);
+            /* 浮窗里同样不让双指把整页放大（2026-12-30，与 MainActivity 同一条）：
+               WebSettings.setSupportZoom 默认 true，只关 builtInZoomControls 挡不住捏合手势。 */
+            ws.setSupportZoom(false);
+            ws.setBuiltInZoomControls(false);
+            ws.setDisplayZoomControls(false);
             try { ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); } catch (Throwable ignored) {}
             /* 浮窗页要接着主页面刚写的档：不走 HTTP 缓存，IDB 本身是实时的。 */
             ws.setCacheMode(WebSettings.LOAD_NO_CACHE);

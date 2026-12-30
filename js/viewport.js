@@ -239,6 +239,12 @@
       if (ime) root.setAttribute('data-ime', '1');
       else root.removeAttribute('data-ime');
     }
+    /* 2026-12-31（iPhone 17 Pro Max · iOS 27.2.1 主屏 PWA：切后台回来整页上移 62px、
+       壁纸与底栏被切掉、拖动点不中）：同族病根是 visualViewport.offsetTop > 0
+       （键盘/聚焦时系统把可视区整块往上推），键盘收起后 kb=0 却还停在那一截。
+       没有输入焦点、也没在捏合放大时，把可视区拉回 0。 */
+    if (!focused && px <= 0 && vv && (Number(vv.offsetTop) || 0) > 0.5 &&
+        !(Number(vv.scale) > 1.05)) recenterSoon(0);
     if (px === last) return;   /* 读数没变就不惊动面板，也不必重画 */
     var was = last;
     last = px;
@@ -454,6 +460,41 @@
     }
   }
 
+  /* 可视区被顶上去的收口（2026-12-31）：
+     与 2026-12-24「设置页数字框把可视区顶上去」同一条路。以前只在 kb>0（键盘补偿在）
+     时拉；iOS 主屏 PWA 切后台回来时键盘早已收起 kb=0，offsetTop 却还停在状态栏
+     那一截（≈62px）——于是 page y=62 映射到屏幕顶端、底部留 62px 空白，整页看着
+     上移、聊天壁纸与底栏被切掉，elementFromPoint / 拖动的点也跟着差一截。
+     口径：scale≈1（不抢用户双指放大）时，把根滚动与 visualViewport.offsetTop
+     一起拉回 0；调用点：resume（visibility/pageshow/focus/xz:resumed）与 measure
+     发现 offsetTop>0 且没有键盘时。有键盘仍只由 pullRootBack 按原节奏拉。 */
+  var recenterT = 0, recenterAt = 0;
+  function recenterNow() {
+    try {
+      var se = document.scrollingElement;
+      if (se && se.scrollTop > 0) se.scrollTop = 0;
+      if (vv && (Number(vv.offsetTop) || 0) > 0.5 &&
+          !(Number(vv.scale) > 1.05) && typeof window.scrollTo === 'function') {
+        window.scrollTo(0, 0);
+      }
+    } catch (e) {}
+  }
+  function recenterSoon(delay) {
+    if (kb > 0) return;             /* 键盘那一路仍走 pullRootBack */
+    if (recenterT) clearTimeout(recenterT);
+    recenterT = setTimeout(function () {
+      recenterT = 0;
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (kb > 0) return;
+          var now = Date.now();
+          if (now - recenterAt < 120) return;
+          recenterAt = now;
+          recenterNow();
+        });
+      });
+    }, delay || 0);
+  }
   function pullRootBack() {
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
@@ -473,6 +514,12 @@
         } catch (e) {}
       });
     });
+  }
+  function onResumeViewport() {
+    recenterSoon(0);
+    schedule();
+    setTimeout(function () { if (kb <= 0) { recenterNow(); schedule(); } }, 180);
+    setTimeout(function () { if (kb <= 0) { recenterNow(); schedule(); } }, 600);
   }
 
   XZ.viewport = {
@@ -511,11 +558,19 @@
         document.addEventListener(name, function (e) { if (nearEditable(e.target)) startTrack(); }, true);
       });
       window.addEventListener('focusout', function () { setTimeout(schedule, 0); });
-      /* 切后台时 rAF 会停摆，回来重开；焦点还在框里就接着跟手。 */
+      /* 切后台时 rAF 会停摆，回来重开；焦点还在框里就接着跟手。回来顺便把
+         被系统顶上去的可视区拉回（2026-12-31 同族病根见 recenterNow 注释）。 */
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) stopTrack();
-        else if (editable(document.activeElement)) startTrack();
+        else {
+          if (editable(document.activeElement)) startTrack();
+          onResumeViewport();
+        }
       });
+      window.addEventListener('pageshow', onResumeViewport);
+      window.addEventListener('focus', onResumeViewport);
+      document.addEventListener('resume', onResumeViewport);
+      document.addEventListener('xz:resumed', onResumeViewport);
       window.addEventListener('orientationchange', function () {
         setTimeout(schedule, 250);
       });
@@ -568,6 +623,12 @@
        第二参数只在量具里传，真机上按 visualViewport 算。 */
     ensureVisible: function (el, visibleBottom) { return ensureVisible(el, visibleBottom); },
     /* 屏幕诊断用：最近一次「有输入焦点」时量到的可视区读数（键盘收起后也读得到）。 */
-    lastFocus: function () { return lastFocus; }
+    lastFocus: function () { return lastFocus; },
+    /* 2026-12-31：回前台/别处补位——把被系统顶上去的可视区拉回（scale≈1 时）。
+       量具钩：真机事件之外也能主动补一发。 */
+    recenter: function () { recenterNow(); },
+    recenterSoon: function (d) { recenterSoon(d || 0); },
+    /* 量具钩：当前 visualViewport.offsetTop（没有 visualViewport 时为 0）。 */
+    vvTop: function () { return vv ? (Number(vv.offsetTop) || 0) : 0; }
   };
 })();

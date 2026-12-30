@@ -155,6 +155,12 @@
          { day:'YYYY-MM-DD', ms, lastAt, nights:[dayKey] }，全局一本。
          ⚠ 同在上面的漏登记之列：不落载时「今天用了多久／最近几晚」永远是空的。 */
       use: { day: '', ms: 0, lastAt: 0, nights: [] },
+      /* 后台保活的真实时间账（2026-12-30）：按自然日分桶，每段记真实起止时刻
+         { days: { 'YYYY-MM-DD': [{ a: 开始ms, b: 最近活着ms, k:'apk'|'web', o: 进行中?1:0 }] } }。
+         不是倒计时、不是「跑了多久」：a/b 都是 Date.now() 的钟点，跨零点按天切开，
+         设置页据此显示「今天保活时段 HH:MM–HH:MM」与真实总时长。
+         ⚠ 在 load 白名单里（漏登记＝刷新即丢）；读写只走 XZ.keepLog。 */
+      keepLog: { days: {} },
       /* 纪念日（2026-11-20，联系人主页右上角「翻日历」里设置）：按人一本，
          { c0: [ { id, name, date:'YYYY-MM-DD' } ] }。只落「叫什么 + 从哪天起」，
          第几天／还有几天现场按今天算（落盘会隔一天差一天）。读写只走
@@ -479,28 +485,31 @@
         pokeProb: 5,
         /* TA 回话的媒体掷签（2026-11-18，言字卡 ATTACH 同口径）：每条回话各掷各的——
            表情包/图片/语音＝整条换成对应真图/语音（字卡库对应类别抽一张，抽不到照常发字）；
-           emoji＝整条换成一张 emoji 卡（文本类）；颜文字＝**附加**，拼在正文后面不抢正文。
-           出厂：表情包 10 · 图片 5 · 语音 5 · emoji 8 · 颜文字 5；全 0＝回话永远是纯字。 */
+           emoji＝整条换成一张 emoji 卡（文本类）；颜文字＝整条换成或**附加**，拼在正文后面不抢正文。
+           出厂：表情包 5 · 图片 3 · 语音 3 · emoji 4 · 整条颜文字 4 · 正文后附颜文字 4；
+           颜文字与 emoji 的默认使用概率一致（2026-12-30 用户口径）；全 0＝回话永远是纯字。 */
         stickerProb: 5,
         imageProb: 3,
         voiceProb: 3,
         emojiProb: 4,
-        /* TA 整条换成一张颜文字卡（2026-12-27，与 emoji 统一）：从「颜文字」类抽一张，
-           大小与 emoji 共用下面的 bigEmojiMode / bigEmojiProb（小气泡或大透明大表情同一套）；
-           0＝从不；按人各记。与「正文后附颜文字」的 kaomojiProb（拼在正文后面）是两码事。 */
+        /* TA 整条换成一张颜文字卡（2026-12-27 加入，2026-12-30 起固定正常气泡）：
+           从「颜文字」类抽一张，与 emoji 同概率（出厂 4%）、同样整条发送，但不进大表情模式——
+           颜文字永远显示成正常消息气泡，不出现超大颜文字。0＝从不；按人各记。
+           与「正文后附颜文字」的 kaomojiProb（拼在正文后面）是两条路，默认同为 4%。 */
         kaoProb: 4,
-        /* TA 发 emoji／颜文字 的大表情概率（2026-12-24 起为 emoji，2026-12-27 统一到颜文字）：
-           掷中 emoji 或颜文字概率、整条换成一张卡后，再按这一格掷一次
+        /* TA 发 emoji 的大表情概率（2026-12-24 加入；2026-12-30 起只作用于 emoji）：
+           掷中 emoji 概率、整条换成一张 emoji 卡后，再按这一格掷一次
            「发成不带气泡的大透明表情（消息标 big:1）」；没掷中＝气泡里的小表情。
            0＝总是小表情、100＝总是大表情。按人各记（byCid 可覆盖）。出厂 30（言字卡同口径）。 */
         bigEmojiProb: 30,
-        /* 联系人发 emoji／颜文字 的模式（2026-12-24 起为 emoji，2026-12-27 统一到颜文字）：
+        /* 联系人发 emoji 的大小模式（2026-12-24 加入；2026-12-30 起只作用于 emoji）：
            prob＝按上面的概率掷（出厂）；big＝总是大表情 / small＝总是小表情——
-           关闭随机，这一位发 emoji 与颜文字固定只用一种。
+           关闭随机，这一位发 emoji 固定只用一种。
            老档缺键＝prob，按人各记（byCid 可覆盖）。 */
         bigEmojiMode: 'prob',
-        /* 正文后附颜文字（拼在正文后面，不抢正文；独立概率，与整条换成颜文字不是同一条路）。 */
-        kaomojiProb: 3,
+        /* 正文后附颜文字（拼在正文后面，不抢正文；独立概率，与整条换成颜文字不是同一条路）。
+           出厂 4% 与 emoji、整条颜文字一致（2026-12-30 用户口径）。 */
+        kaomojiProb: 4,
         /* 图文并发（2026-11-19，言字卡 tsEnabled/tsMin/tsMax 同口径）：TA 的文字气泡
            可以顺带几张表情包／图片，**同一条气泡**发送。先掷「图片概率」、没中再掷
            「表情包概率」，一条只带一种；张数 tsMin~tsMax（1~10，出厂 1~3，
@@ -654,12 +663,14 @@
         /* 反问时换题型（2026-12-04 第六轮；2026-12-27 加评分）：
            text＝改成文字题的概率；sat＝改成评分题的小概率；single＝多选收成单选的优先（文字未命中时）。
            只作用于 TA 问我；我发出去的题不换。on=false＝完全不换。 */
-        askTypes: { on: true, text: 20, sat: 5, single: 25 },
-        /* 答题时换题型（2026-12-24；2026-12-27 加评分）：你发单选题 / 多选题给 TA，
-           TA 作答时按概率换一种题型来答：text＝改成文字题（单选/多选都可能）；
+        askTypes: { on: true, text: 5, sat: 1, single: 5 },
+        /* 答题时换题型（2026-12-24；2026-12-27 加评分；2026-12-30 概率调低）：
+           你发单选题 / 多选题给 TA，TA 作答时按概率换一种题型来答：text＝改成文字题（单选/多选都可能）；
            sat＝改成评分题；multi＝单选题改多选答；single＝多选题收成单选答。
-           只作用于你问 TA 的题（单题卡与问卷都算）；on=false＝完全不换。 */
-        askAnsTypes: { on: true, text: 15, sat: 5, multi: 20, single: 25 },
+           只作用于你问 TA 的题（单题卡与问卷都算）；on=false＝完全不换。
+           2026-12-30 用户：「提问功能联系人改题型的概率太高了」——两套换题型的出厂概率
+           都从 20/5/25、15/5/20/25 降到 5/1/5、5/1/5/5（老档停在旧出厂的由 askTypeProbBoot 挪过来）。 */
+        askAnsTypes: { on: true, text: 5, sat: 1, multi: 5, single: 5 },
         /* 反问的最短间隔（2026-12-04 第四轮）：**默认关**。
            on=true 时，两次「自动反问」之间至少隔 askBackGap 分钟（1~1440，出厂 30）；
            手动「试一个」不受它管。落 settings.byCid[cid]（按人可调）。 */
@@ -777,6 +788,13 @@
         /* 聊天页外观。存的是预设的序号，不是任意色值 ——
            底色与字色成对给，才保证字一定落在够清楚的那一档上。
            null / 缺项＝跟随主题，不写内联变量。 */
+        /* 流畅模式（2026-12-31）：默认开；旧 iPhone / 卡顿时保持开启，关掉恢复完整玻璃与动效。
+           开启后由 html[data-flow=on] 统一关掉全站 backdrop-filter、模糊与大部分动画/过渡。 */
+        flow: true,
+        /* 站内字号（2026-12-31 用户：「网页跟 APK 的站内系统字体大小不一样，设定只能调聊天字体」）：
+           整站界面比例，80~130（默认 100＝原样）；app.js 的 XZ.uiFontApply 写到 body zoom。
+           它与聊天气泡字号（look.ext.fs）各管各的：气泡只在聊天里，这里管全套界面。 */
+        uiFont: 100,
         look: { me: null, ta: null, radius: null, veil: null,
           /* 全站透明玻璃（2026-12-23）：on＝卡片与聊天气泡都走半透玻璃；pct 是
              玻璃面的不透明度（100＝实色，越低越透）。跟着整档走，换联系人不变。 */
@@ -1339,7 +1357,7 @@
          量具 tools/_smoke_dl_lib.cjs 实抓：自添的日程句刷新后不见了。
          dlCustom 是老桶（2026-11-20 起由 dlLib 接手，load 里搬完就摘）。 */
          ['me', 'settings', 'chats', 'xinxun', 'xinxunByCid', 'seen', 'daily', 'dailyLog', 'dailyByCid', 'dailyLogByCid', 'cardSrc', 'player', 'stkFav', 'myStk', 'myPoke',
-           'dailylife', 'dlCustom', 'dlLib', 'dlPreset', 'dlDrawers', 'miscDrawers', 'toy', 'toyPreset', 'gifts', 'giftRecentCats', 'myShopGoods', 'giftStock', 'giftNow', 'wishList', 'myTakeoutGoods', 'giftAutoDay', 'glyphs', 'deco', 'cdDraw', 'boxPool', 'boxes', 'boxArchive', 'cabinet', 'spirit', 'period', 'anniv', 'annivSaidByCid', 'diary', 'calls', 'minimax', 'callAt', 'night', 'callSettingsBy', 'callBoostBy', 'takeout', 'takeoutAuto', 'takeoutNow', 'wishNudgeAt', 'wishAsk', 'wishTaAsk', 'cxReplyAtByCid', 'mailReplyAtByCid', 'mailReplyToByCid', 'voiceDur', 'voiceName', 'groupBh', 'libDrawers', 'askAI', 'askHistGroups', 'use'].forEach(function (k) {
+           'dailylife', 'dlCustom', 'dlLib', 'dlPreset', 'dlDrawers', 'miscDrawers', 'toy', 'toyPreset', 'gifts', 'giftRecentCats', 'myShopGoods', 'giftStock', 'giftNow', 'wishList', 'myTakeoutGoods', 'giftAutoDay', 'glyphs', 'deco', 'cdDraw', 'boxPool', 'boxes', 'boxArchive', 'cabinet', 'spirit', 'period', 'anniv', 'annivSaidByCid', 'diary', 'calls', 'minimax', 'callAt', 'night', 'callSettingsBy', 'callBoostBy', 'takeout', 'takeoutAuto', 'takeoutNow', 'wishNudgeAt', 'wishAsk', 'wishTaAsk', 'cxReplyAtByCid', 'mailReplyAtByCid', 'mailReplyToByCid', 'voiceDur', 'voiceName', 'groupBh', 'libDrawers', 'askAI', 'askHistGroups', 'use', 'keepLog'].forEach(function (k) {
         if (raw[k] === undefined || raw[k] === null) return;
         if (typeof raw[k] === 'object' && !Array.isArray(raw[k]) && d[k] && typeof d[k] === 'object') {
           /* 整包导入是别人的字：__proto__/constructor/prototype 这几枚键不能进
@@ -2035,7 +2053,7 @@
     /* 其余偏高概率再调一档（2026-12-26 用户：「还有其他概率高的吗」）：
        settings 与 byCid 里还停在上一版出厂值的都一次性挪到新默认；自己调过的数不碰。
        引用 30→10、引自己 15→10、撤回 25→8、已读不回 20→10、拍一拍 10→5、
-       媒体整条 表情10→5/图5→3/语音5→3/emoji8→4/颜文字5→3、主动开口 30→10（群 18→8）、
+       媒体整条 表情10→5/图5→3/语音5→3/emoji8→4/颜文字5→4（2026-12-30 再与 emoji 拉平）、主动开口 30→10（群 18→8）、
        主动来信 60→35、回信引用 25→10/提及 30→15、外卖 35→15、敲门 15→6、
        反问 15→8/问卷 10→5/发出时 15→8/闲聊 8→4、状态与日程推聊天 40→20。 */
     (function probTuneBoot() {
@@ -2048,7 +2066,7 @@
         var MAP = {
           quoteProb: [30, 10], quoteSelfProb: [15, 10], rcProb: [25, 8], rnProb: [20, 10],
           pokeProb: [10, 5], stickerProb: [10, 5], imageProb: [5, 3], voiceProb: [5, 3],
-          emojiProb: [8, 4], kaomojiProb: [5, 3],
+          emojiProb: [8, 4], kaomojiProb: [5, 4],
           askBackPct: [15, 8], askSurveyPct: [10, 5], askEchoPct: [15, 8], askChatPct: [8, 4],
           quoteLetterPct: [25, 10], mentionChatPct: [30, 15],
           dlPushPct: [40, 20], statusPushPct: [40, 20]
@@ -2084,6 +2102,75 @@
             if (!o || typeof o !== 'object') return;
             fixScalars(o); fixObjs(o);
           });
+        }
+        if (hit) callFreqPending = true;
+      } catch (e) {}
+    })();
+    /* 颜文字与 emoji 默认概率拉平（2026-12-30 用户：「序字卡的颜文字和emoji应该默认一样的使用概率」）：
+       正文后附颜文字 kaomojiProb 出厂 3 → 4（与 emojiProb / kaoProb 同默认）；老档里已经停在
+       probTuneBoot 旧默认 3 的（settings 与 byCid 两份）一次性挪到 4，用户自己填过别的数的不碰。
+       记号放 localStorage、不进 data（与上面几条迁移同口径）。 */
+    (function kaoProbEqualBoot() {
+      try {
+        var FLAG = 'xz-kao-equal-20261230';
+        if (localStorage.getItem(FLAG)) return;
+        var S = d.settings;
+        if (!S || typeof S !== 'object') return;
+        localStorage.setItem(FLAG, '1');
+        var hit = false;
+        function fixKao(o) {
+          if (!o || typeof o !== 'object') return;
+          if (Object.prototype.hasOwnProperty.call(o, 'kaomojiProb') && Number(o.kaomojiProb) === 3) {
+            o.kaomojiProb = 4; hit = true;
+          }
+        }
+        fixKao(S);
+        var by = S.byCid;
+        if (by && typeof by === 'object') {
+          Object.keys(by).forEach(function (cid) { fixKao(by[cid]); });
+        }
+        if (hit) callFreqPending = true;
+      } catch (e) {}
+    })();
+    /* 换题型两套出厂概率调低（2026-12-30 用户：「提问功能联系人改题型的概率太高了」）：
+       askTypes 20/5/25 → 5/1/5，askAnsTypes 15/5/20/25 → 5/1/5/5；老档（settings 与
+       byCid 两份）里还停在旧出厂整组的才一次性挪到新出厂，自己改过其中任何一格的不碰。
+       记号放 localStorage、不进 data（与 kaoProbEqualBoot 同口径）。 */
+    (function askTypeProbBoot() {
+      try {
+        var FLAG = 'xz-ask-type-lower-20261230';
+        if (localStorage.getItem(FLAG)) return;
+        var S = d.settings;
+        if (!S || typeof S !== 'object') return;
+        localStorage.setItem(FLAG, '1');
+        var hit = false;
+        function isOldTypes(o) {
+          if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+          var hasSat = o.sat !== undefined;
+          return Number(o.text) === 20 && Number(o.single) === 25 &&
+            (!hasSat || Number(o.sat) === 5) && !Object.prototype.hasOwnProperty.call(o, 'multi');
+        }
+        function isOldAnsTypes(o) {
+          if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+          var hasSat = o.sat !== undefined;
+          return Number(o.text) === 15 && Number(o.multi) === 20 && Number(o.single) === 25 &&
+            (!hasSat || Number(o.sat) === 5);
+        }
+        function fixTypes(o) {
+          if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+          if (isOldTypes(o.askTypes)) {
+            o.askTypes = { on: o.askTypes.on !== false, text: 5, sat: 1, single: 5 };
+            hit = true;
+          }
+          if (isOldAnsTypes(o.askAnsTypes)) {
+            o.askAnsTypes = { on: o.askAnsTypes.on !== false, text: 5, sat: 1, multi: 5, single: 5 };
+            hit = true;
+          }
+        }
+        fixTypes(S);
+        var by = S.byCid;
+        if (by && typeof by === 'object') {
+          Object.keys(by).forEach(function (cid) { fixTypes(by[cid]); });
         }
         if (hit) callFreqPending = true;
       } catch (e) {}
@@ -3791,7 +3878,9 @@
     var k = extra.kind || '';
     if (k === 'gift' || k === 'giftbox') return off('gift');
     if (k === 'rp') return off('rp');
-    if (k === 'ask') return off('ask');
+    if (k === 'ask' || k === 'survey') return off('ask');
+    if (k === 'dl') return off('sched');
+    if (k === 'calm' || k === 'invite') return !!(XZ.permOn && !XZ.permOn('calm', c));
     if (k === 'takeout') return off('takeout');
     if (k === 'divine') return off('divine');
     if (k === 'voice') return off('mic');
@@ -7261,26 +7350,29 @@
     }
     return true;
   }
-  /* TA 发 emoji／颜文字 这一条长什么样（2026-12-24 为 emoji，2026-12-27 与颜文字统一）：
-     整条换成一张卡（kind:'sticker'，小气泡里按对应类排版；cat 不传＝emoji），
-     再按 settings.bigEmojiMode / bigEmojiProb（按人各记，emoji 与颜文字共用）定大小：
-       · prob（出厂）＝按 bigEmojiProb（出厂 30）掷一次，掷中带 big:1（无气泡大透明表情），
-         没掷中＝气泡里的小表情／正常颜文字；
-       · big＝总是大表情 / small＝总是小表情（关闭随机，固定只用一种，不耗骰子）。
+  /* TA 发 emoji／颜文字 这一条长什么样（2026-12-24 为 emoji，2026-12-30 起颜文字不再大表情）：
+     整条换成一张卡（kind:'sticker'，按对应类排版；cat 不传＝emoji）。
+     · emoji：按 settings.bigEmojiMode / bigEmojiProb（按人各记）定大小——
+       prob（出厂）＝按 bigEmojiProb（出厂 30）掷一次，掷中带 big:1（无气泡大透明表情），
+       没掷中＝气泡里的小表情；big＝总是大表情 / small＝总是小表情（关闭随机，不耗骰子）。
+     · 颜文字：永远正常消息气泡（不带 big），不参与大小模式（2026-12-30 用户：
+       「不该出现超大颜文字，应该正常显示消息的气泡框」）。
      两条会发 emoji／颜文字 的路（bubbleMedia 回话掷签／mediaReply 空池兜底）共用这一口，
      别各自写一份概率。 */
   function taEmojiMed(t, s, cat) {
     var c = cat || 'emoji';
     var ex = { kind: 'sticker', sticker: t.card };
-    var mode = (s && s.bigEmojiMode === 'big') ? 'big' : ((s && s.bigEmojiMode === 'small') ? 'small' : 'prob');
-    var isBig = false;
-    if (mode === 'big') isBig = true;
-    else if (mode === 'prob') {
-      var v = s && s.bigEmojiProb;
-      var p = v == null ? 30 : Math.max(0, Math.min(100, Math.round(+v || 0)));
-      if (p > 0 && Math.random() * 100 < p) isBig = true;
+    if (c !== '颜文字') {
+      var mode = (s && s.bigEmojiMode === 'big') ? 'big' : ((s && s.bigEmojiMode === 'small') ? 'small' : 'prob');
+      var isBig = false;
+      if (mode === 'big') isBig = true;
+      else if (mode === 'prob') {
+        var v = s && s.bigEmojiProb;
+        var p = v == null ? 30 : Math.max(0, Math.min(100, Math.round(+v || 0)));
+        if (p > 0 && Math.random() * 100 < p) isBig = true;
+      }
+      if (isBig) ex.big = 1;
     }
-    if (isBig) ex.big = 1;
     return { text: t.card, extra: ex, label: t.card, cat: c, card: t.card, book: t.book };
   }
 
@@ -7290,8 +7382,8 @@
        图片   → 整条换成图片（kind:'image' imgKind:'image'，大档 220）
        语音   → 整条换成语音条（kind:'voice'；库里的语音没存时长，秒数现掷只做展示，
                 点开播的是真字节）
-       emoji  → 整条换成一张 emoji 卡（文本类）
-       颜文字 → 整条换成一张颜文字卡（文本类；与 emoji 共用大小模式/大表情概率，正常小气泡或大无气泡）
+       emoji  → 整条换成一张 emoji 卡（文本类；可按大小模式成大表情）
+       颜文字 → 整条换成一张颜文字卡（文本类；固定正常气泡，不出超大颜文字）
        颜文字附加 → 正文不动，后面再拼一张颜文字卡（kaomojiProb，joinCards 口径，拼接符号照常掷）
      三档真图从「表情包/图片/语音」类抽（卡里是 `idb:key` 钥匙，这里剥前缀给推送）；
      两类文本从「emoji/颜文字」类抽。哪档库空着就落空、看下一档——
@@ -7321,26 +7413,26 @@
     var k, t;
     var stkOn = !XZ.featOn || XZ.featOn('sticker');
     var micOn = !XZ.featOn || XZ.featOn('mic');
-    if (stkOn && hit('stickerProb', 10, 'mediaWhole') && (k = mediaOf('表情包')))
+    if (stkOn && hit('stickerProb', 5, 'mediaWhole') && (k = mediaOf('表情包')))
       return { text: '', extra: { kind: 'image', imgKind: 'sticker', media: k.key }, label: '[表情包]',
         cat: '表情包', card: k.card, book: k.book };
-    if (hit('imageProb', 5, 'mediaWhole') && (k = mediaOf('图片')))
+    if (hit('imageProb', 3, 'mediaWhole') && (k = mediaOf('图片')))
       return { text: '', extra: { kind: 'image', imgKind: 'image', media: k.key }, label: '[图片]',
         cat: '图片', card: k.card, book: k.book };
-    if (micOn && hit('voiceProb', 5, 'mediaWhole') && (k = mediaOf('语音'))) {
+    if (micOn && hit('voiceProb', 3, 'mediaWhole') && (k = mediaOf('语音'))) {
       /* 真时长优先（2026-11-30）：库里录的时候记了秒数就用它，
          老档/导入没记的才现掷一个展示值——不再让真语音配假秒数。 */
       var vd = XZ.voiceDurOf(k.card) || (1 + Math.floor(Math.random() * 9));
       return { text: '', extra: { kind: 'voice', media: k.key, dur: vd }, label: '[语音]',
         cat: '语音', card: k.card, book: k.book };
     }
-    if (stkOn && hit('emojiProb', 8, 'mediaWhole') && (t = textOf('emoji')))
+    if (stkOn && hit('emojiProb', 4, 'mediaWhole') && (t = textOf('emoji')))
       return taEmojiMed(t, s);
     /* 整条换成颜文字也是「颜文字」权限的一部分（关掉它＝TA 不再发任何颜文字）：
        原先那枚权限只管正文后附，整条换成若绕过它，关了权限仍会冒出颜文字。 */
     if (stkOn && XZ.permOn('kaomoji', cid) && hit('kaoProb', 4, 'mediaWhole') && (t = textOf('颜文字')))
       return taEmojiMed(t, s, '颜文字');
-    if (hit('kaomojiProb', 5, 'kaomoji') && (t = textOf('颜文字')) && text)
+    if (hit('kaomojiProb', 4, 'kaomoji') && (t = textOf('颜文字')) && text)
       return { text: XZ.joinCards([text, t.card], false, cid), extra: null, label: XZ.joinCards([text, t.card], false, cid),
         cat: '颜文字', card: t.card, book: t.book };
     return null;
@@ -9094,6 +9186,52 @@
   function asGap(cid) {
     var c = XZ.asCfg(cid);
     return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
+  }
+  /* 批量改多位联系人的「TA 主动开口」（2026-12-30，回复设置里的「批量管理」）：
+     只写传入的字段（on / pct / minMin / maxMin / minN / maxN / grpPct），
+     每位没点的字段照旧保留；规整口径与 asCfg 一字不差（min≤max、概率 0~100、
+     间隔 1~1440 分、条数 1~5）。群聊与不存在的 cid 跳过，整批只 save / touch 一次。
+     从关改成开的那几位顺手把下一次钟排到未来（asAt），免得一打开就把旧钟当场兑现。 */
+  XZ.asBatchApply = function (cids, patch) {
+    var list = Array.isArray(cids) ? cids : [];
+    var allowed = { on: 1, pct: 1, minMin: 1, maxMin: 1, minN: 1, maxN: 1, grpPct: 1 };
+    var p = {};
+    Object.keys(patch || {}).forEach(function (k) {
+      if (allowed[k] && patch[k] !== undefined && patch[k] !== null && patch[k] !== '') p[k] = patch[k];
+    });
+    if (!Object.keys(p).length) return 0;
+    var n = 0, now = Date.now(), seen = {};
+    /* 自己按 contacts 建索引：XZ.contact(cid) 找不到会退到第一位联系人，
+       传进一个失效/不存在的 cid 就会误改到第一位头上（量具 B13 钉过）。 */
+    var byId = {};
+    (XZ.contacts ? XZ.contacts() : []).forEach(function (c) { if (c && c.id) byId[c.id] = c; });
+    list.forEach(function (cid) {
+      if (!cid || seen[cid]) return;
+      seen[cid] = 1;
+      var ct = byId[cid];
+      if (!ct || ct.kind === 'group') return;
+      var cur = XZ.asCfg(cid);
+      var wasOn = cur.on !== false;
+      var minMin = p.minMin !== undefined ? mailNum(p.minMin, 1, 1440, cur.minMin) : cur.minMin;
+      var minN = p.minN !== undefined ? mailNum(p.minN, 1, 5, cur.minN) : cur.minN;
+      var next = {
+        on: p.on !== undefined ? !!p.on : wasOn,
+        pct: p.pct !== undefined ? mailNum(p.pct, 0, 100, cur.pct) : cur.pct,
+        minMin: minMin,
+        maxMin: Math.max(minMin, p.maxMin !== undefined ? mailNum(p.maxMin, 1, 1440, cur.maxMin) : cur.maxMin),
+        minN: minN,
+        maxN: Math.max(minN, p.maxN !== undefined ? mailNum(p.maxN, 1, 5, cur.maxN) : cur.maxN),
+        grpPct: p.grpPct !== undefined ? mailNum(p.grpPct, 0, 100, cur.grpPct) : cur.grpPct
+      };
+      XZ.settingPatch(cid, 'asChat', next);
+      if (!wasOn && next.on) {
+        XZ.data.asAt = (XZ.data.asAt && typeof XZ.data.asAt === 'object') ? XZ.data.asAt : {};
+        XZ.data.asAt[cid] = now + asGap(cid);
+      }
+      n++;
+    });
+    if (n) { XZ.save(); XZ.touch(); }
+    return n;
   }
   /* 这一位到点开口时能落进哪些群（言字卡 _asGroupSeats 同口径）：
      他如今还在成员名单里的群才算座位——被移出/群解散了就落不进去。

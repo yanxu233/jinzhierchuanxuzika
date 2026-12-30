@@ -402,7 +402,7 @@ ok('源码：lang.js 不再把 <html lang> 写成 zh-Hant，英文档也不切 l
     await ev(`XZ.closeSheet(); 1`);
     await sleep(250);
     ok('「＋ 新建分组」转英文',
-      (await ev(`(document.querySelector('#libNew')||{}).textContent||''`)).indexOf('+ New group') === 0,
+      (await ev(`(document.querySelector('#libNew')||{}).textContent||''`)).indexOf('New group') === 0,
       JSON.stringify(await ev(`(document.querySelector('#libNew')||{}).textContent||''`)));
     const catTxt = await ev(`[...document.querySelectorAll('#libCats button')].map(b=>b.textContent.trim()).join('|')`);
     ok('分类胶囊整排转英文（不含 emoji 那一枚）',

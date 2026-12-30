@@ -360,9 +360,9 @@
   /* 线：按「这道线是隔开还是描边」分，不按颜色分。
      名字是语义的老毛病——原来 --line/--line-2 是「第几档」，
      新人拿到 --line-2 根本猜不出它是什么线。 */
-  --edge-hair:rgba(32,32,32,.08);      /* 发丝：行与行之间 */
-  --edge-soft:rgba(32,32,32,.05);      /* 更淡：分区 */
-  --edge-line:rgba(32,32,32,.10);      /* 纸上的描边与横线 */
+  --edge-hair:rgba(32,32,32,.06);      /* 发丝：行与行之间 */
+  --edge-soft:rgba(32,32,32,.035);      /* 更淡：分区 */
+  --edge-line:rgba(32,32,32,.075);      /* 纸上的描边与横线 */
   --edge-strong:rgba(32,32,32,.22);    /* 要看清的那几道：题目横线、选中线 */
   --edge-lit:rgba(255,255,255,.72);    /* 亮边：玻璃上的高光 */
   --edge-lit-soft:rgba(255,255,255,.34);
@@ -425,8 +425,8 @@
 
   /* 玻璃参数：muse 那种「一层薄雾压在照片上」的效果，比原来轻。 */
   --glass-blur:blur(18px) saturate(165%);
-  --glass-edge:inset 0 1px 0 rgba(255,255,255,.92),inset 0 0 0 1px rgba(255,255,255,.36);
-  --glass-halo:0 0 0 1px rgba(255,255,255,.22),0 10px 30px rgba(32,32,32,.10);
+  --glass-edge:inset 0 1px 0 rgba(255,255,255,.86);
+  --glass-halo:0 12px 34px rgba(32,32,32,.10);
 }
 
 /* 夜色：同一套结构，只换变量。
@@ -502,9 +502,9 @@ html[data-theme="night"]{
   --shadow-knob:0 1px 3px rgba(0,0,0,.50);
   --shadow-app:0 30px 80px rgba(0,0,0,.50);
   /* 线：暗纸上的线反过来是亮的 */
-  --edge-hair:rgba(255,255,255,.07);
-  --edge-soft:rgba(255,255,255,.05);
-  --edge-line:rgba(255,255,255,.09);
+  --edge-hair:rgba(255,255,255,.05);
+  --edge-soft:rgba(255,255,255,.035);
+  --edge-line:rgba(255,255,255,.065);
   --edge-strong:rgba(255,255,255,.22);
   --edge-lit:rgba(255,255,255,.12);
   --edge-lit-soft:rgba(255,255,255,.10);
@@ -566,8 +566,8 @@ html[data-theme="night"]{
   --img-filter:saturate(.85) brightness(.86) contrast(1.04);
 
   --glass-blur:blur(18px) saturate(140%);
-  --glass-edge:inset 0 1px 0 rgba(255,255,255,.13),inset 0 0 0 1px rgba(255,255,255,.06);
-  --glass-halo:0 0 0 1px rgba(255,255,255,.05),0 12px 34px rgba(0,0,0,.5);
+  --glass-edge:inset 0 1px 0 rgba(255,255,255,.13);
+  --glass-halo:0 14px 36px rgba(0,0,0,.5);
 }
 
 /* ===================== v443 · 不明显的浅灰底（2026-12-15 三改；2026-12-18 灰阶统一） =====================
@@ -589,7 +589,7 @@ html[data-theme="night"]{
   --card:rgba(255,255,255,.72);
   --card-2:rgba(255,255,255,.52);
   --sheet-bg:rgba(250,250,250,.97);
-  --edge-hair:rgba(32,32,32,.08);
+  --edge-hair:rgba(32,32,32,.06);
 }
 
 

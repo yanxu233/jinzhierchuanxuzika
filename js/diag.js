@@ -131,6 +131,60 @@
     return out;
   }
 
+  /* 保活账 / 引擎 / 原生体检（2026-12-30 优化）：报障时一眼看出守了多久、有没有漏拍。 */
+  function keepLogSummary() {
+    return safe(function () {
+      if (!XZ.keepLog || !XZ.keepLog.today) return '无记录';
+      var tl = XZ.keepLog.today();
+      var hist = XZ.keepLog.history ? XZ.keepLog.history() : [];
+      var all = 0, best = 0;
+      hist.forEach(function (d) { all += d.totalMs; if (d.longestMs > best) best = d.longestMs; });
+      var fmt = XZ.keepLog.fmtDur || function (ms) { return Math.round((Number(ms) || 0) / 60000) + ' 分钟'; };
+      return '今日 ' + (tl.count ? (tl.count + ' 段 / ' + fmt(tl.totalMs)) : '无记录') +
+        ' · 近7天 ' + fmt(all) + ' / 最长 ' + fmt(best);
+    }, '?');
+  }
+  function keepEngineSummary() {
+    return safe(function () {
+      if (!XZ.keep || !XZ.keep.state) return '?';
+      var st = XZ.keep.state();
+      var parts = [
+        '开关=' + (st.on ? '开' : '关'),
+        '模式=' + st.mode + '/' + st.effective,
+        '音频=' + (st.audio ? '在播' : '歇着'),
+        '引擎=' + (st.el !== 'none' ? ('audio:' + st.el) : ('WebAudio:' + st.ctx))
+      ];
+      if (st.lastRecover) parts.push('最近自愈=' + stamp(new Date(st.lastRecover)));
+      return parts.join(' · ');
+    }, '?');
+  }
+  function nativeKeepSummary() {
+    return safe(function () {
+      if (!XZ.native || !XZ.native.keepHealth) return '?';
+      var h = XZ.native.keepHealth();
+      if (!h) return '?';
+      var parts = [
+        '服务=' + (h.service ? '在跑' : '没跑'),
+        '电池优化=' + (h.batteryIgnoring === false ? '未放行' : '已放行'),
+        '精确闹钟=' + (h.exactAlarm === false ? '未授权' : '已授权'),
+        '省电模式=' + (h.powerSave === true ? '开' : '关')
+      ];
+      if (h.since) parts.push('since=' + stamp(new Date(h.since)));
+      if (h.lastTick) parts.push('上次心跳=' + stamp(new Date(h.lastTick)));
+      if (h.lastRevive) parts.push('上次自愈=' + stamp(new Date(h.lastRevive)));
+      var now = Date.now();
+      var arr = String(h.tickHistory || '').split(',').map(Number)
+        .filter(function (t) { return isFinite(t) && t > 0 && now - t <= 24 * 3600000; })
+        .sort(function (a, b) { return a - b; });
+      if (arr.length) {
+        var maxGap = 0;
+        for (var i = 1; i < arr.length; i++) maxGap = Math.max(maxGap, arr[i] - arr[i - 1]);
+        parts.push('近24h心跳=' + arr.length + '次' + (arr.length > 1 ? '（最长间隔 ' + Math.round(maxGap / 60000) + ' 分）' : ''));
+      } else parts.push('近24h心跳=无记录');
+      return parts.join(' · ');
+    }, '?');
+  }
+
   function settingsSummary() {
     var s = {};
     try { s = (XZ.data && XZ.data.settings) || {}; } catch (e) {}
@@ -145,7 +199,16 @@
       if (!XZ.apkFloatOn) return '?';
       return XZ.apkFloatOn() ? '开' : '关';
     }, '?'));
-    parts.push('夜间免打扰=' + (s.nightDnd ? '开' : '关'));
+    /* 夜间免打扰的真实状态在 data.night（nightCfg/nightOn），不在 settings.nightDnd——
+       旧写法读一个不存在的键，永远报「关」，用户夜里测「主动开口 100% 也没消息」
+       时正好被这行误导（2026-12-31）。 */
+    parts.push('夜间免打扰=' + safe(function () {
+      if (!XZ.nightCfg) return '?';
+      var n = XZ.nightCfg();
+      var blocking = !!(XZ.nightOn && XZ.nightOn());
+      return (blocking ? '开（此刻拦截中）' : (n.on ? '开（不在夜间窗口）' : '关')) +
+        ' · 模式=' + (n.mode || '?');
+    }, '?'));
     parts.push('监视=' + safe(function () {
       if (!XZ.watchAlways) return '?';
       var cid = XZ.contactId ? XZ.contactId() : '';
@@ -162,6 +225,16 @@
     }, '?'));
     /* 提问二期（2026-12-04）：反问 / 问卷 / 换题型 / 题池与题型库。
        以后报「TA 怎么不问」「题库里的题怎么没被抽到」，看这一行就能定位。 */
+    /* 主动开口摘要（2026-12-31）：报「概率 100% 没消息」时先看这一行——开关、概率、
+       间隔与此刻是否被夜间免打扰拦住，一眼定位。 */
+    parts.push('主动开口=' + safe(function () {
+      if (!XZ.asCfg) return '?';
+      var cid = XZ.contactId ? XZ.contactId() : '';
+      var c = XZ.asCfg(cid);
+      return (c.on ? '' : '关 · ') + c.pct + '% · 隔 ' + c.minMin + '~' + c.maxMin + ' 分 · ' +
+        c.minN + '~' + c.maxN + ' 条' +
+        (XZ.nightOn && XZ.nightOn() ? ' · 夜间免打扰中' : '');
+    }, '?'));
     parts.push('提问=' + safe(function () {
       var cid = XZ.contactId ? XZ.contactId() : '';
       var pool = XZ.askPool ? XZ.askPool(cid).length : '?';
@@ -307,6 +380,8 @@
       ' · 字卡: ' + c.cards + ' · 信件: ' + c.letters);
     L.push('localStorage 占用: ' + bytes(lsBytes()));
     L.push('设置摘要: ' + settingsSummary());
+    L.push('后台保活时段: ' + keepLogSummary());
+    L.push('保活引擎: ' + keepEngineSummary());
     if (na) {
       L.push('');
       L.push('--- APK 原生 ---');
@@ -335,6 +410,7 @@
         (na.safeMode ? ' · ⚠ 安全模式（本次启动跳过了原生桥/保活）' : ''));
       L.push('保活服务: ' + (na.keepAlive ? '在跑' : '没跑') + ' · 连续异常启动: ' + (na.badBoots || 0) +
         ' · 崩溃文件: ' + (na.crashFiles || 0));
+      L.push('保活体检: ' + nativeKeepSummary());
       if (na.bootTail) {
         L.push('启动轨迹（末尾）:');
         String(na.bootTail).split('\n').forEach(function (l) { if (l) L.push('  ' + l); });

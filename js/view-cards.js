@@ -580,8 +580,20 @@
       bodyEl.addEventListener('click', function (e) {
         var act = e.target.closest('[data-lg-act]');
         if (act && bodyEl.contains(act)) { onLgAction(act.dataset.lgAct, act); return; }
+        /* 单卡右侧的「编辑／删除」钮（2026-12-30）：它们住在卡片按钮外面（兄弟节点），
+           不会把按钮里的字算进卡面文字，也不会被卡片的「点整张」吞掉。 */
+        var cact = e.target.closest('[data-cact]');
+        if (cact && bodyEl.contains(cact)) { onCardAct(cact.dataset.cact, +cact.dataset.i); return; }
+        /* 排序态的上移／下移钮（2026-12-31）：一点就换位，不靠拖。 */
+        var mv = e.target.closest('[data-lg-move]');
+        if (mv && bodyEl.contains(mv)) {
+          if (mv.disabled) return;
+          moveByIndex(+mv.dataset.i, mv.dataset.lgMove === 'up' ? -1 : 1);
+          return;
+        }
         var card = e.target.closest('.lib-card,.lib-img,.lib-voice');
         if (!card || !bodyEl.contains(card)) return;
+        if (lg.sort) return;   /* 排序态点卡面不弹改字层，只认 ▲▼ 与把手拖动 */
         if (Date.now() - lg.dragAt < 350) return;
         /* 长按语音条已经开了改名／删除层：抬起手指那一下的 click 不再试听一遍 */
         if (lg.holdAt && Date.now() - lg.holdAt < 700) return;
@@ -654,6 +666,26 @@
       if (typeof onDragMove === 'function') window.addEventListener('pointermove', onDragMove, { passive: false });
       if (typeof onDragUp === 'function') window.addEventListener('pointerup', onDragUp);
       if (typeof onDragCancel === 'function') window.addEventListener('pointercancel', onDragCancel);
+      /* 切后台断了指针流（2026-12-31 用户：「切到后台之后表情包排序拖不动」）：
+         iOS 不一定补 pointercancel，旧 drag/长按计时留着会让松手状态与重画错位；
+         进后台/离页/失焦时当场收掉在拖的那一张与长按计时。 */
+      function cardBgCancel() {
+        if (!bodyEl.isConnected) {
+          document.removeEventListener('visibilitychange', cardDragVis);
+          window.removeEventListener('pagehide', cardBgCancel);
+          window.removeEventListener('blur', cardBgCancel);
+          return;
+        }
+        if (document.hidden) {
+          if (typeof cancelCardDrag === 'function') cancelCardDrag();
+          if (cardHoldT) cancelCardHold();
+          if (holdT) cancelHold();
+        }
+      }
+      function cardDragVis() { cardBgCancel(); }
+      document.addEventListener('visibilitychange', cardDragVis);
+      window.addEventListener('pagehide', cardBgCancel);
+      window.addEventListener('blur', cardBgCancel);
 
       /* 长按语音条＝改名／删除（2026-12-01）：手机没有右键，长按是最短的入口；
          轻点照旧试听。移动超过 8px 或进了排序／多选／查重就取消，不跟滚动抢。 */
@@ -681,8 +713,9 @@
       });
       bodyEl.addEventListener('pointerup', cancelHold);
       bodyEl.addEventListener('pointercancel', cancelHold);
-      /* 长按卡片＝进批量管理（多选）并挑上这一张（2026-12-24）：
-         以前只有组内工具条上那枚「多选」能进，长按文字卡／图片卡毫无反应；
+      /* 长按卡片＝进批量管理（多选）并挑上这一张（2026-12-24）；
+         2026-12-30 用户：「长按单个字卡无法进入批量管理模式」——长按期间手指
+         抖几像素就取消太苛刻，位移阈值放宽到 14px（仍会在翻列表时取消）；
          语音条长按仍是改名／删除（旧口径保留）。桌面右键同一条路。 */
       var cardHoldT = 0, cardHoldX = 0, cardHoldY = 0;
       function cancelCardHold() { if (cardHoldT) { clearTimeout(cardHoldT); cardHoldT = 0; } }
@@ -727,7 +760,7 @@
       });
       bodyEl.addEventListener('pointermove', function (e) {
         if (!cardHoldT) return;
-        if (Math.abs(e.clientX - cardHoldX) > 8 || Math.abs(e.clientY - cardHoldY) > 8) cancelCardHold();
+        if (Math.abs(e.clientX - cardHoldX) > 14 || Math.abs(e.clientY - cardHoldY) > 14) cancelCardHold();
       });
       ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
         bodyEl.addEventListener(t, cancelCardHold);
@@ -866,18 +899,24 @@
         var rows = BOOK_ROWS.filter(function (r) { return sh.live.indexOf(r[0]) >= 0; });
         var blk = BOOK_ROWS.filter(function (r) { return sh.blocked && sh.blocked[r[0]]; })
           .map(function (r) { return r[0]; });
+        var segs = rows.map(function (r) {
+          var isB = !!(sh.blocked && sh.blocked[r[0]]);
+          var v = Math.max(0, Math.min(100, Number(sh.pct[r[0]] || 0)));
+          return '<span class="lb-seg' + (isB ? ' is-blocked' : '') + '" style="width:' + v + '%"></span>';
+        }).join('');
         return '<button class="lib-pctbtn" type="button" id="libBookPctGo" data-live="' + sh.live.join(',') + '"' +
           (blk.length ? ' data-blocked="' + blk.join(',') + '"' : '') + ' ' +
           'aria-label="调整' + XZ.esc(libWhoName()) + '的 TA 取卡概率">' +
           '<span class="lb-k"><b class="lb-k2">TA 取卡</b><i class="lb-who">· ' + XZ.esc(libWhoName()) + '</i></span>' +
-          rows.map(function (r) {
+          '<span class="lb-track" aria-hidden="true">' + segs + '</span>' +
+          '<span class="lb-leg">' + rows.map(function (r) {
             var isB = !!(sh.blocked && sh.blocked[r[0]]);
             return '<span class="lb-v' + (isB ? ' is-blocked' : '') + '"' +
               (isB ? ' title="当前抽屉没装这些卡，TA 现在抽不到"' : '') + '>' +
               '<i>' + scopeShort(r[0]) + '</i> ' + (sh.pct[r[0]] || 0) + '%' +
               (isB ? '<b class="lb-warn" aria-label="当前抽屉没装">!</b>' : '') + '</span>';
-          }).join('') +
-          '<span class="lib-go">改</span></button>';
+          }).join('') + '</span>' +
+          '<span class="lib-go">调整</span></button>';
       }
       /* #libBookPct 挪进滚动区后每次 paintList 重新造，现查现写（搜索态／组详情没有它）。 */
       function paintPct() {
@@ -1527,7 +1566,10 @@
           /* 抽屉里只挑了这组一部分时，行上写明「屉内 N / 共 M 张」，别把整组都算进来。 */
           var dwN = dwOn ? dwCount(dsel, g) : arr.length;
           var cntTxt = (dwOn && dwN < arr.length) ? (dwN + ' / ' + arr.length + ' 张') : (dwN + ' 张');
+          var nm0 = String(g.name == null ? '' : g.name).trim();
+          var tile0 = (Array.from ? Array.from(nm0)[0] : nm0.charAt(0)) || '·';
           return '<button class="lib-brow lib-row' + (g.off ? ' off' : '') + '" type="button" data-g="' + g.id + '">' +
+            '<span class="lib-tile' + (libPins[g.id] ? ' ink' : '') + '" aria-hidden="true">' + XZ.esc(tile0) + '</span>' +
             '<span class="main"><span class="nm">' + XZ.esc(g.name) +
             (libPins[g.id] ? '<em class="tag dim">置顶</em>' : '') +
             (g.ask ? '<em class="tag">可问</em>' : '') +
@@ -1562,7 +1604,7 @@
           '<div class="lib-dwbar" id="libDwBar">' + drawerBarHtml() + '</div>' +
           impBar +
           '<div class="lib-blist lib-list' + (shown.length ? '' : ' is-empty') + '">' +
-          '<button class="lib-new lib-newrow" type="button" id="libNew">＋ 新建分组</button>' +
+          '<button class="lib-new lib-newrow" type="button" id="libNew"><span class="lib-newplus" aria-hidden="true"></span>新建分组</button>' +
           rows + '</div>' +
           (list.length > shown.length
             ? '<button class="pbtn wide lib-more-groups" type="button" id="libMoreGroups">还有 ' +
@@ -1571,7 +1613,8 @@
           '<details class="lib-help"><summary>使用说明</summary>' +
           '<p class="hint lib-hint">下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「管理抽屉」。长按分组可置顶／停用／改书／加抽屉；' +
           '列表排序（默认／名称／张数）与「跨组查重」在右上角 ⋯，导入导出也在 ⋯；' +
-          '组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；' +
+          '组里每张卡右边有「编辑」「删除」钮，点卡片本身也能改字／移出；长按卡片（桌面右键）直接进批量多选：' +
+          '文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；' +
           '组设置里还能整组换类。' +
           '表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。' +
           '联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。</p></details>';
@@ -2285,11 +2328,45 @@
         function offTag(i) {
           return XZ.cardIsOff(g, g.cards[i]) ? '<em class="lib-offtag">已停用</em>' : '';
         }
+        /* 单卡右侧的「编辑／删除」钮（2026-12-30，用户：「单个字卡没有编辑和删除的
+           按钮，长按单个字卡无法进入批量管理模式」）：每张卡都带这两枚小钮，
+           直接改／删，不必先点开整张卡；按钮住在 .lib-card 外的兄弟节点里，
+           卡面文字仍只有句子本身。批量／排序态先收起它们，让出位置。 */
+        var actsOff = lg.select;
+        var actsCompact = isPic(cat) || cat === 'emoji';
+        function acts(v) {
+          if (lg.select) return '';
+          /* 排序态：每张卡右侧给「上移／下移」两枚小钮（2026-12-31 用户：「按排序只有
+             变浅色，没有其他反应」）——编辑删除收起后只是卡片看着变素，手指拖卡片本身
+             还会被浏览器拿去滚列表；改成一眼看得见的 ▲▼，点一下就换位，拖动右上角
+             把手照旧能用。首尾那张对应方向置灰。 */
+          if (lg.sort) {
+            var uIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 14.5 5.5-5.5 5.5 5.5"/></svg>';
+            var nIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>';
+            var lastI = (g.cards || []).length - 1;
+            return '<span class="lib-cacts lib-sortacts">' +
+              '<button class="lib-cact" type="button" data-lg-move="up" data-i="' + v.i + '" aria-label="上移" title="上移"' +
+              (v.i <= 0 ? ' disabled' : '') + '>' + uIco + '</button>' +
+              '<button class="lib-cact" type="button" data-lg-move="down" data-i="' + v.i + '" aria-label="下移" title="下移"' +
+              (v.i >= lastI ? ' disabled' : '') + '>' + nIco + '</button>' +
+              '</span>';
+          }
+          if (actsOff) return '';
+          var eIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5l1-4.2L15.8 5a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.7 18.5l-4.2 1Z"/><path d="m14.2 6.6 3.2 3.2"/></svg>';
+          var dIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9.5 7V5.2c0-.7.6-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M7.4 7l.8 11.2c.1.9.8 1.6 1.7 1.6h4.2c.9 0 1.6-.7 1.7-1.6L16.6 7"/><path d="M10.2 10.6v5.6M13.8 10.6v5.6"/></svg>';
+          return '<span class="lib-cacts">' +
+            '<button class="lib-cact" type="button" data-cact="edit" data-i="' + v.i + '" aria-label="编辑" title="编辑">' + eIco + (actsCompact ? '' : '<span>编辑</span>') + '</button>' +
+            '<button class="lib-cact" type="button" data-cact="del" data-i="' + v.i + '" aria-label="删除" title="删除">' + dIco + (actsCompact ? '' : '<span>删除</span>') + '</button>' +
+            '</span>';
+        }
+        function row(v, inner) {
+          return '<div class="lib-crow' + (lg.select && lg.selected[v.i] ? ' sel' : '') + '">' + inner + acts(v) + '</div>';
+        }
         /* 历史坏账：文字被搬进图／语音组时，以前一律画成 img／语音条，
            图组显示破图、字也没了。现在按文字卡露出来，点开能编辑、能搬走。 */
         function strayCard(v) {
-          return '<button class="lib-card lib-stray' + cls(v.i) + '" type="button" data-i="' + v.i + '">' +
-            grip() + '<span class="tx">' + XZ.esc(v.c) + '</span>' + offTag(v.i) + '</button>';
+          return row(v, '<button class="lib-card lib-stray' + cls(v.i) + '" type="button" data-i="' + v.i + '">' +
+            grip() + '<span class="tx">' + XZ.esc(v.c) + '</span>' + offTag(v.i) + '</button>');
         }
         /* 排序态才给把手：平时不占位，免得每张卡右上角多一枚装饰。 */
         function grip() {
@@ -2298,8 +2375,8 @@
         if (isPic(cat)) {
           return vis.map(function (v) {
             if (!isMediaRef(v.c)) return strayCard(v);
-            return '<button class="lib-img' + cls(v.i) + '" type="button" data-i="' + v.i + '">' +
-              grip() + '<img alt="" data-ref="' + XZ.esc(v.c) + '">' + offTag(v.i) + '</button>';
+            return row(v, '<button class="lib-img' + cls(v.i) + '" type="button" data-i="' + v.i + '">' +
+              grip() + '<img alt="" data-ref="' + XZ.esc(v.c) + '">' + offTag(v.i) + '</button>');
           }).join('');
         }
         if (cat === '语音') {
@@ -2310,15 +2387,15 @@
             var nm = XZ.voiceNameOf(v.c) || ('语音 ' + (v.i + 1));
             /* data-i 与 data-play 并存：播放委托读 play，拖拽/键盘排序读 i。
                只挂 play 的话拖语音会拿到 NaN 下标。 */
-            return '<button class="lib-voice' + cls(v.i) + '" type="button" data-play="' + v.i + '" data-i="' + v.i + '" title="' + XZ.esc(nm) + '">' +
+            return row(v, '<button class="lib-voice' + cls(v.i) + '" type="button" data-play="' + v.i + '" data-i="' + v.i + '" title="' + XZ.esc(nm) + '">' +
               grip() + '<span class="wv">▶</span><span class="wvt">' + XZ.esc(nm) +
-              (dur ? ' · ' + dur.toFixed(1) + 's' : '') + '</span>' + offTag(v.i) + '</button>';
+              (dur ? ' · ' + dur.toFixed(1) + 's' : '') + '</span>' + offTag(v.i) + '</button>');
           }).join('');
         }
         return vis.map(function (v) {
           var n = lg.dupOnly ? '<em class="lib-dupn">' + (lg.dupCount[dupKey(v.c)] || 1) + ' 张一样</em>' : '';
-          return '<button class="lib-card' + cls(v.i) + '" type="button" data-i="' + v.i + '">' +
-            grip() + '<span class="tx">' + XZ.esc(v.c) + '</span>' + n + offTag(v.i) + '</button>';
+          return row(v, '<button class="lib-card' + cls(v.i) + '" type="button" data-i="' + v.i + '">' +
+            grip() + '<span class="tx">' + XZ.esc(v.c) + '</span>' + n + offTag(v.i) + '</button>');
         }).join('');
       }
       /* 往组里新加卡，并把它们挂进当前抽屉（该组在抽屉里是挑单卡状态时，新卡
@@ -2401,8 +2478,8 @@
         var picked = Object.keys(lg.selected).filter(function (i) {
           return lg.selected[i] && (g.cards || [])[+i] !== undefined;
         }).length;
-        var sel = bar.querySelector('[data-lg-act="selall"]');
-        if (sel) sel.textContent = picked ? '全选（' + picked + '）' : '全选';
+        var cntEl = bodyEl.querySelector('#lgSelCount');
+        if (cntEl) cntEl.textContent = String(picked);
         var del = bar.querySelector('[data-lg-act="del"]');
         if (del) del.disabled = !picked;
         var mv = bar.querySelector('[data-lg-act="move"]');
@@ -2559,8 +2636,18 @@
         arr.splice(to, 0, item);
         return XZ.setCardBatch([{ id: g.id, cards: arr }]);
       }
+      function cancelCardDrag() {
+        var d = lg.drag;
+        if (!d) return;
+        if (d.raf) cancelAnimationFrame(d.raf);
+        lg.drag = null;
+        clearDragMarks();
+        try { document.body.classList.remove('lg-dragging'); } catch (err) {}
+        lg.dragAt = Date.now();
+      }
       function startDrag(i, e) {
         if (!XZ.groupById(st.gid)) return;
+        if (lg.drag) cancelCardDrag();   /* 上一次拖被切后台打断的残留先收掉（2026-12-31） */
         lg.drag = { from: i, to: i, raf: 0 };
         var card = dragCardAt(i);
         if (card) card.classList.add('lgdragging');
@@ -2569,6 +2656,7 @@
       function onDragMove(e) {
         var d = lg.drag;
         if (!d) return;
+        if (document.hidden) { cancelCardDrag(); return; }
         if (e.cancelable) e.preventDefault();
         /* 每帧最多命中一次：指针事件比帧密，别每发都做 elementFromPoint。 */
         if (d.raf) return;
@@ -2604,13 +2692,7 @@
         }
       }
       function onDragCancel() {
-        var d = lg.drag;
-        if (!d) return;
-        if (d.raf) cancelAnimationFrame(d.raf);
-        lg.drag = null;
-        clearDragMarks();
-        try { document.body.classList.remove('lg-dragging'); } catch (err) {}
-        lg.dragAt = Date.now();
+        cancelCardDrag();
       }
       function moveByKeyboard(i, dir) {
         var g = XZ.groupById(st.gid);
@@ -2621,6 +2703,20 @@
         paint();
         var el = dragCardAt(to);
         if (el) { try { el.focus({ preventScroll: true }); } catch (err) {} }
+      }
+      /* 排序态的 ▲▼ 钮：一次挪一位，保住滚动位置（整组重画回来别跳回顶上）。 */
+      function moveByIndex(i, dir) {
+        var g = XZ.groupById(st.gid);
+        if (!g) return;
+        var to = i + dir;
+        if (to < 0 || to >= (g.cards || []).length) return;
+        if (!reorderCards(g, i, to)) return;
+        var top = bodyEl.scrollTop;
+        paint();
+        bodyEl.scrollTop = top;
+        requestAnimationFrame(function () { if (st.gid) bodyEl.scrollTop = top; });
+        setTimeout(function () { if (st.gid) bodyEl.scrollTop = top; }, 60);
+        XZ.haptic && XZ.haptic(6);
       }
       /* ---------- 撤销（2026-12-03） ----------
          删卡／删组／移出都是立刻落库，年轮快照离得太远；在 toast 上留 6.5 秒
@@ -2998,25 +3094,45 @@
         calcDup(g);   /* 每次进组重算查重账，卡增删后不失效 */
         /* 组内搜索常驻、多选与查重的操作条只在对应态出现——三个按钮同一行，
            全是 data-lg-act 委托，局部重绘后不用重新绑。 */
-        var barHtml =
-          '<div class="lib-lgbar">' +
-          '<div class="lib-lgfind">' +
-          '<input class="input" type="search" id="lgFind" placeholder="只在这一组里找" aria-label="组内搜索" value="' + XZ.esc(lg.q) + '" autocomplete="off">' +
-          '<button type="button" id="lgFindClear" aria-label="清空组内搜索"' + (lg.q ? '' : ' hidden') + '>' + XZ.icon.close + '</button>' +
-          '</div>' +
-          '<div class="lib-lgacts">' +
-          '<button type="button" data-lg-act="multi"' + (lg.select ? ' class="on"' : '') + '>' + (lg.select ? '完成' : '多选') + '</button>' +
-          (lg.select ? '<button type="button" data-lg-act="selall">全选</button>' +
-            '<button type="button" data-lg-act="cardoff">停用</button>' +
-            '<button type="button" data-lg-act="cardon">恢复</button>' +
-            '<button type="button" data-lg-act="del" class="danger">删除</button>' +
-            '<button type="button" data-lg-act="move">移出</button>' +
-            '<button type="button" data-lg-act="copy">复制</button>' : '') +
-          '<button type="button" data-lg-act="dup"' + (lg.dupOnly ? ' class="on"' : '') + '>' + (lg.dupOnly ? '退出' : '查重') + '</button>' +
-          '<button type="button" data-lg-act="offonly"' + (lg.offOnly ? ' class="on"' : '') + '>' + (lg.offOnly ? '看全部' : '只看停用') + '</button>' +
-          '<button type="button" data-lg-act="sort"' + (lg.sort ? ' class="on"' : '') + '>' + (lg.sort ? '完成' : '排序') + '</button>' +
-          (lg.dupOnly && lg.dupN ? '<button type="button" data-lg-act="mergdup">并掉 ' + lg.dupN + ' 张</button>' : '') +
-          '</div></div>';
+        var barHtml = lg.select
+          ? '<div class="lib-batchbar">' +
+            '<div class="lib-batchinfo"><b>已选 <span id="lgSelCount">0</span> 张</b><span>轻点卡片勾选</span></div>' +
+            '<div class="lib-batchact">' +
+            '<button type="button" class="lib-batchlink" data-lg-act="selall">全选</button>' +
+            '<button type="button" class="lib-batchdone on" data-lg-act="multi">完成</button>' +
+            '</div></div>'
+          : '<div class="lib-lgbar">' +
+            '<div class="lib-lgfind">' +
+            '<input class="input" type="search" id="lgFind" placeholder="只在这一组里找" aria-label="组内搜索" value="' + XZ.esc(lg.q) + '" autocomplete="off">' +
+            '<button type="button" id="lgFindClear" aria-label="清空组内搜索"' + (lg.q ? '' : ' hidden') + '>' + XZ.icon.close + '</button>' +
+            '</div>' +
+            '<div class="lib-lgacts">' +
+            '<button type="button" data-lg-act="multi">多选</button>' +
+            '<button type="button" data-lg-act="dup"' + (lg.dupOnly ? ' class="on"' : '') + '>' + (lg.dupOnly ? '退出' : '查重') + '</button>' +
+            '<button type="button" data-lg-act="offonly"' + (lg.offOnly ? ' class="on"' : '') + '>' + (lg.offOnly ? '看全部' : '只看停用') + '</button>' +
+            '<button type="button" data-lg-act="sort"' + (lg.sort ? ' class="on"' : '') + '>' + (lg.sort ? '完成' : '排序') + '</button>' +
+            (lg.dupOnly && lg.dupN ? '<button type="button" data-lg-act="mergdup">并掉 ' + lg.dupN + ' 张</button>' : '') +
+            '</div></div>';
+        var tipsHtml = lg.select ? '' :
+          (lg.sort
+            ? '<div class="lib-tips" aria-hidden="true">' +
+              '<span>排序中：点卡片右侧 ▲▼ 上移下移，或按住右上角把手拖动</span>' +
+              '<span>排好点上方「完成」退出排序</span>' +
+              '</div>'
+            : '<div class="lib-tips" aria-hidden="true">' +
+              '<span>点卡片：改字 · 移出 · 复制 · 停用</span>' +
+              '<span>长按卡片：直接进入批量多选</span>' +
+              '</div>');
+        var dockHtml = lg.select
+          ? '<div class="lib-lgacts lib-batchdock" id="lgBatchDock">' +
+            '<button type="button" data-lg-act="selall"><span class="lib-dock-ic"></span>全选</button>' +
+            '<button type="button" data-lg-act="cardoff"><span class="lib-dock-ic"></span>停用</button>' +
+            '<button type="button" data-lg-act="cardon"><span class="lib-dock-ic"></span>恢复</button>' +
+            '<button type="button" data-lg-act="move"><span class="lib-dock-ic"></span>移出</button>' +
+            '<button type="button" data-lg-act="copy"><span class="lib-dock-ic"></span>复制</button>' +
+            '<button type="button" data-lg-act="del" class="danger"><span class="lib-dock-ic"></span>删除</button>' +
+            '</div>'
+          : '';
         /* 当前抽屉只装了这组一部分时的横幅：默认只看抽屉里那几张，可一键看整组。 */
         var dselG = scopeOf(g) === st.scope ? drawerSel(st.scope) : null;
         var dwPart = !!(dselG && dselG.scoped && !dselG.groups[g.id] && dselG.byG[g.id]);
@@ -3045,9 +3161,11 @@
           (cat === '拍一拍' ? pkFmtRowHtml(g, 'lgPkFmt') : '') +
           barHtml +
           dwBar +
-          '<div class="lib-cards' + (lg.sort ? ' sorting' : '') + '" data-cat="' + XZ.esc(cat) + '">' +
+          '<div class="lib-cards' + (lg.sort ? ' sorting' : '') + (lg.select ? ' selecting' : '') + '" data-cat="' + XZ.esc(cat) + '">' +
           cardsStamp(g) + cardListHtml(g) + '</div>' +
-          addZoneHtml(g);
+          tipsHtml +
+          (lg.select ? '' : addZoneHtml(g)) +
+          dockHtml;
 
         fillMedia();
         updateLgBar(g);
@@ -3548,6 +3666,44 @@
           });
       }
 
+      /* ---------- 单卡右侧的「编辑／删除」钮（2026-12-30） ----------
+         按钮在组内卡片右上/右侧，点编辑＝开这一张的改字／看图／改名层，
+         点删除＝先确认再删（带 6.5 秒撤销）。图／语音这类带字节的卡按 ref 走
+         openMedia（重命名／看图／删除都在那里），文字类三组走 openCard。 */
+      function onCardAct(act, idx) {
+        var g = XZ.groupById(st.gid);
+        if (!g || !isFinite(idx) || idx < 0) return;
+        var card = (g.cards || [])[idx];
+        if (card === undefined) return;
+        var cat = g.category;
+        var media = (isPic(cat) || cat === '语音') && isMediaRef(card);
+        if (act === 'edit') {
+          if (media) openMedia(g, idx);
+          else openCard(g, idx);
+          return;
+        }
+        if (act !== 'del') return;
+        var isVoice = cat === '语音' && media;
+        var isImg = (isPic(cat) && media) || cat === 'emoji';
+        XZ.confirm({
+          title: isVoice ? '删掉这一条语音' : (isImg ? '删掉这一张' : '删掉这一句'),
+          body: media ? '从这一组里拿掉，本机存的字节也一起清掉。' : '这一句会从这一组里没了，收不回来。',
+          okText: '删掉', danger: true
+        }).then(function (yes) {
+          if (!yes) return;
+          var cur = XZ.groupById(st.gid);
+          if (!cur) return;
+          var at = idx;
+          if ((cur.cards || [])[at] !== card) at = (cur.cards || []).indexOf(card);
+          if (at < 0) return;
+          var before = cardsSnap(cur.id);
+          XZ.delCard(cur.id, at);
+          undoToast(isVoice ? '删掉了这一条语音' : (isImg ? '删掉了这一张' : '删掉了这一句'), function () {
+            return restoreCards([before]);
+          });
+        });
+      }
+
       /* ---------- 点一句：改它、复制它、搬去别组，或者删它 ---------- */
       function openCard(g, idx) {
         var old = (g.cards || [])[idx] || '';
@@ -3640,6 +3796,8 @@
         searchEl.hidden = !!st.gid || !searchOpen;
         /* 搜索不看分类（结果跨分类、按范围和抽屉筛），分类页签在搜索态先收起。 */
         if (catsEl) catsEl.hidden = !!st.q;
+        var enteringGroup = !!(st.gid && st.gid !== lastGid);
+        var focusPick = st.focus != null;
         if (st.gid !== lastGid) {
           lastGid = st.gid;
           lg.q = '';
@@ -3651,9 +3809,20 @@
         }
         if (st.gid) paintGroup();
         else paintList();
+        /* 进分组从这一组的开头看（2026-12-31 用户：「点进分组后，列表会停在中间，
+           不是从开头显示」）：列表与组详情共用同一只外层滚动容器；列表滑到深处再
+           点进组，innerHTML 换掉后浏览器仍记着旧 scrollTop，新组就停在中段。正常进组
+           归零（rAF＋80ms 双补，压过 scroll anchoring）；从搜索结果点进来带了 st.focus
+           的留给 paintGroup 的 scrollIntoView 去定位那张卡。 */
+        if (enteringGroup && !focusPick) {
+          bodyEl.scrollTop = 0;
+          requestAnimationFrame(function () { if (st.gid) bodyEl.scrollTop = 0; });
+          setTimeout(function () { if (st.gid) bodyEl.scrollTop = 0; }, 80);
+        }
         /* 组详情：让「写一句」无论内容多短都落在视口底（见 v240 的 flex 口径）。
            列表页不加这个类，照旧是普通文档流。 */
         bodyEl.classList.toggle('lib-body--group', !!st.gid);
+        bodyEl.classList.toggle('lib-body--selecting', !!(st.gid && lg.select));
       }
 
       /* ---------- 新建分组 ---------- */
@@ -3977,6 +4146,9 @@
             : '序字卡导出的那份 JSON，整份贴进来…') + '"></textarea></label>' +
           '<button class="pbtn wide" type="button" id="imGo">读进来</button>' +
           '<div class="lib-sum" id="imSum"></div>' +
+          '<div class="im-ownbox" id="imOwnBox" hidden>' +
+          '<span class="k">专属字卡绑给谁<small>别的站导出的专属分组默认落给这一位；可改，别的人不会混进来</small></span>' +
+          '<select class="input" id="imOwnSel" aria-label="专属字卡绑给谁"></select></div>' +
           '<div class="lib-prev" id="imPrev"></div>' +
           '<div class="lib-acts" id="imAct"></div>' +
           '<div class="lib-altrow"><button class="lib-altbtn" type="button" id="imAlt">' +
@@ -4006,7 +4178,55 @@
             /* 预览筛选（2026-12-04）：大包（mochi 预设 300+ 组）不该靠一路滚。
                imBook：''＝待定（裸库还没选书）；'all'＝全部。imCat：'all'＝全部类别。 */
             var imQ = '', imBook = 'all', imCat = 'all';
+            /* 外部包（言字卡/mochi/别家）的专属分组绑给谁（2026-12-31 用户：「从言字卡
+               导出的专属字卡，导入序字卡分组会绑错其他人」）：以前一律 silent 落给
+               libWho()（当前会话那位，往往正是「其他人」）。现在在导入页明示并可选；
+               文件自带的归属若正好是这里的一位单聊联系人，按它走，其余落所选这位。 */
+            var imOwner = '', imResNow = null;
+            function imOwnerExists(id) {
+              if (!id) return false;
+              var cs = XZ.contacts() || [];
+              for (var i = 0; i < cs.length; i++) {
+                if (cs[i] && cs[i].kind !== 'group' && cs[i].id === id) return true;
+              }
+              return false;
+            }
+            function imOwnerCid() { return imOwnerExists(imOwner) ? imOwner : libWho(); }
+            function imAliasOwner(g) {
+              /* 逐组改选（2026-12-31 二改）：g._importOwner 是预览里这一组单独选的
+                 联系人；没有就按文件自带归属（认得出才用），否则落全局所选。 */
+              if (g && g._importOwner && imOwnerExists(g._importOwner)) return g._importOwner;
+              return (g && g.contactId && imOwnerExists(g.contactId)) ? g.contactId : imOwnerCid();
+            }
+            function imPaintOwner(res) {
+              var box = bd.querySelector('#imOwnBox');
+              if (!box) return;
+              var show = !!(res && res.kind !== 'xuzika' &&
+                (((res.groups && res.groups.own && res.groups.own.length) || 0) > 0 || res.needScope));
+              box.hidden = !show;
+              if (!show) return;
+              var sel = bd.querySelector('#imOwnSel');
+              if (!sel) return;
+              var cur = imOwnerCid();
+              var list = (XZ.contacts() || []).filter(function (c) { return c && c.kind !== 'group'; });
+              sel.innerHTML = list.map(function (c) {
+                return '<option value="' + XZ.esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' +
+                  XZ.esc(c.name || '未命名') + '</option>';
+              }).join('');
+              if (!list.length) sel.innerHTML = '<option value="">（还没有联系人）</option>';
+            }
             ta.addEventListener('input', function () { fileText = ''; fileDocx = null; imParts = null; showGo(); });
+            var ownSelEl = bd.querySelector('#imOwnSel');
+            if (ownSelEl) ownSelEl.addEventListener('change', function () {
+              imOwner = ownSelEl.value || '';
+              /* 全局下拉改选＝把各组的单独改选清掉，整批跟着新的默认走。 */
+              imList.forEach(function (e) {
+                if (e.g && e.scope === 'own') {
+                  try { delete e.g._importOwner; } catch (x) { e.g._importOwner = ''; }
+                }
+              });
+              if (imResNow) renderPrev(imResNow);
+            });
 
             /* 把这一批卷并进这份备份的账里（同名同总数才并；换一份备份就重来），
                返回 { total, got:[卷号], miss:[卷号], size, list:[File…] }。 */
@@ -4132,8 +4352,8 @@
               if (!scope) return null;
               var owner = '';
               if (scope === 'own') {
-                var keep = g.contactId && XZ.contacts().some(function (c) { return c && c.id === g.contactId; });
-                owner = keep ? g.contactId : libWho();
+                if (g._importOwner && imOwnerExists(g._importOwner)) owner = g._importOwner;
+                else owner = (g.contactId && imOwnerExists(g.contactId)) ? g.contactId : imOwnerCid();
               }
               var hit = null;
               XZ.groups().forEach(function (x) {
@@ -4227,12 +4447,24 @@
                 var mark = !e.scope ? '落哪本由下面定'
                   : (hit ? (imConflict === 'skip' ? '同名 · 跳过'
                     : (imConflict === 'replace' ? '同名 · 替换' : '同名 · 合并')) : '新建');
+                /* 专属组逐组选绑给谁（2026-12-31 二改）：一组一个下拉，默认跟全局所选
+                   （认得出文件归属的按文件）；改哪组只动哪组，去导入时按组各走各的。 */
+                var bindTxt = '';
+                if (e.scope === 'own' && res.kind !== 'xuzika') {
+                  var toId = imAliasOwner(e.g);
+                  var cs = (XZ.contacts() || []).filter(function (c) { return c && c.kind !== 'group'; });
+                  bindTxt = ' · <select class="lib-xd-target im-row-own" data-imrowowner="' + e.idx + '" aria-label="专属组绑给谁">' +
+                    cs.map(function (c) {
+                      return '<option value="' + XZ.esc(c.id) + '"' + (c.id === toId ? ' selected' : '') + '>' +
+                        '绑给 ' + XZ.esc(c.name || '未命名') + '</option>';
+                    }).join('') + '</select>';
+                }
                 return '<label class="xp-row" data-pi="' + e.idx + '">' +
                   '<input type="checkbox" class="xp-ck" data-imck="' + e.idx + '"' +
                   (imSel[e.idx] === false ? '' : ' checked') + ' aria-label="导入「' + XZ.esc(e.g.name) + '」">' +
                   '<span class="xp-k">' + XZ.esc(e.g.name) +
                   '<small>' + (e.scope ? scopeLabel(e.scope) + ' · ' : '') +
-                  XZ.esc(e.g.category) + ' · ' + (e.g.cards || []).length + ' 张 · ' + mark + '</small></span></label>';
+                  XZ.esc(e.g.category) + ' · ' + (e.g.cards || []).length + ' 张 · ' + mark + bindTxt + '</small></span></label>';
               }).join('');
               if (!vis.length) rows = '<div class="lib-bempty">没有符合筛选的组。</div>';
               listEl.innerHTML = rows;
@@ -4250,11 +4482,23 @@
                   imUpdateSum();
                 });
               });
+              /* 逐组绑定下拉：改这一组只动这一组（挂在 res 的组对象上，doImport 按组读）。 */
+              listEl.querySelectorAll('[data-imrowowner]').forEach(function (sl) {
+                sl.addEventListener('change', function () {
+                  var idx = +sl.dataset.imrowowner;
+                  var e = imList.filter(function (x) { return x.idx === idx; })[0];
+                  if (!e || !e.g) return;
+                  e.g._importOwner = sl.value;
+                  if (imResNow) imPaintRows(imResNow);
+                });
+              });
               imUpdateSum();
             }
             function renderPrev(res) {
               var box = bd.querySelector('#imPrev');
               if (!box) return;
+              imResNow = res;
+              imPaintOwner(res);
               if (!imList.length) { box.innerHTML = ''; return; }
               /* 外壳只搭一次：搜索框与 chips 不进 innerHTML，输入法与光标才不会被重画打断。 */
               if (!box.querySelector('#imPrevList')) {
@@ -4361,6 +4605,8 @@
             }
 
             function analyze() {
+              imResNow = null;
+              imPaintOwner(null);
               var res = fileDocx;
               var text = fileDocx ? '' : (fileText || ta.value).trim();
               hideGo();
@@ -4488,16 +4734,34 @@
 
             function doImport(res, mode, btn, opts) {
               opts = opts || {};
-              var list = [], cid = libWho();
+              var list = [], cid = imOwnerCid();
+              /* 专属归属（2026-12-31）：自家包原样保留每组的 contactId（merge 里
+                 preserveOwners 只认现存联系人）；外部包若带的编号正好是这里的单聊
+                 联系人就用它，否则落「专属字卡绑给谁」所选那位，不再 silent 用当前会话。 */
+              function ownOwnerOf(g) {
+                if (res.kind === 'xuzika') return g.contactId || '';
+                if (g && g._importOwner && imOwnerExists(g._importOwner)) return g._importOwner;
+                /* 裸库的 fromLib 会重建一组对象：按组名+分类找回预览里逐组选的绑定。 */
+                if (g && res.needScope) {
+                  for (var k = 0; k < imList.length; k++) {
+                    var e = imList[k];
+                    if (e.g && e.g.name === g.name && e.g.category === g.category &&
+                        e.g._importOwner && imOwnerExists(e.g._importOwner)) return e.g._importOwner;
+                  }
+                }
+                return imAliasOwner(g);
+              }
               if (res.needScope) {
                 var got = XZ.io.fromLib(res.lib, mode === 'own' ? 'own' : 'public');
                 res.skipped = got.skipped;
                 list = got.groups.map(function (g) {
-                  return { name: g.name, category: g.category, scope: mode, contactId: cid, cards: g.cards, ask: false };
+                  return { name: g.name, category: g.category, scope: mode,
+                    contactId: mode === 'own' ? ownOwnerOf(g) : '', cards: g.cards, ask: false };
                 });
               } else if (mode === 'public' || mode === 'mass' || mode === 'own') {
                 list = (res.groups[mode] || []).map(function (g) {
-                  return { name: g.name, category: g.category, scope: mode, contactId: cid, cards: g.cards, ask: g.ask };
+                  return { name: g.name, category: g.category, scope: mode,
+                    contactId: mode === 'own' ? ownOwnerOf(g) : '', cards: g.cards, ask: g.ask };
                 });
               } else {
                 list = res.groups.public.concat(res.groups.mass || [], res.groups.own).map(function (g) {
@@ -4505,7 +4769,7 @@
                   return {
                     name: g.name, category: g.category,
                     scope: sc,
-                    contactId: sc === 'own' ? (g.contactId || cid) : '',
+                    contactId: sc === 'own' ? ownOwnerOf(g) : '',
                     cards: g.cards, ask: g.ask,
                     offCards: g.offCards || [], offFor: g.offFor || []
                   };
@@ -4541,6 +4805,8 @@
                 var r = XZ.io.merge(list, {
                   contactId: cid,
                   preserveOwners: res.kind === 'xuzika',
+                  /* external 包：list 里未识别归属的专属组已填成所选联系人，若还带
+                     别站编号 merge 只看 preserveOwners=false 会落 contactId（所选）。 */
                   conflict: imConflict,
                   onProgress: function (d, t) {
                     if (btn) btn.textContent = '存图 ' + d + '/' + t;
@@ -5512,7 +5778,9 @@
          其余全部从各自的组里拿掉；写库走 XZ.setCardBatch 一处，撤销走 undoToast。
          图片/语音/表情包的字节钥匙不参与（它们不是「一句话」，同钥匙多半是正常引用）。 */
       function openCrossDup() {
-        var allBooks = false, q = '', shown = 100, picked = {};
+        /* target[k]＝这一句合并后留在哪一组（2026-12-31 用户：「选合并的那个按钮，可以
+           选择合并去哪个组，而不是按了就盲去」）。默认第一处所在组，行内下拉可改。 */
+        var allBooks = false, q = '', shown = 100, picked = {}, target = {};
         var entries = [], byKey = {};
 
         function build() {
@@ -5563,20 +5831,36 @@
               '</div>';
           } else {
             listEl.innerHTML = list.slice(0, shown).map(function (e) {
-              var seen = {}, bits = [], first = null;
+              var seen = {}, bits = [], groups = [], tg = target[e.k] || '';
               e.occ.forEach(function (o) {
-                if (!first) first = o;
-                if (seen[o.g.id]) return;
-                seen[o.g.id] = 1;
-                bits.push((o === first ? '留：' : '') + '「' + XZ.esc(o.g.name) + '」' +
-                  (allBooks && scopeOf(o.g) !== st.scope ? '（' + scopeShort(scopeOf(o.g)) + '）' : '') +
-                  (o.g.off ? '· 停用' : ''));
+                if (!seen[o.g.id]) {
+                  seen[o.g.id] = 1;
+                  groups.push(o.g);
+                  bits.push('「' + XZ.esc(o.g.name) + '」' +
+                    (allBooks && scopeOf(o.g) !== st.scope ? '（' + scopeShort(scopeOf(o.g)) + '）' : '') +
+                    (o.g.off ? '· 停用' : ''));
+                }
               });
+              if (!groups.some(function (g) { return g.id === tg; })) tg = groups[0] ? groups[0].id : '';
+              /* 行内「留：」跟着目标组走：选哪一组、哪一组前面挂「留：」 */
+              var ops = groups.map(function (g) {
+                return (g.id === tg ? '留：' : '') + '「' + XZ.esc(g.name) + '」' +
+                  (allBooks && scopeOf(g) !== st.scope ? '（' + scopeShort(scopeOf(g)) + '）' : '') +
+                  (g.off ? '· 停用' : '');
+              });
+              var sel = groups.length > 1
+                ? '<select class="lib-xd-target" data-xdt="' + e.k + '" aria-label="合并到哪一组">' +
+                  groups.map(function (g) {
+                    return '<option value="' + XZ.esc(g.id) + '"' + (g.id === tg ? ' selected' : '') + '>' +
+                      '合并到「' + XZ.esc(g.name) + '」' +
+                      (allBooks && scopeOf(g) !== st.scope ? '（' + scopeShort(scopeOf(g)) + '）' : '') + '</option>';
+                  }).join('') + '</select>'
+                : '';
               return '<label class="xp-row lib-xd-row" data-xd="' + e.k + '">' +
                 '<input type="checkbox" class="xp-ck" data-xdck="' + e.k + '"' +
                 (picked[e.k] ? ' checked' : '') + ' aria-label="选中重复句">' +
                 '<span class="xp-k"><span class="lib-xd-tx" title="' + XZ.esc(e.text) + '">' + XZ.esc(e.text) + '</span>' +
-                '<small>' + e.occ.length + ' 处 · ' + e.ng + ' 组 · ' + bits.join(' · ') + '</small></span></label>';
+                '<small>' + e.occ.length + ' 处 · ' + e.ng + ' 组 · ' + ops.join(' · ') + '</small>' + sel + '</span></label>';
             }).join('');
           }
           var moreEl = bd.querySelector('#xdMoreWrap');
@@ -5591,6 +5875,14 @@
             c.addEventListener('change', function () {
               if (c.checked) picked[c.dataset.xdck] = 1;
               else delete picked[c.dataset.xdck];
+              draw(bd);
+            });
+          });
+          /* 目标组下拉：改完只重画「留：」标记，不丢输入焦点外的状态。 */
+          listEl.querySelectorAll('[data-xdt]').forEach(function (s) {
+            s.addEventListener('click', function (e) { e.stopPropagation(); });
+            s.addEventListener('change', function () {
+              target[s.dataset.xdt] = s.value;
               draw(bd);
             });
           });
@@ -5610,8 +5902,7 @@
         }
 
         var html =
-          '<p class="hint">跨组的同一句话在这里列出来；每一句只留<b>第一处</b>（看行内「留：」），' +
-          '其余从各自的组里拿掉。只查文字卡，图片/语音/表情包的字节钥匙不参与。</p>' +
+          '<p class="hint">跨组的同一句话在这里列出来；每一句默认留<b>第一处</b>，行内「合并到」下拉可以改留在哪一组，其余从各自的组里拿掉。只查文字卡，图片/语音/表情包的字节钥匙不参与。</p>' +
           '<div class="seg lib-dwsmode" id="xdBooks">' +
           '<button type="button" data-xdb="one" class="on">只查这本</button>' +
           '<button type="button" data-xdb="all">三本一起</button></div>' +
@@ -5645,6 +5936,7 @@
                 x.classList.toggle('on', x === b);
               });
               picked = {};
+              target = {};
               shown = 100;
               build();
               draw(bd);
@@ -5664,7 +5956,16 @@
             var kill = {}, snaps = [], touched = {}, n = 0;
             keys.forEach(function (k) {
               var e = byKey[k];
-              for (var i = 1; i < e.occ.length; i++) {
+              /* 留在哪一组：行内所选目标组；该组里出现的第一处保留，其余（含别组与同组
+                 多出来的）全拿掉。目标组不在这一句的落点里了＝回第一处。 */
+              var tg = target[k] || (e.occ[0] && e.occ[0].g.id) || '';
+              var keep = -1;
+              for (var fi = 0; fi < e.occ.length; fi++) {
+                if (e.occ[fi].g.id === tg) { keep = fi; break; }
+              }
+              if (keep < 0) keep = 0;
+              for (var i = 0; i < e.occ.length; i++) {
+                if (i === keep) continue;
                 var o = e.occ[i];
                 if (!kill[o.g.id]) kill[o.g.id] = {};
                 if (kill[o.g.id][o.i]) continue;
@@ -5681,7 +5982,7 @@
             });
             XZ.confirm({
               title: '并掉 ' + n + ' 张重复',
-              body: '每一句只留第一处，其余从各自的组里拿掉；组与别的卡都不动。',
+              body: '每一句只留所选那一组里的第一处（看行内「留：」），其余从各自的组里拿掉；组与别的卡都不动。',
               okText: '并掉', danger: true
             }).then(function (yes) {
               if (!yes) return;
@@ -5696,6 +5997,7 @@
               });
               XZ.setCardBatch(changes);
               picked = {};
+              target = {};
               build();
               draw(bd);
               paint();

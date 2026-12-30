@@ -232,7 +232,7 @@ function ok(name, cond, extra) {
       var cs = getComputedStyle(r);
       return { pt: cs.paddingTop, pb: cs.paddingBottom, rg: cs.rowGap, h: Math.round(r.getBoundingClientRect().height) };
     })()`);
-    ok('行内距压到 9px（字号没动）', dense.pt === '9px' && dense.pb === '9px', JSON.stringify(dense));
+    ok('行内距 11px（v554 去行线后靠留白分段，字号没动）', dense.pt === '11px' && dense.pb === '11px', JSON.stringify(dense));
     ok('行距 2px', dense.rg === '2px', dense.rg);
 
     console.log('\n=== 5. 返回列表滚动位置 ===');

@@ -29,6 +29,7 @@ function ok(name, cond, extra) {
 const CORE = fs.readFileSync(path.join(ROOT, 'js/core.js'), 'utf8');
 const MM = fs.readFileSync(path.join(ROOT, 'js/minimax.js'), 'utf8');
 const AI = fs.readFileSync(path.join(ROOT, 'js/ask-ai.js'), 'utf8');
+const SVY = fs.readFileSync(path.join(ROOT, 'js/survey.js'), 'utf8');
 
 (async () => {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
@@ -40,6 +41,12 @@ const AI = fs.readFileSync(path.join(ROOT, 'js/ask-ai.js'), 'utf8');
   ok('core：callSchedule/callTick 认 callset', /XZ\.featOn\('callset'\)/.test(CORE));
   ok('minimax：usable/chat 认 minimax', /XZ\.featOn\('minimax'\)/.test(MM));
   ok('ask-ai：usable 认 askai', /XZ\.featOn\('askai'\)/.test(AI));
+  ok('core/survey：提问关闭闸覆盖问卷（消息出口 + 计时/作答）',
+    /k === 'ask' \|\| k === 'survey'/.test(CORE) && /function askFeatOff\(/.test(SVY) &&
+    /askFeatOff\(cid\)\) return false/.test(SVY) && /askFeatOff\(cid\)\) return;/.test(SVY));
+  ok('core/sound：日程 dl 出口与互动音也认功能闸',
+    /k === 'dl'\) return off\('sched'\)/.test(CORE) &&
+    (fs.readFileSync(path.join(ROOT, 'js/sound.js'), 'utf8').match(/featOn\('sound'\)/g) || []).length >= 14);
   ok('app.js：featGuard 支持 cid', /function featGuard\(id, cid\)/.test(fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8')));
   ok('CSS：callset 关掉藏话筒', /html\[data-feat-callset="0"\] \.cx-fab\[data-act="call"\]/.test(fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8')));
 
@@ -139,19 +146,35 @@ const AI = fs.readFileSync(path.join(ROOT, 'js/ask-ai.js'), 'utf8');
       var st0 = XZ.statusOf(c);
       return r.ok===false && r.why==='feat' && XZ.dailyCardTick()===false && XZ.dailyTick()===false && XZ.statusTick()===false && XZ.myStatusPost(c,'x')===null && XZ.rollStatus(c)===(st0||'');
     })()`));
-    ok('sched 关：我的日程发不了、自动刷新不换、dlTick 不跑', await ev(`(function(){
+    ok('sched 关：我的日程发不了、自动刷新不换、dlTick 不跑、dl 消息出口也拦', await ev(`(function(){
       var c = ${JSON.stringify(cid)};
       XZ.data.dailylife = XZ.data.dailylife || {};
       XZ.data.dailylife[c] = { cur: { place:'x', action:'y', msg:'z', t: 1 }, log: [] };
       var r = XZ.dlRefresh(c);
       XZ.data.dailylife[c].cur.nextAt = 1;
       XZ.dlTick();
-      return XZ.dlMinePost(c,{msg:'x'})===null && r && r.place==='x' && XZ.data.dailylife[c].cur.place==='x';
+      var blocked = XZ.push('ta', '更新了一条日程——「测试」。', { kind: 'dl' }, c).blocked === true;
+      return XZ.dlMinePost(c,{msg:'x'})===null && r && r.place==='x' && XZ.data.dailylife[c].cur.place==='x' && blocked;
     })()`));
     await ev(`(function(){ XZ.featSet('status', true); XZ.featSet('sched', true); return 1; })()`);
+    await ev(`(function(){ XZ.permSet('calm', false, ${JSON.stringify(cid)}); return 1; })()`);
+    ok('calm 关：calm / invite 消息出口也拦', await ev(`(function(){
+      var c = ${JSON.stringify(cid)};
+      return XZ.push('ta', 'x', { kind: 'calm' }, c).blocked === true &&
+        XZ.push('ta', 'x', { kind: 'invite' }, c).blocked === true;
+    })()`));
+    await ev(`(function(){ XZ.permSet('calm', true, ${JSON.stringify(cid)}); return 1; })()`);
 
     /* gift / takeout / rp / ask */
-    await ev(`(function(){ XZ.featSet('gift', false); XZ.featSet('takeout', false); XZ.featSet('rp', false); XZ.featSet('ask', false); return 1; })()`);
+    await ev(`(function(){
+      var c = ${JSON.stringify(cid)};
+      var m1 = XZ.push('me', '问卷 · 1 题：将停', {kind:'survey', survey:{by:'me', qs:[{type:'choice', text:'将停', opts:['甲','乙'], max:null}], answers:[], status:'waiting', gapMs:5000, dueAt:1, noticed:false}}, c);
+      if (m1) m1.id = 'm_ask_off_my';
+      var m2 = XZ.push('ta', '反问 · 问卷 · 1 题：答吗', {kind:'survey', survey:{by:'ta', qs:[{type:'choice', text:'答吗', opts:['甲','乙'], max:null}], answers:[null], status:'waiting', gapMs:0, dueAt:0, noticed:false}}, c);
+      if (m2) m2.id = 'm_ask_off_ta';
+      XZ.featSet('gift', false); XZ.featSet('takeout', false); XZ.featSet('rp', false); XZ.featSet('ask', false);
+      return 1;
+    })()`);
     ok('gift 关：领/回/拒收/发心愿/求购都停', await ev(`(function(){
       var c = ${JSON.stringify(cid)};
       return XZ.giftClaim(c,'x')===false && XZ.giftRespond(c,'x')===null && XZ.giftRefuse(c,'x')===null && XZ.wishSend(c,{domain:'shop',items:[{name:'a',fen:100}]})===null && XZ.wishBuyTa(c,'x')===false;
@@ -166,7 +189,30 @@ const AI = fs.readFileSync(path.join(ROOT, 'js/ask-ai.js'), 'utf8');
       XZ.Ask.sweep();
       return ok1 && closed;
     })()`));
-    await ev(`(function(){ XZ.featSet('gift', true); XZ.featSet('takeout', true); XZ.featSet('rp', true); XZ.featSet('ask', true); return 1; })()`);
+    ok('ask 关：问卷链也停（计时不推进 / 作答交卷拦 / 发送拦 / 消息出口拦 survey）', await ev(`(function(){
+      var c = ${JSON.stringify(cid)};
+      var ms = XZ.chat(c).msgs;
+      var my = ms.filter(function(x){return x.id==='m_ask_off_my';})[0];
+      var ta = ms.filter(function(x){return x.id==='m_ask_off_ta';})[0];
+      XZ.Survey.sweep();
+      XZ.Survey.step(my, c);
+      var stay = !!my && my.survey.status === 'waiting' && (my.survey.answers||[]).length === 0;
+      var answers = XZ.Survey.answerPick(c,'m_ask_off_ta',0,0) === false &&
+        XZ.Survey.answerText(c,'m_ask_off_ta',0,'x') === false &&
+        XZ.Survey.answerOrder(c,'m_ask_off_ta',0,0) === false &&
+        XZ.Survey.submit(c,'m_ask_off_ta') === false;
+      var sendNo = XZ.Survey.send() === false &&
+        XZ.Survey.taSend(c, [{type:'choice', text:'x', opts:['a','b'], max:null}]) === null;
+      var blocked = XZ.push('ta','x',{kind:'survey', survey:{by:'me', qs:[], answers:[], status:'waiting'}}, c).blocked === true;
+      return stay && answers && sendNo && blocked;
+    })()`));
+    await ev(`(function(){
+      XZ.featSet('gift', true); XZ.featSet('takeout', true); XZ.featSet('rp', true); XZ.featSet('ask', true);
+      var c = ${JSON.stringify(cid)}, ms = XZ.chat(c).msgs;
+      for (var i = ms.length - 1; i >= 0; i--) if (/^m_ask_off_/.test(ms[i].id || '')) ms.splice(i, 1);
+      XZ.touch();
+      return 1;
+    })()`);
 
     /* callset / minimax / askai / sound */
     await ev(`(function(){ XZ.featSet('callset', false); XZ.data.callAt = Date.now() + 5000; return 1; })()`);
@@ -198,6 +244,12 @@ const AI = fs.readFileSync(path.join(ROOT, 'js/ask-ai.js'), 'utf8');
     await ev(`(function(){ XZ.featSet('askai', true); XZ.featSet('sound', false); return 1; })()`);
     ok('sound 关：play/tapVariant/knock/ringStart 全静音', await ev(`(function(){
       return XZ.sound.play('tap')===false && XZ.sound.tapVariant('tap',1)===false && XZ.sound.knock()===false && XZ.sound.ringStart(false)===false;
+    })()`));
+    ok('sound 关：互动音也全静音（吹气/天气触碰/雷声/踩雪/擦玻璃/揉精神体）', await ev(`(function(){
+      return XZ.sound.blow(.5,600)===false && XZ.sound.weatherTap(.5,'snow','drop')===false &&
+        XZ.sound.rumble(.5)===false && XZ.sound.taStep(true,false)===false &&
+        XZ.sound.calmWipe(.5,'snow')===false && XZ.sound.petRub(.5)===false &&
+        XZ.sound.petPurr(true)===false && XZ.sound.petPat()===false;
     })()`));
     await ev(`(function(){ XZ.featSet('sound', true); return 1; })()`);
 

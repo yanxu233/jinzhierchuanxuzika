@@ -6818,7 +6818,7 @@ html[data-theme="night"] .drawer-item:hover{background:rgba(255,255,255,.045)}
 }
 
 /* ---- 群编辑器的成员选择行（建群/拉人踢人）----
-   行＝灰卡＋发丝边；勾选＝冰蓝霜环＋圆点（全行唯一的状态色）。 */
+   行＝灰卡＋发丝边；勾选＝圆点（v555 起选中态归中性灰白，不再用冰蓝，见文末 v555）。 */
 .member-list{display:flex;flex-direction:column;gap:6px;margin:6px 0 12px}
 .member-pick{
   display:flex;align-items:center;gap:10px;
@@ -33076,3 +33076,2923 @@ html[data-theme="night"] .drawer{background-color:var(--dw-bg)}
 }
 html[data-theme="night"] .drawer-list .dw-cbook{box-shadow:var(--shadow-1)}
 .drawer-ov::before{animation:ovin .26s ease both}
+
+/* ===================== v554 · 去线条：现代透明玻璃收口（2026-12-28） =====================
+   用户：「很多地方ui线条太多，不符合现代风透明玻璃ui」。
+   病根：卡片、胶囊、页签轨道、列表行外圈都习惯挂一根 1px --edge-hair 发丝边
+   （冬天皮肤下再加深到 .10/.14），有的还有 inset 1px 环；列表逐行再画底线。
+   一屏里十几二十根线，读成「表格/线框」而不是透明玻璃。
+   本段统一改口径：
+     ① 玻璃件不靠描边立住：去边框与 inset 环，用半透底＋模糊＋斜高光＋柔影分层；
+     ② 列表行不画线：靠行距与按压/悬浮淡底分段；
+     ③ 只留功能性线条：输入框聚焦环（v550）、滑杆/进度/开关、选中的下划指示；
+     ④ 冬/夜模式同口径：--edge-hair 收淡一档（themes.css / winter.css），
+        去线规则在四套主题都生效。
+   旧段原样保留，这里后置覆盖；DOM / 钩子 / 数据一个字未动。 */
+
+/* ---------- 0. 通用零件：顶栏圆钮 / 输入框 / 分段轨 / 通用行 ---------- */
+.tb,
+.cx-callopt,
+.call-expr,
+.pbtn.ghost {
+  border-color: transparent;
+}
+.tb { box-shadow: var(--shadow-1); }
+.pbtn.ghost { box-shadow: none; background: color-mix(in srgb, var(--tint) 72%, transparent); }
+
+/* 输入框静止不画边（聚焦仍由 v550 的 --edge-strong ＋ 3px 光圈接管） */
+.input:not(:focus),
+.filepick:not(:focus-within),
+.cs-calbtn:not([aria-pressed="true"]) {
+  border-color: transparent;
+}
+
+/* 分段轨：透明底槽去描边 */
+.seg {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 68%, transparent);
+}
+.seg button.on { box-shadow: var(--shadow-1); }
+
+/* v466 那一族胶囊页签容器：去描边，只留半透底 */
+:is(.lk-tabs,.gb-tabs,.sp-tabs,.wv-tabs,.st-tabs.seg,.sheet-tabs,.dv-tabs,.pg-tabs,
+    .askh-ai-tabs,.pc-groups,.dlc-tabs,.dlc-kinds,.dlc-srctabs,.lt-dir) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 66%, transparent);
+  box-shadow: none;
+}
+.wv-tabs.wv-tabs { border-color: transparent; box-shadow: var(--shadow-1); }
+
+/* 通用行 / 卡片 */
+.row { border-bottom-color: transparent; }
+.pcard { border-color: transparent; }
+.pcard-hd { border-bottom-color: transparent; }
+
+/* ---------- 1. 聊天页：浮钮 / 名字牌 / 底栏胶囊 / 日程卡 ---------- */
+html .cx .cx-hero .cx-fab,
+html[data-theme="night"] .cx .cx-hero .cx-fab,
+html[data-chrome="dark"] .cx .cx-hero .cx-fab,
+html .cx .cx-callopt,
+html[data-theme="night"] .cx .cx-callopt {
+  border-color: transparent;
+}
+html:not([data-chrome="dark"]) .cx .cx-hero-mid .cx-namecard,
+html[data-theme="night"]:not([data-chrome="dark"]) .cx .cx-hero-mid .cx-namecard {
+  border-color: transparent;
+}
+html body .cx .composer-row,
+html body .cx .cx-nav,
+html[data-theme="night"] body .cx .composer-row,
+html[data-theme="night"] body .cx .cx-nav,
+html[data-skin] body .cx .composer-row,
+html[data-skin] body .cx .cx-nav {
+  border-color: transparent;
+}
+.call-expr, .dl-thumb { box-shadow: var(--shadow-1); }
+.dl-thumb { border: 0; }
+
+/* ---------- 2. 设置页（stpage）：卡外框 / 卡头底线 / 行间线 / 图标框 ---------- */
+.view.stpage .dv-list .dv-grp.pcard,
+html[data-glass="1"] .view.stpage .dv-list .dv-grp.pcard,
+html[data-theme="night"][data-glass="1"] .view.stpage .dv-list .dv-grp.pcard {
+  border-color: transparent;
+  box-shadow: 0 10px 26px rgba(32,32,32,.07), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"][data-glass="1"] .view.stpage .dv-list .dv-grp.pcard {
+  box-shadow: 0 12px 30px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.10);
+}
+.view.stpage .dv-list .dv-grp .pcard-hd { border-bottom-color: transparent; }
+.view.stpage .dv-list .dv-grp .dv-row::before { display: none; }
+.view.stpage .dv-list .dv-grp .dv-row .di,
+html[data-theme="night"] .view.stpage .dv-list .dv-grp .dv-row .di {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.view.stpage .st-body > .st-backup,
+html[data-glass="1"] .view.stpage .st-body > .st-backup,
+html[data-theme="night"][data-glass="1"] .view.stpage .st-body > .st-backup {
+  border-color: transparent;
+}
+html[data-theme="night"][data-glass="1"] .view.stpage .st-body > .st-backup {
+  background-color: rgba(255,255,255,.055);
+}
+
+/* ---------- 3. 回复设置 / 外观 / 通用面板（pcard · ta-row · seg） ---------- */
+body[data-view="ta"] .pcard,
+body[data-view="ta"] .ta-row,
+.ta-jump,
+.lk-bub,
+.lk-row,
+.pcard .lk-row { border-bottom-color: transparent; }
+body[data-view="ta"] .pcard { border-color: transparent; }
+body[data-view="ta"] .pc-groups { border-bottom-color: transparent; }
+.lk-bub { border-bottom-color: transparent; }
+.lk-rr { border-color: transparent; box-shadow: none; }
+.lk-pane, .lk-pv, .lk-pvp, .ap-guide, #lkPv, #apGlassCard, .st-backup {
+  border-color: transparent;
+}
+.pp-stats > div, .pp-chip { border-color: transparent; }
+.askh-ai { border-top-color: transparent; border-bottom-color: transparent; }
+
+/* ---------- 4. 联系人主页（profile） ---------- */
+.pf-tabs { border-color: transparent; }
+.pf-tab.on { background: var(--paper); box-shadow: var(--shadow-1); }
+.pf-annpill { border-color: transparent; box-shadow: var(--shadow-1); }
+.pfpage .pf-sheet { border-color: transparent; }
+.pfpage .pf-ava { box-shadow: var(--shadow-float), 0 0 0 4px var(--paper); }
+.pfpage[data-pf-ring="wide"] .pf-ava { box-shadow: var(--shadow-float), 0 0 0 4px var(--paper); }
+.pf-dc.on { box-shadow: var(--shadow-1), inset 0 1px 0 var(--paper-edge); }
+.pf-rel::before, .pf-rel::after { display: none; }
+.gb-stat, .gb-card, .bank-card, .rp-list { border-color: transparent; }
+.dl-fold + .dl-fold, .dl-foldsec { border-top-color: transparent; }
+
+/* ---------- 5. 字卡库（lib）：三层结构去描边 ---------- */
+.view.lib .lib-head > .dlc-tabs { border-bottom-color: transparent; }
+.view.lib .lib-head .lib-tabs {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 68%, transparent);
+  box-shadow: none;
+}
+.view.lib .lib-head .lib-tab.on {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+.view.lib .lib-head .lib-cats { border-bottom-color: transparent; }
+.view.lib .lib-dwbar, html[data-glass="1"] .view.lib .lib-dwbar,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar {
+  border-color: transparent;
+  box-shadow: none;
+}
+.view.lib .lib-src .seg,
+html[data-glass="1"] .view.lib .lib-src .seg { border-color: transparent; }
+html[data-glass="1"] .view.lib .bp-whobtn,
+html[data-glass="1"] .view.lib .bp-whobtn.on { border-color: transparent; }
+html[data-glass="1"] .view.lib .lib-pctbtn {
+  border-color: transparent;
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.58);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dw,
+html[data-glass="1"] .view.lib .lib-body .lib-cats button {
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 1px 2px rgba(42,54,72,.05);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dw.on,
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwmode button.on,
+html[data-glass="1"] .view.lib .lib-body .lib-cats button.on,
+html[data-glass="1"] .view.lib .lib-sortrow button.on,
+html[data-glass="1"] .view.lib .lib-lgacts button.on {
+  border-color: transparent;
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.78);
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwadd {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 72%, transparent);
+  box-shadow: none;
+}
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwmode,
+html[data-glass="1"] .view.lib .lib-dwbar .lib-dwset {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 60%, transparent);
+  box-shadow: none;
+}
+html[data-glass="1"] .view.lib .lib-sortrow {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 62%, transparent);
+  box-shadow: none;
+}
+html[data-glass="1"] .view.lib .lib-sortrow .lib-new,
+html[data-glass="1"] .view.lib .lib-sortrow .lib-sortdup {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+html[data-glass="1"] .view.lib .lib-search .input,
+html[data-glass="1"] .view.lib .lib-lgfind .input,
+html[data-glass="1"] .view.lib .lib-add .input {
+  border-color: transparent;
+}
+html[data-glass="1"] .view.lib .lib-lgacts button {
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.6);
+}
+
+/* 大玻璃面：去白边与 1px 外环，只留柔影＋顶部高光 */
+html[data-glass="1"] .view.lib .lib-head .lib-tabs,
+html[data-glass="1"] .view.lib .lib-body .lib-blist,
+html[data-glass="1"] .view.lib .lib-cards,
+html[data-glass="1"] .view.lib .lib-add {
+  border-color: transparent;
+  box-shadow: 0 16px 36px rgba(42,54,72,.12), 0 2px 6px rgba(42,54,72,.05), inset 0 1px 0 rgba(255,255,255,.68);
+}
+html[data-theme="night"][data-glass="1"] .view.lib .lib-head .lib-tabs,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body .lib-blist,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-cards,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-add {
+  border-color: transparent;
+  box-shadow: 0 16px 36px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.14);
+}
+.view.lib .lib-body .lib-blist { border-color: transparent; }
+html[data-glass="1"] .view.lib .lib-body .lib-blist.is-empty { border-color: transparent; }
+
+/* 行线：组列表 / 新建分组 / 卡片列表 */
+.view.lib .lib-blist .lib-brow,
+html[data-glass="1"] .view.lib .lib-body .lib-brow { border-bottom-color: transparent; }
+.view.lib .lib-blist .lib-brow { padding-top: 11px; padding-bottom: 11px; }
+.view.lib .lib-blist .lib-new,
+html[data-glass="1"] .view.lib .lib-blist .lib-new { border-bottom-color: transparent; }
+.view.lib .lib-cards .lib-card,
+.view.lib .lib-cards .lib-voice,
+html[data-glass="1"] .view.lib .lib-cards .lib-card,
+html[data-glass="1"] .view.lib .lib-cards .lib-voice { border-bottom-color: transparent; }
+.view.lib .lib-lgfind .input { border-color: transparent; }
+.view.lib .lib-add { border-top-color: transparent; }
+
+/* ---------- 6. 电台（radio）：卡面 / 换台条 / 圆钮 / 工具开关 / 滑杆 / 迷你条 ---------- */
+body[data-view="radio"] .rd-hero,
+body[data-view="radio"] :is(.rd-listcard,.rd-panel,.rd-chans,.rd-tabs),
+html[data-glass="1"] body[data-view="radio"] :is(.rd-listcard,.rd-panel,.rd-chans,.rd-tabs) {
+  border-color: transparent;
+}
+body[data-view="radio"] .rd-skip {
+  box-shadow: var(--shadow-1);
+  background: color-mix(in srgb, var(--paper) 74%, transparent);
+}
+.rd-tool-ico { box-shadow: none; background: transparent; }
+.rd-tool.on .rd-tool-ico {
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+}
+.rd-tool.is-off .rd-tool-ico { box-shadow: none; }
+body[data-view="radio"] .rd-vol { box-shadow: none; }
+.rd-thumb { box-shadow: var(--shadow-1); }
+html[data-theme="night"] .rd-thumb { box-shadow: var(--shadow-1); }
+.rd-mini, .rd-ai-state, .rd-ai-auto, .rd-hoststate, .rd-host-ava, .rd-msg-play { border-color: transparent; }
+.rd-hoststate, .rd-host-ava { box-shadow: none; }
+.rd-ai-state { background: var(--tint); }
+body[data-view="radio"] :is(.rd-req-t,.rd-fav-t) { box-shadow: none; }
+body[data-view="radio"] .rd-chatsec { border-top-color: transparent; }
+body[data-view="radio"] .rd-qlist .rd-qi.on,
+body[data-view="radio"] .rd-qlist .rd-qi.is-cur { border-color: transparent; }
+body[data-view="radio"] .rd-req .rd-btn { border: 0; }
+
+/* ---------- 7. 商城 / 礼物 / 外卖 ---------- */
+.shop-context, .shop-search, .gf-wishtag, .gf-step, .gf-wrow, .gf-batchbar,
+.shop-panel .shop-item, .shop-panel .gi-media, .shop-panel .gi-mine,
+.shop-panel .shop-item .gf-qty, .shop-empty button { border-color: transparent; }
+html[data-glass="1"] .shop-panel .shop-item { border-color: transparent; }
+.shop-panel .shop-item.sel,
+.shop-panel .shop-item.picked {
+  border-color: transparent;
+  background: var(--tint);
+  box-shadow: var(--shadow-1);
+}
+.shop-panel .gi-mine { box-shadow: none; background: color-mix(in srgb, var(--tint) 80%, transparent); }
+.gift-item { border-color: transparent; }
+.gift-item:hover { box-shadow: var(--shadow-1); }
+.gift-item.sel, .gift-item.picked {
+  border-color: transparent;
+  box-shadow: var(--shadow-1), inset 0 0 0 1.5px var(--text-3);
+}
+.gift-cats button { border-color: transparent; box-shadow: none; }
+.gift-cats button.on {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+html[data-glass="1"] .gift-cats button,
+html[data-glass="1"] .gift-cats button.on { box-shadow: none; border-color: transparent; }
+html[data-glass="1"] .gift-cats button.on { box-shadow: var(--shadow-1); }
+.gift-cats .gf-more { border-color: transparent; background: var(--sheet-bg); box-shadow: none; }
+.gf-pick { border-color: transparent; background: var(--paper); box-shadow: var(--shadow-1); }
+.gf-pick.picked, .gift-item.picked .gf-pick { background: var(--ink-fill); border-color: transparent; color: var(--bg); }
+
+.takeout-context,
+#takeoutPanel .wm-shop-hd,
+#takeoutPanel .wm-shop-ico,
+#takeoutPanel .wm-menu-head,
+#takeoutPanel .wm-foot,
+#takeoutPanel .wm-cartdetail,
+#takeoutPanel .wm-nowtag,
+#takeoutPanel .wm-tag,
+#takeoutPanel .wm-spec-btn,
+#takeoutPanel.wm-page .wm-item,
+#takeoutPanel.wm-page .wm-check-shop,
+#takeoutPanel.wm-page .wm-hord,
+#takeoutPanel.wm-page .gm-item,
+#takeoutPanel.wm-page .wm-shop-hd,
+#takeoutPanel .wm-step .wm-dec,
+#takeoutPanel .wm-cats button,
+#takeoutPanel .wm-shops button,
+#takeoutPanel .wm-shops button.on { border-color: transparent; }
+#takeoutPanel.wm-page .wm-item,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-item:not(:active) { border-color: transparent; }
+#takeoutPanel .wm-cats button.on {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+  background: var(--paper);
+}
+#takeoutPanel .wm-shops button.on {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--shop-soft, var(--tint)) 60%, var(--paper));
+  box-shadow: var(--shadow-1);
+}
+#takeoutPanel .wm-nowtag { background: color-mix(in srgb, var(--tint) 76%, transparent); box-shadow: none; }
+#takeoutPanel .wm-tag { background: color-mix(in srgb, var(--tint) 72%, transparent); }
+#takeoutPanel .wm-spec-btn { background: color-mix(in srgb, var(--tint) 72%, transparent); box-shadow: none; }
+#takeoutPanel .wm-step .wm-dec { background: color-mix(in srgb, var(--paper) 82%, transparent); box-shadow: none; }
+#takeoutPanel .wm-step .wm-inc { border: 0; }
+#takeoutPanel .wm-foot { border-top-color: transparent; }
+#takeoutPanel .wm-menu-head { border-bottom-color: transparent; }
+#takeoutPanel .wm-cartdetail { box-shadow: none; }
+#takeoutPanel .wm-check-shop, #takeoutPanel.wm-page .wm-hord, #takeoutPanel.wm-page .gm-item { box-shadow: var(--shadow-1); }
+
+/* ---------- 8. 占卜 / 面板 / 抽屉 ---------- */
+.dv-setup, html[data-glass="1"] .dv-setup, .dv-page .dv-setup {
+  border-color: transparent;
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+.dv-deck-opt { border-color: transparent; background: var(--card-2); box-shadow: none; }
+.dv-deck-opt.on {
+  border-color: transparent;
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+}
+.dv-setup .dv-ask-line { border-color: transparent; background: var(--field-bg); }
+.dv-setup .dv-deckbar .seg,
+.dv-setup .dv-countbar .seg { box-shadow: none; }
+.dv-setup .dv-deckbar .seg button.on,
+.dv-setup .dv-countbar .seg button.on { border-color: transparent; box-shadow: var(--shadow-1); }
+.dv-step { border-color: transparent; background: color-mix(in srgb, var(--tint) 72%, transparent); }
+.dv-count-in { border-color: transparent; }
+.rd-host-edit, .rd-hostcard { border-color: transparent; }
+
+/* 抽屉：去右缘线、四张卡去发丝边（v553 的实底与动画不动） */
+.drawer { border-right-color: transparent; }
+.drawer-list > .dw-top,
+.drawer-list .dw-fn,
+.drawer .dw-foot,
+.drawer-list .dw-cbook,
+.drawer-list .drawer-item .di {
+  border-color: transparent;
+  box-shadow: var(--dw-card-shadow);
+}
+.drawer-list .dw-cbook { box-shadow: 0 6px 20px rgba(32,32,32,.05); }
+html[data-theme="night"] .drawer-list .dw-cbook { box-shadow: var(--shadow-1); }
+.drawer-list .dw-topbar .dw-ic,
+.drawer-list .dw-tool {
+  border-color: transparent;
+  box-shadow: none;
+}
+.drawer-item[aria-current="page"],
+.dw-topbar .dw-ic[aria-current="page"] { box-shadow: none; }
+.drawer-ft { border-top-color: transparent; }
+
+/* ---------- 9. 其他零散玻璃件 ---------- */
+.lib-note, .hellocard, .hello-card, .df-cal, .dvhist-item, .dk-item,
+.st-tile, .st-sec, .st-rank, .cl-rec, .pd-hero, .pd-cal, .pd-set, .pd-nudge,
+.ex-chat-row, .cx-knock-card, .sp-papers { border-color: transparent; }
+
+/* ---------- v554 补：残余描边与内环（按真实类名逐项收干净） ---------- */
+
+/* 字卡库：选中的书签白边、卡内搜索框等 */
+html[data-glass="1"] .view.lib .lib-head .lib-tab.on { border-color: transparent; }
+
+/* 电台：AI 状态 / 生成按钮 / 小 chip / 节目单内环 / 当前句白卡内环 */
+body[data-view="radio"] .rd-aistate,
+body[data-view="radio"] .rd-chip,
+body[data-view="radio"] .rd-airow #rdAiGen,
+body[data-view="radio"] .rd-airow #rdAiGen.is-off,
+body[data-view="radio"] .rd-airow #rdAiGen:disabled,
+body[data-view="radio"] .rd-airow #rdAiRedo { border-color: transparent; }
+body[data-view="radio"] .rd-chip { background: color-mix(in srgb, var(--tint) 72%, transparent); }
+body[data-view="radio"] .rd-qlist { box-shadow: none; }
+body[data-view="radio"] .rd-qi.on {
+  box-shadow: var(--shadow-1);
+}
+html[data-theme="night"] body[data-view="radio"] .rd-qi.on { box-shadow: var(--shadow-1); }
+
+/* 商城：“现在正合适”虚线标签 / 筛选底线 / 分类丸 */
+.gf-nowtag,
+.wm-nowtag {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 72%, transparent);
+  box-shadow: none;
+}
+.shop-filterline,
+.shop-tools,
+.shop-line2 { border-bottom-color: transparent; }
+
+/* 外卖：分类条与分段控件的内环 / 顶栏底线 / 底栏四边 / 分享钮 / 选中的店 */
+html[data-glass="1"] #takeoutPanel.wm-page .wm-cats,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-searchbar {
+  border-color: transparent;
+  box-shadow: none;
+}
+#takeoutPanel .wm-cats button,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-cats button {
+  border-color: transparent;
+  box-shadow: none;
+}
+#takeoutPanel .wm-cats button.on,
+html[data-glass="1"] #takeoutPanel.wm-page .wm-cats button.on {
+  border-color: transparent;
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+}
+#takeoutPanel .wm-seg,
+.takeout-page .takeout-to .wm-seg,
+body[data-view="takeout"] .wm-seg {
+  border-color: transparent;
+  box-shadow: none;
+}
+#takeoutPanel .wm-seg button.on,
+.takeout-page .takeout-to .wm-seg button.on {
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+}
+.takeout-page .takeout-to .wm-seg { background: color-mix(in srgb, var(--tint) 68%, transparent); }
+.takeout-page .takeout-context {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+#takeoutPanel.wm-page .stk-hd.wm-page-hd { border-bottom-color: transparent; }
+#takeoutPanel .wm-foot,
+#takeoutPanel.wm-page .wm-foot {
+  border-color: transparent;
+}
+#takeoutPanel .wm-shop-share,
+#takeoutPanel.wm-page .wm-shop-share { border-color: transparent; box-shadow: none; }
+#takeoutPanel .wm-shops button.on,
+#takeoutPanel.wm-page .wm-shops button.on,
+.takeout-page .wm-shops button.on {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+#takeoutPanel .wm-check-shop,
+#takeoutPanel.wm-page .wm-hord,
+#takeoutPanel.wm-page .gm-item,
+#takeoutPanel.wm-page .wm-now > .wm-now-empty {
+  border-color: transparent;
+}
+
+/* 回复设置：分组页签容器四边 + 占卜选中态 / 开始抽牌 */
+body[data-view="ta"] .pc-groups {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 66%, transparent);
+}
+.dv-page .dv-setup #dvWho button.on,
+.dv-page .dv-setup #dvCounts button.on {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+.dv-start,
+html[data-theme="night"] .dv-start,
+.rd-page .rd-ctrl .rd-btn.main {
+  border-color: transparent;
+}
+
+/* 美化设置：边看边调 / 预览拖动手柄 / 预览框 */
+.lk-live-btn,
+.lk-scope button,
+#lkLive,
+#mlPvGrip,
+#mlPvFold,
+.lk-pv-grip,
+.lk-pv-fold {
+  border-color: transparent;
+}
+.lk-live-btn { background: color-mix(in srgb, var(--tint) 72%, transparent); box-shadow: none; }
+.lk-real { border-color: transparent; }
+
+/* 其他面板里仍带描边的常驻小件（精确保留输入聚焦与选中指示） */
+.sound-row, .snd-card, .ap-guide, .lk-pane, .lk-pv, .lk-pvp,
+.member-pick .mp-cfg, .pp-chip, .cp-row, .cp-card,
+.hello-card, .cx-knock-card, .df-cal, .dvhist-item, .dk-item {
+  border-color: transparent;
+}
+
+/* ---------- v554 收尾：最后几处内环 / 虚线 / 小圆框 ---------- */
+/* 首页空态引导钮（去添字卡） */
+.se-go {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+  background: color-mix(in srgb, var(--tint) 76%, transparent);
+}
+
+/* 聊天顶栏双浮钮：v539 的白色 inset 环去掉，只留轻影＋顶高光 */
+html .cx .cx-hero .cx-fab,
+html[data-theme="night"] .cx .cx-hero .cx-fab,
+html[data-chrome="dark"] .cx .cx-hero .cx-fab {
+  border-color: transparent;
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
+}
+html[data-theme="night"] .cx .cx-hero .cx-fab {
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.14);
+}
+
+/* 字卡库抽屉芯片里的小勾：不再套圆圈 */
+.lib-dwbar .lib-dwck,
+.lib-dwbar .lib-dw.on .lib-dwck {
+  border-color: transparent;
+  background: transparent;
+  width: 14px;
+  height: 14px;
+}
+
+/* 外卖：独立页店牌去描边、emoji 小牌去内环、选中店去暖边（改靠浅底与轻影） */
+#takeoutPanel.wm-page .wm-shops button,
+#takeoutPanel.wm-page .wm-shops button.on,
+#takeoutPanel .wm-shops button,
+#takeoutPanel .wm-shops button.on,
+.takeout-page .wm-shops button,
+.takeout-page .wm-shops button.on {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+#takeoutPanel.wm-page .wm-shops button.on,
+#takeoutPanel .wm-shops button.on,
+.takeout-page .wm-shops button.on {
+  background-color: color-mix(in srgb, var(--shop-soft, var(--tint)) 68%, var(--paper));
+  box-shadow: var(--shadow-1);
+}
+#takeoutPanel .wm-shop-em {
+  box-shadow: none;
+}
+
+/* 其他小圆框：评分/收藏/可选 chip 的描边一并收成底色 */
+.rd-ai-auto, #rdAiAuto.rd-chip,
+.rd-hoststate, .rd-host-ava,
+.gf-wishtag {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* ---------- v554 第三批：监视 / 经期 / 精神体 / 空态引导 ---------- */
+
+/* 首页空态「去添字卡」 */
+.chat-empty .se-go,
+.sheet-empty .se-go,
+.stk-go {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 74%, transparent);
+  box-shadow: var(--shadow-1);
+}
+
+/* 监视页：卡框 / 状态条 / 名单行卡 / 信息块分隔线 / 头像圈 / 权限页行线 */
+.wv-card,
+.wv-now,
+.wv-person,
+.wv-person:last-child,
+.wv-person.on,
+.wv-scope,
+.wv-person .wv-scope,
+.wv-perm-list .wv-prow,
+.wv-prow,
+.wv-logrow {
+  border-color: transparent;
+}
+html[data-theme="night"] .wv-person.on { border-color: transparent; }
+.wv-person { border-bottom-color: transparent; }
+.wv-person:last-child { border-bottom-color: transparent; }
+.wv-ava { border-color: transparent; box-shadow: none; }
+.wv-scope b {
+  margin-top: 6px;
+  padding-top: 0;
+  border-top-color: transparent;
+}
+.wv-scope b:first-child { padding-top: 0; }
+.wv-now { background: color-mix(in srgb, var(--tint) 56%, transparent); }
+.wv-person {
+  background: color-mix(in srgb, var(--tint) 36%, transparent);
+}
+.wv-person.on {
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+  box-shadow: 0 6px 16px -10px rgba(42,54,72,.22), inset 0 1px 0 var(--edge-paper-hi);
+}
+
+/* 经期页：统计格去内环 / 日历格去方格边 / 控件去描边（今天的圈与经期浅粉保留） */
+.view.pdpage .pd-stats > div,
+.view.pdpage .pd-stats .pd-nextjump {
+  background: color-mix(in srgb, var(--paper) 44%, transparent);
+  box-shadow: none;
+}
+.view.pdpage .pd-cell {
+  background: transparent;
+  border-color: transparent;
+}
+.view.pdpage .pd-cell.period {
+  background: var(--pd-soft);
+  border-color: transparent;
+}
+.view.pdpage .pd-cell.predict {
+  background: var(--pd-soft-2);
+  border-color: transparent;
+}
+.view.pdpage .pd-cell.today {
+  border-color: var(--pd-accent);
+  background: color-mix(in srgb, var(--paper) 46%, transparent);
+}
+.view.pdpage .pd-cell.period.today,
+.view.pdpage .pd-cell.predict.today {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--pd-accent);
+}
+.view.pdpage .pd-nav,
+.view.pdpage .pd-today,
+.view.pdpage .pd-set,
+.view.pdpage .send.pd-add,
+.view.pdpage .pd-list-wrap,
+.view.pdpage .pd-nudge {
+  border-color: transparent;
+}
+.view.pdpage .pd-nav,
+.view.pdpage .pd-today {
+  background: color-mix(in srgb, var(--tint) 64%, transparent);
+}
+.view.pdpage .pd-set {
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+  box-shadow: var(--shadow-1);
+}
+.view.pdpage .pd-list-wrap { box-shadow: var(--shadow-1); }
+.view.pdpage .pd-lg.predict { border-style: solid; }
+.view.pdpage .pd-hero { border-color: transparent; }
+
+/* 虚拟精神体：纸边 / 段间线 / 中缝竖线 / 页内虚线 */
+.sppage .sp-papers,
+.sppage .sp-stage,
+.sp-papers {
+  border-color: transparent;
+}
+.sppage .sp-read-hd,
+.sp-papers .sp-read-hd {
+  border-bottom-color: transparent;
+}
+.sppage .sp-pair,
+.sppage .sp-window .sp-pair {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+}
+.sppage .sp-person-me,
+.sppage .sp-window .sp-person-me {
+  border-left-color: transparent;
+}
+.sppage .sp-sig,
+.sppage .sp-readout .sp-sig {
+  border-top-color: transparent;
+}
+.sppage .sp-rd-sep {
+  border-top-color: transparent;
+}
+.sppage .sp-cat-wrap::after { display: none; }
+.sppage .sp-rd-t::before {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 70%, transparent);
+}
+
+/* ---------- v554 第四批：信箱 / 抽字符 / 揉一揉 / 底栏按钮 / 精神体细节 ---------- */
+
+/* 信箱：稿纸与读信纸去描边；抬头/工具条/箱头线撤掉；附件钮与蜡印改底色 */
+body[data-view="letter"] .lt-paper,
+html[data-glass="1"] body[data-view="letter"] .lt-scroll > .lt-paper,
+html[data-glass="1"] body[data-view] .letter-full.lt-read {
+  border-color: transparent;
+}
+.lt-hd,
+.lt-boxhd,
+body[data-view="letter"] .lt-boxhd,
+.lt-paper-tools,
+.lt-scroll > .lt-paper .lt-paper-tools {
+  border-bottom-color: transparent;
+  border-top-color: transparent;
+}
+.lt-paper-tools button,
+.lt-hdacts button,
+body[data-view="letter"] .lt-mgmt button,
+.lt-mgmt .lt-import,
+.lt-mgmt button,
+.lt-mgmt button.on,
+.lt-dir .fchip,
+.lt-dir .fchip.on {
+  border-color: transparent;
+}
+.lt-paper-tools button {
+  background: color-mix(in srgb, var(--tint) 70%, transparent);
+}
+.lt-paper-tools button:hover { border-color: transparent; }
+.lt-q,
+html[data-glass="1"] .lt-q,
+body[data-view="letter"] .lt-q {
+  border-color: transparent;
+}
+.send.wide,
+.send.wide.cta,
+.send.cta {
+  border-color: transparent;
+}
+.wax,
+.lt-paper .wax,
+.letter-full.lt-read .wax,
+html[data-theme="night"] .wax,
+html[data-theme="night"] .lt-paper .wax,
+html[data-theme="night"] .letter-full.lt-read .wax {
+  box-shadow: none;
+}
+.lt-replyctx,
+.mail-row,
+.lt-item { border-color: transparent; }
+
+/* 抽字符：主卡 / 册页 / 字符格 / 筛钮 / 抽钮 */
+.gp-hero,
+.gp-chap,
+.glyph-card {
+  border-color: transparent;
+}
+.gp-chap::before { display: none; }
+.gp-c,
+.gp-c.off {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+}
+.gp-c.me, .gp-c.ta, .gp-c.both {
+  border-color: transparent;
+  background: var(--tint);
+  box-shadow: none;
+}
+.gp-c.both { box-shadow: none; }
+.gp-c.gp-hit { box-shadow: inset 0 0 0 2px var(--edge-strong); }
+.gp-filter,
+.gp-filter[aria-pressed="true"] {
+  border-color: transparent;
+}
+.gp-filter { background: color-mix(in srgb, var(--tint) 70%, transparent); }
+.gp-filter[aria-pressed="true"] { background: var(--paper); box-shadow: var(--shadow-1); }
+.gp-draw { border-color: transparent; }
+
+/* 揉一揉：软垫去边、内虚线框撤掉、两只 chip 去描边、呼噜条去边 */
+.ru-stage { border-color: transparent; }
+.ru-mat::after { display: none; }
+.ru-chip {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--card-2) 84%, transparent);
+}
+.ru-chip.sel {
+  border-color: transparent;
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+}
+.ru-chip-ava { border-color: transparent; box-shadow: none; }
+.ru-track { border-color: transparent; }
+.ru-say, .ru-badge { border-color: transparent; }
+.ruapage .ru-bar .tb { border-color: transparent; }
+
+/* 底栏按钮编辑页：预览胶囊 / 虚线分界 / 选中与拦截环 / 页脚线 */
+.nvo-pv-row,
+.nvo-pv-b.is-sel,
+.nvo-item.is-sel,
+.nvo-item.is-blocked {
+  border-color: transparent;
+  box-shadow: none;
+}
+.nvo-pv-b.is-sel { background: var(--tint); }
+.nvo-item.is-blocked { background: color-mix(in srgb, var(--tint) 60%, transparent); }
+.nvo-fixed {
+  border: 0;
+  background: color-mix(in srgb, var(--tint) 68%, transparent);
+}
+.nvo-tag { border-color: transparent; }
+.nvo-act { border-top-color: transparent; }
+
+/* 精神体细节：名字可点底线 / 页头底线 / 小标签框 / 再显现按钮 */
+.sp-nm-tap { border-bottom-color: transparent; }
+.sp-page-head,
+.sppage .sp-window .sp-page-head { border-bottom-color: transparent; }
+.sp-pet-tip {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 68%, transparent);
+}
+.send.sp-roll {
+  border-color: transparent;
+  box-shadow: var(--shadow-1);
+}
+
+/* 功能开关页里“仅对某位关”小行：去底线 */
+.feat-ppl { border-bottom-color: transparent; }
+
+/* ---------- v554 末批：残余描边（信箱抬头 / 精神体顶栏 / 功能开关小按钮） ---------- */
+.lt-scroll > .lt-paper .lt-hd,
+.letter-full.lt-read .lt-hd,
+body[data-view="letter"] .lt-hd {
+  border-bottom-color: transparent;
+}
+body[data-view="letter"] .view button {
+  border-color: transparent;
+}
+body[data-view="letter"] .lt-hdacts button,
+body[data-view="letter"] .lt-mgmt button {
+  background: color-mix(in srgb, var(--tint) 68%, transparent);
+}
+.topbar .tb,
+.sppage .topbar .tb,
+.ruapage .ru-bar .tb {
+  border-color: transparent;
+}
+.feat-per {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 68%, transparent);
+}
+
+.feat-row .ta-k .feat-per { border-color: transparent; background: color-mix(in srgb, var(--tint) 68%, transparent); }
+
+/* ---------- v554 夜档收尾：夜间玻璃规则的亮边也去掉 ---------- */
+html[data-theme="night"][data-glass="1"] .view.lib .lib-head .lib-tab.on,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar .lib-dw,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar .lib-dw.on,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body .lib-cats button,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body .lib-cats button.on,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-sortrow .lib-new,
+html[data-theme="night"][data-glass="1"] .view.lib .bp-whobtn,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-lgacts button,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-lgacts button.on {
+  border-color: transparent;
+}
+html[data-theme="night"][data-glass="1"] .view.lib .lib-pctbtn {
+  border-color: transparent;
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.10);
+}
+body[data-view="ta"] .pc-groups,
+html[data-theme="night"] body[data-view="ta"] .pc-groups {
+  box-shadow: none;
+}
+
+/* 夜间玻璃的老规则用 :is() 把权重抬到 (0,7,1)；这里同口径收口用 !important 锁死 */
+html[data-theme="night"][data-glass="1"] .view.lib .lib-head .lib-tab.on,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar .lib-dw,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-dwbar .lib-dw.on,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body .lib-cats button,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-body .lib-cats button.on,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-sortrow .lib-new,
+html[data-theme="night"][data-glass="1"] .view.lib .bp-whobtn,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-lgacts button,
+html[data-theme="night"][data-glass="1"] .view.lib .lib-lgacts button.on {
+  border-color: transparent !important;
+}
+body[data-view="ta"] .pc-groups { box-shadow: none !important; }
+
+/* ===================== v555 · 群成员选择行选中态归中性灰白（2026-12-30） =====================
+   用户：「为什么点击选择联系人后有蓝色，与灰白ui不符」。
+   病根：.member-pick.on 行描边与圆点（mp-check）用的是 --ice 冰蓝，点选联系人
+   后整行挂蓝边、圆点也蓝，跟全站灰白玻璃 UI 不是一路（v554 去线条后仍留这一处蓝）。
+   改法：选中态照 v554 口径走中性灰白——行不做蓝边（去描边、铺 --tint 淡灰底），
+   圆点实心 --ink-fill 墨灰、内点 --paper 纸白；夜间随主题 token 自动反转（亮灰圆点、
+   深色内点）。未选中行的圆点仍是 --edge-strong 灰环，尺寸与布局一字未动。 */
+.member-pick.on {
+  border-color: transparent;
+  background: var(--tint);
+}
+.member-pick.on .mp-check {
+  border-color: var(--ink-fill);
+  background: var(--ink-fill);
+}
+.member-pick.on .mp-check::after {
+  background: var(--paper);
+}
+
+/* ===================== v556 · 灰白收口：其余挂在状态位/控件上的冰蓝一并归中性（2026-12-30） =====================
+   用户看完建群选人蓝色后问「还有类似的问题吗」。全站搜 --ice / --ice-soft 逐条过：
+   v555 收掉 .member-pick.on 之后，页面 CSS 里仍落在「状态位／控件」上的冰蓝还有这几处，
+   一次按灰白口径收掉：
+   ① 抽屉当前页（.drawer-item[aria-current="page"] / .dw-topbar .dw-ic[aria-current="page"]）：
+      背景 --ice-soft 改抽屉统一选中层 --dw-sel（与当前联系人行、底栏选中钮同一档浅灰），
+      悬停同值不跳色；v554 已去的环、行内图标字色照旧；
+   ② 暗号门输入框聚焦（.gate-in:focus）底线 --ice 改 --edge-strong，与 v550 全站输入聚焦同口径；
+   ③ 开屏图片预览框（.bpic-prev）底色里那层 --ice 渐变改成中性 --card-2；
+   ④ 商场／外卖「现在正合适」小圆点（.gf-nowdot/.wm-nowdot）与卡内搜索状态点（.cxcs-status i）
+      由 --ice/--ice-soft 改 --text-3 墨灰／--accent-soft 灰晕；
+   ⑤ 占卜结果动作条主次按钮（.dv-page .dv-stage .dv-acts .pbtn:not(.ghost)）
+      原来的淡冰蓝渐变与冰色环改纸白＋--shadow-1，与 .dv-start 墨底主按钮拉开主次。
+   保留：雪霜天气、开屏冰晶、字符/盲盒闪光卡的冰蓝光（用户明说过「冰／雪就是冰蓝」），
+   以及旧规则（后置覆盖，便于对照）。DOM / JS 未动。 */
+.drawer-item[aria-current="page"],
+.dw-topbar .dw-ic[aria-current="page"] {
+  background: var(--dw-sel);
+}
+.drawer-item[aria-current="page"]:hover,
+.dw-topbar .dw-ic[aria-current="page"]:hover {
+  background: var(--dw-sel);
+}
+.gate-in:focus {
+  border-bottom-color: var(--edge-strong);
+}
+.bpic-prev {
+  background: var(--card-2);
+}
+.gf-nowtag .gf-nowdot,
+.wm-nowtag .wm-nowdot {
+  background: var(--text-3);
+}
+.cxcs-status i {
+  background: var(--text-3);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.dv-page .dv-stage .dv-acts .pbtn:not(.ghost) {
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+}
+
+
+
+/* ===================== v557 · 回复设置「批量管理 · TA 主动开口」（2026-12-30） =====================
+   用户：「当有多个联系人时，不好批量管理联系人主动发送消息的权限」→ 定在回复设置里
+   单开一个入口。列出全部单聊联系人，勾选后一起开/关、或把同一套参数只覆盖勾上的项。
+   中性灰白：选中行只铺淡灰底（--tint），自绘方勾选中态用 --ink-fill／内勾 --paper，
+   夜间随主题 token 自动反转。只新增本页样式，旧规则一行未改。 */
+.asb .pcard{margin:0 0 12px;padding:0 14px 6px}
+.asb-lead{margin:0 2px 10px}
+.asb-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 2px 10px}
+.asb-count{font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.asb-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.asb-tools .pbtn{padding:5px 10px;font-size:11.5px}
+.asb-row{display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid var(--edge-line);cursor:pointer}
+.asb-row:last-child{border-bottom:0}
+.asb-row.on{background:var(--tint);border-radius:10px}
+.asb-row .asb-info{flex:1;min-width:0}
+.asb-row .asb-info b{display:block;font-size:12.5px;font-weight:600;line-height:1.4;color:var(--text)}
+.asb-row .asb-info small{display:block;margin-top:2px;font-size:10.5px;line-height:1.5;color:var(--text-3)}
+.asb-cbox{
+  -webkit-appearance:none;appearance:none;
+  width:18px;height:18px;flex:0 0 18px;margin:0;padding:0;
+  border:1.5px solid var(--edge-strong);border-radius:5px;
+  background:var(--paper);position:relative;cursor:pointer;
+}
+.asb-cbox:checked{background:var(--ink-fill);border-color:var(--ink-fill)}
+.asb-cbox:checked::after{
+  content:'';position:absolute;left:5px;top:2px;width:4px;height:8px;
+  border:solid var(--paper);border-width:0 1.8px 1.8px 0;transform:rotate(42deg);
+}
+.asb-cbox:focus-visible{outline:2px solid var(--text-2);outline-offset:2px}
+.asb-ops{padding-bottom:12px}
+.asb-ops .pp-sub{margin:12px 0 2px}
+.asb-ops .pp-sub:first-of-type{margin-top:6px}
+.asb-sub{font-weight:400;letter-spacing:0;color:var(--text-4)}
+.asb-tip{margin:0 0 4px}
+.asb-btns{display:flex;gap:8px;flex-wrap:wrap;padding:6px 0 2px}
+.asb-btns .pbtn{flex:1 1 0;min-width:96px;padding:8px 10px;font-size:12px}
+.asb-param{flex-wrap:wrap;row-gap:6px}
+.asb-lk{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
+.asb-lk .asb-cbox{margin-top:1px}
+.asb-lk>span{flex:1;min-width:0}
+.asb-param .num{flex:0 0 auto;margin-left:auto}
+.asb-src{margin:4px 0 8px}
+.asb #asbApply{margin-top:2px}
+.pbtn:disabled{opacity:.45;pointer-events:none}
+@media (max-width:360px){
+  .asb-param .k{flex:1 1 100%}
+  .asb-param .num{flex:1 1 100%;justify-content:flex-end}
+}
+
+/* ===================== v558 · 字卡库单卡「编辑／删除」钮 · 长按进批量（2026-12-30） =====================
+   用户：「字卡库使用非常不方便啊，单个字卡没有编辑和删除的按钮，长按单个字卡无法进入批量管理模式」。
+   ① 每张卡外面套一层 .lib-crow，右侧给两枚明确的小钮 .lib-cact（编辑／删除）；
+      文字／拍一拍／颜文字／语音是文字按钮，emoji／表情包／图片三格用图标按钮压在右下角。
+      批量与排序态不画这两枚钮（cards 生成时就不出）。卡面文字仍在 .lib-card 里，不混字。
+   ② 列表类三组（主字卡／颜文字／拍一拍／坏账等）与语音统一 flex 行，按钮在流里占位，
+      长句自然折行，不压字；旧 .lib-card 的宽度/边框口径不动。
+   ③ 全部沿用灰白 token（--tint / --card-2 / --text-2 / --edge-hair），夜间自动反转。 */
+.lib-cards .lib-crow{position:relative;min-width:0}
+.lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow{
+  display:flex;align-items:stretch;
+}
+.lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow > .lib-card,
+.lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow > .lib-voice{
+  flex:1 1 auto;min-width:0;width:auto;
+}
+.lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow + .lib-crow{margin-top:2px}
+.lib-cards .lib-cacts{
+  display:flex;align-items:center;gap:4px;flex:0 0 auto;align-self:center;
+  padding:0 8px 0 2px;position:relative;z-index:2;
+}
+.lib-cards .lib-cact{
+  appearance:none;-webkit-appearance:none;border:0;cursor:pointer;margin:0;
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:28px;padding:0 9px;border-radius:9px;
+  background:var(--tint);color:var(--text-2);
+  font-family:var(--f-sans);font-size:11px;font-weight:600;line-height:1;letter-spacing:.02em;
+  -webkit-tap-highlight-color:transparent;
+  transition:background .14s var(--ease-out),color .14s var(--ease-out);
+}
+.lib-cards .lib-cact:active{background:var(--card-2);color:var(--text)}
+@media (hover:hover){.lib-cards .lib-cact:hover{background:var(--card-2);color:var(--text)}}
+.lib-cards .lib-cact svg{display:block;width:13px;height:13px;pointer-events:none}
+html[data-theme="night"] .lib-cards .lib-cact{background:color-mix(in srgb, var(--paper) 10%, transparent)}
+html[data-theme="night"] .lib-cards .lib-cact:active{background:color-mix(in srgb, var(--paper) 18%, transparent)}
+html[data-glass="1"] .view.lib .lib-cards .lib-crow .lib-cact{
+  border-color:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--edge-line) 46%, transparent);
+}
+/* 三格类别（emoji／表情包／图片）：卡片铺满格子，两枚图标钮压右下角 */
+.lib-cards[data-cat="emoji"] .lib-crow,
+.lib-cards[data-cat="表情包"] .lib-crow,
+.lib-cards[data-cat="图片"] .lib-crow{display:block;min-width:0}
+.lib-cards[data-cat="emoji"] .lib-crow > .lib-card{width:100%;height:100%;padding-bottom:24px}
+.lib-cards[data-cat="表情包"] .lib-crow > .lib-img,
+.lib-cards[data-cat="图片"] .lib-crow > .lib-img{width:100%}
+.lib-cards[data-cat="表情包"] .lib-crow > .lib-stray,
+.lib-cards[data-cat="图片"] .lib-crow > .lib-stray{padding:9px 10px 28px}
+.lib-cards[data-cat="emoji"] .lib-cacts,
+.lib-cards[data-cat="表情包"] .lib-cacts,
+.lib-cards[data-cat="图片"] .lib-cacts{
+  position:absolute;right:2px;bottom:2px;padding:0;gap:1px;z-index:3;
+}
+.lib-cards[data-cat="emoji"] .lib-cact,
+.lib-cards[data-cat="表情包"] .lib-cact,
+.lib-cards[data-cat="图片"] .lib-cact{
+  min-height:20px;width:20px;padding:0;border-radius:6px;
+  background:color-mix(in srgb, var(--paper) 88%, transparent);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.lib-cards[data-cat="emoji"] .lib-cact svg,
+.lib-cards[data-cat="表情包"] .lib-cact svg,
+.lib-cards[data-cat="图片"] .lib-cact svg{width:11px;height:11px}
+/* 组内卡片长按：按住时别让浏览器起文字选择／拖拽（与 v500 同口径，补到新 wrapper） */
+.lib-cards .lib-crow{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+/* ===================== v558 · 输入框聚焦去掉外圈光晕与底色层（2026-12-30） =====================
+   用户：「还有点击输入栏后有一层颜色也非常丑，不需要」。
+   病根：v550 给 .input／.filepick／.cd-q 聚焦加的 3px --accent-soft 光晕，以及提问输入
+   .ask-q-in／.ask-num／.ask-fill-num 同款光晕；另有一批输入聚焦时底色翻白
+   （占卜问句 .dv-ask-line、张数格 .dv-count-in／.dv-range-in、礼物屋搜索 .gf-search .rp-input）。
+   改法：聚焦不叠光晕、不换底色，只留 v550 那根中性描边 --edge-strong 标出当前框；
+   尺寸／圆角／输入行为一字不动，键盘 Tab 的 :focus-visible 轮廓照旧。旧规则保留前面，这里后置覆盖。 */
+.input:focus,
+.filepick:focus-within,
+.cd-q:focus,
+.ask-q-in:focus,
+.ask-num:focus,
+.ask-fill-num:focus {
+  box-shadow: none;
+}
+.dv-page .dv-setup .dv-ask-line:focus-within {
+  background: var(--tint);
+}
+html[data-theme="night"] .dv-page .dv-setup .dv-ask-line:focus-within {
+  background: rgba(255,255,255,.07);
+}
+.dv-page .dv-setup .dv-count-in:focus,
+.dv-page .dv-setup .dv-range-in:focus {
+  background: var(--tint);
+}
+html[data-theme="night"] .dv-page .dv-setup .dv-count-in:focus,
+html[data-theme="night"] .dv-page .dv-setup .dv-range-in:focus {
+  background: rgba(255,255,255,.08);
+}
+.gf-search .rp-input:focus {
+  background: var(--field-bg);
+}
+
+/* ===================== v559 · 后台保活真实时间账 · APK / 网页两套设计（2026-12-30） =====================
+   用户：「显示的后台保活时间没有按当天真实时间统计，无法查看真实时间段」「没有根据 apk 和
+   网页做两种设计，本来正常来说 apk 的保活和后台消息弹窗的能力不应该更强吗」。
+   ① 卡片头加平台徽标（APK 原生 · 更强 / 网页 · 受浏览器限制），开场一段平台说明；
+   ② 卡片中部 .kp-stat 是真实时间段：按自然日分桶，每段显示 HH:MM–HH:MM + 时长，
+      下面一行总时长 / 最长一段 / 本次已守；
+   ③ 只用灰白 token（--tint / --card-2 / --text-2 / --text-4 / --edge-hair），夜间自动反转。 */
+.kp-card .pcard-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kp-card .kp-badge{
+  display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;
+  font-size:10.5px;font-weight:600;letter-spacing:.03em;line-height:1;
+  background:var(--tint);color:var(--text-2);border:1px solid var(--edge-hair);
+  white-space:nowrap;
+}
+.kp-card .kp-lead{margin:2px 0 8px;line-height:1.65}
+.kp-card .kp-stat{
+  margin:8px 0 6px;padding:11px 12px 10px;border-radius:14px;
+  background:var(--tint);border:1px solid var(--edge-hair);
+}
+html[data-theme="night"] .kp-card .kp-stat{
+  background:color-mix(in srgb, var(--paper) 6%, transparent);
+}
+.kp-card .kp-stat-hd{
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  font-size:12.5px;font-weight:600;color:var(--text);line-height:1.4;
+}
+.kp-card .kp-stat-sub{font-size:10.5px;font-weight:500;color:var(--text-4);letter-spacing:.04em;flex:0 0 auto}
+.kp-card .kp-ranges{
+  display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 6px;min-height:26px;align-items:center;
+}
+.kp-card .kp-range{
+  display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;
+  padding:4px 8px;border-radius:9px;background:var(--paper);
+  border:1px solid var(--edge-hair);line-height:1.35;
+}
+.kp-card .kp-range b{font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.kp-card .kp-range i{font-style:normal;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.kp-card .kp-range em{
+  font-style:normal;font-size:10px;font-weight:600;color:var(--text-2);
+  padding:1px 5px;border-radius:999px;background:var(--tint);white-space:nowrap;
+}
+.kp-card .kp-range.kp-now{border-color:color-mix(in srgb, var(--text-3) 40%, transparent)}
+.kp-card .kp-more{font-size:10.5px;color:var(--text-4);white-space:nowrap}
+.kp-card .kp-empty{font-size:12px;color:var(--text-3)}
+.kp-card .kp-sum{font-size:11.5px;color:var(--text-2);line-height:1.5;font-variant-numeric:tabular-nums}
+.kp-card .kp-note{margin:6px 0 0;line-height:1.55}
+@media (max-width:360px){
+  .kp-card .pcard-hd{gap:6px}
+  .kp-card .kp-stat{padding:10px 10px 9px}
+  .kp-card .kp-range{padding:4px 7px}
+}
+
+
+/* ===================== v559 · 字卡库 UI 重做：素白玻璃 · 墨字卡片目录（2026-12-30） =====================
+   用户：「而且页面ui也很丑，没有风格，有的地方颜色也很奇怪，没有做ui设(计)」。
+   病根：① 字卡库没有自己的画布——季节/天气底色（蓝灰＋暖棕径向光斑）和冰蓝雪花从半透玻璃里透出来，
+     页面灰一块黄一块，颜色读作「奇怪」；② 顶栏下面四层控件全是同一副白胶囊，没有主次；
+     「TA 取卡」是一条小到看不清的等宽字调试行；抽屉芯片与「＋ 新建抽屉」不同形制；
+     组行只是细字＋小灰字；组详情的「设置」是一段裸字、底部添加栏里两枚按钮只是裸文字；
+     ③ 阴影一律用蓝灰 rgba(42,54,72)，在灰白底上泛蓝。
+   改法（纯样式，DOM/钩子/data-* 一字未动；v552/v509/v510 的尺寸、玻璃口径仍留在前面）：
+     ① 画布：body[data-view="cards"] 铺一层中性素白渐变（夜＝深炭灰），并按前例藏掉该页的 .flakes/.atmo
+        （html[data-bg="user"] 用户的壁纸照旧露出，不覆盖）；全页阴影换成中性黑灰，不再泛蓝。
+     ② 层级：顶栏标题改衬线片名（字距 .24em）；用途页签选中＝墨底纸字（--ink-fill／--paper）做唯一主强调；
+        书册条选中＝白浮片；分类文字页签用短墨线＋计数小片（仍守住「未选无底无模糊」）。
+     ③ 控制带：TA 取卡改成一条统计条（标签＋每本一枚数值小片＋右端墨色「改」钮）；
+        抽屉芯片改圆角方片（选中 94% 白浮片、未选 52% 轻玻璃），新建抽屉去虚线改轻轮廓；
+        首行「＋ 新建分组」提成墨字动作行；组行标题 16px 衬线＋预览无衬线，右边张数改小胶囊。
+     ④ 组详情：组名 26px 衬线，元信息回无衬线，「设置」做成玻璃小胶囊钮；
+        组内搜索带放大镜图标（底色提高对比，夜档也看得清）；「多选／查重／只看停用／排序」收进一条玻璃轨，
+        选中才浮白片；卡片行 14.5px／更松行距，行间发丝线；单卡编辑／删除改细描边小胶囊；
+        底部添加栏改成浮起的玻璃坞（输入＝浅底内凹，粘贴／批量＝轻片，加进去＝墨底主钮）。
+   ⚠ 高度预算与量具钩子照旧：页头仍 ≤136px、三本书签单行、抽屉带 64/112px、组内搜索 36px、操作钮 30px、
+     列表行 11px/2px 行距、玻璃主面 alpha 仍在 0.3~0.95＋blur＋渐变＋大圆角。 */
+
+/* ---------- ① 画布：本页中性素白，不铺季节色 ┇ 不盖用户壁纸 ---------- */
+body[data-view="cards"] .flakes,
+body[data-view="cards"] .atmo{display:none!important}
+html:not([data-bg="user"]) body[data-view="cards"] .view.lib{
+  background-color:#f1f2f4;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, #ffffff 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.62), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #f4f4f6 0%, #eceef1 100%);
+}
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="cards"] .view.lib{
+  background-color:#141518;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, rgba(255,255,255,.09) 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.035), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #1c1d21 0%, #131417 100%);
+}
+html body[data-view="cards"] .view.lib .topbar{padding-bottom:8px}
+html body[data-view="cards"] .view.lib .topbar .tb-title{
+  font-family:var(--f-serif);font-size:17px;font-weight:600;letter-spacing:.24em;text-indent:.24em;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .topbar .tb{
+  background:rgba(255,255,255,.80);border:0;
+  box-shadow:0 3px 10px rgba(20,20,24,.08),inset 0 1px 0 rgba(255,255,255,.92);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .topbar .tb{
+  background:rgba(255,255,255,.09);
+  box-shadow:0 3px 10px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+/* ---------- ② 用途页签：选中墨底纸字（全页唯一深色强调） ---------- */
+html body[data-view="cards"] .view.lib .lib-head > .dlc-tabs{
+  display:flex;flex-wrap:nowrap;gap:2px;margin:0 0 8px;padding:3px;
+  border:0;border-radius:14px;overflow:hidden;
+  background-color:rgba(255,255,255,.58);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.74), rgba(255,255,255,.12));
+  -webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);
+  box-shadow:0 5px 16px rgba(20,20,24,.06),inset 0 1px 0 rgba(255,255,255,.86);
+}
+html body[data-view="cards"] .view.lib .lib-head > .dlc-tabs > button{
+  flex:1 1 0;min-height:32px;padding:5px 4px;border:0;border-radius:10px;
+  background:transparent;background-image:none;box-shadow:none;
+  font-family:var(--f-sans);font-size:12px;font-weight:500;letter-spacing:.04em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-head > .dlc-tabs > button.on{
+  background:var(--ink-fill);background-image:none;color:var(--paper);font-weight:600;
+  box-shadow:0 5px 12px rgba(20,20,24,.18),inset 0 1px 0 rgba(255,255,255,.18);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-head > .dlc-tabs{
+  background-color:rgba(255,255,255,.07);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+  box-shadow:0 5px 16px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.10);
+}
+
+/* ---------- ③ 书册分段条：选中白浮片 · 计数 10.5px ---------- */
+html body[data-view="cards"] .view.lib .lib-head .lib-tabs{
+  margin:0;padding:3px;gap:2px;border:0;border-radius:16px;
+  background-color:rgba(255,255,255,.52);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.70), rgba(255,255,255,.14));
+  -webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);
+  box-shadow:0 4px 14px rgba(20,20,24,.05),inset 0 1px 0 rgba(255,255,255,.84);
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-tab{
+  min-height:36px;height:auto;padding:5px 4px;border:0;border-radius:12px;
+  align-items:center;justify-content:center;gap:5px;
+  background:transparent;background-image:none;box-shadow:none;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-tab .bt{
+  font-family:var(--f-sans);font-size:12.5px;font-weight:500;letter-spacing:.02em;line-height:1.25;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-tab .bc{
+  margin-top:0;font-family:var(--f-sans);font-size:10.5px;font-weight:400;letter-spacing:0;line-height:1.25;color:var(--text-4);
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-tab.on{
+  background-color:#fff;background-image:none;
+  box-shadow:0 4px 12px rgba(20,20,24,.09),inset 0 1px 0 #fff;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-tab.on .bt{font-weight:600;color:var(--text)}
+html body[data-view="cards"] .view.lib .lib-head .lib-tab.on .bc{color:var(--text-3)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-head .lib-tabs{
+  background-color:rgba(255,255,255,.06);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+  box-shadow:0 4px 14px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-head .lib-tab.on{
+  background-color:rgba(255,255,255,.16);
+  box-shadow:0 4px 12px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+/* ---------- ④ 分类文字页签：短墨线＋计数片（未选仍无底无模糊） ---------- */
+html body[data-view="cards"] .view.lib .lib-head .lib-cats{
+  margin:6px 0 0;padding:0;border-bottom:0;gap:16px;align-items:flex-end;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button{
+  padding:6px 0 10px;border:0;border-radius:0;background:transparent;box-shadow:none;
+  font-family:var(--f-sans);font-size:12.5px;font-weight:400;letter-spacing:.02em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button i{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:18px;height:16px;margin-left:5px;padding:0 5px;border-radius:999px;
+  background:rgba(20,20,24,.055);font-family:var(--f-mono);font-size:10px;font-style:normal;
+  line-height:1;color:var(--text-3);letter-spacing:0;vertical-align:1px;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button::after{
+  left:50%;right:auto;bottom:2px;width:16px;height:2.5px;margin-left:-8px;border-radius:999px;background:transparent;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button.on{
+  padding:6px 0 10px;background:transparent;border:0;box-shadow:none;color:var(--text);font-weight:600;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button.on::after{background:var(--text)}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button.on i{background:var(--text);color:var(--paper)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-head .lib-cats button i{
+  background:rgba(255,255,255,.09);color:var(--text-3);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-head .lib-cats button.on i{
+  background:var(--text);color:var(--paper);
+}
+@media (max-width:374px){
+  html body[data-view="cards"] .view.lib .lib-head .lib-cats{gap:14px}
+  html body[data-view="cards"] .view.lib .lib-head .lib-cats button{font-size:12px}
+}
+@media (max-width:350px){
+  html body[data-view="cards"] .view.lib .lib-head .lib-cats{gap:0 14px;flex-wrap:wrap}
+}
+
+/* ---------- ⑤ TA 取卡：统计条（标签＋数值小片＋墨色「改」） ---------- */
+html body[data-view="cards"] .view.lib .lib-body .lib-bookpct{margin:0 0 2px}
+html body[data-view="cards"] .view.lib .lib-pctbtn{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;
+  min-height:36px;padding:6px 10px 6px 12px;border:0;border-radius:14px;
+  background-color:rgba(255,255,255,.60);
+  background-image:linear-gradient(155deg, rgba(255,255,255,.78), rgba(255,255,255,.16));
+  -webkit-backdrop-filter:blur(22px) saturate(135%);backdrop-filter:blur(22px) saturate(135%);
+  box-shadow:0 6px 18px rgba(20,20,24,.055),inset 0 1px 0 rgba(255,255,255,.86);
+  color:var(--text-2);font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-k{
+  display:inline-flex;align-items:baseline;gap:4px;flex:0 0 auto;letter-spacing:.02em;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-k2{
+  font-family:var(--f-sans);font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-who{
+  font-style:normal;font-family:var(--f-sans);font-size:10.5px;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-v{
+  display:inline-flex;align-items:baseline;gap:3px;flex:0 0 auto;
+  padding:2px 7px;border-radius:8px;background:rgba(20,20,24,.05);
+  font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:0;color:var(--text);
+  font-variant-numeric:tabular-nums;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-v i{
+  font-family:var(--f-sans);font-size:10px;font-weight:400;letter-spacing:.02em;color:var(--text-3);margin:0;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-v.is-blocked{color:var(--text-3)}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lib-go{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+  margin-left:auto;min-width:28px;height:24px;padding:0 9px;border-radius:999px;
+  background:var(--ink-fill);color:var(--paper);
+  font-family:var(--f-sans);font-size:10.5px;font-weight:600;letter-spacing:.08em;
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-pctbtn{
+  background-color:rgba(255,255,255,.065);
+  background-image:linear-gradient(155deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+  box-shadow:0 6px 18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.10);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-pctbtn .lb-v{background:rgba(255,255,255,.08)}
+
+/* ---------- ⑥ 抽屉带：圆角方片（选中白浮片／未选轻玻璃）＋轻轮廓新建 ━ 无底无模糊 ---------- */
+html body[data-view="cards"] .view.lib .lib-dwbar{margin:8px 0 0}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw-row{gap:6px}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw-hdtxt b{
+  font-family:var(--f-sans);font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw-num{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:18px;height:18px;padding:0 5px;border-radius:999px;
+  background:rgba(20,20,24,.06);font-family:var(--f-mono);font-size:10px;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw{
+  display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:5px 12px;
+  border:0;border-radius:14px;
+  background-color:rgba(255,255,255,.52);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.70), rgba(255,255,255,.14));
+  -webkit-backdrop-filter:blur(16px) saturate(130%);backdrop-filter:blur(16px) saturate(130%);
+  box-shadow:0 2px 8px rgba(20,20,24,.05),inset 0 1px 0 rgba(255,255,255,.82);
+  color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw .n{
+  font-family:var(--f-sans);font-size:11.5px;font-weight:500;letter-spacing:.01em;
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw small{
+  font-family:var(--f-sans);font-size:10px;letter-spacing:.01em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.on{
+  background-color:rgba(255,255,255,.94);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.99), rgba(255,255,255,.86));
+  border:0;color:var(--text);
+  box-shadow:0 6px 16px rgba(20,20,24,.10),inset 0 1px 0 #fff;
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.on .n{font-weight:600;color:var(--text)}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.on small{color:var(--text-3)}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.on .lib-dwck{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:14px;height:14px;border-radius:50%;
+  background:var(--ink-fill);color:var(--paper);font-size:9px;font-style:normal;line-height:1;
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dwadd{
+  min-height:44px;padding:5px 12px;border:0;border-radius:14px;
+  background-color:rgba(255,255,255,.24);background-image:none;
+  box-shadow:inset 0 0 0 1px rgba(20,20,24,.10);color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dwadd .n{font-size:11.5px;font-weight:500}
+html body[data-view="cards"] .view.lib .lib-dwtools{gap:6px;margin:6px 0 0}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwmode{
+  display:inline-flex;gap:2px;padding:2px;border:0;border-radius:10px;background:rgba(20,20,24,.05);
+}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwmode button{
+  min-height:28px;padding:3px 10px;border:0;border-radius:8px;background:transparent;
+  font-family:var(--f-sans);font-size:11px;font-weight:500;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwmode button.on{
+  background-color:#f4f4f5;background-image:none;color:var(--text);font-weight:600;
+  box-shadow:0 2px 6px rgba(20,20,24,.08),inset 0 1px 0 #fff;
+}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwset{
+  min-height:32px;padding:4px 10px;border:0;border-radius:10px;
+  background:rgba(255,255,255,.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.78);
+  font-family:var(--f-sans);font-size:11px;font-weight:500;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dw-sum{
+  font-family:var(--f-sans);font-size:10.5px;letter-spacing:.02em;color:var(--text-3);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-dwbar .lib-dw{
+  background-color:rgba(255,255,255,.07);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+  box-shadow:0 2px 8px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.on{
+  background-color:rgba(255,255,255,.16);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.08));
+  box-shadow:0 4px 12px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.14);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-dwbar .lib-dwadd{
+  background-color:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-dwtools .lib-dwmode{background:rgba(255,255,255,.07)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-dwtools .lib-dwmode button.on{
+  background-color:#3a3a3b;box-shadow:0 2px 6px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-dwtools .lib-dwset{
+  background:rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
+}
+
+/* ---------- ⑦ 分组列表：素白玻璃纸面 · 衬线组名 · 张数胶囊 · 发丝行隔 ---------- */
+html body[data-view="cards"] .view.lib .lib-body .lib-blist{
+  margin-top:10px;padding:2px 6px;border:0;border-radius:24px;
+  background-color:rgba(255,255,255,.84);
+  background-image:
+    radial-gradient(120% 90% at 14% 0%, rgba(255,255,255,.9), rgba(255,255,255,0) 58%),
+    linear-gradient(150deg, rgba(255,255,255,.55), rgba(255,255,255,.05) 62%);
+  -webkit-backdrop-filter:blur(26px) saturate(140%);backdrop-filter:blur(26px) saturate(140%);
+  box-shadow:0 22px 46px rgba(20,20,24,.09),0 3px 8px rgba(20,20,24,.04),inset 0 1px 0 rgba(255,255,255,.90);
+  overflow:hidden;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow{
+  padding:11px 10px;column-gap:10px;row-gap:2px;border:0;border-radius:0;background:transparent;
+  transition:background .16s var(--ease-out);
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow + .lib-brow,
+html body[data-view="cards"] .view.lib .lib-blist .lib-new + .lib-brow{
+  box-shadow:inset 0 1px 0 rgba(20,20,24,.055);
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow:active{background:rgba(20,20,24,.045)}
+@media (hover:hover){
+  html body[data-view="cards"] .view.lib .lib-blist .lib-brow:hover{background:rgba(20,20,24,.03)}
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .nm{
+  font-family:var(--f-serif);font-size:16px;font-weight:600;letter-spacing:.02em;line-height:1.35;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .nm .tag{
+  margin-left:7px;padding:2px 7px;border-radius:999px;background:rgba(20,20,24,.055);
+  font-family:var(--f-sans);font-size:10.5px;font-weight:500;letter-spacing:.02em;color:var(--text-3);
+  vertical-align:1px;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .nm .tag.dim{color:var(--text-3);opacity:.72}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .pv{
+  margin-top:4px;font-family:var(--f-sans);font-size:11.5px;line-height:1.5;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .ct{
+  display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 9px;
+  border-radius:999px;background:rgba(20,20,24,.05);
+  font-family:var(--f-sans);font-size:10.5px;letter-spacing:.02em;color:var(--text-3);
+  font-variant-numeric:tabular-nums;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .ar{
+  font-family:var(--f-sans);font-size:16px;line-height:1;color:var(--text-4);padding-right:2px;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-new{
+  min-height:44px;margin:0;padding:10px;border:0;border-bottom:0;
+  background:transparent;background-image:none;box-shadow:none;
+  font-family:var(--f-sans);font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-new:active{background:rgba(20,20,24,.04)}
+html body[data-view="cards"] .view.lib .lib-blist .lib-bempty{
+  padding:34px 12px;font-family:var(--f-sans);font-size:12px;line-height:1.8;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-more-groups{
+  margin-top:12px;border:0;border-radius:14px;
+  background:rgba(255,255,255,.55);box-shadow:0 4px 14px rgba(20,20,24,.06),inset 0 1px 0 rgba(255,255,255,.8);
+  font-family:var(--f-sans);font-size:11.5px;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-help{
+  margin:16px 6px 0;font-family:var(--f-sans);font-size:11px;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-help summary{
+  padding:4px 0;font-size:11px;letter-spacing:.04em;color:var(--text-3);cursor:pointer;
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-body .lib-blist,
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-cards{
+  background-color:rgba(255,255,255,.07);
+  background-image:
+    radial-gradient(120% 90% at 14% 0%, rgba(255,255,255,.10), rgba(255,255,255,0) 58%),
+    linear-gradient(150deg, rgba(255,255,255,.08), rgba(255,255,255,.01) 62%);
+  box-shadow:0 22px 46px rgba(0,0,0,.42),0 3px 8px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.10);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-blist .lib-brow + .lib-brow,
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-blist .lib-new + .lib-brow{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.075);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-blist .lib-brow .ct,
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-blist .lib-brow .nm .tag{
+  background:rgba(255,255,255,.09);
+}
+
+/* ---------- ⑧ 组详情：素白玻璃纸面 · 玻璃工具轨 · 浮起添加坞 ---------- */
+html body[data-view="cards"] .view.lib .lib-body--group .lib-crumb{
+  padding:4px 0 2px;font-family:var(--f-sans);font-size:11px;font-weight:500;letter-spacing:.08em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-body--group .lib-name{
+  font-family:var(--f-serif);font-size:26px;font-weight:600;letter-spacing:.03em;line-height:1.25;
+  padding:2px 0 8px;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-body--group .lib-gmeta{
+  gap:7px;padding-bottom:10px;border-bottom:0;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.03em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-body--group .lib-gmeta .set{
+  display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 12px;
+  border-radius:999px;background:rgba(255,255,255,.62);background-image:none;
+  box-shadow:inset 0 0 0 1px rgba(20,20,24,.06),0 2px 6px rgba(20,20,24,.04);
+  font-family:var(--f-sans);font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-body--group .lib-gmeta .set:active{background:rgba(255,255,255,.86)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-body--group .lib-gmeta .set{
+  background:rgba(255,255,255,.10);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+}
+
+/* 组内搜索：放大镜＋更像输入框的浅底（夜档也看得清） */
+html body[data-view="cards"] .view.lib .lib-lgfind::before{
+  content:"";position:absolute;left:13px;top:50%;width:13px;height:13px;margin-top:-7px;
+  background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23828287' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='10.8' cy='10.8' r='6.2'/%3E%3Cpath d='m15.4 15.4 4.4 4.4'/%3E%3C/svg%3E");
+  opacity:.8;pointer-events:none;z-index:1;
+}
+html body[data-view="cards"] .view.lib .lib-lgfind .input{
+  height:36px;border:0;border-radius:14px;padding:0 38px 0 34px;
+  background-color:rgba(255,255,255,.72);
+  background-image:linear-gradient(155deg, rgba(255,255,255,.85), rgba(255,255,255,.28));
+  -webkit-backdrop-filter:blur(20px) saturate(135%);backdrop-filter:blur(20px) saturate(135%);
+  box-shadow:0 4px 14px rgba(20,20,24,.05),inset 0 1px 0 rgba(255,255,255,.88);
+  font-size:12.5px;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-lgfind .input::placeholder{color:var(--text-3);opacity:1}
+html body[data-view="cards"] .view.lib .lib-lgfind button{color:var(--text-3)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-lgfind .input{
+  background-color:rgba(255,255,255,.075);
+  background-image:linear-gradient(155deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+  box-shadow:0 4px 14px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.10);
+  color:var(--text);
+}
+
+/* 操作工具条：一条玻璃轨，选中的那枚浮白片 */
+html body[data-view="cards"] .view.lib .lib-lgacts{
+  display:inline-flex;flex-wrap:wrap;gap:2px;max-width:100%;
+  margin-top:8px;padding:3px;border-radius:13px;
+  background-color:rgba(255,255,255,.48);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.64), rgba(255,255,255,.10));
+  -webkit-backdrop-filter:blur(18px) saturate(130%);backdrop-filter:blur(18px) saturate(130%);
+  box-shadow:0 4px 12px rgba(20,20,24,.045),inset 0 1px 0 rgba(255,255,255,.84);
+}
+html body[data-view="cards"] .view.lib .lib-lgacts button{
+  min-height:30px;padding:4px 11px;border:0;border-radius:10px;
+  background:transparent;background-image:none;box-shadow:none;
+  font-family:var(--f-sans);font-size:11.5px;font-weight:500;letter-spacing:.02em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-lgacts button.on{
+  background-color:#fff;background-image:none;color:var(--text);font-weight:600;
+  box-shadow:0 3px 8px rgba(20,20,24,.10),inset 0 1px 0 #fff;
+}
+html body[data-view="cards"] .view.lib .lib-lgacts button:disabled{opacity:.35}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-lgacts{
+  background-color:rgba(255,255,255,.06);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.09), rgba(255,255,255,.02));
+  box-shadow:0 4px 12px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-lgacts button.on{
+  background-color:rgba(255,255,255,.16);
+  box-shadow:0 3px 8px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+/* 卡片纸面与行（列表类别；三格类别保留各自网格） */
+html body[data-view="cards"] .view.lib .lib-cards{
+  margin:12px 0 14px;padding:4px 6px 2px;border:0;border-radius:24px;
+  background-color:rgba(255,255,255,.82);
+  background-image:
+    radial-gradient(120% 90% at 14% 0%, rgba(255,255,255,.9), rgba(255,255,255,0) 58%),
+    linear-gradient(150deg, rgba(255,255,255,.55), rgba(255,255,255,.05) 62%);
+  -webkit-backdrop-filter:blur(26px) saturate(140%);backdrop-filter:blur(26px) saturate(140%);
+  box-shadow:0 22px 46px rgba(20,20,24,.09),0 3px 8px rgba(20,20,24,.04),inset 0 1px 0 rgba(255,255,255,.90);
+}
+html body[data-view="cards"] .view.lib .lib-cards .lib-stamp{
+  padding:12px 12px 5px;font-family:var(--f-mono);font-size:9.5px;letter-spacing:.08em;color:var(--text-4);
+}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow + .lib-crow{
+  box-shadow:inset 0 1px 0 rgba(20,20,24,.055);
+}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-card,
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-voice{
+  padding:13px 10px 13px 12px;border-bottom:0;border-radius:12px;
+  transition:background .15s var(--ease-out);
+}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-card:active,
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-voice:active{
+  background:rgba(20,20,24,.04);
+}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-card .tx{
+  font-family:var(--f-sans);font-size:14.5px;line-height:1.6;font-weight:500;letter-spacing:.01em;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-cards .lib-crow .lib-cacts{padding:0 8px 0 2px;gap:6px}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-cact{
+  min-height:30px;padding:0 10px;border:0;border-radius:999px;
+  background:transparent;background-image:none;
+  color:var(--text-3);font-family:var(--f-sans);font-size:11px;font-weight:500;letter-spacing:.02em;
+  box-shadow:inset 0 0 0 1px rgba(20,20,24,.075);
+}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-cact:active{
+  background:rgba(20,20,24,.05);color:var(--text);
+}
+@media (hover:hover){
+  html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-cact:hover{
+    background:rgba(20,20,24,.045);color:var(--text);
+  }
+}
+html body[data-view="cards"] .view.lib .lib-cards[data-cat="emoji"] .lib-cact,
+html body[data-view="cards"] .view.lib .lib-cards[data-cat="表情包"] .lib-cact,
+html body[data-view="cards"] .view.lib .lib-cards[data-cat="图片"] .lib-cact{
+  min-height:20px;width:20px;padding:0;border-radius:6px;
+  background:rgba(255,255,255,.88);background-image:none;color:var(--text-2);
+  box-shadow:0 2px 6px rgba(20,20,24,.14),inset 0 0 0 1px rgba(20,20,24,.05);
+}
+html body[data-view="cards"] .view.lib .lib-cards[data-cat="表情包"] .lib-img,
+html body[data-view="cards"] .view.lib .lib-cards[data-cat="图片"] .lib-img{border-radius:12px;overflow:hidden}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow + .lib-crow{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.075);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-cact{
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-cards[data-cat="emoji"] .lib-cact,
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-cards[data-cat="表情包"] .lib-cact,
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-cards[data-cat="图片"] .lib-cact{
+  background:rgba(40,41,45,.88);color:var(--text-2);
+  box-shadow:0 2px 6px rgba(0,0,0,.30),inset 0 0 0 1px rgba(255,255,255,.10);
+}
+
+/* 底部添加坞：浮起玻璃条，输入内凹、次按钮轻片、主按钮墨底 */
+html body[data-view="cards"] .view.lib .lib-add{
+  margin:0 2px 10px;padding:8px 10px;gap:8px;border:0;border-radius:22px;
+  background-color:rgba(255,255,255,.84);
+  background-image:
+    radial-gradient(120% 100% at 20% 0%, rgba(255,255,255,.92), rgba(255,255,255,0) 58%),
+    linear-gradient(150deg, rgba(255,255,255,.55), rgba(255,255,255,.06) 62%);
+  -webkit-backdrop-filter:blur(26px) saturate(140%);backdrop-filter:blur(26px) saturate(140%);
+  box-shadow:0 18px 40px rgba(20,20,24,.12),0 2px 6px rgba(20,20,24,.05),inset 0 1px 0 rgba(255,255,255,.92);
+}
+html body[data-view="cards"] .view.lib .lib-add .input{
+  height:40px;border:0;border-radius:14px;padding:0 14px;
+  background-color:rgba(20,20,24,.045);background-image:none;box-shadow:none;
+  font-family:var(--f-sans);font-size:13px;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-add .input::placeholder{color:var(--text-3);opacity:1}
+html body[data-view="cards"] .view.lib .lib-add .pbtn.ghost{
+  height:34px;padding:0 10px;border:0;border-radius:11px;
+  background:rgba(20,20,24,.055);background-image:none;box-shadow:none;
+  font-family:var(--f-sans);font-size:11.5px;font-weight:500;letter-spacing:.02em;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-add .pbtn:not(.ghost){
+  height:36px;padding:0 14px;border:0;border-radius:12px;
+  background:var(--ink-fill);background-image:none;color:var(--paper);
+  font-family:var(--f-sans);font-size:12px;font-weight:600;letter-spacing:.03em;
+  box-shadow:0 4px 10px rgba(20,20,24,.20),inset 0 1px 0 rgba(255,255,255,.16);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-add{
+  background-color:rgba(255,255,255,.07);
+  background-image:
+    radial-gradient(120% 100% at 20% 0%, rgba(255,255,255,.10), rgba(255,255,255,0) 58%),
+    linear-gradient(150deg, rgba(255,255,255,.08), rgba(255,255,255,.01) 62%);
+  box-shadow:0 18px 40px rgba(0,0,0,.42),0 2px 6px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.10);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-add .input{
+  background-color:rgba(255,255,255,.08);color:var(--text);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-add .pbtn.ghost{
+  background:rgba(255,255,255,.09);color:var(--text-2);
+}
+@media (max-width:360px){
+  html body[data-view="cards"] .view.lib .lib-add{gap:6px;padding:7px 8px;margin:0 0 8px}
+  html body[data-view="cards"] .view.lib .lib-add .input{padding:0 11px;font-size:12.5px}
+  html body[data-view="cards"] .view.lib .lib-add .pbtn.ghost{height:32px;padding:0 8px;font-size:11px}
+  html body[data-view="cards"] .view.lib .lib-add .pbtn:not(.ghost){height:34px;padding:0 10px;font-size:11.5px}
+}
+
+
+/* v559 补丁：① 分类七枚在 430 宽仍一屏排下（字签与计数片收一档，间距 8px）；
+   ② 组详情添加坞恢复 margin-top:auto，短组也贴住底部（sticky 行为照旧）。 */
+html body[data-view="cards"] .view.lib .lib-head .lib-cats{gap:8px}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button{
+  padding:6px 0 9px;font-size:11.5px;letter-spacing:0;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button i{
+  min-width:15px;height:15px;margin-left:3px;padding:0 4px;font-size:9.5px;vertical-align:1px;
+}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button.on{padding:6px 0 9px}
+html body[data-view="cards"] .view.lib .lib-head .lib-cats button::after{bottom:2px;width:14px;margin-left:-7px;height:2px}
+html body[data-view="cards"] .view.lib .lib-add{margin:auto 2px 10px}
+@media (max-width:360px){
+  html body[data-view="cards"] .view.lib .lib-head .lib-cats{gap:7px}
+  html body[data-view="cards"] .view.lib .lib-head .lib-cats button{font-size:11.5px}
+  html body[data-view="cards"] .view.lib .lib-add{margin:auto 0 8px}
+}
+@media (max-width:374px){
+  html body[data-view="cards"] .view.lib .lib-head .lib-cats{gap:7px}
+}
+
+
+/* v559 补丁②：a) 抽屉工具行收一档防折行、首组顶回到 340px 内；
+   b) 主面透明度接回 --glass-pct（0% 全透 / 100% 实底）并遵守 data-glass=0 关模糊（量具硬要求）。 */
+html body[data-view="cards"] .view.lib .lib-body .lib-blist{margin-top:8px}
+html body[data-view="cards"] .view.lib .lib-pctbtn{min-height:34px;padding:5px 10px 5px 12px}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw-row{gap:5px}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw{padding:5px 10px}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dwadd{padding:5px 10px}
+html body[data-view="cards"] .view.lib .lib-dwtools{gap:5px;margin-top:4px}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwmode button{min-height:26px;padding:3px 8px;font-size:10.5px}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwset{min-height:28px;padding:3px 8px;font-size:10.5px}
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dw-sum{font-size:10px}
+
+/* 玻璃主面：透明度跟 --glass-pct（默认 72 → 约 72% 不透明；0% 全透；100% 实底） */
+html body[data-view="cards"] .view.lib .lib-body .lib-blist,
+html body[data-view="cards"] .view.lib .lib-cards,
+html body[data-view="cards"] .view.lib .lib-add,
+html body[data-view="cards"] .view.lib .lib-head .lib-tabs,
+html body[data-view="cards"] .view.lib .lib-head > .dlc-tabs,
+html body[data-view="cards"] .view.lib .lib-pctbtn,
+html body[data-view="cards"] .view.lib .lib-lgfind .input,
+html body[data-view="cards"] .view.lib .lib-lgacts{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.0)), transparent);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.2)), transparent);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.on{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 0.8)), transparent);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dwadd{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 2.4)), transparent);
+}
+/* 夜里：主面用深纸色（--paper 本身在黑档里变深），高光压低 */
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-head > .dlc-tabs{
+  background-color: color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.2)), transparent);
+}
+/* data-glass=0：整段不挂模糊、回到实色纸面 */
+html[data-glass="0"] body[data-view="cards"] .view.lib :is(.lib-head > .dlc-tabs,.lib-head .lib-tabs,.lib-body .lib-blist,.lib-cards,.lib-add,.lib-lgfind .input,.lib-pctbtn,.lib-dwbar .lib-dw,.lib-dwbar .lib-dwadd,.lib-lgacts){
+  -webkit-backdrop-filter:none;backdrop-filter:none;background-image:none;
+}
+html[data-glass="0"] body[data-view="cards"] .view.lib :is(.lib-body .lib-blist,.lib-cards,.lib-add){
+  background-color:var(--paper);
+}
+html[data-glass="0"] body[data-view="cards"] .view.lib :is(.lib-head > .dlc-tabs,.lib-head .lib-tabs,.lib-pctbtn,.lib-lgfind .input,.lib-dwbar .lib-dw,.lib-lgacts){
+  background-color:var(--card-2);
+}
+
+
+/* v559 补丁③：搜索页（.lib-list:not(.lib-blist)）也吃同一套素白玻璃，搜索框与范围行收顺。 */
+html body[data-view="cards"] .view.lib .lib-search .input{
+  height:38px;border:0;border-radius:14px;padding:0 42px 0 14px;
+  background-color:color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.0)), transparent);
+  background-image:linear-gradient(155deg, rgba(255,255,255,.78), rgba(255,255,255,.18));
+  -webkit-backdrop-filter:blur(20px) saturate(135%);backdrop-filter:blur(20px) saturate(135%);
+  box-shadow:0 5px 16px rgba(20,20,24,.055),inset 0 1px 0 rgba(255,255,255,.88);
+  font-size:13px;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-search .input::placeholder{color:var(--text-3);opacity:1}
+html body[data-view="cards"] .view.lib .lib-search button{color:var(--text-3)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-search .input{
+  background-image:linear-gradient(155deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+  box-shadow:0 5px 16px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.10);
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist){
+  margin-top:8px;padding:2px 6px;border:0;border-radius:24px;overflow:hidden;
+  background-color:color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.0)), transparent);
+  background-image:
+    radial-gradient(120% 90% at 14% 0%, rgba(255,255,255,.9), rgba(255,255,255,0) 58%),
+    linear-gradient(150deg, rgba(255,255,255,.55), rgba(255,255,255,.05) 62%);
+  -webkit-backdrop-filter:blur(26px) saturate(140%);backdrop-filter:blur(26px) saturate(140%);
+  box-shadow:0 22px 46px rgba(20,20,24,.09),0 3px 8px rgba(20,20,24,.04),inset 0 1px 0 rgba(255,255,255,.90);
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-stamp{
+  padding:12px 10px 5px;font-family:var(--f-mono);font-size:9.5px;letter-spacing:.06em;color:var(--text-4);
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row{
+  padding:11px 10px;column-gap:8px;border:0;border-radius:0;
+  grid-template-columns:18px minmax(0,1fr) auto;
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row + .lib-row{
+  box-shadow:inset 0 1px 0 rgba(20,20,24,.055);
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row::before{
+  font-family:var(--f-mono);font-size:9.5px;color:var(--text-4);opacity:.7;
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row .n{
+  font-family:var(--f-serif);font-size:15.5px;font-weight:600;letter-spacing:.02em;line-height:1.35;
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row .p{
+  font-family:var(--f-sans);font-size:11.5px;line-height:1.5;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row .meta{
+  font-family:var(--f-sans);font-size:10.5px;letter-spacing:.02em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) mark.lib-hit{
+  background:rgba(20,20,24,.08);color:var(--text);border-radius:3px;padding:0 2px;
+}
+html body[data-view="cards"] .view.lib .lib-qscope.lib-sortrow{
+  display:flex;align-items:center;gap:6px;margin:10px 2px 0;padding:0;
+  background:none;box-shadow:none;border:0;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+html body[data-view="cards"] .view.lib .lib-qscope .k{font-family:var(--f-sans);font-size:11px;letter-spacing:.04em;color:var(--text-3)}
+html body[data-view="cards"] .view.lib .lib-qscope button{
+  min-height:30px;padding:4px 10px;border:0;border-radius:999px;
+  background:transparent;box-shadow:none;font-family:var(--f-sans);font-size:11.5px;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-qscope button.on{
+  background-color:var(--ink-fill);color:var(--paper);font-weight:600;
+}
+html body[data-view="cards"] .view.lib .lib-more,
+html body[data-view="cards"] .view.lib .lib-cross{
+  margin-top:10px;border:0;border-radius:14px;
+  background:rgba(255,255,255,.55);box-shadow:0 4px 14px rgba(20,20,24,.06),inset 0 1px 0 rgba(255,255,255,.8);
+  font-family:var(--f-sans);font-size:11.5px;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-hint{font-family:var(--f-sans);font-size:11px;line-height:1.7;color:var(--text-3)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-list:not(.lib-blist){
+  background-color:color-mix(in srgb, var(--paper) max(0%, calc(100% - (100% - var(--glass-pct, 72%)) * 1.0)), transparent);
+  background-image:
+    radial-gradient(120% 90% at 14% 0%, rgba(255,255,255,.10), rgba(255,255,255,0) 58%),
+    linear-gradient(150deg, rgba(255,255,255,.08), rgba(255,255,255,.01) 62%);
+  box-shadow:0 22px 46px rgba(0,0,0,.42),0 3px 8px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.10);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row + .lib-row{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.075);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-qscope button{background-color:transparent}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-qscope button.on{background-color:var(--ink-fill);color:var(--paper)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) mark.lib-hit{background:rgba(255,255,255,.14)}
+html[data-glass="0"] body[data-view="cards"] .view.lib .lib-list:not(.lib-blist),
+html[data-glass="0"] body[data-view="cards"] .view.lib .lib-search .input{
+  -webkit-backdrop-filter:none;backdrop-filter:none;background-image:none;background-color:var(--paper);
+}
+
+/* ===================== v560 · 消息提醒：APK 原生 / 网页两套完整设计（2026-12-30 二改） =====================
+   用户：「你还是没有做分开和完整的设计啊，在侧边栏的设置里还是看不懂」。
+   一进页先给平台总览 .np-plat；APK 卡＝状态主卡（正在守候 / 服务没起 / 已关）＋开关＋
+   今天守候时段＋系统放行体检；网页卡＝受限说明主卡＋能做/做不到清单＋开关/状态＋真实时段＋
+   「要全天稳定用 APK」提示。后台通知两卡各带自己的原生/网页能力头（.kp-hero / .kp-chips）。
+   只用灰白 token（--bg-2 / --tint / --paper / --text-2/3/4 / --edge-hair），夜间自动反转。 */
+.np-plat{
+  display:flex;flex-direction:column;gap:4px;
+  margin:2px 0 8px;padding:12px 14px;border-radius:16px;
+  background:var(--bg-2);border:1px solid var(--edge-hair);
+}
+.np-plat-tag{
+  align-self:flex-start;display:inline-flex;align-items:center;
+  padding:2px 8px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--edge-hair);
+  font-size:10.5px;font-weight:600;letter-spacing:.03em;color:var(--text-2);line-height:1.5;
+}
+.np-plat b{font-size:13.5px;font-weight:600;color:var(--text);line-height:1.45}
+.np-plat > span:last-child{font-size:11.5px;line-height:1.65;color:var(--text-2)}
+.np-plat-foot{margin:0 0 6px;line-height:1.55}
+.kp-card .kp-hero{
+  margin:8px 0 6px;padding:12px 12px 11px;border-radius:15px;
+  background:var(--bg-2);border:1px solid var(--edge-hair);
+}
+.kp-card .kp-hero-st{display:flex;align-items:center;gap:7px;min-width:0}
+.kp-card .kp-hero-st b{font-size:13.5px;font-weight:600;color:var(--text);line-height:1.4;min-width:0}
+.kp-card .kp-dot{
+  flex:0 0 auto;width:8px;height:8px;border-radius:50%;
+  background:var(--ink-fill);
+}
+.kp-card .kp-dot-warn{background:transparent;border:1.5px solid var(--text-3)}
+.kp-card .kp-hero-tx{margin:5px 0 0;font-size:12px;line-height:1.65;color:var(--text-2)}
+.kp-card .kp-hero-meta{
+  display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:7px;
+  font-size:11px;line-height:1.5;color:var(--text-3);
+}
+.kp-card .kp-hero-meta span + span::before{content:"·";margin-right:6px;color:var(--text-4)}
+.kp-card .kp-hero-state{display:block;margin-top:7px;font-size:11.5px;line-height:1.55;color:var(--text-2)}
+.kp-card .kp-hero-acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.kp-card .kp-hero-acts .pbtn{flex:1 1 0;min-width:88px;padding:8px 10px;font-size:12px}
+.kp-card .kp-hero-sm{padding:10px 12px}
+.kp-card .kp-hero-sm .kp-hero-st b{font-size:12.5px}
+.kp-card .kp-hero-sm .kp-hero-tx{font-size:11.5px}
+.kp-card .kp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.kp-card .kp-chips span{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--edge-hair);
+  font-size:10.5px;line-height:1.5;color:var(--text-2);white-space:nowrap;
+}
+.kp-card .kp-cap{
+  margin:8px 0 2px;padding:2px 12px;border-radius:14px;
+  background:var(--bg-2);border:1px solid var(--edge-hair);
+}
+.kp-card .kp-cap-r{display:flex;align-items:flex-start;gap:8px;padding:7px 0;font-size:11.5px;line-height:1.55;color:var(--text-2)}
+.kp-card .kp-cap-r + .kp-cap-r{box-shadow:inset 0 1px 0 var(--edge-hair)}
+.kp-card .kp-cap-r i{
+  flex:0 0 auto;width:16px;height:16px;border-radius:50%;margin-top:1px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-style:normal;font-size:10px;line-height:1;font-weight:700;
+  background:var(--tint);color:var(--text);border:1px solid var(--edge-hair);
+}
+.kp-card .kp-cap-r.kp-no i{background:var(--paper);color:var(--text-4)}
+.kp-card .kp-sec-h{
+  display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;
+  margin:13px 0 3px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--text-3);
+}
+.kp-card .kp-sec-sub{font-size:10.5px;font-weight:400;letter-spacing:0;color:var(--text-4)}
+.kp-card .kp-health{border-radius:14px;overflow:hidden}
+.kp-card .kp-up{margin:8px 0 2px;line-height:1.6;color:var(--text-2)}
+@media (max-width:360px){
+  .np-plat{padding:10px 11px}
+  .kp-card .kp-hero{padding:10px 10px 9px}
+  .kp-card .kp-hero-acts .pbtn{min-width:72px}
+  .kp-card .kp-chips span{font-size:10px;padding:2px 7px}
+}
+
+
+/* v559 补丁④：添加坞三枚钮与输入框同高 40px（旧量具：窄屏四件同排不换行、顶线不齐算换行）。 */
+html body[data-view="cards"] .view.lib .lib-add .pbtn.ghost{height:40px;padding:0 10px}
+html body[data-view="cards"] .view.lib .lib-add .pbtn:not(.ghost){height:40px;padding:0 14px}
+@media (max-width:360px){
+  html body[data-view="cards"] .view.lib .lib-add .pbtn.ghost{height:40px;padding:0 8px;font-size:11px}
+  html body[data-view="cards"] .view.lib .lib-add .pbtn:not(.ghost){height:40px;padding:0 10px;font-size:11.5px}
+}
+
+
+/* v559 补丁⑤：用户自定义壁纸时保留雪花氛围，不藏它的 .flakes/.atmo。 */
+html:not([data-bg="user"]) body[data-view="cards"] .flakes,
+html:not([data-bg="user"]) body[data-view="cards"] .atmo{display:none!important}
+
+
+/* v559 补丁⑥：可见非等宽小字统一回到 ≥11px（_smoke_page_layout 硬约束；mono 小戳除外）。 */
+html body[data-view="cards"] .view.lib .lib-head .lib-tab .bc{font-size:11px}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-who,
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-v i,
+html body[data-view="cards"] .view.lib .lib-pctbtn .lib-go{font-size:11px}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw small,
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwmode button,
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dwset,
+html body[data-view="cards"] .view.lib .lib-dwtools .lib-dw-sum{font-size:11px}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .nm .tag,
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .ct{font-size:11px}
+html body[data-view="cards"] .view.lib .lib-list:not(.lib-blist) .lib-row .meta{font-size:11px}
+
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.on .lib-dwck{font-size:11px;width:15px;height:15px}
+
+/* ===================== v561 · 消息提醒优化：心跳账 / 7 天历史 / 体检分 / 网页引擎（2026-12-30） =====================
+   用户：「还能怎么优化」→ 按顺序做。新增：APK 近 24h 心跳账行 + 体检总分 + 告警条；
+   keepLog 最近 7 天折叠区；网页按浏览器给建议 + 引擎实话行；全用灰白 token。 */
+.kp-card .kp-hero-hb{display:block;margin-top:5px;font-size:11px;line-height:1.5;color:var(--text-3)}
+.kp-card .kp-hero-warnline{
+  margin-top:7px;padding:7px 9px;border-radius:10px;
+  background:var(--tint);border:1px solid var(--edge-hair);
+  font-size:11.5px;line-height:1.5;color:var(--text-2);
+}
+.kp-card .kp-hero-warnline[hidden]{display:none}
+.kp-card .kp-sec-score{
+  margin-left:auto;font-size:10.5px;font-weight:600;letter-spacing:0;
+  color:var(--text-2);white-space:nowrap;
+}
+.kp-card .kp-guide{margin:8px 0 2px;line-height:1.6;color:var(--text-2)}
+.kp-card .kp-engine-line{display:flex;align-items:baseline;gap:7px;margin:2px 0 6px;padding:0 2px}
+.kp-card .kp-engine-tag{flex:0 0 auto;font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--text-4)}
+.kp-card .kp-engine{font-size:11px;line-height:1.5;color:var(--text-2);min-width:0}
+.kp-card .kp-weekwrap{margin-top:8px;border-top:1px solid var(--edge-hair);padding-top:7px}
+.kp-card .kp-weekbtn{
+  appearance:none;-webkit-appearance:none;display:flex;align-items:center;gap:6px;width:100%;
+  padding:4px 2px;border:0;background:transparent;cursor:pointer;text-align:left;
+  font-family:var(--f-sans);font-size:11px;font-weight:600;color:var(--text-2);
+  -webkit-tap-highlight-color:transparent;
+}
+.kp-card .kp-weekbtn::before{content:'▸';font-size:10px;color:var(--text-4);transition:transform .14s var(--ease-out)}
+.kp-card .kp-weekbtn[aria-expanded="true"]::before{transform:rotate(90deg)}
+.kp-card .kp-weekbtn #stKeepWeekSum{margin-left:auto;font-weight:400;font-size:10.5px;color:var(--text-3);text-align:right}
+.kp-card .kp-week{margin-top:4px}
+.kp-card .kp-week-r{display:flex;align-items:flex-start;gap:8px;padding:6px 0;font-size:11px;line-height:1.5;color:var(--text-2)}
+.kp-card .kp-week-r + .kp-week-r{box-shadow:inset 0 1px 0 var(--edge-hair)}
+.kp-card .kp-week-d{flex:0 0 auto;width:78px;font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums;font-size:10.5px}
+.kp-card .kp-week-t{flex:1;min-width:0}
+.kp-card .kp-week-t small{display:block;font-size:10.5px;color:var(--text-3);margin-top:2px;line-height:1.45;word-break:break-all}
+.kp-card .kp-week-r.kp-today .kp-week-d{color:var(--text)}
+@media (max-width:360px){
+  .kp-card .kp-week-d{width:70px}
+  .kp-card .kp-sec-score{font-size:10px}
+}
+
+/* ===================== v562 · APK 专属仪表盘 / 向导 / 通知瓦片 / 折叠联系人 / 快捷入口（2026-12-30 三改） =====================
+   用户：「apk 应该很好用的，但是现在看起来还不如网页」→ 把 APK 做成原生仪表盘：
+   ① .kp-wizard 首启向导四步（系统通知→电池优化→精确闹钟→自启动）；
+   ② .kp-hb-strip 96 格 24h 心跳条（点开看漏拍时段/最近心跳）＋ .kp-tiles 三数字块；
+   ③ .kp-ntiles 通知能力瓦片（点跳对应设置，第四块立刻发原生测试通知）；
+   ④ kp-perfold 折叠每位联系人；⑤ .kp-extra-grid APK 专属入口；全部灰白 token。 */
+.kp-wizard{
+  margin:2px 0 10px;padding:12px 14px;border-radius:16px;
+  background:var(--bg-2);border:1px solid var(--edge-hair);
+}
+.kp-wizard-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.kp-wizard-hd b{font-size:13.5px;font-weight:600;color:var(--text)}
+.kp-wizard-hd span{font-size:11px;color:var(--text-3);white-space:nowrap}
+.kp-wizard-steps{list-style:none;margin:0;padding:0}
+.kp-wizard-steps li{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12px;line-height:1.5;color:var(--text-2)}
+.kp-wizard-steps li i{
+  flex:0 0 auto;width:16px;height:16px;border-radius:50%;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-style:normal;font-size:10px;font-weight:700;line-height:1;
+  background:var(--tint);border:1px solid var(--edge-hair);color:var(--text-3);
+}
+.kp-wizard-steps li.kp-wz-done{color:var(--text-3)}
+.kp-wizard-steps li.kp-wz-done i{background:var(--ink-fill);color:var(--paper);border-color:transparent}
+.kp-wizard-acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.kp-wizard-acts .pbtn{flex:1 1 0;min-width:96px;min-height:40px;padding:8px 10px;font-size:12.5px}
+.kp-card.kp-apk .kp-hero{background:var(--paper)}
+.kp-card.kp-apk .kp-hero-warnline{
+  display:block;width:100%;text-align:left;cursor:pointer;
+  font-family:var(--f-sans);background:var(--tint);border:1px solid var(--edge-hair);
+  color:var(--text);-webkit-tap-highlight-color:transparent;
+}
+.kp-card.kp-apk .kp-hero-warnline[hidden]{display:none}
+.kp-card.kp-apk .kp-hero-warnline:active{background:var(--paper)}
+.kp-card .kp-hb{margin-top:8px}
+.kp-card .kp-hb-strip{
+  display:grid;grid-template-columns:repeat(24,1fr);gap:2px;
+  cursor:pointer;padding:2px 0;-webkit-tap-highlight-color:transparent;
+}
+.kp-card .kp-hb-c{display:block;height:8px;border-radius:2px;background:var(--tint);box-shadow:inset 0 0 0 1px var(--edge-hair)}
+.kp-card .kp-hb-c.kp-hb-hit{background:var(--ink-fill);box-shadow:none}
+.kp-card .kp-hb-c.kp-hb-miss{background:var(--paper);box-shadow:inset 0 0 0 1px var(--text-3)}
+.kp-card .kp-hb-c.kp-hb-pre{opacity:.45}
+.kp-card .kp-hb-detail{
+  margin-top:6px;padding:7px 9px;border-radius:10px;
+  background:var(--tint);border:1px solid var(--edge-hair);
+  font-size:11px;line-height:1.6;color:var(--text-2);
+}
+.kp-card .kp-hb-detail[hidden]{display:none}
+.kp-card .kp-hb-detail b{font-weight:600;color:var(--text)}
+.kp-card .kp-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+.kp-card .kp-tile{
+  min-width:0;padding:8px 4px 7px;border-radius:11px;text-align:center;
+  background:var(--bg-2);border:1px solid var(--edge-hair);
+}
+.kp-card .kp-tile b{
+  display:block;font-size:14px;font-weight:600;color:var(--text);line-height:1.3;
+  font-variant-numeric:tabular-nums;word-break:break-all;
+}
+.kp-card .kp-tile span{display:block;margin-top:2px;font-size:10px;line-height:1.4;color:var(--text-3)}
+.kp-card .kp-ntiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0 4px}
+.kp-card .kp-ntile{
+  appearance:none;-webkit-appearance:none;display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  min-height:66px;padding:9px 10px;border-radius:13px;text-align:left;cursor:pointer;
+  background:var(--bg-2);border:1px solid var(--edge-hair);font-family:var(--f-sans);
+  -webkit-tap-highlight-color:transparent;
+}
+.kp-card .kp-ntile:active{background:var(--tint)}
+.kp-card .kp-ntile-k{font-size:10.5px;font-weight:600;letter-spacing:.03em;color:var(--text-3)}
+.kp-card .kp-ntile b{font-size:13px;font-weight:600;color:var(--text);line-height:1.35}
+.kp-card .kp-ntile small{font-size:10px;line-height:1.35;color:var(--text-4)}
+.kp-card .kp-ntile-test{background:var(--paper)}
+.kp-card .kp-ntile-test b{text-decoration:underline;text-underline-offset:2px}
+.kp-card .kp-perfold{margin-top:6px}
+.kp-card .kp-perfold > summary{
+  list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;
+  padding:12px 0 5px;font-size:13.5px;font-weight:600;color:var(--text);
+  -webkit-tap-highlight-color:transparent;
+}
+.kp-card .kp-perfold > summary::-webkit-details-marker{display:none}
+.kp-card .kp-perfold > summary::before{content:'▸';font-size:10px;color:var(--text-4);transition:transform .14s var(--ease-out)}
+.kp-card .kp-perfold[open] > summary::before{transform:rotate(90deg)}
+.kp-card .kp-perfold > summary small{font-size:11.5px;font-weight:400;color:var(--text-3)}
+.kp-card .kp-per-count{margin-left:auto;font-size:10.5px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.kp-card .kp-extra{margin-top:0}
+.kp-card .kp-extra-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:2px 0 4px}
+.kp-card .kp-extra-btn{
+  appearance:none;-webkit-appearance:none;display:flex;flex-direction:column;align-items:flex-start;gap:3px;
+  min-height:70px;padding:9px 9px 8px;border-radius:13px;text-align:left;cursor:pointer;
+  background:var(--bg-2);border:1px solid var(--edge-hair);font-family:var(--f-sans);
+  -webkit-tap-highlight-color:transparent;
+}
+.kp-card .kp-extra-btn:active{background:var(--tint)}
+.kp-card .kp-extra-btn b{font-size:12px;font-weight:600;color:var(--text);line-height:1.3}
+.kp-card .kp-extra-btn small{font-size:10px;line-height:1.4;color:var(--text-3)}
+.kp-card.kp-apk .row{min-height:44px}
+.kp-card.kp-apk .pbtn{min-height:36px}
+@media (max-width:360px){
+  .kp-card .kp-tiles{gap:4px}
+  .kp-card .kp-tile b{font-size:12.5px}
+  .kp-card .kp-extra-grid{grid-template-columns:1fr}
+  .kp-card .kp-extra-btn{flex-direction:row;align-items:baseline;gap:6px;min-height:44px}
+  .kp-card .kp-extra-btn small{flex:1}
+}
+
+
+/* ===================== v561 · 按参考稿 v4 落进字卡库：比例条 · 首字徽章 · 图标工具轨 · 批量吸底坞（2026-12-30） =====================
+   按《字卡库美化参考-v4.html》把「看得懂 + 漂亮」落进正式页面：
+     ① 分组列表：每行加首字徽章（置顶＝墨底反白）；「＋ 新建分组」的加号收成圆角小方块；
+        TA 取卡改成「标签 + 可视化比例条 + 图例 + 调整」；
+     ② 组详情：工具轨四钮加图标（多选/查重/只看停用/排序）、设置加齿轮、编辑/删除带铅笔/垃圾桶；
+        卡片下方补两行操作提示；批量模式原本挤在顶部的两行按钮，改成「顶部已选 N 张 + 完成 / 全选」
+        与「底部悬浮操作坞」（全选/停用/恢复/移出/复制/删除）；勾选态换成墨色圆勾，去掉旧的「✓ 」字前缀；
+     ③ 玻璃/颜色/字号全部沿用 v559 的素白玻璃 token，夜间自动反转。 */
+
+/* ---------- ① 分组列表：首字徽章 · 新建分组加号 · 行布局 ---------- */
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow{
+  display:flex;align-items:center;column-gap:11px;row-gap:2px;padding:11px 8px;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .lib-tile{
+  width:36px;height:36px;flex:0 0 36px;border-radius:11px;
+  background:rgba(20,20,24,.055);color:var(--text-2);
+  display:grid;place-items:center;line-height:1;
+  font-family:var(--f-serif);font-size:15px;font-weight:600;letter-spacing:0;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .lib-tile.ink{
+  background:var(--ink-fill);color:var(--paper);
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .main{flex:1 1 auto;min-width:0;display:block}
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .ct,
+html body[data-view="cards"] .view.lib .lib-blist .lib-brow .ar{flex:0 0 auto}
+html body[data-view="cards"] .view.lib .lib-blist .lib-new{
+  display:flex;align-items:center;gap:9px;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-new .lib-newplus{
+  width:22px;height:22px;flex:0 0 22px;border-radius:8px;
+  background:rgba(20,20,24,.055);color:var(--text-2);
+  display:grid;place-items:center;font-family:var(--f-sans);font-size:15px;font-weight:400;line-height:1;
+}
+html body[data-view="cards"] .view.lib .lib-blist .lib-new .lib-newplus::before{content:"＋";line-height:1}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-blist .lib-new .lib-newplus,
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-blist .lib-brow .lib-tile{
+  background:rgba(255,255,255,.09);
+}
+
+/* ---------- ② TA 取卡：比例条 + 图例（网格两栏：左标签 / 中条+图例 / 右调整） ---------- */
+html body[data-view="cards"] .view.lib .lib-pctbtn{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-areas:"k track go" "k leg go";
+  align-items:center;column-gap:12px;row-gap:4px;
+  flex-wrap:wrap;min-height:38px;padding:8px 12px;border-radius:18px;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-k{
+  grid-area:k;display:inline-flex;align-items:baseline;gap:4px;flex:0 0 auto;white-space:nowrap;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-track{
+  grid-area:track;height:5px;min-width:44px;border-radius:999px;background:rgba(20,20,24,.065);
+  display:flex;gap:2px;overflow:hidden;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-seg{
+  display:block;height:100%;min-width:0;border-radius:999px;background:var(--ink-fill);opacity:.9;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-seg + .lb-seg{background:var(--ink-3);opacity:.55}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-seg.is-blocked{opacity:.3}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-leg{
+  grid-area:leg;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;min-width:0;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-v{
+  display:inline-flex;align-items:baseline;gap:3px;padding:0;border-radius:0;
+  background:none;font-family:var(--f-sans);font-size:11.5px;font-weight:600;
+  letter-spacing:0;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-v i{
+  font-family:var(--f-sans);font-size:11px;font-weight:400;color:var(--text-3);margin:0;
+}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lb-v.is-blocked{color:var(--text-3)}
+html body[data-view="cards"] .view.lib .lib-pctbtn .lib-go{
+  grid-area:go;justify-self:end;align-self:center;
+  display:inline-flex;align-items:center;justify-content:center;
+  height:28px;min-width:0;padding:0 11px;border-radius:999px;
+  background:color-mix(in srgb, var(--paper) 72%, transparent);
+  box-shadow:inset 0 0 0 1px rgba(20,20,24,.08), 0 3px 8px rgba(20,20,24,.06);
+  color:var(--text-2);font-family:var(--f-sans);font-size:11px;font-weight:600;letter-spacing:.04em;
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-pctbtn .lb-track{background:rgba(255,255,255,.09)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-pctbtn .lb-seg{background:var(--ink-fill)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-pctbtn .lib-go{
+  background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+}
+@media (max-width:360px){
+  html body[data-view="cards"] .view.lib .lib-pctbtn{column-gap:9px;padding:7px 10px}
+  html body[data-view="cards"] .view.lib .lib-pctbtn .lib-go{padding:0 9px}
+}
+
+/* ---------- ③ 组详情：图标工具轨 / 设置齿轮 / 卡片动作带图标 / 提示两行 ---------- */
+html body[data-view="cards"] .view.lib .lib-gmeta .set{
+  display:inline-flex;align-items:center;gap:5px;
+}
+html body[data-view="cards"] .view.lib .lib-gmeta .set::before{
+  content:"";width:13px;height:13px;flex:none;background:currentColor;opacity:.85;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.2a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+/* 常规工具轨四钮：图标 + 文字 */
+html body[data-view="cards"] .view.lib .lib-lgacts:not(.lib-batchdock) button{
+  display:inline-flex;align-items:center;gap:5px;
+}
+html body[data-view="cards"] .view.lib .lib-lgacts:not(.lib-batchdock) button::before{
+  content:"";width:13px;height:13px;flex:none;background:currentColor;opacity:.85;
+  -webkit-mask:var(--lico) center/contain no-repeat;mask:var(--lico) center/contain no-repeat;
+}
+html body[data-view="cards"] .view.lib .lib-lgacts:not(.lib-batchdock) [data-lg-act="multi"]{
+  --lico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='4'/%3E%3Cpath d='m8 12.2 2.8 2.8 5.2-5.6'/%3E%3C/svg%3E");
+}
+html body[data-view="cards"] .view.lib .lib-lgacts:not(.lib-batchdock) [data-lg-act="dup"]{
+  --lico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2.5'/%3E%3Cpath d='M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8'/%3E%3C/svg%3E");
+}
+html body[data-view="cards"] .view.lib .lib-lgacts:not(.lib-batchdock) [data-lg-act="offonly"]{
+  --lico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6Z'/%3E%3Ccircle cx='12' cy='12' r='2.4'/%3E%3Cpath d='m4.5 4.5 15 15'/%3E%3C/svg%3E");
+}
+html body[data-view="cards"] .view.lib .lib-lgacts:not(.lib-batchdock) [data-lg-act="sort"]{
+  --lico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 5v14M17 5v14M10 8.5 7 5 4 8.5M14 15.5 17 19l3-3.5'/%3E%3C/svg%3E");
+}
+html body[data-view="cards"] .view.lib .lib-lgacts:not(.lib-batchdock) [data-lg-act="mergdup"]{
+  --lico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v6a4 4 0 0 0 4 4h7M14 10l4 4-4 4M7 20v-4'/%3E%3C/svg%3E");
+}
+
+/* 卡片动作钮：图标+字，图标 11px */
+html body[data-view="cards"] .view.lib .lib-cards .lib-cact{gap:4px}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-cact{min-height:30px;padding:0 9px}
+html body[data-view="cards"] .view.lib .lib-cards:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-cact svg{width:11px;height:11px}
+html body[data-view="cards"] .view.lib .lib-cards .lib-cact span{line-height:1}
+
+/* 卡片下的两行操作提示 */
+html body[data-view="cards"] .view.lib .lib-tips{
+  margin:14px 4px 0;display:flex;flex-direction:column;gap:6px;
+}
+html body[data-view="cards"] .view.lib .lib-tips span{
+  display:flex;align-items:center;gap:7px;
+  font-family:var(--f-sans);font-size:11px;line-height:1.5;letter-spacing:.01em;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-tips span::before{
+  content:"";width:4px;height:4px;border-radius:50%;background:var(--text-4);flex:none;
+}
+
+/* ---------- ④ 批量管理：顶部已选 / 完成 + 卡片墨色圆勾 + 底部悬浮操作坞 ---------- */
+html body[data-view="cards"] .view.lib .lib-body--selecting .lib-gmeta .set{display:none}
+html body[data-view="cards"] .view.lib .lib-batchbar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:10px;padding:0 2px;
+}
+html body[data-view="cards"] .view.lib .lib-batchinfo{
+  display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap;
+}
+html body[data-view="cards"] .view.lib .lib-batchinfo b{
+  font-family:var(--f-sans);font-size:12.5px;font-weight:600;letter-spacing:.02em;color:var(--text);
+}
+html body[data-view="cards"] .view.lib .lib-batchinfo span{
+  font-family:var(--f-sans);font-size:11px;color:var(--text-3);
+}
+html body[data-view="cards"] .view.lib .lib-batchact{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+html body[data-view="cards"] .view.lib .lib-batchlink{
+  height:32px;padding:0 8px;border:0;border-radius:10px;background:transparent;cursor:pointer;
+  font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--text-2);
+}
+html body[data-view="cards"] .view.lib .lib-batchlink:active{background:var(--tint)}
+html body[data-view="cards"] .view.lib .lib-batchdone{
+  height:32px;padding:0 15px;border:0;border-radius:999px;cursor:pointer;
+  background:var(--ink-fill);color:var(--paper);
+  font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:.04em;
+  box-shadow:0 5px 12px rgba(20,20,24,.18),inset 0 1px 0 rgba(255,255,255,.18);
+}
+html body[data-view="cards"] .view.lib .lib-batchdone:active{transform:scale(.97)}
+
+/* 勾选卡片：墨色圆勾（列表类别） */
+html body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-card,
+html body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-voice{
+  padding-left:46px;
+}
+html body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow{position:relative}
+html body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow::before{
+  content:"";position:absolute;left:16px;top:50%;width:20px;height:20px;margin-top:-10px;z-index:2;
+  border-radius:50%;border:1.5px solid rgba(20,20,24,.16);background:transparent;pointer-events:none;
+  box-sizing:border-box;transition:background .15s ease,border-color .15s ease;
+}
+html body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow.sel::before{
+  background:var(--ink-fill);border-color:var(--ink-fill);
+}
+html body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow.sel::after{
+  content:"";position:absolute;left:20.5px;top:50%;width:11px;height:11px;margin-top:-5.5px;z-index:3;
+  background:var(--paper);pointer-events:none;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.2 4.2L19 7'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.2 4.2L19 7'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+html body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-card.sel .tx::before{
+  content:none;display:none;
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-cards.selecting:not([data-cat="emoji"]):not([data-cat="表情包"]):not([data-cat="图片"]) .lib-crow::before{
+  border-color:rgba(255,255,255,.18);
+}
+
+/* 底部悬浮批量坞（.lib-lgacts.lib-batchdock；正常态顶部工具轨不受影响） */
+html body[data-view="cards"] .view.lib .lib-lgacts.lib-batchdock{
+  display:flex;flex-wrap:nowrap;width:100%;max-width:none;align-items:stretch;justify-content:space-between;
+  gap:2px;margin:auto 0 0;padding:8px 6px;border-radius:24px;
+  position:sticky;bottom:0;z-index:4;
+  background-color:color-mix(in srgb, var(--paper) 88%, transparent);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.55), rgba(255,255,255,.06) 62%);
+  -webkit-backdrop-filter:blur(26px) saturate(140%);backdrop-filter:blur(26px) saturate(140%);
+  border:0;
+  box-shadow:0 18px 40px rgba(20,20,24,.14),0 2px 6px rgba(20,20,24,.05),inset 0 1px 0 rgba(255,255,255,.88);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-lgacts.lib-batchdock{
+  background-color:rgba(255,255,255,.07);
+  background-image:linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.01) 62%);
+  box-shadow:0 18px 40px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);
+}
+html body[data-view="cards"] .view.lib .lib-batchdock button{
+  appearance:none;-webkit-appearance:none;border:0;background:transparent;box-shadow:none;text-decoration:none;
+  flex:1 1 0;min-width:0;cursor:pointer;box-sizing:border-box;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  min-height:58px;padding:4px 2px;border-radius:16px;
+  font-family:var(--f-sans);font-size:11px;font-weight:500;letter-spacing:.01em;line-height:1.2;color:var(--text-2);
+  -webkit-tap-highlight-color:transparent;transition:background .15s ease,color .15s ease,transform .12s ease;
+}
+html body[data-view="cards"] .view.lib .lib-batchdock button:active{transform:scale(.95);background:var(--tint)}
+html body[data-view="cards"] .view.lib .lib-batchdock button:hover{color:var(--text)}
+html body[data-view="cards"] .view.lib .lib-batchdock button:disabled{opacity:.35;cursor:default}
+html body[data-view="cards"] .view.lib .lib-batchdock button .lib-dock-ic{
+  width:30px;height:30px;flex:none;border-radius:10px;background:rgba(20,20,24,.055);
+  display:grid;place-items:center;position:relative;
+}
+html body[data-view="cards"] .view.lib .lib-batchdock button .lib-dock-ic::before{
+  content:"";width:15px;height:15px;background:var(--text-2);
+  -webkit-mask:var(--dico) center/contain no-repeat;mask:var(--dico) center/contain no-repeat;
+}
+html body[data-view="cards"] .view.lib .lib-batchdock button.danger{color:var(--text);font-weight:600}
+html body[data-view="cards"] .view.lib .lib-batchdock button.danger .lib-dock-ic{background:var(--ink-fill)}
+html body[data-view="cards"] .view.lib .lib-batchdock button.danger .lib-dock-ic::before{background:var(--paper)}
+html body[data-view="cards"] .view.lib .lib-batchdock [data-lg-act="selall"]{--dico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='4'/%3E%3Cpath d='m8 12.2 2.8 2.8 5.2-5.6'/%3E%3C/svg%3E")}
+html body[data-view="cards"] .view.lib .lib-batchdock [data-lg-act="cardoff"]{--dico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M8.5 12h7'/%3E%3C/svg%3E")}
+html body[data-view="cards"] .view.lib .lib-batchdock [data-lg-act="cardon"]{--dico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='m8 12.2 2.8 2.8 5.2-5.6'/%3E%3C/svg%3E")}
+html body[data-view="cards"] .view.lib .lib-batchdock [data-lg-act="move"]{--dico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h11M12.5 7.5 17 12l-4.5 4.5M19 5v14'/%3E%3C/svg%3E")}
+html body[data-view="cards"] .view.lib .lib-batchdock [data-lg-act="copy"]{--dico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2.5'/%3E%3Cpath d='M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8'/%3E%3C/svg%3E")}
+html body[data-view="cards"] .view.lib .lib-batchdock [data-lg-act="del"]{--dico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7h14M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M7.4 7l.8 11.2c.1.9.8 1.6 1.7 1.6h4.2c.9 0 1.6-.7 1.7-1.6L16.6 7'/%3E%3C/svg%3E")}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-batchdock button .lib-dock-ic{background:rgba(255,255,255,.09)}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-batchdock button.danger .lib-dock-ic{background:var(--ink-fill)}
+@media (max-width:360px){
+  html body[data-view="cards"] .view.lib .lib-batchdock{padding:7px 4px;border-radius:22px}
+  html body[data-view="cards"] .view.lib .lib-batchdock button{min-height:54px;font-size:11px}
+  html body[data-view="cards"] .view.lib .lib-batchdock button .lib-dock-ic{width:28px;height:28px}
+}
+
+
+/* v561 补丁：首组顶回到 340 内（取卡条两行压紧、页头间距收 2px） */
+html body[data-view="cards"] .view.lib .lib-pctbtn{padding:5px 12px 6px;row-gap:3px;min-height:34px}
+html body[data-view="cards"] .view.lib .lib-head > .dlc-tabs{margin-bottom:6px}
+html body[data-view="cards"] .view.lib .lib-body .lib-blist{margin-top:7px}
+
+/* ===================== v563 · 联系人主页 UI 收拾：素白纸面 · 信件清单归位（2026-12-31） =====================
+   用户：「点联系人头像后打开的页面看这个信件这里，就这些气泡粘一块，然后这个图标的话，
+   透出这个图层了，整个页面ui都很奇怪」。
+   病根：
+     ① v464 全站玻璃名单里把 .lt-item 也收进去，且 html[data-glass="1"] :is(.lt-item)
+        权重赢过 .pf-pane .lt-item：联系人主页信件行被重新铺上 72% 白玻璃 + 28px 模糊 +
+        shadow-2，而旧规则里的 border-radius:999px 还在 → 每一行成一颗鼓鼓的透明胶囊（气泡）；
+        清单 gap 0，胶囊上下相贴，上一颗的底弧压住下一颗的图标。
+     ② .pf-pane .lt-ico 用 var(--card-2)（半透白）：图标格自己又透一层，底下气泡的
+        玻璃/背景从格子里透出来，信封图标像浮在图层上。
+     ③ 主页内页卡（.pf-sheet/.gb-stat/.bank-card/.rp-list）也被 v464 全站玻璃压成 72% 半透，
+        而主页自己「内页卡片：纸卡」的出厂档本该是实纸；季节底色的蓝灰与雪花整页透出来，
+        整页发灰没层次、控件像蒙了一层。
+   改法（纯样式，DOM / 数据 / 钩子一字未动）：
+     ① 画布：body[data-view="profile"] 藏掉 .flakes/.atmo（html[data-bg="user"] 用户壁纸照旧），
+        .view.pfpage[data-pf-bg="paper"] 铺中性素白渐变（夜＝深炭灰），与字卡库同一副底。
+     ② 纸卡归位：.pfpage[data-pf-card="paper"] 下主卡/小卡回实纸底，不带 backdrop-filter、
+        不带玻璃斜高光；用户选「玻璃/平铺」仍走原规则（data-pf-card=glass/bare 不碰）。
+     ③ 信件清单：.pf-pane .lt-item 回平铺行——无底、无圆角、无影、无模糊，行间发丝线，
+        悬停 --tint；图标格改不透明 --tint（夜随 token），信封图标压回清晰一档。
+        日程/状态共用的 .dl-item/.dl-ico 同一口径，图标格不再半透。
+     ④ 控件：顶栏两枚圆钮改 86% 实白 + 中性软影；「TA 的 / 我的」分段条改中性浅轨 +
+        选中实白浮片；速览胶囊改实白；空态图标格回不透明。
+   ⚠ 钩子与既有量具全留：.pf-tabs 仍玻璃胶囊（_smoke_glass_site）、.pf-tab.on 仍实底、
+     data-pf-* 全保留、.lt-item/.lt-ico/.dl-item/.dl-ico 类名与 DOM 未动。 */
+
+/* ---------- ① 画布：本页中性素白，不铺季节色 ┇ 不盖用户壁纸 ---------- */
+body[data-view="profile"] .flakes,
+body[data-view="profile"] .atmo{display:none!important}
+html:not([data-bg="user"]) .view.pfpage[data-pf-bg="paper"]{
+  background-color:#f1f2f4;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, #ffffff 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.62), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #f4f4f6 0%, #eceef1 100%);
+}
+html[data-theme="night"]:not([data-bg="user"]) .view.pfpage[data-pf-bg="paper"]{
+  background-color:#141518;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, rgba(255,255,255,.09) 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.035), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #1c1d21 0%, #131417 100%);
+}
+
+/* ---------- ② 纸卡归位：出厂「纸卡」档回实纸，不叠全站玻璃 ---------- */
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .pf-sheet,
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .gb-stat,
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .gb-card,
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .bank-card,
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .rp-list:not(.is-empty),
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .wm-hord,
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .pf-lib,
+.pfpage[data-pf-card="paper"] .pf-sheet,
+.pfpage[data-pf-card="paper"] .gb-stat,
+.pfpage[data-pf-card="paper"] .gb-card,
+.pfpage[data-pf-card="paper"] .bank-card,
+.pfpage[data-pf-card="paper"] .rp-list:not(.is-empty),
+.pfpage[data-pf-card="paper"] .wm-hord,
+.pfpage[data-pf-card="paper"] .pf-lib{
+  background-color:var(--paper);
+  background-image:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  border-color:transparent;
+  box-shadow:
+    0 1px 3px rgba(20,20,24,.035),
+    0 10px 24px rgba(20,20,24,.055),
+    inset 0 1px 0 var(--paper-edge);
+}
+html[data-theme="night"][data-glass="1"] .pfpage[data-pf-card="paper"] .pf-sheet,
+html[data-theme="night"][data-glass="1"] .pfpage[data-pf-card="paper"] .gb-stat,
+html[data-theme="night"][data-glass="1"] .pfpage[data-pf-card="paper"] .gb-card,
+html[data-theme="night"][data-glass="1"] .pfpage[data-pf-card="paper"] .bank-card,
+html[data-theme="night"][data-glass="1"] .pfpage[data-pf-card="paper"] .rp-list:not(.is-empty),
+html[data-theme="night"][data-glass="1"] .pfpage[data-pf-card="paper"] .wm-hord,
+html[data-theme="night"][data-glass="1"] .pfpage[data-pf-card="paper"] .pf-lib{
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0) 60%);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  border-color:transparent;
+  box-shadow:
+    0 1px 3px rgba(0,0,0,.26),
+    0 12px 28px rgba(0,0,0,.34),
+    inset 0 1px 0 rgba(255,255,255,.06);
+}
+/* 空态：直挂时是一张实纸卡；嵌在 .rp-list 里时不再叠第二张卡 */
+.pfpage[data-pf-card="paper"] .pf-empty{
+  background-color:var(--paper);
+  background-image:none;
+  border-color:transparent;
+  box-shadow:
+    0 1px 3px rgba(20,20,24,.035),
+    0 10px 24px rgba(20,20,24,.055),
+    inset 0 1px 0 var(--paper-edge);
+}
+html[data-theme="night"] .pfpage[data-pf-card="paper"] .pf-empty{
+  background-color:var(--paper);
+  background-image:linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0) 60%);
+  box-shadow:
+    0 1px 3px rgba(0,0,0,.26),
+    0 12px 28px rgba(0,0,0,.34),
+    inset 0 1px 0 rgba(255,255,255,.06);
+}
+.pfpage[data-pf-card="paper"] .rp-list.is-empty,
+html[data-glass="1"] .pfpage[data-pf-card="paper"] .rp-list.is-empty{
+  background:none;
+  background-image:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+}
+/* 旧纸面纹理在实白上只留很轻的一层，别把干净白底又弄脏 */
+.pfpage[data-pf-card="paper"] .pf-sheet::after{opacity:.35}
+
+/* ---------- ③ 信件/日程/状态清单：平铺行 + 不透明图标格 ---------- */
+html[data-glass="1"] .pfpage .pf-pane .lt-item,
+html .pfpage .pf-pane .lt-item{
+  appearance:none;-webkit-appearance:none;
+  display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;
+  padding:13px 2px;
+  background:none;background-image:none;
+  border:0;border-radius:0;
+  box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  color:var(--text-2);
+  transition:background .14s var(--ease-out);
+}
+html[data-glass="1"] .pfpage .pf-pane .lt-item + .lt-item,
+html .pfpage .pf-pane .lt-item + .lt-item{border-top:1px solid var(--edge-hair)}
+@media (hover:hover){
+  html[data-glass="1"] .pfpage .pf-pane .lt-item:hover,
+  html .pfpage .pf-pane .lt-item:hover{background:var(--tint)}
+}
+.pfpage .pf-pane .lt-ico,
+.pfpage .pf-pane .dl-ico,
+.pfpage .pf-empty-ico{
+  flex:none;width:38px;height:38px;border-radius:12px;
+  display:grid;place-items:center;
+  background-color:var(--tint);
+  background-image:none;
+  color:var(--text-3);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.pfpage .pf-pane .lt-ico svg,
+.pfpage .pf-pane .dl-ico svg{width:19px;height:19px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.pfpage .pf-pane .lt-tm{font-size:11px}
+/* 日程/状态行尾删除钮悬停时也跟行底同一副 */
+.pfpage .pf-pane .pf-idel{color:var(--text-4)}
+
+/* ---------- ④ 控件：顶栏圆钮 / 分段条 / 速览胶囊 ---------- */
+html body[data-view="profile"] .pf-bar .tb{
+  background:rgba(255,255,255,.86);
+  border:0;
+  color:var(--text-2);
+  box-shadow:0 3px 10px rgba(20,20,24,.08),inset 0 1px 0 rgba(255,255,255,.92);
+}
+html[data-theme="night"] body[data-view="profile"] .pf-bar .tb{
+  background:rgba(255,255,255,.09);
+  color:var(--text-2);
+  box-shadow:0 3px 10px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.12);
+}
+.pfpage .gb-tabs{
+  display:flex;flex-wrap:nowrap;gap:2px;
+  padding:3px;margin:0 0 12px;
+  border:0;border-radius:999px;
+  background:rgba(20,20,24,.045);
+  box-shadow:none;
+  overflow:visible;
+}
+html[data-theme="night"] .pfpage .gb-tabs{background:rgba(255,255,255,.06)}
+.pfpage .gb-tabs > button,
+.pfpage .gb-tabs > .gb-tab{
+  flex:1 1 0;min-width:0;min-height:34px;
+  padding:6px 11px;border:0;border-radius:999px;
+  background:transparent;box-shadow:none;
+  font-family:var(--f-sans);font-size:12px;font-weight:400;letter-spacing:.02em;
+  color:var(--text-3);
+  transition:background .16s var(--ease-out),color .16s var(--ease-out),box-shadow .16s var(--ease-out);
+}
+.pfpage .gb-tabs > button.sel,
+.pfpage .gb-tabs > button.on,
+.pfpage .gb-tabs > .gb-tab.sel,
+.pfpage .gb-tabs > .gb-tab.on{
+  background:var(--paper);color:var(--text);font-weight:600;
+  box-shadow:0 1px 4px rgba(20,20,24,.09),inset 0 1px 0 var(--paper-edge);
+}
+html[data-theme="night"] .pfpage .gb-tabs > button.sel,
+html[data-theme="night"] .pfpage .gb-tabs > button.on,
+html[data-theme="night"] .pfpage .gb-tabs > .gb-tab.sel,
+html[data-theme="night"] .pfpage .gb-tabs > .gb-tab.on{
+  background:var(--paper);
+  box-shadow:0 1px 4px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);
+}
+.pfpage .pf-annpill{
+  background-color:var(--paper);
+  background-image:none;
+  border-color:transparent;
+  color:var(--text-2);
+  box-shadow:0 1px 4px rgba(20,20,24,.05),inset 0 1px 0 var(--paper-edge);
+}
+.pfpage .pf-annpill.is-today{
+  background-color:var(--paper);
+  color:var(--text);
+  box-shadow:0 1px 4px rgba(20,20,24,.08),inset 0 0 0 1px var(--edge-hair);
+}
+html[data-theme="night"] .pfpage .pf-annpill,
+html[data-theme="night"] .pfpage .pf-annpill.is-today{
+  background-color:rgba(255,255,255,.075);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+}
+
+/* ===================== v564 · 设置页族画布归中性素白 · 藏天气层（2026-12-31） =====================
+   用户：「为什么设置页面有莫名其妙的颜色和闪屏？」。
+   病根：v523 设置页让出实底、v529 把 pane 路由页一起改透明后，设置族页面都露出
+   body 的季节底与 v475 两团环境光（--amb-a 蓝 / --amb-b 暖棕），雪花/雨/雾的 .atmo
+   也在卡片背后持续动；设置卡是 72% 玻璃 + blur(28px) saturate(190%)，把这些蓝暖色斑
+   与动画放大透出来，读作「莫名其妙的颜色」；天气粒子每帧移动、切页 html.xz-vt 摘掉
+   backdrop-filter 时卡片一瞬从模糊变平，就是「闪屏」。
+   改法（纯样式；DOM / 钩子 / 数据一字未动）：
+     ① 设置族（settings / ta / appearance / barbtn / feats / records / records/calls /
+        watch / watch/contact / perm）藏掉 .flakes 与 .atmo；
+     ② 同一族页面铺与字卡库 / 联系人主页同款的中性素白渐变（夜＝深炭灰），
+        比 v523/v529 的透明规则特异度高、排在末尾；用户上传整站壁纸时不铺（data-bg="user"）；
+     ③ 卡片玻璃、行高、字号与所有钩子照旧。 */
+body[data-view="settings"] .flakes,
+body[data-view="ta"] .flakes,
+body[data-view="appearance"] .flakes,
+body[data-view="barbtn"] .flakes,
+body[data-view="feats"] .flakes,
+body[data-view="records"] .flakes,
+body[data-view="records/calls"] .flakes,
+body[data-view="watch"] .flakes,
+body[data-view="watch/contact"] .flakes,
+body[data-view="perm"] .flakes,
+body[data-view="settings"] .atmo,
+body[data-view="ta"] .atmo,
+body[data-view="appearance"] .atmo,
+body[data-view="barbtn"] .atmo,
+body[data-view="feats"] .atmo,
+body[data-view="records"] .atmo,
+body[data-view="records/calls"] .atmo,
+body[data-view="watch"] .atmo,
+body[data-view="watch/contact"] .atmo,
+body[data-view="perm"] .atmo{display:none!important}
+
+html:not([data-bg="user"]) body[data-view="settings"] .view.stpage,
+html:not([data-bg="user"]) body[data-view="ta"] .view.pane-page,
+html:not([data-bg="user"]) body[data-view="appearance"] .view.pane-page,
+html:not([data-bg="user"]) body[data-view="barbtn"] .view.pane-page,
+html:not([data-bg="user"]) body[data-view="feats"] .view.pane-page,
+html:not([data-bg="user"]) body[data-view="records"] .view.pane-page,
+html:not([data-bg="user"]) body[data-view="records/calls"] .view.pane-page,
+html:not([data-bg="user"]) body[data-view="watch"] .view.wv-page,
+html:not([data-bg="user"]) body[data-view="watch/contact"] .view.wv-page,
+html:not([data-bg="user"]) body[data-view="perm"] .view.wv-page{
+  background-color:#f1f2f4;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, #ffffff 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.62), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #f4f4f6 0%, #eceef1 100%);
+}
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="settings"] .view.stpage,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="ta"] .view.pane-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="appearance"] .view.pane-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="barbtn"] .view.pane-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="feats"] .view.pane-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="records"] .view.pane-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="records/calls"] .view.pane-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="watch"] .view.wv-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="watch/contact"] .view.wv-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="perm"] .view.wv-page{
+  background-color:#141518;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, rgba(255,255,255,.09) 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.035), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #1c1d21 0%, #131417 100%);
+}
+
+
+/* ===================== v563 · 2026-12-31 七项反馈 =====================
+   ① 整体操作卡/按键发钝：整页禁双击缩放（Chrome Android 不认 user-scalable=no，
+      只有 touch-action:manipulation 能关掉双击放大与 300ms 判定）；可拖件仍各自
+      touch-action:none / pan-y 覆盖，不受影响。
+   ② 站内字号：由 app.js 的 XZ.uiFontApply 给 body 挂 zoom（设置 → 站内字号），
+      CSS 不另写。 */
+html,body{touch-action:manipulation}
+
+/* 天气层在铺了不透明底色的页面（设置/回复/外观/功能开关/监视/权限等）看不见，
+   但仍逐帧重算 CSS 动画；和字卡库/主页一样直接藏掉，省下持续的主线程开销。 */
+body[data-view="settings"] .flakes,
+body[data-view="settings"] .atmo,
+body[data-view="ta"] .flakes,
+body[data-view="ta"] .atmo,
+body[data-view="appearance"] .flakes,
+body[data-view="appearance"] .atmo,
+body[data-view="barbtn"] .flakes,
+body[data-view="barbtn"] .atmo,
+body[data-view="feats"] .flakes,
+body[data-view="feats"] .atmo,
+body[data-view="watch"] .flakes,
+body[data-view="watch"] .atmo,
+body[data-view="perm"] .flakes,
+body[data-view="perm"] .atmo{display:none!important}
+.flakes,.atmo,.snowfall{contain:layout style paint}
+
+/* 网页版小窗收成小球时只留球：陪伴三档的 .wf-comp 也要藏（以前漏了它，
+   监视开着 → 球上同时挂 .wf--ball 与 .wf--watch，两枚头像/角标叠在一起，
+   用户截图里的「小屏头像变成两个」就是这个）。 */
+.wf--ball .wf-comp{display:none!important}
+
+/* 组内排序：每张卡右侧的 ▲▼ 上移下移钮（与编辑/删除同位置） */
+html body .view.lib .lib-cards .lib-sortacts .lib-cact{min-width:30px;padding:0 7px;gap:0}
+html body .view.lib .lib-cards .lib-sortacts .lib-cact:disabled{opacity:.32;cursor:default}
+html body .view.lib .lib-cards .lib-sortacts .lib-cact svg{width:13px;height:13px}
+
+/* 跨组查重：每句行内「合并到哪一组」下拉 */
+html body .lib-xd-target{
+  display:inline-block;margin-top:5px;max-width:100%;
+  height:28px;padding:0 24px 0 9px;border:1px solid var(--edge-hair);border-radius:8px;
+  background:var(--paper);color:var(--text);font-family:var(--f-sans);font-size:11.5px;line-height:26px;
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-3) 50%),linear-gradient(135deg,var(--text-3) 50%,transparent 50%);
+  background-position:calc(100% - 12px) 12px,calc(100% - 8px) 12px;
+  background-size:4px 4px,4px 4px;background-repeat:no-repeat;
+}
+html body .lib-xd-target:focus-visible{outline:2px solid var(--edge-strong);outline-offset:1px}
+html[data-theme="night"] body .lib-xd-target{background-color:rgba(255,255,255,.08)}
+
+/* 导入别的站的专属字卡：绑给谁一行 */
+.im-ownbox{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin:10px 0 2px;padding:10px 12px;border:1px solid var(--edge-hair);border-radius:12px;
+  background:var(--card-2);
+}
+.im-ownbox[hidden]{display:none!important}
+.im-ownbox .k{display:flex;flex-direction:column;gap:2px;min-width:0;font-family:var(--f-sans);font-size:13px;color:var(--text)}
+.im-ownbox .k small{font-size:10.5px;line-height:1.45;color:var(--text-3)}
+.im-ownbox .input{flex:0 1 150px;min-width:96px;height:34px;padding:0 8px;font-size:13px}
+@media (max-width:360px){
+  .im-ownbox{flex-wrap:wrap}
+  .im-ownbox .input{flex:1 1 100%;width:100%}
+}
+
+/* ===================== v565 · 联系人主页视觉抛光（2026-12-31） =====================
+   在 v563（素白纸面＋信件清单归位）之上再收三处，不动 DOM / 钩子 / 数据：
+     ① 选中的顶部页签改「墨底纸字」（与字卡库同一枚深色强调，--ink-fill／--paper），
+        不再靠白片浮在浅玻璃上；用户选「素排」档（data-pf-tabs=bare）保持原淡底。
+     ② 信件行改两列网格：标题在左、时刻靠右贴顶、摘要两行铺满整行——不再把时刻
+        压到摘要下面多占一行，整条更像一封信目录、列表更短更好扫。
+     ③ 日期小标（今天／昨天）统一无衬线 11px，右侧带一根发丝线收边；首屏名片与
+        页签之间略收紧（-12px 左右），第一屏能多露出一条记录。 */
+html body[data-view="profile"] .pfpage:not([data-pf-tabs="bare"]) .pf-tabs .pf-tab.on,
+.pfpage:not([data-pf-tabs="bare"]) .pf-tabs .pf-tab.on{
+  background:var(--ink-fill);
+  color:var(--paper);
+  box-shadow:0 4px 12px rgba(20,20,24,.18),inset 0 1px 0 rgba(255,255,255,.12);
+}
+html[data-theme="night"] body[data-view="profile"] .pfpage:not([data-pf-tabs="bare"]) .pf-tabs .pf-tab.on,
+html[data-theme="night"] .pfpage:not([data-pf-tabs="bare"]) .pf-tabs .pf-tab.on{
+  box-shadow:0 4px 12px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.18);
+}
+html body[data-view="profile"] .pfpage:not([data-pf-tabs="bare"]) .pf-tabs .pf-tab.on svg,
+.pfpage:not([data-pf-tabs="bare"]) .pf-tabs .pf-tab.on svg{stroke-width:1.7}
+.pfpage:not([data-pf-tabs="bare"]) .pf-tabs .pf-tab.on span{font-weight:600}
+
+.pfpage .pf-pane .lt-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;
+  column-gap:10px;row-gap:2px;align-items:start;
+}
+.pfpage .pf-pane .lt-tt{grid-column:1;min-width:0}
+.pfpage .pf-pane .lt-tm{
+  grid-column:2;grid-row:1;justify-self:end;
+  margin-top:2px;font-size:11px;white-space:nowrap;
+}
+.pfpage .pf-pane .lt-sub{
+  grid-column:1/-1;grid-row:2;
+  -webkit-line-clamp:2;
+}
+
+.pfpage .pf-pane .dl-daysub{
+  display:flex;align-items:center;gap:10px;
+  margin:12px 2px 2px;
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.1em;color:var(--text-4);
+}
+.pfpage .pf-pane .dl-daysub::after{
+  content:"";flex:1;min-width:12px;height:1px;background:var(--edge-hair);
+}
+.pfpage .pf-pane .dl-foldbd > .dl-daysub:first-child{margin-top:4px}
+
+.pfpage .pf-hero{padding:6px 0 0}
+.pfpage .pf-nmrow{margin-top:12px}
+.pfpage .pf-now{margin-top:6px}
+.pfpage .pf-meta-row{margin-top:8px}
+.pfpage .pf-tabs{margin-top:14px}
+
+
+/* ===================== v565 · 其余内容路由与整页弹层画布归中性素白 · 藏天气层（2026-12-31） =====================
+   接 v564 设置页族：用户问「还有类似问题吗？」。同一根因仍在两类页面上：
+     ① 其余内容路由（信箱 / 占卜 / 抽字符 / 商城 / 外卖 / 揉一揉 / 经期 / 电台）的
+        .view 容器也透明，body 的季节底 + 两团环境光（--amb-a 蓝 / --amb-b 暖棕）与
+        .atmo 天气粒子照旧透上来；
+     ② 所有整页弹层 .sheet-full（语言 / 导出 / 版本 / 存储 / 消息提醒 / 音效 / 通话 /
+        悬浮小窗等设置面板）在 v475 铺了 --amb-a/--amb-b 两团蓝暖径向光，白玻璃卡
+        + saturate 放大后同样出「莫名其妙的颜色」。
+   改法（纯样式，DOM / 钩子 / 数据一字未动）：
+     ① 这八个路由也按字卡库 / 主页 / 设置族口径：藏 .flakes 与 .atmo，铺中性素白渐变
+        （夜＝深炭灰），html[data-bg="user"] 用户壁纸照旧露出；
+     ② .sheet-full 的两团蓝暖环境光换成同款中性白/浅灰渐变（夜＝中性低白），
+        底色并入 --bg / 夜 #141518；pane 路由页的 .pane-host.sheet-full 仍走
+        v564 的页面画布（原 background:none 特异度更高，不受影响）；
+     ③ 聊天页 .cx 的天气层与季节氛围照旧（那是聊天页本体）；精神体页 / 主页 paper 档 /
+        字卡库 / 设置族 / 资料页原规则不动。 */
+body[data-view="letter"] .flakes,
+body[data-view="divine"] .flakes,
+body[data-view="glyph"] .flakes,
+body[data-view="shop"] .flakes,
+body[data-view="takeout"] .flakes,
+body[data-view="rua"] .flakes,
+body[data-view="period"] .flakes,
+body[data-view="radio"] .flakes,
+body[data-view="letter"] .atmo,
+body[data-view="divine"] .atmo,
+body[data-view="glyph"] .atmo,
+body[data-view="shop"] .atmo,
+body[data-view="takeout"] .atmo,
+body[data-view="rua"] .atmo,
+body[data-view="period"] .atmo,
+body[data-view="radio"] .atmo{display:none!important}
+
+html:not([data-bg="user"]) body[data-view="letter"] .view.lt,
+html:not([data-bg="user"]) body[data-view="divine"] .view.dv-page,
+html:not([data-bg="user"]) body[data-view="glyph"] .view.gpage,
+html:not([data-bg="user"]) body[data-view="shop"] .view.shop-page,
+html:not([data-bg="user"]) body[data-view="takeout"] .view.takeout-page,
+html:not([data-bg="user"]) body[data-view="rua"] .view.ruapage,
+html:not([data-bg="user"]) body[data-view="period"] .view.pdpage,
+html:not([data-bg="user"]) body[data-view="radio"] .view.rd-page{
+  background-color:#f1f2f4;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, #ffffff 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.62), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #f4f4f6 0%, #eceef1 100%);
+}
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="letter"] .view.lt,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="divine"] .view.dv-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="glyph"] .view.gpage,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="shop"] .view.shop-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="takeout"] .view.takeout-page,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="rua"] .view.ruapage,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="period"] .view.pdpage,
+html[data-theme="night"]:not([data-bg="user"]) body[data-view="radio"] .view.rd-page{
+  background-color:#141518;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, rgba(255,255,255,.09) 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.035), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #1c1d21 0%, #131417 100%);
+}
+
+/* 整页弹层：去掉 --amb-a/--amb-b 两团蓝暖环境光，换中性白/深灰渐变 */
+.sheet-full{
+  background-color:#f1f2f4;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, #ffffff 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.62), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #f4f4f6 0%, #eceef1 100%);
+  background-repeat:no-repeat;
+}
+html[data-theme="night"] .sheet-full{
+  background-color:#141518;
+  background-image:
+    radial-gradient(120% 46% at 50% -8%, rgba(255,255,255,.09) 0%, rgba(255,255,255,0) 62%),
+    radial-gradient(78% 36% at 100% 102%, rgba(255,255,255,.035), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #1c1d21 0%, #131417 100%);
+}
+
+/* ===================== v566 · 联系人主页细节层级（2026-12-31） =====================
+   用户：「都做会不会更好看」——把上一条提的三件细节一起做掉，仍只动视觉与一枚
+   `is-unread` 类名（信件行模板加 `!mine && !l.read` 判定），不动数据与既有钩子：
+     ① 未读信：不加重圆点，靠字重／墨色层级——未读标题 --text 600、摘要 --text-2 500、
+        时刻 --text-3、信封格白底细墨圈；已读整行退半档（标题 --text-2 500、摘要 --text-3、
+        时刻 --text-4、信封格淡圈），一眼分得出哪封还没读；
+     ② 日期分组：小标字重 500、字距 .12em，右侧发丝线改向右渐隐的柔和线，不再切得生硬；
+     ③ 速览胶囊主次：「今日留言」是主操作（实白纸底＋墨字 600＋软影），「纪念日」为次
+        （淡灰底、常规字重、无影；今天正是纪念日时才抬到深一档的淡灰＋墨字），
+        两枚不再长得一样；夜间随 token 反转。 */
+.pfpage .pf-pane .lt-item:not(.is-unread) .lt-tt{color:var(--text-2);font-weight:500}
+.pfpage .pf-pane .lt-item:not(.is-unread) .lt-sub{color:var(--text-3)}
+.pfpage .pf-pane .lt-item:not(.is-unread) .lt-tm{color:var(--text-4)}
+.pfpage .pf-pane .lt-item:not(.is-unread) .lt-ico{
+  color:var(--text-4);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+.pfpage .pf-pane .lt-item.is-unread .lt-tt{color:var(--text);font-weight:600}
+.pfpage .pf-pane .lt-item.is-unread .lt-sub{color:var(--text-2);font-weight:500}
+.pfpage .pf-pane .lt-item.is-unread .lt-tm{color:var(--text-3)}
+.pfpage .pf-pane .lt-item.is-unread .lt-ico{
+  background-color:var(--paper);
+  color:var(--text-2);
+  box-shadow:inset 0 0 0 1px var(--edge-strong);
+}
+
+.pfpage .pf-pane .dl-daysub{
+  font-family:var(--f-sans);font-size:11px;font-weight:500;
+  letter-spacing:.12em;color:var(--text-4);
+}
+.pfpage .pf-pane .dl-daysub::after{
+  background:linear-gradient(90deg,var(--edge-hair),transparent);
+}
+
+.pfpage .pf-pills .pf-annpill{
+  background-color:rgba(20,20,24,.045);
+  background-image:none;
+  border-color:transparent;
+  color:var(--text-2);
+  font-weight:400;
+  box-shadow:none;
+}
+.pfpage .pf-pills .pf-annpill svg{color:var(--text-3)}
+.pfpage .pf-pills .pf-annpill.pf-dailypill{
+  background-color:var(--paper);
+  color:var(--text);
+  font-weight:600;
+  box-shadow:0 2px 8px rgba(20,20,24,.07),inset 0 1px 0 var(--paper-edge);
+}
+.pfpage .pf-pills .pf-annpill.pf-dailypill svg{color:var(--text-2)}
+.pfpage .pf-pills .pf-annpill.is-today:not(.pf-dailypill){
+  background-color:rgba(20,20,24,.07);
+  color:var(--text);
+  font-weight:600;
+}
+.pfpage .pf-pills .pf-annpill.is-today:not(.pf-dailypill) svg{color:var(--text-2)}
+html[data-theme="night"] .pfpage .pf-pills .pf-annpill{
+  background-color:rgba(255,255,255,.06);
+  color:var(--text-2);
+  box-shadow:none;
+}
+html[data-theme="night"] .pfpage .pf-pills .pf-annpill svg{color:var(--text-3)}
+html[data-theme="night"] .pfpage .pf-pills .pf-annpill.pf-dailypill{
+  background-color:var(--paper);
+  color:var(--text);
+  box-shadow:0 2px 8px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.06);
+}
+html[data-theme="night"] .pfpage .pf-pills .pf-annpill.pf-dailypill svg{color:var(--text-2)}
+html[data-theme="night"] .pfpage .pf-pills .pf-annpill.is-today:not(.pf-dailypill){
+  background-color:rgba(255,255,255,.09);
+  color:var(--text);
+}
+html[data-theme="night"] .pfpage .pf-pills .pf-annpill.is-today:not(.pf-dailypill) svg{color:var(--text-2)}
+
+
+/* 流畅模式下天气层照旧飘：并行线 v470 的全局动画压缩只针对界面动效，
+   雪片/雨丝/雾是背景氛围也是可点的互动对象（点雪、擦雾），压成 .001ms 播放一次
+   会直接跑到屏外＝雪景消失、点不到。这里只把 .atmo 子树里的无限动画还原。 */
+html[data-flow="on"] body[data-flow="on"] .atmo .flakes .flake{animation:flake-fall var(--d,18s) linear var(--dl,0s) infinite !important}
+html[data-flow="on"] body[data-flow="on"] .atmo .snowfall i{animation:sf-fall var(--d,12s) linear var(--dl,0s) infinite !important}
+html[data-flow="on"] body[data-flow="on"] .atmo .rainfall i{animation:rain-fall var(--d,5s) linear var(--dl,0s) infinite !important}
+html[data-flow="on"] body[data-flow="on"] .atmo .atmo-fog{animation:fog-breathe 80s ease-in-out infinite alternate !important}
+html[data-flow="on"] body[data-flow="on"] .atmo .atmo-rumble{animation:rumble-breathe 26s ease-in-out infinite alternate !important}
+html[data-flow="on"] body[data-flow="on"] .atmo .atmo-windveil{animation:wind-veil 24s ease-in-out infinite alternate !important}
+html[data-flow="on"] body[data-flow="on"] .atmo .atmo-warm{animation:warm-drift 30s ease-in-out infinite alternate !important}
+html[data-flow="on"] body[data-flow="on"] .atmo .atmo-drops::before,
+html[data-flow="on"] body[data-flow="on"] .atmo .atmo-drops::after{animation:drop-slide 18s ease-in-out infinite !important}
+
+/* 导入预览行里的逐组绑定下拉：小号、跟文字同一行 */
+html body .lib-prev .im-row-own{height:24px;line-height:22px;margin-left:4px;padding:0 20px 0 7px;font-size:11px;vertical-align:middle;
+  background-position:calc(100% - 10px) 10px,calc(100% - 6px) 10px}
+
+/* ===================== v567 · 消息提醒顶部今日统计条 + 紧凑平台条（2026-12-31） =====================
+   用户：「还是没什么区别」「无法查看 apk 或网页的后台保活时间统计」→ 一进消息提醒首屏就能看到
+   今日真实保活时长与当前时段；平台总览压缩成两行，APK 与网页标题/内容一眼分开。 */
+.kp-topstat{
+  appearance:none;-webkit-appearance:none;width:100%;display:flex;align-items:baseline;gap:8px;
+  margin:0 0 8px;padding:11px 13px;border-radius:15px;text-align:left;cursor:pointer;
+  background:var(--paper);border:1px solid var(--edge-hair);box-shadow:var(--shadow-1);
+  font-family:var(--f-sans);-webkit-tap-highlight-color:transparent;
+}
+.kp-topstat:active{background:var(--tint)}
+.kp-topstat-k{flex:0 0 auto;font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--text-3);white-space:nowrap}
+.kp-topstat b{flex:1;min-width:0;font-size:13.5px;font-weight:600;color:var(--text);line-height:1.4;font-variant-numeric:tabular-nums}
+.kp-topstat-go{flex:0 0 auto;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.np-plat{padding:9px 12px;gap:2px;margin-bottom:6px}
+.np-plat b{font-size:12.5px}
+.np-plat > span:last-child{font-size:10.5px}
+@media (max-width:360px){
+  .kp-topstat{padding:10px 11px;gap:6px}
+  .kp-topstat b{font-size:12px}
+}

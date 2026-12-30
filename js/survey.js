@@ -448,8 +448,14 @@
     return { idx: Math.floor(Math.random() * n) };
   }
 
+  /* 提问功能关闭时整条问卷链停手（2026-12-31）：消息出口的 featMsgBlocked 兜
+     kind:'survey'，这里再把计时/作答/交卷/发送一起拦住，旧卡只留作只读。 */
+  function askFeatOff(cid) {
+    return !!(XZ.featOn && !XZ.featOn('ask', cid || XZ.contactId()));
+  }
   /* 一拍答一道：答案只生成一次，同时写进消息与卡片，绝不两处各掷一次 */
   function step(m, cid) {
+    if (askFeatOff(cid)) return false;
     var s = surveyOf(m);
     if (!s || s.status !== 'waiting' || s.by === 'ta') return false;
     var i = (s.answers || []).length;
@@ -493,6 +499,7 @@
   }
   /* 排下一拍：间隔带一点抖动，别像节拍器 */
   function arm(m, cid) {
+    if (askFeatOff(cid)) return;
     var s = surveyOf(m);
     if (!s || s.status !== 'waiting' || s.by === 'ta') return;
     if (timers[m.id]) clearTimeout(timers[m.id]);
@@ -510,6 +517,7 @@
   function sweep() {
     var chats = (XZ.data && XZ.data.chats) || {};
     Object.keys(chats).forEach(function (cid) {
+      if (askFeatOff(cid)) return;
       var ms = (chats[cid] && chats[cid].msgs) || [];
       ms.forEach(function (m) {
         var s = surveyOf(m);
@@ -572,6 +580,7 @@
   }
   function answerPick(cid, mid, qi, oi) {
     cid = cid || XZ.contactId();
+    if (askFeatOff(cid)) return false;
     var m = findMsg(cid, mid);
     var s = surveyOf(m);
     if (!s || s.by !== 'ta' || s.status !== 'waiting') return false;
@@ -602,6 +611,7 @@
   }
   function answerOrder(cid, mid, qi, oi) {
     cid = cid || XZ.contactId();
+    if (askFeatOff(cid)) return false;
     var m = findMsg(cid, mid);
     var s = surveyOf(m);
     if (!s || s.by !== 'ta' || s.status !== 'waiting') return false;
@@ -622,6 +632,7 @@
   }
   function answerOrderClear(cid, mid, qi) {
     cid = cid || XZ.contactId();
+    if (askFeatOff(cid)) return false;
     var m = findMsg(cid, mid);
     var s = surveyOf(m);
     if (!s || s.by !== 'ta' || s.status !== 'waiting') return false;
@@ -636,6 +647,7 @@
   }
   function answerText(cid, mid, qi, text) {
     cid = cid || XZ.contactId();
+    if (askFeatOff(cid)) return false;
     var m = findMsg(cid, mid);
     var s = surveyOf(m);
     if (!s || s.by !== 'ta' || s.status !== 'waiting') return false;
@@ -668,6 +680,7 @@
     if (!m || surveyReactTimers[m.id]) return;
     surveyReactTimers[m.id] = setTimeout(function () {
       delete surveyReactTimers[m.id];
+      if (askFeatOff(cid)) return;
       var hit = findMsg(cid, m.id);
       if (!hit || !hit.survey || hit.survey.status !== 'done') return;
       var line = XZ.pick ? XZ.pick('main', cid, cid) : '';
@@ -682,6 +695,7 @@
   }
   function submit(cid, mid) {
     cid = cid || XZ.contactId();
+    if (askFeatOff(cid)) return false;
     var m = findMsg(cid, mid);
     var s = surveyOf(m);
     if (!s || s.by !== 'ta' || s.status !== 'waiting') return false;

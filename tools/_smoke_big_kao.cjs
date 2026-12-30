@@ -1,30 +1,28 @@
 /* ===========================================================
-   _smoke_big_kao.cjs — 超大颜文字与大 emoji 统一：同一套大小偏好与概率
+   _smoke_big_kao.cjs — 颜文字与 emoji 同默认概率 · 颜文字不再超大（固定正常气泡）
    跑法：node tools/_smoke_big_kao.cjs（自起静态服务 + 无头 Chrome）
          加 XZ_SERVE=dist 量 dist（静态断言仍读源码）
 
-   用户口径（2026-12-27）：
-     「超大颜文字，为什么联系人可以发送？
-      但是用户无法发送颜文字可不可以发送超大颜文字？没有气泡框的这种。」
-     「那联系人发正常颜文字也要有概率，也要可以自由设置概率。」
-     「但是现在这个设计就和大emoji 正常emoji没有统一，实际上这两个功能应该统一的」
+   用户口径（2026-12-30）：
+     「序字卡的颜文字和emoji应该默认一样的使用概率」
+     「序字卡不该出现超大颜文字，应该正常显示消息的气泡框」
 
-   统一口径：
-     · 面板只有一格「小气泡 / 大表情」（xuzika-stk-big），emoji 与 颜文字 共用；
-     · 联系人发 emoji 与 颜文字 都走「整条换成」概率（emojiProb / kaoProb），
-       大小共用 bigEmojiMode（按概率 / 固定大小）与 bigEmojiProb（大表情概率）：
-       没掷中＝小气泡，掷中＝无气泡大透明表情；正常颜文字概率可自由设置。
+   本轮口径：
+     · 默认概率拉平：emojiProb = kaoProb = kaomojiProb = 4（正文后附颜文字 3→4，
+       老档停在旧默认 3 的由 kaoProbEqualBoot 一次性挪到 4）；
+       bubbleMedia 各档 fallback 与 settings 出厂值对齐。
+     · 大表情只作用于 emoji：颜文字（整条发送 / 正文后附 / 空池兜底）永远普通消息气泡，
+       发送不带 big、taEmojiMed 不掷大小骰子、渲染面 .face 不带 big-emoji（老消息 big:1 也不认）。
+     · 面板的「小气泡／大表情」只在 emoji 类露出，颜文字类没有这枚开关；
+       回复设置的大小模式文案回到纯 emoji。
    覆盖：
-   0. 静态：面板共用偏好、sendSticker 两类统一标 big、core 的 kaoProb 与
-      taEmojiMed(t,s,cat) 共用、mediaReply 兜底、设置 #stKaoWhole 与共用大小模式、CSS v547、英译
-   1. 面板：颜文字类与 emoji 类共用同一枚「小气泡／大表情」开关，互相同步；
-      表情包类不露开关（反向对照）
-   2. 运行期发送：开大表情点颜文字 → kind:sticker + big:1，
-      .msg-bubble.stk.face.big-emoji（无气泡/大号/不横溢，430 与 320、长文与引用）
-   3. 关开关：同一张颜文字回到 17px 有气泡
-   4. 联系人（TA）统一概率：整条换成颜文字，正常（小气泡）/ 大表情按共用概率与模式掷；
-      空字池兜底同口径；kaoProb=0 不出；渲染同形
-   5. 回复设置：颜文字概率可填可落账（按人各记），摘要与共用大小模式文案含 emoji／颜文字
+   0. 静态：默认值/迁移/fallback、taEmojiMed 保护、发送与渲染闸、面板与设置 UI、英译
+   1. 面板：颜文字类无大小开关，emoji 类有；开关只写 emoji 偏好
+   2. 用户发送：开大表情点颜文字仍不带 big、正常 17px 气泡；点 emoji 才 big:1
+   3. 旧消息：带 big:1 的颜文字渲染仍回到普通气泡（不自带 big-emoji）
+   4. 联系人：颜文字在 prob/固定大 模式下都不出 big，emoji 仍按模式/概率出大表情；
+      权限「颜文字」关掉两边都不出
+   5. 回复设置：默认4 与 emoji 一致，文案只提 emoji
    6. 全程无运行时异常
    =========================================================== */
 'use strict';
@@ -78,71 +76,68 @@ function serve() {
 }
 
 (async () => {
-  console.log('=== 超大颜文字与大 emoji 统一（' + (process.env.XZ_SERVE === 'dist' ? 'dist' : '源码') + '） ===');
+  console.log('=== 颜文字与 emoji 同默认概率 · 颜文字正常气泡（' + (process.env.XZ_SERVE === 'dist' ? 'dist' : '源码') + '） ===');
 
   /* ---------- [0] 静态 ---------- */
-  console.log('\n[0] 静态：共用偏好、TA 概率与模式共用、设置 UI、CSS v547、英译');
+  console.log('\n[0] 静态：默认值/迁移/fallback、taEmojiMed 保护、发送与渲染闸、面板与设置 UI、英译');
   const src = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
   const cxSrc = src('js/view-chuanxun.js');
   const coreSrc = src('js/core.js');
   const appSrc = src('js/app.js');
-  const cssSrc = src('css/muse-views.css');
   const enSrc = src('js/lang-en.js');
-  ok('面板不再有独立颜文字偏好：只有共用的 stkBigEmoji',
-    !/STK_BIG_KAO_KEY/.test(cxSrc) && !/stkBigKao/.test(cxSrc) &&
-    /XZ\.stkBigEmoji = function/.test(cxSrc));
-  ok('面板对 emoji 与 颜文字 两类露同一枚开关（同一个词「小气泡／大表情」）',
-    /var bigOn = XZ\.stkBigEmoji \? XZ\.stkBigEmoji\(\) : false;/.test(cxSrc) &&
-    /var bigBtn = \(stk\.cat === 'emoji' \|\| stk\.cat === '颜文字'\)/.test(cxSrc) &&
-    /\(bigOn \? '大表情' : '小气泡'\)/.test(cxSrc));
-  ok('开关点击写同一个偏好，提示词含 emoji／颜文字',
-    /XZ\.stkBigEmojiSet\(next\)/.test(cxSrc) &&
-    /已切换：点 emoji／颜文字发成不带气泡的大表情/.test(cxSrc) &&
-    /已切换：点 emoji／颜文字发成小气泡文字/.test(cxSrc));
-  ok('sendSticker 对 emoji 与 颜文字 共用同一格偏好标 big:1',
-    /if \(\(cat === 'emoji' \|\| cat === '颜文字'\) && XZ\.stkBigEmoji && XZ\.stkBigEmoji\(\)\) extra\.big = 1;/.test(cxSrc));
-  ok('core：出厂 kaoProb: 4、按人设置白名单含 kaoProb',
-    /kaoProb:\s*4/.test(coreSrc) &&
-    /'voiceProb', 'emojiProb', 'kaoProb', 'bigEmojiProb', 'bigEmojiMode', 'kaomojiProb'/.test(coreSrc));
-  ok('core：taEmojiMed(t, s, cat) 共用大小逻辑，emoji 与颜文字共用 bigEmojiMode / bigEmojiProb',
+
+  ok('core：emoji / 整条颜文字 / 正文后附颜文字默认都是 4%',
+    /emojiProb:\s*4/.test(coreSrc) && /kaoProb:\s*4/.test(coreSrc) && /kaomojiProb:\s*4/.test(coreSrc));
+  ok('core：老档停在旧默认 3 的正文后附颜文字由 kaoProbEqualBoot 一次性挪到 4',
+    /kaoProbEqualBoot/.test(coreSrc) &&
+    /xz-kao-equal-20261230/.test(coreSrc) &&
+    /Number\(o\.kaomojiProb\) === 3/.test(coreSrc) &&
+    /o\.kaomojiProb = 4/.test(coreSrc));
+  ok('core：bubbleMedia 各档 fallback 与出厂默认对齐（表情包5 图3 语音3 emoji4 kao4 kaomoji4）',
+    /hit\('stickerProb', 5, 'mediaWhole'\)/.test(coreSrc) &&
+    /hit\('imageProb', 3, 'mediaWhole'\)/.test(coreSrc) &&
+    /hit\('voiceProb', 3, 'mediaWhole'\)/.test(coreSrc) &&
+    /hit\('emojiProb', 4, 'mediaWhole'\)/.test(coreSrc) &&
+    /hit\('kaoProb', 4, 'mediaWhole'\)/.test(coreSrc) &&
+    /hit\('kaomojiProb', 4, 'kaomoji'\)/.test(coreSrc));
+  ok('core：taEmojiMed 只让 emoji 进大小模式，颜文字不走 big（if (c !== \'颜文字\')）',
     /function taEmojiMed\(t, s, cat\)/.test(coreSrc) &&
-    /var c = cat \|\| 'emoji';/.test(coreSrc) &&
-    /cat: c, card: t\.card/.test(coreSrc) &&
-    /s\.bigEmojiMode === 'big'/.test(coreSrc) && /s\.bigEmojiMode === 'small'/.test(coreSrc) &&
-    /if \(isBig\) ex\.big = 1;/.test(coreSrc));
-  ok('core：bubbleMedia 加颜文字整条分支（kaoProb，与 emoji 同 gate / 同 taEmojiMed，并受颜文字权限闸）',
+    /if \(c !== '颜文字'\)/.test(coreSrc) &&
+    /if \(isBig\) ex\.big = 1;/.test(coreSrc) &&
+    /return \{ text: t\.card, extra: ex, label: t\.card, cat: c, card: t\.card, book: t\.book \};/.test(coreSrc));
+  ok('core：bubbleMedia / mediaReply 的颜文字整条分支与权限闸保留',
     /if \(stkOn && XZ\.permOn\('kaomoji', cid\) && hit\('kaoProb', 4, 'mediaWhole'\) && \(t = textOf\('颜文字'\)\)\)\s*\n\s*return taEmojiMed\(t, s, '颜文字'\);/.test(coreSrc) &&
-    /if \(stkOn && hit\('emojiProb', 8, 'mediaWhole'\) && \(t = textOf\('emoji'\)\)\)\s*\n\s*return taEmojiMed\(t, s\);/.test(coreSrc));
-  ok('core：mediaReply 空池兜底同口径加颜文字（kaoProb=0 显式关闭不出，并受颜文字权限闸）',
-    /var kp2 = s2 && s2\.kaoProb;/.test(coreSrc) &&
-    /var kaoOff = \(kp2 != null && kp2 !== '' && Math\.round\(\+kp2 \|\| 0\) <= 0\) \|\| legacyKaoProbOff\(s2\);/.test(coreSrc) &&
     /if \(stkOn2 && !kaoOff && XZ\.permOn\('kaomoji', who\) && \(t = textOf\('颜文字'\)\)\)\s*\n\s*return taEmojiMed\(t, s2, '颜文字'\);/.test(coreSrc));
-  ok('core：老档全 0 且没有 kaoProb 时不会凭空按 4% 发整条颜文字（bubbleMedia + mediaReply 同口径）',
-    /function legacyKaoProbOff\(s\)/.test(coreSrc) &&
-    /if \(k === 'kaoProb' && legacyKaoProbOff\(s\)\) return false;/.test(coreSrc));
-  ok('权限中心文案同步：整条换成图、语音或表情；颜文字权限覆盖两种发法',
-    /id: 'mediaWhole',group: 'manner',\s*name: '整条换成图、语音或表情'/.test(coreSrc) &&
-    /id: 'kaomoji',\s+group: 'manner',\s+name: '颜文字'/.test(coreSrc) &&
-    /TA 发颜文字（正文后附，或整条换成一张）/.test(coreSrc));
-  ok('core：pickCatAt 的颜文字也受表情包功能闸（与 emoji 统一）',
-    /cat === '表情包' \|\| cat === 'emoji' \|\| cat === '颜文字'/.test(coreSrc));
-  ok('回复设置：颜文字概率框 #stKaoWhole 接线 kaoProb，摘要含颜文字',
+  ok('面板：大小开关只在 emoji 类露出（不再含 颜文字），提示/落键回到 emoji 单类',
+    /var bigBtn = \(stk\.cat === 'emoji'\)/.test(cxSrc) &&
+    /\(bigOn \? '大表情' : '小气泡'\)/.test(cxSrc) &&
+    /已切换：点 emoji 发成不带气泡的大表情/.test(cxSrc) &&
+    /已切换：点 emoji 发成小气泡文字/.test(cxSrc));
+  ok('sendSticker：只有 cat === \'emoji\' 才标 big:1（颜文字不带 big）',
+    /if \(cat === 'emoji' && XZ\.stkBigEmoji && XZ\.stkBigEmoji\(\)\) extra\.big = 1;/.test(cxSrc) &&
+    !/cat === '颜文字'.*extra\.big/.test(cxSrc));
+  ok('渲染：只有 g === \'thing\'（emoji）才挂 big-emoji；face 颜文字即使老消息 big:1 也普通气泡',
+    /var bigCls = \(m\.big && g === 'thing'\) \? ' big-emoji' : '';/.test(cxSrc) &&
+    /'<div class="msg-bubble stk ' \+ g \+ bigCls/.test(cxSrc));
+  ok('回复设置：颜文字概率框 #stKaoWhole 接线 kaoProb，摘要含颜文字；正文后附默认 4',
     /id="stKaoWhole"/.test(appSrc) &&
     /stKaoWhole:\s*'kaoProb'/.test(appSrc) &&
-    /' · 颜文字 ' \+ taD\(s\.kaoProb, 4\)/.test(appSrc));
-  ok('回复设置：大小模式文案统一成 emoji／颜文字共用',
-    /label: 'emoji／颜文字大小模式'/.test(appSrc) &&
-    /联系人发 emoji 与颜文字的模式/.test(appSrc) &&
-    /固定 emoji 与颜文字大小/.test(appSrc) &&
-    /这一位发 emoji 与颜文字固定只用这一种/.test(appSrc));
-  ok('CSS v547：.face.big-emoji 大字号折行，窄屏收一档（不变）',
-    /v547 · 超大颜文字/.test(cssSrc) &&
-    /\.cx \.msg \.msg-bubble\.stk\.face\.big-emoji\{[\s\S]{0,320}font-size:clamp\(30px,10\.5vw,46px\)/.test(cssSrc));
-  ok('英译：新统一文案齐全',
-    enSrc.indexOf("'emoji／颜文字大小模式': 'Emoji／kaomoji size mode'") >= 0 &&
-    enSrc.indexOf("'联系人发 emoji 与颜文字的模式': 'Their emoji & kaomoji style'") >= 0 &&
-    enSrc.indexOf("'颜文字概率': 'Kaomoji chance'") >= 0 &&
-    enSrc.indexOf("'已切换：点 emoji／颜文字发成不带气泡的大表情':") >= 0);
+    /' · 颜文字 ' \+ taD\(s\.kaoProb, 4\)/.test(appSrc) &&
+    /taD\(taS\(\)\.kaomojiProb, 4\)/.test(appSrc));
+  ok('回复设置：大小模式文案回到 emoji 单类（不再写 emoji／颜文字）',
+    /label: 'emoji 大小模式'/.test(appSrc) &&
+    /联系人发 emoji 的模式/.test(appSrc) &&
+    /固定 emoji 大小/.test(appSrc) &&
+    /这一位发 emoji 固定只用这一种/.test(appSrc) &&
+    /整条换成一张颜文字卡（「颜文字」类抽一张，正常气泡显示）/.test(appSrc) &&
+    !/emoji／颜文字大小模式/.test(appSrc));
+  ok('英译：emoji 单类与颜文字正常气泡文案齐全',
+    enSrc.indexOf("'emoji 大小模式': 'Emoji size mode'") >= 0 &&
+    enSrc.indexOf("'联系人发 emoji 的模式': 'Their emoji style'") >= 0 &&
+    enSrc.indexOf("'关闭随机，这一位发 emoji 固定只用这一种':") >= 0 &&
+    enSrc.indexOf("'固定 emoji 大小':") >= 0 &&
+    enSrc.indexOf("'整条换成一张颜文字卡（「颜文字」类抽一张，正常气泡显示）；0＝从不':") >= 0 &&
+    enSrc.indexOf("'已切换：点 emoji 发成不带气泡的大表情':") >= 0);
 
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
   const web = await serve();
@@ -225,7 +220,7 @@ function serve() {
     })()`);
     await sleep(260);
 
-    /* 种颜文字（含用户截图那一条与一条长颜文字）、emoji 与 表情包三类，面板才都有页签 */
+    /* 种颜文字、emoji 与 表情包三类，面板才都有页签 */
     await ev(`(function(){
       var g = XZ.newGroup({ name: '量具颜文字', category: '颜文字', scope: 'public' });
       XZ.addCards(g.id, [${JSON.stringify(KAO)}, ${JSON.stringify(LONG_KAO)}]);
@@ -237,6 +232,14 @@ function serve() {
       return 1;
     })()`);
     await sleep(220);
+
+    console.log('\n[0b] 运行期默认值：emoji / 整条颜文字 / 正文后附颜文字 同为 4');
+    const defs = await ev(`(function(){
+      var s = XZ.settingsOf(XZ.contactId());
+      return { emoji: s.emojiProb, kao: s.kaoProb, kaomoji: s.kaomojiProb };
+    })()`);
+    ok('出厂设置 emojiProb = kaoProb = kaomojiProb = 4',
+      defs.emoji === 4 && defs.kao === 4 && defs.kaomoji === 4, JSON.stringify(defs));
 
     const openStk = async () => {
       await ev(`(function(){var b=document.querySelector('.cx-sticker[data-act="sticker"]'); if(b) b.click(); return true;})()`);
@@ -254,33 +257,31 @@ function serve() {
       return b ? { txt: b.textContent, on: b.classList.contains('on'), title: b.getAttribute('title') || '' } : null;
     })()`);
 
-    console.log('\n[1] 面板：emoji 与 颜文字 共用同一枚「小气泡／大表情」开关');
+    console.log('\n[1] 面板：颜文字类没有大小开关，emoji 类才有');
     await openStk();
     await clickCat('颜文字');
+    const kaoBig = await bigBtnState();
+    ok('颜文字类抬头不露「小气泡／大表情」开关', kaoBig === null, JSON.stringify(kaoBig));
+    await clickCat('emoji');
     const b0 = await bigBtnState();
-    ok('颜文字类抬头有「小气泡」开关（默认关）', !!b0 && b0.txt === '小气泡' && !b0.on, JSON.stringify(b0));
+    ok('emoji 类抬头有「小气泡」开关（默认关）', !!b0 && b0.txt === '小气泡' && !b0.on, JSON.stringify(b0));
     await ev(`document.querySelector('#stkPanel .stk-hd .stk-big').click()`);
     await sleep(180);
     const b1 = await bigBtnState();
     const keys1 = await ev(`(function(){ return {
       key: localStorage.getItem('xuzika-stk-big'), api: XZ.stkBigEmoji() }; })()`);
-    ok('点一下：变「大表情」点亮、落共用键 xuzika-stk-big=1',
+    ok('点一下：emoji 开关变「大表情」点亮、落键 xuzika-stk-big=1',
       !!b1 && b1.txt === '大表情' && b1.on && keys1.key === '1' && keys1.api === true, JSON.stringify({ b1, keys1 }));
-    await clickCat('emoji');
-    const bEmoji = await bigBtnState();
-    ok('切到 emoji 类：同一枚开关也亮着「大表情」（两类共用一格偏好）',
-      !!bEmoji && bEmoji.txt === '大表情' && bEmoji.on, JSON.stringify(bEmoji));
-    ok('表情包类仍不露开关（反向对照）', await (async () => {
+    ok('表情包类也不露开关（反向对照）', await (async () => {
       await clickCat('表情包');
       const bb = await bigBtnState();
-      await clickCat('颜文字');
       return !bb;
     })());
 
-    console.log('\n[2] 用户发送：开大表情点颜文字 → 无气泡透明大颜文字（430 / 320 / 长文 / 引用）');
-    const sent = await ev(`(function(){
-      var cid = XZ.contactId();
-      var c = XZ.chat(cid);
+    console.log('\n[2] 用户发送：开着大表情点颜文字仍是正常气泡；点 emoji 才大表情');
+    await clickCat('颜文字');
+    const sentKao = await ev(`(function(){
+      var cid = XZ.contactId(), c = XZ.chat(cid);
       c.msgs.length = 0; XZ.touch();
       var b = document.querySelector('#stkPanel .stk-body [data-t]');
       var txt = b ? b.getAttribute('data-t') : '';
@@ -288,7 +289,7 @@ function serve() {
       return { txt: txt, n: c.msgs.length };
     })()`);
     await sleep(420);
-    const sentInfo = await ev(`(function(){
+    const kaoDom = await ev(`(function(){
       var cid = XZ.contactId(), c = XZ.chat(cid);
       var m = c.msgs[c.msgs.length - 1] || null;
       var bubble = document.querySelector('#chatList .msg.msg-out .msg-bubble.stk');
@@ -297,32 +298,50 @@ function serve() {
       return {
         m: m ? { from: m.from, kind: m.kind, big: m.big, text: m.text, sticker: m.sticker } : null,
         cls: bubble ? bubble.className : '',
-        fs: st ? st.fontSize : '', fsNum: st ? parseFloat(st.fontSize) : 0,
-        bg: st ? st.backgroundColor : '', bgi: st ? st.backgroundImage : '',
-        shadow: st ? st.boxShadow : '', radius: st ? st.borderRadius : '',
-        bf: st ? (st.backdropFilter || st.webkitBackdropFilter || '') : '',
+        fs: st ? st.fontSize : '', bg: st ? st.backgroundColor : '', radius: st ? st.borderRadius : '',
         right: r ? Math.round(r.right) : -1, vw: window.innerWidth,
-        docW: document.documentElement.scrollWidth, bodyW: document.body.scrollWidth
+        docW: document.documentElement.scrollWidth
       };
     })()`);
-    ok('面板点中的是颜文字卡，消息为 kind:sticker / big:1 / 正文就是颜文字',
-      !!sentInfo.m && sentInfo.m.from === 'me' && sentInfo.m.kind === 'sticker' &&
-      sentInfo.m.big === 1 && sentInfo.m.sticker === sent.txt, JSON.stringify(sentInfo.m) + ' sent=' + sent.txt);
-    ok('渲染成 .msg-bubble.stk.face.big-emoji（大透明颜文字）',
-      /\bstk\b/.test(sentInfo.cls) && /\bface\b/.test(sentInfo.cls) && /\bbig-emoji\b/.test(sentInfo.cls),
-      sentInfo.cls);
-    ok('无气泡：透明底、无底图、无阴影、无圆角、无模糊',
-      /rgba\(0, 0, 0, 0\)|transparent/.test(sentInfo.bg) &&
-      (sentInfo.bgi === 'none' || sentInfo.bgi === '') &&
-      (sentInfo.shadow === 'none' || sentInfo.shadow === '') &&
-      sentInfo.radius === '0px' &&
-      (sentInfo.bf === 'none' || sentInfo.bf === ''), JSON.stringify(sentInfo));
-    ok('字号是大号（≥30px）且仍在屏宽内、无横溢',
-      sentInfo.fsNum >= 30 && sentInfo.right <= sentInfo.vw &&
-      sentInfo.docW <= sentInfo.vw && sentInfo.bodyW <= sentInfo.vw,
-      JSON.stringify({ fs: sentInfo.fs, right: sentInfo.right, vw: sentInfo.vw, docW: sentInfo.docW }));
+    ok('点颜文字：消息 kind:sticker 且不带 big（即便大表情偏好开着）',
+      !!kaoDom.m && kaoDom.m.from === 'me' && kaoDom.m.kind === 'sticker' &&
+      !kaoDom.m.big && kaoDom.m.sticker === sentKao.txt, JSON.stringify(kaoDom.m) + ' sent=' + sentKao.txt);
+    ok('颜文字渲染为 .stk.face、17px、有气泡底与圆角、不出 big-emoji、不横溢',
+      /\bstk\b/.test(kaoDom.cls) && /\bface\b/.test(kaoDom.cls) && !/\bbig-emoji\b/.test(kaoDom.cls) &&
+      kaoDom.fs === '17px' && !/rgba\(0, 0, 0, 0\)|transparent/.test(kaoDom.bg) &&
+      kaoDom.radius !== '0px' && kaoDom.right <= kaoDom.vw && kaoDom.docW <= kaoDom.vw,
+      JSON.stringify({ cls: kaoDom.cls, fs: kaoDom.fs, bg: kaoDom.bg, radius: kaoDom.radius }));
 
-    const longInfo = await ev(`(function(){
+    await openStk();
+    await clickCat('emoji');
+    const sentEmo = await ev(`(function(){
+      var cid = XZ.contactId(), c = XZ.chat(cid);
+      c.msgs.length = 0; XZ.touch();
+      var b = document.querySelector('#stkPanel .stk-body .stk-grid.thing [data-t]');
+      var txt = b ? b.getAttribute('data-t') : '';
+      if (b) b.click();
+      return { txt: txt, n: c.msgs.length };
+    })()`);
+    await sleep(420);
+    const emoDom = await ev(`(function(){
+      var cid = XZ.contactId(), c = XZ.chat(cid);
+      var m = null;
+      for (var i = c.msgs.length - 1; i >= 0; i--) {
+        if (c.msgs[i] && c.msgs[i].from === 'me' && c.msgs[i].kind === 'sticker') { m = c.msgs[i]; break; }
+      }
+      var bubble = document.querySelector('#chatList .msg.msg-out .msg-bubble.stk');
+      var st = bubble ? getComputedStyle(bubble) : null;
+      return { kind: m && m.kind, big: m && m.big, sticker: m && m.sticker,
+        cls: bubble ? bubble.className : '', fs: st ? st.fontSize : '', bg: st ? st.backgroundColor : '' };
+    })()`);
+    ok('点 emoji：消息带 big:1，渲染 .stk.thing.big-emoji（大号无气泡）',
+      emoDom.kind === 'sticker' && emoDom.big === 1 && emoDom.sticker === sentEmo.txt &&
+      /\bthing\b/.test(emoDom.cls) && /\bbig-emoji\b/.test(emoDom.cls) &&
+      parseFloat(emoDom.fs) >= 40 && /rgba\(0, 0, 0, 0\)|transparent/.test(emoDom.bg),
+      JSON.stringify(emoDom));
+
+    console.log('\n[3] 旧消息兜底：带 big:1 的颜文字渲染也回到普通气泡');
+    await ev(`(function(){
       var cid = XZ.contactId(), c = XZ.chat(cid);
       c.msgs.length = 0; XZ.touch();
       XZ.push('me', ${JSON.stringify(LONG_KAO)}, { kind: 'sticker', sticker: ${JSON.stringify(LONG_KAO)}, big: 1 }, cid);
@@ -330,112 +349,36 @@ function serve() {
       return 1;
     })()`);
     await sleep(360);
-    const longDom = await ev(`(function(){
-      var bubble = document.querySelector('#chatList .msg.msg-out .msg-bubble.stk.big-emoji');
-      var r = bubble ? bubble.getBoundingClientRect() : null;
-      return { has: !!bubble, right: r ? Math.round(r.right) : -1, vw: window.innerWidth,
-        docW: document.documentElement.scrollWidth, h: r ? Math.round(r.height) : 0 };
-    })()`);
-    ok('长颜文字（折叠）仍在屏内、无横溢', longDom.has && longDom.right <= longDom.vw &&
-      longDom.docW <= longDom.vw, JSON.stringify(longDom));
-
-    await ev(`(function(){
-      var cid = XZ.contactId(), c = XZ.chat(cid);
-      c.msgs.length = 0; XZ.touch();
-      XZ.push('me', ${JSON.stringify(KAO)}, { kind: 'sticker', sticker: ${JSON.stringify(KAO)}, big: 1,
-        quote: { from: 'ta', text: '量具引用原话' } }, cid);
-      XZ.touch();
-      return 1;
-    })()`);
-    await sleep(360);
-    const qDom = await ev(`(function(){
-      var b = document.querySelector('#chatList .msg.msg-out .msg-bubble.stk.face.big-emoji.has-quote');
-      if (!b) return null;
-      var st = getComputedStyle(b);
-      var q = b.querySelector('.msg-quote');
-      var qs = q ? getComputedStyle(q) : null;
-      return { bg: st.backgroundColor, radius: st.borderRadius,
-        qFound: !!q, qText: q ? q.textContent : '',
-        qBg: qs ? qs.backgroundColor : '', qRadius: qs ? qs.borderRadius : '' };
-    })()`);
-    ok('带引用的大颜文字：本体仍无气泡（透明底/零圆角），引用在上方带自己的底与圆角',
-      !!qDom && /rgba\(0, 0, 0, 0\)|transparent/.test(qDom.bg) && qDom.radius === '0px' &&
-      qDom.qFound && /量具引用原话/.test(qDom.qText) &&
-      !/rgba\(0, 0, 0, 0\)|transparent/.test(qDom.qBg) && qDom.qRadius !== '0px',
-      JSON.stringify(qDom));
-
-    await ev(`(function(){
-      var cid = XZ.contactId(), c = XZ.chat(cid);
-      c.msgs.length = 0; XZ.touch();
-      XZ.push('me', ${JSON.stringify(KAO)}, { kind: 'sticker', sticker: ${JSON.stringify(KAO)}, big: 1 }, cid);
-      XZ.touch();
-      return 1;
-    })()`);
-    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
-    await sleep(300);
-    const nar = await ev(`(function(){
-      var bubble = document.querySelector('#chatList .msg.msg-out .msg-bubble.stk.face.big-emoji');
-      var st = bubble ? getComputedStyle(bubble) : null;
-      var r = bubble ? bubble.getBoundingClientRect() : null;
-      return { fs: st ? parseFloat(st.fontSize) : 0, right: r ? Math.round(r.right) : -1,
-        vw: window.innerWidth, docW: document.documentElement.scrollWidth,
-        bg: st ? st.backgroundColor : '' };
-    })()`);
-    ok('320 窄屏：字号收一档、仍在屏内无横溢且保持无气泡',
-      nar.fs >= 24 && nar.right <= nar.vw && nar.docW <= nar.vw &&
-      /rgba\(0, 0, 0, 0\)|transparent/.test(nar.bg), JSON.stringify(nar));
-    await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
-    await sleep(260);
-
-    console.log('\n[3] 关掉共用偏好：同一张颜文字回到小气泡（同一开关同步两类）');
-    await openStk();
-    await clickCat('颜文字');
-    await ev(`document.querySelector('#stkPanel .stk-hd .stk-big').click()`);
-    await sleep(180);
-    const b2 = await bigBtnState();
-    ok('再点一下回「小气泡」且键 = 0', !!b2 && b2.txt === '小气泡' && !b2.on &&
-      (await ev(`localStorage.getItem('xuzika-stk-big')`)) === '0', JSON.stringify(b2));
-    await clickCat('emoji');
-    const b2e = await bigBtnState();
-    ok('emoji 类同步回到「小气泡」（共用开关）', !!b2e && b2e.txt === '小气泡' && !b2e.on, JSON.stringify(b2e));
-    await clickCat('颜文字');
-    const sentSmall = await ev(`(function(){
-      var cid = XZ.contactId(), c = XZ.chat(cid);
-      c.msgs.length = 0; XZ.touch();
-      var b = document.querySelector('#stkPanel .stk-body [data-t]');
-      var txt = b ? b.getAttribute('data-t') : '';
-      if (b) b.click();
-      return txt;
-    })()`);
-    await sleep(420);
-    const smallDom = await ev(`(function(){
-      var cid = XZ.contactId(), c = XZ.chat(cid);
-      var m = c.msgs[c.msgs.length - 1] || null;
+    const oldBigDom = await ev(`(function(){
       var bubble = document.querySelector('#chatList .msg.msg-out .msg-bubble.stk');
       var st = bubble ? getComputedStyle(bubble) : null;
-      return { kind: m && m.kind, big: m && m.big, sticker: m && m.sticker,
-        cls: bubble ? bubble.className : '', fs: st ? st.fontSize : '',
-        bg: st ? st.backgroundColor : '', radius: st ? st.borderRadius : '' };
+      var r = bubble ? bubble.getBoundingClientRect() : null;
+      return { cls: bubble ? bubble.className : '', fs: st ? st.fontSize : '',
+        bg: st ? st.backgroundColor : '', radius: st ? st.borderRadius : '',
+        right: r ? Math.round(r.right) : -1, vw: window.innerWidth,
+        docW: document.documentElement.scrollWidth };
     })()`);
-    ok('关掉后：消息不带 big、不是 big-emoji，回到有气泡的 17px 文字表情',
-      smallDom.kind === 'sticker' && !smallDom.big && smallDom.sticker === sentSmall &&
-      /\bface\b/.test(smallDom.cls) && !/\bbig-emoji\b/.test(smallDom.cls) &&
-      smallDom.fs === '17px' && !/rgba\(0, 0, 0, 0\)|transparent/.test(smallDom.bg) &&
-      smallDom.radius !== '0px', JSON.stringify(smallDom));
+    ok('老消息 big:1 颜文字：不是 big-emoji、17px、有气泡、长文不横溢',
+      /\bface\b/.test(oldBigDom.cls) && !/\bbig-emoji\b/.test(oldBigDom.cls) &&
+      oldBigDom.fs === '17px' && !/rgba\(0, 0, 0, 0\)|transparent/.test(oldBigDom.bg) &&
+      oldBigDom.radius !== '0px' && oldBigDom.right <= oldBigDom.vw && oldBigDom.docW <= oldBigDom.vw,
+      JSON.stringify(oldBigDom));
 
-    console.log('\n[4] 联系人统一概率：颜文字走 kaoProb + 共用大小模式（正常小气泡 / 大无气泡）');
-    const runKao = async (o) => ev(`(function(){
+    console.log('\n[4] 联系人：颜文字在 prob/固定大 都不出 big；emoji 仍按模式出大表情');
+    const runMed = async (o) => ev(`(function(){
       var cid = XZ.contactId();
       var s = XZ.behaviorOf(cid);
       var old = { stickerProb:s.stickerProb, imageProb:s.imageProb, voiceProb:s.voiceProb,
         emojiProb:s.emojiProb, kaomojiProb:s.kaomojiProb, kaoProb:s.kaoProb,
         bigEmojiProb:s.bigEmojiProb, bigEmojiMode:s.bigEmojiMode };
       s.stickerProb = 0; s.imageProb = 0; s.voiceProb = 0; s.emojiProb = 0; s.kaomojiProb = 0;
-      s.kaoProb = ${Number(o.kaoProb)};
+      s.kaoProb = ${Number(o.kaoProb || 0)};
+      s.emojiProb = ${Number(o.emojiProb || 0)};
       s.bigEmojiProb = ${Number(o.bigProb)};
       s.bigEmojiMode = ${JSON.stringify(o.mode || 'prob')};
+      var card = ${JSON.stringify(o.cat === 'emoji' ? '🙂' : KAO)};
       var oPick = XZ.pickCatAt;
-      XZ.pickCatAt = function(cat){ return cat === '颜文字' ? { card: ${JSON.stringify(KAO)}, book: 'public', gid: '' } : null; };
+      XZ.pickCatAt = function(cat){ return cat === ${JSON.stringify(o.cat || '颜文字')} ? { card: card, book: 'public', gid: '' } : null; };
       var oR = Math.random, seq = ${JSON.stringify(o.seq || [0.01, 0.01, 0.01, 0.01])}, i = 0;
       Math.random = function(){ return seq[i < seq.length ? i++ : seq.length - 1]; };
       var med;
@@ -445,87 +388,37 @@ function serve() {
         big: med.extra && med.extra.big, cat: med.cat, card: med.card, book: med.book, rand: i } : null;
     })()`);
 
-    const tmNorm = await runKao({ kaoProb: 100, bigProb: 0, mode: 'prob', seq: [0.01] });
-    ok('bubbleMedia：kaoProb 掷中 + 大表情概率 0 → 正常颜文字（kind:sticker / 无 big / cat:颜文字）',
-      !!tmNorm && tmNorm.kind === 'sticker' && tmNorm.sticker === KAO && tmNorm.text === KAO &&
-      !tmNorm.big && tmNorm.cat === '颜文字' && tmNorm.rand === 1, JSON.stringify(tmNorm));
-    const tmBig = await runKao({ kaoProb: 100, bigProb: 100, mode: 'prob', seq: [0.01, 0.01] });
-    ok('bubbleMedia：kaoProb 掷中 + 大表情概率 100 → 大颜文字（big:1 / cat:颜文字）',
-      !!tmBig && tmBig.kind === 'sticker' && tmBig.sticker === KAO && tmBig.big === 1 &&
-      tmBig.cat === '颜文字' && tmBig.rand === 2, JSON.stringify(tmBig));
-    const tmFixedBig = await runKao({ kaoProb: 100, bigProb: 0, mode: 'big', seq: [0.01] });
-    ok('固定大小「总是大」：大表情概率 0 也发大颜文字且不耗大小骰子',
-      !!tmFixedBig && tmFixedBig.big === 1 && tmFixedBig.cat === '颜文字' && tmFixedBig.rand === 1, JSON.stringify(tmFixedBig));
-    const tmFixedSmall = await runKao({ kaoProb: 100, bigProb: 100, mode: 'small', seq: [0.01] });
-    ok('固定大小「总是小」：大表情概率 100 也只发正常小颜文字且不耗大小骰子',
-      !!tmFixedSmall && tmFixedSmall.kind === 'sticker' && !tmFixedSmall.big &&
-      tmFixedSmall.cat === '颜文字' && tmFixedSmall.rand === 1, JSON.stringify(tmFixedSmall));
-    const tmZero = await runKao({ kaoProb: 0, bigProb: 100, mode: 'prob', seq: [0.01] });
-    ok('kaoProb = 0 → 整条换成颜文字这条路关闭（返回 null）', tmZero === null, JSON.stringify(tmZero));
+    const tmProb = await runMed({ cat: '颜文字', kaoProb: 100, bigProb: 100, mode: 'prob', seq: [0.01, 0.01] });
+    ok('bubbleMedia 颜文字：apply 概率 100 / 大表情概率 100 → 仍正常颜文字（无 big，且不耗大小骰子）',
+      !!tmProb && tmProb.kind === 'sticker' && tmProb.sticker === KAO && !tmProb.big &&
+      tmProb.cat === '颜文字' && tmProb.rand === 1, JSON.stringify(tmProb));
+    const tmFixed = await runMed({ cat: '颜文字', kaoProb: 100, bigProb: 100, mode: 'big', seq: [0.01] });
+    ok('bubbleMedia 颜文字：固定「总是大」也只发正常颜文字（无 big）',
+      !!tmFixed && tmFixed.kind === 'sticker' && !tmFixed.big && tmFixed.cat === '颜文字' && tmFixed.rand === 1,
+      JSON.stringify(tmFixed));
+    const tmZero = await runMed({ cat: '颜文字', kaoProb: 0, bigProb: 100, mode: 'big', seq: [0.01] });
+    ok('kaoProb = 0 → 整条换成颜文字关闭（返回 null）', tmZero === null, JSON.stringify(tmZero));
 
-    const mrNorm = await runKao({ mr: true, kaoProb: 100, bigProb: 0, mode: 'prob', seq: [0.01] });
-    ok('mediaReply 空池兜底：颜文字同口径，正常小气泡（无 big）',
-      !!mrNorm && mrNorm.kind === 'sticker' && mrNorm.sticker === KAO &&
-      !mrNorm.big && mrNorm.cat === '颜文字', JSON.stringify(mrNorm));
-    const mrBig = await runKao({ mr: true, kaoProb: 100, bigProb: 100, mode: 'prob', seq: [0.5] });
-    ok('mediaReply 空池兜底：大表情概率 100 → 大颜文字',
-      !!mrBig && mrBig.big === 1 && mrBig.cat === '颜文字', JSON.stringify(mrBig));
-    const mrZero = await runKao({ mr: true, kaoProb: 0, bigProb: 100, mode: 'prob', seq: [0.01] });
+    const mrFixed = await runMed({ mr: true, cat: '颜文字', kaoProb: 100, bigProb: 100, mode: 'big', seq: [0.01] });
+    ok('mediaReply 空池兜底：颜文字固定「总是大」也仍无 big、正常气泡',
+      !!mrFixed && mrFixed.kind === 'sticker' && mrFixed.sticker === KAO && !mrFixed.big &&
+      mrFixed.cat === '颜文字', JSON.stringify(mrFixed));
+    const mrZero = await runMed({ mr: true, cat: '颜文字', kaoProb: 0, bigProb: 100, mode: 'big', seq: [0.01] });
     ok('mediaReply：kaoProb = 0 显式关闭，兜底也不发颜文字', mrZero === null, JSON.stringify(mrZero));
 
-    const legacyKao = await ev(`(function(){
-      var cid = XZ.contactId(), base = XZ.data.settings, over = XZ.behaviorOf(cid);
-      var hadBase = Object.prototype.hasOwnProperty.call(base, 'kaoProb'), oldBase = base.kaoProb;
-      var hadOver = Object.prototype.hasOwnProperty.call(over, 'kaoProb'), oldOver = over.kaoProb;
-      var old = { st:over.stickerProb, im:over.imageProb, vo:over.voiceProb, em:over.emojiProb, km:over.kaomojiProb };
-      if (hadBase) delete base.kaoProb;
-      if (hadOver) delete over.kaoProb;
-      over.stickerProb = 0; over.imageProb = 0; over.voiceProb = 0; over.emojiProb = 0; over.kaomojiProb = 0;
-      var oPick = XZ.pickCatAt;
-      XZ.pickCatAt = function(cat){ return cat === '颜文字' ? { card: ${JSON.stringify(KAO)}, book: 'public', gid: '' } : null; };
-      var oR = Math.random; Math.random = function(){ return 0.01; };
-      var bm = XZ.bubbleMedia(cid, '一句');
-      var mr = XZ.mediaReply(cid, cid);
-      Math.random = oR; XZ.pickCatAt = oPick;
-      if (hadBase) base.kaoProb = oldBase; else delete base.kaoProb;
-      if (hadOver) over.kaoProb = oldOver; else delete over.kaoProb;
-      over.stickerProb = old.st; over.imageProb = old.im; over.voiceProb = old.vo;
-      over.emojiProb = old.em; over.kaomojiProb = old.km;
-      return { bm: bm ? (bm.cat || '?') : '', mr: mr ? (mr.cat || '?') : '' };
-    })()`);
-    ok('老档全 0 且没有 kaoProb：整条颜文字不开、空池兜底也不发',
-      legacyKao.bm === '' && legacyKao.mr === '', JSON.stringify(legacyKao));
+    const emoBigProb = await runMed({ cat: 'emoji', emojiProb: 100, bigProb: 100, mode: 'prob', seq: [0.01, 0.01] });
+    ok('反向对照：emoji 概率 100 + 大表情概率 100 → 仍出大表情（big:1 / cat:emoji）',
+      !!emoBigProb && emoBigProb.kind === 'sticker' && emoBigProb.sticker === '🙂' &&
+      emoBigProb.big === 1 && emoBigProb.cat === 'emoji', JSON.stringify(emoBigProb));
+    const emoBigFixed = await runMed({ cat: 'emoji', emojiProb: 100, bigProb: 0, mode: 'big', seq: [0.01] });
+    ok('反向对照：emoji 固定「总是大」→ big:1 且不耗大小骰子',
+      !!emoBigFixed && emoBigFixed.big === 1 && emoBigFixed.cat === 'emoji' && emoBigFixed.rand === 1,
+      JSON.stringify(emoBigFixed));
+    const emoMr = await runMed({ mr: true, cat: 'emoji', emojiProb: 100, bigProb: 100, mode: 'big', seq: [0.01] });
+    ok('反向对照：mediaReply 空池兜底 emoji 仍按固定大出 big:1',
+      !!emoMr && emoMr.kind === 'sticker' && emoMr.big === 1 && emoMr.cat === 'emoji', JSON.stringify(emoMr));
 
-    /* 联系人发出的正常／大颜文字渲染：正常是有气泡 17px，大是无气泡透明 */
-    await ev(`(function(){
-      var cid = XZ.contactId(), c = XZ.chat(cid);
-      c.msgs.length = 0; XZ.touch();
-      XZ.push('ta', ${JSON.stringify(KAO)}, { kind: 'sticker', sticker: ${JSON.stringify(KAO)} }, cid);
-      XZ.push('ta', ${JSON.stringify(KAO)}, { kind: 'sticker', sticker: ${JSON.stringify(KAO)}, big: 1 }, cid);
-      XZ.touch();
-      return 1;
-    })()`);
-    await sleep(420);
-    const taDom = await ev(`(function(){
-      var rows = Array.from(document.querySelectorAll('#chatList .msg:not(.msg-out) .msg-bubble.stk.face'));
-      var norm = null, big = null;
-      rows.forEach(function(b){
-        var st = getComputedStyle(b);
-        var it = { cls: b.className, fs: st.fontSize, bg: st.backgroundColor, radius: st.borderRadius };
-        if (b.classList.contains('big-emoji')) big = it; else norm = it;
-      });
-      return { n: rows.length, norm: norm, big: big };
-    })()`);
-    ok('TA 正常颜文字：.face 不带 big-emoji、17px、有气泡底',
-      !!taDom.norm && /\bface\b/.test(taDom.norm.cls) && !/big-emoji/.test(taDom.norm.cls) &&
-      taDom.norm.fs === '17px' && !/rgba\(0, 0, 0, 0\)|transparent/.test(taDom.norm.bg) &&
-      taDom.norm.radius !== '0px', JSON.stringify(taDom.norm));
-    ok('TA 大颜文字：.face.big-emoji、大号、透明无气泡',
-      !!taDom.big && /\bbig-emoji\b/.test(taDom.big.cls) && parseFloat(taDom.big.fs) >= 30 &&
-      /rgba\(0, 0, 0, 0\)|transparent/.test(taDom.big.bg) && taDom.big.radius === '0px',
-      JSON.stringify(taDom.big));
-
-    /* 权限「颜文字」关掉：两种发法（整条换成 + 空池兜底）都不出，打开才出 */
+    /* 权限「颜文字」关掉：整条换成 + 空池兜底都不出，打开才出 */
     const permTest = await ev(`(function(){
       var cid = XZ.contactId(), s = XZ.behaviorOf(cid);
       var oldK = XZ.permOn('kaomoji'), oldM = XZ.permOn('mediaWhole');
@@ -547,7 +440,7 @@ function serve() {
       permTest.bmOff === false && permTest.mrOff === false &&
       permTest.bmOn === true && permTest.mrOn === true, JSON.stringify(permTest));
 
-    console.log('\n[5] 回复设置：颜文字概率可自由设置（按人各记），大小模式统一文案');
+    console.log('\n[5] 回复设置：默认 4 与 emoji 一致，大小模式只写 emoji');
     const ui = await ev(`(function(){
       var cid = XZ.contactId();
       var b = XZ.behaviorOf(cid);
@@ -581,9 +474,11 @@ function serve() {
     ok('改成 60：当前联系人落账（别位仍 4），摘要显示「颜文字 60」',
       ui.now === 60 && ui.eff === 60 && ui.other === 4 && /颜文字 60/.test(ui.sumTxt), JSON.stringify(ui));
     ok('改成 0：显式关闭可存，再改回 4 落账', ui.zero === 0 && ui.back === 4, JSON.stringify({ zero: ui.zero, back: ui.back }));
-    ok('大小模式文案统一成 emoji／颜文字共用（不单写 emoji）',
-      /emoji／颜文字大小模式/.test(ui.segTxt) && /emoji 或颜文字/.test(ui.segTxt) &&
-      /emoji 或颜文字/.test(ui.bigRowTxt), JSON.stringify({ segTxt: ui.segTxt.slice(0, 80), bigRowTxt: ui.bigRowTxt }));
+    ok('大小模式文案回到 emoji 单类（不再写颜文字共用）',
+      /emoji 大小模式/.test(ui.segTxt) && !/emoji／颜文字/.test(ui.segTxt) &&
+      /emoji/.test(ui.segTxt) && !/颜文字/.test(ui.segTxt) &&
+      /TA 发 emoji 时/.test(ui.bigRowTxt) && !/颜文字/.test(ui.bigRowTxt),
+      JSON.stringify({ segTxt: ui.segTxt.slice(0, 80), bigRowTxt: ui.bigRowTxt }));
 
     await ev(`localStorage.removeItem('xuzika-stk-big');`);
     ok('全程无页面异常', errors.length === 0, errors.slice(0, 3).join(' | '));

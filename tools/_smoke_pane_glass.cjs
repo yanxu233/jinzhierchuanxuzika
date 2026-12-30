@@ -3,7 +3,8 @@
    判据：
      静态：v529 段存在；pane 页 / shop-page / takeout-page 透明；外卖吸顶条玻璃只在 data-glass=1；
            信箱 .lt-q 玻璃只在 data-glass=1。
-     运行：appearance/ta/watch/perm/feats/settings 的页面容器背景透明（环境底透出）；
+     运行：appearance/ta/watch/perm/feats/settings 的页面容器铺中性素白画布（v564：
+           不再透明、不透出蓝暖环境光与天气层）；
            外卖页透明、分类吸顶条玻璃开时半透＋模糊、关掉玻璃回 --bg 实底无模糊；
            信箱搜索玻璃开时半透＋模糊、关掉回实底无模糊；零异常。
    跑法：node tools/_smoke_pane_glass.cjs（源码；XZ_SERVE=dist 跑 dist） */
@@ -51,6 +52,21 @@ function alphaOf(c) {
     /html\[data-glass="1"\] \.shop-panel \.shop-filters\{[\s\S]*?backdrop-filter:var\(--glass-blur-1/.test(v529) &&
     /html\[data-glass="1"\] \.shop-panel \.shop-filters \.shop-search\{[\s\S]*?backdrop-filter:none/.test(v529));
   const v531 = mv.slice(mv.indexOf('v531 · 残留三处小缺陷修补'));
+  const v565 = mv.slice(mv.indexOf('/* ===================== v565 · 其余内容路由与整页弹层画布归中性素白'));
+  ok('v565：其余八路由藏 .atmo/.flakes + 中性素白画布 + .sheet-full 去蓝暖环境光',
+    v565.length > 600 &&
+    /body\[data-view="letter"\] \.flakes/.test(v565) &&
+    /body\[data-view="radio"\] \.atmo/.test(v565) &&
+    /html:not\(\[data-bg="user"\]\) body\[data-view="letter"\] \.view\.lt/.test(v565) &&
+    /\.sheet-full\{[\s\S]*?background-color:#f1f2f4/.test(v565) &&
+    !/--amb-[ab]/.test(v565.replace(/\/\*[\s\S]*?\*\//g, '')));
+  const v564 = mv.slice(mv.indexOf('v564 · 设置页族画布归中性素白'));
+  ok('v564：设置族藏 .atmo/.flakes + 中性素白画布（昼/夜）',
+    v564.length > 500 &&
+    /body\[data-view="settings"\] \.flakes/.test(v564) &&
+    /body\[data-view="settings"\] \.atmo/.test(v564) &&
+    /html:not\(\[data-bg="user"\]\) body\[data-view="settings"\] \.view\.stpage/.test(v564) &&
+    /background-color:#f1f2f4/.test(v564) && /background-color:#141518/.test(v564));
   ok('v531：监视/权限顶栏透明 · 回复设置组别条吸顶玻璃 · .num 单位 11px',
     v531.length > 300 &&
     /\.wv-bar,\s*html\[data-theme="night"\] \.wv-bar\{background:transparent\}/.test(v531) &&
@@ -98,12 +114,14 @@ function alphaOf(c) {
     const clean = `(function(){document.querySelectorAll('.hello').forEach(function(e){e.remove()});try{var b=document.getElementById('boot');if(b)b.classList.add('boot--out');}catch(e){}try{var c=document.querySelector('.confirm');if(c){var no=c.querySelector('[data-r="0"]');if(no)no.click();else c.remove();}}catch(e){}try{var u=document.querySelector('.xz-upd-panel');if(u&&u.parentNode)u.parentNode.removeChild(u);}catch(e){}return 1;})()`;
     await ev(clean); await sleep(200); await ev(clean);
 
-    console.log('\n[2] pane 路由页让出实底');
+    console.log('\n[2] 设置族画布归中性素白（v564），不再透出环境底');
     for (const rt of ['appearance', 'ta', 'watch', 'perm', 'feats', 'settings']) {
-      await ev(`XZ.go(${JSON.stringify(rt)}); 1`); await sleep(850); await ev(clean);
-      const bg = await ev(`(function(){var e=document.querySelector('.view.pane-page')||document.querySelector('.view.stpage')||document.querySelector('.view.wv-page');if(!e)return null;var s=getComputedStyle(e);return {bg:s.backgroundColor,a:0,cls:e.className.split(' ').slice(0,3).join('.')};})()`);
+      await ev(`XZ.go(${JSON.stringify(rt)}); 1`); await sleep(950); await ev(clean);
+      const bg = await ev(`(function(){var e=document.querySelector('.view.pane-page')||document.querySelector('.view.stpage')||document.querySelector('.view.wv-page');if(!e)return null;var s=getComputedStyle(e);return {bg:s.backgroundColor,a:0,bgImg:s.backgroundImage,cls:e.className.split(' ').slice(0,3).join('.')};})()`);
       if (bg) bg.a = alphaOf(bg.bg);
-      ok(rt + ' 页面容器透明（环境底透出）', !!bg && bg.a === 0, bg);
+      ok(rt + ' 画布中性素白（不透明、无蓝暖环境光）',
+        !!bg && bg.a === 1 && bg.bg === 'rgb(241, 242, 244)' &&
+        !/140,\s*172,\s*201|204,\s*186,\s*162/.test(bg.bgImg || ''), bg);
     }
 
     console.log('\n[2b] 监视顶栏透明 + 回复设置组别条吸顶玻璃 + 单位字号');
@@ -120,8 +138,8 @@ function alphaOf(c) {
     const tp = await ev(`(function(){var p=document.querySelector('.takeout-page')||document.querySelector('#takeoutPanel');var c=document.querySelector('#takeoutPanel.wm-page .wm-cats');if(!p||!c)return null;
       var ps=getComputedStyle(p),cs=getComputedStyle(c);
       return {pageBg:ps.backgroundColor,catBg:cs.backgroundColor,catBf:cs.backdropFilter||cs.webkitBackdropFilter||'none',catPos:cs.position};})()`);
-    ok('外卖页透明、分类条仍吸顶且玻璃开时半透＋模糊',
-      !!tp && alphaOf(tp.pageBg) === 0 && tp.catPos === 'sticky' && /blur/.test(tp.catBf) && alphaOf(tp.catBg) >= 0.05 && alphaOf(tp.catBg) <= 0.7, tp);
+    ok('外卖页画布中性素白（v565 不透明）· 分类条仍吸顶且玻璃开时半透＋模糊',
+      !!tp && alphaOf(tp.pageBg) === 1 && tp.pageBg === 'rgb(241, 242, 244)' && tp.catPos === 'sticky' && /blur/.test(tp.catBf) && alphaOf(tp.catBg) >= 0.05 && alphaOf(tp.catBg) <= 0.7, tp);
     await ev(`XZ.glassSet({ on:false }); 1`); await sleep(350);
     const tpOff = await ev(`(function(){var c=document.querySelector('#takeoutPanel.wm-page .wm-cats');if(!c)return null;var cs=getComputedStyle(c);return {glass:document.documentElement.getAttribute('data-glass'),bg:cs.backgroundColor,bf:cs.backdropFilter||cs.webkitBackdropFilter||'none'};})()`);
     ok('关掉玻璃：分类吸顶条回 --bg 实底、无模糊', !!tpOff && tpOff.glass === '0' && alphaOf(tpOff.bg) >= 0.95 && !/blur/.test(tpOff.bf), tpOff);

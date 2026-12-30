@@ -182,6 +182,8 @@ function ok(name, cond, extra) {
       await waitFor(`!!document.querySelector('#libDwBar') && !!document.querySelector('.lib-blist')`);
       await sleep(350);
       await sweep();
+      /* 流畅模式（xz-flow，默认开）会把 backdrop-filter 摘掉；本支量玻璃材质口径，先关掉它。 */
+      await ev(`(function(){if (XZ.flowSet) XZ.flowSet(false); return 1;})()`);
       await sleep(200);
     };
 

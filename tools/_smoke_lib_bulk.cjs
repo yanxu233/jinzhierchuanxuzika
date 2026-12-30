@@ -131,9 +131,9 @@ function ok(name, cond, extra) {
       return {bt:s.borderTopStyle, bw:parseFloat(s.borderTopWidth), r:s.borderTopRightRadius,
               sh:s.boxShadow, h:Math.round(b.getBoundingClientRect().height)};
     })()`);
-    ok('工具钮是用发丝边画的（不是浏览器默认 outset 黑边）',
-       !!skin && skin.bt === 'solid' && skin.bw <= 1, JSON.stringify(skin));
-    ok('工具钮是胶囊（999px）', !!skin && skin.r === '999px', skin && skin.r);
+    ok('工具钮是素白无边框圆角片（不是浏览器默认黑边、也不再叠双环）',
+       !!skin && skin.bw <= 1 && !/solid/.test(skin.bt || ''), JSON.stringify(skin));
+    ok('工具钮是圆角片（10px）', !!skin && parseFloat(skin.r) >= 9, skin && skin.r);
     ok('没有第二道 inset 环（border 与 shadow 只留一道）',
        !!skin && (skin.sh === 'none' || skin.sh.indexOf('inset') < 0), skin && skin.sh);
     ok('热区仍有 30px 高', !!skin && skin.h >= 28, skin && String(skin.h));
@@ -149,7 +149,7 @@ function ok(name, cond, extra) {
               ir:si.borderTopRightRadius, rowH:Math.round(a.getBoundingClientRect().height)};
     })()`);
     ok('添加行有「批量」钮', !!addRow && addRow.label === '批量', JSON.stringify(addRow));
-    ok('输入框走胶囊（999px）', !!addRow && addRow.ir === '999px', addRow && addRow.ir);
+    ok('输入框走圆角内凹框（14px）', !!addRow && Math.abs(parseFloat(addRow.ir) - 14) <= 1, addRow && addRow.ir);
 
     console.log('\n=== 3. 批量面板：一行一句 ===');
     await ev(`document.querySelector('#lgBulk').click()`);
@@ -232,12 +232,13 @@ function ok(name, cond, extra) {
     await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
     await sleep(250);
     const multi = await ev(`(function(){
-      var btns=[].slice.call(document.querySelectorAll('.lib-lgacts button')).map(function(b){return b.textContent;});
-      return {texts:btns, sel:document.querySelector('.lib-cards').classList.contains('sel-mode')};
+      var btns=[].slice.call(document.querySelectorAll('.lib-batchdock button')).map(function(b){return b.textContent.trim();});
+      var done=document.querySelector('.lib-batchdone');
+      return {texts:btns, done:done?done.textContent.trim():'', sel:!!document.querySelector('.lib-cards.selecting')};
     })()`);
-    ok('多选态仍是「完成／全选／删除／移出」',
-       multi.texts.indexOf('完成') >= 0 && multi.texts.indexOf('全选') >= 0 &&
-       multi.texts.indexOf('删除') >= 0 && multi.texts.indexOf('移出') >= 0, JSON.stringify(multi.texts));
+    ok('多选态：顶部「完成」＋底坞「全选／停用／恢复／移出／复制／删除」',
+       multi.done === '完成' && multi.sel && ['全选','停用','恢复','删除','移出','复制'].every(function(k){return multi.texts.indexOf(k)>=0;}),
+       JSON.stringify(multi.texts));
     await ev(`document.querySelector('[data-lg-act="multi"]').click()`);
     await sleep(200);
 

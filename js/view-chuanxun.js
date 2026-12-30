@@ -2023,8 +2023,8 @@
 
   /* ---------- 表情包面板：发送后自动关闭 ＋ 大 emoji 发送（2026-12-18，照 yanio 表情包页） ----------
      · 发送后关闭（默认开）：点一张直接发出的卡后面板跟着收；关掉后点发送面板留在原地，方便连发。
-     · 大表情（默认关，对 emoji 与 颜文字 两类统一生效）：点 emoji／颜文字 时发成不带气泡的大透明表情
-       （消息带 big:1）；两类共用同一格偏好，与回复设置里 TA 的 emoji／颜文字大小模式是同一套口径；
+     · 大表情（默认关，只对 emoji 类生效）：点 emoji 时发成不带气泡的大透明表情（消息带 big:1）；
+       颜文字不参与这一格，始终是正常消息气泡（2026-12-30 用户口径）；
        这是两枚本机偏好（跟点击行为同一课：不进 data、不随导出跑）。 */
   XZ.STK_AUTO_KEY = 'xuzika-stk-autoclose';
   XZ.stkAutoClose = function () {
@@ -2597,8 +2597,10 @@
         repaintChat();
         if (XZ.markChatSeen) { try { XZ.markChatSeen(XZ.contactId()); } catch (e) {} }
       };
-      var onVisible = function () {
-        if (document.hidden) return;
+      var onVisible = function (ev) {
+        /* xz:resumed 是 app.js 在 iOS 卡 hidden / 回前台漏事件时发的强制补画信号
+           （2026-12-31）：页面已经能交互，hidden 只是状态没翻回来，照常收尾重画。 */
+        if (document.hidden && !(ev && ev.type === 'xz:resumed')) return;
         /* 后台冻结过的独立「已读不回」钟，回前台按绝对时刻立即补落。 */
         if (XZ.cxFlushSilence) XZ.cxFlushSilence();
         if (!hiddenDirty) return;
@@ -2608,6 +2610,7 @@
       };
       document.addEventListener('xz:data', onData);
       document.addEventListener('visibilitychange', onVisible);
+      document.addEventListener('xz:resumed', onVisible);
       /* 窗口宽窄一变，emoji 格一列能塞下的字数也变（跨两格的可能要收回一格）。
          面板开着就地补量一次；收着的那一路由展开那一拍负责。
          分组那一排同理：转屏后可能从「放得下」变成「放不下」（或反过来），
@@ -4392,6 +4395,15 @@
           var askTap = e.target && e.target.closest
             ? e.target.closest('[data-ask-pick],[data-ask-toggle],[data-ask-ok],[data-ask-ord],[data-ask-seqdone],[data-ask-seqclear],[data-ask-satgo]') : null;
           if (askTap) {
+            /* 反问卡选项里的配图也归看图（2026-12-30 用户：“提问功能发送出的卡片里的图片
+               无法点击查看大图”）：手指点在图上那一下开灯箱，不误作答——答题仍点
+               卡号 / 选项文字 / 行内空白处。与 picTap* 指针通道共用 picOpenedAt 防重。 */
+            var askOptImg = e.target && e.target.closest ? e.target.closest('.askc-opt img') : null;
+            if (askOptImg) {
+              e.preventDefault();
+              if (Date.now() - picOpenedAt > 400) openChatLight(askOptImg, { x: e.clientX, y: e.clientY });
+              return;
+            }
             var askRow = askTap.closest('.msg[data-mid]');
             var askMid = askRow && askRow.getAttribute('data-mid');
             var askMsg = askMid ? rpMsgById(askMid) : null;
@@ -4609,13 +4621,14 @@
         var dimg = t.closest('.msg-bubble.dlmsg .dl-thumb img');
         if (dimg) return dimg;
         /* 提问卡里的配图（题目配图 .askc-qi / 选项配图 .askc-oi / 答出来的配图
-           .askc-draw-oi）也点开看大图（2026-12-27 用户：“提问功能里的图片无法点击查看”）。
-           选项正可点作答时那枚图住在 button.askc-opt 里，那一下归作答，不开灯；
-           引用块里的小缩略图照旧不算。 */
+           .askc-draw-oi）也点开看大图（2026-12-27 用户：“提问功能里的图片无法点击查看”）；
+           可点作答的选项（button.askc-opt）里的图同样算——点图开灯箱、不作答
+           （作答那一下在 click 里先认 askOptImg；2026-12-30 用户：“提问功能发送出的
+           卡片里的图片无法点击查看大图”）。引用块里的小缩略图照旧不算。 */
         var aimg = t.closest('.msg-bubble.askc img');
         if (aimg) {
           if (aimg.closest('.msg-quote') || aimg.classList.contains('q-thumb')) return null;
-          return aimg.closest('button.askc-opt') ? null : aimg;
+          return aimg;
         }
         var img = t.closest('.msg-bubble.pic img');
         if (img) return (img.classList.contains('q-thumb') || img.closest('.msg-quote')) ? null : img;
@@ -7504,7 +7517,10 @@
         }
         if (m.kind === 'sticker') {
           var g = XZ.findSticker ? XZ.findSticker(m.text) : 'face';
-          return '<div class="msg-bubble stk ' + g + (m.big ? ' big-emoji' : '') + (m.quote ? ' has-quote' : '') + '">' +
+          /* 只有 emoji（thing）才可能走无气泡大表情；颜文字（face）永远正常气泡，
+             老消息里即使留着 big:1 也按普通气泡显示（2026-12-30 用户：不该出现超大颜文字）。 */
+          var bigCls = (m.big && g === 'thing') ? ' big-emoji' : '';
+          return '<div class="msg-bubble stk ' + g + bigCls + (m.quote ? ' has-quote' : '') + '">' +
             quoteHTML(m) + XZ.esc(m.text) + '</div>';
         }
         /* 日程卡（2026-12-27 用户：「日程里文字和图片没有合并到一个卡片消息里」）：
@@ -8749,9 +8765,9 @@
         var bigOn = XZ.stkBigEmoji ? XZ.stkBigEmoji() : false;
         var mngNow = stk.book === 'mine' && stk.mng;
         /* 分类名与张数已印在分类页签与分组 chips 上，不再另起一行标题（省下的高度留给网格）；
-           小气泡/大表情统一的这一枚只在 emoji 与 颜文字 两类露（共用同一格偏好、同一个词），
+           「小气泡 / 大表情」只对 emoji 类露出（颜文字固定是正常气泡，不出超大颜文字），
            收进抬头右侧与发送后关闭同一排胶囊。 */
-        var bigBtn = (stk.cat === 'emoji' || stk.cat === '颜文字')
+        var bigBtn = (stk.cat === 'emoji')
           ? '<button class="stk-big' + (bigOn ? ' on' : '') + '" type="button" data-act="stk-big"' +
             ' aria-pressed="' + (bigOn ? 'true' : 'false') + '"' +
             ' title="' + (bigOn ? '当前：大透明表情（点击切回小气泡）' : '当前：小气泡（点击切换大透明表情）') + '">' +
@@ -8949,7 +8965,7 @@
           b.addEventListener('click', function () {
             var next = !(XZ.stkBigEmoji ? XZ.stkBigEmoji() : false);
             if (XZ.stkBigEmojiSet) XZ.stkBigEmojiSet(next);
-            XZ.toast(next ? '已切换：点 emoji／颜文字发成不带气泡的大表情' : '已切换：点 emoji／颜文字发成小气泡文字');
+            XZ.toast(next ? '已切换：点 emoji 发成不带气泡的大表情' : '已切换：点 emoji 发成小气泡文字');
             paintStickers();
           });
         });
@@ -9152,9 +9168,9 @@
         if (!XZ.stkAutoClose || XZ.stkAutoClose()) hidePanels(); /* 先收面板再落消息（sendPic 同口径） */
         var extra = { kind: 'sticker', sticker: t };
         if (pq) extra.quote = pq;
-        /* 大表情：emoji 与 颜文字 两类共用同一格偏好，打开时发出去那条标 big:1
-           （渲染成不带气泡的大透明表情，大颜文字走 .face.big-emoji 那一档字号）。 */
-        if ((cat === 'emoji' || cat === '颜文字') && XZ.stkBigEmoji && XZ.stkBigEmoji()) extra.big = 1;
+        /* 大表情只作用于 emoji：打开这格偏好时，点 emoji 发出去那条标 big:1
+           （渲染成不带气泡的大透明表情）。颜文字一律正常消息气泡，不标 big。 */
+        if (cat === 'emoji' && XZ.stkBigEmoji && XZ.stkBigEmoji()) extra.big = 1;
         var sentSticker = XZ.push('me', t, extra);
         if (pq) paintQuoteBar();
         XZ.touch();
@@ -12954,8 +12970,34 @@
         d.item.classList.remove('is-drag', 'is-blocked');
         document.body.classList.remove('nvo-drag');
       }
+      /* 切后台/系统手势把指针流掐断时，iOS 不一定补 pointercancel（2026-12-31 用户：
+         「切到后台之后表情包排序拖不动」）：旧 drag 留着不释放，下一次 onDown 在
+         if (drag) return 处直接让开，整个拖动从此失灵。这里收好两条退路：
+         ① 任何一次新的 pointerdown 如撞见残留 drag，先把它释放/回弹再照常起拖；
+         ② 页面进后台（visibilitychange hidden / pagehide / blur）主动取消在拖的那一把。 */
+      function cancelActiveDrag() {
+        if (!drag) return;
+        var d = drag;
+        drag = null;
+        release(d);
+        if (d.moved) restore(d);
+        paintCounts(bd);
+        paintPreview(bd);
+      }
+      function onDragVis() {
+        if (!bd.isConnected) {
+          document.removeEventListener('visibilitychange', onDragVis);
+          window.removeEventListener('pagehide', cancelActiveDrag);
+          window.removeEventListener('blur', cancelActiveDrag);
+          return;
+        }
+        if (document.hidden) cancelActiveDrag();
+      }
+      document.addEventListener('visibilitychange', onDragVis);
+      window.addEventListener('pagehide', cancelActiveDrag);
+      window.addEventListener('blur', cancelActiveDrag);
       function onDown(e) {
-        if (drag) return;
+        if (drag) { cancelActiveDrag(); }
         var item = e.target && e.target.closest ? e.target.closest('.nvo-item') : null;
         if (!item || !item.parentNode || !boundList(item.parentNode)) return;
         if (e.pointerType === 'touch' && !(e.target.closest('.nvo-h'))) return;
@@ -12976,6 +13018,7 @@
       }
       function onMove(e) {
         if (!drag || e.pointerId !== drag.id) return;
+        if (document.hidden) { cancelActiveDrag(); return; }
         if (!drag.moved) {
           if (Math.abs(e.clientX - drag.x0) < 5 && Math.abs(e.clientY - drag.y0) < 5) return;
           drag.moved = true;

@@ -190,8 +190,9 @@ function getJSON(p) {
     /* v270：notify／dnd 两行撤掉（侧边栏底栏本来就有这两枚），钉「不在」；weather 用户没点名，仍在。
        2026-12-03：屏幕适配／开屏图片从「设置」组撤走（用户圈图移进美化设置），钉「不在」；
        底栏按钮本就在路由 wire 分叉里，数据 k 不再有目录行。 */
-    ok('消息提醒行已挪回底栏、设置目录不摆第二条；夜间免打扰行仍不在',
-      await ev(`!document.querySelector('#dvList .dv-row[data-k="notify"]') && !document.querySelector('#dvList .dv-row[data-k="dnd"]')`));
+    /* 2026-12-30 三改：消息提醒在设置目录摆回一条只读摘要行（平台+保活开/关），点开同一整页。 */
+    ok('设置目录有消息提醒摘要行（平台 + 保活开关摘要）；夜间免打扰行仍不在',
+      await ev(`(function(){var r=document.querySelector('#dvList .dv-row[data-k="notify"]');return !!r && /(APK 原生|网页版) · 保活[开关]/.test((r.querySelector('small')||{}).textContent||'') && !document.querySelector('#dvList .dv-row[data-k="dnd"]');})()`));
     ok('反向对照：设置页不再有屏幕适配 / 开屏图片 / 底栏按钮行',
       await ev(`!document.querySelector('#dvList .dv-row[data-k="screen"]') && !document.querySelector('#dvList .dv-row[data-k="bootpic"]') && !document.querySelector('#dvList .dv-row[data-k="barbtn"]')`));
     const devHas = ['lang', 'storage', 'version', 'export', 'import']

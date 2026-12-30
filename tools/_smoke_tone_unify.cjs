@@ -174,14 +174,14 @@ function getJSON(port, p) {
       return {fab:cs('.cx-hero .cx-fab'), name:cs('.cx-namecard'), comp:cs('.composer-row'), nav:cs('.cx-nav'),
         inB:cs('.msg.msg-in .msg-bubble'), outB:cs('.msg.msg-out .msg-bubble')};
     })()`);
-    ok('顶栏浮钮：纸白实底（不变透）＋发丝边＋轻影（不再是 shadow-float）', cx.fab && alphaOf(cx.fab.bg) === 1
-      && /^rgba\(32, 32, 32, 0\.08\)$/.test(cx.fab.borderColor) && /0px 1px 3px/.test(cx.fab.sh) && !/10px 28px/.test(cx.fab.sh) && cx.fab.bf === 'none' && /linear-gradient/.test(cx.fab.img),
+    ok('顶栏浮钮：纸白实底（不变透）＋去描边＋轻影（v554 无发丝边）', cx.fab && alphaOf(cx.fab.bg) === 1
+      && cx.fab.borderColor === 'rgba(0, 0, 0, 0)' && /0px 1px 3px/.test(cx.fab.sh) && !/10px 28px/.test(cx.fab.sh) && cx.fab.bf === 'none' && /linear-gradient/.test(cx.fab.img),
       cx.fab);
-    ok('名字牌：发丝边＋轻影（与全站顶栏 .tb 同族）', cx.name && /^rgba\(32, 32, 32, 0\.08\)$/.test(cx.name.borderColor)
+    ok('名字牌：去描边＋轻影（v554 与全站顶栏同族）', cx.name && cx.name.borderColor === 'rgba(0, 0, 0, 0)'
       && /0px 1px 3px/.test(cx.name.sh), cx.name);
-    ok('底栏两枚玻璃胶囊：发丝边＋轻影（白边/重影退场）', cx.comp && cx.nav
-      && /^rgba\(32, 32, 32, 0\.08\)$/.test(cx.comp.borderColor) && /0px 1px 3px/.test(cx.comp.sh)
-      && /^rgba\(32, 32, 32, 0\.08\)$/.test(cx.nav.borderColor) && /0px 1px 3px/.test(cx.nav.sh),
+    ok('底栏两枚玻璃胶囊：去描边＋轻影（v554）', cx.comp && cx.nav
+      && cx.comp.borderColor === 'rgba(0, 0, 0, 0)' && /0px 1px 3px/.test(cx.comp.sh)
+      && cx.nav.borderColor === 'rgba(0, 0, 0, 0)' && /0px 1px 3px/.test(cx.nav.sh),
       JSON.stringify({ cb: cx.comp && cx.comp.borderColor, cs: cx.comp && cx.comp.sh, nb: cx.nav && cx.nav.borderColor, ns: cx.nav && cx.nav.sh }));
     ok('聊天气泡仍是玻璃（TA / 我各 0.3~0.9 半透＋模糊）', cx.inB && cx.outB
       && alphaOf(cx.inB.bg) > 0.3 && alphaOf(cx.inB.bg) < 0.9 && /blur/.test(cx.inB.bf)
@@ -196,10 +196,10 @@ function getJSON(port, p) {
       function cs(sel){var e=document.querySelector(sel); if(!e)return null; var s=getComputedStyle(e); return {bg:s.backgroundColor,bf:s.backdropFilter||s.webkitBackdropFilter||'',borderColor:s.borderColor,sh:s.boxShadow,img:s.backgroundImage};}
       return {fab:cs('.cx-hero .cx-fab'), name:cs('.cx-namecard'), paper:getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()};
     })()`);
-    ok('夜档浮钮回纸深底（#2e2e2e）＋低白发丝边＋轻影', cn.fab && /46,\s*46,\s*46|0\.180392/.test(cn.fab.bg) && cn.fab.bf === 'none'
-      && /^rgba\(255, 255, 255, 0\.1\)$/.test(cn.fab.borderColor) && /0px 1px 3px/.test(cn.fab.sh),
+    ok('夜档浮钮回纸深底（#2e2e2e）＋去描边＋轻影', cn.fab && /46,\s*46,\s*46|0\.180392/.test(cn.fab.bg) && cn.fab.bf === 'none'
+      && cn.fab.borderColor === 'rgba(0, 0, 0, 0)' && /0px 1px 3px/.test(cn.fab.sh),
       { fab: cn.fab, paper: cn.paper });
-    ok('夜档名字牌低白发丝边＋轻影', cn.name && /^rgba\(255, 255, 255, 0\.1\)$/.test(cn.name.borderColor) && /0px 1px 3px/.test(cn.name.sh), cn.name && cn.name.borderColor);
+    ok('夜档名字牌去描边＋轻影', cn.name && cn.name.borderColor === 'rgba(0, 0, 0, 0)' && /0px 1px 3px/.test(cn.name.sh), cn.name && cn.name.borderColor);
     await shot('tone_chat_night');
     await ev(`(function(){ document.documentElement.dataset.theme='glass'; return 1; })()`);
     await sleep(300);

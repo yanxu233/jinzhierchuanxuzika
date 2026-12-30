@@ -169,6 +169,12 @@
   }
   function begin(x, y, id, type) {
     if (busyUntil > Date.now() || root.classList.contains('xz-vt')) return null;
+    /* 2026-12-31：先做零布局的粗筛——绝大多数点击都在屏幕中间，原版每一下 touchstart
+       都去读页面容器 rect、elementFromPoint、逐层 getComputedStyle/scrollWidth
+       （强制同步布局）；雪/动画在跑时这一下就是几十毫秒，按键就发钝、屏上还抽。
+       只有落在屏幕左右边缘带内（先按 window.innerWidth 判，不碰 DOM）才进下面的深检。 */
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (vw > 0 && x > EDGE + 2 && x < vw - EDGE - 2) return null;
     var view = pageView();
     if (!view) return null;
     /* 起手点必须在页面容器左右边缘带内；中间区域的横滑不接管（不跟手、不吞点击）。 */

@@ -1447,13 +1447,15 @@
       want.forEach(function (l) {
         if (!l.t || !inSpan(l.t, view.day, view.span)) return;
         var mine = l.from === 'me';
+        /* 未读只对 TA 写来的信挂一枚淡提示类（不加重圆点，靠字重／墨色层级说话） */
+        var unread = !mine && !l.read;
         var head2 = mine ? '我寄出的' : (l.kind === 'proactive' ? tw + '主动写来的' : tw + '回的');
         var sub = (l.text || '').trim() || '（' + (l.cards || []).length + ' 张字卡）';
         /* 行里只写时刻：日档下面板头已经写了日子（今天／26.11.18），
            周／月档由 spanRows 的按天节标题交代——再写一遍日期是复读。 */
         rows.push({
           t: l.t,
-          html: '<button class="lt-item" data-id="' + XZ.esc(l.id || '') + '" type="button">' +
+          html: '<button class="lt-item' + (unread ? ' is-unread' : '') + '" data-id="' + XZ.esc(l.id || '') + '" type="button">' +
             '<span class="lt-ico" aria-hidden="true">' + I.mail + '</span>' +
             '<span class="lt-row">' +
             '<b class="lt-tt">' + XZ.esc(head2) + '</b>' +

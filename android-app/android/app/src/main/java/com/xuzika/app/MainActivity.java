@@ -239,13 +239,22 @@ public class MainActivity extends BridgeActivity {
            Android WebView 默认忽略 <meta viewport> 的 width=device-width，
            按 980px 布局视口画整页，再整体缩到屏幕宽——应用被压成居中的
            窄条、两边大片留白、文字很小，正是用户截图里的样子。
-           ⚠ 只开「认 meta + 按设备宽加载」两件，别开内置缩放：
-             全站缩放由浏览器手势/系统管，开了会多出一组缩放控件。 */
+           ⚠ 只开「认 meta + 按设备宽加载」两件，别开内置缩放控件。
+           ⚠ 2026-12-30（用户：「apk 莫名其妙可以双指放大页面」）：
+             wide viewport 打开后，Chromium WebView 会按 meta viewport 允许用户缩放；
+             WebSettings.setSupportZoom 默认是 true，Capacitor 只把 builtInZoomControls
+             设成 false（那只管屏幕上那组 +/- 按钮），双指捏合仍然能把整页放大——
+             顶栏/底栏/聊天页全被撑出屏幕。
+             这里把「支持缩放 + 内置缩放控件 + 屏幕缩放按钮」三格一起关死；
+             textZoom（系统字号校准，见 setWebTextZoom）是另一条路，不受影响。 */
         if (webView != null) {
             try {
                 webView.getSettings().setUseWideViewPort(true);
                 webView.getSettings().setLoadWithOverviewMode(true);
-                XzLog.trace("webview 视口按 device-width（wide viewport + overview）");
+                webView.getSettings().setSupportZoom(false);
+                webView.getSettings().setBuiltInZoomControls(false);
+                webView.getSettings().setDisplayZoomControls(false);
+                XzLog.trace("webview 视口按 device-width（wide viewport + overview），页面缩放已关（禁双指放大）");
             } catch (Throwable e) { XzLog.trace("wide viewport 设置异常: " + e); }
         }
         /* 软键盘高度兜底（2026-12-02 荣耀 X50 APK）：见 installKeyboardProbe。 */
@@ -1527,6 +1536,13 @@ public class MainActivity extends BridgeActivity {
                     ignoring = pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
                 } catch (Throwable e) { ignoring = true; }
                 o.put("batteryIgnoring", ignoring);
+                boolean powerSave = false;
+                try {
+                    android.os.PowerManager pm2 = (android.os.PowerManager)
+                        getSystemService(Context.POWER_SERVICE);
+                    powerSave = pm2 != null && pm2.isPowerSaveMode();
+                } catch (Throwable e) { powerSave = false; }
+                o.put("powerSave", powerSave);
                 boolean exact = true;
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1542,6 +1558,10 @@ public class MainActivity extends BridgeActivity {
                 /* 上一次真跳过的时刻（0＝从没跳过）：停在一小时前＝闹钟被 ROM 压了。 */
                 o.put("lastTick", XzQuickActionReceiver.lastTick(MainActivity.this));
                 o.put("lastRevive", XzQuickActionReceiver.lastRevive(MainActivity.this));
+                /* 最近心跳账本（2026-12-30）：逗号分隔 ms，网页算近 24 小时次数与最长间隔。 */
+                o.put("tickHistory", XzQuickActionReceiver.tickHistory(MainActivity.this));
+                /* 本次前台服务真正开始的时刻（2026-12-30）：设置页按真实钟点记保活时段。 */
+                o.put("since", XzKeepAliveService.since(MainActivity.this));
                 return o.toString();
             } catch (Throwable e) { return "{}"; }
         }

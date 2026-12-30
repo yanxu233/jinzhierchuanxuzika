@@ -10,7 +10,7 @@
            survey.js 作答前掷一次；两处设置 UI（回复设置 / 提问记录设置）；
            CSS v500。
      运行期：
-       1. 出厂 {on:true,text:15,multi:20,single:25}；夹值 0~100；开关关掉；
+       1. 出厂 {on:true,text:5,sat:1,multi:5,single:5}（2026-12-30 调低）；夹值 0~100；开关关掉；
        2. 单题卡：单选→多选 / 多选→单选 / 改文字 / 关掉原样 / 空过；
           卡面说明与答案渲染对得上；
        3. 批量问卷：同样四路（step 时掷）；卡面写「原题单选 → 多选」等；
@@ -48,10 +48,12 @@ const cxSrc = src('js/view-chuanxun.js');
 const cssSrc = src('css/muse-views.css');
 
 console.log('[A] 静态接线');
-ok('core.js 出厂 askAnsTypes 并进行为白名单',
-  /askAnsTypes:\s*\{\s*on:\s*true,\s*text:\s*15,\s*sat:\s*5,\s*multi:\s*20,\s*single:\s*25\s*\}/.test(coreSrc) &&
+ok('core.js 出厂 askAnsTypes 并进行为白名单（2026-12-30 调低为 5/1/5/5、5/1/5）',
+  /askAnsTypes:\s*\{\s*on:\s*true,\s*text:\s*5,\s*sat:\s*1,\s*multi:\s*5,\s*single:\s*5\s*\}/.test(coreSrc) &&
   /'askAnsTypes'/.test(coreSrc) &&
-  /askTypes:\s*\{\s*on:\s*true,\s*text:\s*20,\s*sat:\s*5,\s*single:\s*25\s*\}/.test(coreSrc));
+  /askTypes:\s*\{\s*on:\s*true,\s*text:\s*5,\s*sat:\s*1,\s*single:\s*5\s*\}/.test(coreSrc) &&
+  /function askTypeProbBoot\(\)/.test(coreSrc) &&
+  /xz-ask-type-lower-20261230/.test(coreSrc));
 ok('ask.js 有三枚出口与 judge 接线',
   /function ansTypesCfg\(/.test(askSrc) && /function ansTypeRoll\(/.test(askSrc) &&
   /function ansTypeApply\(/.test(askSrc) && /ansTypeApply\(a, cid \|\| XZ\.contactId\(\)\)/.test(askSrc) &&
@@ -175,10 +177,10 @@ const server = http.createServer((req, res) => {
 
     console.log('\n[1] 配置：出厂值 / 夹值 / 开关 / 概率');
     const cfg0 = await ev(`XZ.askAnsTypes()`);
-    ok('出厂 on + 15 / 5 / 20 / 25（含评分小概率 5）',
-      cfg0 && cfg0.on === true && cfg0.text === 15 && cfg0.sat === 5 && cfg0.multi === 20 && cfg0.single === 25, cfg0);
+    ok('出厂 on + 5 / 1 / 5 / 5（2026-12-30 调低）',
+      cfg0 && cfg0.on === true && cfg0.text === 5 && cfg0.sat === 1 && cfg0.multi === 5 && cfg0.single === 5, cfg0);
     const tc0 = await ev(`XZ.askTypes()`);
-    ok('反问换题型出厂含 sat 5', tc0 && tc0.on === true && tc0.text === 20 && tc0.sat === 5 && tc0.single === 25, tc0);
+    ok('反问换题型出厂 5 / 1 / 5', tc0 && tc0.on === true && tc0.text === 5 && tc0.sat === 1 && tc0.single === 5, tc0);
     const legacy = await ev(`(function(){
       var cid=XZ.contactId();
       XZ.settingSet(cid,'askTypes',{on:true,text:0,single:0});
@@ -190,8 +192,8 @@ const server = http.createServer((req, res) => {
       XZ.askAnsTypesSet(cid,{on:true,text:15,sat:5,multi:20,single:25});
       return {allZeroT:a.t.sat, allZeroA:a.a.sat, partial:b.t.sat};
     })()`);
-    ok('老档全 0 的配置不凭空开 5% 评分，其余老档按 5% 兜底',
-      legacy.allZeroT === 0 && legacy.allZeroA === 0 && legacy.partial === 5, legacy);
+    ok('老档全 0 的配置不凭空开评分，其余老档按新出厂 1% 兜底',
+      legacy.allZeroT === 0 && legacy.allZeroA === 0 && legacy.partial === 1, legacy);
     const clamped = await ev(`XZ.askAnsTypesSet(XZ.contactId(), { text:150, sat:-7, multi:-5, single:88 })`);
     ok('百分比夹到 0~100（含 sat）', clamped.text === 100 && clamped.sat === 0 && clamped.multi === 0 && clamped.single === 88, clamped);
     const off = await ev(`(function(){ var r=XZ.askAnsTypesSet(XZ.contactId(), { on:false }); return { r:r, pick:XZ.askAnsTypePick(XZ.contactId(),'choice') }; })()`);
@@ -573,9 +575,49 @@ const server = http.createServer((req, res) => {
     ok('回复设置改「反问改成评分」概率落账并回写框', (await ev(`XZ.askTypes().sat === 8 && document.querySelector('#stAskTypeSat').value === '8'`)) === true);
     await ev(`document.querySelector('#stAskAnsTypeOn').click()`);
     await sleep(180);
-    ok('回复设置取消勾选＝关', (await ev(`XZ.askAnsTypes().on`)) === false);
-    ok('行摘要不再写「答题换题型开」',
-      !/答题换题型开/.test(await ev(`document.querySelector('.ta-row[data-ta="askback"] .ta-sum').textContent`)));
+    ok('回复设置取消勾选＝关，四格概率框一起灰',
+      (await ev(`XZ.askAnsTypes().on === false && ['#stAskAnsTypeMulti','#stAskAnsTypeSingle','#stAskAnsTypeText','#stAskAnsTypeSat'].every(function(s){var e=document.querySelector(s);return !!(e&&e.disabled);})`)) === true);
+    ok('行摘要不再写「答题换题型开」，改写「答题换题型关」',
+      !/答题换题型开/.test(await ev(`document.querySelector('.ta-row[data-ta="askback"] .ta-sum').textContent`)) &&
+      /答题换题型关/.test(await ev(`document.querySelector('.ta-row[data-ta="askback"] .ta-sum').textContent`)));
+    await ev(`document.querySelector('#stAskTypeOn').click()`);
+    await sleep(180);
+    ok('回复设置取消勾选「换题型」＝关，三格概率框一起灰',
+      (await ev(`XZ.askTypes().on === false && ['#stAskTypeText','#stAskTypeSat','#stAskTypeSingle'].every(function(s){var e=document.querySelector(s);return !!(e&&e.disabled);})`)) === true);
+    ok('行摘要写「换题型关」',
+      /换题型关/.test(await ev(`document.querySelector('.ta-row[data-ta="askback"] .ta-sum').textContent`)));
+
+    console.log('\n[5b] 老档换题型概率迁移（2026-12-30 调低）');
+    await ev(`(async function(){
+      var cid=XZ.contactId();
+      var S=XZ.data.settings;
+      S.byCid=S.byCid||{};
+      S.askTypes={on:true,text:20,sat:5,single:25};
+      S.askAnsTypes={on:true,text:15,sat:5,multi:20,single:25};
+      S.byCid[cid]=S.byCid[cid]||{};
+      S.byCid[cid].askTypes={on:true,text:20,sat:5,single:25};
+      S.byCid[cid].askAnsTypes={on:true,text:15,sat:5,multi:20,single:25};
+      S.byCid.c_keep_custom={askTypes:{on:true,text:20,sat:5,single:7},askAnsTypes:{on:true,text:15,sat:5,multi:5,single:25}};
+      try{localStorage.removeItem('xz-ask-type-lower-20261230');}catch(e){}
+      await XZ.flushWait();
+      return true;
+    })()`);
+    await nav();
+    await sleep(300);
+    const mig = await ev(`(function(){
+      var S=XZ.data.settings, cid=XZ.contactId(), by=S.byCid||{};
+      return { gt:S.askTypes, ga:S.askAnsTypes,
+        t:XZ.askTypes(cid), a:XZ.askAnsTypes(cid),
+        kt:(by.c_keep_custom||{}).askTypes, ka:(by.c_keep_custom||{}).askAnsTypes };
+    })()`);
+    ok('老档停在旧出厂整组的一次性挪到 5/1/5、5/1/5/5（root 与 byCid）',
+      mig.gt && mig.gt.text === 5 && mig.gt.sat === 1 && mig.gt.single === 5 &&
+      mig.ga && mig.ga.text === 5 && mig.ga.sat === 1 && mig.ga.multi === 5 && mig.ga.single === 5 &&
+      mig.t.text === 5 && mig.t.sat === 1 && mig.t.single === 5 &&
+      mig.a.text === 5 && mig.a.sat === 1 && mig.a.multi === 5 && mig.a.single === 5, mig);
+    ok('自己改过其中一格的不碰',
+      mig.kt && mig.kt.single === 7 && mig.kt.text === 20 &&
+      mig.ka && mig.ka.multi === 5 && mig.ka.single === 25, mig);
 
     console.log('\n[6] 零异常');
     ok('控制台无异常', exceptions.length === 0, exceptions.slice(0, 5));

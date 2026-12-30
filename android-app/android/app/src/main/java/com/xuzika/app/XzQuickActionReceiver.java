@@ -44,6 +44,10 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
     private static final String ACTION_REMIND = "com.xuzika.app.REMIND";
     private static final String WAKE_PREFS = "xzk_wake";
     private static final String WAKE_PAYLOAD = "payload";
+    /* 最近心跳账（2026-12-30）：把每次心跳的真实时刻串成逗号串（最多留 120 拍≈30 小时），
+       设置页算「近 24 小时心跳 N 次 / 最长间隔 M 分钟」一眼看出 ROM 有没有压闹钟。 */
+    private static final String KEY_TICKS = "tickHistory";
+    private static final int TICK_KEEP = 120;
     private static final String REMIND_PREFS = "xzk_remind";
     private static final String REMIND_PLAN = "plan";
     private static final String EXTRA_KIND = "xzk_kind";
@@ -280,7 +284,9 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
         XzLog.trace("tick.fired webIn=" + XzBridge.hasWeb() + " keep=" + XzKeepAliveService.running);
         /* 落一格「上次心跳」给设置页/诊断看（2026-12-04）：用户报「后台收不到」时，
            这一格停在几十分钟前就说明闹钟被 ROM 压了，不用再猜。 */
-        try { wakePrefs(ctx).edit().putLong("lastTick", System.currentTimeMillis()).apply(); } catch (Throwable ignored) {}
+        final long tickAt = System.currentTimeMillis();
+        try { wakePrefs(ctx).edit().putLong("lastTick", tickAt).apply(); } catch (Throwable ignored) {}
+        addTick(ctx, tickAt);
         /* 屏幕灭着时 CPU 会睡：网页那一拍（读档、掷签、落通知）必须有一段短锁，
            否则 evaluateJavascript 还没回来 CPU 就歇了。15 秒后主动放，超时也自释放。 */
         android.os.PowerManager.WakeLock wl = null;
@@ -312,6 +318,34 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
     /** 上次自愈的时刻（0＝从没补过）。 */
     static long lastRevive(Context ctx) {
         try { return wakePrefs(ctx).getLong("lastRevive", 0L); } catch (Throwable e) { return 0L; }
+    }
+
+    /** 追加一拍心跳时刻（保留最近 TICK_KEEP 个，逗号分隔）。 */
+    private static void addTick(Context ctx, long now) {
+        try {
+            String old = wakePrefs(ctx).getString(KEY_TICKS, "");
+            StringBuilder sb = new StringBuilder();
+            int kept = 0;
+            if (old != null && !old.isEmpty()) {
+                String[] parts = old.split(",");
+                for (String p : parts) {
+                    if (p == null || p.trim().isEmpty()) continue;
+                    if (kept >= TICK_KEEP - 1) continue;
+                    sb.append(p.trim()).append(',');
+                    kept++;
+                }
+            }
+            sb.append(now);
+            wakePrefs(ctx).edit().putString(KEY_TICKS, sb.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 最近心跳时刻串（逗号分隔 ms；空串＝还没记录）。设置页与信息诊断读。 */
+    static String tickHistory(Context ctx) {
+        try {
+            String s = wakePrefs(ctx).getString(KEY_TICKS, "");
+            return s == null ? "" : s;
+        } catch (Throwable e) { return ""; }
     }
 
     private static void releaseSoon(final android.os.PowerManager.WakeLock wl) {

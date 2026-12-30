@@ -51,8 +51,8 @@
   /* ⚠ 2026-11-19 影与线 token 化：冬天只改**线的浓淡**，
      影的刻度跟常温共用一套（纸一样、墨一样，影就该一样）——
      以前冬天单独写一档 rgba(44,66,84,…)，结果冬天的影比别处蓝一档。 */
-  --edge-hair:rgba(38,38,38,.10);
-  --edge-line:rgba(38,38,38,.14);
+  --edge-hair:rgba(38,38,38,.06);
+  --edge-line:rgba(38,38,38,.085);
   --edge-lit:rgba(255,255,255,.74);
   --edge-paper-hi:rgba(255,255,255,.95);
 
@@ -84,8 +84,8 @@
   /* 玻璃那三件：磨砂、玻璃上的高光边、玻璃外圈的影。
      高光边走 --edge-* 那几枚（亮边/纸边高光），影走 --shadow-float。 */
   --glass-blur:blur(18px) saturate(150%) brightness(1.04);
-  --glass-edge:inset 0 1px 0 var(--edge-paper-hi),inset 0 0 0 1px var(--edge-lit-soft);
-  --glass-halo:0 0 0 1px var(--edge-lit-soft),0 10px 30px rgba(40,40,40,.12);
+  --glass-edge:inset 0 1px 0 var(--edge-paper-hi);
+  --glass-halo:0 12px 34px rgba(40,40,40,.12);
 
   --img-filter:saturate(.90) contrast(1.04);
 
@@ -124,8 +124,8 @@ html[data-theme="night"][data-season="winter"]{
   --text-4:rgba(238,238,238,.58);
 
   /* 雪夜：影跟普通夜同一套（themes.css 的 night 块已给），这里只改线的浓淡。 */
-  --edge-hair:rgba(255,255,255,.07);
-  --edge-line:rgba(255,255,255,.10);
+  --edge-hair:rgba(255,255,255,.05);
+  --edge-line:rgba(255,255,255,.065);
   --edge-lit:rgba(255,255,255,.12);
   --edge-paper-hi:rgba(255,255,255,.12);
 
@@ -1664,3 +1664,25 @@ html[data-theme="night"] .wx-auto-pick.on{background:rgba(255,255,255,.15);borde
 .wx-curline .wx-mute.on{background:var(--tint);border-color:var(--edge-strong);color:var(--text)}
 .wx-curline .wx-mute:focus-visible{outline:2px solid var(--text-3);outline-offset:2px}
 html[data-theme="night"] .wx-curline .wx-mute.on{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4);color:#fff}
+
+/* ===================== v470 · 流畅模式（2026-12-31 · 按模块降级）=====================
+   设置 → 主题与主色 → 流畅模式（默认开；写手 js/app.js 的 XZ.flowApply/flowSet，
+   首帧快照 index.html 的 localStorage xz-flow）。关掉恢复完整玻璃与动效。
+   只对主界面（首页 / 聊天页 = .view.cx）降级，不把全站其他页面一刀关掉：
+   · 首页 / 聊天页：关闭 backdrop-filter、filter 模糊、动画与过渡、消息气泡投影
+   · 主界面里的顶栏 / 底栏 / 输入栏等玻璃层跟着同一批规则摘糊
+   功能、数据与布局不受影响。本件是 <head> 里最后一张样式表＝靠后胜出。 */
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx *,
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx *::before,
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx *::after{
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+  filter:none !important;
+  animation-duration:.001ms !important;
+  animation-iteration-count:1 !important;
+  transition-duration:.001ms !important;
+  scroll-behavior:auto !important;
+}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .msg-bubble{
+  box-shadow:none !important;
+}

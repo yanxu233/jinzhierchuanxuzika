@@ -194,14 +194,18 @@
   };
 
   /* ---------- 读成统一形状 ---------- */
-  function fromMochiLib(lib, scope, skipped) {
+  /* owners（可选）＝导出包自带的逐组归属：{ 分类键: [contactId, …] }，与 pairs 按下标对齐
+     （言字卡全量导出里的 ordOwners；2026-12-31）。认出来的 id 原样带进 contactId，
+     认不出（别站编号）就留空——由导入页让用户选「绑给谁」，别悄悄落到当前会话那位。 */
+  function fromMochiLib(lib, scope, skipped, owners) {
     var out = [];
     Object.keys(lib || {}).forEach(function (k) {
       var cat = MOCHI2CAT[k];
       if (!cat) return;
       var pairs = lib[k];
       if (!Array.isArray(pairs)) return;
-      pairs.forEach(function (pair) {
+      var ow = (scope === 'own' && owners && Array.isArray(owners[k])) ? owners[k] : null;
+      pairs.forEach(function (pair, pi) {
         if (!Array.isArray(pair) || typeof pair[0] !== 'string' || !Array.isArray(pair[1])) return;
         if (!LIVE[cat]) {
           pair[1].forEach(function (c) { if (c) skipped.empty++; });
@@ -213,7 +217,11 @@
           if (!s) { skipped.empty++; return; }
           cards.push(s);
         });
-        out.push({ name: pair[0] || '未命名', category: cat, scope: scope, contactId: '', cards: cards, ask: false });
+        out.push({
+          name: pair[0] || '未命名', category: cat, scope: scope,
+          contactId: (ow && typeof ow[pi] === 'string') ? ow[pi] : '',
+          cards: cards, ask: false
+        });
       });
     });
     return out;
@@ -429,14 +437,25 @@
       var data = (src.data && typeof src.data === 'object') ? src.data : src;
       var hasPub = !!(data.ccPub || data.ccPubFun);
       var hasOwn = !!(data.ccOwn || data.ccOwnFun);
+      /* 逐组归属（2026-12-31）：全量包可能带 ordOwners（下标对齐 ccOwn）/ ordContacts
+         （「组名分类」→ contactId）。带进来后专属组才不会整批落到同一个人头上。 */
+      var ordOwners = (src.ordOwners && typeof src.ordOwners === 'object' && !Array.isArray(src.ordOwners)) ? src.ordOwners : null;
+      var ordContacts = (src.ordContacts && typeof src.ordContacts === 'object' && !Array.isArray(src.ordContacts)) ? src.ordContacts : null;
       if (!hasPub && !hasOwn && isRawLib(data)) {
         /* 老版本：data 自己就是一个库，算公用那一本 */
         res.groups.public = fromMochiLib(data, 'public', res.skipped);
       } else {
         res.groups.public = fromMochiLib(data.ccPub, 'public', res.skipped)
           .concat(fromMochiLib(data.ccPubFun, 'public', res.skipped));
-        res.groups.own = fromMochiLib(data.ccOwn, 'own', res.skipped)
+        res.groups.own = fromMochiLib(data.ccOwn, 'own', res.skipped, ordOwners)
           .concat(fromMochiLib(data.ccOwnFun, 'own', res.skipped));
+      }
+      if (ordContacts) {
+        res.groups.own.forEach(function (g) {
+          if (g.contactId) return;
+          var id = ordContacts[g.name + '' + (g.category || '主字卡')];
+          if (typeof id === 'string' && id) g.contactId = id;
+        });
       }
       return res;
     }
@@ -551,7 +570,10 @@
          XZ.contact 找不到会回落到第一位，不能拿它判「这位还在不在」。 */
       var owner = '';
       if (sc === 'own') {
-        var keep = opts.preserveOwners && g.contactId &&
+        /* 认得出的归属就照它走（2026-12-31 二改）：不再只认 preserveOwners——
+           导入页逐组选好的联系人、外部包里正好对得上现存联系人的编号都在 g.contactId
+           里；认不出（别站编号/已删）才回落到这一批的 contactId。 */
+        var keep = g.contactId &&
           XZ.contacts().some(function (c) { return c && c.id === g.contactId; });
         owner = keep ? g.contactId : cid;
       }

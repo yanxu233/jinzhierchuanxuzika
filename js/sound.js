@@ -1954,6 +1954,7 @@
      pop 同族，都是「玩出来的响」——触点音关了，吹气也跟着哑，不吃两套开关。 */
   var blowLastAt = 0, blowLast = { at: 0, gain: 0, ms: 0 };
   XZ.sound.blow = function (gain, ms) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (bgQuiet()) return false;
     if (XZ.sound.muted()) return false;
     var cfg = XZ.sound.cfg('tap');
@@ -2083,6 +2084,7 @@
      也不再因为天气底噪关着就回落到「弹一下」——它就是「手指碰到窗外时的那一声」，
      与底噪、按钮音三本账各管各的。静音总闸与后台静默照旧拦。 */
   XZ.sound.weatherTap = function (gain, type, kind) {
+    if (XZ.featOn && !XZ.featOn('sound')) { wxTapRecord(false, 0, '', type); return false; }
     if (wxCfg().quiet) { wxTapRecord(false, 0, '', type); return false; }
     if (bgQuiet()) { wxTapRecord(false, 0, '', type); return false; }
     if (XZ.sound.muted()) { wxTapRecord(false, 0, '', type); return false; }
@@ -2104,6 +2106,7 @@
      2026-12-11：跟天气互动音同一本账（wxTouch 的开关）——它是「点窗外」的附加半声，
      不是按钮音，也不该被天气底噪那枚开关顶掉。 */
   XZ.sound.rumble = function (gain) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (wxCfg().quiet) return false;
     if (bgQuiet()) return false;
     if (XZ.sound.muted()) return false;
@@ -2136,6 +2139,7 @@
      也不再因为天气底噪关着就换成「弹一下」——TA 踩的就是雪，没有雪声时宁可不响。
      `same`＝跟你踩到同一颗时的叠声，仍只在天气那路给。 */
   XZ.sound.taStep = function (wet, same) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (wxCfg().quiet) return false;
     if (bgQuiet() || XZ.sound.muted()) return false;
     var cfg = XZ.sound.cfg('wxTouch');
@@ -2162,6 +2166,7 @@
      （关了天气音＝擦玻璃不出声，不给别的回落）。播完自断连，不建循环、不碰 amb。 */
   var calmWipeAt = 0;
   XZ.sound.calmWipe = function (vel, kind) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (wxCfg().quiet) return false;
     if (bgQuiet() || XZ.sound.muted()) return false;
     /* 2026-12-11：擦玻璃归「天气互动音」那一本账，不再看按钮音与天气底噪的开关。 */
@@ -2212,6 +2217,7 @@
   var PET_VOL = .7;
   var petRubAt = 0;
   XZ.sound.petRub = function (vel) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (XZ.sound.muted() || bgQuiet()) return false;
     if (!interOn('rua')) return false;
     var now = Date.now();
@@ -2254,6 +2260,7 @@
      等于只剩一点闷响；峰值 .085*k 又只有按钮音的五分之一。现在基频抬到 96/112Hz
      （泛音落在 200~450Hz，小喇叭才发得出来），峰值抬到 .26*k。 */
   XZ.sound.petPurr = function (deep) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (XZ.sound.muted() || bgQuiet()) return false;
     if (!interOn('rua')) return false;
     var c = ctx(); if (!c) return false;
@@ -2298,6 +2305,7 @@
   };
   /* 摸头：一记很软的闷响（240→150Hz，加一点二次泛音给小喇叭撑住），比 wood 圆、收得快。 */
   XZ.sound.petPat = function () {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (XZ.sound.muted() || bgQuiet()) return false;
     if (!interOn('rua')) return false;
     var c = ctx(); if (!c) return false;

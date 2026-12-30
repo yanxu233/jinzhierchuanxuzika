@@ -271,16 +271,24 @@ function P(x) { return JSON.stringify(x); }
     await sleep(250);
     ok('恢复后停用账清空', await ev(`(function(){var g=XZ.groupById(${P(gid)});return Array.isArray(g.offCards)&&g.offCards.length===0;})()`));
     ok('只看停用下恢复完变空态', await ev(`document.querySelector('.lib-cards .empty') && /没有停用/.test(document.querySelector('.lib-cards .empty').textContent)`));
+    await click('[data-lg-act="multi"]');   /* 批量态顶部只有已选/完成；先完成再切筛选 */
+    await sleep(200);
     await click('[data-lg-act="offonly"]');
     await sleep(250);
     ok('看全部又回三张', await ev(`document.querySelectorAll('.lib-cards .lib-card[data-i]').length===3`));
+    await click('[data-lg-act="multi"]');
+    await sleep(200);
     await click('[data-lg-act="selall"]');
     await click('[data-lg-act="cardoff"]');
     await sleep(250);
     ok('多选全选后一次停用 3 张', await ev(`(function(){var g=XZ.groupById(${P(gid)});return g.offCards.length===3;})()`));
+    await click('[data-lg-act="multi"]');
+    await sleep(200);
     await click('[data-lg-act="offonly"]');
     await sleep(200);
     ok('再看停用：三张都在筛选里', await ev(`document.querySelectorAll('.lib-cards .lib-card[data-i]').length===3`));
+    await click('[data-lg-act="multi"]');
+    await sleep(200);
     await click('[data-lg-act="selall"]');
     await click('[data-lg-act="cardon"]');
     await sleep(250);

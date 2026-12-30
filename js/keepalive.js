@@ -34,7 +34,7 @@
   var nativeDesired = null;                    /* 上次请求原生 Service 的意图（tri-state），挡重复启停 */
   var fgStandby = false, autoBg = false;
   var elFailAt = 0, elFailSrc = '';
-  var progressAt = 0, lastOkAt = 0;
+  var progressAt = 0, lastOkAt = 0, lastRecoverAt = 0;
   var tickTimer = null, watchTimer = null, watchStep = 0, watchDue = 0;
   var recoverTimer = null, recoverAt = 0;
   var elStallTimer = null;
@@ -353,6 +353,7 @@
     }
     if (needsPlay()) startTone();
     watchStart();
+    try { logAdvance(Date.now(), undefined, true); } catch (e) {}
   }
   function enterForeground() {
     if (!keepOn()) return;
@@ -364,6 +365,7 @@
       fgStandby = false;
       if (needsPlay()) startTone();
       elVolume();
+      try { logAdvance(Date.now(), undefined, true); } catch (e) {}
       return;
     }
     /* 前台省电待命：停掉真正发声的循环，保留已解锁的上下文 / 音频元素的许可 */
@@ -382,6 +384,7 @@
         } catch (e) {}
       }
     }
+    try { logAdvance(Date.now(), undefined, true); } catch (e) {}
   }
   /* 旧测试 / 兼容口径的别名：切后台就播，回前台就歇着 */
   function play() { enterBackground(); }
@@ -392,6 +395,7 @@
     var now = Date.now();
     if (now - recoverAt < 800) return;
     recoverAt = now;
+    lastRecoverAt = now;
     recoverTimer = tSet(function () {
       recoverTimer = null;
       if (!keepOn()) return;
@@ -406,6 +410,13 @@
 
   /* ---------------- 看门狗：后台补播 / 停滞检测 ---------------- */
   function tick() {
+    /* 真实时间账：前台（APK 服务也在跑）与后台都按真实钟点刷段尾，5 秒一扫；
+       落盘仍在 logAdvance 里节流（15 秒 / 切状态时当场落）。 */
+    try {
+      var lnow = Date.now();
+      /* 15 秒扫一次即可（2026-12-30 优化：原来 5 秒一次，全天跑太密）。 */
+      if (lnow - logLastScan >= 15000) { logLastScan = lnow; logAdvance(lnow, undefined, false); }
+    } catch (e) {}
     if (!keepOn() || !hiddenNow()) return;
     var active = engineAlive();
     if (active) {
@@ -530,7 +541,235 @@
       if (!armed || !keepOn()) return;
       if (!hiddenNow()) enterForeground();
     });
+    /* 关页 / 切走：把当前段尾落到真实时刻再走（APK 服务还在就继续开着，网页就收住）。 */
+    window.addEventListener('pagehide', function () {
+      if (!armed) return;
+      try { logAdvance(Date.now(), undefined, true); } catch (e) {}
+    });
   }
+
+  /* ---------------- 保活真实时间账（2026-12-30） ----------------
+     用户：「显示的后台保活时间没有按当天真实时间统计，无法查看真实时间段」。
+     这里不再拿「已经跑了多久」当读数：每一段都记 Date.now() 的真实起止钟点，
+     按自然日分桶（跨零点切开），设置页直接显示「HH:MM–HH:MM / 共多久 / 最长一段」。
+       · APK：段起点用原生前台服务 onCreate 落下的 since（真实钟点，不是页面猜的），
+         since 变了（被系统收走又自愈 / 用户重开）就断开另起一段；服务一直活着则连续记。
+       · 网页：只记「切到后台且静音音频真的在播」的时段；没有原生服务，页面被挂起就断。
+     账只留最近 7 天、每天最多 48 段；活动期间每 15 秒落一次盘，切前台/后台/关页当场落。 */
+  var LOG_DAYS = 7, LOG_MAX_SEGS = 48, LOG_GAP_APK = 46 * 60000, LOG_GAP_WEB = 90000;
+  /* 落盘节流 60 秒（2026-12-30 优化）：APK 的段起点以原生 since 为准，活跃期间不必
+     每 15 秒写一次盘；切前后台 / 关页 / 心跳 flush 仍当场落。 */
+  var LOG_SAVE_EVERY = 60000;
+  var logLastSave = 0, logLastScan = 0, logDirty = false;
+  function logPad(n) { return n < 10 ? '0' + n : String(n); }
+  function logDayKey(ts) {
+    var d = new Date(ts);
+    return d.getFullYear() + '-' + logPad(d.getMonth() + 1) + '-' + logPad(d.getDate());
+  }
+  function logDayStart(ts) {
+    var d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime();
+  }
+  function logDayNext(ts) {
+    var d = new Date(ts); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); return d.getTime();
+  }
+  function logRoot(create) {
+    if (!XZ.data) return null;
+    var k = XZ.data.keepLog;
+    if (!k || typeof k !== 'object' || Array.isArray(k)) {
+      if (!create) return null;
+      k = XZ.data.keepLog = { days: {} };
+    }
+    if (!k.days || typeof k.days !== 'object' || Array.isArray(k.days)) {
+      if (!create) return null;
+      k.days = {};
+    }
+    return k;
+  }
+  function logClean(root, now) {
+    var days = root.days;
+    if (!days) return;
+    var cutoff = logDayKey(now - (LOG_DAYS - 1) * 86400000);
+    Object.keys(days).sort().forEach(function (day) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < cutoff) { delete days[day]; return; }
+      var arr = days[day];
+      if (!Array.isArray(arr)) { delete days[day]; return; }
+      var out = [];
+      arr.forEach(function (s) {
+        if (!s || typeof s !== 'object') return;
+        var a = Number(s.a), b = Number(s.b), k = s.k;
+        if (k !== 'apk' && k !== 'web') return;
+        if (!isFinite(a) || a <= 0) return;
+        if (!isFinite(b) || b < a) b = a;
+        out.push({ a: a, b: b, k: k, o: s.o ? 1 : 0 });
+      });
+      out.sort(function (x, y) { return x.a - y.a; });
+      /* 同种、几乎接上的两段并成一段（页面短抖/开关快切不碎成几十段）；
+         正在进行的段不吞并后面的段。 */
+      var merged = [];
+      out.forEach(function (s) {
+        var p = merged.length ? merged[merged.length - 1] : null;
+        if (p && p.k === s.k && !(p.o && s.o) && s.a <= p.b + 2000) {
+          if (s.b > p.b) p.b = s.b;
+          if (s.o) p.o = 1;
+        } else merged.push(s);
+      });
+      if (merged.length > LOG_MAX_SEGS) merged = merged.slice(-LOG_MAX_SEGS);
+      days[day] = merged;
+    });
+  }
+  /* 这一刻该记成哪一种保活：APK＝原生前台服务真在跑；网页＝切后台且音频真的在播。 */
+  function logKindNow() {
+    if (!keepOn()) return '';
+    if (XZ.native && XZ.native.keepAvailable) {
+      var h = null;
+      try { h = XZ.native.keepHealth ? XZ.native.keepHealth() : null; } catch (e) { h = null; }
+      var srv = (h && typeof h.service === 'boolean') ? h.service
+        : !!(XZ.native.keepCache && XZ.native.keepCache());
+      return srv ? 'apk' : '';
+    }
+    return (hiddenNow() && engineAlive()) ? 'web' : '';
+  }
+  function logApkSince() {
+    try {
+      var h = XZ.native && XZ.native.keepHealth ? XZ.native.keepHealth() : null;
+      var s = h && Number(h.since);
+      return (isFinite(s) && s > 0) ? s : 0;
+    } catch (e) { return 0; }
+  }
+  function logAdvance(now, forced, immediate) {
+    now = now || Date.now();
+    var root = logRoot(true);
+    if (!root) return false;
+    var before = JSON.stringify(root.days);
+    logClean(root, now);
+    var today = logDayKey(now), todayStart = logDayStart(now);
+    var kind = (forced === undefined) ? logKindNow() : forced;
+    var since = kind === 'apk' ? logApkSince() : 0;
+    var open = null;
+    Object.keys(root.days).forEach(function (day) {
+      var arr = root.days[day];
+      for (var i = 0; i < arr.length; i++) {
+        var s = arr[i];
+        if (!s.o) continue;
+        if (!kind || s.k !== kind) { s.o = 0; continue; }
+        if (day !== today) {
+          /* 跨零点：上一段在零点收住，今天这一段从零点 / since 另起 */
+          s.b = Math.max(s.b, s.a);
+          if (s.b < todayStart && todayStart - s.b < 2 * 60 * 60000) s.b = todayStart;
+          s.o = 0;
+          continue;
+        }
+        if (kind === 'web') {
+          if (now - s.b > LOG_GAP_WEB || s.b > now + 60000) { s.o = 0; continue; }
+        } else {
+          if (since > 0 && since > s.a + 5000 && since <= now) {
+            /* 服务换了一届（since 落在这一段中间）：上一段到 since 为止 */
+            s.b = Math.max(s.a, Math.min(s.b, since));
+            s.o = 0;
+            continue;
+          }
+          if (since === 0 && now - s.b > LOG_GAP_APK) { s.o = 0; continue; }
+        }
+        open = s;
+      }
+    });
+    var arrT = root.days[today] || (root.days[today] = []);
+    if (kind) {
+      if (!open) {
+        var start = now;
+        if (kind === 'apk' && since > 0 && since <= now) start = Math.max(since, todayStart);
+        if (kind === 'apk' && since > 0 && since < todayStart) start = todayStart;
+        if (start < todayStart) start = todayStart;
+        /* 不跟今天已结束的最后一段叠着：起点至少接在它后面 */
+        if (arrT.length) {
+          var last = arrT[arrT.length - 1];
+          if (last && last.b > start) start = Math.min(now, last.b);
+        }
+        open = { a: start, b: now, k: kind, o: 1 };
+        arrT.push(open);
+      } else if (now > open.b) {
+        open.b = now;
+        open.o = 1;
+      }
+    }
+    logClean(root, now);
+    var after = JSON.stringify(root.days);
+    var changed = before !== after;
+    if (changed) {
+      logDirty = true;
+      if (immediate || now - logLastSave >= LOG_SAVE_EVERY) {
+        logDirty = false; logLastSave = now;
+        try { if (XZ.save) XZ.save(); } catch (e) {}
+      }
+    }
+    return changed;
+  }
+  function logToday() {
+    var now = Date.now();
+    var out = { day: logDayKey(now), segs: [], totalMs: 0, longestMs: 0, open: false, kind: '', active: false, count: 0 };
+    var root = logRoot(false);
+    if (!root) return out;
+    logClean(root, now);
+    var arr = (root.days[out.day] || []).slice();
+    var kindNow = logKindNow();
+    var total = 0, longest = 0;
+    arr.forEach(function (s) {
+      var b = s.b, live = !!(s.o && kindNow === s.k);
+      if (live) {
+        if (now > b) b = now;
+        out.open = true; out.kind = s.k; out.active = true;
+      }
+      var ms = Math.max(0, b - s.a);
+      out.segs.push({ a: s.a, b: b, o: live, k: s.k });
+      total += ms;
+      if (ms > longest) longest = ms;
+    });
+    out.totalMs = total; out.longestMs = longest; out.count = out.segs.length;
+    return out;
+  }
+  /* 最近 7 天账（含今天；新→旧）：给设置卡「最近 7 天」折叠区与诊断用。
+     每日 { day, totalMs, longestMs, count, segs:[{a,b,o,k}] }。 */
+  function logHistory() {
+    var now = Date.now();
+    var out = [];
+    var root = logRoot(false);
+    var kindNow = logKindNow();
+    var base = new Date(now); base.setHours(0, 0, 0, 0);
+    if (root) logClean(root, now);
+    for (var i = 0; i < LOG_DAYS; i++) {
+      var d = new Date(base.getTime()); d.setDate(d.getDate() - i);
+      var day = logDayKey(d.getTime());
+      var arr = (root && root.days && root.days[day]) ? root.days[day] : [];
+      var total = 0, longest = 0, segs = [];
+      arr.forEach(function (s) {
+        var b = s.b, live = !!(s.o && kindNow === s.k);
+        if (live && now > b) b = now;
+        var ms = Math.max(0, b - s.a);
+        total += ms;
+        if (ms > longest) longest = ms;
+        segs.push({ a: s.a, b: b, o: live, k: s.k });
+      });
+      out.push({ day: day, totalMs: total, longestMs: longest, count: arr.length, segs: segs });
+    }
+    return out;
+  }
+  function logFmtDur(ms) {
+    ms = Math.max(0, Math.round(Number(ms) || 0));
+    if (ms < 60000) return ms > 0 ? '不到 1 分钟' : '0 分钟';
+    var m = Math.round(ms / 60000);
+    if (m < 60) return m + ' 分钟';
+    var h = Math.floor(m / 60), mm = m % 60;
+    return h + ' 小时' + (mm ? ' ' + mm + ' 分' : '');
+  }
+  XZ.keepLog = {
+    tick: function () { return logAdvance(Date.now(), undefined, false); },
+    today: logToday,
+    history: logHistory,
+    kind: logKindNow,
+    fmtDur: logFmtDur,
+    flush: function () { return logAdvance(Date.now(), undefined, true); },
+    close: function () { return logAdvance(Date.now(), '', true); }
+  };
 
   var keep = XZ.keep = {
     on: function () {
@@ -541,6 +780,7 @@
       bindLifecycle();
       startTick();
       if (hiddenNow()) enterBackground(); else enterForeground();
+      try { logAdvance(Date.now(), undefined, true); } catch (e) {}
       return keep.state().audio;
     },
     off: function () {
@@ -553,6 +793,8 @@
       progressAt = 0;
       autoBg = false;
       fgStandby = false;
+      /* 用户主动关掉：把开着的段在真实时刻收住，档案里不留「还在守」的假开口。 */
+      try { logAdvance(Date.now(), '', true); } catch (e) {}
       return false;
     },
     /* 写手：值落 settings.keepAlive，再按值开/关。返回真实运行状态。 */
@@ -577,6 +819,7 @@
       bindLifecycle();
       startTick();
       if (hiddenNow()) enterBackground(); else enterForeground();
+      try { logAdvance(Date.now(), undefined, true); } catch (e) {}
       return keep.state();
     },
     /* 唯一判据：on 是设置意图，audio 是真实有没有在播
@@ -598,7 +841,8 @@
         fgStandby: !!(armed && fgStandby && !hiddenNow()),
         autoBg: !!(pref === 'auto' && autoBg && hiddenNow()),
         progressAt: progressAt || 0,
-        lastOk: lastOkAt || 0
+        lastOk: lastOkAt || 0,
+        lastRecover: lastRecoverAt || 0
       };
     },
     /* 异步回读原生真值：startForegroundService 是异步的，插件 start() 的回包不能当真。

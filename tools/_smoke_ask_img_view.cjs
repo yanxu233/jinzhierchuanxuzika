@@ -8,15 +8,17 @@
    守这些：
      A 静态接线：
        1. view-chuanxun.js bubblePicOf 认 .msg-bubble.askc img（题目/选项/答出配图），
-          引用缩略图不算，可点作答的选项（button.askc-opt）那一下归作答不开灯；
+          引用缩略图不算；可点作答的选项（button.askc-opt）里的图也算（点图开灯箱，
+          click 里 askOptImg 先认领，不作答）；
        2. bubblePicSel 认提问卡（重画后按第几张找回）；
        3. ask.js 提问记录里摊开的卡面配图（.askh-card img → XZ.imgLight / xzAskLight）；
        4. ask.js 出题面板缩略图（.ask-th img → XZ.imgLight / xzAskLight）。
      B 聊天里的提问卡（真触摸）：
        题目配图 .askc-qi、选项配图 .askc-oi（已答/只读）、答出来的配图 .askc-draw-oi
        点一下都弹 #xzChatLight 灯箱，灯里是整张图，× 可收。
-     C 反问卡（TA 问我在等答）：选项图住在 button.askc-opt 里，点图＝作答（不开灯）；
-       同一张卡的题目配图点一下照常开灯；答完后选项图变成可看大图的 div。
+     C 反问卡（TA 问我在等答）：选项图住在 button.askc-opt 里，点图＝开灯箱、不作答；
+       点选项文字 / 卡号照旧作答；纯图选项点图看大图、点卡号作答；
+       同一张卡的题目配图点一下照常开灯；答完后选项图点开看大图。
      D 提问记录页：摊开某一条，点 .askh-card 里的配图 → #xzAskLight 灯箱。
      E 出题面板：配图缩略图 .ask-th img 点一下 → #xzAskLight 灯箱；× 删图照旧。
      F 零控制台异常。
@@ -49,10 +51,12 @@ const askSrc = src('js/ask.js');
 console.log('=== 提问卡配图点开看大图（' + (process.env.XZ_SERVE === 'dist' ? 'dist 产物' : '源码') + '） ===');
 
 console.log('\n[A] 静态接线');
-ok('A1 聊天 bubblePicOf 认提问卡配图，引用缩略图不算，可点作答的选项不开灯',
+ok('A1 聊天 bubblePicOf 认提问卡配图（含可点选项里的图），引用缩略图不算，点图不开作答',
   /var aimg = t\.closest\('\.msg-bubble\.askc img'\)/.test(cxSrc) &&
   /aimg\.closest\('\.msg-quote'\) \|\| aimg\.classList\.contains\('q-thumb'\)/.test(cxSrc) &&
-  /return aimg\.closest\('button\.askc-opt'\) \? null : aimg;/.test(cxSrc));
+  /return aimg;\n        \}/.test(cxSrc) &&
+  /var askOptImg = e\.target && e\.target\.closest \? e\.target\.closest\('\.askc-opt img'\) : null;/.test(cxSrc) &&
+  !/aimg\.closest\('button\.askc-opt'\) \? null : aimg/.test(cxSrc));
 ok('A2 bubblePicSel 认提问卡（整表重画后按消息 id＋第几张找回）',
   /if \(img && img\.closest && img\.closest\('\.msg-bubble\.askc'\)\) return '\.msg-bubble\.askc img';/.test(cxSrc));
 ok('A3 提问记录里摊开的卡面配图点开（.askh-card img → XZ.imgLight，xzAskLight）',
@@ -179,9 +183,10 @@ const server = http.createServer((req, res) => {
       return !(await light(lid));
     };
 
-    /* 造两张提问卡：
-       q  ：我发的单选（已答、抽中第 1 行）—— 题目配图 / 选项配图 / 答出来的配图
-       tq ：TA 反问我的单选（还在等答）—— 题目配图 / 选项配图（选项是 button） */
+    /* 造三张提问卡：
+       q   ：我发的单选（已答、抽中第 1 行）—— 题目配图 / 选项配图 / 答出来的配图
+       tq  ：TA 反问我的单选（还在等答）—— 题目配图 / 选项配图（选项是 button）
+       tqi ：TA 反问我的单选（还在等答）—— 第 1 行是纯图选项（没文字） */
     const ids = await ev(`(function(){
       var G = ${JSON.stringify(G)};
       var q = XZ.push('me', '这组图里你选哪张？', { kind:'ask', ask: {
@@ -197,8 +202,15 @@ const server = http.createServer((req, res) => {
         status:'waiting', by:'ta', src:'',
         pickIdx:null, picksIdx:null, order:null, parts:null, noAns:false, dueAt:0
       } });
+      var tqi = XZ.push('ta', '只配图的那种选项', { kind:'ask', ask: {
+        type:'choice', opts:['','纯文字乙'],
+        optImgs:[{k:'aiv-ti-opt1', in:G}, null],
+        imgs:[],
+        status:'waiting', by:'ta', src:'',
+        pickIdx:null, picksIdx:null, order:null, parts:null, noAns:false, dueAt:0
+      } });
       XZ.touch();
-      return { q:q.id, tq:tq.id };
+      return { q:q.id, tq:tq.id, tqi:tqi.id };
     })()`);
     await sleep(900);
 
@@ -223,38 +235,71 @@ const server = http.createServer((req, res) => {
       ok(name + '：× 收起后灯不在', closed);
     }
 
-    console.log('\n[C] 反问卡（TA 问我在等答）：选项图归作答 · 题目图照常开灯');
+    console.log('\n[C] 反问卡（TA 问我在等答）：选项图开灯箱不误作答 · 文字/卡号照常作答');
     {
-      const qc = await centerIn(`#chatList .msg[data-mid="${ids.tq}"] .msg-bubble.askc`, '.askc-qi', 0);
-      await sleep(260);
-      await tapAt(qc.x, qc.y);
+      /* 量坐标与点下去要连着做：中间隔一拍时若列表有动静（作答引出的回话/回声重排），
+         旧坐标就落到别处去了。 */
+      const tapAsk = async (mid, sel, nth) => {
+        const c = await centerIn(`#chatList .msg[data-mid="${mid}"] .msg-bubble.askc`, sel, nth);
+        if (c) await tapAt(c.x, c.y);
+        return c;
+      };
+      const askState = (mid) => ev(`(function(){var m=null;(XZ.chat(XZ.contactId()).msgs||[]).forEach(function(x){if(x.id===${JSON.stringify(mid)})m=x;});return m&&m.ask?{status:m.ask.status,pickIdx:m.ask.pickIdx}:null;})()`);
+
+      const qc = await tapAsk(ids.tq, '.askc-qi', 0);
       await sleep(380);
       const Lq = await light('xzChatLight');
-      ok('反问卡题目配图：点一下开灯', !!Lq && Lq.src.indexOf('data:image/svg+xml;') === 0, Lq);
+      ok('反问卡题目配图：点一下开灯', !!Lq && Lq.src.indexOf('data:image/svg+xml;') === 0, { Lq: Lq, qc: qc });
       ok('反问卡题目配图：× 收起', await closeLight('xzChatLight'));
 
-      const oc = await centerIn(`#chatList .msg[data-mid="${ids.tq}"] .msg-bubble.askc`, 'button.askc-opt .askc-oi', 0);
-      await sleep(260);
-      await tapAt(oc.x, oc.y);
-      await sleep(700);
+      /* 选项图住在 button.askc-opt 里：点图＝开灯箱，不误作答 */
+      const oc = await tapAsk(ids.tq, 'button.askc-opt .askc-oi', 0);
+      await sleep(480);
       const Lo = await light('xzChatLight');
-      const st = await ev(`(function(){var m=null;(XZ.chat(XZ.contactId()).msgs||[]).forEach(function(x){if(x.id===${JSON.stringify(ids.tq)})m=x;});return m&&m.ask?{status:m.ask.status,pickIdx:m.ask.pickIdx}:null;})()`);
-      ok('反问卡选项图（button 里）：点一下是作答、不开灯', !Lo && !!st && st.status === 'answered' && st.pickIdx === 0, { Lo: Lo, st: st, oc: oc });
+      const stWait = await askState(ids.tq);
+      ok('反问卡选项图（button 里）：点一下开灯箱（整张图）',
+        !!Lo && Lo.src.indexOf('data:image/svg+xml;') === 0, { Lo: Lo, oc: oc });
+      ok('反问卡选项图：点图不作答（仍等答、pickIdx 空）',
+        !!stWait && stWait.status === 'waiting' && stWait.pickIdx == null, stWait);
+      ok('反问卡选项图：× 收起', await closeLight('xzChatLight'));
 
-      /* 答完那张卡不再是点击态：选项图从 button 里解放出来，点它现在能开灯 */
-      await sleep(300);
-      const oc2 = await centerIn(`#chatList .msg[data-mid="${ids.tq}"] .msg-bubble.askc`, '.askc-oi', 0);
-      await sleep(260);
+      /* 点选项文字（第 2 行）照旧作答 */
+      const tc = await tapAsk(ids.tq, '.askc-opt .askc-t', 1);
+      await sleep(700);
+      const st1 = await askState(ids.tq);
+      ok('反问卡选项文字：点一下照旧作答（选第 2 行）',
+        !!st1 && st1.status === 'answered' && st1.pickIdx === 1, { st1: st1, tc: tc });
+
+      /* 答完那张卡不再是点击态：选项图从 button 里解放出来，点它现在能开灯。
+         先等 TA 回话（reactTa 900~2500ms 后落一条，整表会重排）落定，免得点在旧坐标上。 */
+      await sleep(2900);
+      const oc2 = await tapAsk(ids.tq, '.askc-oi', 0);
       if (oc2) {
-        await tapAt(oc2.x, oc2.y);
         await sleep(380);
         const L2 = await light('xzChatLight');
-        ok('反问卡答完后选项图：点一下开灯', !!L2 && L2.src.indexOf('data:image/svg+xml;') === 0, L2);
+        ok('反问卡答完后选项图：点一下开灯', !!L2 && L2.src.indexOf('data:image/svg+xml;') === 0, { L2: L2, oc2: oc2 });
         ok('反问卡答完后选项图：× 收起', await closeLight('xzChatLight'));
       } else {
         ok('反问卡答完后选项图：点一下开灯', false, '找不到 .askc-oi');
         ok('反问卡答完后选项图：× 收起', false);
       }
+
+      /* 纯图选项（没文字）：点图看大图、点卡号作答。
+         先等上一拍作答引出的动静（TA 的回话/回声）落定，再当场量坐标当场点。 */
+      await sleep(700);
+      const ic = await tapAsk(ids.tqi, 'button.askc-opt .askc-oi', 0);
+      await sleep(480);
+      const Li = await light('xzChatLight');
+      const stiWait = await askState(ids.tqi);
+      ok('纯图选项：点图开灯箱、不误作答',
+        !!Li && Li.src.indexOf('data:image/svg+xml;') === 0 &&
+        !!stiWait && stiWait.status === 'waiting' && stiWait.pickIdx == null, { Li: Li, stiWait: stiWait, ic: ic });
+      ok('纯图选项：× 收起', await closeLight('xzChatLight'));
+      const nc = await tapAsk(ids.tqi, 'button.askc-opt .askc-no', 0);
+      await sleep(700);
+      const sti1 = await askState(ids.tqi);
+      ok('纯图选项：点卡号照旧作答（选第 1 行）',
+        !!sti1 && sti1.status === 'answered' && sti1.pickIdx === 0, { sti1: sti1, nc: nc });
     }
 
     console.log('\n[D] 提问记录页：摊开的卡面配图');
