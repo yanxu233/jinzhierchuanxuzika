@@ -74,6 +74,34 @@
             android:paddingTop="2dp"
             android:paddingBottom="2dp"
             android:text="回" />
+
+        <TextView
+            android:id="@+id/widget_float"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="4dp"
+            android:textSize="12sp"
+            android:textColor="#6B6B6B"
+            android:background="#EDEDED"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:text="窗" />
+
+        <TextView
+            android:id="@+id/widget_poke"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="4dp"
+            android:textSize="12sp"
+            android:textColor="#6B6B6B"
+            android:background="#EDEDED"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:text="拍" />
     </LinearLayout>
 
     <TextView

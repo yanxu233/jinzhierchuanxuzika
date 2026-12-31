@@ -121,8 +121,8 @@ const MOCK = `(function(){
     /XZ\.apkWidgetSeen/.test(coreJs) && /XZ\.apkWidgetSyncAll = function/.test(appJs));
   ok('A17 小组件：prefs 兜底 + 夜昼两套纸 + 点击直达', /xzk_widget/.test(widgetJava) &&
     /widget_bg_night/.test(widgetJava) && /setOnClickPendingIntent/.test(widgetJava));
-  ok('A18 保活通知降到 MIN 且旧渠道删掉', /IMPORTANCE_MIN/.test(keepJava) &&
-    /deleteNotificationChannel\(CHANNEL_ID_OLD\)/.test(keepJava));
+  ok('A18 保活通知改 LOW 控制条且旧渠道删掉', /IMPORTANCE_LOW/.test(keepJava) &&
+    /xuzika_keepalive_ctrl/.test(keepJava) && /deleteNotificationChannel\(CHANNEL_ID_OLD\)/.test(keepJava));
   ok('A19 保活音频换 WebAudio（不抢焦点、可并行）', /new AudioContext|AC\(\)/.test(keepJs) &&
     /createBufferSource/.test(keepJs) && !/new Audio\(/.test(keepJs) && !/requestAudioFocus/.test(keepJs));
   ok('A20 小组件大尺寸 + 回话钮 + lines + 尺寸切换', /widget_chat_big/.test(widgetJava) &&

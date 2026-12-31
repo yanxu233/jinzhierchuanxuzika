@@ -818,10 +818,13 @@
     var deps = VIEW_DEPS[raw] || [];
     var name = VIEWS[raw], src = VIEW_SRC[raw];
     if (!deps.length && (!src || XZ[name])) return null;
-    var pending = deps.length ? Promise.all(deps.map(loadScript)) : Promise.resolve();
-    if (!src || XZ[name]) return pending;
+    if (!src || XZ[name]) return deps.length ? Promise.all(deps.map(loadScript)) : Promise.resolve();
     if (viewLoads[raw]) return viewLoads[raw];
-    var load = pending.then(function () { return loadScript(src); });
+    /* 2026-12-31：视图脚本与它的依赖并行取（以前先等全部依赖再取主脚本，浮窗页冷开
+       多串两跳）；几份脚本各自只定义 XZ.*，挂载时都已经到位，顺序不影响。 */
+    var jobs = deps.map(loadScript);
+    jobs.push(loadScript(src));
+    var load = Promise.all(jobs);
     viewLoads[raw] = load;
     return load;
   }
@@ -2219,6 +2222,8 @@
   XZ.openDrawer = function (pane) {
     XZ.closeDrawer();
     drawerYieldHello(true);
+    var _ks = { kind: 'warn', text: '读不到守护状态' };
+    try { _ks = keepStatInfo(); } catch (e) {}
     var ovl = document.createElement('div');
     ovl.className = 'drawer-ov';
     ovl.innerHTML =
@@ -2307,6 +2312,12 @@
          这一位已搬到顶栏，这里只留一排矢量图钮——夜间／全屏／静音／免打扰／天气／消息提醒／这台设备，
          居中一排。版本号那行字按用户口径删掉，要看版本走齿轮钮里的「版本更新」或开屏落款。 */
       '<div class="dw-foot">' +
+      '<button class="dw-keepstat kp-st-' + _ks.kind + '" type="button" id="dwKeepStat" aria-label="' +
+        XZ.esc('守护状态：' + _ks.text) + '">' +
+        '<span class="dw-ks-dot" aria-hidden="true"></span>' +
+        '<b id="dwKeepStatTx">' + XZ.esc(_ks.text) + '</b>' +
+        '<span class="dw-ks-go" aria-hidden="true">›</span>' +
+      '</button>' +
       '<div class="dw-tools">' +
       TOOLS.map(function (m) { return dwTool(m, m.k !== 'device'); }).join('') +
       '</div>' +
@@ -2322,6 +2333,11 @@
     /* 监视态只落到齿轮的 title（桌面悬停读得到），**不再**给它点一粒灰点——
        2026-12-03 晚用户圈图：「侧边栏的设置右上角为什么有个点，删掉」。
        同一个「监视开着」在聊天页 #cxWatch 已经报过一次，别在齿轮上重复第二处可见提示。 */
+    var dwKeep = ovl.querySelector('#dwKeepStat');
+    if (dwKeep) dwKeep.addEventListener('click', function () {
+      drawerOut();
+      try { XZ.openNotifySettings(); } catch (e) {}
+    });
     var dwGear = ovl.querySelector('.dw-tool[data-k="device"]');
     if (dwGear) {
       var wPeople = (XZ.watchPeople && XZ.watchPeople()) || [];
@@ -6035,6 +6051,15 @@
     apkFloatLive = false;
     try { if (XZ.native && XZ.native.chatFloatHide) XZ.native.chatFloatHide(); } catch (e) {}
   }
+  /* 回前台只把浮窗暂存（保留已加载好的聊天网页）：下次切出去直接贴回去，秒开（2026-12-31）。
+     老包没有 chatFloatPark 时照旧收窗。 */
+  function apkFloatParkNow() {
+    apkFloatLive = false;
+    try {
+      if (XZ.native && XZ.native.chatFloatPark) { XZ.native.chatFloatPark(); return; }
+      if (XZ.native && XZ.native.chatFloatHide) XZ.native.chatFloatHide();
+    } catch (e) {}
+  }
   XZ.apkFloatLive = function () {
     if (!apkFloatLive) return false;
     /* 小球态（2026-12-05，用户：「缩成圆形的悬浮小框，无法触发后台通知弹窗」）：
@@ -6955,14 +6980,17 @@
     try { XZ.native.setKeepScreenOn(!!on && XZ.apkKeepOnOn()); } catch (e) {}
   };
 
-  /* —— 系统分享「分享到序字卡」：文字 / 图片存进字卡库 ——
+  /* —— 系统分享「分享到序字卡」：文字 / 图片（可多张）存进字卡库 ——
      组落在哪：默认公用里第一组还活着的；一本都没有就现建「常用」。
-     图片走 IDB（XZ.media.putData），失败回 inline 原串——字卡库读侧两种都认。 */
+     图片走 IDB（XZ.media.putData），失败回 inline 原串——字卡库读侧两种都认。
+     2026-12-31：支持系统一次分享多张图（images 数组，最多 12 张）逐张落库。 */
   XZ.shareIn = function (payload) {
     payload = payload || {};
     var text = String(payload.text || '').trim();
+    var images = Array.isArray(payload.images) ? payload.images.filter(Boolean).slice(0, 12) : [];
     var image = String(payload.image || '');
-    if (!text && !image) { XZ.toast('没有可存的内容'); return false; }
+    if (!images.length && image) images = [image];
+    if (!text && !images.length) { XZ.toast('没有可存的内容'); return false; }
     var gid = '';
     (XZ.groups ? XZ.groups() : []).forEach(function (g) {
       /* 大众跟公用同权：分享进来的字卡落进第一组大众/公用组。 */
@@ -6970,15 +6998,19 @@
     });
     if (!gid) gid = (XZ.newGroup({ name: '常用', scope: 'public' }) || {}).id || '';
     if (!gid) { XZ.toast('字卡库还没准备好，等一等再试'); return false; }
-    if (image) {
-      XZ.media.putData(image).then(function (r) {
-        XZ.addCards(gid, [XZ.IDB_PREFIX + (r && r.key)]);
+    if (images.length) {
+      var putOne = function (url) {
+        return Promise.resolve(XZ.media.putData(url)).then(function (r) {
+          return XZ.IDB_PREFIX + (r && r.key);
+        }, function () { return url; });
+      };
+      Promise.all(images.map(putOne)).then(function (vals) {
+        if (text) vals.unshift(text);
+        XZ.addCards(gid, vals);
         XZ.go('cards');
-        XZ.toast('存进字卡库了');
+        XZ.toast(images.length > 1 ? ('存进字卡库了 · ' + images.length + ' 张') : '存进字卡库了');
       }, function () {
-        XZ.addCards(gid, [image]);
-        XZ.go('cards');
-        XZ.toast('存进字卡库了');
+        XZ.toast('这些图没存进去');
       });
       return true;
     }
@@ -6986,6 +7018,22 @@
     XZ.go('cards');
     XZ.toast('存进字卡库了');
     return true;
+  };
+
+  /* —— 设备状态（2026-12-31，APK 专属）：电量 / 充电 / 系统免打扰 / 系统夜间 ----------
+     进前台、每 30 秒、读档后刷一次；XZ.nightOn 会读 XZ.deviceInfo.dnd 跟着安静，
+     诊断页也会列这一行。浏览器里 deviceState 不存在，保持 null 零开销。 */
+  XZ.deviceInfo = null;
+  XZ.deviceSync = function () {
+    if (!XZ.native || !XZ.native.deviceState) return null;
+    try {
+      var d = XZ.native.deviceState();
+      if (d && typeof d === 'object') {
+        XZ.deviceInfo = d;
+        return d;
+      }
+    } catch (e) {}
+    return null;
   };
 
   /* —— 悬浮小窗：一张整页，三种模式共用 ——
@@ -8171,6 +8219,56 @@
     XZ.apkWidgetSync({ cid: cid, unread: 0 });
   };
 
+  /* —— 常驻保活通知的控制条（2026-12-31）——
+     把「当前这一位 + 最近一句 + 未读」推给原生，常驻通知显示成「名字：最近一句」，
+     并挂上 回一句 / 小窗 / 拍一拍 三枚动作。节流 700ms，别让每条消息都跨桥；
+     隐私档照旧：只报名字时去掉正文，完全隐藏时连名字都换成序字卡。 */
+  var APK_KB_AT = 0, APK_KB_T = 0, APK_KB_PEND = null;
+  XZ.apkKeepBarSync = function (o) {
+    if (!XZ.apk || !XZ.apk.on || !XZ.apk.on() || !(XZ.native && XZ.native.keepBar)) return false;
+    var now = Date.now();
+    o = o || {};
+    /* 节流对显式载荷也生效（2026-12-31 修）：以前只有无参调用被节流，消息/切人
+       每次带对象进来都直推原生、每条都刷一次常驻通知；现在 700ms 内合并为尾随一拍。 */
+    if (!o.force && now - APK_KB_AT < 700) {
+      APK_KB_PEND = o;
+      if (!APK_KB_T) {
+        APK_KB_T = setTimeout(function () {
+          APK_KB_T = 0;
+          var x = APK_KB_PEND; APK_KB_PEND = null;
+          if (x) { x.force = true; try { XZ.apkKeepBarSync(x); } catch (e) {} }
+        }, Math.max(10, 700 - (now - APK_KB_AT)));
+      }
+      return false;
+    }
+    APK_KB_AT = now;
+    var cid = o.cid || (XZ.data && XZ.data.activeChat) || (XZ.contactId ? XZ.contactId() : '') || '';
+    var c = cid && XZ.contact ? XZ.contact(cid) : null;
+    var name = o.name || (c && c.name) || 'TA';
+    var last = o.last;
+    if (last == null && cid && XZ.chat) {
+      var ms = XZ.chat(cid).msgs || [];
+      for (var i = ms.length - 1; i >= 0; i--) {
+        var m = ms[i];
+        if (!m || m.from === 'system' || m.from === 'me') continue;
+        last = XZ.msgPreviewOf ? XZ.msgPreviewOf(m, cid) : (m.text || '');
+        if (last) break;
+      }
+    }
+    last = String(last == null ? '' : last).replace(/\s+/g, ' ').trim();
+    var unread = o.unread == null ? (cid && XZ.chatUnread ? XZ.chatUnread(cid) : 0) : o.unread;
+    var lock = XZ.apkLock ? XZ.apkLock() : 'full';
+    if (lock === 'hidden') { name = '序字卡'; last = ''; }
+    else if (lock === 'name') { last = ''; }
+    return XZ.native.keepBar({
+      cid: cid, name: name, last: last.slice(0, 80), unread: unread,
+      night: !!(XZ.data && XZ.data.settings && XZ.data.settings.theme === 'night')
+    });
+  };
+  /* 开机 / 数据回来 / 30 秒拍顺手刷一次控制条（轻量，没变化也只是写同一份）。 */
+  setTimeout(function () { try { XZ.apkKeepBarSync(); } catch (e) {} }, 1200);
+  setTimeout(function () { try { if (XZ.deviceSync) XZ.deviceSync(); } catch (e) {} }, 900);
+
   /* —— 动态快捷方式：「回给 <名字>」按最近会话换人 ——
      静态 shortcuts.xml 四枚是装完没跑过时的兜底；网页这边把最近聊的几位推上去，
      动态那几枚排在长按菜单最前面。节流 5 秒：switchContact 每次切人都喊，别每次都推。 */
@@ -8198,9 +8296,10 @@
       XZ.apkFloatRefresh();
     } else {
       APK_FLOAT_SETTINGS = false;
-      apkFloatHideNow();
-      /* 从浮窗回 App：浮窗页销毁时那轮回话钟也跟着没了；存档里挂着 cxReplyAt，
-         回前台按绝对时刻接回来（过点当场掷）。别只靠刷新/重进聊天页。 */
+      apkFloatParkNow();
+      try { if (XZ.deviceSync) XZ.deviceSync(); } catch (e0) {}
+      /* 从浮窗回 App：浮窗页暂存着还在（2026-12-31 起不销毁），这里照样补一拍回话钟，
+         保证刷新/老包路径下挂着的 cxReplyAt 也按绝对时刻接回来。 */
       if (XZ.cxReplay) setTimeout(function () { try { XZ.cxReplay(); } catch (e) {} }, 300);
       /* 刚在别处切回来：如果他刚从系统设置页回来却仍然没授权，这里会再劝一次
          （一次会话只劝一次，由 apkFloatPermNote 自己把门）。 */
@@ -11108,10 +11207,120 @@
   function kpTodayShort() {
     try {
       if (!XZ.keepLog || !XZ.keepLog.today) return '';
+      if (XZ.keepLog.tick) { try { XZ.keepLog.tick(); } catch (e) {} }
       var t = XZ.keepLog.today();
       return (t && t.count && t.totalMs > 0) ? XZ.keepLog.fmtDur(t.totalMs) : '';
     } catch (e) { return ''; }
   }
+
+  /* 侧边栏常驻守护状态条（2027-01-01）：不用进消息提醒也能看到今天有没有在守。 */
+  function keepStatInfo() {
+    var apk = !!(XZ.native && XZ.native.keepAvailable);
+    var on = !(XZ.data && XZ.data.settings && XZ.data.settings.keepAlive === false);
+    var dur = '';
+    try { dur = kpTodayShort(); } catch (e) {}
+    var st = null;
+    try { st = (XZ.keep && XZ.keep.state) ? XZ.keep.state() : null; } catch (e) {}
+    if (apk) {
+      if (!on) return { kind: 'off', text: '守护已关 · 点开设置' };
+      if (st && st.service) return { kind: 'ok', text: 'APK 守候中' + (dur ? ' · 今日 ' + dur : '') };
+      if (dur) return { kind: 'warn', text: 'APK 今日 ' + dur + ' · 服务未起' };
+      return { kind: 'warn', text: 'APK 服务未起 · 点开检查' };
+    }
+    if (!on) return { kind: 'off', text: '网页保活已关' };
+    if (st && st.audio) return { kind: 'ok', text: '网页保活中' + (dur ? ' · 今日 ' + dur : '') };
+    if (dur) return { kind: 'warn', text: '网页今日 ' + dur + ' · 后台未在播' };
+    return { kind: 'warn', text: '网页今日还没后台保活记录' };
+  }
+  /* 「测 30 秒后台」引导自测（2027-01-01）：开始后切出去再回来，按 hide→show 的真实
+     时长与 keepLog 新增时长对比判断保活有没有生效，结果落本机可回看。 */
+  var KEEP_ST_KEY = 'xuzika-kp-selftest';
+  function keepTestGet() {
+    try { var o = JSON.parse(localStorage.getItem(KEEP_ST_KEY) || 'null'); return (o && typeof o === 'object') ? o : null; }
+    catch (e) { return null; }
+  }
+  function keepTestSet(o) {
+    try { if (o) localStorage.setItem(KEEP_ST_KEY, JSON.stringify(o)); else localStorage.removeItem(KEEP_ST_KEY); } catch (e) {}
+  }
+  function keepTestToday() {
+    try { if (!XZ.keepLog || !XZ.keepLog.today) return null; return XZ.keepLog.today(); } catch (e) { return null; }
+  }
+  function keepTestPaintResult() {
+    var resEl = document.querySelector('#stKeepSelfTestRes');
+    var btn = document.querySelector('#stKeepSelfTest');
+    if (!resEl || !btn) return;
+    var t = keepTestGet();
+    if (!t) { resEl.hidden = true; resEl.textContent = ''; btn.textContent = '测 30 秒后台'; return; }
+    if (t.state === 'waiting') {
+      resEl.hidden = false;
+      resEl.className = 'kp-testres kp-wait';
+      resEl.textContent = '测试中：切到别的应用或锁屏等 30 秒，再回来点这里看结果';
+      btn.textContent = '重新开始测试';
+      return;
+    }
+    if (t.state === 'done') {
+      var ok = !!t.ok;
+      var sec = Math.max(0, Math.round((Number(t.leftMs) || 0) / 1000));
+      var rec = Math.max(0, Math.round((Number(t.addedMs) || 0) / 1000));
+      resEl.hidden = false;
+      resEl.className = 'kp-testres ' + (ok ? 'kp-ok' : 'kp-no');
+      resEl.textContent = ok
+        ? ('通过：离开 ' + sec + ' 秒，后台记录到 ' + rec + ' 秒' + (t.note ? ' · ' + t.note : ''))
+        : ('未通过：离开 ' + sec + ' 秒，只记录到 ' + rec + ' 秒' + (t.reason ? ' · ' + t.reason : ''));
+      btn.textContent = '再测一次';
+    }
+  }
+  XZ.keepTestPaintResult = keepTestPaintResult;
+  XZ.keepTestStart = function () {
+    var s = XZ.data && XZ.data.settings;
+    if (s && s.keepAlive === false) { XZ.toast('先把「开启后台保活」打开再测'); return false; }
+    keepTestSet({ state: 'waiting', startedAt: Date.now(), hiddenAt: 0, baseHidden: 0 });
+    keepTestPaintResult();
+    try { XZ.toast('已开始测试：切到别的应用等 30 秒，再回来点这里看结果', 6000); } catch (e) {}
+    return true;
+  };
+  XZ.keepTestOnHidden = function () {
+    var t = keepTestGet();
+    if (!t || t.state !== 'waiting' || t.hiddenAt) return;
+    var tl = keepTestToday();
+    t.hiddenAt = Date.now();
+    t.baseHidden = tl ? tl.totalMs : 0;
+    keepTestSet(t);
+  };
+  XZ.keepTestOnVisible = function () {
+    var t = keepTestGet();
+    if (!t || t.state !== 'waiting' || !t.hiddenAt) return;
+    var now = Date.now();
+    var leftMs = Math.max(0, now - Number(t.hiddenAt));
+    if (leftMs < 8000) {
+      t.hiddenAt = 0; t.baseHidden = 0; keepTestSet(t);
+      try { XZ.toast('离开太短（' + Math.round(leftMs / 1000) + ' 秒）：再切出去待 30 秒', 4000); } catch (e) {}
+      keepTestPaintResult();
+      return;
+    }
+    var tl = keepTestToday();
+    var addedMs = tl ? Math.max(0, tl.totalMs - (Number(t.baseHidden) || 0)) : 0;
+    var ratio = leftMs > 0 ? (addedMs / leftMs) : 0;
+    var ok = ratio >= 0.6;
+    var reason = '';
+    if (!ok) {
+      var apk = !!(XZ.native && XZ.native.keepAvailable);
+      var st = null;
+      try { st = (XZ.keep && XZ.keep.state) ? XZ.keep.state() : null; } catch (e) {}
+      if (st && !st.on) reason = '后台保活开关是关的';
+      else if (apk) reason = (st && !st.service) ? '前台服务没在跑' : '系统可能把进程收走或限制了后台';
+      else reason = (st && !st.audio) ? '静音音频没能在后台启动（浏览器挂起或需要先点一下页面）' : '浏览器可能在后台挂起了页面';
+    }
+    var done = {
+      state: 'done', ok: ok, leftMs: leftMs, addedMs: addedMs, at: now,
+      reason: reason, note: ok ? ((XZ.native && XZ.native.keepAvailable) ? '前台服务正常' : '静音音频正常') : ''
+    };
+    keepTestSet(done);
+    keepTestPaintResult();
+    try { XZ.toast(ok ? '测试通过：后台保活在记时' : '测试没通过：' + reason, 5000); } catch (e) {}
+  };
+  XZ.keepTestReset = function () { keepTestSet(null); keepTestPaintResult(); };
+  XZ.keepStatInfo = keepStatInfo;
   XZ.openNotifySettings = function () {
     var s = XZ.data.settings;
     var nativeNotify = !!(XZ.native && XZ.native.available);
@@ -11270,6 +11479,9 @@
         '<div class="kp-sec-h">保活开关</div>' +
         '<div class="row"><span class="k">开启后台保活<small id="stKeepTip">' + keepTipTxt + '</small></span>' +
         '<input type="checkbox" class="sw" id="stKeep"' + (s.keepAlive === false ? '' : ' checked') + '></div>' +
+        '<div class="row kp-selftest-row"><span class="k">后台自测<small>点一下开始：切到别的应用等 30 秒再回来</small></span>' +
+        '<button class="pbtn ghost" id="stKeepSelfTest" type="button">测 30 秒后台</button></div>' +
+        '<div class="kp-testres" id="stKeepSelfTestRes" hidden></div>' +
         keepRangesHTML +
         '<div class="kp-sec-h">系统放行体检<span class="kp-sec-sub">少一格都可能被系统收走</span><span class="kp-sec-score" id="kpHealthScore">正在读</span></div>' +
         '<div class="kp-health">' +
@@ -11279,6 +11491,12 @@
           '<button class="pbtn ghost" id="stKeepAlarm" type="button">去设置</button></div>' +
           '<div class="row"><span class="k">自启动 / 后台运行<small>国产 ROM 要手动允许，进程被收走才会自己回来</small></span>' +
           '<button class="pbtn ghost" id="stKeepAuto" type="button">去设置</button></div>' +
+          '<div class="row kp-oem-row"><span class="k">厂商后台限制<small id="kpOemTip">点按钮直达系统对应页（不同机型文案略有不同）</small></span>' +
+          '<div class="kp-oem-btns">' +
+            '<button class="pbtn ghost" id="kpOemAuto" type="button">自启动</button>' +
+            '<button class="pbtn ghost" id="kpOemBg" type="button">后台弹窗</button>' +
+            '<button class="pbtn ghost" id="kpOemBat" type="button">省电策略</button>' +
+          '</div></div>' +
         '</div>' +
         '</div>';
     } else {
@@ -11300,6 +11518,9 @@
         '<div class="kp-sec-h">保活开关</div>' +
         '<div class="row"><span class="k">开启后台保活<small id="stKeepTip">' + keepTipTxt + '</small></span>' +
         '<input type="checkbox" class="sw" id="stKeep"' + (s.keepAlive === false ? '' : ' checked') + '></div>' +
+        '<div class="row kp-selftest-row"><span class="k">后台自测<small>点一下开始：切到别的应用等 30 秒再回来</small></span>' +
+        '<button class="pbtn ghost" id="stKeepSelfTest" type="button">测 30 秒后台</button></div>' +
+        '<div class="kp-testres" id="stKeepSelfTestRes" hidden></div>' +
         (iosWeb ? '<p class="hint" id="stKeepIos">iPhone / iPad 的 Safari（含添加到主屏幕）不允许网页在后台持续运行脚本或播放音频：保活只能尽力尝试，切后台后消息可能晚到、通知也可能不弹。要稳定后台送达需要安卓 APK。</p>' : '') +
         '<div class="row"><span class="k">保活状态<small id="stKeepState" aria-live="polite">正在读</small></span>' +
         '<button class="pbtn ghost" id="stKeepTest" type="button">试试</button></div>' +
@@ -11388,6 +11609,14 @@
         '<button type="button" data-lock="name"' + (s.notifyLock === 'name' ? ' class="on"' : '') + '>只显示名字</button>' +
         '<button type="button" data-lock="hidden"' + (s.notifyLock === 'hidden' ? ' class="on"' : '') + '>完全隐藏</button>' +
         '</div></div>' +
+        /* 点通知打开方式 + 系统气泡通知（2027-01-01） */
+        '<div class="row" id="stNotifyOpenRow"><span class="k">点通知后打开<small>进聊天页 / 直接开悬浮小窗（小窗不拉起主界面）</small></span>' +
+        '<div class="seg" id="stNotifyOpen">' +
+        '<button type="button" data-open="app"' + (s.notifyOpenMode === 'float' ? '' : ' class="on"') + '>进聊天页</button>' +
+        '<button type="button" data-open="float"' + (s.notifyOpenMode === 'float' ? ' class="on"' : '') + '>悬浮小窗</button>' +
+        '</div></div>' +
+        '<div class="row" id="stNotifyBubbleRow"><span class="k">系统气泡通知<small>安卓 11+：新消息以系统气泡浮在别的应用上；需系统允许气泡，和悬浮小窗可同时存在</small></span>' +
+        '<input type="checkbox" class="sw" id="stNotifyBubble"' + (s.notifyBubble ? ' checked' : '') + '></div>' +
         /* 每位联系人独立的通知声音（2026-11-28）：不同人的消息走各自的安卓渠道，
            「跟随全局」＝用上面那档；群聊也算一位。浏览器里没这能力，整卡不露。 */
         (nativeNotify ?
@@ -11732,9 +11961,16 @@
               ranges = (more ? '等 ' + (show.length + more) + ' 段：' : '') +
                 show.map(function (g) { return keepClock(g.a) + '–' + (g.o ? '现在' : keepClock(g.b)); }).join('、');
             }
+            var mk = d.marks || {};
+            var tags = [];
+            if (mk.misses) tags.push('漏拍 ' + mk.misses + ' 格');
+            if (mk.restarts) tags.push('服务重启 ' + mk.restarts + ' 次');
+            if (mk.revives) tags.push('自愈 ' + mk.revives + ' 次');
+            if (mk.suspends) tags.push('网页挂起 ' + mk.suspends + ' 次');
+            var tagsHtml = tags.length ? '<span class="kp-week-marks">' + tags.map(function (t) { return '<i>' + t + '</i>'; }).join('') + '</span>' : '';
             html += '<div class="kp-week-r' + (d.day === todayKey ? ' kp-today' : '') + '">' +
               '<span class="kp-week-d">' + label + '</span>' +
-              '<span class="kp-week-t">' + meta + (ranges ? '<small>' + ranges + '</small>' : '') + '</span>' +
+              '<span class="kp-week-t">' + meta + tagsHtml + (ranges ? '<small>' + ranges + '</small>' : '') + '</span>' +
               '</div>';
           });
           return html;
@@ -12090,6 +12326,9 @@
           try { XZ.keep.probe().then(paintKeep); } catch (e) {}
         }
 
+        var keepSelfBtn = bd.querySelector('#stKeepSelfTest');
+        if (keepSelfBtn) keepSelfBtn.addEventListener('click', function () { XZ.keepTestStart(); });
+        if (XZ.keepTestPaintResult) { try { XZ.keepTestPaintResult(); } catch (e) {} }
         bd.querySelector('#stKeep').addEventListener('change', function () {
           XZ.keep.set(this.checked);
           paintKeep();
@@ -12163,6 +12402,29 @@
           kpSetAutoAck();
           paintKeepHealth();
         });
+
+        /* 厂商后台限制一键直达（2027-01-01）：识别品牌后把按钮文字写明。 */
+        try {
+          var oemTip = bd.querySelector('#kpOemTip');
+          var oemInfo = (XZ.native && XZ.native.oemInfo) ? XZ.native.oemInfo() : null;
+          if (oemTip && oemInfo) {
+            var bdName = (oemInfo.brand || oemInfo.model || '当前机型');
+            oemTip.textContent = '识别为 ' + bdName + ' · 点下面按钮直达系统对应页';
+          }
+          [['#kpOemAuto', 'autostart'], ['#kpOemBg', 'background'], ['#kpOemBat', 'battery']].forEach(function (pair) {
+            var el = bd.querySelector(pair[0]);
+            if (!el) return;
+            el.addEventListener('click', function () {
+              if (XZ.native && XZ.native.openOem) {
+                XZ.native.openOem(pair[1]);
+                if (pair[1] === 'autostart') { kpSetAutoAck(); paintKeepHealth(); }
+                XZ.toast('已跳到系统设置，按机型页面把序字卡加到白名单', 5000);
+              } else {
+                XZ.toast('这个壳没有厂商设置直达');
+              }
+            });
+          });
+        } catch (eOem) {}
 
         bd.querySelector('#stBgNotify').addEventListener('change', function () {
           var cb = this;
@@ -12239,8 +12501,32 @@
               x.classList.toggle('on', x === b);
             });
             paintNotifyTiles();
+            /* 隐私档一改就刷新常驻控制条并撤掉旧的聊天通知（2026-12-31 修）：
+               否则旧正文会继续留在锁屏 / 通知栏，点小窗也会带出旧正文。 */
+            try { if (XZ.apkKeepBarSync) XZ.apkKeepBarSync({ force: true }); } catch (e) {}
+            try {
+              if (XZ.native && XZ.native.notifyClear) {
+                (XZ.contacts() || []).forEach(function (c2) { try { XZ.native.notifyClear(c2.id); } catch (e2) {} });
+              }
+            } catch (e) {}
             XZ.toast('锁屏显示：' + b.textContent);
           });
+        });
+        /* 点通知打开方式 / 气泡通知开关（2027-01-01；只影响 APK 原生通知载荷）。 */
+        bd.querySelectorAll('#stNotifyOpen button').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var v = b.getAttribute('data-open');
+            S.notifyOpenMode = (v === 'float') ? 'float' : 'app';
+            XZ.save();
+            bd.querySelectorAll('#stNotifyOpen button').forEach(function (x) { x.classList.toggle('on', x === b); });
+            XZ.toast(S.notifyOpenMode === 'float' ? '点通知会直接开悬浮小窗' : '点通知会进聊天页');
+          });
+        });
+        var bubbleCb = bd.querySelector('#stNotifyBubble');
+        if (bubbleCb) bubbleCb.addEventListener('change', function () {
+          S.notifyBubble = !!this.checked;
+          XZ.save();
+          XZ.toast(S.notifyBubble ? '新消息会尝试以系统气泡弹出（需系统允许气泡）' : '已关闭系统气泡通知');
         });
         /* 每位联系人独立通知档：''＝跟随全局；写进 contacts[i].notifyMode（load 白名单已登记）。 */
     bd.querySelectorAll('.seg[data-cid] button').forEach(function (b) {
@@ -22973,6 +23259,10 @@
 
   function boot() {
     XZ.load();
+    /* 浮窗页不等 IDB 正本：先用镜像立刻挂聊天页，正本接回来再派 xz:data 重画
+       （floatBoot 末尾自己接 hydrate）。等 hydrate 会把「正在打开聊天…」多拖几百毫秒到几秒
+       （2026-12-31 用户：「APK 打开悬浮小框的速度很慢」）。 */
+    if (XZ.floatPage && XZ.floatPage()) { bootAfterLoad(); return; }
     var ready;
     try { ready = (XZ.hydrate ? XZ.hydrate() : null); } catch (e) { ready = null; }
     if (ready && typeof ready.then === 'function') { ready.then(bootAfterLoad, bootAfterLoad); return; }
@@ -23330,6 +23620,7 @@
       catch (e) { try { console.warn('[xz] tick ' + name + ' 出错', e); } catch (_) {} }
     }
     setInterval(function () {
+      try { if (XZ.deviceSync) XZ.deviceSync(); } catch (eD0) {}
       if (!document.hidden) lastClockBeat = Date.now();
       else {
         /* 自愈（2026-12-31）：iOS 主屏回前台偶尔不派 visibilitychange，visibilityState

@@ -62,9 +62,10 @@ function ok(name, cond, extra) {
     /Date\.now\(\) - lg\.holdAt < 700\) return;[\s\S]{0,120}enterBatchAt\(cardIdxOf\(card\)\)/.test(src));
   ok('语音条长按仍走原 openMedia（没被改坏）',
     /closest\('\.lib-voice'\)/.test(src) && /if \(g\) openMedia\(g, idx\);/.test(src));
-  ok('抽屉 API 全部带 dCid(scope)（activate / toggle / move / dup / restore）',
-    /XZ\.drawerActivate\(st\.scope, d\.id, dCid\(st\.scope\)\)/.test(src) &&
-    /XZ\.drawerToggle\(st\.scope, d\.id, dCid\(st\.scope\)\)/.test(src) &&
+  ok('抽屉 API 全部带 dCid(scope)（switch / toggle / move / dup / restore）',
+    /XZ\.drawerSwitch\(st\.scope, b\.dataset\.dw, dCid\(st\.scope\)\)/.test(src) &&
+    !/XZ\.drawerToggle\(st\.scope, d\.id, dCid\(st\.scope\)\)/.test(src) &&
+    /XZ\.drawerToggle\(scope, id, dCid\(scope\)\)/.test(src) &&
     /XZ\.drawerActivate\(scope, id, dCid\(scope\)\)/.test(src) &&
     /XZ\.drawerToggle\(scope, id, dCid\(scope\)\)/.test(src) &&
     /XZ\.drawerMove\(scope, id, -1, dCid\(scope\)\)/.test(src) &&

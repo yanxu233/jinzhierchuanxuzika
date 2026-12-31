@@ -609,12 +609,14 @@
     if (!XZ.MiniMax || !XZ.MiniMax.speak || !XZ.MiniMax.usable) {
       return { ok: false, cid: cid, why: '语音模块还没加载。' };
     }
+    var sysOk = !!(XZ.MiniMax.nativeTts && XZ.MiniMax.nativeTts());
     if (!XZ.MiniMax.usable()) {
       var v = XZ.MiniMax.cfg ? XZ.MiniMax.cfg() : {};
       if (!v.on) return { ok: false, cid: cid, why: 'MiniMax 语音还没开启：在侧边栏「这一位 → 通话设置与 MiniMax 语音」里打开。' };
+      if (sysOk) return { ok: true, cid: cid, why: '' };
       return { ok: false, cid: cid, why: '还没填 MiniMax 的 API Key：在侧边栏「这一位 → 通话设置与 MiniMax 语音」里填。' };
     }
-    if (!XZ.MiniMax.voiceFor || !XZ.MiniMax.voiceFor(cid)) {
+    if ((!XZ.MiniMax.voiceFor || !XZ.MiniMax.voiceFor(cid)) && !sysOk) {
       return { ok: false, cid: cid, why: '这一位还没绑定朗读音色：在「通话设置与 MiniMax 语音 → MiniMax 语音」里填这一位的 voice_id。' };
     }
     return { ok: true, cid: cid, why: '' };
@@ -668,6 +670,8 @@
       };
       var bed = null, actx = null;
       var alive = true;
+      /* APK 原生音频开关：页面活着时让朗读也走原生 MediaPlayer（2027-01-01）。 */
+      XZ.radioNativeAudio = nativeBedAvail();
 
       /* 工具钮：圆图标 ＋ 名字 ＋ 状态小字（状态由各 paint 写进 .rd-tool-s）。
          aria-label 也由 paint 写成「朗读 · 开」这种整串，读屏念得全。 */
@@ -859,12 +863,24 @@
         var cfg = BEDS[state.ch] || BEDS.night;
         return Math.max(0, cfg.level * (state.vol / 100));
       }
+      function nativeBedAvail() {
+        return !!(XZ.native && XZ.native.radioBedStart);
+      }
       function startBed() {
         stopBed(false);
+        var ch = BEDS[state.ch] ? state.ch : 'night';
+        /* APK：声景改由原生 AudioTrack 合鸣，锁屏/切后台/熄屏不被 WebView 冻住（2027-01-01）。 */
+        if (nativeBedAvail()) {
+          try {
+            XZ.native.radioBedStart({ ch: ch, level: bedTarget() });
+            bed = { ch: ch, native: true, timer: 0 };
+            if (state.playing) pushMedia();
+            return;
+          } catch (e) {}
+        }
         var a = ensureActx();
         if (!a) return;
         try {
-          var ch = BEDS[state.ch] ? state.ch : 'night';
           var buf = a.createBuffer(1, Math.floor(a.sampleRate * 2), a.sampleRate);
           var d = buf.getChannelData(0), last = 0;
           for (var i = 0; i < d.length; i++) {
@@ -966,6 +982,7 @@
       function stopBed(closeCtx) {
         if (bed) {
           var b = bed; bed = null;
+          if (b.native && XZ.native && XZ.native.radioBedStop) { try { XZ.native.radioBedStop(); } catch (e) {} }
           if (b.timer) { try { clearInterval(b.timer); } catch (e) {} }
           (b.parts || []).forEach(function (n) {
             try { if (n.stop) n.stop(); } catch (e) {}
@@ -980,6 +997,10 @@
         }
       }
       function applyBedVol() {
+        if (bed && bed.native) {
+          if (XZ.native && XZ.native.radioBedLevel) { try { XZ.native.radioBedLevel({ level: bedTarget() }); } catch (e) {} }
+          return;
+        }
         if (!bed || !actx) return;
         try { bed.master.gain.setTargetAtTime(bedTarget(), actx.currentTime, 0.06); }
         catch (e) { try { bed.master.gain.value = bedTarget(); } catch (e2) {} }
@@ -1771,6 +1792,7 @@
         paintFavBtn();
         paintPos();
         paintState();
+        if (state.playing) pushMedia();
       }
       function paintPlay() {
         var vr = voiceReason();
@@ -1878,7 +1900,29 @@
         elPlay.title = lb;
         var mp = root.querySelector('#rdMiniPlay');
         if (mp) { mp.setAttribute('aria-label', lb); mp.title = lb; }
+        pushMedia();
       }
+      /* 原生媒体会话（2026-12-31）：APK 上把台名与当前一句交给系统通知栏/锁屏；
+         暂停或离开页面就撤控制条。系统按钮回到 XZ.radioMediaCmd。 */
+      function pushMedia() {
+        try {
+          if (!XZ.native || !XZ.native.mediaSession) return;
+          if (!state.playing) { if (XZ.native.mediaStop) XZ.native.mediaStop(); return; }
+          var stn = stationOf(state.ch) || {};
+          var t = stn.name || stn.label || '电台';
+          var sub = String(curLine() || '').slice(0, 80);
+          XZ.native.mediaSession({ title: t, sub: sub });
+        } catch (e) {}
+      }
+      XZ.radioMediaCmd = function (cmd) {
+        if (!alive) return;
+        try {
+          if (cmd === 'play') { if (!state.playing) play(); }
+          else if (cmd === 'pause' || cmd === 'stop') { if (state.playing) pause(); }
+          else if (cmd === 'next') gotoTrack(state.idx + 1);
+          else if (cmd === 'prev') gotoTrack(state.idx - 1);
+        } catch (e) {}
+      };
       function play() {
         if (state.playing) return;
         setPlaying(true);
@@ -1911,11 +1955,11 @@
         }
       }
       function pause() {
-        setPlaying(false);
         if (state.auto) { clearTimeout(state.auto); state.auto = 0; }
         if (state.tick) { clearInterval(state.tick); state.tick = 0; }
         stopBed(false);
         stopSpeech();
+        setPlaying(false);
         paintPlay();
         paintLine();
         savePos();
@@ -2311,6 +2355,10 @@
         persist();
         stopBed(true);
         stopSpeech();
+        XZ.radioNativeAudio = false;
+        try { if (XZ.native && XZ.native.radioVoiceStop) XZ.native.radioVoiceStop(); } catch (e) {}
+        try { if (XZ.native && XZ.native.mediaStop) XZ.native.mediaStop(); } catch (e) {}
+        if (XZ.radioMediaCmd) XZ.radioMediaCmd = null;
       };
     }
   };

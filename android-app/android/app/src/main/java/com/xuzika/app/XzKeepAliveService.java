@@ -15,6 +15,17 @@ import android.os.Build;
 import android.os.IBinder;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.RemoteInput;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * 前台 Service：一条不能划掉的常驻通知，让系统把 WebView 进程当成「用户正在用」。
@@ -30,8 +41,9 @@ public class XzKeepAliveService extends Service {
 
     /** 2026-11-28 起 IMPORTANCE_MIN（沉到通知栏最底、不响不震不占显眼位）。
         渠道建成即 immutable，改档只能换新 id——旧渠道当场删掉，不让 LOW 那条留尸。 */
-    public static final String CHANNEL_ID = "xuzika_keepalive_min";
+    public static final String CHANNEL_ID = "xuzika_keepalive_ctrl";
     private static final String CHANNEL_ID_OLD = "xuzika_keepalive";
+    private static final String CHANNEL_ID_OLD2 = "xuzika_keepalive_min";
     static final int NOTIF_ID = 20261122;   /* 清除全部数据撤旧通知时留着保活那条 */
 
     /** 进程内判据，够用：进程被杀这个 boolean 也跟着没，重启后 Service 自己会再置 true。 */
@@ -49,6 +61,125 @@ public class XzKeepAliveService extends Service {
     }
     private static void setSince(Context ctx, long at) {
         try { prefs(ctx).edit().putLong(KEY_SINCE, Math.max(0L, at)).apply(); } catch (Throwable ignored) {}
+    }
+
+    /* 原生端自己的保活账（2027-01-01）：WebView 被杀 / APP 没开时也照记，
+       网页的 keepLog 会和这份按区间并集合并（去重）。days JSON: { 'yyyy-MM-dd': [[a,b],...] } */
+    private static final String KEY_NLOG = "nk_days";
+    private static final String KEY_NOPEN = "nk_open";
+    private static final String KEY_NALIVE = "nk_alive";
+
+    private static String nlogDayKey(long ts) {
+        try { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date(ts)); }
+        catch (Throwable e) { return "1970-01-01"; }
+    }
+    private static JSONObject nlogLoad(Context ctx) {
+        try {
+            String s = prefs(ctx).getString(KEY_NLOG, "");
+            if (s != null && !s.isEmpty()) return new JSONObject(s);
+        } catch (Throwable ignored) {}
+        return new JSONObject();
+    }
+    private static void nlogPrune(JSONObject days) {
+        try {
+            String cutoff = nlogDayKey(System.currentTimeMillis() - 6L * 24L * 3600L * 1000L);
+            Iterator<String> it = days.keys();
+            List<String> del = new ArrayList<>();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (k == null || k.compareTo(cutoff) < 0) del.add(k);
+            }
+            for (String k : del) days.remove(k);
+        } catch (Throwable ignored) {}
+    }
+    private static void nlogAdd(JSONObject days, long a, long b) {
+        if (b <= a) return;
+        long cur = a;
+        int guard = 0;
+        while (cur < b && guard++ < 16) {
+            try {
+                Calendar cal = Calendar.getInstance();
+                cal.setTimeInMillis(cur);
+                String key = nlogDayKey(cur);
+                cal.set(Calendar.HOUR_OF_DAY, 0);
+                cal.set(Calendar.MINUTE, 0);
+                cal.set(Calendar.SECOND, 0);
+                cal.set(Calendar.MILLISECOND, 0);
+                cal.add(Calendar.DAY_OF_MONTH, 1);
+                long next = cal.getTimeInMillis();
+                long end = Math.min(b, next);
+                JSONArray arr = days.optJSONArray(key);
+                if (arr == null) { arr = new JSONArray(); days.put(key, arr); }
+                JSONArray pair = new JSONArray();
+                pair.put(cur);
+                pair.put(end);
+                arr.put(pair);
+                cur = end;
+            } catch (Throwable e) { break; }
+        }
+    }
+    static void nativeLogStart(Context ctx) {
+        synchronized (XzKeepAliveService.class) {
+            try {
+                long now = System.currentTimeMillis();
+                long prevOpen = prefs(ctx).getLong(KEY_NOPEN, 0L);
+                long prevAlive = prefs(ctx).getLong(KEY_NALIVE, 0L);
+                JSONObject days = nlogLoad(ctx);
+                if (prevOpen > 0) {
+                    long closeAt = prevAlive > 0 ? Math.min(prevAlive, now) : Math.min(now, prevOpen);
+                    nlogAdd(days, prevOpen, closeAt);
+                }
+                nlogPrune(days);
+                prefs(ctx).edit()
+                    .putString(KEY_NLOG, days.toString())
+                    .putLong(KEY_NOPEN, now)
+                    .putLong(KEY_NALIVE, now)
+                    .apply();
+            } catch (Throwable ignored) {}
+        }
+    }
+    static void nativeLogTouch(Context ctx) {
+        synchronized (XzKeepAliveService.class) {
+            try {
+                long open = prefs(ctx).getLong(KEY_NOPEN, 0L);
+                if (open > 0) prefs(ctx).edit().putLong(KEY_NALIVE, System.currentTimeMillis()).apply();
+            } catch (Throwable ignored) {}
+        }
+    }
+    static void nativeLogStop(Context ctx) {
+        synchronized (XzKeepAliveService.class) {
+            try {
+                long open = prefs(ctx).getLong(KEY_NOPEN, 0L);
+                if (open > 0) {
+                    long now = System.currentTimeMillis();
+                    JSONObject days = nlogLoad(ctx);
+                    nlogAdd(days, open, now);
+                    nlogPrune(days);
+                    prefs(ctx).edit()
+                        .putString(KEY_NLOG, days.toString())
+                        .putLong(KEY_NOPEN, 0L)
+                        .putLong(KEY_NALIVE, 0L)
+                        .apply();
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+    /** 近 7 天原生保活区间（JSON 字符串）；进行中的那段按 [open, 现在] 临时并入。 */
+    static String nativeLogJson(Context ctx) {
+        synchronized (XzKeepAliveService.class) {
+            try {
+                long now = System.currentTimeMillis();
+                JSONObject days = nlogLoad(ctx);
+                long open = prefs(ctx).getLong(KEY_NOPEN, 0L);
+                long alive = prefs(ctx).getLong(KEY_NALIVE, 0L);
+                if (open > 0) {
+                    long end = running ? now : Math.max(open, alive);
+                    nlogAdd(days, open, end);
+                }
+                nlogPrune(days);
+                return days.toString();
+            } catch (Throwable e) { return "{}"; }
+        }
     }
 
     /* 用户意图的原生影子（网页 settings.keepAlive）。默认开＝跟出厂一致；
@@ -78,13 +209,16 @@ public class XzKeepAliveService extends Service {
         if (nm.getNotificationChannel(CHANNEL_ID_OLD) != null) {
             try { nm.deleteNotificationChannel(CHANNEL_ID_OLD); } catch (Exception ignored) {}
         }
+        if (nm.getNotificationChannel(CHANNEL_ID_OLD2) != null) {
+            try { nm.deleteNotificationChannel(CHANNEL_ID_OLD2); } catch (Exception ignored) {}
+        }
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return;
         NotificationChannel ch = new NotificationChannel(
                 CHANNEL_ID,
                 "序字卡后台守候",
-                NotificationManager.IMPORTANCE_MIN   // 沉底、静默、不震动，常驻但几乎看不见
+                NotificationManager.IMPORTANCE_LOW   // 静默不响，但能在通知栏展开看到状态与快捷动作（2026-12-31）
         );
-        ch.setDescription("让 TA 的回话在后台照常到达");
+        ch.setDescription("显示本次守候时长与最近消息 · 可直接回一句 / 打开小窗");
         ch.setSound(null, null);
         ch.enableVibration(false);
         ch.setShowBadge(false);
@@ -137,6 +271,7 @@ public class XzKeepAliveService extends Service {
     static void stop(Context ctx) {
         XzLog.trace("keepAliveService.stop（网页侧收的）");
         running = false;
+        try { nativeLogStop(ctx); } catch (Throwable ignored) {}
         setSince(ctx, 0L);
         /* 用户主动关掉：两条内部闹钟一起撤，别留着空转（心跳醒来见 wanted=false 也会自己停，
            但先撤干净更省电）。 */
@@ -176,12 +311,15 @@ public class XzKeepAliveService extends Service {
         /* trace 不止 mark：进程被杀、服务被 ROM 停掉都不走 Java 异常，
            文件里没有这行＝服务当时就不在——后台保活失效时先看这里。 */
         XzLog.trace("keepAliveService.onCreate");
+        inst = this;
         running = true;
         /* 服务真正起这一刻落真实钟点：这是「今天保活时段」每一段的起点，
            也用来认出「同一场连续保活」——网页不会凭页面计时猜。 */
         setSince(this, System.currentTimeMillis());
+        try { nativeLogStart(this); } catch (Throwable ignored) {}
         createChannel(this);
         startForegroundCompat(buildNotification());
+        try { ui.removeCallbacks(tick); ui.postDelayed(tick, 60000); } catch (Throwable ignored) {}
         /* 心跳从这里武装（2026-12-04）：服务只要起来过，15 分钟一拍就自己续上；
            进程之后被收走也不影响——闹钟在系统里，下一拍会把探活重新跑一遍。 */
         try { XzQuickActionReceiver.ensureHeartbeat(this); } catch (Throwable ignored) {}
@@ -208,29 +346,138 @@ public class XzKeepAliveService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         running = true;
+        try { nativeLogTouch(this); } catch (Throwable ignored) {}
         createChannel(this);
         startForegroundCompat(buildNotification());
         try { XzQuickActionReceiver.ensureHeartbeat(this); } catch (Throwable ignored) {}
         return START_STICKY;   // 系统资源紧张杀掉后，有条件时自己起来
     }
 
+    private static final String KEY_BAR_CID = "bar_cid";
+    private static final String KEY_BAR_NAME = "bar_name";
+    private static final String KEY_BAR_LAST = "bar_last";
+    private static final String KEY_BAR_UNREAD = "bar_unread";
+    private static final String KEY_BAR_NIGHT = "bar_night";
+    private static final String KEY_BAR_AT = "bar_at";
+
+    /* 常驻通知快捷条的内容由网页经 MainActivity.keepBar 推上来（2026-12-31）：
+       cid/name/last/unread/night 存在 prefs 里，服务与磁贴都读这一份。 */
+    static void setBar(Context ctx, String cid, String name, String last, int unread, boolean night) {
+        try {
+            prefs(ctx).edit()
+                .putString(KEY_BAR_CID, cid == null ? "" : cid)
+                .putString(KEY_BAR_NAME, name == null ? "" : name)
+                .putString(KEY_BAR_LAST, last == null ? "" : last)
+                .putInt(KEY_BAR_UNREAD, Math.max(0, unread))
+                .putBoolean(KEY_BAR_NIGHT, night)
+                .putLong(KEY_BAR_AT, System.currentTimeMillis())
+                .apply();
+        } catch (Throwable ignored) {}
+        refresh(ctx);
+    }
+    static String barCid(Context ctx) { try { return prefs(ctx).getString(KEY_BAR_CID, ""); } catch (Throwable e) { return ""; } }
+    static String barName(Context ctx) { try { return prefs(ctx).getString(KEY_BAR_NAME, ""); } catch (Throwable e) { return ""; } }
+    static String barLast(Context ctx) { try { return prefs(ctx).getString(KEY_BAR_LAST, ""); } catch (Throwable e) { return ""; } }
+    static int barUnread(Context ctx) { try { return prefs(ctx).getInt(KEY_BAR_UNREAD, 0); } catch (Throwable e) { return 0; } }
+    static boolean barNight(Context ctx) { try { return prefs(ctx).getBoolean(KEY_BAR_NIGHT, false); } catch (Throwable e) { return false; } }
+
+    private static volatile XzKeepAliveService inst;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            try { nativeLogTouch(XzKeepAliveService.this); } catch (Throwable ignored) {}
+            updateNotification();
+            try { ui.postDelayed(this, 60000); } catch (Throwable ignored) {}
+        }
+    };
+
+    static void refresh(Context ctx) {
+        final XzKeepAliveService s = inst;
+        if (s == null) return;
+        try { s.ui.post(s::updateNotification); } catch (Throwable ignored) {}
+    }
+
+    private void updateNotification() {
+        if (!running) return;
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(NOTIF_ID, buildNotification());
+        } catch (Throwable ignored) {}
+    }
+
+    private static String fmtSince(long ms) {
+        long mins = Math.max(0, ms / 60000L);
+        if (mins < 1) return "不到 1 分钟";
+        long h = mins / 60, m = mins % 60;
+        if (h > 0) return h + " 小时" + (m > 0 ? " " + m + " 分" : "");
+        return m + " 分钟";
+    }
+
+    private NotificationCompat.Action keepReplyAction(String cid) {
+        Intent i = new Intent(this, XzQuickActionReceiver.class);
+        i.setAction("com.xuzika.app.QUICK_ACTION");
+        i.putExtra(XzNotifier.EXTRA_CID, cid);
+        i.putExtra(XzNotifier.EXTRA_NID, 0);
+        i.putExtra(XzNotifier.EXTRA_OP, XzNotifier.OP_REPLY);
+        int f = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) f |= PendingIntent.FLAG_MUTABLE;
+        PendingIntent pi = PendingIntent.getBroadcast(this, 920011, i, f);
+        RemoteInput ri = new RemoteInput.Builder(XzNotifier.KEY_REPLY).setLabel("回一句").build();
+        return new NotificationCompat.Action.Builder(R.drawable.ic_stat_notify, "回一句", pi)
+            .addRemoteInput(ri).setAllowGeneratedReplies(true).build();
+    }
+
+    private NotificationCompat.Action keepSimpleAction(String cid, String op, String title, int code) {
+        Intent i = new Intent(this, XzQuickActionReceiver.class);
+        i.setAction("com.xuzika.app.QUICK_ACTION");
+        i.putExtra(XzNotifier.EXTRA_CID, cid);
+        i.putExtra(XzNotifier.EXTRA_NID, 0);
+        i.putExtra(XzNotifier.EXTRA_OP, op);
+        int f = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) f |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pi = PendingIntent.getBroadcast(this, code, i, f);
+        return new NotificationCompat.Action.Builder(R.drawable.ic_stat_notify, title, pi).build();
+    }
+
     private Notification buildNotification() {
+        String cid = barCid(this);
+        String name = barName(this);
+        String last = barLast(this);
+        long at = System.currentTimeMillis();
+        try { at = prefs(this).getLong(KEY_BAR_AT, at); } catch (Throwable ignored) {}
+        long sinceMs = since(this);
+        String dur = sinceMs > 0 ? fmtSince(System.currentTimeMillis() - sinceMs) : "";
+        String title = "序字卡正在后台守着" + (dur.isEmpty() ? "" : " · 本次已守 " + dur);
+        String text;
+        if (!last.isEmpty() && System.currentTimeMillis() - at < 24L * 60 * 60 * 1000) {
+            if (name.isEmpty()) name = "TA";
+            text = name + "：" + (last.length() > 40 ? last.substring(0, 40) + "…" : last);
+        } else {
+            text = "TA 回话时会通知你 · 点这里回聊天";
+        }
         Intent open = new Intent(this, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (!cid.isEmpty()) open.putExtra(XzNotifier.EXTRA_CID, cid);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, flags);
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_notify)
-                .setContentTitle("序字卡正在后台守着")
-                .setContentText("TA 回话时会通知你 · 点这里回聊天")
+                .setContentTitle(title)
+                .setContentText(text)
                 .setContentIntent(pi)
+                .setOnlyAlertOnce(true)
                 .setOngoing(true)          // 不能右滑划掉
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
-                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .build();
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
+        if (!cid.isEmpty()) {
+            b.addAction(keepReplyAction(cid));
+            b.addAction(keepSimpleAction(cid, XzNotifier.OP_FLOAT, "小窗", 920012));
+            b.addAction(keepSimpleAction(cid, XzNotifier.OP_POKE, "拍一拍", 920013));
+        }
+        return b.build();
     }
 
     @Override
@@ -239,6 +486,9 @@ public class XzKeepAliveService extends Service {
            只有这一行没有 stop 行＝被系统拿走的（诊断后台保活用）。 */
         XzLog.trace("keepAliveService.onDestroy");
         running = false;
+        inst = null;
+        try { nativeLogStop(this); } catch (Throwable ignored) {}
+        try { ui.removeCallbacks(tick); } catch (Throwable ignored) {}
         setSince(this, 0L);
         try { if (screenRx != null) unregisterReceiver(screenRx); } catch (Throwable ignored) {}
         screenRx = null;

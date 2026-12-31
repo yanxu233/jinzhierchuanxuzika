@@ -592,12 +592,19 @@ public class MainActivity extends BridgeActivity {
         if (intent == null) return;
         String action = intent.getAction();
         String text = null;
-        Uri image = null;
-        if (Intent.ACTION_SEND.equals(action)) {
+        java.util.ArrayList<Uri> images = new java.util.ArrayList<>();
+        if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
             String type = intent.getType();
+            if (Intent.ACTION_SEND_MULTIPLE.equals(action) && type != null && !type.startsWith("image/")) return;
             if (type != null && type.startsWith("image/")) {
-                Object st = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-                if (st instanceof Uri) image = (Uri) st;
+                if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+                    java.util.ArrayList<Uri> list = null;
+                    try { list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM); } catch (Throwable ignored) {}
+                    if (list != null) for (Uri u : list) if (u != null && images.size() < 12) images.add(u);
+                } else {
+                    Object st = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                    if (st instanceof Uri) images.add((Uri) st);
+                }
             }
             CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             if (cs != null) text = cs.toString();
@@ -605,23 +612,35 @@ public class MainActivity extends BridgeActivity {
             CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
             if (cs != null) text = cs.toString();
         }
-        if ((text == null || text.trim().isEmpty()) && image == null) return;
+        if ((text == null || text.trim().isEmpty()) && images.isEmpty()) return;
         intent.setAction(null);   /* 回前台/转屏不重复收一次 */
         setIntent(intent);
-        if (image != null) {
-            final Uri u = image;
+        if (!images.isEmpty()) {
             final String t = text;
-            new Thread(() -> dispatchShare(t, readImageDataUrl(u))).start();
+            final java.util.ArrayList<Uri> uris = images;
+            new Thread(() -> {
+                java.util.ArrayList<String> urls = new java.util.ArrayList<>();
+                for (Uri u : uris) {
+                    String d = readImageDataUrl(u);
+                    if (d != null && !d.isEmpty()) urls.add(d);
+                }
+                dispatchShare(t, urls.isEmpty() ? null : urls.get(0), urls);
+            }).start();
         } else {
-            dispatchShare(text, null);
+            dispatchShare(text, null, null);
         }
     }
 
-    private void dispatchShare(String text, String image) {
+    private void dispatchShare(String text, String image, java.util.ArrayList<String> images) {
         try {
             JSONObject o = new JSONObject();
             o.put("text", text == null ? "" : text);
             if (image != null) o.put("image", image);
+            if (images != null && !images.isEmpty()) {
+                org.json.JSONArray arr = new org.json.JSONArray();
+                for (String s : images) arr.put(s);
+                o.put("images", arr);
+            }
             String payload = JSONObject.quote(o.toString());
             dispatchJs("(function(){try{if(window.XZ&&XZ.shareIn){XZ.shareIn(" + payload + ");return true;}}catch(e){}return false;})()",
                 System.currentTimeMillis() + 8000);
@@ -691,8 +710,9 @@ public class MainActivity extends BridgeActivity {
         applySystemBars();
         postWebPaint();
         /* 人已经回到 App 里：聊天/通话两套系统悬浮窗都让位给网页界面。
+           2026-12-31：聊天小窗只暂存（park）不再销毁网页——切出去直接复用，开窗不再等重新加载。
            网页 visibilitychange 也会收，这里再兜一次，避免个别 ROM 时序把浮窗留在前台。 */
-        try { XzChatFloat.hide(this); } catch (Throwable e) { XzLog.mark("chatFloat.hide 异常: " + e); }
+        try { XzChatFloat.park(this); } catch (Throwable e) { XzLog.mark("chatFloat.park 异常: " + e); }
         try { XzFloatView.hide(this); } catch (Throwable e) { XzLog.mark("floatView.hide 异常: " + e); }
         /* 从别的 app 回来时补一次待办（冷启动那三拍可能都没赶上）。 */
         try { XzBridge.flush(this); } catch (Throwable e) { XzLog.mark("bridge.flush 异常: " + e); }
@@ -768,9 +788,130 @@ public class MainActivity extends BridgeActivity {
         notifyPipWeb(isInPictureInPictureMode);
     }
 
+    /* ---------- 拍照 / 语音转文字 辅助（2026-12-31） ---------- */
+    private String readPhotoDataUrl(java.io.File f) {
+        try {
+            android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), probe);
+            int w = probe.outWidth, h = probe.outHeight;
+            if (w <= 0 || h <= 0) return "";
+            int sample = 1;
+            while (Math.max(w / sample, h / sample) > 1600) sample *= 2;
+            android.graphics.BitmapFactory.Options opt = new android.graphics.BitmapFactory.Options();
+            opt.inSampleSize = sample;
+            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), opt);
+            if (bmp == null) return "";
+            try {
+                int rot = 0;
+                try {
+                    android.media.ExifInterface ex = new android.media.ExifInterface(f.getAbsolutePath());
+                    int o = ex.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+                    if (o == android.media.ExifInterface.ORIENTATION_ROTATE_90) rot = 90;
+                    else if (o == android.media.ExifInterface.ORIENTATION_ROTATE_180) rot = 180;
+                    else if (o == android.media.ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
+                } catch (Throwable ignored) {}
+                if (rot != 0) {
+                    android.graphics.Matrix mx = new android.graphics.Matrix();
+                    mx.postRotate(rot);
+                    bmp = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), mx, true);
+                }
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, bo);
+                if (bmp != null) bmp.recycle();
+                String b64 = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
+                if (b64.length() > 6 * 1024 * 1024) return "";
+                return "data:image/jpeg;base64," + b64;
+            } catch (Throwable e) { return ""; }
+        } catch (Throwable e) { return ""; }
+    }
+
+    private void dispatchPhoto(final String url) {
+        final WebView wv = webView;
+        if (wv == null) return;
+        wv.post(() -> {
+            try {
+                String q = JSONObject.quote(url == null ? "" : url);
+                wv.evaluateJavascript("try{if(window.XZ&&XZ.onNativePhoto)XZ.onNativePhoto(" + q + ")}catch(e){}", null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private void dispatchSpeech(final String text, final boolean ok, final String err) {
+        final WebView wv = webView;
+        if (wv == null) return;
+        wv.post(() -> {
+            try {
+                wv.evaluateJavascript("try{if(window.XZ&&XZ.onNativeSpeech)XZ.onNativeSpeech("
+                    + JSONObject.quote(text == null ? "" : text) + "," + (ok ? "true" : "false") + ","
+                    + JSONObject.quote(err == null ? "" : err) + ")}catch(e){}", null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private void stopSpeechNow() {
+        try {
+            if (speech != null) { speech.stopListening(); speech.destroy(); speech = null; }
+        } catch (Throwable ignored) {}
+    }
+
+    private void startSpeechNow() {
+        try {
+            stopSpeechNow();
+            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+                dispatchSpeech("", false, "unavailable");
+                return;
+            }
+            speech = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            speech.setRecognitionListener(new android.speech.RecognitionListener() {
+                @Override public void onReadyForSpeech(android.os.Bundle params) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float rmsdB) {}
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onError(int error) {
+                    stopSpeechNow();
+                    dispatchSpeech("", false, String.valueOf(error));
+                }
+                @Override public void onResults(android.os.Bundle results) {
+                    StringBuilder sb = new StringBuilder();
+                    try {
+                        java.util.ArrayList<String> list = results == null ? null
+                            : results.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (list != null && !list.isEmpty()) sb.append(list.get(0));
+                    } catch (Throwable ignored) {}
+                    stopSpeechNow();
+                    dispatchSpeech(sb.toString(), sb.length() > 0, sb.length() > 0 ? "" : "empty");
+                }
+                @Override public void onPartialResults(android.os.Bundle partialResults) {}
+                @Override public void onEvent(int eventType, android.os.Bundle params) {}
+            });
+            Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            speech.startListening(i);
+        } catch (Throwable e) {
+            stopSpeechNow();
+            dispatchSpeech("", false, "start");
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CAMERA) {
+            final java.io.File f = pendingPhotoFile;
+            pendingPhotoFile = null;
+            if (resultCode != RESULT_OK || f == null || !f.exists()) return;
+            new Thread(() -> {
+                final String url = readPhotoDataUrl(f);
+                try { f.delete(); } catch (Throwable ignored) {}
+                dispatchPhoto(url);
+            }).start();
+            return;
+        }
         /* 「另存为」回来了（2026-12-01）：写进用户挑的那个位置。 */
         if (requestCode == REQ_SAVE_AS) {
             final byte[] bytes = pendingAsBytes;
@@ -1490,6 +1631,207 @@ public class MainActivity extends BridgeActivity {
 
         /* 清除全部数据时原生侧收尾（2026-12-24 红米 K70）：
            两套悬浮窗收起、原生缓存的旧头像/通话态清掉、来电通知撤回、桌面小组件里的旧联系人擦掉。 */
+        /* 进聊天 / 读信后把这一位挂着的系统通知收掉（2026-12-31）：以前网页只清
+           浏览器 SW 通知，APK 通知栏里同一位的旧通知还在。 */
+        /* ---------- 电台媒体会话（2026-12-31） ---------- */
+        @JavascriptInterface
+        public void mediaSession(final String json) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(json == null ? "{}" : json);
+                final String title = o.optString("title", "电台");
+                final String sub = o.optString("sub", "");
+                ui("mediaSession", () -> XzAudioService.update(MainActivity.this, title, sub));
+            } catch (Throwable ignored) {}
+        }
+        @JavascriptInterface
+        public void mediaStop() {
+            ui("mediaStop", () -> XzAudioService.stop(MainActivity.this));
+        }
+        /* 电台原生音频引擎（2027-01-01）：声景噪声与朗读音频都在 XzAudioService 里放。 */
+        @JavascriptInterface
+        public void radioBedStart(final String json) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(json == null ? "{}" : json);
+                final String ch = o.optString("ch", "night");
+                final float lv = (float) o.optDouble("level", 0.05);
+                ui("radioBedStart", () -> XzAudioService.bedStart(MainActivity.this, ch, lv));
+            } catch (Throwable ignored) {}
+        }
+        @JavascriptInterface
+        public void radioBedLevel(final String json) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(json == null ? "{}" : json);
+                final float lv = (float) o.optDouble("level", 0.05);
+                ui("radioBedLevel", () -> XzAudioService.bedLevel(MainActivity.this, lv));
+            } catch (Throwable ignored) {}
+        }
+        @JavascriptInterface
+        public void radioBedStop() {
+            ui("radioBedStop", () -> XzAudioService.bedStop(MainActivity.this));
+        }
+        @JavascriptInterface
+        public void radioVoicePlay(final String url) {
+            ui("radioVoicePlay", () -> XzAudioService.voicePlay(MainActivity.this, url == null ? "" : url));
+        }
+        @JavascriptInterface
+        public void radioVoiceStop() {
+            ui("radioVoiceStop", () -> XzAudioService.voiceStop(MainActivity.this));
+        }
+
+        /* ---------- 本机语音转文字（2026-12-31）---------- */
+        @JavascriptInterface
+        public boolean speechAvailable() {
+            try { return android.speech.SpeechRecognizer.isRecognitionAvailable(MainActivity.this); }
+            catch (Throwable e) { return false; }
+        }
+        @JavascriptInterface
+        public void speechStart() {
+            ui("speechStart", () -> {
+                try {
+                    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        pendingSpeechStart = true;
+                        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_SPEECH_PERM);
+                        return;
+                    }
+                    startSpeechNow();
+                } catch (Throwable e) { dispatchSpeech("", false, "start"); }
+            });
+        }
+        @JavascriptInterface
+        public void speechStop() {
+            ui("speechStop", () -> stopSpeechNow());
+        }
+
+        /* ---------- 拍照发图（2026-12-31）---------- */
+        @JavascriptInterface
+        public void takePhoto() {
+            ui("takePhoto", () -> {
+                try {
+                    java.io.File dir = new java.io.File(getCacheDir(), "camera");
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.File f = new java.io.File(dir, "shot_" + System.currentTimeMillis() + ".jpg");
+                    pendingPhotoFile = f;
+                    android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                        MainActivity.this, getPackageName() + ".fileprovider", f);
+                    Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                    i.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri);
+                    i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(i, REQ_CAMERA);
+                } catch (Throwable e) { toastText("这台设备打不开相机"); }
+            });
+        }
+
+        /* ---------- 设备状态（电量/充电/系统免打扰/系统夜间，2026-12-31）---------- */
+        @JavascriptInterface
+        public String deviceState() {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+                int pct = -1, charging = 0;
+                if (bm != null) {
+                    pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                    int st = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_STATUS);
+                    if (st == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                        || st == android.os.BatteryManager.BATTERY_STATUS_FULL) charging = 1;
+                }
+                boolean dnd = false;
+                try {
+                    android.app.NotificationManager nm = (android.app.NotificationManager)
+                        getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        int f = nm.getCurrentInterruptionFilter();
+                        dnd = f == android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+                            || f == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS;
+                    }
+                } catch (Throwable ignored) {}
+                boolean night = false;
+                try {
+                    int uiMode = getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                    night = uiMode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                } catch (Throwable ignored) {}
+                boolean screenOn = true;
+                try {
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (pm != null) screenOn = pm.isInteractive();
+                } catch (Throwable ignored) {}
+                o.put("battery", pct);
+                o.put("charging", charging == 1);
+                o.put("dnd", dnd);
+                o.put("night", night);
+                o.put("screenOn", screenOn);
+                return o.toString();
+            } catch (Throwable e) { return "{}"; }
+        }
+
+        /* ---------- 系统日历（2026-12-31）：把纪念日一键加进系统日历 ---------- */
+        @JavascriptInterface
+        public boolean calendarAdd(final String title, final String ymd, final String desc) {
+            ui("calendarAdd", () -> {
+                try {
+                    String[] p = String.valueOf(ymd == null ? "" : ymd).split("-");
+                    if (p.length < 3) return;
+                    java.util.Calendar cal = java.util.Calendar.getInstance();
+                    cal.set(Integer.parseInt(p[0]), Integer.parseInt(p[1]) - 1, Integer.parseInt(p[2]), 0, 0, 0);
+                    cal.set(java.util.Calendar.MILLISECOND, 0);
+                    long begin = cal.getTimeInMillis();
+                    cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+                    long end = cal.getTimeInMillis();
+                    Intent i = new Intent(Intent.ACTION_INSERT);
+                    i.setData(android.provider.CalendarContract.Events.CONTENT_URI);
+                    i.putExtra(android.provider.CalendarContract.Events.TITLE, title == null ? "纪念日" : title);
+                    i.putExtra(android.provider.CalendarContract.Events.DESCRIPTION, desc == null ? "" : desc);
+                    i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin);
+                    i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, end);
+                    i.putExtra(android.provider.CalendarContract.Events.ALL_DAY, true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Throwable e) { toastText("这台设备没有可用的日历应用"); }
+            });
+            return true;
+        }
+
+        /* ---------- 系统分享（2026-12-31）：把文字/一封信交给别的应用 ---------- */
+        @JavascriptInterface
+        public void shareText(final String text, final String title) {
+            ui("shareText", () -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_SUBJECT, title == null ? "" : title);
+                    i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                    startActivity(Intent.createChooser(i, title == null ? "分享" : title));
+                } catch (Throwable ignored) {}
+            });
+        }
+
+        /* ---------- 原生触感（2026-12-31）：XZ.haptic 优先走这一口 ---------- */
+        @JavascriptInterface
+        public boolean haptic(final int ms) {
+            ui("haptic", () -> {
+                try {
+                    android.os.Vibrator v = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                    if (v == null || !v.hasVibrator()) return;
+                    int m = Math.max(1, Math.min(80, ms));
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        v.vibrate(android.os.VibrationEffect.createOneShot(m, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                    } else {
+                        v.vibrate(m);
+                    }
+                } catch (Throwable ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void notifyClear(final String cid) {
+            final String c = cid == null ? "" : cid;
+            if (c.isEmpty()) return;
+            ui("notifyClear", () -> {
+                try { XzNotifier.cancelGroup(MainActivity.this, c); } catch (Throwable ignored) {}
+            });
+        }
+
         @JavascriptInterface
         public void clearAllUi() {
             ui("clearAllUi", () -> {
@@ -1562,6 +1904,8 @@ public class MainActivity extends BridgeActivity {
                 o.put("tickHistory", XzQuickActionReceiver.tickHistory(MainActivity.this));
                 /* 本次前台服务真正开始的时刻（2026-12-30）：设置页按真实钟点记保活时段。 */
                 o.put("since", XzKeepAliveService.since(MainActivity.this));
+                /* 原生端自己的近 7 天保活区间（2027-01-01）：WebView 没活着也照记。 */
+                o.put("nativeLog", XzKeepAliveService.nativeLogJson(MainActivity.this));
                 return o.toString();
             } catch (Throwable e) { return "{}"; }
         }
@@ -1685,6 +2029,11 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void chatFloatPark() {
+            ui("chatFloatPark", () -> XzChatFloat.park(MainActivity.this));
+        }
+
+        @JavascriptInterface
         public void chatFloatResetSize(final String mode) {
             ui("chatFloatResetSize", () -> XzChatFloat.resetSize(MainActivity.this, mode));
         }
@@ -1795,6 +2144,60 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void widgetSync(final String json) {
             ui("widgetSync", () -> XzWidgetProvider.save(MainActivity.this, json));
+        }
+
+        /* 常驻保活通知的控制条内容（2026-12-31）：{cid,name,last,unread,night}。 */
+        @JavascriptInterface
+        public void keepBar(final String json) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(json == null ? "{}" : json);
+                final String cid = o.optString("cid", "");
+                final String name = o.optString("name", "");
+                final String last = o.optString("last", "");
+                final int unread = o.optInt("unread", 0);
+                final boolean night = o.optBoolean("night", false);
+                ui("keepBar", () -> XzKeepAliveService.setBar(MainActivity.this, cid, name, last, unread, night));
+            } catch (Throwable ignored) {}
+        }
+
+        /* ---------- 本机系统朗读（2026-12-31）：TextToSpeech，离线、免 Key ---------- */
+        @JavascriptInterface
+        public boolean ttsAvailable() {
+            try { return XzTts.available(MainActivity.this); } catch (Throwable e) { return false; }
+        }
+
+        @JavascriptInterface
+        public boolean ttsSpeak(final String text, final float rate) {
+            try {
+                return XzTts.speak(MainActivity.this, text, rate, () -> {
+                    try {
+                        XzBridge.eval("try{document.dispatchEvent(new CustomEvent('xz:tts-done'))}catch(e){}");
+                    } catch (Throwable ignored) {}
+                });
+            } catch (Throwable e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void ttsStop() {
+            try { XzTts.stop(); } catch (Throwable ignored) {}
+        }
+        @JavascriptInterface
+        public String ttsVoices() {
+            try { return XzTts.voices(MainActivity.this); } catch (Throwable e) { return "[]"; }
+        }
+        @JavascriptInterface
+        public void ttsSetVoice(final String id) {
+            try { XzTts.setVoice(MainActivity.this, id == null ? "" : id); } catch (Throwable ignored) {}
+        }
+
+        /* ---------- 厂商后台限制一键直达（2027-01-01） ---------- */
+        @JavascriptInterface
+        public String oemInfo() {
+            try { return XzOemGuide.info(MainActivity.this); } catch (Throwable e) { return "{}"; }
+        }
+        @JavascriptInterface
+        public void openOem(final String key) {
+            ui("openOem", () -> { try { XzOemGuide.open(MainActivity.this, key); } catch (Throwable ignored) {} });
         }
 
         /* ---------- 通话悬浮小窗 ---------- */
@@ -1917,6 +2320,13 @@ public class MainActivity extends BridgeActivity {
     /* 「另存为」对话框那边等着写的字节 */
     private String pendingAsName = null, pendingAsMime = null;
     private byte[] pendingAsBytes = null;
+
+    /* 拍照/语音转文字（2026-12-31） */
+    private static final int REQ_CAMERA = 3304;
+    private static final int REQ_SPEECH_PERM = 3305;
+    private java.io.File pendingPhotoFile = null;
+    private boolean pendingSpeechStart = false;
+    private android.speech.SpeechRecognizer speech = null;
 
     private static String safeName(String name) {
         String s = String.valueOf(name == null ? "" : name).replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_").trim();
@@ -2048,6 +2458,13 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_SPEECH_PERM) {
+            boolean ok = grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (pendingSpeechStart && ok) { pendingSpeechStart = false; startSpeechNow(); }
+            else if (pendingSpeechStart) { pendingSpeechStart = false; dispatchSpeech("", false, "perm"); }
+            return;
+        }
         if (requestCode != REQ_SAVE_FILE) return;
         String name = pendingSaveName;
         byte[] bytes = pendingSaveBytes;

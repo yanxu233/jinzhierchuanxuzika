@@ -265,13 +265,99 @@
      splashSpeak——它自己带一份配置，不经过 cfg()。 */
   function synth(words, timbre, emo) { return synthesize(cfg(), words, timbre, emo); }
 
+  /* ---------- 本机系统朗读（APK 专属，2026-12-31） ----------
+     WebView 没有可靠的 speechSynthesis；MiniMax 要 Key / 音色 / 联网。
+     APK 走 Android 自带 TextToSpeech 当兜底：离线、免配置，MiniMax 总开关打开
+     但没填 Key / 没绑音色 / 合成失败时，就用系统声音念；念完由原生派 xz:tts-done。 */
+  var sysTts = { active: false, done: null };
+  function nativeTtsAvailable() {
+    try { return !!(XZ.native && XZ.native.ttsAvailable && XZ.native.ttsAvailable()); } catch (e) { return false; }
+  }
+  function ttsCfg() {
+    var st = (XZ.data && XZ.data.settings) || {};
+    var rate = Number(st.nativeTtsRate);
+    if (!isFinite(rate)) rate = 1;
+    return {
+      on: st.nativeTtsOn !== false,
+      prefer: st.nativeTtsPrefer === true,
+      rate: Math.max(0.5, Math.min(2, rate)),
+      voice: String(st.nativeTtsVoice || '')
+    };
+  }
+  function saveTts(patch) {
+    if (!XZ.data.settings) XZ.data.settings = {};
+    var st = XZ.data.settings;
+    if (patch.on !== undefined) st.nativeTtsOn = !!patch.on;
+    if (patch.prefer !== undefined) st.nativeTtsPrefer = !!patch.prefer;
+    if (patch.rate !== undefined) {
+      var r = Number(patch.rate);
+      st.nativeTtsRate = isFinite(r) ? Math.max(0.5, Math.min(2, r)) : 1;
+    }
+    if (patch.voice !== undefined) {
+      st.nativeTtsVoice = String(patch.voice || '');
+      try { if (XZ.native && XZ.native.ttsSetVoice) XZ.native.ttsSetVoice(st.nativeTtsVoice); } catch (e) {}
+    }
+    try { if (XZ.touch) XZ.touch(); } catch (e) {}
+    return ttsCfg();
+  }
+  function nativeTtsEnabled() { return nativeTtsAvailable() && ttsCfg().on; }
+  function sysTtsAllowed() {
+    if (XZ.featOn && XZ.featOn('sound') === false) return false;
+    if (XZ.data && XZ.data.settings && XZ.data.settings.muted === true) return false;
+    if (XZ.data && XZ.data.settings && XZ.data.settings.nativeTtsOn === false) return false;
+    return true;
+  }
+  function nativeTtsStop() {
+    if (!sysTts.active) return;
+    sysTts.active = false;
+    sysTts.done = null;
+    try { if (XZ.native && XZ.native.ttsStop) XZ.native.ttsStop(); } catch (e) {}
+  }
+  function nativeTtsSpeak(words, onEnded) {
+    nativeTtsStop();
+    if (!sysTtsAllowed()) { if (onEnded) { try { onEnded(); } catch (e) {} } return false; }
+    sysTts.active = true;
+    sysTts.done = onEnded || null;
+    var ok = false;
+    try {
+      ok = !!(XZ.native && XZ.native.ttsSpeak && XZ.native.ttsSpeak(String(words || ''), ttsCfg().rate));
+    } catch (e) { ok = false; }
+    if (!ok) {
+      sysTts.active = false;
+      sysTts.done = null;
+      if (onEnded) { try { onEnded(); } catch (e) {} }
+    }
+    return ok;
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('xz:tts-done', function () {
+      if (!sysTts.active) return;
+      sysTts.active = false;
+      var cb = sysTts.done;
+      sysTts.done = null;
+      if (cb) { try { cb(); } catch (e) {} }
+    });
+  }
+
   /* ---------- 播放：一次只响一条，尊重静音 ---------- */
-  var cur = null, gen = 0, speakReq = 0;
+  var cur = null, gen = 0, speakReq = 0, nativeVoiceDone = null;
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('xz:radio-voice-done', function () {
+      var cb = nativeVoiceDone;
+      nativeVoiceDone = null;
+      if (cb) { try { cb(); } catch (e) {} }
+    });
+  }
   function stop() {
     gen++;
     speakReq++;
+    nativeTtsStop();
+    nativeVoiceDone = null;
+    if (XZ.radioNativeAudio && XZ.native && XZ.native.radioVoiceStop) {
+      try { XZ.native.radioVoiceStop(); } catch (e) {}
+    }
     if (!cur) return;
-    try { cur.audio.pause(); } catch (e) {}
+    try { if (cur.audio) cur.audio.pause(); } catch (e) {}
     if (cur.un) { try { cur.un(); } catch (e) {} }
     if (cur.btn) {
       cur.btn.classList.remove('playing');
@@ -281,6 +367,30 @@
   }
   function play(url, btn, onEnded, onError, onStarted) {
     stop();
+    /* APK 电台原生音频（2027-01-01）：dataURL 朗读交给原生 MediaPlayer，
+       锁屏/切后台/熄屏也能继续念；进度由原生播完回 xz:radio-voice-done。 */
+    if (XZ.radioNativeAudio && XZ.native && XZ.native.radioVoicePlay && /^data:audio/i.test(String(url || ''))) {
+      if (XZ.data && XZ.data.settings && XZ.data.settings.muted === true) { if (onEnded) onEnded(); return; }
+      var myv = ++gen;
+      if (btn) { btn.classList.add('playing'); btn.innerHTML = ICON_STOP; }
+      cur = { audio: null, btn: btn, un: null, native: true };
+      nativeVoiceDone = function () {
+        if (myv !== gen) return;
+        if (btn) { btn.classList.remove('playing'); btn.innerHTML = ICON_PLAY; }
+        cur = null;
+        nativeVoiceDone = null;
+        if (onEnded) onEnded();
+      };
+      if (XZ.native.radioVoicePlay(url)) {
+        if (onStarted) onStarted();
+      } else {
+        nativeVoiceDone = null;
+        if (btn) { btn.classList.remove('playing'); btn.innerHTML = ICON_PLAY; }
+        cur = null;
+        if (onError) onError(); else if (onEnded) onEnded();
+      }
+      return;
+    }
     var my = ++gen, a = new Audio(url);
     var un = XZ.sound && XZ.sound.guardAudio ? XZ.sound.guardAudio(a) : null;
     a.addEventListener('ended', function () {
@@ -315,11 +425,14 @@
      只给「TA 发的、有可念正文、且这一位绑了音色」的普通文字消息。
      语音条本身已有播放键，不重复摆。 */
   function speakBtnHTML(m) {
-    if (!usable()) return '';
+    var v = cfg();
+    var sysOk = nativeTtsEnabled();
+    if (!v.on) return '';
     if (m.from !== 'ta') return '';
     if (m.kind && m.kind !== 'cardRetracted') return '';
     if (!speakable(m.text)) return '';
-    if (!voiceFor(XZ.contactId())) return '';
+    if (!usable() && !sysOk) return '';
+    if (!voiceFor(XZ.contactId()) && !sysOk) return '';
     return '<button type="button" class="mm-speak" data-mm-speak="' + XZ.esc(m.id) +
       '" aria-label="朗读这一句" title="点一下听 ' + XZ.esc(XZ.taWord()) + ' 怎么说">' + ICON_SPEAK + '</button>';
   }
@@ -332,13 +445,23 @@
     if (XZ.featOn && !XZ.featOn('minimax')) { if (XZ.toast) XZ.toast('「MiniMax 语音」已关闭 · 去 设置 → 功能开关 打开'); return; }
     var id = btn.getAttribute('data-mm-speak');
     if (cur && cur.btn === btn) { stop(); return; }
-    if (!usable()) { XZ.toast(cfg().on ? TEXTS.noKey : TEXTS.off); return; }
+    var sysOk = nativeTtsEnabled();
+    if (!usable() && !sysOk) { XZ.toast(cfg().on ? TEXTS.noKey : TEXTS.off); return; }
     var m = findMsg(id);
     if (!m) { XZ.toast('这条消息不在了。'); return; }
     var words = speakable(m.text);
     if (!words) { XZ.toast(TEXTS.noWords); return; }
     var timbre = voiceFor(XZ.contactId());
-    if (!timbre) { XZ.toast(TEXTS.noTimbre); return; }
+    if (!timbre && !sysOk) { XZ.toast(TEXTS.noTimbre); return; }
+    if (!usable() || !timbre || (sysOk && ttsCfg().prefer)) {
+      stop();
+      if (!nativeTtsSpeak(words, function () {
+        if (cur && cur.btn === btn) stop();
+      })) return;
+      if (btn) { btn.classList.add('playing'); btn.innerHTML = ICON_STOP; }
+      cur = { audio: null, btn: btn, un: null };
+      return;
+    }
     var v = cfg(), emo = emotionOf(m.text), st = stamp(words, timbre, emo, v.speed, v.model || TRY_MODELS[0]);
     btn.classList.add('busy');
     var got = force ? Promise.resolve(null) : cacheGet(st);
@@ -526,7 +649,8 @@
     var models = MODEL_PICKS.slice();
     if (v.model.trim() && models.indexOf(v.model.trim()) < 0) models.unshift(v.model.trim());
     var body =
-      '<p class="hint">点播的那一句会发往 MiniMax 官方接口，按官方计费。</p>' +
+      '<p class="hint">点播的那一句会发往 MiniMax 官方接口，按官方计费。' +
+      (nativeTtsAvailable() ? 'APK 上没填 Key／没绑音色时，朗读会自动改用手机自带系统朗读（离线）。' : '') + '</p>' +
       '<div class="pcard mx">' +
       '<div class="pcard-hd">账号与模型<span>Key 自备 · 只存这台设备</span></div>' +
       '<div class="row"><span class="k">使用 MiniMax 语音<small>关掉时全站不发请求、不花额度</small></span>' +
@@ -555,7 +679,26 @@
       '<div class="mx-act"><button type="button" class="pbtn ghost" id="mmPull">读取我的音色</button>' +
       '<button type="button" class="pbtn ghost" id="mmTest">试听一句</button><span class="mx-note" id="mmVoiceNote"></span></div>' +
       '<div class="seg mm-chips" id="mmVoiceChips" hidden></div>' +
-      '</div>';
+      '</div>' +
+      (function () {
+        if (!nativeTtsAvailable()) return '';
+        var tc = ttsCfg(), list = [];
+        try { if (XZ.native && XZ.native.ttsVoices) list = XZ.native.ttsVoices() || []; } catch (e) { list = []; }
+        var opts = '<option value="">跟随系统</option>' + (Array.isArray(list) ? list.map(function (x) {
+          return '<option value="' + XZ.esc(x.id) + '"' + (tc.voice === x.id ? ' selected' : '') + '>' +
+            XZ.esc(x.name + (x.lang ? ' · ' + x.lang : '')) + '</option>';
+        }).join('') : '');
+        return '<div class="pcard mx" id="mmTtsCard"><div class="pcard-hd">本机系统朗读<span>APK · 离线 · 免 Key</span></div>' +
+          '<div class="row"><span class="k">开启本机朗读<small>MiniMax 没配好或合成失败时用手机自带声音念</small></span>' +
+          '<input type="checkbox" class="sw" id="mmTtsOn"' + (tc.on ? ' checked' : '') + '></div>' +
+          '<div class="row"><span class="k">优先用本机朗读<small>开着＝连 MiniMax 音色也不调，直接系统朗读</small></span>' +
+          '<input type="checkbox" class="sw" id="mmTtsPrefer"' + (tc.prefer ? ' checked' : '') + '></div>' +
+          '<div class="row"><span class="k">朗读语速<small>0.5 ~ 2</small></span>' +
+          '<input class="input" id="mmTtsRate" type="number" min="0.5" max="2" step="0.1" value="' + tc.rate + '"></div>' +
+          '<div class="row"><span class="k">系统音色<small>跟随系统，或从系统给出的音色里挑一个</small></span>' +
+          '<select class="input" id="mmTtsVoice">' + opts + '</select></div>' +
+          '</div>';
+      })();
 
     XZ.sheet('MiniMax 语音', body, function (bd) {
       function saveCommon() {
@@ -623,6 +766,19 @@
         note('mmVoiceNote', '合成中…');
         liveTest(cid).then(function (s) { note('mmVoiceNote', s); }, function (e) { note('mmVoiceNote', why(e)); });
       });
+      /* 本机系统朗读设置（2027-01-01） */
+      var ttsOnEl = bd.querySelector('#mmTtsOn');
+      if (ttsOnEl) ttsOnEl.addEventListener('change', function () { saveTts({ on: this.checked }); XZ.toast(this.checked ? '已开启本机朗读' : '已关闭本机朗读'); });
+      var ttsPreferEl = bd.querySelector('#mmTtsPrefer');
+      if (ttsPreferEl) ttsPreferEl.addEventListener('change', function () { saveTts({ prefer: this.checked }); XZ.toast(this.checked ? '优先用本机朗读' : '优先用 MiniMax 音色'); });
+      var ttsRateEl = bd.querySelector('#mmTtsRate');
+      if (ttsRateEl) ttsRateEl.addEventListener('change', function () {
+        var c = saveTts({ rate: this.value });
+        if (Number(this.value) !== c.rate) { this.value = c.rate; XZ.toast('朗读语速只能填 0.5~2，已改成 ' + c.rate); }
+        else XZ.toast('本机朗读语速已保存 · ' + c.rate);
+      });
+      var ttsVoiceEl = bd.querySelector('#mmTtsVoice');
+      if (ttsVoiceEl) ttsVoiceEl.addEventListener('change', function () { saveTts({ voice: this.value }); XZ.toast(this.value ? '已切换系统音色' : '系统音色：跟随系统'); });
     });
   }
 
@@ -648,11 +804,19 @@
   function callSpeak(cid, text, onEnded) {
     /* 总闸关着（或功能开关收起）就整条停手——包括缓存里念过的句子，不能再播出来。
        2026-12-23 用户：「minimax语音我也关了，有时候对方发消息还是能听到他的声音」。 */
-    if (!usable()) { if (onEnded) onEnded(); return false; }
+    if (XZ.featOn && !XZ.featOn('minimax')) { if (onEnded) onEnded(); return false; }
+    var vOn = cfg().on;
+    if (!vOn) { if (onEnded) onEnded(); return false; }
     var words = speakable(text);
     if (!words) { if (onEnded) onEnded(); return true; }
     var timbre = voiceFor(cid);
-    if (!timbre) { if (onEnded) onEnded(); return true; }
+    if (ttsCfg().prefer && nativeTtsEnabled()) { nativeTtsSpeak(words, onEnded); return true; }
+    if (!usable() || !timbre) {
+      /* MiniMax 开着但没配好（没 Key / 没绑音色）：APK 用本机系统朗读兜底。 */
+      if (nativeTtsEnabled()) { nativeTtsSpeak(words, onEnded); return true; }
+      if (onEnded) onEnded();
+      return !!usable();
+    }
     var v = cfg(), emo = emotionOf(words);
     var st = stamp(words, timbre, emo, v.speed, v.model || TRY_MODELS[0]);
     /* 这一单的号：合成期间要是又点/又切了下一句（或 stop() 了），
@@ -668,6 +832,11 @@
       if (onEnded) onEnded();
       return true;
     }
+    function failFallback() {
+      if (stale() || offNow()) return;
+      if (nativeTtsEnabled()) nativeTtsSpeak(words, onEnded);
+      else if (onEnded) onEnded();
+    }
     cacheGet(st).then(function (url) {
       if (stale() || offNow()) return;
       if (url) { play(url, null, onEnded); return; }
@@ -675,8 +844,8 @@
         if (stale() || offNow()) return;
         cachePut(st, u);
         play(u, null, onEnded);
-      }).catch(function () { if (!stale() && !offNow()) onEnded && onEnded(); });
-    }).catch(function () { if (!stale() && !offNow()) onEnded && onEnded(); });
+      }).catch(failFallback);
+    }).catch(failFallback);
     return true;
   }
 
@@ -853,6 +1022,9 @@
     speakBtnHTML: speakBtnHTML, wire: wire, stop: stop, play: play,
     openPanel: openPanel, voiceRowHTML: voiceRowHTML, wireVoiceRow: wireVoiceRow,
     check: check, liveTest: liveTest, speak: callSpeak,
+    nativeTts: nativeTtsEnabled, nativeTtsAvailable: nativeTtsAvailable,
+    nativeTtsCfg: ttsCfg, nativeTtsSave: saveTts,
+    nativeTtsSpeak: nativeTtsSpeak, nativeTtsStop: nativeTtsStop,
     splashAvail: splashAvail, splashSpeak: splashSpeak, voicePool: voicePool,
     hosts: HOSTS, models: MODEL_PICKS,
     chat: chat, chatUsable: chatUsable, chatEndpoint: chatEndpoint,

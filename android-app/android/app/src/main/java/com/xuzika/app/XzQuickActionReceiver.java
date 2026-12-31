@@ -106,6 +106,33 @@ public class XzQuickActionReceiver extends BroadcastReceiver {
                     if (!sent) Toast.makeText(ctx, "已记下，打开序字卡就拍", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                case XzNotifier.OP_FLOAT: {
+                    boolean opened = false;
+                    try { opened = XzChatFloat.showFromNotification(ctx, cid); } catch (Throwable ignored) {}
+                    if (opened) {
+                        try {
+                            android.app.NotificationManager nm = (android.app.NotificationManager)
+                                ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                            if (nm != null && nid > 0) nm.cancel(nid);
+                        } catch (Throwable ignored) {}
+                    } else {
+                        /* 没悬浮窗权限 / 小窗没起来：退回落主界面聊天，不静默。 */
+                        try {
+                            Intent open = new Intent(ctx, MainActivity.class);
+                            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                            if (cid != null && !cid.isEmpty()) open.putExtra(XzNotifier.EXTRA_CID, cid);
+                            ctx.startActivity(open);
+                        } catch (Throwable ignored) {}
+                    }
+                    if (!opened) {
+                        try {
+                            android.app.NotificationManager nm2 = (android.app.NotificationManager)
+                                ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                            if (nm2 != null && nid > 0) nm2.cancel(nid);
+                        } catch (Throwable ignored) {}
+                    }
+                    return;
+                }
                 case XzNotifier.OP_CALL_ANSWER:
                 case XzNotifier.OP_CALL_REJECT: {
                     String callAct = XzNotifier.OP_CALL_ANSWER.equals(op) ? "answer" : "reject";

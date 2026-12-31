@@ -41,6 +41,8 @@
      这一手把人送回顶部，深处第十几组又要从头滚）。fromGroup 区分「从组回来」
      与「列表内重画」——重画时保住用户此刻的高度，别拿旧值拉走。切书/跨书归零。 */
   var listScroll = 0, fromGroup = false;
+  /* 切换抽屉（换当前抽屉）时列表要从头看：置一次，paintList 收尾把 scrollTop 压回 0。 */
+  var resetTop = false;
   /* 分组行长按（2026-12-04）：500ms 不出 8px 就开「快捷操作」；
      松手后那一拍 click 要被吃掉，否则菜单与组详情一起弹。桌面右键同一条路。 */
   var libHoldT = 0, libHoldX = 0, libHoldY = 0, libHoldAt = 0;
@@ -279,6 +281,43 @@
   function dSet(scope, id, patch) { return XZ.drawerSet(scope, id, patch, dCid(scope)); }
   function dMode(scope, mode) { return XZ.drawerSetMode(scope, mode, dCid(scope)); }
   function dDel(scope, id) { return XZ.drawerDel(scope, id, dCid(scope)); }
+  /* 抽屉改名输入（2026-12-31 用户：「无法设置不同抽屉的抽屉名字」）。
+     以前只在 change（失焦）时保存：手机上打完结名字直接点返回/空白处关面板，
+     change 不触发，名字就丢了。现在边打边存（输入法组词期间不当真），
+     失焦/回车立即落账；清空则回退原名，不把抽屉改成空名。 */
+  function wireDrawerNameInput(inp, scope, id) {
+    if (!inp) return;
+    var timer = 0;
+    function save(forceReset) {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      var cur = dById(scope, id);
+      if (!cur || cur.all) return;
+      var raw = String(inp.value == null ? '' : inp.value);
+      var v = raw.trim();
+      if (!v) {
+        if (forceReset) inp.value = cur.name;
+        return;
+      }
+      if (v !== cur.name) dSet(scope, id, { name: v });
+    }
+    inp.addEventListener('compositionstart', function () {
+      if (timer) { clearTimeout(timer); timer = 0; }
+    });
+    inp.addEventListener('input', function (e) {
+      if (e && e.isComposing) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () { timer = 0; save(false); }, 220);
+    });
+    inp.addEventListener('compositionend', function () {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () { timer = 0; save(false); }, 120);
+    });
+    inp.addEventListener('change', function () { save(true); });
+    inp.addEventListener('blur', function () { save(true); });
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(true); inp.blur(); }
+    });
+  }
   /* 一只抽屉实际引用了哪些组：整组勾的 + 挑过单卡的组都算——
      单卡引用的组不列出来，那几张卡就找不着了。 */
   function drawerRefIds(d) {
@@ -287,16 +326,12 @@
     (d.cards || []).forEach(function (x) { if (x && x.g) ids[x.g] = 1; });
     return ids;
   }
-  /* 列表跟着抽屉走（2026-12-07 用户口径：不同抽屉的内容要完全分开）：
-     切换模式＝只列正在用那只抽屉装的分组；同时模式＝勾上的几只并集；
-     「全部」＝整本都算（不筛）。抽屉只决定 TA 取卡的池子，组与卡都不搬家。
+  /* 库页列表（及分类计数/搜索/组详情）只跟「当前抽屉」(active) 走——
+     2026-12-31 二改起同时模式也只看当前这只（点芯片切换）；同时档的并集
+     只影响 TA 取卡（core 的 drawerFilter）。「全部」＝整本都算（不筛）。
      2026-12-26 收严到单卡：挑过单卡的组只算/只露抽屉里那几张，不再整组露出
      （用户：「不同抽屉没有完全隔开」）。 */
-  function drawerSel(scope) {
-    var cfg = dCfg(scope);
-    var act = cfg.mode === 'switch'
-      ? cfg.list.filter(function (d) { return d.id === cfg.active; })
-      : cfg.list.filter(function (d) { return d.on; });
+  function drawerSelOf(cfg, act) {
     var sel = { all: false, scoped: false, groups: {}, cards: {}, byG: {}, cfg: cfg };
     act.forEach(function (d) {
       if (d.all) { sel.all = true; return; }
@@ -311,6 +346,25 @@
     });
     sel.scoped = act.length > 0 && !sel.all;
     return sel;
+  }
+  /* 库页（列表／分类计数／搜索／组详情）永远只跟「当前抽屉」走（active，点芯片切换）。
+     2026-12-31 用户：「切换不同抽屉的按钮很不方便，会直接把某一个抽屉的使用关闭。
+     实际上我只是需要切换抽屉，然后去里面添加字卡。」——同时模式以前点芯片是开/关，
+     列表又是多只并集：点一下就把正在用的抽屉关了，也看不出自己切到了哪只。
+     现在同时模式只决定 TA 取卡的并集（见 core 的 drawerFilter），库页始终看当前这只。 */
+  function drawerSel(scope) {
+    var cfg = dCfg(scope);
+    var act = cfg.list.filter(function (d) { return d.id === cfg.active; });
+    return drawerSelOf(cfg, act);
+  }
+  /* TA 真正会抽的池子：切换档＝当前这只；同时档＝勾上的几只并集（只给提示/告警用，
+     别拿它筛库页列表）。 */
+  function drawerPoolSel(scope) {
+    var cfg = dCfg(scope);
+    var act = cfg.mode === 'together'
+      ? cfg.list.filter(function (d) { return d.on; })
+      : cfg.list.filter(function (d) { return d.id === cfg.active; });
+    return drawerSelOf(cfg, act);
   }
   function dwCardOk(sel, g, c) {
     if (!sel || !sel.scoped) return true;
@@ -1092,6 +1146,7 @@
               b.addEventListener('click', function () {
                 var k = b.getAttribute('data-bp-all');
                 if (!k) return;
+                resetTop = true;
                 XZ.drawerUseAll(k, k === 'own' ? editCid : '');
                 state = readState(editCid);
                 rowsEl.innerHTML = rowsHTML();
@@ -1442,20 +1497,35 @@
       }
       function drawerBarHtml() {
         var cfg = dCfg(st.scope);
+        var isTogether = cfg.mode === 'together';
         var chips = cfg.list.map(function (d) {
-          var on = cfg.mode === 'switch' ? d.id === cfg.active : !!d.on;
-          return '<button class="lib-dw' + (on ? ' on' : '') + '" type="button" data-dw="' + XZ.esc(d.id) + '"' +
-            ' aria-label="抽屉「' + XZ.esc(d.name) + '」' + (on ? '，正在用' : '，未用') + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
-            '<span class="n">' + (on ? '<i class="lib-dwck" aria-hidden="true">✓</i>' : '') + XZ.esc(d.name) + '</span>' +
+          /* 芯片＝页签：亮起来（.on）永远只表示「当前切到这只」；同时模式里再用 .use
+             和勾标记表示「TA 同时在用它」。点一下芯片只切换，绝不关抽屉。 */
+          var active = d.id === cfg.active;
+          var used = isTogether ? !!d.on : active;
+          var showCk = isTogether ? !!d.on : active;
+          var lab = '抽屉「' + XZ.esc(d.name) + '」' +
+            (active ? '，当前' : '') +
+            (isTogether ? (d.on ? '，同时在用' : '，同时没用') : (active ? '，正在用' : '，未用'));
+          return '<button class="lib-dw' + (active ? ' on' : '') + (used ? ' use' : '') +
+            '" type="button" data-dw="' + XZ.esc(d.id) + '"' +
+            ' title="' + (active ? '当前抽屉' : '切到这只抽屉') + (isTogether ? (d.on ? ' · 同时在用' : ' · 同时没用') : '') + '"' +
+            ' aria-label="' + lab + '" aria-current="' + (active ? 'true' : 'false') +
+            '" aria-pressed="' + (isTogether ? (d.on ? 'true' : 'false') : (active ? 'true' : 'false')) + '">' +
+            '<span class="n">' + (showCk ? '<i class="lib-dwck" aria-hidden="true">✓</i>' : '') + XZ.esc(d.name) + '</span>' +
             '<small>' + drawerMetaShort(d) + '</small></button>';
         }).join('');
-        var active = cfg.mode === 'switch' ? cfg.list.filter(function (d) { return d.id === cfg.active; })[0] : null;
-        var onList = cfg.mode === 'together' ? cfg.list.filter(function (d) { return d.on; }) : [];
-        var summary = active ? active.name : (onList.length ? onList.map(function (d) { return d.name; }).join('、') : '未选择');
+        var activeD = cfg.list.filter(function (d) { return d.id === cfg.active; })[0] || null;
+        var onList = isTogether ? cfg.list.filter(function (d) { return d.on; }) : [];
+        var summary = isTogether
+          ? (onList.length ? onList.map(function (d) { return d.name; }).join('、') : '未选择')
+          : (activeD ? activeD.name : '未选择');
         var onlyAll = cfg.list.length <= 1;
         /* 当前抽屉把这一本整本挡住时明说 + 一键切回全部（2026-12-26）：
            以前这里不提示，TA 取卡比例／池子悄悄变空，用户只觉得「莫名其妙没字卡」。 */
-        var dsel0 = drawerSel(st.scope);
+        /* 把这一本整本挡住的告警看 TA 真正会抽的池子（同时档＝勾上的并集），
+           别拿库页当前抽屉误报「这一本暂时用不上」。 */
+        var dsel0 = drawerPoolSel(st.scope);
         var warn = '';
         if (dsel0.scoped) {
           var who0 = libWho(), bookUsable = 0, dwUsable = 0;
@@ -1487,7 +1557,8 @@
           '</div>' +
           (cfg.mode === 'together' ? '<button class="lib-dwset" type="button" id="libDwAllOn">全选</button>' : '') +
           '<button class="lib-dwset" type="button" id="libDwSet">管理抽屉</button>' +
-          '<small class="lib-dw-sum">' + (cfg.mode === 'switch' ? '现在用「' : '同时用「') + XZ.esc(summary) + '」</small></div>';
+          '<small class="lib-dw-sum"' + (isTogether ? ' title="点芯片切换当前抽屉；同时用哪几只到「管理抽屉」里改"' : '') + '>' +
+          (cfg.mode === 'switch' ? '现在用「' : '同时用「') + XZ.esc(summary) + '」</small></div>';
         return '<div class="lib-dw-row">' +
           '<span class="lib-dw-hdtxt"><b>抽屉</b><span class="lib-dw-num">' + cfg.list.length + '</span></span>' +
           '<div class="lib-dwlist" id="libDwList">' + chips + '</div>' +
@@ -1497,18 +1568,17 @@
       }
       function paintList() {
         if (st.q) { paintSearch(); return; }
-        /* 列表跟着抽屉走：切换＝正在用的那只，同时＝勾上的并集，「全部」＝整本。
-           2026-12-26 收严到单卡：只算抽屉里那几张（dwCount / dwCardOk）。 */
+        /* 列表永远跟着「当前抽屉」（active，点芯片切换；同时档也一样只看当前这只）。
+           2026-12-26 收严到单卡：只算抽屉里那几张（dwCount / dwCardOk）。
+           2026-12-31 三改：空态点名的那只也必须是当前这只——以前同时档拿勾上的并集
+           拼名字，列表明明只有当前抽屉的组，空态却写「甲、乙」两只，对不上。 */
         var dsel = drawerSel(st.scope);
         var dwOn = dsel.scoped;
         var dwLabel = '';
         var anyInDw = false;
         if (dwOn) {
-          var cfgDw = dsel.cfg;
-          var parts = cfgDw.mode === 'switch'
-            ? cfgDw.list.filter(function (d) { return d.id === cfgDw.active; })
-            : cfgDw.list.filter(function (d) { return d.on; });
-          dwLabel = parts.map(function (d) { return d.name; }).join('、');
+          var curDw = dsel.cfg.list.filter(function (d) { return d.id === dsel.cfg.active; })[0];
+          dwLabel = curDw ? curDw.name : '';
           XZ.groups().forEach(function (g) {
             if (scopeOf(g) === st.scope && dwGroupOk(dsel, g)) anyInDw = true;
           });
@@ -1611,7 +1681,7 @@
               (list.length - shown.length) + ' 组 · 显示更多</button>'
             : '') +
           '<details class="lib-help"><summary>使用说明</summary>' +
-          '<p class="hint lib-hint">下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「管理抽屉」。长按分组可置顶／停用／改书／加抽屉；' +
+          '<p class="hint lib-hint">点上面的抽屉芯片就是切到那只抽屉（只换当前查看与添加的抽屉，不会关掉别的抽屉）：「全部」列整本。往抽屉里装新组用「管理抽屉」，改名也在里面（自动保存）。「切换」模式下 TA 只按当前抽屉取卡；「同时」模式按勾上的几只一起抽（在哪只生效去「管理抽屉」里开关，点芯片不会关抽屉）。分组与卡都不搬家；长按分组可置顶／停用／改书／加抽屉；' +
           '列表排序（默认／名称／张数）与「跨组查重」在右上角 ⋯，导入导出也在 ⋯；' +
           '组里每张卡右边有「编辑」「删除」钮，点卡片本身也能改字／移出；长按卡片（桌面右键）直接进批量多选：' +
           '文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；' +
@@ -1704,6 +1774,7 @@
         if (newBtn) newBtn.addEventListener('click', function () { openDrawerNew(); });
         var wAllBtn = bodyEl.querySelector('#libDwWarnAll');
         if (wAllBtn) wAllBtn.addEventListener('click', function () {
+          resetTop = true;
           XZ.drawerUseAll(st.scope, dCid(st.scope));
           XZ.toast('已切回「全部」抽屉');
           paint();
@@ -1726,18 +1797,10 @@
           b.addEventListener('pointercancel', clearHold);
           b.addEventListener('click', function () {
             if (held) { held = false; return; }
-            var cfg = dCfg(st.scope);
-            var d = dById(st.scope, b.dataset.dw);
-            if (!d) return;
-            if (cfg.mode === 'switch') {
-              XZ.drawerActivate(st.scope, d.id, dCid(st.scope));
-            } else {
-              var r = XZ.drawerToggle(st.scope, d.id, dCid(st.scope));
-              if (r && r.ok === false && r.why === 'last') {
-                XZ.toast('同时使用至少要留一个抽屉');
-                return;
-              }
-            }
+            /* 点芯片＝切到这只抽屉（只切换当前，不关掉任何抽屉；同时模式下顺手点亮它）。 */
+            resetTop = true;   /* 先置：drawerSwitch 里的 touch 会同步触发一次 xz:data 重画 */
+            if (XZ.drawerSwitch) XZ.drawerSwitch(st.scope, b.dataset.dw, dCid(st.scope));
+            else XZ.drawerActivate(st.scope, b.dataset.dw, dCid(st.scope));
             paint();
           });
         });
@@ -1747,9 +1810,16 @@
            重排后浏览器的 scroll anchoring 会在布局时把 scrollTop 拉走，只补
            一帧会被它覆盖（实测 600 被压到 324）。 */
         fillThumbs(bodyEl);
-        var to = fromGroup ? listScroll : bodyEl.scrollTop;
+        var forceTop = resetTop;
+        resetTop = false;
+        var to = forceTop ? 0 : (fromGroup ? listScroll : bodyEl.scrollTop);
         fromGroup = false;
-        if (to) {
+        if (forceTop) {
+          /* 切换抽屉＝换了一份列表，从第一组看起；压住浏览器的 scroll anchoring。 */
+          bodyEl.scrollTop = 0;
+          requestAnimationFrame(function () { if (!st.gid) bodyEl.scrollTop = 0; });
+          setTimeout(function () { if (!st.gid) bodyEl.scrollTop = 0; }, 80);
+        } else if (to) {
           requestAnimationFrame(function () { bodyEl.scrollTop = to; });
           setTimeout(function () { bodyEl.scrollTop = to; }, 120);
         }
@@ -1764,13 +1834,20 @@
         XZ.sheet('新建抽屉',
           '<label class="field"><span>抽屉名字</span>' +
           '<input class="input" id="dwNewName" maxlength="12" value="新抽屉"></label>' +
-          '<p class="hint">只新建＝一只空抽屉：不会带上别的抽屉的卡，也不会改变现在正在用的抽屉；建完不勾任何东西也可以。</p>',
+          '<p class="hint">只新建＝一只空抽屉：不会带上别的抽屉的卡，也不会改变现在正在用的抽屉；「新建并挑内容」会直接切到这只新抽屉去装内容。</p>',
           function (bd) {
             var name = bd.querySelector('#dwNewName');
             var sheet = bd.closest('.sheet');
             function create(open) {
-              var d = XZ.drawerNew(scope, name.value.trim() || '新抽屉',
-                { cid: scope === 'own' ? libWho() : '' });
+              var cid = scope === 'own' ? libWho() : '';
+              var d = XZ.drawerNew(scope, name.value.trim() || '新抽屉', { cid: cid });
+              if (open) {
+                /* 「新建并挑内容」立刻切到这只（同时档顺手点亮）：不然挑完一关，
+                   列表还停在旧抽屉；同时档新抽屉没勾上＝装进去的内容 TA 抽不到。 */
+                resetTop = true;
+                if (XZ.drawerSwitch) XZ.drawerSwitch(scope, d.id, cid);
+                else XZ.drawerActivate(scope, d.id, cid);
+              }
               XZ.closeSheet();
               paint();
               if (open) openDrawerSet(d.id);
@@ -1798,13 +1875,18 @@
         if (!list.length) { openDrawerSet('all'); return; }
         if (list.length === 1) { openDrawerSet(list[0].id); return; }
         XZ.sheet('要改哪个抽屉',
-          '<p class="hint">挑一只抽屉，改它的名字、装什么内容。</p>' +
+          '<p class="hint">框里的字直接改就是改名（自动保存）；点「改内容」装整组或挑单卡。</p>' +
           list.map(function (d) {
-            return '<div class="row"><span class="k">' + XZ.esc(d.name) +
+            return '<div class="row lib-dwprow"><span class="k">' +
+              '<input class="input lib-dwrename" type="text" maxlength="12" data-dwren="' + XZ.esc(d.id) + '"' +
+              ' value="' + XZ.esc(d.name) + '" aria-label="抽屉名字">' +
               '<small>' + drawerMetaText(d) + '</small></span>' +
               '<button class="pbtn ghost" type="button" data-dwe="' + XZ.esc(d.id) + '">改内容</button></div>';
           }).join(''),
           function (bd) {
+            bd.querySelectorAll('[data-dwren]').forEach(function (inp) {
+              wireDrawerNameInput(inp, scope, inp.dataset.dwren);
+            });
             bd.querySelectorAll('[data-dwe]').forEach(function (b) {
               b.addEventListener('click', function () {
                 XZ.closeSheet();
@@ -1970,7 +2052,7 @@
           (isAll
             ? '<p class="hint">「全部」是固定抽屉：这本书里的卡都在里面，不能改名、不能删；其余抽屉可以自己装内容。</p>'
             : '<label class="field"><span>这个抽屉叫什么</span><input class="input" id="dwName" maxlength="12" value="' +
-              XZ.esc(d0.name) + '"></label>') +
+              XZ.esc(d0.name) + '"><small class="hint">改完自动保存；输入时上面的芯片名字会跟着变。</small></label>') +
           '<div class="row"><span class="k">这一本的抽屉怎么用<small>切换＝只用一个；同时＝勾上的几个一起用（「全部」＝整本）</small></span>' +
           modeHtml() + '</div>' +
           (isAll ? '' :
@@ -1982,11 +2064,12 @@
             '<button class="pbtn ghost" type="button" id="dwOn">开着</button></div>') +
           (isAll ? '' : '<p class="hint">勾整组，或展开「挑单卡」只拿某几张；两种可以混着来。卡仍留在原来的分组里。</p>' +
             '<div class="row"><span class="k">这只抽屉<small id="dwSum"></small></span></div>') +
-          (!isAll && !(d0.groups || []).length && !(d0.cards || []).length
-            ? '<p class="hint">这只现在还是空的：卡和分组不会从别处带进来，勾下面的组或挑单卡才会装东西。</p>'
-            : '') +
-          '<input class="input lib-dwq" id="dwGrpQ" type="search" placeholder="搜分组名" aria-label="搜分组名" autocomplete="off">' +
-          '<div id="dwGroups">' + groupsHtml() + '</div>' +
+          (isAll ? '' :
+            (!((d0.groups || []).length) && !((d0.cards || []).length)
+              ? '<p class="hint">这只现在还是空的：卡和分组不会从别处带进来，勾下面的组或挑单卡才会装东西。</p>'
+              : '') +
+            '<input class="input lib-dwq" id="dwGrpQ" type="search" placeholder="搜分组名" aria-label="搜分组名" autocomplete="off">' +
+            '<div id="dwGroups">' + groupsHtml() + '</div>') +
           (isAll ? '' :
             '<div class="row"><span class="k">这只抽屉的位置<small>抽屉条里的顺序；复制会连内容一起抄一份</small></span>' +
             '<span class="lib-mg-acts">' +
@@ -2001,17 +2084,13 @@
           function (bd) {
             if (!isAll) {
               var nameEl = bd.querySelector('#dwName');
-              nameEl.addEventListener('change', function () {
-                dSet(scope, id, { name: nameEl.value });
-                nameEl.value = (dById(scope, id) || {}).name || nameEl.value;
-              });
-              nameEl.addEventListener('keydown', function (e) {
-                if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nameEl.blur(); }
-              });
+              wireDrawerNameInput(nameEl, scope, id);
             }
             var box = bd.querySelector('#dwGroups');
-            /* 重画整张清单时把滚动位置带回来：勾整组、展开/收起都不至于跳回顶部。 */
+            /* 重画整张清单时把滚动位置带回来：勾整组、展开/收起都不至于跳回顶部。
+               「全部」抽屉没有装内容清单（盒不存在），直接跳过。 */
             function repaintGroups() {
+              if (!box) return;
               var top = bd.scrollTop;
               box.innerHTML = groupsHtml();
               bd.scrollTop = top;
@@ -2019,6 +2098,7 @@
             }
             /* 只把这一组的「单卡 N」改掉；不重画整张清单，滚动位置和焦点都不动。 */
             function syncPickLabel(gid) {
+              if (!box) return;
               var grp = box.querySelector('.lib-dwgrp[data-gid="' + gid + '"]');
               if (!grp) return;
               var b = grp.querySelector('[data-dwp]');
@@ -2081,7 +2161,7 @@
               var listEl = inp.parentNode ? inp.parentNode.querySelector('.lib-dwclist') : null;
               if (listEl) listEl.innerHTML = cardListHtml(g, inp.value);
             }
-            box.addEventListener('input', function (e) {
+            if (box) box.addEventListener('input', function (e) {
               var inp = e.target && e.target.closest ? e.target.closest('[data-cq]') : null;
               if (!inp) return;
               if (e.isComposing) {
@@ -2092,13 +2172,13 @@
               cqSeq++;
               applyCardSearch(inp);
             });
-            box.addEventListener('compositionend', function (e) {
+            if (box) box.addEventListener('compositionend', function (e) {
               var inp = e.target && e.target.closest ? e.target.closest('[data-cq]') : null;
               if (!inp) return;
               cqSeq++;
               applyCardSearch(inp);
             });
-            box.addEventListener('click', function (e) {
+            if (box) box.addEventListener('click', function (e) {
               var more = e.target.closest('[data-dwmore]');
               if (more) {
                 var mgid = more.dataset.dwmore;
@@ -2195,9 +2275,13 @@
                 var target = b.dataset.m;
                 if (dCfg(scope).mode === target) return;
                 if (target === 'together') {
-                  XZ.drawerActivate(scope, id, dCid(scope));
+                  resetTop = true;
                   dMode(scope, 'together');
+                  /* 以正在改的这只为准：切到同时后它保持当前并点亮，不因旧 lastTogether 里没有它就把它关掉。 */
+                  if (XZ.drawerSwitch) XZ.drawerSwitch(scope, id, dCid(scope));
+                  else XZ.drawerActivate(scope, id, dCid(scope));
                 } else {
+                  resetTop = true;
                   dMode(scope, 'switch');
                   XZ.drawerActivate(scope, id, dCid(scope));
                 }
@@ -2209,6 +2293,7 @@
             });
             var useBtn = bd.querySelector('#dwUse');
             if (useBtn) useBtn.addEventListener('click', function () {
+              resetTop = true;
               XZ.drawerActivate(scope, id, dCid(scope));
               paintModeRows();
               var fresh = dById(scope, id);
@@ -2216,7 +2301,9 @@
             });
             var onBtn = bd.querySelector('#dwOn');
             if (onBtn) onBtn.addEventListener('click', function () {
-              if (dCfg(scope).mode !== 'together') return;
+              var cc = dCfg(scope);
+              if (cc.mode !== 'together') return;
+              if (cc.active === id) resetTop = true;
               var r = XZ.drawerToggle(scope, id, dCid(scope));
               if (r && r.ok === false && r.why === 'last') {
                 XZ.toast('同时使用至少要留一个抽屉');
@@ -2267,7 +2354,9 @@
                 if (!yes) return;
                 var cur = now();
                 var snap = JSON.parse(JSON.stringify(cur));
-                var at = dCfg(scope).list.indexOf(cur);
+                var cfgDel = dCfg(scope);
+                var at = cfgDel.list.indexOf(cur);
+                if (cfgDel.active === id) resetTop = true;
                 dDel(scope, id);
                 XZ.closeSheet();
                 paint();

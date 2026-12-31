@@ -69,9 +69,13 @@ const SRC_STK = fs.readFileSync(path.join(ROOT, 'js/stickers.js'), 'utf8');
     /html\[data-glass="1"\] \.stk-panel \.stk\{[^}]*background-color: color-mix[^}]*\}/.test(CSS) &&
     !/html\[data-glass="1"\] \.stk-panel \.stk\{[^}]*backdrop-filter/.test(CSS));
   ok('emoji 格不再每格套 CSS filter（.stk.thing 无 filter）', !/\.stk\.thing\{[^}]*filter:/.test(CSS));
-  ok('真图取字节按代次分批（stkImgGen + MAX=6 + decoding=async）',
-    /var gen = \+\+stkImgGen, cursor = 0, inflight = 0, MAX = 6;/.test(srcCode) &&
-    /decoding="async" data-ref=/.test(SRC));
+  ok('真图取字节按代次分批（stkImgGen + MAX=4）+ 缩略图/窗口加载',
+    /var gen = \+\+stkImgGen/.test(srcCode) &&
+    /var queue = \[\], inflight = 0, MAX = 4;/.test(srcCode) &&
+    /stkThumbOf\(it\.ref, it\.key\)/.test(srcCode) &&
+    /stkImgIO = new IntersectionObserver/.test(srcCode) &&
+    !/decoding="async" data-ref=/.test(SRC) &&
+    /<img alt="" data-ref=/.test(SRC));
   const server = spawn('python', ['-m', 'http.server', String(PORT_HTTP), '--bind', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
   const errors = [];

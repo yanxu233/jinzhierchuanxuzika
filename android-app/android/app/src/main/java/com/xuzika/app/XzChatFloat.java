@@ -101,6 +101,10 @@ public final class XzChatFloat {
     private ImageView ballImg;
     private TextView ballTxt, ballBadge;
     private boolean collapsed = false;
+    /* App 回到前台时把浮窗从屏幕摘下、保留已加载好的聊天网页（2026-12-31，用户：
+       「APK 打开悬浮小框的速度很慢」）：以前回前台就 remove 掉整棵 WebView，
+       再切出去又从零加载一遍；现在只摘窗并 pause 网页，下次切出去直接贴回去，秒开。 */
+    private boolean parked = false;
     /* 小球通话态（2026-12-07，用户：「悬浮的小圆球里显示通话时长，点一下出现挂断/接听」）：
        球收着时通话不再把整扇聊天窗撑开——球底挂一枚计时小片；
        点一下球先摊出一张只讲这一通的小卡（接听/拒绝 或 展开/挂断），点空白回球。
@@ -361,25 +365,105 @@ public final class XzChatFloat {
     }
 
     /** payload: { cid, name, last, lines?, unread?, avatar?, night?, mode?, size?, safeTop? }。 */
-    static void show(Context c, String json) {
+    static boolean show(Context c, String json) {
         /* 原生小窗（画中画）开着时整个应用已经在系统小窗里，别再叠一层自制悬浮窗。 */
-        if (MainActivity.pipOn) { hide(c); return; }
-        if (json == null || json.trim().isEmpty()) { hide(c); return; }
+        if (MainActivity.pipOn) { hide(c); return false; }
+        if (json == null || json.trim().isEmpty()) { hide(c); return false; }
         try {
             JSONObject o = new JSONObject(json);
             String name = o.optString("name", "");
             String last = o.optString("last", "");
-            if (name.isEmpty() && last.isEmpty()) { hide(c); return; }
+            if (name.isEmpty() && last.isEmpty()) { hide(c); return false; }
             XzChatFloat f = get(c);
             if (f.apply(o)) {
                 try { f.prefs().edit().putString(KEY_LAST, json).apply(); } catch (Exception ignored) {}
+                return true;
             }
         } catch (Exception ignored) {}
+        return false;
+    }
+
+    /** 通知动作「小窗」/ 常驻控制条「小窗」：不拉主界面，直接把这一位落到悬浮聊天窗（2026-12-31）。 */
+    static boolean showFromNotification(Context c, String cid) {
+        if (cid == null || cid.isEmpty()) return false;
+        if (!canDraw(c)) return false;
+        String name = "", last = "", avatar = "", lock = "full";
+        boolean night = false;
+        try {
+            JSONObject p = XzNotifier.loadPayload(c, cid);
+            if (p != null) {
+                name = p.optString("title", "");
+                last = p.optString("body", "");
+                avatar = p.optString("avatar", "");
+                night = p.optBoolean("night", false);
+                lock = p.optString("lock", "full");
+            }
+        } catch (Throwable ignored) {}
+        if (name.isEmpty() && last.isEmpty()) {
+            try {
+                name = XzKeepAliveService.barName(c);
+                last = XzKeepAliveService.barLast(c);
+                night = XzKeepAliveService.barNight(c);
+            } catch (Throwable ignored) {}
+        }
+        if (name.isEmpty()) name = "TA";
+        return showFromBar(c, cid, name, last, avatar, night, lock);
+    }
+
+    private static boolean showFromBar(Context c, String cid, String name, String last,
+                                       String avatar, boolean night, String lock) {
+        try {
+            JSONObject o = new JSONObject();
+            /* 以上一次小窗的载荷当底（尺寸/位置/透明度/安全区沿用）；上一份的身份与
+               气泡整组清掉，只留当前这一位，别把旧联系人的消息串进来。 */
+            try {
+                String saved = c.getApplicationContext()
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST, "");
+                if (saved != null && !saved.isEmpty()) o = new JSONObject(saved);
+            } catch (Throwable ignored) {}
+            String[] drop = new String[]{"bubbles", "lines", "stickFav", "recents", "call", "speaker",
+                "typing", "watch", "breathe", "breatheLines", "nightInfo", "watchText"};
+            for (String k : drop) o.remove(k);
+            o.put("cid", cid);
+            o.put("name", name == null || name.isEmpty() ? "TA" : name);
+            o.put("last", last == null ? "" : last);
+            if (avatar != null && !avatar.isEmpty()) o.put("avatar", avatar);
+            o.put("night", night);
+            o.put("lock", lock == null || lock.isEmpty() ? "full" : lock);
+            o.put("mode", "chat");
+            o.put("typing", false);
+            o.put("unread", 0);
+            o.put("cue", false);
+            return show(c, o.toString());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     static void hide(Context c) {
         if (inst == null) return;
         inst.remove();
+    }
+
+    /** App 回到前台：只把浮窗从屏幕摘下来，不销毁网页（2026-12-31）。 */
+    static void park(Context c) {
+        if (inst == null) return;
+        inst.parkSelf();
+    }
+
+    private void parkSelf() {
+        if (parked) return;
+        if (root == null) return;
+        try { if (!collapsed) savePos(); } catch (Throwable ignored) {}
+        hideKbSoft();
+        hideMenu();
+        stopVoice();
+        stopCallTicker();
+        stopBallTicker();
+        stopBreatheHalo();
+        try { if (root.getParent() != null && wm != null) wm.removeView(root); } catch (Throwable ignored) {}
+        parked = true;
+        if (webView != null) { try { webView.onPause(); } catch (Throwable ignored) {} }
     }
 
     /** 清除全部数据时调（2026-12-24 红米 K70）：关窗并把原生手里这一份旧联系人、
@@ -455,6 +539,10 @@ public final class XzChatFloat {
            里就能看到是权限被系统收回，而不是版本坏了。 */
         if (!canDraw(ctx)) { noteSkip("没有悬浮窗权限（系统设置 → 显示在其他应用上层）"); return false; }
         clearSkip();
+        if (parked) {
+            parked = false;
+            if (webView != null) { try { webView.onResume(); } catch (Throwable ignored) {} }
+        }
         String nextMode = normMode(o.optString("mode", "chat"));
         String nextSize = o.optString("size", "medium");
         if (!"small".equals(nextSize) && !"large".equals(nextSize)) nextSize = "medium";
@@ -1399,6 +1487,24 @@ public final class XzChatFloat {
                 return true;
             } catch (Throwable e) { return false; }
         }
+        /* 浮窗页里的本机系统朗读（2026-12-31）：与主页面同一枚 XzTts，
+           念完回传 xz:tts-done 到浮窗网页。 */
+        @JavascriptInterface public boolean ttsAvailable() {
+            try { return XzTts.available(ctx); } catch (Throwable e) { return false; }
+        }
+        @JavascriptInterface public boolean ttsSpeak(final String text, final float rate) {
+            try {
+                return XzTts.speak(ctx, text, rate, () -> postToFloat(() -> {
+                    final WebView w = webView;
+                    if (w != null) {
+                        try { w.evaluateJavascript("try{document.dispatchEvent(new CustomEvent('xz:tts-done'))}catch(e){}", null); } catch (Throwable ignored) {}
+                    }
+                }));
+            } catch (Throwable e) { return false; }
+        }
+        @JavascriptInterface public void ttsStop() {
+            try { XzTts.stop(); } catch (Throwable ignored) {}
+        }
     }
 
     /** 请键盘：只给浮窗页真正点进输入框时用（网页 focusin → XZFloatNative.showKb）。
@@ -1528,8 +1634,10 @@ public final class XzChatFloat {
         } catch (Throwable ignored) {}
     }
 
-    /** 网页还没 ready 时垫在浮窗里的预览层（2026-12-20）：不再是一片灰底，
-        画最近一句＋「正在打开聊天…」，头栏浮在它上面。 */
+    /** 网页还没 ready 时垫在浮窗里的加载层（2026-12-20；2026-12-31 去掉旧消息预览）：
+        以前这里把上一条消息或通知正文画成一枚气泡，切人/来电时会露出对不上号的旧话
+        （用户：「和通知一样的讯息只剩一个『)』」「来电时却显示『给你寄了一封信』」）。
+        现在只留一句「正在打开聊天…」，头栏浮在它上面。 */
     private View buildWebLoadMask() {
         LinearLayout m = new LinearLayout(ctx);
         m.setOrientation(LinearLayout.VERTICAL);
@@ -1538,23 +1646,11 @@ public final class XzChatFloat {
         m.setBackground(paper(night ? 0xFF262626 : 0xFFF8F9F8, dp(18)));
         m.setClickable(true);
         m.setContentDescription("正在打开聊天");
-        if (currentLast != null && !currentLast.isEmpty()) {
-            TextView lv = new TextView(ctx);
-            lv.setText(currentLast);
-            lv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            lv.setTextColor(night ? 0xFFE0E0E0 : 0xFF333333);
-            lv.setGravity(Gravity.CENTER);
-            lv.setPadding(dp(14), dp(10), dp(14), dp(10));
-            lv.setBackground(paper(night ? 0xFF333333 : 0xFFFFFFFF, dp(14)));
-            m.addView(lv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
         TextView tip = new TextView(ctx);
         tip.setText("正在打开聊天…");
         tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         tip.setTextColor(night ? 0xFFA8A8A8 : 0xFF6B6B6B);
         tip.setGravity(Gravity.CENTER);
-        tip.setPadding(0, dp(10), 0, 0);
         m.addView(tip);
         return m;
     }
@@ -4070,6 +4166,7 @@ public final class XzChatFloat {
     }
 
     private void remove() {
+        parked = false;
         /* 收球时留活的那棵树（2026-12-08）：真关闭/换模式时一起清掉——窗口外的 WebView
            会继续跑网页的钟、也占着内存，不能就这么丢掉引用。 */
         if (keptRoot != null || keptLp != null) disposeKeptTree(keptRoot, keptLp);

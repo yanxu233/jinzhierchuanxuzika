@@ -164,19 +164,30 @@ function ok(name, cond, extra) {
     ok('四组都在', ['甲组一', '甲组二', '乙组一', '外组'].every(function (n) { return r.indexOf(n) >= 0; }), r.join('、'));
     ok('计数回到 5', (await catN()) === '5');
 
-    console.log('\n[4] 同时模式（甲＋乙）：首进全亮，放下全部与空的丙 = 并集，仍不含外组');
+    console.log('\n[4] 同时模式（甲＋乙）：点芯片只切换当前抽屉，不关掉任何抽屉；TA 取卡仍按并集');
     await ev(`document.querySelector('#libDwMode [data-m="together"]').click(); 1`);
-    /* 2026-12-27：同时模式是纯多选、首进全部点亮；点「全部」与空的丙放下，只留甲＋乙 */
-    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="all"]').click(); 1`);
-    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.c}"]').click(); 1`);
-    r = await rows();
-    ok('甲乙并集在列', ['甲组一', '甲组二', '乙组一'].every(function (n) { return r.indexOf(n) >= 0; }), r.join('、'));
-    ok('外组仍不出现', r.indexOf('外组') < 0);
-    ok('计数＝并集 4', (await catN()) === '4');
+    await sleep(350);
+    ok('进同时档：点甲屉芯片只切当前页签，列表换成甲屉的；所有抽屉仍都在同时用（没被关掉）',
+      await ev(`(function(){
+        var b = document.querySelector('#libDwList .lib-dw[data-dw="${ID.a}"]'); if(!b) return false; b.click(); return true;
+      })()`) === true);
+    await sleep(400);
+    {
+      const rr = await rows();
+      const useAll = await ev(`[].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]')).every(function(x){return x.classList.contains('use');})`);
+      const cur = await ev(`(function(){ var b=document.querySelector('#libDwList .lib-dw.on'); return b ? b.dataset.dw : ''; })()`);
+      ok('甲屉当前：甲组一／甲组二在列，外组不出现', useAll && cur === ID.a && rr.indexOf('甲组一') >= 0 && rr.indexOf('甲组二') >= 0 && rr.indexOf('外组') < 0, rr.join('、'));
+    }
+    ok('TA 取卡筛（drawerFilter）在同时档按 on 并集放行（含外组）',
+      await ev(`(function(){ var f = XZ.drawerFilter('c0'); var out = null; XZ.groups().forEach(function(g){ if(g.name==='外组') out = g; }); return !!(out && f(out) === true); })()`));
 
-    console.log('\n[5] 切回切换（落在乙屉）＋ 颜文字分类：空态写「在这个分类下还没有分组」');
+    console.log('\n[5] 切回切换档＋乙屉＋颜文字分类：空态写「在这个分类下还没有分组」');
     await ev(`document.querySelector('#libDwMode [data-m="switch"]').click(); 1`);
+    await sleep(350);
+    await ev(`document.querySelector('#libDwList .lib-dw[data-dw="${ID.b}"]').click(); 1`);
+    await sleep(350);
     await ev(`document.querySelector('#libCats button[data-c="颜文字"]').click(); 1`);
+    await sleep(350);
     const em1 = await emptyText();
     ok('分类空态点名抽屉', em1.indexOf('在这个分类下还没有分组') >= 0, em1);
     ok('颜文字计数 0', (await catN()) === '0');
@@ -184,14 +195,16 @@ function ok(name, cond, extra) {
 
     console.log('\n[6] 空抽屉（丙屉）：空态写「抽屉还是空的」');
     await ev(`document.querySelector('#libCats button[data-c="主字卡"]').click(); 1`);
+    await sleep(300);
     ok('点丙屉芯片', (await chip(ID.c)) === 'ok');
+    await sleep(300);
     const em2 = await emptyText();
     ok('空抽屉空态', em2.indexOf('抽屉还是空的') >= 0 && em2.indexOf('管理抽屉') >= 0, em2);
     ok('列表一行都没有', (await rows()).length === 0);
 
     console.log('\n[7] 页脚提示');
     const hint = await ev(`(function(){var e=document.querySelector('.lib-hint'); return e?e.textContent:'';})()`);
-    ok('提示写明列表跟着抽屉走', hint.indexOf('跟着抽屉走') >= 0, hint.slice(0, 40) + '…');
+    ok('提示写明点芯片只切换抽屉、不会关抽屉，改名在管理抽屉', hint.indexOf('点上面的抽屉芯片就是切到那只抽屉') >= 0 && hint.indexOf('不会关掉') >= 0 && hint.indexOf('改名也在里面') >= 0, hint.slice(0, 50) + '…');
 
     console.log('\n[8] 搜索三档：抽屉内默认，整本／三本互不干扰');
     /* 回到甲屉再搜：搜乙句（不在甲屉里）→ 空态指整本 → 跳整本命中 → 切三本 →

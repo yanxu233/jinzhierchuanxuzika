@@ -471,6 +471,12 @@
     '切换': 'Switch',
     '同时': 'Together',
     '新建抽屉': 'New drawer',
+    '要改哪个抽屉': 'Which drawer to edit',
+    '框里的字直接改就是改名（自动保存）；点「改内容」装整组或挑单卡。': 'Edit the name in the box to rename it (auto-saved); tap “Edit contents” to add whole groups or pick single cards.',
+    '改完自动保存；输入时上面的芯片名字会跟着变。': 'Saved automatically as you type; the chip name above updates too.',
+    '抽屉名字': 'Drawer name',
+    '当前抽屉': 'Current drawer',
+    '切到这只抽屉': 'Switch to this drawer',
     '抽屉 · 这一本怎么用': 'Drawer · how this book uses it',
     '列表排序': 'List order',
     '分组按什么顺序排': 'How groups are ordered',
@@ -508,8 +514,8 @@
     '组里点一句可改字／移出：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；组设置里还能整组换类。': 'Tap a card in a group to edit or move it: text cards can move between Main, Kaomoji, emoji and Poke, and the move panel can create a target group on the spot. Group settings can also re-type the whole group.',
 
     /* 字卡库列表底下的使用说明（整串键：改 view-cards 文案时两边一起改）。 */
-    '下面这份列表跟着抽屉走：切换模式只列正在用的那只抽屉装的分组，「全部」列整本。抽屉只决定 TA 从哪一叠里抽卡，分组与卡都不搬家；往抽屉里装新组用「管理抽屉」。长按分组可置顶／停用／改书／加抽屉；列表排序（默认／名称／张数）与「跨组查重」在右上角 ⋯，导入导出也在 ⋯；组里每张卡右边有「编辑」「删除」钮，点卡片本身也能改字／移出；长按卡片（桌面右键）直接进批量多选：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；组设置里还能整组换类。表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。':
-      'This list follows the drawer: switch mode shows only the groups in the active drawer, All shows the whole book. The drawer only decides which stack they draw from — groups and cards never move. Put new groups into a drawer with Manage drawers. Long-press a group to pin it, disable it, move it to another book or add a drawer. Sort the list (Default / Name / Cards) and Duplicates are under ⋯ at the top right, with import and export there too; each card in a group has Edit and Delete buttons on its right, and tapping the card itself can also edit or move it; long-press a card (right-click on desktop) to enter batch selection. Text cards can move between Main, Kaomoji, emoji and Poke, and the move panel can create a target group on the spot; group settings can re-type the whole group. Sticker, image and voice bytes live on this device, and Export cards under ⋯ writes them into the bundle so another machine can open them. Cards the contact sends in chat are drawn from here too: a message can join several existing cards, or use content cut from an existing card (split by punctuation like the cards listed under “revoked N cards”; in Normal call mode, long cards are cut to one sentence before landing in the chat, and the original card itself is untouched). To turn this off: turn off the Card library feature under Feature switches; to stop call truncation, switch this contact or the whole app to High-frequency call or Decor standby.',
+    '点上面的抽屉芯片就是切到那只抽屉（只换当前查看与添加的抽屉，不会关掉别的抽屉）：「全部」列整本。往抽屉里装新组用「管理抽屉」，改名也在里面（自动保存）。「切换」模式下 TA 只按当前抽屉取卡；「同时」模式按勾上的几只一起抽（在哪只生效去「管理抽屉」里开关，点芯片不会关抽屉）。分组与卡都不搬家；长按分组可置顶／停用／改书／加抽屉；列表排序（默认／名称／张数）与「跨组查重」在右上角 ⋯，导入导出也在 ⋯；组里每张卡右边有「编辑」「删除」钮，点卡片本身也能改字／移出；长按卡片（桌面右键）直接进批量多选：文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；组设置里还能整组换类。表情包／图片／语音的字节存在本机，⋯ 里的「导出字卡」会把字节一起写进包里，换机器也能带走。联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。':
+      'Tapping a drawer chip switches to that drawer (it only changes the drawer you are viewing and adding to; it never turns other drawers off), and All shows the whole book. Put new groups into a drawer with Manage drawers, where you can also rename it (auto-saved). In Switch mode TA draws only from the current drawer; in Together mode TA draws from the union of the checked drawers (set which ones are on under Manage drawers; tapping a chip never turns a drawer off). Groups and cards never move. Long-press a group to pin it, disable it, move it to another book or add a drawer. Sort the list (Default / Name / Cards) and Duplicates are under ⋯ at the top right, with import and export there too; each card in a group has Edit and Delete buttons on its right, and tapping the card itself can also edit or move it; long-press a card (right-click on desktop) to enter batch selection. Text cards can move between Main, Kaomoji, emoji and Poke, and the move panel can create a target group on the spot; group settings can re-type the whole group. Sticker, image and voice bytes live on this device, and Export cards under ⋯ writes them into the bundle so another machine can open them. Cards the contact sends in chat are drawn from here too: a message can join several existing cards, or use content cut from an existing card (split by punctuation like the cards listed under “revoked N cards”; in Normal call mode, long cards are cut to one sentence before landing in the chat, and the original card itself is untouched). To turn this off: turn off the Card library feature under Feature switches; to stop call truncation, switch this contact or the whole app to High-frequency call or Decor standby.',
 
     /* ---------- 语言面板 ---------- */
     '界面文字': 'Interface text',
@@ -1058,6 +1064,19 @@
     '页面挂起或关掉就收不到 · 要全天稳定请用安卓 APK': 'Suspending or closing the page stops delivery · use the Android APK for all-day reliability',
     '消息提醒 · APK 原生': 'Notifications · Native APK',
     '消息提醒 · 网页版': 'Notifications · Web',
+    /* 守护状态条 / 后台自测 / 7 天异常标（2027-01-01） */
+    '后台自测': 'Background self-test',
+    '点一下开始：切到别的应用等 30 秒再回来': 'Tap to start: switch to another app for 30 seconds, then come back',
+    '测 30 秒后台': 'Test 30s in background',
+    '重新开始测试': 'Restart test',
+    '再测一次': 'Test again',
+    '测试中：切到别的应用或锁屏等 30 秒，再回来点这里看结果': 'Testing: switch to another app or lock the screen for 30 seconds, then come back to see the result',
+    '读不到守护状态': 'Cannot read guard status',
+    '守护已关 · 点开设置': 'Guard off · tap to open settings',
+    'APK 服务未起 · 点开检查': 'APK service not running · tap to check',
+    '网页保活已关': 'Web keep-alive off',
+    '网页今日还没后台保活记录': 'No web background keep-alive recorded today',
+
 
     /* 站内字号 / 七项反馈（2026-12-31） */
     '站内字号': 'Interface font size',
@@ -1209,6 +1228,18 @@
     [/^绑给 (.+)$/, 'Bind to $1'],
     /* 消息提醒顶部今日统计条（2026-12-31） */
     [/^APK 原生 · 今日 (.+)$/, 'Native APK · today $1'],
-    [/^网页版 · 今日 (.+)$/, 'Web · today $1']
+    [/^网页版 · 今日 (.+)$/, 'Web · today $1'],
+    [/^漏拍 (\d+) 格$/, '$1 missed'],
+    [/^服务重启 (\d+) 次$/, 'Restarted $1×'],
+    [/^自愈 (\d+) 次$/, 'Self-revived $1×'],
+    [/^网页挂起 (\d+) 次$/, 'Page suspended $1×'],
+    [/^通过：离开 (\d+) 秒，后台记录到 (\d+) 秒(?: · (.+))?$/, 'Passed: away $1s, recorded $2s in background$3'],
+    [/^未通过：离开 (\d+) 秒，只记录到 (\d+) 秒(?: · (.+))?$/, 'Failed: away $1s, only recorded $2s$3'],
+    [/^APK 守候中 · 今日 (.+)$/, 'APK guarding · today $1'],
+    [/^APK 守候中$/, 'APK guarding'],
+    [/^APK 今日 (.+) · 服务未起$/, 'APK today $1 · service not running'],
+    [/^网页保活中 · 今日 (.+)$/, 'Web keep-alive on · today $1'],
+    [/^网页保活中$/, 'Web keep-alive on'],
+    [/^网页今日 (.+) · 后台未在播$/, 'Web today $1 · not playing in background'],
   ];
 })();

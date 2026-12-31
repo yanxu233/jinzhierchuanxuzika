@@ -66,7 +66,7 @@ function ok(name, cond, extra) {
   ok('长按菜单走 clipboardText + pasteInto',
     /XZ\.clipboardText\(\)[\s\S]{0,240}XZ\.pasteInto\(target, txt\)/.test(coreSrc));
   ok('clipboardText 认得浮窗桥 XZFloatNative.pasteText', /XZFloatNative[\s\S]{0,200}pasteText/.test(coreSrc));
-  ok('FloatWebBridge 有 pasteText()', /class FloatWebBridge[\s\S]{0,1600}JavascriptInterface public String pasteText\(\)/.test(fwSrc));
+  ok('FloatWebBridge 有 pasteText()', /class FloatWebBridge[\s\S]{0,3000}JavascriptInterface public String pasteText\(\)/.test(fwSrc));
   ok('浮窗那枚 paste 的白名单死规则也删了', !/\]\[data-act="paste"\]\{display:grid/.test(cssSrc));
   const fallback = fwSrc.slice(fwSrc.indexOf('input = new EditText(ctx);'), fwSrc.indexOf('input = new EditText(ctx);') + 1400);
   ok('简版浮窗输入框仍多行（不 setSingleLine(true)）', fallback.length > 300 &&
@@ -159,7 +159,7 @@ function ok(name, cond, extra) {
       return { open: !!p && !p.hidden, n: p ? p.children.length : 0,
                hasPaste: !!(p && p.querySelector('[data-act="paste"]')) };
     })()`);
-    ok('出厂「+」弹层打开、共六枚', pop && pop.open && pop.n === 6, JSON.stringify(pop));
+    ok('出厂「+」弹层打开、共八枚（原六枚＋拍一张／语音转文字）', pop && pop.open && pop.n === 8, JSON.stringify(pop));
     ok('那枚「粘贴文字」不在弹层里了', pop && pop.hasPaste === false);
     await ev(`(function(){ document.querySelector('#cxNavPop').hidden = true; return 1; })()`);
 

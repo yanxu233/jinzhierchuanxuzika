@@ -35996,3 +35996,76 @@ html body .lib-prev .im-row-own{height:24px;line-height:22px;margin-left:4px;pad
   .kp-topstat{padding:10px 11px;gap:6px}
   .kp-topstat b{font-size:12px}
 }
+
+/* ===================== v568 · 字卡库抽屉：芯片＝页签（点一下只切换，不关抽屉）· 改名框好改 =====================
+   用户：「切换不同抽屉的按钮很不方便，会直接把某一个抽屉的使用关闭。实际上我只是需要切换抽屉，
+   然后去里面添加字卡……而且无法设置不同抽屉的抽屉名字。」
+   ① 同时模式下芯片亮（.on）＝当前切到的抽屉；.use＝TA 同时在用的抽屉（带勾）；
+      没被选当前但在用的芯片只铺一层淡底，不抢当前页签。
+   ② 「管理抽屉」里给每只抽屉一行名字框（.lib-dwrename），输入即自动保存。 */
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.use:not(.on){
+  background-color:rgba(255,255,255,.66);
+  box-shadow:0 2px 8px rgba(20,20,24,.05),inset 0 0 0 1px rgba(20,20,24,.07);
+}
+html[data-theme="night"] body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.use:not(.on){
+  background-color:rgba(255,255,255,.11);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.use .lib-dwck{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:14px;height:14px;border-radius:50%;
+  background:var(--ink-fill);color:var(--paper);font-size:9px;font-style:normal;line-height:1;
+}
+html body[data-view="cards"] .view.lib .lib-dwbar .lib-dw.use .n{font-weight:600;color:var(--text)}
+html .lib-dwprow{align-items:center}
+html .lib-dwprow .k{flex:1 1 auto;min-width:0}
+html .lib-dwprow .lib-dwrename{
+  display:block;width:100%;height:36px;padding:0 10px;font-size:13px;border-radius:10px;
+}
+html .lib-dwprow .k small{display:block;margin-top:4px}
+
+/* ===================== v569 · 厂商后台限制一键直达（2027-01-01） =====================
+   消息提醒 → 后台保活 → 系统放行体检下面多一行「厂商后台限制」：三枚直达按钮
+   （自启动 / 后台弹窗 / 省电策略）——识别品牌后直接跳系统对应页。 */
+.kp-oem-row{flex-wrap:wrap;row-gap:6px}
+.kp-oem-row .k{flex:1 1 150px;min-width:0}
+.kp-oem-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+
+/* ===================== v569 · 守护状态条 / 后台自测 / 7 天异常标（2027-01-01） =====================
+   ① 侧边栏底栏上方一条 .dw-keepstat：不用进消息提醒也知道今天有没有在守；
+   ② 消息提醒保活卡「后台自测」按钮 + .kp-testres 结果条；
+   ③ 最近 7 天每天可带 .kp-week-marks 异常标签（漏拍/重启/自愈/网页挂起）。 */
+.dw-foot .dw-keepstat{
+  appearance:none;-webkit-appearance:none;display:flex;align-items:center;gap:7px;
+  width:100%;height:32px;margin:0 0 4px;padding:0 10px;cursor:pointer;text-align:left;
+  border-radius:12px;border:1px solid var(--edge-hair);background:var(--tint);
+  font-family:var(--f-sans);font-size:11px;color:var(--text-2);
+  -webkit-tap-highlight-color:transparent;
+}
+.dw-foot .dw-keepstat:active{background:var(--paper)}
+.dw-foot .dw-keepstat b{
+  flex:1;min-width:0;font-weight:600;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.dw-foot .dw-ks-dot{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--ink-fill)}
+.dw-foot .dw-keepstat.kp-st-warn .dw-ks-dot{background:transparent;border:1.5px solid var(--text-3)}
+.dw-foot .dw-keepstat.kp-st-off .dw-ks-dot{background:var(--text-4)}
+.dw-foot .dw-ks-go{flex:0 0 auto;font-size:13px;line-height:1;color:var(--text-4)}
+.kp-card .kp-testres{
+  margin:2px 0 6px;padding:8px 10px;border-radius:11px;
+  background:var(--tint);border:1px solid var(--edge-hair);
+  font-size:11.5px;line-height:1.55;color:var(--text-2);
+}
+.kp-card .kp-testres[hidden]{display:none}
+.kp-card .kp-testres.kp-ok{color:var(--text);border-color:var(--edge-strong)}
+.kp-card .kp-testres.kp-no{color:var(--text-2);border-style:dashed}
+.kp-card .kp-week-marks{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.kp-card .kp-week-marks i{
+  font-style:normal;font-size:10px;line-height:1.4;padding:1px 6px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--edge-hair);color:var(--text-2);white-space:nowrap;
+}
+.kp-card .kp-selftest-row .pbtn{white-space:nowrap}
+
+/* v569 补：底栏改成「状态条 + 图标一排」竖向两行，避免 100% 按钮在横排 flex 里把抽屉撑横溢 */
+.drawer .dw-foot{flex-direction:column;align-items:stretch;gap:6px}
+.drawer .dw-foot .dw-keepstat{width:100%}

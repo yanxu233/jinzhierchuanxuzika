@@ -8,7 +8,7 @@
      B. 切换档＋自定义抽屉（真实 UI）：点抽屉芯片→点「＋ 新建分组」→填名→建好，
         新组挂进当前抽屉、不进别的抽屉；返回列表能看见；抽屉筛放行该组。
      C. 切换档＋「全部」：新组不污染任何自定义抽屉。
-     D. 同时档：新组同时挂进勾上的几只抽屉。
+     D. 同时档：新组只挂进当前抽屉（不往同时用着的别只里乱塞）。
      E. 专属书：新组挂进「这一位」自己的抽屉，不串到别的联系人。
      F. 未绑定的专属组：不挂进任何人的抽屉（不误挂当前会话那位）。
      G. 零控制台异常。
@@ -236,20 +236,25 @@ function ok(name, cond, extra) {
     })()`));
     ok('「全部」下新建的组没被塞进自定义抽屉', allCase.inD1 === false && allCase.inD2 === false, JSON.stringify(allCase));
 
-    console.log('\n=== D. 同时档：新组挂进勾上的几只 ===');
+    console.log('\n=== D. 同时档：新组只挂进当前抽屉（不往同时在用的别只里乱塞） ===');
     const bothCase = JSON.parse(await ev(`(function(){
       XZ.drawerSetMode('public', 'together');
-      /* 首进同时＝所有抽屉点亮；点「全部」放下整本，只留两只自定义抽屉开着 */
+      /* 首进同时＝都点亮；放下「全部」，只留两只自定义开着 */
       XZ.drawerToggle('public', 'all');
+      /* 当前抽屉明确落在 d1（甲屉） */
+      XZ.drawerSwitch('public', ${JSON.stringify(ID.d1)});
       var g=XZ.newGroup({name:'同时新组', category:'主字卡', scope:'public'});
       XZ.touch();
       var d1=XZ.drawerById('public', ${JSON.stringify(ID.d1)});
       var d2=XZ.drawerById('public', ${JSON.stringify(ID.d2)});
-      return JSON.stringify({gid:g.id,
+      var cfg=XZ.drawerCfg('public');
+      return JSON.stringify({gid:g.id, active:cfg.active,
         inD1:(d1.groups||[]).indexOf(g.id)>=0, inD2:(d2.groups||[]).indexOf(g.id)>=0,
-        on: XZ.drawerCfg('public').list.filter(function(d){return d.on&&!d.all;}).length});
+        on: cfg.list.filter(function(d){return d.on&&!d.all;}).length});
     })()`));
-    ok('同时档：新组同时进两只开着的抽屉', bothCase.on === 2 && bothCase.inD1 === true && bothCase.inD2 === true, JSON.stringify(bothCase));
+    ok('同时档：新组只进当前抽屉（甲），不同时塞进乙',
+      bothCase.active === ID.d1 && bothCase.on === 2 &&
+      bothCase.inD1 === true && bothCase.inD2 === false, JSON.stringify(bothCase));
     await ev(`(function(){ XZ.drawerSetMode('public','switch'); XZ.drawerActivate('public','all'); XZ.touch(); return 1; })()`);
 
     console.log('\n=== E. 专属书：新组挂进这一位自己的抽屉 ===');

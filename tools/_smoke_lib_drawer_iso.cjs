@@ -74,7 +74,7 @@ function ok(name, cond, extra) {
     !/var fullAll =/.test(core) &&
     /XZ\.drawerAllOn = function/.test(core) &&
     /if \(onN <= 1\) return \{ ok: false, why: 'last' \};/.test(core) &&
-    /d\.on = !!\(last\.length \? last\.indexOf\(d\.id\) >= 0 : true\)/.test(core) &&
+    /d\.on = last\.length \? \(last\.indexOf\(d\.id\) >= 0 \|\| !!d\.on\) : true/.test(core) &&
     /id="libDwAllOn"/.test(src) && /XZ\.drawerAllOn\(st\.scope, dCid\(st\.scope\)\)/.test(src));
   ok('drawerMoveCardRef 同本判断（sameBook / scope）',
     /XZ\.drawerMoveCardRef = function[\s\S]{0,900}sameBook = scopeT === scope/.test(core));
@@ -532,46 +532,92 @@ function ok(name, cond, extra) {
     })()`);
     await ev(`document.querySelector('#libDwMode [data-m="together"]').click(); 1`);
     await sleep(450);
-    ok('UI 切到同时档：首进没 lastTogether → 全部＋两只自定义都点亮，出现「全选」钮，列表整本（5 张）',
-      await ev(`(function(){
+    {
+      const e2a = JSON.parse(await ev(`(function(){
         var chips = [].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]'));
-        var allOn = chips.length === 3 && chips.every(function(b){ return b.classList.contains('on'); });
-        var ct = document.querySelector('.lib-blist .lib-brow .ct');
-        var hd = document.querySelector('.lib-dw-sum');
-        return allOn && !!document.querySelector('#libDwAllOn') && !!ct &&
-          ct.textContent.replace(/\\s/g,'') === '5张' &&
-          !!hd && hd.textContent.indexOf('全部') >= 0;
+        var cfg = XZ.drawerCfg('mass');
+        return JSON.stringify({
+          n:chips.length,
+          classes:chips.map(function(b){return b.dataset.dw+':'+b.className;}),
+          onOnes:chips.filter(function(b){return b.classList.contains('on');}).map(function(b){return b.dataset.dw;}),
+          cfgMode:cfg.mode, cfgActive:cfg.active, on:cfg.list.map(function(d){return d.id+':'+d.on;}),
+          allOn:!!document.querySelector('#libDwAllOn'),
+          ct:(document.querySelector('.lib-blist .lib-brow .ct')||{}).textContent||'',
+          hd:(document.querySelector('.lib-dw-sum')||{}).textContent||''
+        });
       })()`));
-    ok('UI 全选状态点一只自定义芯片', await ev(`(function(){ var b=document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]'); if(!b) return false; b.click(); return true; })()`));
+      ok('UI 切到同时档：三只都算同时在用（.use），当前页签仍是刚才那只（只亮它），出现「全选」钮，列表只看当前抽屉',
+        e2a.n === 3 && e2a.classes.every(function(c){ return c.split(' ').indexOf('use') >= 0; }) && e2a.onOnes.length === 1 && e2a.onOnes[0] === dwId &&
+        e2a.allOn && e2a.ct.replace(/\s/g,'') === '2/5张' && e2a.hd.indexOf('同时用') >= 0, JSON.stringify(e2a));
+    }
+    ok('UI 同时档里点另一只自定义芯片＝切到它，绝不关掉任何抽屉', await ev(`(function(){
+      var b=document.querySelector('#libDwList .lib-dw[data-dw="'+Array.prototype.slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]')).filter(function(x){return x.dataset.dw!=='all' && x.dataset.dw!==${JSON.stringify('dwId')} && x.dataset.dw!==${JSON.stringify(dwId)};})[0].dataset.dw+'"]');
+      if(!b) return false; b.click(); return true;
+    })()`).catch(() => false));
     await sleep(450);
-    ok('UI 点自定义只是关掉它自己（全部仍亮；整本不受影响仍 5 张）',
+    ok('切过去后：三只仍全在同时用（没被关），当前页签换成新那只，列表变成那只的内容（M3 / 5）',
       await ev(`(function(){
-        var allB = document.querySelector('#libDwList .lib-dw[data-dw="all"]');
-        var one = document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]');
+        var cfg = XZ.drawerCfg('mass');
+        var chips = [].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]'));
+        var allUse = chips.length === 3 && chips.every(function(b){ return b.classList.contains('use'); });
+        var onOnes = chips.filter(function(b){ return b.classList.contains('on'); }).map(function(b){ return b.dataset.dw; });
         var ct = document.querySelector('.lib-blist .lib-brow .ct');
-        return allB && one && allB.classList.contains('on') && !one.classList.contains('on') &&
+        return cfg.list.every(function(d){ return d.on === true; }) &&
+          allUse && onOnes.length === 1 && onOnes[0] !== ${JSON.stringify(dwId)} && onOnes[0] !== 'all' &&
+          !!ct && ct.textContent.replace(/\\s/g,'') === '1/5张';
+      })()`));
+    ok('UI 点「全部」芯片：只切当前页签（列表整本 5 张），同时在用的三只一只不少',
+      await ev(`(function(){
+        var b = document.querySelector('#libDwList .lib-dw[data-dw="all"]');
+        if(!b) return false; b.click(); return true;
+      })()`));
+    await sleep(450);
+    ok('切到「全部」后：整本 5 张，三只仍全在 .use 里',
+      await ev(`(function(){
+        var cfg = XZ.drawerCfg('mass');
+        var chips = [].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]'));
+        var allUse = chips.length === 3 && chips.every(function(b){ return b.classList.contains('use'); });
+        var allOnTab = document.querySelector('#libDwList .lib-dw[data-dw="all"]').classList.contains('on');
+        var ct = document.querySelector('.lib-blist .lib-brow .ct');
+        return allUse && allOnTab && cfg.list.every(function(d){ return d.on === true; }) &&
           ct && ct.textContent.replace(/\\s/g,'') === '5张';
       })()`));
-    ok('UI 再点这只自定义开回来', await ev(`(function(){ var b=document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]'); if(!b) return false; b.click(); return true; })()`));
-    await sleep(450);
-    ok('UI 点「全部」芯片', await ev(`(function(){ var b=document.querySelector('#libDwList .lib-dw[data-dw="all"]'); if(!b) return false; b.click(); return true; })()`));
-    await sleep(450);
-    ok('UI 放下「全部」后：自定义仍亮、计数 3 / 5 张',
+    ok('同时模式里要关掉一只：点芯片不会关，走「管理抽屉 → 这只在同时模式里 开着/关着」',
       await ev(`(function(){
-        var allB = document.querySelector('#libDwList .lib-dw[data-dw="all"]');
-        var one = document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]');
-        var ct = document.querySelector('.lib-blist .lib-brow .ct');
-        return allB && one && !allB.classList.contains('on') && one.classList.contains('on') &&
-          ct && ct.textContent.replace(/\\s/g,'') === '3/5张';
+        var b=document.querySelector('#libDwList .lib-dw[data-dw="${dwId}"]'); if(!b) return false; b.click(); return true;
+      })()`));
+    await sleep(450);
+    ok('切到一卡屉，打开管理抽屉', await ev(`(function(){ var s=document.querySelector('#libDwSet'); if(!s) return false; s.click(); return true; })()`));
+    await sleep(350);
+    ok('设置面板有「这只在同时模式里」开着按钮', await ev(`!!document.querySelector('#dwOn') && document.querySelector('#dwOn').textContent === '开着'`));
+    ok('点一下「开着」→ 关着（只有这一只关掉，其它仍开着）', await ev(`(function(){
+      var b=document.querySelector('#dwOn'); if(!b) return false; b.click(); return true;
+    })()`));
+    await sleep(350);
+    ok('一卡屉 on=false、二卡屉与全部仍 on、按钮文字变「关着」',
+      await ev(`(function(){
+        var cfg = XZ.drawerCfg('mass');
+        var one = cfg.list.filter(function(d){ return d.id === ${JSON.stringify(dwId)}; })[0];
+        var others = cfg.list.filter(function(d){ return d.id !== ${JSON.stringify(dwId)}; });
+        return one.on === false && others.every(function(d){ return d.on === true; }) &&
+          document.querySelector('#dwOn').textContent === '关着';
+      })()`));
+    await ev(`XZ.closeSheet(); 1`);
+    await sleep(350);
+    ok('关掉当前页签那只后，当前页签自愈落到还开着的一只（不落在关掉的那只上）',
+      await ev(`(function(){
+        var cfg = XZ.drawerCfg('mass');
+        var cur = cfg.list.filter(function(d){ return d.id === cfg.active; })[0];
+        return !!cur && cur.on === true && cfg.active !== ${JSON.stringify(dwId)};
       })()`));
     ok('UI 点「全选」钮', await ev(`(function(){ var b=document.querySelector('#libDwAllOn'); if(!b) return false; b.click(); return true; })()`));
     await sleep(450);
-    ok('UI 点全选后：三只芯片全亮、列表回整本 5 张',
+    ok('点全选后：三只芯片全亮 .use、全部 on',
       await ev(`(function(){
         var chips = [].slice.call(document.querySelectorAll('#libDwList .lib-dw[data-dw]'));
-        var allOn = chips.length === 3 && chips.every(function(b){ return b.classList.contains('on'); });
-        var ct = document.querySelector('.lib-blist .lib-brow .ct');
-        return allOn && ct && ct.textContent.replace(/\\s/g,'') === '5张';
+        var allUse = chips.length === 3 && chips.every(function(b){ return b.classList.contains('use'); });
+        var cfg = XZ.drawerCfg('mass');
+        return allUse && cfg.list.every(function(d){ return d.on === true; });
       })()`));
     ok('复原切换档 + 一卡屉（供 F 段）', await ev(`(function(){
       var cfg = XZ.drawerCfg('mass');

@@ -14,6 +14,7 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.View;
@@ -134,6 +135,26 @@ public class XzWidgetProvider extends AppWidgetProvider {
         reply.putExtra(QuickReplyActivity.EXTRA_NIGHT, night);
         rv.setOnClickPendingIntent(R.id.widget_reply, PendingIntent.getActivity(ctx, code + 1, reply,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        /* 2026-12-31：小组件再加「窗」（不开主界面直接起悬浮小窗）与「拍」（拍一拍）。 */
+        boolean hasCid = cid != null && !cid.isEmpty();
+        rv.setViewVisibility(R.id.widget_float, hasCid ? View.VISIBLE : View.GONE);
+        rv.setViewVisibility(R.id.widget_poke, hasCid ? View.VISIBLE : View.GONE);
+        if (hasCid) {
+            int brFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) brFlags |= PendingIntent.FLAG_IMMUTABLE;
+            Intent fl = new Intent(ctx, XzQuickActionReceiver.class);
+            fl.setAction("com.xuzika.app.QUICK_ACTION");
+            fl.putExtra(XzNotifier.EXTRA_CID, cid);
+            fl.putExtra(XzNotifier.EXTRA_NID, 0);
+            fl.putExtra(XzNotifier.EXTRA_OP, XzNotifier.OP_FLOAT);
+            rv.setOnClickPendingIntent(R.id.widget_float, PendingIntent.getBroadcast(ctx, code + 2, fl, brFlags));
+            Intent pk = new Intent(ctx, XzQuickActionReceiver.class);
+            pk.setAction("com.xuzika.app.QUICK_ACTION");
+            pk.putExtra(XzNotifier.EXTRA_CID, cid);
+            pk.putExtra(XzNotifier.EXTRA_NID, 0);
+            pk.putExtra(XzNotifier.EXTRA_OP, XzNotifier.OP_POKE);
+            rv.setOnClickPendingIntent(R.id.widget_poke, PendingIntent.getBroadcast(ctx, code + 3, pk, brFlags));
+        }
         return rv;
     }
 

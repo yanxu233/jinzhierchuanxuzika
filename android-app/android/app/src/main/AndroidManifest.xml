@@ -48,6 +48,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+            <!-- 多图一次分享进来（2026-12-31）：一次最多接 12 张存进字卡库。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -98,6 +104,18 @@
             android:theme="@style/QuickCardTheme"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 下拉控制中心磁贴：点一下开半透明回话卡，回给最近这一位（2026-12-31）。 -->
+        <service
+            android:name=".XzQuickTileService"
+            android:label="回一句"
+            android:icon="@drawable/ic_stat_notify"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- 小组件配置页：添加时固定一位联系人，不随当前聊天变化。 -->
         <activity
             android:name=".WidgetConfigureActivity"
@@ -130,6 +148,12 @@
 
         <!-- 前台 Service：Android 14+（targetSdk 35）必须声明类型，否则 startForeground 直接抛异常。
              specialUse 是本地安装应用唯一能常驻的类型，不申请自启动、不互相拉起。 -->
+        <!-- 电台/环境音后台播放的媒体会话服务（2026-12-31）：前台媒体服务 + 锁屏控制条。 -->
+        <service
+            android:name=".XzAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <service
             android:name=".XzKeepAliveService"
             android:exported="false"
@@ -168,6 +192,8 @@
     <!-- 前台 Service 必需；Android 14+ 还要按类型再声明一条 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 安卓 14+ 媒体前台服务（电台后台播放的 MediaSession 控制条，2026-12-31） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- 通话悬浮小窗：TYPE_APPLICATION_OVERLAY 要这个权限，且是特殊权限——
          requestPermissions 弹不出来，只能跳 ACTION_MANAGE_OVERLAY_PERMISSION 让用户手动放行。
          没授权时整条降级（网页那枚小卡照旧、后台来电仍发普通通知），不崩不退化。 -->

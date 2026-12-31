@@ -35,6 +35,9 @@
        底栏这一排都是细线，它得一眼读成「放大/缩小」。 */
     expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 20h5v-5M4 4l5.4 5.4M20 20l-5.4-5.4"/></svg>',
     pic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="5" width="17.2" height="14" rx="2.4"/><circle cx="8.6" cy="10" r="1.5"/><path d="m4.6 17 4.6-4.4 3.4 3 3-2.6 4 3.6"/></svg>',
+    /* 原生功能排（2026-12-31）：拍一张（相机）与语音转文字（话筒＋声波）。 */
+    cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.4h3l1.3-2h7.4l1.3 2H20a1 1 0 0 1 1 1v8.2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.4a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.2" r="3.2"/></svg>',
+    speak: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path d="M18.6 4.2 20.4 3M19.5 8.4h2"/></svg>',
     /* 第一行左端的「+」（2026-11-18 照参考图）：两笔细线，跟话筒一个分量 */
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></svg>',
     face: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M8.8 10h.01M15.2 10h.01M8.4 14.6c.9 1.2 2.1 1.8 3.6 1.8s2.7-.6 3.6-1.8"/></svg>',
@@ -2312,6 +2315,115 @@
   var stkRowX = {};
   var stkRowKey = '';
 
+  /* ---------- 表情包面板真图：缩略图缓存（2026-12-31） ----------
+     用户（APK）：滑表情包会莫名其妙白屏，图不显示；其他机型也有。
+     病根不在一处：面板把整组几百张真图一次性全挂上 src——原图按聊天尺寸存
+     （导入的常是 500~1400px，一张解码后几 MB），还带 decoding="async"；
+     安卓 WebView / 移动浏览器滚动时解码内存一紧或异步解码被丢弃，格子就只剩
+     白底；并且 img 加载失败没有兜底，留下空白格谁也不管。
+     做法（只动表情面板的显示层，media.src 的原生 blob/字符串分路一字不动，
+     别把之前修好的小米/安卓 WebView 兼容性覆盖掉）：
+       ① 显示用小缩略图（≤256px，透明底 WebP/PNG）；原图本来就不大（≤288px）
+          就直接用原图（小动图也保住动画）；
+       ② 视口上下各 1.5 屏才挂 src，离屏立刻摘掉 src 释放解码位图；
+       ③ 加载失败先换回原图重试一次，再不行才标「图不在本机」；
+       ④ 取消 decoding="async"（改 sync），缩略图解码极快，滚动不再留白片刻。
+     没有 IntersectionObserver 的老内核退回一次全挂（仍走缩略图），不整片空白。 */
+  var STK_THUMB_PX = 256;
+  var STK_THUMB_SKIP_PX = 288;       /* 原图最长边不超过它就不缩，省一次画布 */
+  var stkThumbCache = Object.create(null);   /* refKey → 缩略图 dataURL */
+  var stkThumbJobs = Object.create(null);    /* refKey → Promise（并发去重） */
+  function stkRefKey(ref) {
+    if (ref.indexOf(XZ.IDB_PREFIX) === 0) return ref;
+    var n = ref.length, h = 2166136261;
+    var step = Math.max(1, Math.floor(n / 700));
+    for (var i = 0; i < n; i += step) {
+      h ^= ref.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'd:' + n + ':' + (h >>> 0).toString(36) + ':' + ref.slice(0, 24);
+  }
+  function stkCanvasInk(c) {
+    try {
+      var g = c.getContext('2d', { willReadFrequently: true }) || c.getContext('2d');
+      if (!g) return true;
+      var w = c.width, h = c.height;
+      if (!w || !h) return false;
+      var d = g.getImageData(0, 0, w, h).data;
+      var step = Math.max(1, Math.round(Math.sqrt((w * h) / 16000))) * 4;
+      for (var i = 3; i < d.length; i += step) {
+        if (d[i] > 2) return true;
+      }
+      return false;
+    } catch (e) { return true; }   /* 读不了像素（跨域/老内核）不误伤，按画出来了算 */
+  }
+  function stkThumbEncode(c) {
+    var out = '';
+    try { out = c.toDataURL('image/webp', 0.86); } catch (e) { out = ''; }
+    if (!out || out.indexOf('data:image/webp') !== 0) {
+      try { out = c.toDataURL('image/png'); } catch (e2) { out = ''; }
+    }
+    return out;
+  }
+  function stkThumbMake(src) {
+    return new Promise(function (res) {
+      if (!src) { res(null); return; }
+      if (/^data:image\/svg/i.test(src)) { res({ url: src, scaled: false }); return; }
+      var im = new Image();
+      var done = false;
+      function fin(v) {
+        if (done) return;
+        done = true;
+        im.onload = null; im.onerror = null;
+        res(v);
+      }
+      im.onload = function () {
+        var w = im.naturalWidth || im.width || 0, h = im.naturalHeight || im.height || 0;
+        if (!w || !h) { fin({ url: src, scaled: false }); return; }
+        if (Math.max(w, h) <= STK_THUMB_SKIP_PX) { fin({ url: src, scaled: false }); return; }
+        var k = Math.min(1, STK_THUMB_PX / Math.max(w, h));
+        var tw = Math.max(1, Math.round(w * k)), th = Math.max(1, Math.round(h * k));
+        try {
+          var c = document.createElement('canvas');
+          c.width = tw; c.height = th;
+          var g = null;
+          try { g = c.getContext('2d', { willReadFrequently: true }); } catch (e0) { g = null; }
+          if (!g) g = c.getContext('2d');
+          if (!g) { fin({ url: src, scaled: false }); return; }
+          try { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; } catch (e1) {}
+          g.drawImage(im, 0, 0, tw, th);
+          /* 个别安卓机型硬件画布会画出整张空白：画不出墨就退回原图，绝不交白缩略图 */
+          if (!stkCanvasInk(c)) { fin({ url: src, scaled: false }); return; }
+          var out = stkThumbEncode(c);
+          fin(out ? { url: out, scaled: true } : { url: src, scaled: false });
+        } catch (e2) { fin({ url: src, scaled: false }); }
+      };
+      im.onerror = function () { fin(null); };
+      try { im.src = src; } catch (e3) { fin(null); }
+    });
+  }
+  /* ref（idb: 钥匙或直接 data:/https: 地址）→ {url, scaled}；idb 字节仍走 XZ.media.src。 */
+  function stkThumbOf(ref, key) {
+    var ck = stkRefKey(ref);
+    if (stkThumbCache[ck]) return Promise.resolve({ url: stkThumbCache[ck], scaled: true });
+    if (stkThumbJobs[ck]) return stkThumbJobs[ck];
+    var job = Promise.resolve(key ? XZ.media.src(key) : ref).then(function (src) {
+      if (!src) return null;
+      return stkThumbMake(src).then(function (r) {
+        if (r && r.scaled && r.url) stkThumbCache[ck] = r.url;
+        return r;
+      });
+    });
+    stkThumbJobs[ck] = job.then(function (r) {
+      delete stkThumbJobs[ck];
+      return r;
+    }, function () {
+      delete stkThumbJobs[ck];
+      return null;
+    });
+    return stkThumbJobs[ck];
+  }
+
   /* ---------------- 看图灯箱（聊天页 / 转发详情 / 网页小窗共用） ----------------
      （2026-12-20，用户：「用户在聊天里发送的图片无法点击查看。放大」）
      原先只是一张按屏宽摆开的图：点开是点开了，却只有「看」没有「放大」——
@@ -2919,6 +3031,9 @@
            ⚠ 顺序不在这里写死：XZ.cxNavOrder() 是唯一真值。 */
         '<nav class="cx-nav cx-nav-pop" id="cxNavPop" hidden aria-label="功能栏">' +
         '<button type="button" data-act="pic" data-tip="发图片" aria-label="发送图片" title="发送图片">' + I.pic + '</button>' +
+        /* APK 原生能力（2026-12-31）：拍一张 / 语音转文字（没有原生桥时点了会提示） */
+        '<button type="button" data-act="camera" data-tip="拍一张" aria-label="拍一张" title="拍一张">' + I.cam + '</button>' +
+        '<button type="button" data-act="speech" data-tip="语音转文字" aria-label="语音转文字" title="语音转文字">' + I.speak + '</button>' +
         cxNavRowHTML(navOrder) +
         /* 「粘贴文字」那枚钮 2026-12-03 按用户口径撤场（「粘贴功能是手机键盘自带的，
            不需要专门设计一个功能」）：弹出层回到出厂五枚（图片 ＋ 抽字卡/商场/外卖/
@@ -4061,6 +4176,7 @@
         /* 面板刚搬进纸卡、这一拍才量得到高度：把上次翻到的位置补上（重画那一下
            还是 0 高，paintStickers 里那一次接不上）。 */
         try { stkScrollRestore(); } catch (e) {}
+        if (stkImgKick) { try { stkImgKick(); } catch (e1) {} }
         bigPadState();
         if (XZ.haptic) XZ.haptic(4);
       }
@@ -4154,6 +4270,56 @@
           }
         });
       }
+      /* 原生拍照 / 语音转文字（2026-12-31）：结果分别经 XZ.onNativePhoto / XZ.onNativeSpeech 回来；
+         照片落 IDB 后进附件条（与相册选图同一条「先插入、点发送才寄出」流程）。 */
+      var speechBusy = false;
+      function nativePhotoIn(dataUrl) {
+        if (!dataUrl) return;
+        XZ.media.putData(dataUrl).then(function (r) {
+          addAttach({ k: r && r.key ? r.key : '', in: r && r.key ? '' : dataUrl, big: true, cat: '图片', book: 'public' });
+          var inp = (bigPadEl && !bigPadEl.hidden && bigInpEl) ? bigInpEl : root.querySelector('#cxInput');
+          if (inp) inp.focus();
+          if (XZ.toast) XZ.toast('照片已插入，点发送寄出');
+        }, function () { if (XZ.toast) XZ.toast('这张照片读不出来'); });
+      }
+      XZ.onNativePhoto = nativePhotoIn;
+      XZ.onNativeSpeech = function (text, ok, err) {
+        speechBusy = false;
+        var t = String(text || '').replace(/\s+/g, ' ').trim();
+        if (!ok || !t) {
+          if (XZ.toast) XZ.toast(ok ? '没听清，再说一次' : '语音识别没成功，再试一次');
+          return;
+        }
+        var inp = (bigPadEl && !bigPadEl.hidden && bigInpEl) ? bigInpEl : root.querySelector('#cxInput');
+        if (!inp) return;
+        var v = String(inp.value || '');
+        inp.value = v && !/\s$/.test(v) ? v + t : v + t;
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.focus();
+        if (XZ.toast) XZ.toast('已转成文字');
+      };
+      var popCam = root.querySelector('#cxNavPop [data-act="camera"]');
+      if (popCam) popCam.addEventListener('click', function () {
+        if (XZ.floatPage && XZ.floatPage() && window.XZFloatNative && XZFloatNative.pickImage) {
+          try { XZFloatNative.pickImage(); return; } catch (e) {}
+        }
+        if (!XZ.native || !XZ.native.takePhoto) { if (XZ.toast) XZ.toast('这台设备不支持拍照发图'); return; }
+        hidePanels();
+        XZ.native.takePhoto();
+      });
+      var popSpeech = root.querySelector('#cxNavPop [data-act="speech"]');
+      if (popSpeech) popSpeech.addEventListener('click', function () {
+        if (XZ.floatPage && XZ.floatPage()) { if (XZ.toast) XZ.toast('小窗里请用输入法自带的语音输入'); return; }
+        if (!XZ.native || !XZ.native.speechAvailable || !XZ.native.speechAvailable()) {
+          if (XZ.toast) XZ.toast('这台设备没有可用的语音识别');
+          return;
+        }
+        hidePanels();
+        speechBusy = true;
+        if (XZ.toast) XZ.toast('请说话…');
+        XZ.native.speechStart();
+      });
       /* 弹出行最左那枚图片：跟第一行「+」同一条插入流程（先攒附件、点发送才寄出）。 */
       bindNavAct('pic', function () {
         /* 系统浮窗页（2026-12-02）：相册归前台 Activity，交原生 QuickReplyActivity；
@@ -5721,6 +5887,10 @@
           el.hidden = true;
           el.innerHTML = '';
         });
+        /* 面板内容清掉了：把上一屏的表情图观察器一起收掉，别让它攥着已脱离文档的节点。 */
+        if (stkImgIO) { try { stkImgIO.disconnect(); } catch (e0) {} stkImgIO = null; }
+        stkImgKick = null;
+        stkImgGen++;
         gripPaint(false);
         markNav('sticker', false);
         markNav('cards', false);
@@ -8135,6 +8305,10 @@
       /* 表情面板真图取字节的代次（2026-12-24）：每次 paintStickers 加一，
          上一屏还在排队的 IDB 读取/回填一律作废，别往已经不在文档里的 <img> 上写。 */
       var stkImgGen = 0;
+      /* 表情面板真图观察器 / 展开后补量的一脚（2026-12-31）：视口附近才挂图、
+         离屏摘掉，见文件上部「表情包面板真图：缩略图缓存」。 */
+      var stkImgIO = null;
+      var stkImgKick = null;
       /* 拍一拍面板记住上次停在哪一本、哪一组（跟 stk 同一条规矩）；
          mng/mgGid＝「我的」本册管理器的开合与展开的组（stk.mng/mgGid 同形）。 */
       var poke = { book: 'public', gid: '', mng: false, mgGid: '' };
@@ -8254,6 +8428,7 @@
         /* 正文同理（2026-12-06）：画的那一拍还 hidden，scrollHeight 是 0，
            滚不回上次翻到的位置——展开之后在这儿补一次。 */
         stkScrollRestore();
+        if (stkImgKick) { try { stkImgKick(); } catch (e0) {} }
         markNav('sticker', true);
         bottom();
       }
@@ -8388,7 +8563,7 @@
             var pic = g.cat === '表情包' || g.cat === '图片';
             html += '<div class="stk-my-cards">' + g.list.map(function (c) {
               if (pic) {
-                return '<span class="stk-my-c"><img alt="" decoding="async" data-ref="' + XZ.esc(c) + '">' +
+                return '<span class="stk-my-c"><img alt="" data-ref="' + XZ.esc(c) + '">' +
                   '<button type="button" class="stk-my-x" data-mydel="' + g.id + '" data-myc="' + XZ.esc(c) + '" aria-label="删除这张">×</button></span>';
               }
               return '<span class="stk-my-c t"><span class="stk-my-tx">' + XZ.esc(c) + '</span>' +
@@ -8641,7 +8816,7 @@
                   return '<button class="stk p" type="button" data-pic="' + XZ.esc(r.t) + '"' +
                     ' data-kind="sticker" data-fcat="' + XZ.esc(r.cat) + '" data-fbook="' +
                     XZ.esc(bk) + '">' +
-                    '<img alt="" decoding="async" data-ref="' + XZ.esc(r.t) + '"></button>';
+                    '<img alt="" data-ref="' + XZ.esc(r.t) + '"></button>';
                 }
                 return '<button class="stk' + (sThing ? ' thing' : '') + '" type="button" data-t="' +
                   XZ.esc(r.t) + '" data-fcat="' + XZ.esc(r.cat) + '" data-fbook="' +
@@ -8736,7 +8911,7 @@
                 return '<button class="stk p" type="button" data-pic="' + XZ.esc(t) + '"' +
                   ' data-kind="' + (cur.cat === '图片' ? 'image' : 'sticker') + '"' +
                   ' data-fcat="' + XZ.esc(cur.cat) + '" data-fbook="' + XZ.esc(cur.scope || 'public') + '">' +
-                  '<img alt="" decoding="async" data-ref="' + XZ.esc(t) + '"></button>';
+                  '<img alt="" data-ref="' + XZ.esc(t) + '"></button>';
               }
               return '<button class="stk' + (thing ? ' thing' : '') + '" type="button" data-t="' + XZ.esc(t) +
                 '" data-fcat="' + XZ.esc(cur.cat) + '" data-fbook="' + XZ.esc(cur.scope || 'public') + '">' +
@@ -8809,33 +8984,72 @@
         stkRowKey = rowKeyNow;
 
         /* 真图的地址要从本机取回来；本机字节不在了别留一只空框（2026-11-30）。
-           2026-12-24：IDB 读取改成并发 6 条的小池子，别一开面板把几十上百张图
-           的读取＋解码全挤在同一拍（用户报「打开表情包页面会卡顿」）。 */
+           2026-12-31：改成缩略图 ＋ 视口窗口加载（详见文件上部「表情包面板真图」）：
+           只给视口上下各 1.5 屏的格子挂 src，离屏摘掉释放解码位图；真图按 ≤256px
+           缩略图显示，原图本就不大才用原图；加载失败换原图重试一次再不济标缺失。
+           ⚠ 别再改回「整组几百张一次性全挂原图 + decoding=async」——那就是白格的根。 */
         function markStkMissing(img) {
           var btn = img.parentNode;
           if (btn && btn.classList) btn.classList.add('is-missing');
         }
         (function fillStkImgs() {
-          var queue = [];
+          if (stkImgIO) { try { stkImgIO.disconnect(); } catch (e0) {} stkImgIO = null; }
+          stkImgKick = null;
+          var gen = ++stkImgGen;
+          var body = p.querySelector('.stk-body');
+          var items = [];
+          function setStkSrc(it, u) {
+            var img = it.img;
+            if (!img || !img.isConnected || !u) return;
+            if (img.getAttribute('src') === u) return;
+            try { img.setAttribute('decoding', 'sync'); } catch (e0) {}
+            img.src = u;
+          }
+          function stkOriginalOf(it) {
+            if (it.key) return XZ.media.src(it.key).catch(function () { return ''; });
+            return /^(data:|https?:)/i.test(it.ref) ? Promise.resolve(it.ref) : Promise.resolve('');
+          }
           p.querySelectorAll('img[data-ref]').forEach(function (img) {
             var ref = img.getAttribute('data-ref');
             if (!ref) return;
-            if (/^(data:|https?:)/i.test(ref)) { img.src = ref; if (XZ.media && XZ.media.armImg) XZ.media.armImg(img); return; }
-            if (ref.indexOf(XZ.IDB_PREFIX) === 0) queue.push({ img: img, key: ref.slice(XZ.IDB_PREFIX.length) });
-            else markStkMissing(img);
+            var key = '';
+            if (ref.indexOf(XZ.IDB_PREFIX) === 0) key = ref.slice(XZ.IDB_PREFIX.length);
+            else if (!/^(data:|https?:)/i.test(ref)) { markStkMissing(img); return; }
+            var it = { img: img, ref: ref, key: key, url: '', want: false, queued: false, retried: false, idx: items.length };
+            items.push(it);
+            img.__xzStkIt = it;
+            /* 图挂上后真出错（缩略图坏/解码失败）：先换回原图重试一次，还不行才标缺失。
+               以前没有这条监听，坏图/解码失败只剩一只白格，跟「没加载」分不清。 */
+            img.addEventListener('error', function () {
+              if (gen !== stkImgGen || !img.getAttribute('src')) return;
+              if (it.retried) { markStkMissing(img); return; }
+              it.retried = true;
+              it.url = '';
+              stkOriginalOf(it).then(function (u) {
+                if (gen !== stkImgGen || !it.img.isConnected || !it.want) return;
+                if (u) { it.url = u; setStkSrc(it, u); }
+                else markStkMissing(it.img);
+              });
+            });
           });
-          if (!queue.length) return;
-          var gen = ++stkImgGen, cursor = 0, inflight = 0, MAX = 6;
+          if (!items.length) return;
+          var queue = [], inflight = 0, MAX = 4;
           function pump() {
-            while (gen === stkImgGen && inflight < MAX && cursor < queue.length) {
-              var it = queue[cursor++];
-              if (!it.img.isConnected) continue;
+            while (gen === stkImgGen && inflight < MAX && queue.length) {
+              var it = queue.shift();
+              it.queued = false;
+              if (!it.want || !it.img.isConnected || it.url) {
+                if (it.want && it.url && it.img.isConnected) setStkSrc(it, it.url);
+                continue;
+              }
               inflight++;
               (function (it) {
                 function done() { inflight--; if (gen === stkImgGen) pump(); }
-                XZ.media.src(it.key).then(function (u) {
+                stkThumbOf(it.ref, it.key).then(function (r) {
                   if (gen !== stkImgGen) { done(); return; }
-                  if (it.img.isConnected) { if (u) it.img.src = u; else markStkMissing(it.img); }
+                  if (!r || !r.url) { markStkMissing(it.img); done(); return; }
+                  it.url = r.url;
+                  if (it.want && it.img.isConnected) setStkSrc(it, r.url);
                   done();
                 }).catch(function () {
                   if (gen === stkImgGen && it.img.isConnected) markStkMissing(it.img);
@@ -8844,7 +9058,64 @@
               })(it);
             }
           }
-          pump();
+          function loadOne(it) {
+            if (!it || !it.want) return;
+            if (it.url) { if (it.img.isConnected) setStkSrc(it, it.url); return; }
+            if (it.queued) return;
+            it.queued = true;
+            queue.push(it);
+            pump();
+          }
+          function releaseOne(it) {
+            var img = it.img;
+            if (!img) return;
+            if (!img.getAttribute('src')) return;
+            try { img.removeAttribute('src'); } catch (e0) { try { img.src = ''; } catch (e1) {} }
+          }
+          if (typeof IntersectionObserver === 'function' && body) {
+            var io = stkImgIO = new IntersectionObserver(function (ents) {
+              if (gen !== stkImgGen) return;
+              /* 可见的按 DOM 顺序先排；同一批进池子时先来先出，先看见的先显示。 */
+              var list = ents.slice().sort(function (a, b) {
+                var ai = a.target && a.target.__xzStkIt ? a.target.__xzStkIt.idx : 0;
+                var bi = b.target && b.target.__xzStkIt ? b.target.__xzStkIt.idx : 0;
+                return ai - bi;
+              });
+              list.forEach(function (en) {
+                var it = en.target && en.target.__xzStkIt;
+                if (!it) return;
+                if (en.isIntersecting) { it.want = true; loadOne(it); }
+                else { it.want = false; releaseOne(it); }
+              });
+            }, { root: body, rootMargin: '150% 0px', threshold: 0 });
+            items.forEach(function (it) { io.observe(it.img); });
+          } else {
+            /* 没有 IntersectionObserver 的老内核：退回一次全挂（仍走缩略图，
+               解码内存比原图小一个量级），别让老设备整片空白。 */
+            items.forEach(function (it) { it.want = true; loadOne(it); });
+          }
+          /* 面板刚展开/滚回原位时补量一遍：画的那一拍还 hidden，IO 量不到交叉；
+             个别 WebView 对 hidden→visible 的 IO 回调也慢半拍。 */
+          stkImgKick = function () {
+            if (gen !== stkImgGen || !body || !body.isConnected || !body.clientHeight) return false;
+            var br = body.getBoundingClientRect();
+            var h = body.clientHeight;
+            var top = br.top - h * 1.5, bottom = br.bottom + h * 1.5;
+            var any = false;
+            items.forEach(function (it) {
+              if (it.want) { any = true; return; }
+              if (!it.img.isConnected) return;
+              var r = it.img.getBoundingClientRect();
+              if (r.bottom >= top && r.top <= bottom) {
+                it.want = true;
+                loadOne(it);
+                any = true;
+              }
+            });
+            return any;
+          };
+          /* 已经露着（切书/切类/连点重画）就当场量一次；还 hidden 的等展开补。 */
+          if (!p.hidden) stkImgKick();
         })();
         p.querySelectorAll('[data-book]').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -9101,6 +9372,7 @@
         stkKey = stkScrollKey();
         /* 滚回这一屏上次停在的地方（刚展开、量不出高时 toggleStickers 会再补一次）。 */
         if (!p.hidden) stkScrollRestore();
+        if (!p.hidden && stkImgKick) { try { stkImgKick(); } catch (e0) {} }
         /* 这一拍停在哪儿，下一次进聊天页从这儿接上（见文件头的 stkMemo）。 */
         stkMemo.book = stk.book;
         stkMemo.cat = stk.cat;

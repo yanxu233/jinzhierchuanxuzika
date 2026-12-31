@@ -521,25 +521,31 @@
   function bindLifecycle() {
     if (lifecycleBound) return;
     lifecycleBound = true;
+    function kpTestHook(hidden) {
+      try {
+        if (hidden) { if (XZ.keepTestOnHidden) XZ.keepTestOnHidden(); }
+        else { if (XZ.keepTestOnVisible) XZ.keepTestOnVisible(); }
+      } catch (e) {}
+    }
     document.addEventListener('visibilitychange', function () {
-      if (!armed || !keepOn()) return;
-      if (document.hidden) play(); else stopAudio();
+      if (armed && keepOn()) { if (document.hidden) play(); else stopAudio(); }
+      kpTestHook(!!document.hidden);
     });
     window.addEventListener('pageshow', function () {
-      if (!armed || !keepOn()) return;
-      if (hiddenNow()) enterBackground(); else enterForeground();
+      if (armed && keepOn()) { if (hiddenNow()) enterBackground(); else enterForeground(); }
+      kpTestHook(hiddenNow());
     });
     document.addEventListener('freeze', function () {
-      if (!armed || !keepOn()) return;
-      if (hiddenNow()) enterBackground();
+      if (armed && keepOn()) { if (hiddenNow()) enterBackground(); }
+      kpTestHook(true);
     });
     document.addEventListener('resume', function () {
-      if (!armed || !keepOn()) return;
-      if (hiddenNow()) enterBackground(); else enterForeground();
+      if (armed && keepOn()) { if (hiddenNow()) enterBackground(); else enterForeground(); }
+      kpTestHook(hiddenNow());
     });
     window.addEventListener('focus', function () {
-      if (!armed || !keepOn()) return;
-      if (!hiddenNow()) enterForeground();
+      if (armed && keepOn()) { if (!hiddenNow()) enterForeground(); }
+      if (!hiddenNow()) kpTestHook(false);
     });
     /* 关页 / 切走：把当前段尾落到真实时刻再走（APK 服务还在就继续开着，网页就收住）。 */
     window.addEventListener('pagehide', function () {
@@ -616,6 +622,69 @@
       if (merged.length > LOG_MAX_SEGS) merged = merged.slice(-LOG_MAX_SEGS);
       days[day] = merged;
     });
+    if (root.marks && typeof root.marks === 'object' && !Array.isArray(root.marks)) {
+      Object.keys(root.marks).forEach(function (day) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < cutoff) delete root.marks[day];
+      });
+    }
+  }
+  function logMark(root, day, key, n, add) {
+    if (!day) return;
+    if (!root.marks || typeof root.marks !== 'object' || Array.isArray(root.marks)) root.marks = {};
+    var m = root.marks[day];
+    if (!m || typeof m !== 'object' || Array.isArray(m)) m = root.marks[day] = {};
+    var cur = Number(m[key]) || 0;
+    m[key] = add ? (cur + (Number(n) || 0)) : Math.max(cur, Number(n) || 0);
+  }
+  function logSnap(root) {
+    try { return JSON.stringify({ d: root.days, m: root.marks || null, s: root.sinceSeen || 0, r: root.reviveSeen || 0 }); }
+    catch (e) { return ''; }
+  }
+  /* 把原生端独立记的近 7 天区间、心跳漏拍、自愈次数并进 JS 账（区间由 logClean 去重合并）。 */
+  function logMergeNative(root, now) {
+    if (!root || !XZ.native || !XZ.native.keepAvailable || !XZ.native.keepHealth) return;
+    var h = null;
+    try { h = XZ.native.keepHealth(); } catch (e) { return; }
+    if (!h || typeof h !== 'object') return;
+    var raw = h.nativeLog;
+    if (raw && typeof raw === 'string') {
+      try {
+        var obj = JSON.parse(raw);
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+          Object.keys(obj).forEach(function (day) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Array.isArray(obj[day])) return;
+            var arr = root.days[day] || (root.days[day] = []);
+            obj[day].forEach(function (pair) {
+              if (!Array.isArray(pair) || pair.length < 2) return;
+              var a = Number(pair[0]), b = Number(pair[1]);
+              if (!isFinite(a) || !isFinite(b) || a <= 0 || b < a) return;
+              arr.push({ a: a, b: b, k: 'apk', o: 0 });
+            });
+          });
+        }
+      } catch (e) {}
+    }
+    if (h.tickHistory) {
+      var ticks = String(h.tickHistory).split(',').map(Number)
+        .filter(function (t) { return isFinite(t) && t > 0 && t <= now + 60000; })
+        .sort(function (a, b) { return a - b; });
+      var byDay = {};
+      for (var i = 1; i < ticks.length; i++) {
+        var gap = ticks[i] - ticks[i - 1];
+        if (gap > 30 * 60000 && gap <= 4 * 3600000) {
+          var miss = Math.max(1, Math.floor(gap / 900000) - 1);
+          var dk = logDayKey(ticks[i]);
+          byDay[dk] = (byDay[dk] || 0) + miss;
+        }
+      }
+      Object.keys(byDay).forEach(function (dk) { logMark(root, dk, 'misses', byDay[dk], false); });
+    }
+    var rv = Number(h.lastRevive) || 0;
+    var rvSeen = Number(root.reviveSeen) || 0;
+    if (rv > 0) {
+      if (rvSeen > 0 && rv > rvSeen + 1000) logMark(root, logDayKey(rv), 'revives', 1, true);
+      root.reviveSeen = Math.max(rvSeen, rv);
+    }
   }
   /* 这一刻该记成哪一种保活：APK＝原生前台服务真在跑；网页＝切后台且音频真的在播。 */
   function logKindNow() {
@@ -640,27 +709,45 @@
     now = now || Date.now();
     var root = logRoot(true);
     if (!root) return false;
-    var before = JSON.stringify(root.days);
+    var before = logSnap(root);
+    logMergeNative(root, now);
     logClean(root, now);
     var today = logDayKey(now), todayStart = logDayStart(now);
     var kind = (forced === undefined) ? logKindNow() : forced;
     var since = kind === 'apk' ? logApkSince() : 0;
+    if (kind === 'apk' && since > 0) {
+      var seenS = Number(root.sinceSeen) || 0;
+      if (seenS > 0 && Math.abs(seenS - since) > 1000) logMark(root, logDayKey(since), 'restarts', 1, true);
+      if (seenS !== since) root.sinceSeen = since;
+    }
     var open = null;
     Object.keys(root.days).forEach(function (day) {
       var arr = root.days[day];
       for (var i = 0; i < arr.length; i++) {
         var s = arr[i];
         if (!s.o) continue;
-        if (!kind || s.k !== kind) { s.o = 0; continue; }
+        if (!kind || s.k !== kind) {
+          /* 用户主动关掉保活 / 回前台停音频：段尾就是现在，别停在上一拍扫描点。 */
+          if (forced === '') s.b = Math.max(s.b, now, s.a);
+          s.o = 0;
+          continue;
+        }
         if (day !== today) {
-          /* 跨零点：上一段在零点收住，今天这一段从零点 / since 另起 */
+          /* 跨零点：上一段在零点收住，今天这一段从零点 / since 另起。
+             APK 原生服务连续在跑（since 早于这段起点）＝整夜都在守，直接补到零点；
+             网页/旧包不知道中间有没有被挂起，沿用 2 小时宽限。 */
           s.b = Math.max(s.b, s.a);
-          if (s.b < todayStart && todayStart - s.b < 2 * 60 * 60000) s.b = todayStart;
+          var apkCont = (kind === 'apk' && since > 0 && since <= s.a + 5000);
+          if (s.b < todayStart && (apkCont || todayStart - s.b < 2 * 60 * 60000)) s.b = todayStart;
           s.o = 0;
           continue;
         }
         if (kind === 'web') {
-          if (now - s.b > LOG_GAP_WEB || s.b > now + 60000) { s.o = 0; continue; }
+          if (now - s.b > LOG_GAP_WEB || s.b > now + 60000) {
+            logMark(root, day, 'suspends', 1, true);
+            s.o = 0;
+            continue;
+          }
         } else {
           if (since > 0 && since > s.a + 5000 && since <= now) {
             /* 服务换了一届（since 落在这一段中间）：上一段到 since 为止 */
@@ -693,7 +780,7 @@
       }
     }
     logClean(root, now);
-    var after = JSON.stringify(root.days);
+    var after = logSnap(root);
     var changed = before !== after;
     if (changed) {
       logDirty = true;
@@ -709,6 +796,7 @@
     var out = { day: logDayKey(now), segs: [], totalMs: 0, longestMs: 0, open: false, kind: '', active: false, count: 0 };
     var root = logRoot(false);
     if (!root) return out;
+    logMergeNative(root, now);
     logClean(root, now);
     var arr = (root.days[out.day] || []).slice();
     var kindNow = logKindNow();
@@ -725,6 +813,7 @@
       if (ms > longest) longest = ms;
     });
     out.totalMs = total; out.longestMs = longest; out.count = out.segs.length;
+    out.marks = (root.marks && root.marks[out.day]) ? root.marks[out.day] : null;
     return out;
   }
   /* 最近 7 天账（含今天；新→旧）：给设置卡「最近 7 天」折叠区与诊断用。
@@ -735,7 +824,7 @@
     var root = logRoot(false);
     var kindNow = logKindNow();
     var base = new Date(now); base.setHours(0, 0, 0, 0);
-    if (root) logClean(root, now);
+    if (root) { logMergeNative(root, now); logClean(root, now); }
     for (var i = 0; i < LOG_DAYS; i++) {
       var d = new Date(base.getTime()); d.setDate(d.getDate() - i);
       var day = logDayKey(d.getTime());
@@ -749,7 +838,8 @@
         if (ms > longest) longest = ms;
         segs.push({ a: s.a, b: b, o: live, k: s.k });
       });
-      out.push({ day: day, totalMs: total, longestMs: longest, count: arr.length, segs: segs });
+      out.push({ day: day, totalMs: total, longestMs: longest, count: arr.length, segs: segs,
+        marks: (root && root.marks && root.marks[day]) ? root.marks[day] : null });
     }
     return out;
   }

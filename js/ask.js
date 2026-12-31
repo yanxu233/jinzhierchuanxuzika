@@ -1782,23 +1782,18 @@
     return (x.opts || []).some(function (o) { return !!poolText(o); });
   }
   function bankCardable(it) { return cardableItem(it); }
-  /* 新建「题库答案」组时顺手挂进当前生效的公用抽屉（切换档的当前抽屉 / 同时档开着的
-     几只）：自定义抽屉下新组默认不在任何抽屉里，不挂进去聊天就抽不到这些答案。 */
+  /* 新建「题库答案」组时顺手挂进当前公用抽屉（active；同时档也一样，只跟当前这只）：
+     自定义抽屉下新组默认不在任何抽屉里，不挂进去聊天就抽不到这些答案。 */
   function askCardDrawerJoin(gid) {
     if (!gid || !XZ.drawerCfg || !XZ.touch) return;
     var cfg;
     try { cfg = XZ.drawerCfg('public'); } catch (e) { return; }
     if (!cfg || !cfg.list) return;
-    var eff = cfg.mode === 'together'
-      ? cfg.list.filter(function (d) { return d && d.on; })
-      : cfg.list.filter(function (d) { return d && d.id === cfg.active; });
-    var changed = false;
-    eff.forEach(function (d) {
-      if (!d || d.all) return;
-      if (!Array.isArray(d.groups)) d.groups = [];
-      if (d.groups.indexOf(gid) < 0) { d.groups.push(gid); changed = true; }
-    });
-    if (changed) XZ.touch();
+    /* 只挂当前抽屉（2026-12-31 二改：同时档不再往所有开着抽屉里撒）。 */
+    var cur = cfg.list.filter(function (d) { return d && d.id === cfg.active; })[0];
+    if (!cur || cur.all) return;
+    if (!Array.isArray(cur.groups)) cur.groups = [];
+    if (cur.groups.indexOf(gid) < 0) { cur.groups.push(gid); XZ.touch(); }
   }
   function askCardGroup() {
     if (!XZ.groups || !XZ.addCards) return null;

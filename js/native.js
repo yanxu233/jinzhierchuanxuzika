@@ -452,6 +452,16 @@
       } catch (e) {}
       return false;
     },
+    /* 回前台只暂存浮窗（保留已加载好的聊天网页），下次切出去直接复用；老包回落 hide。 */
+    chatFloatPark: function () {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloatPark) {
+          window.XZAndroid.chatFloatPark(); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
     /* 用户是不是正在小窗里操作（2026-12-04 二轮）：网页切人前问这一枚。
        老包没有这个方法 → false（行为与以前一样：消息来了就切人）。 */
     chatFloatBusy: function () {
@@ -516,6 +526,188 @@
       try {
         if (window.XZAndroid && window.XZAndroid.widgetSync) {
           window.XZAndroid.widgetSync(JSON.stringify(o || {})); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 进会话/已读后收掉这一位的系统通知（2026-12-31）。 */
+    notifyClear: function (cid) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.notifyClear) {
+          window.XZAndroid.notifyClear(String(cid || '')); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 电台媒体会话（2026-12-31）：{title,sub}；暂停时调 mediaStop 撤控制条。 */
+    mediaSession: function (o) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.mediaSession) {
+          window.XZAndroid.mediaSession(JSON.stringify(o || {})); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    mediaStop: function () {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.mediaStop) { window.XZAndroid.mediaStop(); return true; } } catch (e) {}
+      return false;
+    },
+    /* 电台原生声景/朗读（2027-01-01）。 */
+    radioBedStart: function (o) {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.radioBedStart) { window.XZAndroid.radioBedStart(JSON.stringify(o || {})); return true; } } catch (e) {}
+      return false;
+    },
+    radioBedLevel: function (o) {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.radioBedLevel) { window.XZAndroid.radioBedLevel(JSON.stringify(o || {})); return true; } } catch (e) {}
+      return false;
+    },
+    radioBedStop: function () {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.radioBedStop) { window.XZAndroid.radioBedStop(); return true; } } catch (e) {}
+      return false;
+    },
+    radioVoicePlay: function (url) {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.radioVoicePlay) { window.XZAndroid.radioVoicePlay(String(url || '')); return true; } } catch (e) {}
+      return false;
+    },
+    radioVoiceStop: function () {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.radioVoiceStop) { window.XZAndroid.radioVoiceStop(); return true; } } catch (e) {}
+      return false;
+    },
+    /* 本机语音转文字（2026-12-31）。 */
+    speechAvailable: function () {
+      if (!isNative) return false;
+      try { return !!(window.XZAndroid && window.XZAndroid.speechAvailable && window.XZAndroid.speechAvailable()); } catch (e) { return false; }
+    },
+    speechStart: function () {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.speechStart) { window.XZAndroid.speechStart(); return true; } } catch (e) {}
+      return false;
+    },
+    speechStop: function () {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.speechStop) { window.XZAndroid.speechStop(); return true; } } catch (e) {}
+      return false;
+    },
+    /* 原生拍照（2026-12-31）：结果经 XZ.onNativePhoto(dataUrl) 回调。 */
+    takePhoto: function () {
+      if (!isNative) return false;
+      try { if (window.XZAndroid && window.XZAndroid.takePhoto) { window.XZAndroid.takePhoto(); return true; } } catch (e) {}
+      return false;
+    },
+    deviceState: function () {
+      if (!isNative) return null;
+      try {
+        if (window.XZAndroid && window.XZAndroid.deviceState) return JSON.parse(window.XZAndroid.deviceState() || '{}');
+      } catch (e) {}
+      return null;
+    },
+    calendarAdd: function (title, ymd, desc) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.calendarAdd) {
+          window.XZAndroid.calendarAdd(String(title || ''), String(ymd || ''), String(desc || '')); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    shareText: function (text, title) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.shareText) {
+          window.XZAndroid.shareText(String(text || ''), String(title || '')); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    haptic: function (ms) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.haptic) return !!window.XZAndroid.haptic(Number(ms) || 8);
+      } catch (e) {}
+      return false;
+    },
+    /* 常驻保活通知控制条（2026-12-31）：{cid,name,last,unread,night}。 */
+    keepBar: function (o) {
+      if (!isNative) return false;
+      try {
+        if (window.XZAndroid && window.XZAndroid.keepBar) {
+          window.XZAndroid.keepBar(JSON.stringify(o || {})); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* 本机系统朗读（2026-12-31）：主页面走 XZAndroid，浮窗页走 XZFloatNative。 */
+    ttsAvailable: function () {
+      try {
+        if (typeof window !== 'undefined' && window.XZAndroid && typeof window.XZAndroid.ttsAvailable === 'function') {
+          return !!window.XZAndroid.ttsAvailable();
+        }
+        if (typeof window !== 'undefined' && window.XZFloatNative && typeof window.XZFloatNative.ttsAvailable === 'function') {
+          return !!window.XZFloatNative.ttsAvailable();
+        }
+      } catch (e) {}
+      return false;
+    },
+    ttsSpeak: function (text, rate) {
+      try {
+        var t = String(text == null ? '' : text);
+        var r = Number(rate) || 1;
+        if (typeof window !== 'undefined' && window.XZAndroid && typeof window.XZAndroid.ttsSpeak === 'function') {
+          return !!window.XZAndroid.ttsSpeak(t, r);
+        }
+        if (typeof window !== 'undefined' && window.XZFloatNative && typeof window.XZFloatNative.ttsSpeak === 'function') {
+          return !!window.XZFloatNative.ttsSpeak(t, r);
+        }
+      } catch (e) {}
+      return false;
+    },
+    ttsStop: function () {
+      try {
+        if (typeof window !== 'undefined' && window.XZAndroid && typeof window.XZAndroid.ttsStop === 'function') {
+          window.XZAndroid.ttsStop(); return true;
+        }
+        if (typeof window !== 'undefined' && window.XZFloatNative && typeof window.XZFloatNative.ttsStop === 'function') {
+          window.XZFloatNative.ttsStop(); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    ttsVoices: function () {
+      try {
+        if (typeof window !== 'undefined' && window.XZAndroid && typeof window.XZAndroid.ttsVoices === 'function') {
+          return JSON.parse(window.XZAndroid.ttsVoices() || '[]');
+        }
+      } catch (e) {}
+      return [];
+    },
+    ttsSetVoice: function (id) {
+      try {
+        if (typeof window !== 'undefined' && window.XZAndroid && typeof window.XZAndroid.ttsSetVoice === 'function') {
+          window.XZAndroid.ttsSetVoice(String(id || '')); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    oemInfo: function () {
+      try {
+        if (typeof window !== 'undefined' && window.XZAndroid && typeof window.XZAndroid.oemInfo === 'function') {
+          return JSON.parse(window.XZAndroid.oemInfo() || '{}');
+        }
+      } catch (e) {}
+      return null;
+    },
+    openOem: function (key) {
+      try {
+        if (typeof window !== 'undefined' && window.XZAndroid && typeof window.XZAndroid.openOem === 'function') {
+          window.XZAndroid.openOem(String(key || '')); return true;
         }
       } catch (e) {}
       return false;

@@ -350,6 +350,10 @@
     } else {
       convClear(route, cid, before);
     }
+    /* APK：把这一位挂着的原生通知一并撤掉（2026-12-31；以前只清浏览器 SW 通知）。 */
+    try {
+      if (route === 'chat' && cid && XZ.native && XZ.native.notifyClear) XZ.native.notifyClear(cid);
+    } catch (eN0) {}
     try { syncSummaryNotify(0); } catch (eS0) {}
     try {
       if (typeof navigator === 'undefined' || !navigator.serviceWorker
@@ -799,7 +803,12 @@
           ringtone: ct && ct.notifyRingtone ? ct.notifyRingtone : '',
           /* 锁屏隐私档（2026-11-28）：只在 APK 系统通知里生效；浏览器那条路
              摸不到锁屏，设了也是空转，不让设置页为它多一层平台判断。 */
-          lock: S().notifyLock === 'name' || S().notifyLock === 'hidden' ? S().notifyLock : 'full'
+          lock: S().notifyLock === 'name' || S().notifyLock === 'hidden' ? S().notifyLock : 'full',
+          /* 通知动作「小窗」要按当前主题画原生头（2026-12-31）。 */
+          night: !!(XZ.data && XZ.data.settings && XZ.data.settings.theme === 'night'),
+          /* 点通知打开方式 / 气泡通知开关（2027-01-01）。 */
+          open: (S().notifyOpenMode === 'float') ? 'float' : 'app',
+          bubble: S().notifyBubble === true
         };
         if (natMode === 'cap') XZ.native.notify(payload);
         else { try { window.XZFloatNative.notify(JSON.stringify(payload)); } catch (e) {} }
@@ -977,6 +986,10 @@
       /* 桌面小组件固定给谁就刷谁：前台来信也要更新，不能只等切后台。 */
       if (XZ.apkWidgetSync) {
         try { XZ.apkWidgetSync({ cid: o.cid, last: (o.body && o.body.slice(0, 80)) || '', unread: XZ.chatUnread ? XZ.chatUnread(o.cid) : 1 }); } catch (err) {}
+      }
+      /* 常驻保活通知控制条：来消息时顺手把「这一位 + 最近一句」推给原生（2026-12-31）。 */
+      if (XZ.apkKeepBarSync && (!o.src || o.src === 'chat' || o.src === 'ask')) {
+        try { XZ.apkKeepBarSync({ cid: o.cid, name: o.title, last: o.body }); } catch (err) {}
       }
       /* 浮窗页：这一条不是「后台通知」也不是「前台横幅」——小窗自己就是那块屏
          （2026-12-04，见 floatVerdict）。 */

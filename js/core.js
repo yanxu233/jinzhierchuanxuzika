@@ -456,6 +456,15 @@
            silent＝静音。原生侧据此挑通知渠道；浏览器 Notification 没这能力，只在 APK 露出。
            走 settings 整格存档，不用另进 load 白名单。 */
         notifyMode: 'all',
+        /* 点通知后的打开方式（2027-01-01）：app＝进聊天页（默认）/ float＝直接开悬浮小窗；
+           气泡通知（Android 11+ Bubbles）：默认关，按需在消息提醒里开。 */
+        notifyOpenMode: 'app',
+        notifyBubble: false,
+        /* 本机系统朗读设置（APK 2027-01-01）：开关 / 是否优先本机 / 语速 / 系统音色 id。 */
+        nativeTtsOn: true,
+        nativeTtsPrefer: false,
+        nativeTtsRate: 1,
+        nativeTtsVoice: '',
         /* 前台横幅最多几行／要不要画 × 关闭钮（言字卡 deskPopRows / deskPopCloseToggle 同口径）。 */
         deskPopRows: 2,
         deskPopClose: false,
@@ -4322,6 +4331,8 @@
   XZ.haptic = function (ms) {
     /* 静音模式连震动一起收：用户要的是「别出动静」，不是只掐扬声器。 */
     if (XZ.data && XZ.data.settings && XZ.data.settings.muted === true) return;
+    /* APK：走原生 Vibrator（2026-12-31）；浏览器回落 navigator.vibrate。 */
+    try { if (XZ.native && XZ.native.haptic && XZ.native.haptic(ms || 8)) return; } catch (e) {}
     try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) {}
   };
 
@@ -6798,6 +6809,7 @@
     dropLocalCidState(id, myCallIds);
     if (XZ.permApply) { try { XZ.permApply(); } catch (e) {} }
     XZ.touch();
+    if (XZ.apkKeepBarSync) { try { XZ.apkKeepBarSync({ cid: hit.id }); } catch (e) {} }
     return true;
   };
 
@@ -6818,6 +6830,7 @@
     if (XZ.apkShortcutsSync) { try { XZ.apkShortcutsSync(); } catch (e) {} }
     if (XZ.permApply) { try { XZ.permApply(); } catch (e) {} }
     XZ.touch();
+    if (XZ.apkKeepBarSync) { try { XZ.apkKeepBarSync({ cid: hit.id }); } catch (e) {} }
     return true;
   };
 
@@ -8667,6 +8680,8 @@
     /* 标未读（2026-11-30）：误点开一封后能退回去。只在信箱页那一层给（传了 onUnread），
        聊天里顺手摊开的那一层不摆——那是「刚好看到」，不该顺手改信箱状态。 */
     if (!mine && opts.onUnread) acts += '<button class="pbtn ghost" id="lfUnread" type="button">标未读</button>';
+    /* 分享（2026-12-31）：APK 调系统分享面板把这一封信发给别的应用。 */
+    if (XZ.native && XZ.native.shareText) acts += '<button class="pbtn ghost" id="lfShare" type="button">分享</button>';
     if (opts.onDelete) acts += '<button class="pbtn ghost" id="lfDel" type="button">删除</button>';
     if (!mine && opts.onReply) acts += '<button class="pbtn" id="lfReply" type="button">回一封信</button>';
     XZ.sheet(mine ? '寄出的信' : '来信',
@@ -8716,6 +8731,13 @@
         if (unread) unread.addEventListener('click', function () {
           XZ.closeSheet();
           if (opts.onUnread) opts.onUnread(m);
+        });
+        var sh = inFoot('#lfShare');
+        if (sh) sh.addEventListener('click', function () {
+          try {
+            var ttl = (mine ? '寄给 ' + XZ.contactName(lfCid) : XZ.contactName(lfCid) + ' 的来信');
+            if (XZ.native && XZ.native.shareText) XZ.native.shareText(String(m.text || ''), ttl);
+          } catch (e) {}
         });
         var del = inFoot('#lfDel');
         if (del) {
@@ -9114,6 +9136,8 @@
      手动开还多认一层「是不是开的那一晚」（exp 对不上今天的夜键＝已经过期，
      钟还没来得及收的间隙也不放行——boot 里 asTick 跑在 nightTick 前面，就靠这里兜住）。 */
   XZ.nightOn = function (d) {
+    /* APK：系统免打扰（DND）开着时跟着静下来（2026-12-31）；系统一关自动恢复。 */
+    if (XZ.deviceInfo && XZ.deviceInfo.dnd === true) return true;
     var s = XZ.nightCfg();
     if (!(s && s.on === true && XZ.nightWindow(d))) return false;
     if (s.by === 'manual' && s.exp !== XZ.nightNightKey(d)) return false;
@@ -11433,11 +11457,19 @@
       var last = Array.isArray(cfg.lastTogether) ? cfg.lastTogether : [];
       var any = false;
       cfg.list.forEach(function (d) {
-        d.on = !!(last.length ? last.indexOf(d.id) >= 0 : true);
+        /* 上次勾过的照旧；上次没勾的如果是「切换档期间新建、默认 on」的抽屉就顺手点上
+           （2026-12-31 二改：以前按白名单恢复，新建抽屉会被悄悄关掉）。 */
+        d.on = last.length ? (last.indexOf(d.id) >= 0 || !!d.on) : true;
         if (d.on) any = true;
       });
       if (!any) cfg.list.forEach(function (d) { d.on = d.id === cfg.active; });
       if (!cfg.list.some(function (d) { return d.on; })) cfg.list[0].on = true;
+      /* 2026-12-31 三改：当前这只（active）切进来也必须是开着的——在切换档里点着某只
+         关掉的抽屉再切「同时」，不能把用户正在看的这只悄悄换掉。 */
+      var actD = null;
+      for (var ai = 0; ai < cfg.list.length; ai++) if (cfg.list[ai].id === cfg.active) { actD = cfg.list[ai]; break; }
+      if (actD) actD.on = true;
+      else if (cfg.list[0]) cfg.active = cfg.list[0].id;
     } else {
       /* 切走前把这轮「同时」勾了哪些记下来，下次切回来照着恢复。 */
       cfg.lastTogether = cfg.list.filter(function (d) { return d.on; }).map(function (d) { return d.id; });
@@ -11499,14 +11531,32 @@
     XZ.touch();
     return cfg;
   };
+  /* 点抽屉芯片＝切到这只抽屉（2026-12-31 用户：「切换不同抽屉的按钮很不方便，
+     会直接把某一个抽屉的使用关闭。实际上我只是需要切换抽屉，然后去里面添加字卡」）。
+     与 drawerToggle 的区别：这里只换「当前抽屉」（active，库页列表/分类/新建组都跟着它走），
+     永远不关掉任何抽屉；同时模式下若这只还没勾上，顺手点亮（切过去就能用、能加卡），
+     也绝不替用户关。要关掉某只在同时里的抽屉，走「管理抽屉 → 这只在同时模式里」。 */
+  XZ.drawerSwitch = function (scope, id, cid) {
+    var cfg = XZ.drawerCfg(scope, cid);
+    var d = XZ.drawerById(scope, id, cid);
+    if (!d) return null;
+    cfg.active = d.id;
+    if (cfg.mode === 'together' && !d.on) d.on = true;
+    XZ.touch();
+    return d;
+  };
   /* 一键切回「全部」抽屉（2026-12-26：比例面板／抽屉条在「当前抽屉把整本挡住」
      时给快捷）。切换档＝active 指回全部；同时档＝只留「全部」开着。 */
   XZ.drawerUseAll = function (scope, cid) {
     scope = (scope === 'mass' || scope === 'own') ? scope : 'public';
     var cfg = XZ.drawerCfg(scope, cid);
-    cfg.list.forEach(function (d) {
-      if (d.all) { d.on = true; } else { d.on = false; }
-    });
+    /* 同时档＝只留「全部」开着；切换档只换当前抽屉，别顺手把自定义抽屉的 on 全抹掉
+       （以前切换档也清 on：新建抽屉被这么一按，切回同时就被漏掉了）。 */
+    if (cfg.mode === 'together') {
+      cfg.list.forEach(function (d) {
+        if (d.all) { d.on = true; } else { d.on = false; }
+      });
+    }
     cfg.active = 'all';
     XZ.touch();
     return cfg;
@@ -11615,7 +11665,8 @@
       id: XZ.uid('dw'),
       name: (src.name + ' 副本').slice(0, 12),
       all: false,
-      on: false,
+      /* 同时档先不启用；切换档里 on 没意义，保持默认开着，切回同时才不会漏掉它。 */
+      on: cfg.mode === 'together' ? false : true,
       groups: (src.groups || []).slice(),
       cards: (src.cards || []).map(function (x) { return { g: x.g, t: x.t }; })
     };
@@ -11752,10 +11803,9 @@
   };
   XZ.cardInDrawer = function (g, card, cid) { return XZ.drawerFilter(cid)(g, card); };
 
-  /* 新建分组顺手挂进当前生效的抽屉（2026-12-24）：
-     切换档＝正在用的那一只；同时档＝勾上的那几只（跳过「全部」，它本来就含整本）。
-     以前新组只落在整本书里：自定义抽屉下建完立刻被列表的抽屉筛滤掉，
-     看着像被扔回了旧抽屉，新抽屉里根本用不了。 */
+  /* 新建分组顺手挂进「当前抽屉」（2026-12-31 二改：库页列表与新建都跟 active 走；
+     同时档只决定 TA 取卡并集，不再把新组往所有开着的抽屉里一起塞——以前人在甲屉里
+     新建，乙屉也凭空多出一组，莫名其妙）。active＝「全部」时不挂自定义抽屉。 */
   XZ.drawerJoinGroup = function (g) {
     if (!g || !g.id) return false;
     var scope = drawerScopeOf(g);
@@ -11765,15 +11815,13 @@
       cid = g.contactId;
     }
     var cfg = XZ.drawerCfg(scope, cid);
-    var changed = false;
-    cfg.list.forEach(function (d) {
-      if (!d || d.all) return;
-      if (cfg.mode === 'together' ? !d.on : d.id !== cfg.active) return;
-      if (!Array.isArray(d.groups)) d.groups = [];
-      if (d.groups.indexOf(g.id) < 0) { d.groups.push(g.id); changed = true; }
-    });
-    if (changed) XZ.touch();
-    return changed;
+    var d = XZ.drawerById(scope, cfg.active, cid);
+    if (!d || d.all) return false;
+    if (!Array.isArray(d.groups)) d.groups = [];
+    if (d.groups.indexOf(g.id) >= 0) return false;
+    d.groups.push(g.id);
+    XZ.touch();
+    return true;
   };
   /* 往某组新加卡时，若当前生效抽屉里这组是「挑单卡」状态（没整组装进去），
      把新卡也挂进同几只抽屉（2026-12-26：组详情只看抽屉里那几张时，新加的卡
@@ -11789,15 +11837,13 @@
       cid = g.contactId;
     }
     var cfg = XZ.drawerCfg(scope, cid);
-    var act = cfg.mode === 'together'
-      ? cfg.list.filter(function (d) { return d.on; })
-      : cfg.list.filter(function (d) { return d.id === cfg.active; });
+    /* 只跟当前抽屉走（2026-12-31 二改）：同时在用的别只抽屉不该跟着多出这条引用。 */
+    var d = XZ.drawerById(scope, cfg.active, cid);
     var n = 0;
-    act.forEach(function (d) {
-      if (!d || d.all) return;
-      if ((d.groups || []).indexOf(g.id) >= 0) return;
+    if (d && !d.all) {
+      if ((d.groups || []).indexOf(g.id) >= 0) return 0;
       var hasAny = (d.cards || []).some(function (x) { return x && x.g === g.id; });
-      if (!hasAny) return;
+      if (!hasAny) return 0;
       if (!Array.isArray(d.cards)) d.cards = [];
       cards.forEach(function (t) {
         if (typeof t !== 'string' || !t) return;
@@ -11807,7 +11853,7 @@
         d.cards.push({ g: g.id, t: t });
         n++;
       });
-    });
+    }
     if (n) XZ.touch();
     return n;
   };
@@ -18542,6 +18588,7 @@
     XZ.data.seen['chat:' + id] = now;
     XZ.data.seen.chuanxun = Math.max(Number(XZ.data.seen.chuanxun) || 0, now);
     XZ.save();
+    if (XZ.apkKeepBarSync) { try { XZ.apkKeepBarSync({ cid: id }); } catch (e) {} }
     return true;
   };
   XZ.chatUnread = function (cid) {

@@ -2746,6 +2746,7 @@
               '<span>每年重复（生日／周年，按每年倒计时）</span></label></div>' +
               '<div class="an-fbtns">' +
               '<button class="pbtn" id="anSave" type="button">存 下</button>' +
+              (cur ? '<button class="an-cancel" id="anCal" type="button">加到日历</button>' : '') +
               '<button class="an-cancel" id="anCancel" type="button">取 消</button>' +
               (cur ? '<button class="an-del" id="anDel" type="button">删 掉</button>' : '') +
               '</div></div>';
@@ -2789,6 +2790,14 @@
               paintAnniv();
               paintGlance();
               XZ.toast(cur ? '改好了。' : '记下了。');
+            });
+            var calBtn = box.querySelector('#anCal');
+            if (calBtn) calBtn.addEventListener('click', function () {
+              if (!XZ.native || !XZ.native.calendarAdd) { XZ.toast('这台设备不支持写入系统日历'); return; }
+              var nm = nEl.value.trim() || cur.name || '纪念日';
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(dEl.value)) { XZ.toast('先选一个日子。'); return; }
+              XZ.native.calendarAdd(nm, dEl.value, '来自序字卡 · ' + (XZ.contactName ? XZ.contactName(cid) : ''));
+              XZ.toast('已打开系统日历');
             });
             box.querySelector('#anCancel').addEventListener('click', function () {
               clearAnnForm();

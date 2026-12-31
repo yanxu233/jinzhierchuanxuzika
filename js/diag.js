@@ -350,6 +350,12 @@
     L.push('安全区(桥): --xzk-safe-top=' + safe(function () {
       return (getComputedStyle(document.documentElement).getPropertyValue('--xzk-safe-top') || '').trim() || '0px';
     }, '?'));
+    try {
+      var di = (XZ.deviceSync ? XZ.deviceSync() : XZ.deviceInfo) || null;
+      if (di) L.push('设备状态: 电量 ' + (di.battery >= 0 ? di.battery + '%' : '?') +
+        (di.charging ? ' · 充电中' : '') + ' · 系统免打扰: ' + (di.dnd ? '开' : '关') +
+        ' · 系统夜间: ' + (di.night ? '开' : '关'));
+    } catch (eDv) {}
     L.push('');
     L.push('--- 系统偏好 ---');
     var mq = function (q) { return safe(function () { return window.matchMedia(q).matches; }, false); };

@@ -63,6 +63,8 @@ public final class XzNotifier {
     static final String OP_SNOOZE = "snooze";
     static final String OP_CLEAR = "clear";
     static final String OP_ALARM = "alarm";
+    /* 2026-12-31：通知动作「小窗」——不拉主界面，直接把这一位落到悬浮聊天窗。 */
+    static final String OP_FLOAT = "float";
     static final String OP_CALL_ANSWER = "call_answer";
     static final String OP_CALL_REJECT = "call_reject";
 
@@ -204,6 +206,20 @@ public final class XzNotifier {
         b.setWhen(System.currentTimeMillis()).setShowWhen(true);
     }
 
+    /** 气泡通知（2027-01-01）：渠道要允许气泡；系统设置里用户没开气泡时不会显示，只是多一个入口。 */
+    private static void allowBubbles(Context ctx, String channelId) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            NotificationChannel ch = nm.getNotificationChannel(channelId);
+            if (ch != null && !ch.canBubble()) {
+                ch.setAllowBubbles(true);
+                nm.createNotificationChannel(ch);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /** payload: { title, body, cid, src, avatar?, image?, mode? }。任何一步炸了都返回 false，让网页回落。 */
     static boolean show(Context ctx, String json) {
         try {
@@ -216,6 +232,10 @@ public final class XzNotifier {
             String title = o.optString("title", "序字卡");
             /* 信件通知带这一封的 id（2026-12-14）：点通知直达那封信，不进空聊天。 */
             String letter = o.optString("letter", "");
+            /* 点开方式（2027-01-01）：float＝聊天通知点正文直接开悬浮小窗；气泡通知按开关。 */
+            String openMode = o.optString("open", "app");
+            boolean wantBubble = o.optBoolean("bubble", false);
+            boolean chatNotice = cid != null && !cid.isEmpty() && (letter == null || letter.isEmpty());
             /* 按人分档（2026-11-28）：有 cid 就用这一位自己的渠道（cid+档），
                没 cid 的测试通知才走全局三档。 */
             String channel = channelFor(ctx, mode, cid, title, ringtone);
@@ -232,8 +252,27 @@ public final class XzNotifier {
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    .setContentIntent(openChat(ctx, cid, letter, nid))
+                    .setContentIntent(chatNotice && "float".equals(openMode)
+                        ? actionPi(ctx, cid, nid, OP_FLOAT, 5)
+                        : openChat(ctx, cid, letter, nid))
                     .setVisibility(visibility(o.optString("lock", "full")));
+            if (chatNotice && "float".equals(openMode)) {
+                /* 广播动作没有 autoCancel：点开成小窗后由 receiver 撤这一条；失败回落主界面也撤。 */
+                b.setAutoCancel(false);
+            }
+            if (wantBubble && chatNotice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    allowBubbles(ctx, channel);
+                    PendingIntent bubblePi = openChat(ctx, cid, letter, nid);
+                    NotificationCompat.BubbleMetadata bm = new NotificationCompat.BubbleMetadata.Builder(
+                        bubblePi, androidx.core.graphics.drawable.IconCompat.createWithResource(ctx, R.drawable.ic_stat_notify))
+                        .setAutoExpandBubble(false)
+                        .setSuppressNotification(false)
+                        .build();
+                    b.setBubbleMetadata(bm);
+                    b.setShortcutId("reply_" + cid);
+                } catch (Throwable ignored) {}
+            }
             stamp(b);
             legacySound(b, mode, ringtone);
 
@@ -271,6 +310,10 @@ public final class XzNotifier {
                带 cid 的才给（测试通知没有落点）。 */
             if (cid != null && !cid.isEmpty()) {
                 b.addAction(replyAction(ctx, cid, nid));
+                /* 信件通知要走读信页，不挂小窗；聊天消息才给「小窗」这枚。 */
+                if (letter == null || letter.isEmpty()) {
+                    b.addAction(simpleAction(ctx, cid, nid, OP_FLOAT, "小窗", 6));
+                }
                 b.addAction(simpleAction(ctx, cid, nid, OP_POKE, "拍一拍", 2));
                 b.addAction(simpleAction(ctx, cid, nid, OP_SNOOZE, "晚点回", 3));
                 rememberPayload(ctx, cid, o);
@@ -560,11 +603,17 @@ public final class XzNotifier {
             /* 信件的直达键随「晚点回」一起留（2026-12-14）：重发那一条点开仍要进那封信。 */
             p.put("letter", o.optString("letter", ""));
             p.put("mode", o.optString("mode", "all"));
+            /* 小窗动作要用：头像与夜间档（2026-12-31）。头像太长就不塞进 prefs，
+               小窗顶栏会退回首字头像，不拿几百 KB 的 dataURL 赌 SharedPreferences。 */
+            String av = o.optString("avatar", "");
+            if (av.length() <= 200000) p.put("avatar", av);
+            p.put("night", o.optBoolean("night", false));
+            p.put("lock", o.optString("lock", "full"));
             prefs(ctx).edit().putString("p_" + cid, p.toString()).apply();
         } catch (Exception ignored) {}
     }
 
-    private static JSONObject loadPayload(Context ctx, String cid) {
+    static JSONObject loadPayload(Context ctx, String cid) {
         try {
             String s = prefs(ctx).getString("p_" + cid, "");
             return s == null || s.isEmpty() ? null : new JSONObject(s);

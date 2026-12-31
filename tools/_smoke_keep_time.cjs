@@ -69,7 +69,9 @@ ok('A5 原生服务 onCreate/stop/onDestroy 落 since，keepHealth 回传；心�
   /addTick\(ctx, tickAt\)/.test(src('android-app/android/app/src/main/java/com/xuzika/app/XzQuickActionReceiver.java')) &&
   /static String tickHistory/.test(src('android-app/android/app/src/main/java/com/xuzika/app/XzQuickActionReceiver.java')) &&
   /o\.put\("tickHistory",\s*XzQuickActionReceiver\.tickHistory/.test(mainJava) &&
-  /o\.put\("powerSave",\s*powerSave\)/.test(mainJava) && /isPowerSaveMode\(\)/.test(mainJava));
+  /o\.put\("powerSave",\s*powerSave\)/.test(mainJava) && /isPowerSaveMode\(\)/.test(mainJava) &&
+  /KEY_NLOG = "nk_days"/.test(svcJava) && /nativeLogStart/.test(svcJava) && /nativeLogStop/.test(svcJava) &&
+  /nativeLogJson/.test(svcJava) && /o\.put\("nativeLog",\s*XzKeepAliveService\.nativeLogJson/.test(mainJava));
 ok('A6 app.js 两套完整设计：platformBanner + 两套保活卡（hero/cap/health）＋两套通知能力头',
   /var nativeKeep = !!\(XZ\.native && XZ\.native\.keepAvailable\)/.test(appSrc) &&
   /var platformBanner =/.test(appSrc) && /np-plat/.test(appSrc) &&
@@ -111,6 +113,16 @@ ok('A6g 首屏今日保活条 + 紧凑平台条 + 平台标题 / v567',
   /id="kpTopStat"/.test(appSrc) && /id="kpTopStatTx"/.test(appSrc) && /paintTopStat/.test(appSrc) &&
   /消息提醒 · ' \+ \(nativeKeep \? 'APK 原生' : '网页版'\)/.test(appSrc) &&
   /v567 · 消息提醒顶部今日统计条/.test(cssSrc) && /\.kp-topstat\{/.test(cssSrc));
+ok('A6h 守护状态条 / 后台自测 / 7 天异常标 / v569 / 英译',
+  /function keepStatInfo/.test(appSrc) && /id="dwKeepStat"/.test(appSrc) && /dw-keepstat/.test(appSrc) &&
+  /id="stKeepSelfTest"/.test(appSrc) && /XZ\.keepTestStart = function/.test(appSrc) &&
+  /XZ\.keepTestOnHidden = function/.test(appSrc) && /XZ\.keepTestOnVisible = function/.test(appSrc) &&
+  /id="stKeepSelfTestRes"/.test(appSrc) && /kp-week-marks/.test(appSrc) &&
+  /function logMergeNative/.test(keepSrc) && /function logMark/.test(keepSrc) &&
+  /nativeLog/.test(keepSrc) && /marks:/.test(keepSrc) &&
+  /v569 · 守护状态条 \/ 后台自测 \/ 7 天异常标/.test(cssSrc) && /\.dw-keepstat/.test(cssSrc) &&
+  /\.kp-testres/.test(cssSrc) && /\.kp-week-marks/.test(cssSrc) &&
+  /'后台自测':/.test(langSrc) && /'测 30 秒后台':/.test(langSrc));
 ok('A7 旧的 APK 保活小字覆写已撤（不再两套口径）',
   !/前台服务常驻 \+ 15 分钟心跳；通知栏一直有「序字卡正在后台运行」那一条/.test(appSrc));
 ok('A8 CSS v559/v560：.kp-* 与 v560 平台总览 / hero / cap / chips，且都不用 --ice',
@@ -232,6 +244,38 @@ const server = http.createServer((req, res) => {
     ok('B4 时间段与汇总节点在，空账时给「今天还没有保活记录」',
       b1.ranges && b1.sum && /今天还没有保活记录/.test(b1.rangesTxt), b1);
     ok('B4b 首屏顶部今日保活条在，空账时说明前台歇着不算', /今天还没有记录/.test(b1.top) && /前台歇着不算/.test(b1.top), b1.top);
+
+    const b4t = await ev(`(function(){
+      var btn=document.querySelector('#stKeepSelfTest');
+      if(btn) btn.click();
+      var st=JSON.parse(localStorage.getItem('xuzika-kp-selftest')||'null');
+      var res=document.querySelector('#stKeepSelfTestRes');
+      var startTxt=res?res.textContent:'';
+      if (XZ.keepTestOnHidden) XZ.keepTestOnHidden();
+      st=JSON.parse(localStorage.getItem('xuzika-kp-selftest')||'null');
+      var tl=XZ.keepLog.today();
+      if (st) { st.hiddenAt=Date.now()-15000; st.baseHidden=(tl?tl.totalMs:0)-12000; localStorage.setItem('xuzika-kp-selftest', JSON.stringify(st)); }
+      if (XZ.keepTestOnVisible) XZ.keepTestOnVisible();
+      var res2=document.querySelector('#stKeepSelfTestRes');
+      return { btn:!!btn, waiting: st && st.state==='waiting', startTxt:startTxt,
+        cls:res2?res2.className:'', txt:res2?res2.textContent:'' };
+    })()`);
+    ok('B4c 测 30 秒后台：点开始出测试中，离开 15 秒记到 12 秒→通过',
+      b4t.btn && /测试中/.test(b4t.startTxt) && /kp-ok/.test(b4t.cls) && /通过：离开 15 秒，后台记录到 12 秒/.test(b4t.txt), b4t);
+    const b4f = await ev(`(function(){
+      XZ.keepTestStart();
+      if (XZ.keepTestOnHidden) XZ.keepTestOnHidden();
+      var st=JSON.parse(localStorage.getItem('xuzika-kp-selftest')||'null');
+      var tl=XZ.keepLog.today();
+      if (st) { st.hiddenAt=Date.now()-15000; st.baseHidden=(tl?tl.totalMs:0); localStorage.setItem('xuzika-kp-selftest', JSON.stringify(st)); }
+      if (XZ.keepTestOnVisible) XZ.keepTestOnVisible();
+      var res=document.querySelector('#stKeepSelfTestRes');
+      var out={ cls:res?res.className:'', txt:res?res.textContent:'' };
+      if (XZ.keepTestReset) XZ.keepTestReset();
+      return out;
+    })()`);
+    ok('B4d 没记录到后台时段→未通过并给原因',
+      /kp-no/.test(b4f.cls) && /未通过：离开 15 秒，只记录到 0 秒/.test(b4f.txt) && /浏览器/.test(b4f.txt), b4f);
 
     /* 注入今天两段真实时段：01:00–02:30（90 分）与 14:05–14:35（30 分） */
     const inj = await ev(`(function(){
@@ -362,7 +406,7 @@ const server = http.createServer((req, res) => {
         keepHealth:function(){ return { batteryIgnoring:window.__apkHealth.batteryIgnoring, exactAlarm:window.__apkHealth.exactAlarm,
           powerSave:window.__apkHealth.powerSave, service:window.__apkService,
           wanted:true, oem:'Xiaomi', api:34, lastTick:window.__apkTick, lastRevive:0, since:window.__apkSince,
-          tickHistory:window.__apkTicks }; },
+          tickHistory:window.__apkTicks, nativeLog:window.__apkNativeLog || '' }; },
         keepState:function(){ return Promise.resolve(window.__apkService); },
         permCache:function(){ return 'granted'; },
         perm:function(){ return Promise.resolve('granted'); },
@@ -574,17 +618,17 @@ const server = http.createServer((req, res) => {
       var d=new Date(); d.setHours(0,0,0,0); var start=d.getTime();
       var yKey=key(start - 12*3600000);
       XZ.data.keepLog={days:{}};
-      XZ.data.keepLog.days[yKey]=[{a:start-3*3600000, b:start-60000, k:'apk', o:1}];
-      window.__apkSince = start - 4*3600000;
+      XZ.data.keepLog.days[yKey]=[{a:start-6*3600000, b:start-5*3600000, k:'apk', o:1}];
+      window.__apkSince = start - 7*3600000;
       window.__apkService = true;
       XZ.keepLog.tick();
       var t=XZ.keepLog.today();
       var y=XZ.data.keepLog.days[yKey] || [];
       return { todayStart:start, t:t, y:y };
     })()`);
-    ok('C10 跨零点切段：今天从 00:00 起一段 open，昨天那段收成 closed',
+    ok('C10 跨零点切段：今天从 00:00 起一段 open，昨天那段收成 closed 且连续服务补到 00:00',
       c5.t.count >= 1 && c5.t.segs[0].a === c5.todayStart && c5.t.segs[0].o === true &&
-      c5.y.length >= 1 && c5.y[c5.y.length - 1].o === 0, c5);
+      c5.y.length >= 1 && c5.y[c5.y.length - 1].o === 0 && c5.y[c5.y.length - 1].b === c5.todayStart, c5);
 
     /* 旧账超过 7 天被清掉 */
     const c6 = await ev(`(function(){
@@ -593,6 +637,30 @@ const server = http.createServer((req, res) => {
       return Object.keys(XZ.data.keepLog.days).indexOf('2000-01-01') < 0;
     })()`);
     ok('C11 只留最近 7 天（老日期裁掉）', c6 === true, c6);
+    /* 原生独立账合并 + 异常标（2027-01-01） */
+    const c12 = await ev(`(function(){
+      var now=Date.now(); var d=new Date(); d.setHours(0,0,0,0); var start=d.getTime();
+      function pad(n){return n<10?'0'+n:String(n);}
+      function key(t){var x=new Date(t);return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate());}
+      var day=key(now);
+      var nl={}; nl[day]=[[start+2*3600000, start+3*3600000]];
+      window.__apkNativeLog = JSON.stringify(nl);
+      window.__apkSince = now - 30*60000; window.__apkService = true;
+      window.__apkTicks = [now-45*60000, now-9*60000].join(',');
+      XZ.data.keepLog={days:{}};
+      XZ.keepLog.tick();
+      var t=XZ.keepLog.today();
+      var h=XZ.keepLog.history()[0];
+      XZ.closeSheet(); XZ.openNotifySettings();
+      return { segs:t.segs, total:t.totalMs, marks:h.marks, start:start };
+    })()`);
+    await sleep(350);
+    const c12b = await ev("(function(){var b=document.querySelector('#stKeepWeekBtn'); if(b) b.click(); var w=document.querySelector('#stKeepWeek'); return w?w.textContent:'';})()");
+    ok('C12 原生独立账合并进 today/history：02:00–03:00 那段进来且总时长 ≥ 1 小时',
+      c12.segs.some(function(g){ return g.k==='apk' && Math.abs(g.a-(c12.start+2*3600000))<1000 && Math.abs(g.b-(c12.start+3*3600000))<1000; }) &&
+      c12.total >= 3600000, c12);
+    ok('C12b 7 天异常标：心跳漏拍 ≥1 格写进 marks 并显示在周列表',
+      !!(c12.marks && c12.marks.misses >= 1) && /漏拍 \d+ 格/.test(c12b), { marks:c12.marks, txt:c12b.slice(0,160) });
     await ev("(function(){ XZ.native=window.__oldNative; XZ.closeSheet(); return 1; })()");
     /* 设置目录摘要行（2026-12-30 三改）：网页端显示「网页版 · 保活开」 */
     await ev("XZ.go('settings')"); await sleep(420);
@@ -601,6 +669,20 @@ const server = http.createServer((req, res) => {
       return { has:!!r, sub:r?((r.querySelector('small')||{}).textContent||''):'' };
     })()`);
     ok('D0 设置目录摘要行：网页版 · 今日统计或保活开', d0.has && /^网页版 · (今日 .+|保活[开关])$/.test(d0.sub), d0);
+
+    const d0b = await ev(`(function(){
+      XZ.openDrawer();
+      var el=document.querySelector('#dwKeepStat');
+      return { has:!!el, txt:el?el.textContent:'' };
+    })()`);
+    await sleep(200);
+    ok('D0b 侧边栏守护状态条在，显示平台与今日/保活状态',
+      d0b.has && /(网页|APK)/.test(d0b.txt) && /(今日|守候|保活)/.test(d0b.txt), d0b);
+    await ev("(function(){var el=document.querySelector('#dwKeepStat'); if(el) el.click(); return 1;})()");
+    await sleep(320);
+    const d0c = await ev("(function(){var t=document.querySelector('.sheet b'); return t?t.textContent:'';})()");
+    ok('D0c 点侧边栏状态条打开消息提醒整页（网页版）', /消息提醒/.test(d0c) && /网页版/.test(d0c), d0c);
+    await ev("XZ.closeSheet()");
 
     console.log('\n[D] 窄屏与收尾');
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: true });
