@@ -41,7 +41,9 @@ process.on('exit', function () {
 const VW = 430, VH = 900;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAAAE4+i/AAAALklEQVR42mP8z8AAxwMDDHwPLxr8/x9A44GIS0EAAdqBBI0baDF0v2l8sL/kTeUAAAAASUVORK5CYII=';
+/* 2027-01-01：旧 PNG2 夹具 CRC 是坏的（F28 随机抽到它时 img onerror 回退人形＝偶发红）；
+   换成像素库同款合法 1×1 PNG。 */
+const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
 
 let PORT = 0, pass = 0, fail = 0;
 function ok(name, cond, extra) {
@@ -141,31 +143,33 @@ function getJSON(p) {
     await nav();
     console.log('— A 出厂与懒补厂 —');
 
-    const cfg0 = await ev(`(() => { const c = XZ.decoCfg(); return { on:c.on, pct:c.pct, minMin:c.minMin, maxMin:c.maxMin }; })()`);
-    ok('A1 decoCfg 缺档兜底＝关·40%·120~360 分', cfg0 && cfg0.on === false && cfg0.pct === 40 && cfg0.minMin === 120 && cfg0.maxMin === 360,
+    const cfg0 = await ev(`(() => { const c = XZ.decoCfg(); return { on:c.on, pace:c.pace, rate:c.rate, minMin:c.minMin, maxMin:c.maxMin }; })()`);
+    ok('A1 decoCfg 缺档兜底＝开·按聊天热度·偶尔·120~360 分（2027-01-01 改事件驱动）',
+      cfg0 && cfg0.on === true && cfg0.pace === 'event' && cfg0.rate === 2 && cfg0.minMin === 120 && cfg0.maxMin === 360,
       JSON.stringify(cfg0));
 
     const shape = await ev(`(() => { const d = XZ.decoOf('c0');
       /* 签名池 2026-11-20 按用户口径删除（DECO_ITEMS 不再有 sign），断言跟着改口径 */
       return { a:Array.isArray(d.ava.pool), as:d.ava.at, ao:d.ava.on, n:d.nick.on,
         bt:d.bub.ta, br:d.bub.radius, bo:d.bub.on, g:d.bg.on, next:typeof d.nextAt }; })()`);
-    ok('A2 decoOf 形状清洗：各桶空、bub 0/0、nextAt 是数', shape && shape.a && shape.as === '' && shape.ao === false &&
-      shape.n === false && shape.bt === 0 && shape.br === 0 && shape.bo === false && shape.g === false && shape.next === 'number',
+    ok('A2 decoOf 形状清洗：各桶空、逐项授权默认开、bub 0/0、nextAt 是数', shape && shape.a && shape.as === '' && shape.ao === true &&
+      shape.n === true && shape.bt === 0 && shape.br === 0 && shape.bo === true && shape.g === true && shape.next === 'number',
       JSON.stringify(shape));
 
     console.log('— B 白名单持久（刷新即丢的老课） —');
     await ev(`(() => {
-      XZ.decoCfg('c0').pct = 77;
+      XZ.decoCfg('c0').rate = 3;
+      XZ.decoCfg('c0').pace = 'interval';
       XZ.data.deco.c0.nick.pool = ['阿序', '小序'];
       XZ.data.deco.c0.nextAt = Date.now() + 60000;   /* 得是「还没到点的时刻」，否则 boot 那一拍按过期重排 */
       XZ.data.decoX = { a: 1 };   /* 对照桶：不在白名单 */
       XZ.flush();
       return true; })()`);
     await nav();
-    const kept = await ev(`(() => ({ p: XZ.decoCfg('c0').pct,
+    const kept = await ev(`(() => ({ p: XZ.decoCfg('c0').rate, pace: XZ.decoCfg('c0').pace,
       n: (XZ.data.deco.c0 && XZ.data.deco.c0.nick && XZ.data.deco.c0.nick.pool || []).join(','),
       next: XZ.data.deco.c0 && XZ.data.deco.c0.nextAt, x: XZ.data.decoX }))()`);
-    ok('B3 settings.deco 与 data.deco（池子＋钟）刷新都在', kept && kept.p === 77 && kept.n === '阿序,小序' && kept.next > Date.now(),
+    ok('B3 settings.deco 与 data.deco（节奏/池子/钟）刷新都在', kept && kept.p === 3 && kept.pace === 'interval' && kept.n === '阿序,小序' && kept.next > Date.now(),
       JSON.stringify(kept));
     ok('B4 反向：不在白名单的桶刷新即丢', kept && kept.x === undefined, JSON.stringify(kept && kept.x));
 
@@ -195,12 +199,13 @@ function getJSON(p) {
     /* 2026-11-19 三改：五项池子分进三枚页签，逐页翻着验（页签状态存 root.dataset.dkTab）。 */
     const pane = await ev(`(() => ({ full: !!document.querySelector('.sheet-full'),
       on: !!document.querySelector('#dkOn'),
-      pct: !!document.querySelector('#dkPct'), test: !!document.querySelector('#dkTest'),
+      pace: !!document.querySelector('#dkPace'), rate: !!document.querySelector('#dkRate'),
+      state: !!document.querySelector('#dkState'), test: !!document.querySelector('#dkTest'),
       avaPool: !!document.querySelector('#dkAvaPool'), bubTa: !!document.querySelector('#dkBubTa'),
       bgPool: !!document.querySelector('#dkBgPool'),
       cells: document.querySelectorAll('#dkNickPool .dk-cell').length }))()`);
-    ok('C6 点开装扮权限：整页壳 + 总闸/概率/测试钮/TA 页池子都在，昵称池带着存档里那两个',
-      pane && pane.full && pane.on && pane.pct && pane.test && pane.avaPool && pane.cells === 2,
+    ok('C6 点开装扮权限：整页壳 + 总闸/节奏/频率/状态/测试钮/TA 页池子都在，昵称池带着存档里那两个',
+      pane && pane.full && pane.on && pane.pace && pane.rate && pane.state && pane.test && pane.avaPool && pane.cells === 2,
       JSON.stringify(pane));
     const bubTab = await ev(`(() => { const b = document.querySelector('.dk-tab[data-tab="bub"]'); if (b) b.click();
       return { bubTa: !!document.querySelector('#dkBubTa'), bgPool: !!document.querySelector('#dkBgPool'),
@@ -210,17 +215,24 @@ function getJSON(p) {
     await ev(`(() => { const b = document.querySelector('.dk-tab[data-tab="ta"]'); if (b) b.click(); return 1; })()`);
     await sleep(200);
 
-    await ev(`(() => { const el = document.querySelector('#dkOn'); el.click(); return XZ.decoCfg('c0').on; })()`);
+    const togOn = await ev(`(() => { const el = document.querySelector('#dkOn'); const b0 = XZ.decoCfg('c0').on;
+      el.click(); const a1 = XZ.decoCfg('c0').on; el.click(); const a2 = XZ.decoCfg('c0').on;
+      return { b0: b0, a1: a1, a2: a2 }; })()`);
     const onSaved = await ev(`XZ.decoCfg('c0').on`);
-    ok('C7 总闸开＝写进 settings.deco', onSaved === true);
+    ok('C7 总闸开关写进 settings.deco（默认开，点一下关、再点一下开）',
+      togOn && togOn.b0 === true && togOn.a1 === false && togOn.a2 === true && onSaved === true, JSON.stringify(togOn));
 
-    await ev(`(() => { const el = document.querySelector('#dkPct'); el.value = 55; el.dispatchEvent(new Event('change')); return true; })()`);
-    const pctSaved = await ev(`XZ.decoCfg().pct`);
-    ok('C8 概率输入写账并经 decoCfg 规整', pctSaved === 55, 'pct=' + pctSaved);
-
-    await ev(`(() => { const el = document.querySelector('#dkNickOn'); el.click(); return true; })()`);
-    const signOn = await ev(`XZ.decoOf('c0').nick.on`);
-    ok('C9 逐项授权开关写进那一桶', signOn === true);
+    await ev(`(() => { const b = document.querySelector('#dkRate .dk-rateb[data-dk-rate="1"]'); if (b) b.click(); return true; })()`);
+    const rateSaved = await ev(`XZ.decoCfg().rate`);
+    ok('C8 频率按钮写账（很少=1）', rateSaved === 1, 'rate=' + rateSaved);
+    await ev(`(() => { const b = document.querySelector('#dkPace [data-dk-pace="interval"]'); if (b) b.click(); return true; })()`);
+    const paceSaved = await ev(`({ p: XZ.decoCfg().pace, gapHidden: document.querySelector('#dkGap').hidden })`);
+    ok('C8b 切「按时间」写 pace 并露出间隔输入', paceSaved && paceSaved.p === 'interval' && paceSaved.gapHidden === false, JSON.stringify(paceSaved));
+    await ev(`(() => { const b = document.querySelector('#dkPace [data-dk-pace="event"]'); if (b) b.click(); return true; })()`);
+    const togNick = await ev(`(() => { const el = document.querySelector('#dkNickOn'); const b0 = XZ.decoOf('c0').nick.on;
+      el.click(); const a1 = XZ.decoOf('c0').nick.on; el.click(); return { b0: b0, a1: a1, a2: XZ.decoOf('c0').nick.on }; })()`);
+    ok('C9 逐项授权开关写进那一桶（点一下切换、再点回来）',
+      togNick && togNick.b0 === true && togNick.a1 === false && togNick.a2 === true, JSON.stringify(togNick));
 
     console.log('— D decoChange —');
     const none = await ev(`(() => { /* 先把所有授权关掉 */ const d = XZ.decoOf('c0');
@@ -296,53 +308,76 @@ function getJSON(p) {
     ok('D18 我自己点一个＝现在就用（镜像进联系人）', manual && manual.ok === true && manual.at && manual.name === manual.at,
       JSON.stringify(manual));
 
-    console.log('— E decoTick —');
-    await ev(`(() => { delete XZ.data.deco.c0.nextAt; XZ.decoOf('c0').nextAt = 0; XZ.flush(); return true; })()`);
+    console.log('— E decoTick（事件驱动，2027-01-01）—');
+    await ev(`(() => { XZ.nightOn = function(){ return false; };
+      const d = XZ.decoOf('c0'), c = XZ.decoCfg('c0');
+      c.on = true; c.pace = 'event'; c.rate = 2;
+      d.ava.on = d.bub.on = d.bg.on = d.meAva.on = d.meNick.on = false; d.nick.on = true;
+      d.nick.pool = ['阿序', '小序']; d.nick.at = '';
+      d.heat = 0; d.day = ''; d.dayN = 0; d.last = 0; d.nextAt = 0;
+      XZ.flush(); return true; })()`);
     const sched = await ev(`(() => { const n0 = XZ.chat('c0').msgs.length;
-      const r = XZ.decoTick(); const d = XZ.decoOf('c0');
-      return { reason: r.reason, at: d.nextAt, msgs: XZ.chat('c0').msgs.length - n0 }; })()`);
-    ok('E19 首拍只排期不投', sched && sched.reason === 'scheduled' && sched.at > Date.now() - 1000 && sched.msgs === 0,
-      JSON.stringify(sched));
-
-    const hit = await ev(`(() => { const d = XZ.decoOf('c0');
-      XZ.decoCfg('c0').on = true; XZ.decoCfg('c0').pct = 100;
-      /* 只留昵称一项有得换（avatar/bg/bub 都关掉），断言才是确定的 */
-      d.ava.on = d.bub.on = d.bg.on = false; d.nick.on = true;
-      d.nick.pool = ['阿序', '小序'];
-      const n0 = XZ.chat('c0').msgs.length; const name0 = XZ.contactName('c0');
-      d.nextAt = Date.now() - 1000;
       const r = XZ.decoTick();
-      return { changed: r.changed, n: XZ.chat('c0').msgs.length - n0, nameMoved: XZ.contactName('c0') !== name0 }; })()`);
-    ok('E20 到点掷中（pct=100）＝换一样并落 system', hit && hit.changed === 'c0' && hit.n === 1 && hit.nameMoved === true,
-      JSON.stringify(hit));
+      return { reason: r.reason, changed: r.changed, msgs: XZ.chat('c0').msgs.length - n0 }; })()`);
+    ok('E19 热度不够（0/25）：这一拍不换，reason=heat',
+      sched && sched.reason === 'heat' && sched.changed === '' && sched.msgs === 0, JSON.stringify(sched));
 
-    const miss = await ev(`(() => { const d = XZ.decoOf('c0');
-      XZ.decoCfg('c0').pct = 0; const name0 = XZ.contactName('c0');
-      d.nextAt = Date.now() - 1000; const r = XZ.decoTick();
-      return { reason: r.reason, same: XZ.contactName('c0') === name0 }; })()`);
-    ok('E21 反向：pct=0 只重排不换', miss && miss.reason === 'miss' && miss.same === true, JSON.stringify(miss));
+    const hit = await ev(`(() => { const d = XZ.decoOf('c0'), c = XZ.decoCfg('c0');
+      c.on = true; c.pace = 'event'; c.rate = 2;
+      d.heat = 25; d.day = ''; d.dayN = 0; d.last = 0;
+      const n0 = XZ.chat('c0').msgs.length; const name0 = XZ.contactName('c0');
+      const r = XZ.decoTick();
+      return { changed: r.changed, heat: d.heat, dayN: d.dayN, last: d.last > 0,
+        n: XZ.chat('c0').msgs.length - n0, nameMoved: XZ.contactName('c0') !== name0 }; })()`);
+    ok('E20 攒够 25 点（偶尔档）＝换一样并清热度、记次数与冷却',
+      hit && hit.changed === 'c0' && hit.heat === 0 && hit.dayN >= 1 && hit.last === true &&
+      hit.n === 1 && hit.nameMoved === true, JSON.stringify(hit));
 
-    const off = await ev(`(() => { const d = XZ.decoOf('c0');
-      XZ.decoCfg('c0').on = false; const name0 = XZ.contactName('c0');
-      d.nextAt = Date.now() - 1000; const r = XZ.decoTick();
+    const cool = await ev(`(() => { const d = XZ.decoOf('c0');
+      d.heat = 999; d.last = Date.now() - 5 * 60000;   /* 冷却 60 分钟内 */
+      const name0 = XZ.contactName('c0');
+      const r = XZ.decoTick();
+      return { reason: r.reason, same: XZ.contactName('c0') === name0, heat: d.heat }; })()`);
+    ok('E21 反向：60 分钟冷却窗内热度再高也不换（reason=cool、热度留着）',
+      cool && cool.reason === 'cool' && cool.same === true && cool.heat === 999, JSON.stringify(cool));
+
+    const off = await ev(`(() => { const d = XZ.decoOf('c0'), c = XZ.decoCfg('c0');
+      c.on = false; d.last = 0; d.heat = 999; const name0 = XZ.contactName('c0');
+      const r = XZ.decoTick();
       return { reason: r.reason, same: XZ.contactName('c0') === name0 }; })()`);
     ok('E22 反向：总闸关＝off', off && off.reason === 'off' && off.same === true, JSON.stringify(off));
 
-    const stale = await ev(`(() => { const d = XZ.decoOf('c0');
-      XZ.decoCfg('c0').on = true; XZ.decoCfg('c0').pct = 100;
+    const daily = await ev(`(() => { const d = XZ.decoOf('c0'), c = XZ.decoCfg('c0');
+      var t = new Date(); var key = t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate();
+      c.on = true; d.last = 0; d.heat = 999; d.day = key; d.dayN = 2;
       const name0 = XZ.contactName('c0');
-      d.nextAt = Date.now() - 10 * 60000; const r = XZ.decoTick();
-      return { changed: r.changed, at: d.nextAt, now: Date.now(), nameMoved: XZ.contactName('c0') !== name0 }; })()`);
-    ok('E23 过期 10 分钟回前台：照常到点兑现换一样并重排未来',
-      stale && stale.changed === 'c0' && stale.at > stale.now && stale.nameMoved === true,
+      const r = XZ.decoTick();
+      return { reason: r.reason, same: XZ.contactName('c0') === name0 }; })()`);
+    ok('E23 反向：偶尔档一天最多 2 次，超了＝daily 且不换',
+      daily && daily.reason === 'daily' && daily.same === true, JSON.stringify(daily));
+
+    const stale = await ev(`(() => { const d = XZ.decoOf('c0'), c = XZ.decoCfg('c0');
+      c.on = true; c.pace = 'interval'; c.minMin = 10; c.maxMin = 20; c.pct = 0;
+      d.last = 0; d.heat = 0; d.nextAt = Date.now() - 1000;
+      const name0 = XZ.contactName('c0');
+      const r = XZ.decoTick();
+      const g = (d.nextAt - Date.now()) / 60000;
+      return { changed: r.changed, moved: XZ.contactName('c0') !== name0,
+        ahead: d.nextAt > Date.now(), gap: Math.round(g * 10) / 10 }; })()`);
+    ok('E24 按时间档：过点照常换一样并重排到 [10,20] 分（不再掷旧 pct=0）',
+      stale && stale.changed === 'c0' && stale.moved === true && stale.ahead === true && stale.gap >= 9 && stale.gap <= 21,
       JSON.stringify(stale));
 
-    const gap = await ev(`(() => { const d = XZ.decoOf('c0');
-      XZ.decoCfg('c0').minMin = 10; XZ.decoCfg('c0').maxMin = 20;
-      d.nextAt = Date.now() - 1000; XZ.decoTick();
-      const g = (d.nextAt - Date.now()) / 60000;
-      return { g: Math.round(g * 10) / 10 }; })()`);
-    ok('E24 重排的间隔落在 [minMin,maxMin]（出厂口径 120~360 同一算式）', gap && gap.g >= 10 && gap.g <= 20, JSON.stringify(gap));
+    const dayNight = await ev(`(() => { const d = XZ.decoOf('c0'), c = XZ.decoCfg('c0');
+      XZ.nightOn = function(){ return true; };
+      c.on = true; c.pace = 'event'; d.last = 0; d.heat = 999; d.day = ''; d.dayN = 0;
+      const name0 = XZ.contactName('c0');
+      const r = XZ.decoTick();
+      const at = d.nextAt > Date.now();
+      XZ.nightOn = function(){ return false; };
+      return { reason: r.reason, same: XZ.contactName('c0') === name0, at: at }; })()`);
+    ok('E25 反向：夜里不换（reason=night、热度留着）',
+      dayNight && dayNight.reason === 'night' && dayNight.same === true && dayNight.at === true, JSON.stringify(dayNight));
 
     console.log('— F 聊天页接线 —');
     await ev(`(() => { const d = XZ.decoOf('c0'); d.bub.on = false; XZ.decoCfg('c0').on = false; XZ.flush(); return true; })()`);
@@ -382,8 +417,14 @@ function getJSON(p) {
     await sleep(600);
     await ev(`(() => { return XZ.decoChange('c0','ava').then(function (it) { XZ.touch(); return it; }); })()`);
     await sleep(600);
-    const avaFollow = await ev(`(() => { const el = document.querySelector('.msg.msg-in .mav img');
-      return { has: !!el, same: el ? el.getAttribute('src') === XZ.contact('c0').avatar : false }; })()`);
+    const avaFollow = await ev(`(async function () {
+      for (var i = 0; i < 20; i++) {
+        var el = document.querySelector('.msg.msg-in .mav img');
+        if (el) return { has: true, same: el.getAttribute('src') === XZ.contact('c0').avatar };
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+      return { has: false, same: false };
+    })()`);
     ok('F28 TA 换头像后，聊天页旧气泡旁跟着换（avaKey 那条保险）', avaFollow && avaFollow.has && avaFollow.same,
       JSON.stringify(avaFollow));
 

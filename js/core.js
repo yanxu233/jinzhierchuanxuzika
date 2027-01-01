@@ -1937,6 +1937,58 @@
         });
       });
     }
+    /* 装扮/头像昵称池改用事件驱动（2027-01-01 用户：「头像和昵称库的机制有问题，总是不触发；
+       参考言字卡的才是正常的；装扮权限其实应该和言字卡的美化库一样，这两个功能应该一起优化」）：
+       旧机制的出厂是 on:false + pct:40 + 120~360 分、逐项 on 全 false，这些值被 decoCfg/decoOf
+       写进了老档，光改默认救不到已有存档。这里一次性把「还停在旧出厂签名（没有 pace，且
+       pct/间隔全是旧默认）」的联系人迁到新出厂：头像昵称总闸开 · pace:'event' · rate:2 ·
+       美化库随机换 lookOn:true · lookRate:2 · 逐项授权开；自己改过概率/间隔或已经有 pace 的不碰。 */
+    (function decoEventBoot() {
+      try {
+        var FLAG = 'xz-deco-event-20270101';
+        if (localStorage.getItem(FLAG)) return;
+        localStorage.setItem(FLAG, '1');
+        var S = d.settings;
+        if (!S || typeof S !== 'object') return;
+        var hit = false;
+        function isOldCfg(o) {
+          if (!o || typeof o !== 'object') return true;
+          if (o.pace === 'event' || o.pace === 'interval') return false;
+          return (o.pct === undefined || Number(o.pct) === 40) &&
+            (o.minMin === undefined || Number(o.minMin) === 120) &&
+            (o.maxMin === undefined || Number(o.maxMin) === 360);
+        }
+        function fixedCfg(o) {
+          return Object.assign({}, o || {}, { on: true, pace: 'event', rate: 2, lookOn: true, lookRate: 2 });
+        }
+        var by = (S.byCid && typeof S.byCid === 'object') ? S.byCid : null;
+        var cids = {};
+        if (by) Object.keys(by).forEach(function (cid) { if (by[cid] && by[cid].deco) cids[cid] = 1; });
+        if (d.deco && typeof d.deco === 'object') Object.keys(d.deco).forEach(function (cid) { cids[cid] = 1; });
+        /* 全局那一份也是旧出厂＝先迁（没 per-cid 的走回落）；记住迁移前的旧值作 per-cid 判据 */
+        var gOld = S.deco, gIsOld = isOldCfg(gOld);
+        if (gIsOld) { S.deco = fixedCfg(gOld); hit = true; }
+        var gBase = S.deco || {};
+        Object.keys(cids).forEach(function (cid) {
+          var hasO = !!(by && by[cid] && by[cid].deco && typeof by[cid].deco === 'object');
+          var raw = hasO ? by[cid].deco : gOld;
+          if (hasO ? !isOldCfg(raw) : !gIsOld) return;
+          if (!by) by = S.byCid = {};
+          var o = by[cid] = by[cid] || {};
+          o.deco = fixedCfg(Object.assign({}, gBase, hasO ? raw : {}));
+          hit = true;
+          /* 逐项授权：旧档存下来的 false 一起放开（旧默认就是 false，用户没碰过） */
+          var rec = d.deco && d.deco[cid];
+          if (rec && typeof rec === 'object') {
+            ['ava', 'nick', 'bub', 'bg', 'meAva', 'meNick'].forEach(function (k) {
+              var b = rec[k];
+              if (b && typeof b === 'object' && b.on === false) b.on = true;
+            });
+          }
+        });
+        if (hit) callFreqPending = true;
+      } catch (e) {}
+    })();
     /* 写次序号与落盘时刻：跟着存档走（老档没有＝0）。
        ⚠ 必须在这里显式接回来：白名单那一轮只管「出厂默认有同名的桶」的键，
        rev/savedAt 是裸数字，漏了就等于每次刷新都归零——跨页比新旧就全失效。 */
@@ -4025,7 +4077,7 @@
      这里只有开／关。key 指向原来那枚布尔时，两边读写的是同一处，不存副本；
      key 为空的落在 settings.perm，由各判定点用 XZ.permOn 读。
      group：initiative＝TA 主动做的事 / manner＝TA 回话的花样 / entry＝界面入口。
-     def 缺省为 true；只有 lean（精简入口）与 deco（装扮，照原厂要亲手授权）为 false。 */
+     def 缺省为 true；只有 lean（精简入口）为 false；deco 2027-01-01 起也默认开（照言字卡）。 */
   /* go＝这行的「细调」跳转：概率、等待时长这些参数不搬进来（那是「权限」不是「参数」），
      点了直接跳去管它的那块设置。没有 go 的行＝没有可调参数，只给开关。 */
   XZ.PERMS = [
@@ -4033,7 +4085,7 @@
     { id: 'mailWrite', group: 'initiative', name: 'TA 主动写信',       desc: '信箱里按自己的节奏寄信来',       go: { p: 'rp', tab: 'mail' }, key: 'mail.on' },
     { id: 'mailPush',  group: 'initiative', name: '当面摊开信',         desc: '来信当场在聊天页展开',           go: { p: 'rp', tab: 'mail' }, key: 'mail.pushOn' },
     { id: 'dailyReply',group: 'initiative', name: '回每日留言',         desc: '你在状态页留言，TA 会接一句',       go: { p: 'rp', tab: 'dm' }, key: 'dailyMsg.on' },
-    { id: 'deco',      group: 'initiative', name: 'TA 自己换装扮',     desc: '从你授权的池子里换头像等',       go: { p: 'deco' }, key: 'deco.on', def: false },
+    { id: 'deco',      group: 'initiative', name: 'TA 自己换装扮',     desc: '从你授权的池子里换头像等',       go: { p: 'deco' }, key: 'deco.on', def: true },
     { id: 'rpAuto',    group: 'initiative', name: 'TA 自动发红包',     desc: '回完话有概率顺手发一枚',         go: { p: 'rpauto' }, key: '' },
     { id: 'giftAuto',  group: 'initiative', name: 'TA 自动送礼物',     desc: '你说话后独立按概率挑一件送你',     go: { p: 'rp', tab: 'chat', a: 'TA 自动送礼物' }, key: '' },
     /* TA 请你吃外卖（2026-11-24）：另一个「主动花钱」的口子——红包是回话顺手发，
@@ -8905,8 +8957,12 @@
     var hasLine = lmode === 'chat' || lmode === 'both';
     if (hasLine) {
       XZ.push('system',
-        XZ.contactName(who) + (isReply ? ' 回了你一封信 · 点开看' : ' 给你寄来一封信 · 点开看'),
+        XZ.contactName(who) + (isReply ? ' 回了你一封信 · 点开看' : ' 给你寄来了一封信 · 点开看'),
         { letter: l.id }, who);
+    }
+    /* 一封信到站＝装扮池的一件事（言字卡 _mbLand 的 avlibFeed 同口径，试写的那封不算）。 */
+    if (!opts.test && XZ.decoFeed) {
+      try { XZ.decoFeed(who, XZ.DECO_HEAT_LETTER, 'letter'); } catch (e) {}
     }
     XZ.touch();
     /* 人在这一位的聊天页：信到手这一拍照概率当场摊开（言字卡 _mbLand 尾部那一掷）。
@@ -10247,16 +10303,77 @@
     };
   }
 
+  /* 2027-01-01 换代（用户：「头像和昵称库的机制有问题，总是不触发；参考言字卡的才是正常的」；
+     随后「装扮权限其实应该和言字卡的美化库一样，这两个功能应该一起优化」）：
+     拆成两本独立账，各照言字卡对应实现，互不吃对方的热度/冷却/当日次数：
+     ① **头像和昵称库**（ava/nick/meAva/meNick）＝言字卡 avatarlib 口径：
+        event 档（出厂）TA 说一句 +3、来信 +8、通话 +6 → 攒够当前档位（rare 60/25/10）才换；
+        夜里不换、冷却 60 分钟、当日上限 1/2/4；保留 pace:'interval' 按时间档（min~max 重抽）；
+        总闸 `on` 与四项 `b.on` 默认开（老档签名迁一次）。
+     ② **气泡与背景随机换**（bub/bg）＝言字卡美化库 looklib 的「随机换装」口径：
+        独立开关 `lookOn`、独立三档 `lookRate`、独立账 `data.deco[cid].look`（heat/day/dayN/last）；
+        同样由 TA 消息/来信/通话攒热度，池里要能抽出与当前不同的样式/背景才算有候选；
+        夜里不换、60 分钟冷却、一日上限照 lookRate；切的动作走与手动点选同一条写回。
+     两本账分开记账：头像换完只清头像热度/盖头像冷却，气泡换完只动 look 账；`decoTick` 一拍里
+     两本各按自己的闸各最多换一样（与言字卡 avlibTick/aprandTick 同班车）。 */
+  XZ.DECO_RATES = {
+    1: { need: 60, max: 1, name: '很少' },
+    2: { need: 25, max: 2, name: '偶尔' },
+    3: { need: 10, max: 4, name: '常换' }
+  };
+  XZ.DECO_RATE_DEF = 2;
+  XZ.DECO_HEAT_MSG = 3;
+  XZ.DECO_HEAT_LETTER = 8;
+  XZ.DECO_HEAT_CALL = 6;
+  XZ.DECO_COOL_MS = 60 * 60 * 1000;
+  XZ.DECO_HEAT_WHY = { msg: '聊得正密', letter: '刚收到一封来信', call: '刚通完电话' };
+  /* 两本账的项分界：头像昵称库四格 / 美化库（气泡+背景）两格。 */
+  XZ.DECO_AV_ITEMS = ['ava', 'nick', 'meAva', 'meNick'];
+  XZ.DECO_LOOK_ITEMS = ['bub', 'bg'];
+  function decoDayKey(ts) {
+    var t = new Date(ts || Date.now());
+    return t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate();
+  }
+  function decoLedgerNorm(o) {
+    if (!o || typeof o !== 'object') o = {};
+    if (typeof o.heat !== 'number' || !isFinite(o.heat) || o.heat < 0) o.heat = 0;
+    if (typeof o.heatDay !== 'string') o.heatDay = '';
+    if (typeof o.why !== 'string') o.why = '';
+    if (typeof o.whyAt !== 'number' || !isFinite(o.whyAt)) o.whyAt = 0;
+    if (typeof o.last !== 'number' || !isFinite(o.last) || o.last < 0) o.last = 0;
+    if (typeof o.lastItem !== 'string') o.lastItem = '';
+    if (typeof o.lastWhy !== 'string') o.lastWhy = '';
+    if (typeof o.day !== 'string') o.day = '';
+    if (typeof o.dayN !== 'number' || !isFinite(o.dayN) || o.dayN < 0) o.dayN = 0;
+    return o;
+  }
+  /* 某一样该记在哪本账上：气泡/背景走美化库那本（d.look），头像昵称走 d 本体。 */
+  function decoLedgerOf(d, item) {
+    if (item === 'bub' || item === 'bg') {
+      if (!d.look || typeof d.look !== 'object') d.look = {};
+      return decoLedgerNorm(d.look);
+    }
+    return decoLedgerNorm(d);
+  }
   XZ.decoCfg = function (cid) {
     var s = XZ.settingsOf(cid);
     var m = (s.deco && typeof s.deco === 'object') ? s.deco : {};
     var minMin = mailNum(m.minMin, 1, 1440, 120);
+    var pace = m.pace === 'interval' ? 'interval' : 'event';
+    var rate = (m.rate === 1 || m.rate === 2 || m.rate === 3) ? m.rate : XZ.DECO_RATE_DEF;
+    var lookRate = (m.lookRate === 1 || m.lookRate === 2 || m.lookRate === 3) ? m.lookRate : XZ.DECO_RATE_DEF;
     var c = {
-      /* 默认关：这是「授权」，得用户亲手开——跟 asChat（默认开）不是一个语义。 */
-      on: m.on === true,
-      pct: mailNum(m.pct, 0, 100, 40),
+      /* 头像昵称库总闸（默认开，照言字卡 En 默认开）。 */
+      on: m.on !== false,
+      pace: pace,
+      rate: rate,
+      /* 美化库随机换（气泡/背景）自己的开关与节奏档（同言字卡 looklib 的 en/rate，默认也放开）。 */
+      lookOn: m.lookOn !== false,
+      lookRate: lookRate,
       minMin: minMin,
-      maxMin: Math.max(minMin, mailNum(m.maxMin, 1, 1440, 360))
+      maxMin: Math.max(minMin, mailNum(m.maxMin, 1, 1440, 360)),
+      /* 旧字段保留读出（老档/老量具还读得到）；新机制不再掷 pct。 */
+      pct: mailNum(m.pct, 0, 100, 40)
     };
     XZ.settingPatch(cid, 'deco', c);
     return XZ.settingsOf(cid).deco;
@@ -10269,7 +10386,8 @@
       var b = (d[k] && typeof d[k] === 'object') ? d[k] : (d[k] = {});
       if (!Array.isArray(b.pool)) b.pool = [];
       if (typeof b.at !== 'string') b.at = '';
-      b.on = b.on === true;
+      /* 逐项授权默认开（对齐言字卡 En）；显式存下的 false 仍算关。 */
+      b.on = b.on !== false;
       /* 图片去重的指纹索引（2026-11-28）：老档缺格补空，只有这之后新增的图
          进索引，老图之间无从比对、不追溯。 */
       if ((k === 'ava' || k === 'bg' || k === 'meAva') && (!b.sig || typeof b.sig !== 'object')) b.sig = {};
@@ -10277,7 +10395,7 @@
     var b = (d.bub && typeof d.bub === 'object') ? d.bub : (d.bub = {});
     b.ta = (typeof b.ta === 'number' && isFinite(b.ta) && b.ta >= 0) ? b.ta : 0;
     b.radius = (typeof b.radius === 'number' && isFinite(b.radius) && b.radius >= 0) ? b.radius : 0;
-    b.on = b.on === true;
+    b.on = b.on !== false;
     /* 天气主题：脏值/老档一律 off（＝不启用，色板照旧）。 */
     b.wx = (typeof b.wx === 'string' && XZ.WX_BUB_TYPES.indexOf(b.wx) >= 0) ? b.wx : 'off';
     /* 自定义 CSS 方案池：{n, css}，at 存下标（-1＝用色板那套）。 */
@@ -10285,7 +10403,109 @@
     b.pool = b.pool.filter(function (s) { return s && typeof s === 'object' && typeof s.css === 'string' && s.css.trim(); });
     b.at = (typeof b.at === 'number' && isFinite(b.at) && b.at >= -1 && b.at < b.pool.length) ? b.at : -1;
     if (typeof d.nextAt !== 'number' || !isFinite(d.nextAt)) d.nextAt = 0;
+    /* 两本事件账（2027-01-01）：d 本体＝头像昵称库，d.look＝气泡/背景美化库随机换。 */
+    decoLedgerNorm(d);
+    if (!d.look || typeof d.look !== 'object') d.look = {};
+    decoLedgerNorm(d.look);
     return d;
+  };
+  /* 事件热度唯一入口：TA 说一句 / 来信 / 通话各喂一点（群聊不参与）。
+     头像昵称账：冷却窗内不攒；美化库账：总闸关/冷却窗内/池里没有可换候选时不攒
+     （对齐言字卡 looklib aprandFeed：没候选不留一笔永远兑不了的热度）。 */
+  XZ.decoFeed = function (cid, weight, kind) {
+    if (!XZ.data) return 0;
+    var c = XZ.contact(cid);
+    if (!c || c.kind === 'group') return 0;
+    var w = Number(weight);
+    if (!isFinite(w) || w <= 0) return 0;
+    var d = XZ.decoOf(cid), now = Date.now();
+    var why = XZ.DECO_HEAT_WHY[kind] || '';
+    if (!(d.last && now - d.last < XZ.DECO_COOL_MS)) {
+      d.heat = Math.min(999, (Number(d.heat) || 0) + w);
+      d.heatDay = decoDayKey(now);
+      if (why) { d.why = why; d.whyAt = now; }
+    }
+    var lk = d.look;
+    var sm = (XZ.settingsOf ? XZ.settingsOf(cid).deco : null) || {};
+    var lookOn = sm.lookOn !== false;
+    if (lookOn && !(lk.last && now - lk.last < XZ.DECO_COOL_MS) && decoPickable(d, XZ.DECO_LOOK_ITEMS)) {
+      lk.heat = Math.min(999, (Number(lk.heat) || 0) + w);
+      lk.heatDay = decoDayKey(now);
+      if (why) { lk.why = why; lk.whyAt = now; }
+    }
+    XZ.save();
+    return d.heat;
+  };
+  /* 换成功一次后的记账（唯一写手）：只清/盖这一样所属那本账（头像账 或 美化库账），
+     清那本攒着的热度与来由、盖冷却时刻、记当日次数。 */
+  function decoCharged(cid, item) {
+    var d = XZ.decoOf(cid), now = Date.now(), key = decoDayKey(now);
+    var o = decoLedgerOf(d, item);
+    o.lastWhy = o.why || '';
+    o.heat = 0; o.why = ''; o.whyAt = 0;
+    o.last = now;
+    o.lastItem = item || '';
+    if (o.day !== key) { o.day = key; o.dayN = 0; }
+    o.dayN = (Number(o.dayN) || 0) + 1;
+    XZ.save();
+  }
+  /* 手动点池子那一枚＝现在就用：只清这一样所属那本账的热度并盖冷却时刻（言字卡同口径：
+     刚亲手定下的形象/样式不该过一会儿又被自动换掉；不记进自动当日次数）。 */
+  function decoManualMark(cid, item) {
+    var d = XZ.decoOf(cid);
+    var o = decoLedgerOf(d, item);
+    o.heat = 0; o.why = ''; o.whyAt = 0;
+    o.last = Date.now();
+    XZ.save();
+  }
+  /* 这一位在指定那组里有没有「开了授权且能掷出第二样」的池子
+     （默认全六项；decoTick 头像/美化两本各传自己的组做前置体检）。 */
+  function decoPickable(d, keys) {
+    if (!d) return false;
+    var list = (keys && keys.length) ? keys : XZ.DECO_ITEMS;
+    for (var i = 0; i < list.length; i++) {
+      var k = list[i], b = d[k];
+      if (!b || !b.on) continue;
+      if (k === 'bub') {
+        if (b.pool.length >= 2 || !!(XZ.LOOK && XZ.LOOK.ta && XZ.LOOK.ta.length >= 2)) return true;
+      } else if (b.pool.length >= 2) return true;
+    }
+    return false;
+  }
+  /* 切节奏档（面板与量具共用）：只动头像昵称账；切到按时间＝当场排下一次（不让刚切的
+     下一拍就换）；切回按热度＝清掉攒着的热度（言字卡 #3097 同口径，避免旧热度连发）。 */
+  XZ.decoSetPace = function (cid, pace) {
+    var next = pace === 'interval' ? 'interval' : 'event';
+    var c = XZ.decoCfg(cid);
+    c.pace = next;
+    var d = XZ.decoOf(cid);
+    d.heat = 0; d.why = ''; d.whyAt = 0;
+    if (next === 'interval') {
+      var lo = Math.max(1, +c.minMin || 120), hi = Math.max(lo, +c.maxMin || 360);
+      d.nextAt = Date.now() + (lo + Math.random() * (hi - lo)) * 60000;
+    } else {
+      d.nextAt = 0;
+    }
+    XZ.save();
+    return next;
+  };
+  XZ.decoSetRate = function (cid, rate) {
+    var v = (Number(rate) === 1 || Number(rate) === 2 || Number(rate) === 3) ? Number(rate) : XZ.DECO_RATE_DEF;
+    XZ.decoCfg(cid).rate = v;
+    XZ.save();
+    return v;
+  };
+  /* 美化库随机换（气泡/背景）：自己的开关与三档，跟头像昵称那本互不干扰。 */
+  XZ.decoSetLookOn = function (cid, on) {
+    XZ.decoCfg(cid).lookOn = !!on;
+    XZ.save();
+    return !!on;
+  };
+  XZ.decoSetLookRate = function (cid, rate) {
+    var v = (Number(rate) === 1 || Number(rate) === 2 || Number(rate) === 3) ? Number(rate) : XZ.DECO_RATE_DEF;
+    XZ.decoCfg(cid).lookRate = v;
+    XZ.save();
+    return v;
   };
   /* 池子里的真图存本机；idb 打不开时原串直接留在池里（读侧两种都认，
      cardIo「失败不丢卡」同口径）。文本项（昵称）不落本机，原串就是条目。 */
@@ -10494,11 +10714,50 @@
   }
   XZ.cardBubGuard = cardBubGuard;
 
+  /* 本机气泡透明度（2027-01-01）：气泡页那根滑杆只在 <100 时算「用户动过」，
+     出厂缺键／100% 返回空串＝按气泡作者写的原样显示，不替别人改效果。 */
+  XZ.bubOpPct = function (cid) {
+    var e = XZ.lookOf && XZ.lookOf(cid || (XZ.contactId ? XZ.contactId() : ''));
+    var o = e && e.ext && e.ext.opacity;
+    if (typeof o !== 'number' || !isFinite(o) || o >= 100) return '';
+    return Math.max(0, Math.min(100, Math.round(o))) + '%';
+  };
+  /* 用户主动点开「卡片」开关（settings.look.custom.cards 有 true）且有自定义气泡 CSS
+     时挂 data-user-card-on，让玻璃卡片整组给用户的卡片 CSS 让位，免得开关点了没反应。 */
+  XZ.syncCardGuardAttr = function () {
+    try {
+      var c = XZ.data && XZ.data.settings && XZ.data.settings.look && XZ.data.settings.look.custom;
+      var cards = c && c.cards;
+      var any = !!(cards && Object.keys(cards).some(function (k) { return cards[k] === true; }));
+      var cssOn = !!(c && c.on && String(c.css || '').trim());
+      var d = XZ.decoOf && XZ.decoOf(XZ.contactId ? XZ.contactId() : '');
+      var schemeOn = !!(d && d.bub && d.bub.at >= 0 && d.bub.pool && d.bub.pool[d.bub.at]);
+      if (any && (cssOn || schemeOn)) document.documentElement.setAttribute('data-user-card-on', '1');
+      else document.documentElement.removeAttribute('data-user-card-on');
+    } catch (e) {}
+  };
+
   /* CSS 作用域包裹：每条顶层规则的选择器都包上 scope；@media/@supports 递归进去，
      @keyframes 只透传（里面的百分比不是选择器）。解析不了的地方原样透传，顶多没效果。
      guard（可选）＝卡片豁免串：只挂在「末节就是 .msg-bubble」的选择器上，
-     别的一字不动（一次写定，两种通道——自己调与气泡方案——同一副判据）。 */
-  function scopeRules(css, scope, guard) {
+     别的一字不动（一次写定，两种通道——自己调与气泡方案——同一副判据）。
+     bubOp（可选）＝本机气泡透明度百分比；只在用户主动调低透明度时传，给命中
+     .msg-bubble 的纯色背景再叠一层 color-mix，文字不跟着淡。 */
+  var BUB_TARGET = /(^|[\s>+~])\.msg-bubble(?:[.:#][\w-]+(?:\([^()]*\))?)*$/;
+  var BUB_COLOR_HEAD = /^(rgba?\([^()]*\)|hsla?\([^()]*\)|#[0-9a-fA-F]{3,8}|color-mix\((?:[^()]|\([^()]*\))*\)|var\([^()]*\)|transparent|currentColor)/i;
+  function mixBubDecl(body, bubOp) {
+    if (!bubOp || body.indexOf('background') < 0) return body;
+    return body.replace(/(^|;)\s*(background(?:-color)?\s*:\s*)([^;]+)/gi, function (m, sep, prop, val) {
+      var v = val.trim();
+      var im = /\s*(!important)\s*$/i.exec(v);
+      var imp = im ? im[0] : '';
+      var pure = im ? v.slice(0, im.index).trim() : v;
+      var hm = BUB_COLOR_HEAD.exec(pure);
+      if (!hm) return m;
+      return sep + prop + 'color-mix(in srgb, ' + hm[0] + ' ' + bubOp + ', transparent)' + pure.slice(hm[0].length) + imp;
+    });
+  }
+  function scopeRules(css, scope, guard, bubOp) {
     var out = '', i = 0;
     function closeOf(start) {
       var depth = 0;
@@ -10524,9 +10783,10 @@
       var e = closeOf(b + 1);
       var body = css.slice(b + 1, e);
       if (sel.charAt(0) === '@') {
-        out += sel + '{' + (/keyframes/i.test(sel) ? body : scopeRules(body, scope, guard)) + '}';
+        out += sel + '{' + (/keyframes/i.test(sel) ? body : scopeRules(body, scope, guard, bubOp)) + '}';
       } else {
-        out += sel.split(',').map(one).join(',') + '{' + body + '}';
+        var mix = bubOp && sel.split(',').some(function (s) { return BUB_TARGET.test(s.trim()); });
+        out += sel.split(',').map(one).join(',') + '{' + (mix ? mixBubDecl(body, bubOp) : body) + '}';
       }
       i = e + 1;
     }
@@ -10556,8 +10816,13 @@
     if (s) s = compatBubCss(s);
     /* 同一套方案也铺进网页版站内小窗（#xzWebFloat）：小窗气泡带着
        .msg-bubble / .msg / .msg-out / .msg-in 这组类，作用域一换就跟着走，
-       不用在 app.js 里再解释一遍用户 CSS（2026-12-02）。 */
-    var css = s ? (scopeRules(s, '.cx', cardBubGuard()) + '\n' + scopeRules(s, '#xzWebFloat', cardBubGuard())) : '';
+       不用在 app.js 里再解释一遍用户 CSS（2026-12-02）。
+       本机主动调低气泡透明度时（bubOpPct），把方案写死的底色叠乘滑杆；
+       100%＝尊重作者原样，一字不改。 */
+    var op = XZ.bubOpPct ? XZ.bubOpPct(cid) : '';
+    var guard = cardBubGuard();
+    var css = s ? (scopeRules(s, '.cx', guard, op) + '\n' + scopeRules(s, '#xzWebFloat', guard, op)) : '';
+    try { if (XZ.syncCardGuardAttr) XZ.syncCardGuardAttr(); } catch (e) {}
     if (tag.__css === css) return;
     tag.__css = css;
     tag.textContent = css;
@@ -10602,6 +10867,7 @@
       if (i < 0) {
         if (d.bub.at === -1) { XZ.touch(); return Promise.resolve(true); }
         d.bub.at = -1;
+        decoManualMark(cid, item);
         XZ.push('system', before + ' 给气泡换回了色板的样子', null, cid);
         XZ.touch();
         return Promise.resolve(true);
@@ -10609,6 +10875,7 @@
       if (!d.bub.pool[i]) return Promise.resolve(false);
       if (d.bub.at !== i) {
         d.bub.at = i;
+        decoManualMark(cid, item);
         XZ.push('system', before + ' 给气泡换了一套样式', null, cid);
       }
       XZ.touch();
@@ -10618,6 +10885,7 @@
     if (!b) return Promise.resolve(false);
     if (i < 0) {
       b.at = '';
+      decoManualMark(cid, item);
       if (item === 'bg') XZ.push('system', before + ' 把这场聊天的背景换回去了', null, cid);
       else if (item === 'ava') XZ.push('system', '你把「' + before + '」的头像换回了默认', null, cid);
       else if (item === 'meAva') XZ.push('system', '你把自己的头像换回了默认', null, cid);
@@ -10632,12 +10900,14 @@
       if (item === 'nick') {
         if (XZ.contact(cid).name !== v) {
           XZ.contact(cid).name = v;
+          decoManualMark(cid, item);
           /* 点池子缩略图＝我动手给 TA 换的，不写成 TA 自己换的（只有 decoChange 才是 TA 自己换）。 */
           XZ.push('system', '你把「' + before + '」的昵称换成了「' + v + '」', null, cid);
         }
       } else {
         if (XZ.meOf(cid).name !== v) {
           meSet(cid, { name: v });
+          decoManualMark(cid, item);
           XZ.push('system', before + ' 把你的昵称改成了「' + v + '」', null, cid);
         }
       }
@@ -10659,6 +10929,7 @@
         }
         b.at = v;
         XZ.contact(cid).avatar = data;
+        decoManualMark(cid, item);
         if (was !== v) {
           if (roll === 'agree') XZ.push('system', before + ' 同意了你换头像的邀请', null, cid);
           else XZ.push('system', '你给「' + before + '」换了一枚新头像', null, cid);
@@ -10680,6 +10951,7 @@
                 }
                 b.at = v;
                 meSet(cid, { avatar: data });
+                decoManualMark(cid, item);
                 XZ.push('system', '你同意了' + before + '的换头像邀请', null, cid);
                 XZ.touch();
                 return true;
@@ -10689,9 +10961,11 @@
         }
         b.at = v;
         meSet(cid, { avatar: data });
+        decoManualMark(cid, item);
         if (was !== v) XZ.push('system', before + ' 给你换了一枚新头像', null, cid);
       } else if (item === 'bg') {
         b.at = v;
+        decoManualMark(cid, item);
         /* bg 不镜像进联系人：聊天页自己从本机取（applyDeco 挂在 .cx 上）。 */
         if (was !== v) XZ.push('system', before + ' 给这场聊天换了张背景', null, cid);
       }
@@ -10700,14 +10974,17 @@
     });
   };
   /* TA 换一样（decoTick 到点掷中调它；面板「现在让 TA 换一样」也直调它）。
+     第三参 only（可选数组）：只在这一组项里挑——头像昵称账传 DECO_AV_ITEMS、
+     美化库账传 DECO_LOOK_ITEMS，两本账互不串（不给＝六项全可挑，手动随机钮照旧）。
      返回 Promise<itemKey|''>：哪一项都没得换（没授权 / 池子不够两个）＝''。 */
-  XZ.decoChange = function (cid, force) {
+  XZ.decoChange = function (cid, force, only) {
     XZ._decoRefused = '';
     var d = XZ.decoOf(cid);
     var before = XZ.contactName(cid);
-    var cand = XZ.DECO_ITEMS.filter(function (k) {
+    var keys = (only && only.length) ? only : XZ.DECO_ITEMS;
+    var cand = keys.filter(function (k) {
       var b = d[k];
-      if (!b.on) return false;
+      if (!b || !b.on) return false;
       if (k === 'bub') {
         /* 自定义 CSS 方案攒够两套也能掷；色板在 app.js（core 先加载时先别掷）。 */
         return b.pool.length >= 2 || !!(XZ.LOOK && XZ.LOOK.ta && XZ.LOOK.ta.length >= 2);
@@ -10736,6 +11013,7 @@
       b.at = v;
       if (item === 'nick') XZ.contact(cid).name = v;
       else meSet(cid, { name: v });
+      decoCharged(cid, item);
       XZ.push('system', before + (item === 'nick' ? ' 把昵称换成了「' + v + '」'
         : ' 把你的昵称改成了「' + v + '」'), null, cid);
       XZ.touch();
@@ -10750,6 +11028,7 @@
         for (var s = 0; s < b.pool.length; s++) if (s !== b.at) si.push(s);
         if (si.length) {
           b.at = si[Math.floor(Math.random() * si.length)];
+          decoCharged(cid, 'bub');
           XZ.push('system', before + ' 给气泡换了一套样式', null, cid);
           XZ.touch();
           return Promise.resolve('bub');
@@ -10765,6 +11044,7 @@
         for (var j = 0; j < L.radius.length; j++) if (j !== b.radius) ridx.push(j);
         b.radius = ridx[Math.floor(Math.random() * ridx.length)];
       } else return Promise.resolve('');
+      decoCharged(cid, 'bub');
       XZ.push('system', before + ' 给气泡换了个样子', null, cid);
       XZ.touch();
       return Promise.resolve('bub');
@@ -10803,6 +11083,7 @@
                 }
                 b.at = v;
                 meSet(cid, { avatar: data });
+                decoCharged(cid, item);
                 XZ.push('system', '你同意了' + before + '的换头像邀请', null, cid);
                 XZ.touch();
                 return item;
@@ -10819,6 +11100,7 @@
           XZ.contact(cid).avatar = data;
           XZ.push('system', before + ' 换了一枚新头像', null, cid);
         }
+        decoCharged(cid, item);
         XZ.touch();
         return item;
       });
@@ -10829,59 +11111,104 @@
     var c = XZ.decoCfg(cid);
     return (c.minMin + Math.random() * (c.maxMin - c.minMin)) * 60000;
   }
-  /* 返回这一拍做了什么（量具用得上）：{ changed:cid|'', reason:'' } */
-  XZ.decoTick = function () {
-    if (!XZ.data || !XZ.data.settings) return { changed: '', reason: '' };
+  /* 返回这一拍做了什么（量具用得上）：{ changed, reason, lookChanged, lookReason }。
+     两本独立账同班车各走各的闸：
+       · changed/reason ＝ 头像和昵称库（言字卡 avatarlib：四格共用热度/冷却/当日次数，
+         pace:'interval' 保留按时间档）；
+       · lookChanged/lookReason ＝ 美化库随机换（言字卡 looklib：气泡/背景独立开关 lookOn、
+         独立三档 lookRate、独立账 d.look 的热度/冷却/当日次数）。
+     每本每次最多换一样；换成功由 decoChange 的 decoCharged 记到各自那本账上。 */
+  XZ.decoTick = function (only) {
+    if (!XZ.data || !XZ.data.settings) return { changed: '', reason: '', lookChanged: '', lookReason: '' };
     var now = Date.now();
-    var res = { changed: '', reason: '' };
+    var today = decoDayKey(now);
+    var res = { changed: '', reason: '', lookChanged: '', lookReason: '' };
     var dirty = false;
     var list = XZ.contacts();
+    var night = !!(XZ.nightOn && XZ.nightOn());
     for (var i = 0; i < list.length; i++) {
       var who = list[i].id;
       /* 群不换装（2026-11-21）：装扮是「一位人」的事，群里没有单独的他。 */
       if (list[i].kind === 'group') continue;
       var c = XZ.decoCfg(who);
       var d = XZ.decoOf(who);
-      var at = d.nextAt;
-      if (typeof at !== 'number' || !isFinite(at) || at <= 0) {
-        /* 首次点检只排期不投（asTick 同口径）。 */
+
+      /* ---------- ① 头像和昵称库（avatarlib 口径） ---------- */
+      (function () {
+        if (only === 'look') return;
+        var iv = c.pace === 'interval';
+        if (iv) {
+          var at = d.nextAt;
+          if (typeof at !== 'number' || !isFinite(at) || at <= 0) {
+            /* 按时间档：首拍只排期不投（日落排期，进站不会先换一样）。 */
+            d.nextAt = now + decoGap(who);
+            dirty = true;
+            res.reason = res.reason || 'scheduled';
+            return;
+          }
+          if (now < at) return;
+        }
+        /* 夜间免打扰（2026-11-20）：换装本身不响，但它会往聊天里落一行
+           「TA 换了…」的系统行——那也是 TA 主动的动静，夜里让过去。 */
+        if (night) {
+          d.nextAt = now + decoGap(who);
+          dirty = true;
+          res.reason = res.reason || 'night';
+          return;
+        }
+        if (!c.on) {
+          if (iv) { d.nextAt = now + decoGap(who); dirty = true; }
+          res.reason = res.reason || 'off';
+          return;
+        }
+        /* 四样共用一个 60 分钟冷却窗（言字卡 #1886）：刚换过谁都不许再换。 */
+        if (d.last && now - d.last < XZ.DECO_COOL_MS) {
+          res.reason = res.reason || 'cool';
+          return;
+        }
+        if (!decoPickable(d, XZ.DECO_AV_ITEMS)) {
+          if (iv) { d.nextAt = now + decoGap(who); dirty = true; }
+          res.reason = res.reason || 'empty';
+          return;
+        }
+        if (!iv) {
+          var r = XZ.DECO_RATES[c.rate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+          var used = (d.day === today) ? (Number(d.dayN) || 0) : 0;
+          if (used >= r.max) { res.reason = res.reason || 'daily'; return; }
+          if ((Number(d.heat) || 0) < r.need) { res.reason = res.reason || 'heat'; return; }
+        }
         d.nextAt = now + decoGap(who);
         dirty = true;
-        res.reason = res.reason || 'scheduled';
-        continue;
-      }
-      if (now < at) continue;
-      /* 到点兑现（2026-12-27，与 asTick 同一口径）：过点的钟不再按 MAIL_GRACE 丢弃，
-         iOS 主屏切后台回来照常走夜间/关闭/概率闸，只掷一次、最多换一样，随即重排。 */
-      /* 夜间免打扰（2026-11-20）：换装本身不响，但它会往聊天里落一行
-         「TA 换了…」的系统行——那也是 TA 主动的动静，夜里让过去，钟往后排。 */
-      if (XZ.nightOn && XZ.nightOn()) {
-        d.nextAt = now + decoGap(who);
-        dirty = true;
-        res.reason = res.reason || 'night';
-        continue;
-      }
-      if (!c.on) {
-        d.nextAt = now + decoGap(who);
-        dirty = true;
-        res.reason = res.reason || 'off';
-        continue;
-      }
-      if (Math.random() * 100 >= c.pct) {
-        d.nextAt = now + decoGap(who);
-        dirty = true;
-        res.reason = res.reason || 'miss';
-        continue;
-      }
-      d.nextAt = now + decoGap(who);
-      dirty = true;
-      res.changed = who;
-      /* 换装真身是异步的（头像/背景要从本机取图），fire-and-forget；
-         它自己 touch（存＋通知各页重画），这里不再等。 */
-      XZ.decoChange(who).catch(function () {});
+        res.changed = who;
+        res.reason = '';
+        /* 换装真身可能异步（头像/背景要从本机取图），fire-and-forget；
+           成功时 decoCharged 记到头像账并 touch，这里不再等。 */
+        XZ.decoChange(who, '', XZ.DECO_AV_ITEMS).catch(function () {});
+      })();
+
+      /* ---------- ② 气泡与背景随机换（美化库 looklib 口径） ---------- */
+      (function () {
+        var lk = d.look;
+        if (c.lookOn === false) { res.lookReason = res.lookReason || 'off'; return; }
+        if (night) { res.lookReason = res.lookReason || 'night'; return; }
+        if (lk.last && now - lk.last < XZ.DECO_COOL_MS) { res.lookReason = res.lookReason || 'cool'; return; }
+        if (!decoPickable(d, XZ.DECO_LOOK_ITEMS)) { res.lookReason = res.lookReason || 'empty'; return; }
+        var lr = XZ.DECO_RATES[c.lookRate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+        var lused = (lk.day === today) ? (Number(lk.dayN) || 0) : 0;
+        if (lused >= lr.max) { res.lookReason = res.lookReason || 'daily'; return; }
+        if ((Number(lk.heat) || 0) < lr.need) { res.lookReason = res.lookReason || 'heat'; return; }
+        res.lookChanged = who;
+        res.lookReason = '';
+        XZ.decoChange(who, '', XZ.DECO_LOOK_ITEMS).catch(function () {});
+      })();
     }
     if (dirty) XZ.save();
     return res;
+  };
+  /* 只跑美化库那本（量具与单独调用用）：复用同一班车，返回 { changed, reason }。 */
+  XZ.decoLookTick = function () {
+    var r = XZ.decoTick('look');
+    return { changed: r.lookChanged || '', reason: r.lookReason || '' };
   };
 
   /* ---------- 今日留言（2026-11-18，原「今日一句」的下半场） ----------
@@ -15077,6 +15404,14 @@
     if (from === 'ta' && XZ.Sparks && XZ.Sparks.onTaMsg) {
       try { XZ.Sparks.onTaMsg(c.id); } catch (e) {}
     }
+    /* 装扮/头像昵称池的事件热度（2027-01-01，对齐言字卡 avlibFeed 的唯一投递口）：
+       TA 每说一句攒一点（带 src 的主动消息多一档）；群聊不参与、blocked 已在上面早退。 */
+    if (from === 'ta' && XZ.decoFeed) {
+      try {
+        XZ.decoFeed(c.id, m.letter ? XZ.DECO_HEAT_LETTER : (m.src ? XZ.DECO_HEAT_MSG + 2 : XZ.DECO_HEAT_MSG),
+          m.letter ? 'letter' : 'msg');
+      } catch (e) {}
+    }
     return m;
   };
 
@@ -18090,6 +18425,10 @@
     rec.outcome = XZ.CALL_OUT[outcome] ? outcome : 'answer';
     rec.durationMs = Math.max(0, Math.round(durMs || 0));
     rec.endAt = Date.now();
+    /* 接通一通电话＝装扮池的一件事（言字卡 call.js _recordCall 同口径，没接通的不算）。 */
+    if (rec.outcome === 'answer' && rec.cid && XZ.decoFeed) {
+      try { XZ.decoFeed(rec.cid, XZ.DECO_HEAT_CALL, 'call'); } catch (e) {}
+    }
     XZ.save();
   };
   /* 没收尾的账（通话中页面死了）：接通过的记 drop 并把时长按 connAt 补上，

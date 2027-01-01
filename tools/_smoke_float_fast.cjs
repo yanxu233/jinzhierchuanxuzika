@@ -60,7 +60,7 @@ ok('A3 App 回前台与桥接都走 park（JS chatFloatPark → MainActivity →
   /try \{ XzChatFloat\.park\(this\); \}/.test(mainJava) &&
   /public void chatFloatPark\(\) \{\s*\n\s*ui\("chatFloatPark", \(\) -> XzChatFloat\.park\(MainActivity\.this\)\);/.test(mainJava) &&
   /chatFloatPark: function \(\)/.test(nativeJs) && /window\.XZAndroid\.chatFloatPark/.test(nativeJs) &&
-  /function apkFloatParkNow\(\)/.test(appJs) && /apkFloatParkNow\(\);\s*\n\s*\/\* 从浮窗回 App/.test(appJs));
+  /function apkFloatParkNow\(\)/.test(appJs) && /apkFloatParkNow\(\);[\s\S]{0,240}\/\* 从浮窗回 App/.test(appJs));
 
 ok('A4 浮窗页启动不等 IDB hydrate（先用镜像立刻挂，正本回来再 xz:data 重画）',
   /if \(XZ\.floatPage && XZ\.floatPage\(\)\) \{ bootAfterLoad\(\); return; \}/.test(appJs) &&

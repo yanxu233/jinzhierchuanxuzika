@@ -159,7 +159,7 @@ function ok(name, cond, extra) {
       return { open: !!p && !p.hidden, n: p ? p.children.length : 0,
                hasPaste: !!(p && p.querySelector('[data-act="paste"]')) };
     })()`);
-    ok('出厂「+」弹层打开、共八枚（原六枚＋拍一张／语音转文字）', pop && pop.open && pop.n === 8, JSON.stringify(pop));
+    ok('出厂「+」弹层打开、共七枚（原六枚＋拍一张；语音转文字已撤）', pop && pop.open && pop.n === 7, JSON.stringify(pop));
     ok('那枚「粘贴文字」不在弹层里了', pop && pop.hasPaste === false);
     await ev(`(function(){ document.querySelector('#cxNavPop').hidden = true; return 1; })()`);
 

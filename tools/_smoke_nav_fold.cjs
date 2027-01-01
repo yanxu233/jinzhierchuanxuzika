@@ -164,12 +164,13 @@ function ok(name, cond, extra) {
     ok('常驻行五枚顺序不变', JSON.stringify(shape.acts) === JSON.stringify(['cards', 'gift', 'takeout', 'rp', 'ask']), shape.acts.join(','));
     /* 2026-12-02 曾在这里多一枚常驻的「粘贴文字」（data-act="paste"，不参与排序）；
        2026-12-03 按用户口径撤掉（粘贴走系统长按条与全站长按菜单两条真路），
-       弹出行回到出厂六枚＝图片＋原五枚。 */
-    ok('弹出行八枚＝图片＋原生拍照/语音转文字＋原五枚', JSON.stringify(shape.popActs) === JSON.stringify(['pic', 'camera', 'speech', 'cards', 'gift', 'takeout', 'rp', 'ask']), shape.popActs.join(','));
+       弹出行回到出厂六枚＝图片＋原五枚；2027-01-01 再撤「语音转文字」
+       （与底栏「语音」重复）→ 出厂七枚＝图片＋拍一张＋原五枚。 */
+    ok('弹出行七枚＝图片＋原生拍照＋原五枚', JSON.stringify(shape.popActs) === JSON.stringify(['pic', 'camera', 'cards', 'gift', 'takeout', 'rp', 'ask']), shape.popActs.join(','));
     ok('最左是图片矢量（I.pic 的山形＋太阳）', /<circle cx="8\.6" cy="10" r="1\.5"/.test(shape.picHtml));
     /* 聊天页底栏热区早从 44 抬到 48（muse-views.css 的 .cx .cx-nav button::after），
        这里守「不小于 44」这条移动口径，不把实尺写死成 44。 */
-    ok('八枚热区不小于 44px', parseFloat(shape.hair) >= 44, shape.hair);
+    ok('七枚热区不小于 44px', parseFloat(shape.hair) >= 44, shape.hair);
 
     console.log('\n[C] 真点长按：菜单两项 + 高度档照旧');
     /* 出厂常驻行是 hidden 的，长按只能落在可见的输入行按钮上（holdPress 挂在 .composer）。
@@ -233,10 +234,10 @@ function ok(name, cond, extra) {
         bs:[].map.call(pop.querySelectorAll('button'),function(b){var r=b.getBoundingClientRect();
           return {x:+(r.left+r.width/2).toFixed(1),y:+(r.top+r.height/2).toFixed(1)}})}})()`);
     ok('「+」请出上方那一行', opened.disp !== 'none', opened.disp);
-    ok('请出来的正好八枚', opened.n === 8, String(opened.n));
+    ok('请出来的正好七枚', opened.n === 7, String(opened.n));
     const ox = opened.bs.map(b => b.x), oy = opened.bs.map(b => b.y);
-    ok('八枚同一行（y 齐）', ox.length === 8 && Math.max(...oy) - Math.min(...oy) < 0.6);
-    ok('八枚从左到右等分（x 递增）', ox.length === 8 && ox.every((x, i) => i === 0 || x > ox[i - 1]), ox.join('/'));
+    ok('七枚同一行（y 齐）', ox.length === 7 && Math.max(...oy) - Math.min(...oy) < 0.6);
+    ok('七枚从左到右等分（x 递增）', ox.length === 7 && ox.every((x, i) => i === 0 || x > ox[i - 1]), ox.join('/'));
     /* 2026-11-28 用户实报：这一行请出来后点屏幕别处收不掉。判据两条：
        底栏里点（输入框）不许收（否则一碰就闪），聊天区点一下必须收。 */
     const tIn = await tap('#cxInput');

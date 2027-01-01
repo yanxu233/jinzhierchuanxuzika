@@ -83,6 +83,8 @@ public final class XzChatFloat {
     private static final String PREFS = "xzk_chatfloat";
     private static final String KEY_LAST = "last";
     private static final String KEY_CUSTOM = "custom_";
+    private static final String KEY_CUSTOM_REV = "customrev_";
+    private static final String KEY_POSLOCK = "poslock_";
 
     private static XzChatFloat inst;
 
@@ -135,6 +137,7 @@ public final class XzChatFloat {
     private EditText input;
     private ScrollView scroll;
     private ResizeGrip grip;
+    private ResizeHandle headGrip;
     private boolean night = false;
     private float downX, downY;
     private float sizeDownX, sizeDownY;
@@ -451,6 +454,23 @@ public final class XzChatFloat {
         inst.parkSelf();
     }
 
+    /** 系统报内存紧（2027-01-01）：把只停驻着（parked，没在屏幕上）的浮窗 WebView 整棵丢掉，
+        别在后台一直占几十 MB；下次切出去网页 visibilitychange 会重新交一份完整载荷，按需重建。
+        只处理 parked——正在显示的浮窗不能拆，UI_HIDDEN 每次切后台都会来，也不在这里拆。 */
+    static void onTrimMemory(int level) {
+        /* 静态资源 LRU 也一起丢掉（最多 4MB）：内存紧时这一份不该再占着。 */
+        try { ASSET_CACHE.evictAll(); } catch (Throwable ignored) {}
+        final XzChatFloat f = inst;
+        if (f == null || !f.parked) return;
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                try {
+                    if (inst != null && inst.parked) inst.remove();
+                } catch (Throwable ignored) {}
+            });
+        } catch (Throwable ignored) {}
+    }
+
     private void parkSelf() {
         if (parked) return;
         if (root == null) return;
@@ -500,9 +520,28 @@ public final class XzChatFloat {
 
     static void resetSize(Context c, String mode) {
         String m = normMode(mode);
-        try { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_CUSTOM + m).apply(); }
-        catch (Exception ignored) {}
+        try {
+            c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_CUSTOM + m).remove(KEY_CUSTOM_REV + m).apply();
+        } catch (Exception ignored) {}
         if (inst != null && m.equals(inst.mode)) inst.remove();
+    }
+
+    /** 原生自由尺寸回读（dp + 修订时刻），给网页设置页预览/同步兜底（2027-01-01）。 */
+    static String customSizeDp(Context c, String mode) {
+        String m = normMode(mode);
+        try {
+            SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String s = p.getString(KEY_CUSTOM + m, "");
+            if (s == null || !s.contains(",")) return "";
+            String[] a = s.split(",");
+            if (a.length < 2) return "";
+            int w = Integer.parseInt(a[0].trim()), h = Integer.parseInt(a[1].trim());
+            if (w <= 0 || h <= 0) return "";
+            float d = c.getResources().getDisplayMetrics().density;
+            long rev = p.getLong(KEY_CUSTOM_REV + m, 0L);
+            return Math.round(w / d) + "," + Math.round(h / d) + "," + rev;
+        } catch (Throwable ignored) { return ""; }
     }
 
     /** 只清这一模式各档的拖动位置；下次浮出回默认位。 */
@@ -623,7 +662,10 @@ public final class XzChatFloat {
         if (collapsed) {
             int pw = o.optInt("sizeW", 0), ph = o.optInt("sizeH", 0);
             if (pw > 0 && ph > 0) {
-                try { prefs().edit().putString(KEY_CUSTOM + mode, dp(pw) + "," + dp(ph)).apply(); } catch (Exception ignored) {}
+                try {
+                    prefs().edit().putString(KEY_CUSTOM + mode, dp(pw) + "," + dp(ph))
+                        .remove(KEY_CUSTOM_REV + mode).apply();
+                } catch (Exception ignored) {}
             }
             /* 新消息让小球弹一下（2026-12-05）：球只有角标、读不到内容；系统通知
                照旧会弹（ballNow 那条），这一下只是把眼睛带到球上。只在这一拍未读
@@ -647,7 +689,10 @@ public final class XzChatFloat {
         if (sw > 0 && sh > 0) {
             int rawW = dp(sw), rawH = dp(sh);
             try {
-                prefs().edit().putString(KEY_CUSTOM + mode, rawW + "," + rawH).apply();
+                /* 网页（预览拖出来的）尺寸是权威源：写入后清掉原生自有修订标，
+                   避免下一次回读把网页刚改的值又盖回原生旧值。 */
+                prefs().edit().putString(KEY_CUSTOM + mode, rawW + "," + rawH)
+                    .remove(KEY_CUSTOM_REV + mode).apply();
             } catch (Exception ignored) {}
             if (root != null && lp != null) {
                 int cw = clampWidth(rawW), ch = clampHeight(rawH);
@@ -780,8 +825,10 @@ public final class XzChatFloat {
             width = dp("small".equals(size) ? 250 : "large".equals(size) ? 326 : 286);
             height = ViewGroup.LayoutParams.WRAP_CONTENT;
         } else if ("chat".equals(mode)) {
-            width = dp("small".equals(size) ? 280 : "large".equals(size) ? 420 : 340);
-            height = dp("small".equals(size) ? 340 : "large".equals(size) ? 620 : 460);
+            /* 2027-01-01：小窗默认与三档整体放大一档（用户：「小框太小，很多功能无法触碰」）。
+               旧的 240×280 最小档会让页面按 .75 比例缩成一片小字，现在最小 320×440（zoom=1）。 */
+            width = dp("small".equals(size) ? 320 : "large".equals(size) ? 440 : 380);
+            height = dp("small".equals(size) ? 460 : "large".equals(size) ? 720 : 580);
         } else {
             width = Math.max(dp(220), screenBounds().width() - dp(24));
             height = captionHeight();
@@ -918,7 +965,7 @@ public final class XzChatFloat {
         row.addView(closeText);
 
         grip = new ResizeGrip(ctx, night ? 0x99A8A8A8 : 0x996B6B6B);
-        row.addView(grip, new LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(grip, new LinearLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.MATCH_PARENT));
         bindResize(grip);
         dragHandle = null;
         root = row;
@@ -1031,7 +1078,7 @@ public final class XzChatFloat {
        加载失败返回 false，buildChat() 会继续走原来的原生简版，不开天窗。 */
     /** 小窗窗口高度（物理 px）：与 build() 里预设/自由尺寸同一口径，供矮窗收紧顶栏用。 */
     private int chatWindowHeightPx() {
-        int h = dp("small".equals(size) ? 340 : "large".equals(size) ? 620 : 460);
+        int h = dp("small".equals(size) ? 460 : "large".equals(size) ? 720 : 580);
         try {
             String custom = prefs().getString(KEY_CUSTOM + "chat", "");
             if (custom != null && custom.contains(",")) {
@@ -1042,9 +1089,9 @@ public final class XzChatFloat {
         return h;
     }
 
-    /** 矮小窗（≤ 380dp 高）把胶囊顶栏收一档：34dp 高、小头像、28dp 按钮（2026-12-16）。 */
+    /** 小窗（≤ 460dp 高）把胶囊顶栏收一档：34dp 高、小头像、28dp 按钮（新最小高 440 后仍用到）。 */
     private boolean compactWebHead() {
-        return chatWindowHeightPx() <= dp(380);
+        return chatWindowHeightPx() <= dp(460);
     }
 
     private boolean buildChatWeb() {
@@ -1144,6 +1191,18 @@ public final class XzChatFloat {
             head.addView(chatBadge, cbl);
             /* 只剩两枚：收起（下折）与「⋯」。
                换一位 / 打开聊天 / 关闭小窗收进「⋯」——三枚字钮并排正是「像标题栏」的来源。 */
+            /* 顶栏斜箭头＝调大小把手（2027-01-01）：旧版右下角 18dp 小角标正好压在
+               发送/语音键上（点发送常被它吃掉），又小又难摸。把 32dp 的斜箭头放到
+               原生胶囊里：左右上下拖都能改宽高，不挡网页里任何按钮。 */
+            headGrip = new ResizeHandle(ctx, ink2);
+            headGrip.setContentDescription("拖动调整窗口大小");
+            LinearLayout.LayoutParams hgl = new LinearLayout.LayoutParams(
+                dp(compact ? 28 : 32), dp(compact ? 28 : 32));
+            hgl.gravity = Gravity.CENTER_VERTICAL;
+            hgl.leftMargin = dp(1);
+            hgl.rightMargin = dp(1);
+            head.addView(headGrip, hgl);
+            bindResize(headGrip);
             minText = new TextView(ctx);
             minText.setText("▾");
             minText.setGravity(Gravity.CENTER);
@@ -1196,8 +1255,9 @@ public final class XzChatFloat {
             ws.setBuiltInZoomControls(false);
             ws.setDisplayZoomControls(false);
             try { ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); } catch (Throwable ignored) {}
-            /* 浮窗页要接着主页面刚写的档：不走 HTTP 缓存，IDB 本身是实时的。 */
-            ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            /* 浮窗页是本地 assets（serveAsset 内存 LRU 兜住热文件），资源 URL 都带 ?v= 版本戳，
+               APK 升级即换 URL；不再整页 LOAD_NO_CACHE，让 WebView 自己复用未变的本地资源。 */
+            ws.setCacheMode(WebSettings.LOAD_DEFAULT);
             /* 系统字体放大校准（2026-12-03）：主页面已经量出并落过 textZoom 时，
                浮窗这个 WebView 跟着用同一个值——否则小窗字比主窗大一圈。 */
             try {
@@ -1309,17 +1369,8 @@ public final class XzChatFloat {
             /* ⚠ 名字上不再挂长按：挂了以后它变成 longClickable，会在 DOWN 就吃掉事件，
                整枚胶囊几乎没地方拖窗。换一位只留头像长按 / ⋯ 菜单两条路。 */
 
-            grip = new ResizeGrip(ctx, night ? 0x59A8A8A8 : 0x596B6B6B);
-            /* 18dp（2026-12-04 三轮）：聊天气泡那一角底下就是发送/语音键，24dp
-               会吃掉边缘的点按；缩小一档仍然拖得到。 */
-            FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(18), dp(18));
-            glp.gravity = Gravity.BOTTOM | Gravity.END;
-            /* 外壳现在按 18dp 圆角裁齐（setClipToOutline）：贴死角上会被切掉，
-               让 5dp 进来，墙角那两笔才画得全。 */
-            glp.rightMargin = dp(5);
-            glp.bottomMargin = dp(5);
-            wrapper.addView(grip, glp);
-            bindResize(grip);
+            /* 右下角旧缩放角标已撤掉（2027-01-01）：它压在网页发送/语音键上，
+               调大小改走顶栏斜箭头与「⋯」里的放大/缩小窗口。 */
             root = wrapper;
             webChat = true;
             /* 兜底看门狗（2026-12-20）：6 秒还没收到网页 ready，就主动查一眼聊天页挂没挂；
@@ -1361,6 +1412,32 @@ public final class XzChatFloat {
             + "&lock=" + Uri.encode(lockMode == null ? "full" : lockMode);
     }
 
+    /* 浮窗静态资源内存 LRU（2027-01-01）：serveAsset 原来每个请求都从 APK 现开 assets 流，
+       浮窗 WebView 重建/重挂时 CSS 与几个大 JS 又要重新解压一遍。只缓存文本类资源（≤4MB），
+       进程内有效；APK 升级重启后自然清空，不会拿旧文件。 */
+    private static final android.util.LruCache<String, byte[]> ASSET_CACHE =
+        new android.util.LruCache<String, byte[]>(4 * 1024 * 1024) {
+            @Override protected int sizeOf(String k, byte[] v) { return v == null ? 0 : v.length; }
+        };
+
+    private static boolean cacheableAsset(String path) {
+        String p = path == null ? "" : path.toLowerCase(Locale.US);
+        return p.endsWith(".html") || p.endsWith(".js") || p.endsWith(".css")
+            || p.endsWith(".json") || p.endsWith(".svg");
+    }
+
+    private static byte[] readAssetBytes(Context c, String path) {
+        try (InputStream in = c.getAssets().open("public" + path)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(8192);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     /* 资源从 APK 的 assets/public 现取：https://localhost/... 与主界面同源，
        localStorage/IDB 才接得上主页面那份存档。 */
     private WebResourceResponse serveAsset(WebResourceRequest req) {
@@ -1368,7 +1445,19 @@ public final class XzChatFloat {
             String path = req.getUrl().getPath();
             if (path == null || path.isEmpty() || "/".equals(path)) path = "/index.html";
             if (path.indexOf("..") >= 0) return null;
-            InputStream in = (hostCtx != null ? hostCtx : ctx).getAssets().open("public" + path);
+            Context c = hostCtx != null ? hostCtx : ctx;
+            InputStream in;
+            if (cacheableAsset(path)) {
+                byte[] bytes = ASSET_CACHE.get(path);
+                if (bytes == null) {
+                    bytes = readAssetBytes(c, path);
+                    if (bytes == null) return null;
+                    ASSET_CACHE.put(path, bytes);
+                }
+                in = new java.io.ByteArrayInputStream(bytes);
+            } else {
+                in = c.getAssets().open("public" + path);
+            }
             String ext = MimeTypeMap.getFileExtensionFromUrl(path);
             String mime = ext == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
             if (mime == null) {
@@ -1893,8 +1982,7 @@ public final class XzChatFloat {
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.topMargin = dp(6);
-        /* 右下角那道缩放手柄压在窗角上；输入行往里收 18dp，发送键不被手柄盖住。 */
-        rlp.rightMargin = dp(18);
+        rlp.rightMargin = 0;
         input = new EditText(ctx);
         input.setHint("说点什么…");
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -1953,11 +2041,7 @@ public final class XzChatFloat {
         wrapper.addView(box, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        grip = new ResizeGrip(ctx, night ? 0x99A8A8A8 : 0x996B6B6B);
-        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(18), dp(18));
-        glp.gravity = Gravity.BOTTOM | Gravity.END;
-        wrapper.addView(grip, glp);
-        bindResize(grip);
+        /* 右下角缩放角标与发送键重叠，已撤回；原生简版的头行右端保留缩放竖条。 */
 
         /* 「换一位」（2026-11-30）：长按头像摊开最近会话，点谁切谁。
            铺满整窗（含头行）——摊开时它是一张独立小目录，退出点列表外的「收起」。 */
@@ -2571,7 +2655,7 @@ public final class XzChatFloat {
                     int dx = (int) (e.getRawX() - downX);
                     int dy = (int) (e.getRawY() - downY);
                     if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) moved = true;
-                    if (moved) {
+                    if (moved && !posLocked()) {
                         lp.x = startX + dx;
                         lp.y = startY + dy;
                         clampPos();
@@ -2582,7 +2666,7 @@ public final class XzChatFloat {
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
-                    if (moved) { savePos(); baseY = lp.y; }
+                    if (moved) { if (!posLocked()) { savePos(); baseY = lp.y; } }
                     else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                         /* 点原生头行＝离开输入：先把键盘收掉（2026-12-04）。 */
                         hideKbSoft();
@@ -2631,7 +2715,7 @@ public final class XzChatFloat {
                     int dx = (int) (e.getRawX() - downX);
                     int dy = (int) (e.getRawY() - downY);
                     if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) moved = true;
-                    if (moved) {
+                    if (moved && !posLocked()) {
                         lp.x = startX + dx;
                         lp.y = startY + dy;
                         clampPos();
@@ -2642,7 +2726,7 @@ public final class XzChatFloat {
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
-                    if (moved) { savePos(); baseY = lp.y; }
+                    if (moved) { if (!posLocked()) { savePos(); baseY = lp.y; } }
                     else if (e.getActionMasked() == MotionEvent.ACTION_UP) toggleCallActions();
                     return true;
                 default:
@@ -2681,14 +2765,76 @@ public final class XzChatFloat {
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    try {
-                        prefs().edit().putString(KEY_CUSTOM + mode, lp.width + "," + lp.height).apply();
-                    } catch (Exception ignored) {}
+                    {
+                        int ww = lp.width > 0 ? lp.width : (root != null && root.getWidth() > 0 ? root.getWidth() : 0);
+                        int hh = lp.height > 0 ? lp.height : (root != null && root.getHeight() > 0 ? root.getHeight() : defaultHeight());
+                        if (ww > 0 && hh > 0) saveCustomNative(ww, hh);
+                    }
                     return true;
                 default:
                     return false;
             }
         });
+    }
+
+    /** 原生侧用户拖/菜单改尺寸：写 prefs + 修订时刻，并立刻回写网页 localStorage（2027-01-01）。 */
+    private void saveCustomNative(int wPx, int hPx) {
+        long rev = System.currentTimeMillis();
+        try {
+            prefs().edit().putString(KEY_CUSTOM + mode, wPx + "," + hPx)
+                .putLong(KEY_CUSTOM_REV + mode, rev).apply();
+        } catch (Exception ignored) {}
+        try {
+            float d = ctx.getResources().getDisplayMetrics().density;
+            int wd = Math.round(wPx / d), hd = Math.round(hPx / d);
+            String js = "try{if(window.XZ&&XZ.apkFloatAdoptSize)XZ.apkFloatAdoptSize("
+                + JSONObject.quote(mode) + "," + wd + "," + hd + "," + rev + ")}catch(e){}";
+            XzBridge.eval(js);
+            final WebView wv = webView;
+            if (wv != null) {
+                wv.post(() -> { try { wv.evaluateJavascript(js, null); } catch (Throwable ignored) {} });
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 「⋯」里的放大/缩小窗口（2027-01-01）：一次扩/缩 32×48dp，落成自由尺寸。 */
+    private void stepWindowSize(int dw, int dh) {
+        if (lp == null || root == null) return;
+        int w = clampWidth(lp.width + dw);
+        int h = clampHeight(lp.height + dh);
+        if (w == lp.width && h == lp.height) return;
+        lp.width = w;
+        lp.height = h;
+        clampPos();
+        fitContent();
+        try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+        saveCustomNative(lp.width, lp.height);
+    }
+
+    private boolean posLocked() {
+        try { return prefs().getBoolean(KEY_POSLOCK + mode, false); } catch (Exception ignored) { return false; }
+    }
+
+    private void togglePosLock() {
+        try {
+            boolean next = !posLocked();
+            prefs().edit().putBoolean(KEY_POSLOCK + mode, next).apply();
+            Toast.makeText(ctx, next ? "小窗位置已锁定" : "小窗位置已解锁", Toast.LENGTH_SHORT).show();
+        } catch (Exception ignored) {}
+    }
+
+    /** 贴边停靠：按窗口左右中线就近吸附到屏幕左/右缘。 */
+    private void dockNearestEdge() {
+        if (lp == null || root == null) return;
+        Rect b = screenBounds();
+        int w = lp.width > 0 ? lp.width : (root.getWidth() > 0 ? root.getWidth() : 0);
+        if (w <= 0) return;
+        int maxX = Math.max(0, b.width() - w);
+        lp.x = (lp.x + w / 2 < b.width() / 2) ? 0 : maxX;
+        clampPos();
+        savePos();
+        try { wm.updateViewLayout(root, lp); } catch (Exception ignored) {}
+        try { Toast.makeText(ctx, "已贴边停靠", Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
     }
 
     private void fitContent() {
@@ -2858,17 +3004,18 @@ public final class XzChatFloat {
     }
 
     private int clampWidth(int w) {
-        /* 2026-12-16：浮窗页按窗口宽整页等比缩小了，聊天窗最小宽从 280 放到 240
-           （与 js/app.js floatSizeClamp 同步）；其它模式不动。 */
-        int min = dp(cardLike(mode) ? 220 : "chat".equals(mode) ? 240 : 160);
+        /* 2027-01-01：聊天窗最小 320dp（整页按 320 排，320 起 zoom=1 不再缩字；旧 240 会缩成 .75），
+           与 js/app.js floatSizeClamp 同步；其它模式不动。 */
+        int min = cardLike(mode) ? dp(220) : "chat".equals(mode)
+            ? Math.min(dp(320), Math.max(dp(240), screenBounds().width() - dp(12))) : dp(160);
         int max = Math.max(min, screenBounds().width() - dp(12));
         return Math.max(min, Math.min(max, w));
     }
 
     private int clampHeight(int h) {
         if (h == ViewGroup.LayoutParams.WRAP_CONTENT && cardLike(mode)) return h;
-        /* 同上：聊天窗最小高 320 → 280（面板/半屏写已按可见高封顶）。 */
-        int min = dp(cardLike(mode) ? 52 : "chat".equals(mode) ? 280 : 30);
+        /* 同上：聊天窗最小高 440（旧 280 只剩半截列表）。 */
+        int min = dp(cardLike(mode) ? 52 : "chat".equals(mode) ? 440 : 30);
         int max = Math.max(min, screenBounds().height() - dp(24));
         return Math.max(min, Math.min(max, h));
     }
@@ -2876,9 +3023,11 @@ public final class XzChatFloat {
     private void clampPos() {
         if (lp == null || root == null) return;
         Rect b = screenBounds();
-        int w = root.getWidth() > 0 ? root.getWidth() : lp.width;
-        int h = root.getHeight() > 0 ? root.getHeight() : defaultHeight();
-        if (w <= 0) w = lp.width;
+        /* 2027-01-01：缩放时 lp 已先改成新尺寸，root 还是旧宽高；先信 lp，
+           否则靠右/靠下放大那一拍会按旧尺寸放行，窗口越出屏幕。 */
+        int w = lp.width > 0 ? lp.width : (root.getWidth() > 0 ? root.getWidth() : 0);
+        int h = lp.height > 0 ? lp.height : (root.getHeight() > 0 ? root.getHeight() : defaultHeight());
+        if (w <= 0) w = root.getWidth();
         if (h <= 0) h = defaultHeight();
         lp.x = Math.max(0, Math.min(lp.x, Math.max(0, b.width() - w)));
         lp.y = Math.max(minY, Math.min(lp.y, Math.max(minY, b.height() - h - dp(12))));
@@ -4027,6 +4176,7 @@ public final class XzChatFloat {
         if (nameText != null) nameText.setTextColor(ink);
         if (minText != null) minText.setTextColor(ink2);
         if (moreText != null) moreText.setTextColor(ink2);
+        if (headGrip != null) { headGrip.setColor(ink2); headGrip.invalidate(); }
         if (avatarText != null) {
             avatarText.setTextColor(ink);
             avatarText.setBackground(circle(night ? 0xFF3A3A3A : 0xFFEDEDED));
@@ -4068,29 +4218,34 @@ public final class XzChatFloat {
         box.setBackground(d);
         box.setElevation(dp(10));
         box.setPadding(dp(4), dp(4), dp(4), dp(4));
-        final String[] labels = { "换一位", "打开聊天", "关闭小窗" };
+        final String[] labels = { "换一位", "打开聊天", "放大窗口", "缩小窗口", "贴边停靠",
+            posLocked() ? "解锁位置" : "锁定位置", "关闭小窗" };
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             TextView row = new TextView(ctx);
             row.setText(labels[i]);
-            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             row.setTextColor(i == labels.length - 1
                 ? (night ? 0xFFD0D0D0 : 0xFF4A4A4A) : (night ? 0xFFEDEDED : 0xFF202020));
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), 0, dp(12), 0);
+            row.setPadding(dp(14), 0, dp(14), 0);
             row.setOnClickListener(v -> {
                 hideMenu();
                 if (idx == 0) togglePicker(true);
                 else if (idx == 1) openMainChat();
+                else if (idx == 2) stepWindowSize(dp(32), dp(48));
+                else if (idx == 3) stepWindowSize(-dp(32), -dp(48));
+                else if (idx == 4) dockNearestEdge();
+                else if (idx == 5) togglePosLock();
                 /* 通话中也能关闭小窗：只收悬浮窗，通话留在 App 里继续（同头行 ×）。 */
                 else remove();
             });
             box.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         }
         menuBox = box;
         FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
-            dp(150), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+            dp(164), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         mlp.topMargin = (headBar != null && headBar.getHeight() > 0 ? headBar.getHeight() : dp(40))
             + dp(12);
         mlp.rightMargin = dp(8);
@@ -4153,7 +4308,7 @@ public final class XzChatFloat {
             /* 松手吸附：chat/card 靠左三分之一就贴左、靠右三分之二就贴右。
                caption 是整条屏宽，不吸附。 */
             if ("chat".equals(mode) || cardLike(mode)) {
-                int w = root != null && root.getWidth() > 0 ? root.getWidth() : lp.width;
+                int w = lp.width > 0 ? lp.width : (root != null && root.getWidth() > 0 ? root.getWidth() : 0);
                 int maxX = Math.max(0, screenBounds().width() - w);
                 if (lp.x < maxX / 3) lp.x = 0;
                 else if (lp.x > maxX * 2 / 3) lp.x = maxX;
@@ -4256,6 +4411,7 @@ public final class XzChatFloat {
         input = null;
         scroll = null;
         grip = null;
+        headGrip = null;
         callBar = null;
         webBox = null;
         webTop = null;
@@ -4281,6 +4437,39 @@ public final class XzChatFloat {
 
     private int dp(int v) {
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    /** 顶栏斜箭头缩放把手（2027-01-01）：32dp 命中区，画一支左下—右上的双头斜箭头。 */
+    private static final class ResizeHandle extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int color = 0xFF6B6B6B;
+
+        ResizeHandle(Context context, int color) {
+            super(context);
+            this.color = color;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.55f));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        void setColor(int color) { this.color = color; }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float s = dp(5.4f), a = dp(4.2f);
+            paint.setColor(color);
+            canvas.drawLine(cx - s, cy + s, cx + s, cy - s, paint);
+            canvas.drawLine(cx + s, cy - s, cx + s - a, cy - s, paint);
+            canvas.drawLine(cx + s, cy - s, cx + s, cy - s + a, paint);
+            canvas.drawLine(cx - s, cy + s, cx - s + a, cy + s, paint);
+            canvas.drawLine(cx - s, cy + s, cx - s, cy + s - a, paint);
+        }
+
+        private int dp(float v) {
+            return Math.round(v * getResources().getDisplayMetrics().density);
+        }
     }
 
     private static final class ResizeGrip extends View {

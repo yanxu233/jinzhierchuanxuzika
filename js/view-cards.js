@@ -29,7 +29,7 @@
   var SEARCH_PAGE = 80;
   var LIST_PAGE = 200;
   var st = { scope: 'public', cat: '主字卡', gid: null, q: '', focus: null, sp: SEARCH_PAGE,
-    qscope: '', listLimit: LIST_PAGE };
+    qscope: '', listLimit: LIST_PAGE, offOnly: false };
   /* 搜索范围三档（2026-12-07）：''＝自动（抽屉筛开着→「抽屉内」，否则「整本」），
      'dw'＝只在当前抽屉装的分组里搜，'book'＝整本，'all'＝三本（全局，不吃抽屉筛）。
      词与档位互不干扰：换档只重摊结果，不动 st.q，也不动列表页的抽屉筛。 */
@@ -209,6 +209,34 @@
   }
   function scopeLabel(s) { return s === 'own' ? '专属字卡' : (s === 'mass' ? '大众字卡' : '公用字卡'); }
   function scopeShort(s) { return s === 'own' ? '专属' : (s === 'mass' ? '大众' : '公用'); }
+  /* 停用（2027-01-01 用户：「停用的分组和停用的字卡无法单独查找然后修改权限；
+     已经停用的字卡无法开启」）：
+        · 组停用 g.off＋单卡停用 g.offCards 都算「停用」，列表与搜索里统一筛得出来；
+        · 整组停用时，组里的卡实际都抽不到：卡片行与「给 TA 用」都按有效停用
+          （cardOffEff）显示，不再假装「开着」；卡片层还带「恢复这一组」一行，
+          组设置里的停用钮也当场回显文案与提示（旧代码点了不更新，像点不动）。 */
+  function groupHasOff(g) {
+    if (!g) return false;
+    if (g.off) return true;
+    return Array.isArray(g.offCards) && g.offCards.length > 0;
+  }
+  function groupOffCardN(g) {
+    if (!g || !Array.isArray(g.offCards)) return 0;
+    var have = g.cards || [];
+    var n = 0;
+    g.offCards.forEach(function (c) { if (have.indexOf(c) >= 0) n++; });
+    return n;
+  }
+  function cardOffEff(g, c) {
+    return !!(g && g.off) || (!!XZ.cardIsOff && XZ.cardIsOff(g, c));
+  }
+  /* 停用管理面板里给图片／语音／文字卡一个可读名字（图与音没有原文，带序号才分得清）。 */
+  function libCardLabel(g, c, i) {
+    if (typeof c !== 'string') return '';
+    if (g.category === '语音') return (XZ.voiceNameOf && XZ.voiceNameOf(c)) || ('语音 ' + (i + 1));
+    if (g.category === '图片' || g.category === '表情包') return g.category + ' ' + (i + 1);
+    return c;
+  }
 
   /* ---------- 专属归属（2026-12-01，照言字卡绑定层移植） ----------
      病根＝XZ.contactId() 会静默回落到最近会话／第一位联系人：
@@ -1264,9 +1292,13 @@
 
       function searchRowHtml(h, q) {
         var bk = st.qscope === 'all' ? '<span>' + scopeShort(scopeOf(h.g)) + '</span>' : '';
-        return '<button class="lib-row lib-search-row" type="button" data-g="' + XZ.esc(h.g.id) + '" data-i="' + h.i + '">' +
+        var offTag = h.g.off
+          ? '<em class="lib-offmini">组已停用</em>'
+          : (XZ.cardIsOff(h.g, h.text) ? '<em class="lib-offmini">已停用</em>' : '');
+        return '<button class="lib-row lib-search-row' + (cardOffEff(h.g, h.text) ? ' off' : '') +
+          '" type="button" data-g="' + XZ.esc(h.g.id) + '" data-i="' + h.i + '">' +
           '<span class="n">' + XZ.esc(h.g.name) + '</span>' +
-          '<span class="meta">' + bk + '<span>' + XZ.esc(h.g.category) + '</span></span>' +
+          '<span class="meta">' + bk + '<span>' + XZ.esc(h.g.category) + '</span>' + offTag + '</span>' +
           '<span class="p">' + markHit(h.text, q) + '</span></button>';
       }
       /* 结果行只绑一次：翻「显示更多」是往后接节点，不整表重画，滚动位置不跳。 */
@@ -1301,10 +1333,12 @@
         XZ.groups().forEach(function (g) {
           if (scopeList.indexOf(scopeOf(g)) < 0) return;
           if (qscope === 'dw' && !dwGroupOk(dsel, g)) return;
+          if (st.offOnly && !groupHasOff(g)) return;
           var nameHit = String(g.name || '').toLowerCase().indexOf(q) >= 0;
           if (nameHit) groups.push(g);
           (g.cards || []).forEach(function (c, i) {
             if (qscope === 'dw' && !dwCardOk(dsel, g, c)) return;
+            if (st.offOnly && !cardOffEff(g, c)) return;
             if (searchableText(c).indexOf(q) < 0) return;
             hits.push({ g: g, i: i, text: c });
             hitCount++;
@@ -1316,9 +1350,14 @@
         var rows = groups.map(function (g) {
           var bk = qscope === 'all' ? '<span>' + scopeShort(scopeOf(g)) + '</span>' : '';
           var cnt = qscope === 'dw' ? dwCount(dsel, g) : (g.cards || []).length;
-          return '<button class="lib-row" type="button" data-g="' + XZ.esc(g.id) + '">' +
+          var offN = groupOffCardN(g);
+          var gTag = g.off ? '<em class="lib-offmini">组已停用</em>'
+            : (offN ? '<em class="lib-offmini">' + offN + ' 张停用</em>' : '');
+          return '<button class="lib-row' + (g.off ? ' off' : '') +
+            '" type="button" data-g="' + XZ.esc(g.id) + '">' +
             '<span class="n">' + markHit(g.name, q) + '</span>' +
-            '<span class="meta">' + bk + '<span>' + XZ.esc(g.category) + '</span><span>' + cnt + ' 张</span></span>' +
+            '<span class="meta">' + bk + '<span>' + XZ.esc(g.category) + '</span>' +
+            '<span>' + cnt + ' 张</span>' + gTag + '</span>' +
             '<span class="p">组名命中 · 点开看全部</span></button>';
         }).concat(shown.map(function (h) { return searchRowHtml(h, q); })).join('');
         var any = groups.length || hits.length;
@@ -1331,8 +1370,10 @@
           var bc = 0, bg = 0;
           XZ.groups().forEach(function (g) {
             if (scopeOf(g) !== st.scope) return;
+            if (st.offOnly && !groupHasOff(g)) return;
             if (String(g.name || '').toLowerCase().indexOf(q) >= 0) bg++;
             (g.cards || []).forEach(function (c) {
+              if (st.offOnly && !cardOffEff(g, c)) return;
               if (searchableText(c).indexOf(q) >= 0) bc++;
             });
           });
@@ -1345,8 +1386,10 @@
             var cn = 0, gn = 0;
             XZ.groups().forEach(function (g) {
               if (scopeOf(g) !== s) return;
+              if (st.offOnly && !groupHasOff(g)) return;
               if (String(g.name || '').toLowerCase().indexOf(q) >= 0) gn++;
               (g.cards || []).forEach(function (c) {
+                if (st.offOnly && !cardOffEff(g, c)) return;
                 if (searchableText(c).indexOf(q) >= 0) cn++;
               });
             });
@@ -1375,6 +1418,7 @@
           (hasDw ? '<button type="button" data-qs="dw"' + (qscope === 'dw' ? ' class="on"' : '') + '>抽屉内</button>' : '') +
           '<button type="button" data-qs="book"' + (qscope === 'book' ? ' class="on"' : '') + '>整本</button>' +
           '<button type="button" data-qs="all"' + (qscope === 'all' ? ' class="on"' : '') + '>三本</button>' +
+          '<button type="button" data-qoff="1" class="lib-qoff' + (st.offOnly ? ' on' : '') + '">只看停用</button>' +
           '</div>';
         var stamp = hitCount
           ? '<span class="lib-stamp">命中 ' + hitCount + ' 张' +
@@ -1403,6 +1447,7 @@
           ptrHtml +
           '<p class="hint lib-hint">' + (qscope === 'all' ? '在三本书里' : qscope === 'dw' ? '在这只抽屉装的分组里' : '在当前这本书里') +
           '搜组名和文字内容；图片与语音没有可搜的文字。' +
+          (st.offOnly ? '只看停用已开，只列停用的组和字卡。' : '') +
           (moreN ? '命中多时先显示 ' + shown.length + ' 条，点「显示更多」往后接。' : '') + '</p>';
         bodyEl.querySelectorAll('[data-qs]').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -1410,6 +1455,12 @@
             st.sp = SEARCH_PAGE;
             paint();
           });
+        });
+        var qoff = bodyEl.querySelector('[data-qoff]');
+        if (qoff) qoff.addEventListener('click', function () {
+          st.offOnly = !st.offOnly;
+          st.sp = SEARCH_PAGE;
+          paint();
         });
         bodyEl.querySelectorAll('[data-qbook]').forEach(function (btn) {
           btn.addEventListener('click', function () {
@@ -1597,8 +1648,18 @@
             '</div></div></div>';
         }
 
+        var offGrpN = 0, offCardN = 0, bookOffGrpN = 0, bookOffCardN = 0;
+        XZ.groups().forEach(function (g) {
+          if (scopeOf(g) !== st.scope) return;
+          if (groupHasOff(g)) bookOffGrpN++;
+          bookOffCardN += groupOffCardN(g);
+        });
         var list = XZ.groups().filter(function (g) {
-          return scopeOf(g) === st.scope && g.category === st.cat && dwGroupOk(dsel, g);
+          if (scopeOf(g) !== st.scope || g.category !== st.cat || !dwGroupOk(dsel, g)) return false;
+          if (groupHasOff(g)) offGrpN++;
+          var oc = groupOffCardN(g);
+          if (oc) offCardN += oc;
+          return !st.offOnly || groupHasOff(g);
         });
         /* 置顶永远在前；其余按本机选的排序。默认保持组在存档里的先后。 */
         var order = {};
@@ -1618,12 +1679,11 @@
 
         var rows = shown.length ? shown.map(function (g) {
           var arr = g.cards || [];
-          var offN = Array.isArray(g.offCards) ? g.offCards.length : 0;
+          var offN = groupOffCardN(g);
           var banN = Array.isArray(g.offFor) ? g.offFor.length : 0;
           var extra = [];
-          if (offN) extra.push(offN + ' 张停用');
           if (banN) extra.push('禁 ' + banN + ' 人');
-          var pv = (g.off ? '已停用 · ' : '') + previewOf(g, dwOn ? dsel : null) + (extra.length ? ' · ' + extra.join(' · ') : '');
+          var pv = previewOf(g, dwOn ? dsel : null) + (extra.length ? ' · ' + extra.join(' · ') : '');
           /* 图／表情包组：先把钥匙挂在行上，滚动到附近再取缩略图，别一屏几十组同时读 IDB。 */
           var thumbs = '';
           if (isPic(g.category)) {
@@ -1643,19 +1703,23 @@
             '<span class="main"><span class="nm">' + XZ.esc(g.name) +
             (libPins[g.id] ? '<em class="tag dim">置顶</em>' : '') +
             (g.ask ? '<em class="tag">可问</em>' : '') +
+            (g.off ? '<em class="tag">已停用</em>' : '') +
+            (offN ? '<em class="tag dim">' + offN + ' 张停用</em>' : '') +
             (pkT ? '<em class="tag dim">' + PK_FMT_NAME[pkT] + '</em>' : '') + '</span>' +
             '<span class="pv">' + XZ.esc(pv) + '</span>' + thumbs + '</span>' +
             '<span class="ct">' + cntTxt + '</span><span class="ar">›</span></button>';
         }).join('')
-          : '<div class="lib-bempty">' + (dwOn
-            ? (anyInDw
-              ? '「' + XZ.esc(dwLabel) + '」在这个分类下还没有分组。换上面的分类，或点「管理抽屉」装内容。'
-              : '这只抽屉还是空的：不会自动带上别的抽屉的卡。点上面的「管理抽屉」勾整组或挑单卡。')
-            : (st.scope === 'own'
-              ? '还没有专属字卡。专属只给 ' + XZ.esc(libWhoName()) + ' 用，别的人抽不到。'
-              : (st.scope === 'mass'
-                ? '还没有大众字卡。大众跟公用一样谁都用得到，只是单开一本好区分。'
-                : '这一类还没有分组。'))) + '</div>';
+          : '<div class="lib-bempty">' + (st.offOnly
+            ? '这一类里没有停用的分组或字卡。'
+            : (dwOn
+              ? (anyInDw
+                ? '「' + XZ.esc(dwLabel) + '」在这个分类下还没有分组。换上面的分类，或点「管理抽屉」装内容。'
+                : '这只抽屉还是空的：不会自动带上别的抽屉的卡。点上面的「管理抽屉」勾整组或挑单卡。')
+              : (st.scope === 'own'
+                ? '还没有专属字卡。专属只给 ' + XZ.esc(libWhoName()) + ' 用，别的人抽不到。'
+                : (st.scope === 'mass'
+                  ? '还没有大众字卡。大众跟公用一样谁都用得到，只是单开一本好区分。'
+                  : '这一类还没有分组。')))) + '</div>';
 
         /* 本次导入的痕迹（2026-12-04）：只在有活着的导入组时出现一行，
            点开是「这一回碰到的组」清单（可停用/移动/删新建）。 */
@@ -1668,9 +1732,20 @@
             '<button class="lib-impclear" type="button" id="libImpClear">清掉标记</button>' +
             '</div>'
           : '';
+        var offBar = (bookOffGrpN || bookOffCardN || st.offOnly)
+          ? '<div class="lib-offbar" id="libOffBar">' +
+            '<button type="button" class="lib-offchip' + (st.offOnly ? ' on' : '') + '" data-lib-off="1"' +
+            ' aria-pressed="' + (st.offOnly ? 'true' : 'false') + '">只看停用' +
+            '<i>组 ' + offGrpN + ' · 单卡 ' + offCardN + '</i></button>' +
+            '<button type="button" class="lib-offchip lib-offmgr" id="libOffMgr">停用管理' +
+            '<i>' + bookOffGrpN + ' 组 · ' + bookOffCardN + ' 张 ›</i></button>' +
+            (st.offOnly ? '<small>只看停用中 · 点一下看全部</small>' : '') +
+            '</div>'
+          : '';
         bodyEl.innerHTML =
           '<div class="lib-bookpct" id="libBookPct"></div>' +
           src +
+          offBar +
           '<div class="lib-dwbar" id="libDwBar">' + drawerBarHtml() + '</div>' +
           impBar +
           '<div class="lib-blist lib-list' + (shown.length ? '' : ' is-empty') + '">' +
@@ -1681,7 +1756,7 @@
               (list.length - shown.length) + ' 组 · 显示更多</button>'
             : '') +
           '<details class="lib-help"><summary>使用说明</summary>' +
-          '<p class="hint lib-hint">点上面的抽屉芯片就是切到那只抽屉（只换当前查看与添加的抽屉，不会关掉别的抽屉）：「全部」列整本。往抽屉里装新组用「管理抽屉」，改名也在里面（自动保存）。「切换」模式下 TA 只按当前抽屉取卡；「同时」模式按勾上的几只一起抽（在哪只生效去「管理抽屉」里开关，点芯片不会关抽屉）。分组与卡都不搬家；长按分组可置顶／停用／改书／加抽屉；' +
+          '<p class="hint lib-hint">点上面的抽屉芯片就是切到那只抽屉（只换当前查看与添加的抽屉，不会关掉别的抽屉）：「全部」列整本。往抽屉里装新组用「管理抽屉」，改名也在里面（自动保存）。「切换」模式下 TA 只按当前抽屉取卡；「同时」模式按勾上的几只一起抽（在哪只生效去「管理抽屉」里开关，点芯片不会关抽屉）。分组与卡都不搬家；长按分组可置顶／停用／改书／加抽屉；列表上方「只看停用」可单独筛出停用的分组和含停用字卡的分组，「停用管理」把整本停用的分组与单卡列在一张清单里直接恢复／改权限；' +
           '列表排序（默认／名称／张数）与「跨组查重」在右上角 ⋯，导入导出也在 ⋯；' +
           '组里每张卡右边有「编辑」「删除」钮，点卡片本身也能改字／移出；长按卡片（桌面右键）直接进批量多选：' +
           '文字卡能在主字卡、颜文字、emoji、拍一拍之间互搬，也能在移出面板里就地新建目标组；' +
@@ -1690,6 +1765,13 @@
           '联系人在聊天里发送的字卡也是从这儿抽的：一条消息可以由几张已有字卡拼成，也可以从已有字卡中截断内容来用（像「单独撤回其中的字卡」那样按句读拆开；普通通话里长字卡会先截成一句再落进聊天，原字卡本身不动）。不想让 TA 这样用：功能开关 → 字卡库 可整项关掉；通话里不想截断，把这一位或全局切到「高频通话」或「装饰挂机」就行。</p></details>';
         paintPct();
 
+        var offChip = bodyEl.querySelector('[data-lib-off]');
+        if (offChip) offChip.addEventListener('click', function () {
+          st.offOnly = !st.offOnly;
+          paint();
+        });
+        var offMgrBtn = bodyEl.querySelector('#libOffMgr');
+        if (offMgrBtn) offMgrBtn.addEventListener('click', openOffManage);
         var moreGroups = bodyEl.querySelector('#libMoreGroups');
         if (moreGroups) moreGroups.addEventListener('click', function () {
           st.listLimit += LIST_PAGE;
@@ -2397,7 +2479,7 @@
           if (part && !lg.dwAll && !dwCardOk(dsel, g, c)) return;
           if (q && searchableText(c).indexOf(q) < 0) return;
           if (lg.dupOnly && (lg.dupCount[dupKey(c)] || 0) < 2) return;
-          if (lg.offOnly && !XZ.cardIsOff(g, c)) return;
+          if (lg.offOnly && !cardOffEff(g, c)) return;
           out.push({ i: i, c: c });
         });
         return out;
@@ -2411,11 +2493,14 @@
         function cls(i) {
           return (lg.select && lg.selected[i] ? ' sel' : '') +
             (lg.dupOnly && lg.dupExtra[i] ? ' dup' : '') +
-            (XZ.cardIsOff(g, g.cards[i]) ? ' off' : '');
+            (cardOffEff(g, g.cards[i]) ? ' off' : '');
         }
-        /* 停用的卡在字卡库里照旧看得到、改得动；给自己一枚小签，别让人以为它丢了。 */
+        /* 停用的卡在字卡库里照旧看得到、改得动；给自己一枚小签，别让人以为它丢了。
+           整组停用时组里每张卡都抽不到：单卡停用写「已停用」，随组停用写「随组停用」。 */
         function offTag(i) {
-          return XZ.cardIsOff(g, g.cards[i]) ? '<em class="lib-offtag">已停用</em>' : '';
+          if (XZ.cardIsOff(g, g.cards[i])) return '<em class="lib-offtag">已停用</em>';
+          if (g.off) return '<em class="lib-offtag">随组停用</em>';
+          return '';
         }
         /* 单卡右侧的「编辑／删除」钮（2026-12-30，用户：「单个字卡没有编辑和删除的
            按钮，长按单个字卡无法进入批量管理模式」）：每张卡都带这两枚小钮，
@@ -2615,6 +2700,7 @@
         }
         if (act === 'offonly') {
           lg.offOnly = !lg.offOnly;
+          st.offOnly = lg.offOnly;
           if (lg.offOnly) { lg.dupOnly = false; lg.sort = false; lg.drag = null; }
           /* 筛子换了，旧的下标可能已经看不见：清掉选择，别让「全选」把隐藏的也算进去。 */
           lg.selected = {};
@@ -3183,6 +3269,11 @@
         calcDup(g);   /* 每次进组重算查重账，卡增删后不失效 */
         /* 组内搜索常驻、多选与查重的操作条只在对应态出现——三个按钮同一行，
            全是 data-lg-act 委托，局部重绘后不用重新绑。 */
+        var offBanner = g.off
+          ? '<div class="lib-offbanner" id="libOffBanner">' +
+            '<span>这一组已停用，TA 现在抽不到组里的卡（单卡开着的也先算停用）</span>' +
+            '<button type="button" id="lgRestoreGroup">恢复这一组</button></div>'
+          : '';
         var barHtml = lg.select
           ? '<div class="lib-batchbar">' +
             '<div class="lib-batchinfo"><b>已选 <span id="lgSelCount">0</span> 张</b><span>轻点卡片勾选</span></div>' +
@@ -3248,6 +3339,7 @@
           '<button class="set" type="button" id="lgSet">设置</button>' +
           '</div>' +
           (cat === '拍一拍' ? pkFmtRowHtml(g, 'lgPkFmt') : '') +
+          offBanner +
           barHtml +
           dwBar +
           '<div class="lib-cards' + (lg.sort ? ' sorting' : '') + (lg.select ? ' selecting' : '') + '" data-cat="' + XZ.esc(cat) + '">' +
@@ -3272,6 +3364,12 @@
           if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nameEl.blur(); }
         });
         bodyEl.querySelector('#lgSet').addEventListener('click', function () { openGroupSet(g); });
+        var restoreGrp = bodyEl.querySelector('#lgRestoreGroup');
+        if (restoreGrp) restoreGrp.addEventListener('click', function () {
+          XZ.setGroup(g.id, { off: false });
+          XZ.toast('这一组已恢复');
+          paint();
+        });
 
         /* 卡片的点击统一走 bodyEl 那一条委托（见 mount 顶部）：以前这里又给每张卡
            直接绑一次，委托里多选 toggle 完，直接绑的 openCard 又跟着弹出来，点在
@@ -3471,18 +3569,36 @@
               XZ.esc(XZ.voiceNameOf(ref)) + '"></label>' +
               '<button class="pbtn wide" type="button" id="mvPlay">听一遍</button>'
             : '<div class="lib-preview"><img id="mvImg" alt=""></div>') +
-          '<div class="row"><span class="k">给 TA 用<small>停用后这一张不再被抽到，字节还在库里</small></span>' +
+          '<div class="row"><span class="k">给 TA 用<small id="mvOffHint">' +
+          (g.off ? '这一组现在停用着：整组的卡 TA 都抽不到' : '停用后这一张不再被抽到，字节还在库里') +
+          '</small></span>' +
           '<button class="pbtn ghost" type="button" id="mvOff">' + (XZ.cardIsOff(g, ref) ? '已停用' : '开着') + '</button></div>' +
+          (g.off
+            ? '<div class="row lib-grpoffrow"><span class="k">这一组已停用<small>先恢复整组，开着的卡才会被 TA 抽到</small></span>' +
+              '<button class="pbtn ghost" type="button" id="mvGrpOn">恢复这一组</button></div>'
+            : '') +
           '<div class="row"><span class="k">从这一组里删掉<small>字节也一起清掉，收不回来</small></span>' +
           '<button class="pbtn ghost" type="button" id="mvDel">删除</button></div>',
           function (bd) {
             bd.querySelector('#mvOff').addEventListener('click', function () {
               var btn = this;
-              var now = !XZ.cardIsOff(XZ.groupById(g.id) || g, ref);
+              var fresh = XZ.groupById(g.id) || g;
+              var now = !XZ.cardIsOff(fresh, ref);
               XZ.setCardOff(g.id, ref, now);
               btn.textContent = now ? '已停用' : '开着';
-              var fresh = XZ.groupById(g.id);
+              fresh = XZ.groupById(g.id) || fresh;
+              if (!now && fresh.off) XZ.toast('这一张已打开；这一组还停用着，恢复整组后 TA 才抽得到');
               if (fresh && bodyEl.querySelector('.lib-cards')) renderCards(fresh);
+            });
+            var mvGrpOn = bd.querySelector('#mvGrpOn');
+            if (mvGrpOn) mvGrpOn.addEventListener('click', function () {
+              XZ.setGroup(g.id, { off: false });
+              XZ.toast('这一组已恢复');
+              var row = this.closest('.row');
+              if (row) row.remove();
+              var hint = bd.querySelector('#mvOffHint');
+              if (hint) hint.textContent = '停用后这一张不再被抽到，字节还在库里';
+              paint();
             });
             if (isVoice) {
               bd.querySelector('#mvPlay').addEventListener('click', function () { playVoice(g, idx); });
@@ -3640,7 +3756,11 @@
           function (bd) {
             var askBtn = bd.querySelector('#gsAsk');
             if (askBtn) askBtn.addEventListener('click', function () {
-              XZ.setGroup(g.id, { ask: !XZ.groupById(g.id).ask });
+              var now = !XZ.groupById(g.id).ask;
+              XZ.setGroup(g.id, { ask: now });
+              this.textContent = now ? '开着' : '关着';
+              XZ.toast(now ? '这一组可以当问句用' : '这一组不再当问句用');
+              paint();
             });
             var catSeg = bd.querySelector('#gsCat');
             if (catSeg) catSeg.querySelectorAll('[data-v]').forEach(function (b) {
@@ -3661,7 +3781,11 @@
               });
             });
             bd.querySelector('#gsOff').addEventListener('click', function () {
-              XZ.setGroup(g.id, { off: !XZ.groupById(g.id).off });
+              var now = !XZ.groupById(g.id).off;
+              XZ.setGroup(g.id, { off: now });
+              this.textContent = now ? '已停用' : '开着';
+              XZ.toast(now ? '这一组已停用' : '这一组已恢复');
+              paint();
             });
             var pinBtn = bd.querySelector('#gsPin');
             if (pinBtn) pinBtn.addEventListener('click', function () {
@@ -3818,8 +3942,14 @@
               : '这边留着，另一组也多一份；语音只进语音组') +
           '</small></span>' +
           '<button class="pbtn ghost" type="button" id="edCopyTo">复制</button></div>' +
-          '<div class="row"><span class="k">给 TA 用<small>停用后这一张不再被抽到，字还在库里</small></span>' +
+          '<div class="row"><span class="k">给 TA 用<small id="edOffHint">' +
+          (g.off ? '这一组现在停用着：整组的卡 TA 都抽不到' : '停用后这一张不再被抽到，字还在库里') +
+          '</small></span>' +
           '<button class="pbtn ghost" type="button" id="edOff">' + (XZ.cardIsOff(g, old) ? '已停用' : '开着') + '</button></div>' +
+          (g.off
+            ? '<div class="row lib-grpoffrow"><span class="k">这一组已停用<small>先恢复整组，开着的卡才会被 TA 抽到</small></span>' +
+              '<button class="pbtn ghost" type="button" id="edGrpOn">恢复这一组</button></div>'
+            : '') +
           '<div class="row"><span class="k">删掉这一句<small>收不回来</small></span>' +
           '<button class="pbtn ghost" type="button" id="edDel">删除</button></div>',
           function (bd) {
@@ -3830,11 +3960,23 @@
             }
             bd.querySelector('#edOff').addEventListener('click', function () {
               var btn = this;
-              var now = !XZ.cardIsOff(XZ.groupById(g.id) || g, old);
+              var fresh = XZ.groupById(g.id) || g;
+              var now = !XZ.cardIsOff(fresh, old);
               XZ.setCardOff(g.id, old, now);
               btn.textContent = now ? '已停用' : '开着';
-              var fresh = XZ.groupById(g.id);
+              fresh = XZ.groupById(g.id) || fresh;
+              if (!now && fresh.off) XZ.toast('这一张已打开；这一组还停用着，恢复整组后 TA 才抽得到');
               if (fresh && bodyEl.querySelector('.lib-cards')) renderCards(fresh);
+            });
+            var edGrpOn = bd.querySelector('#edGrpOn');
+            if (edGrpOn) edGrpOn.addEventListener('click', function () {
+              XZ.setGroup(g.id, { off: false });
+              XZ.toast('这一组已恢复');
+              var row = this.closest('.row');
+              if (row) row.remove();
+              var hint = bd.querySelector('#edOffHint');
+              if (hint) hint.textContent = '停用后这一张不再被抽到，字还在库里';
+              paint();
             });
             bd.querySelector('#edOk').addEventListener('click', save);
             /* 键盘：Ctrl/⌘ + Enter 存下（Enter 留给多行句子自己换行） */
@@ -3893,7 +4035,7 @@
           lg.select = false;
           lg.selected = {};
           lg.dupOnly = false;
-          lg.offOnly = false;
+          lg.offOnly = !!st.offOnly;
           lg.dwAll = false;
         }
         if (st.gid) paintGroup();
@@ -5507,12 +5649,154 @@
           });
       }
 
+      /* ---------- 停用管理（2027-01-01） ----------
+         用户：「实际现在字卡库 UI 使用还是很不方便」。
+         以前找停用的组/卡要：列表筛选 → 进组 → 只看停用 → 点卡 → 点开关；
+         权限又要去 ⋯ → 管理分组 → 搜索 → 设置。现在列表一按「停用管理」打开
+         整本清单：上面是停用/含停用卡的分组（恢复整组 / 看停用卡 / 设置直通权限），
+         下面是单张停用的字卡（一行一键恢复），带搜索框，整本跨分类跨抽屉都列出来。 */
+      function openOffManage() {
+        var scope = st.scope;
+        var q = '';
+        function norm(s) {
+          var v = String(s == null ? '' : s).toLowerCase();
+          return (XZ.lang && XZ.lang.norm) ? XZ.lang.norm(v) : v;
+        }
+        function offGroups() {
+          return XZ.groups().filter(function (g) {
+            return scopeOf(g) === scope && groupHasOff(g);
+          });
+        }
+        function offCards() {
+          var out = [];
+          XZ.groups().forEach(function (g) {
+            if (scopeOf(g) !== scope) return;
+            (g.cards || []).forEach(function (c, i) {
+              if (XZ.cardIsOff(g, c)) out.push({ g: g, c: c, i: i, label: libCardLabel(g, c, i) });
+            });
+          });
+          return out;
+        }
+        function gRow(g) {
+          var offN = groupOffCardN(g);
+          var bits = [g.category, (g.cards || []).length + ' 张'];
+          if (g.off) bits.push('整组已停用');
+          if (offN) bits.push(offN + ' 张单卡停用');
+          return '<div class="lib-omrow" data-omg="' + XZ.esc(g.id) + '">' +
+            '<span class="lib-ommain"><b>' + XZ.esc(g.name) + '</b><small>' + XZ.esc(bits.join(' · ')) + '</small></span>' +
+            '<span class="lib-omacts">' +
+            (g.off
+              ? '<button class="pbtn ghost" type="button" data-om="restoreg">恢复整组</button>'
+              : '<button class="pbtn ghost" type="button" data-om="offcards">看停用卡</button>') +
+            '<button class="pbtn ghost" type="button" data-om="set">设置</button>' +
+            '</span></div>';
+        }
+        function cRow(x) {
+          var bits = ['@' + x.g.name, x.g.category, (x.i + 1) + ' 号'];
+          if (x.g.off) bits.push('整组停用中');
+          return '<div class="lib-omrow" data-omc="' + XZ.esc(x.g.id) + '" data-omt="' + XZ.esc(x.c) + '">' +
+            '<span class="lib-ommain"><b>' + XZ.esc(x.label) + '</b><small>' + XZ.esc(bits.join(' · ')) + '</small></span>' +
+            '<span class="lib-omacts">' +
+            '<button class="pbtn ghost" type="button" data-om="restorec">恢复</button>' +
+            '</span></div>';
+        }
+        function draw(bd) {
+          var qq = norm(q.trim());
+          var allG = offGroups(), allC = offCards();
+          var gs = allG.filter(function (g) {
+            if (!qq) return true;
+            if (norm(g.name).indexOf(qq) >= 0) return true;
+            return (g.cards || []).some(function (c, i) {
+              return XZ.cardIsOff(g, c) && norm(libCardLabel(g, c, i)).indexOf(qq) >= 0;
+            });
+          });
+          var cs = allC.filter(function (x) {
+            if (!qq) return true;
+            return norm(x.label).indexOf(qq) >= 0 || norm(x.g.name).indexOf(qq) >= 0;
+          });
+          var gBox = bd.querySelector('#omGroups');
+          var cBox = bd.querySelector('#omCards');
+          var gN = bd.querySelector('#omGN'), cN = bd.querySelector('#omCN');
+          if (gN) gN.textContent = String(gs.length);
+          if (cN) cN.textContent = String(cs.length);
+          if (gBox) gBox.innerHTML = gs.length ? gs.map(gRow).join('')
+            : '<p class="hint lib-omempty">' + (qq ? '没有名字或字卡带「' + XZ.esc(q.trim()) + '」的停用分组。' : '这一本没有停用或含停用字卡的分组。') + '</p>';
+          if (cBox) cBox.innerHTML = cs.length ? cs.map(cRow).join('')
+            : '<p class="hint lib-omempty">' + (qq ? '没有带「' + XZ.esc(q.trim()) + '」的停用字卡。' : '这一本没有单张停用的字卡。') + '</p>';
+        }
+        XZ.sheet('停用管理（' + scopeShort(scope) + '）',
+          '<p class="hint">这一本里停用的分组与单卡都在这里（跨分类、跨抽屉）。点「恢复整组」立刻可用，' +
+          '点「设置」改这一组的权限（按人禁用／绑给谁／主题册／私密册）；单张停用的字卡一行一键恢复。</p>' +
+          '<input class="input lib-dwq" id="omQ" type="search" placeholder="搜组名或字卡内容" aria-label="搜停用项目" autocomplete="off">' +
+          '<div class="lib-omhd">停用的分组<i id="omGN">0</i></div>' +
+          '<div id="omGroups"></div>' +
+          '<div class="lib-omhd">单张停用的字卡<i id="omCN">0</i></div>' +
+          '<div id="omCards"></div>',
+          function (bd) {
+            var qEl = bd.querySelector('#omQ');
+            draw(bd);
+            if (qEl) qEl.addEventListener('input', function () {
+              q = qEl.value;
+              draw(bd);
+            });
+            bd.addEventListener('click', function (e) {
+              var btn = e.target.closest && e.target.closest('[data-om]');
+              if (!btn) return;
+              var act = btn.dataset.om;
+              if (act === 'restoreg') {
+                var grow = btn.closest('[data-omg]');
+                var g0 = XZ.groupById(grow && grow.dataset.omg);
+                if (!g0 || !g0.off) return;
+                XZ.setGroup(g0.id, { off: false });
+                XZ.toast('已恢复「' + g0.name + '」');
+                draw(bd);
+                paint();
+                return;
+              }
+              if (act === 'set') {
+                var grow2 = btn.closest('[data-omg]');
+                var g2 = XZ.groupById(grow2 && grow2.dataset.omg);
+                if (!g2) return;
+                XZ.closeSheet();
+                openGroupSet(g2);
+                return;
+              }
+              if (act === 'offcards') {
+                var grow3 = btn.closest('[data-omg]');
+                var g3 = XZ.groupById(grow3 && grow3.dataset.omg);
+                if (!g3) return;
+                XZ.closeSheet();
+                st.scope = scopeOf(g3);
+                st.cat = g3.category;
+                st.gid = g3.id;
+                st.offOnly = true;
+                st.q = '';
+                paint();
+                return;
+              }
+              if (act === 'restorec') {
+                var crow = btn.closest('[data-omc]');
+                if (!crow) return;
+                var g4 = XZ.groupById(crow.dataset.omc);
+                var t4 = crow.dataset.omt;
+                if (!g4) return;
+                var ok4 = XZ.setCardOff(g4.id, t4, false);
+                if (!ok4) return;
+                XZ.toast(g4.off ? '已打开这一张；这一组还停用着，恢复整组后 TA 才抽得到' : '已恢复这一张');
+                draw(bd);
+                paint();
+                return;
+              }
+            });
+          });
+      }
+
       /* ---------- 管理分组（2026-12-01，照言字卡同日那版移植） ----------
          病根＝改名只藏在「进组后点组名」一处，删组要进组再开设置，
          屏上没有任何一处能总览「我有哪些组、各归谁」。这里一张册子列全：
          行内改名（input 就地改）、停用／恢复、删除（确认），底部留新建。 */
       function openGrpManage() {
-        var q = '', sort = 'default', batch = false, picked = {};
+        var q = '', sort = 'default', batch = false, onlyOff = false, picked = {};
 
         function mq(s) {
           var v = String(s == null ? '' : s).toLowerCase();
@@ -5526,7 +5810,10 @@
           var order = {};
           base.forEach(function (g, i) { order[g.id] = i; });
           var qq = mq(q.trim());
-          var list = base.filter(function (g) { return !qq || mq(g.name).indexOf(qq) >= 0; });
+          var list = base.filter(function (g) {
+            if (onlyOff && !groupHasOff(g)) return false;
+            return !qq || mq(g.name).indexOf(qq) >= 0;
+          });
           if (sort === 'name') {
             list.sort(function (a, b) {
               return String(a.name || '').localeCompare(String(b.name || '')) || (order[a.id] - order[b.id]);
@@ -5545,9 +5832,11 @@
         }
         function rowHtml(g) {
           var nm = ownerNameOf(g.contactId);
+          var offN = groupOffCardN(g);
           var sub = XZ.esc(g.category) + ' · ' + (g.cards || []).length + ' 张' +
             (scopeOf(g) === 'own' ? (nm ? ' · @' + XZ.esc(nm) : ' · <b>未绑定</b>') : '') +
-            (g.off ? ' · 已停用' : '');
+            (g.off ? ' · 已停用' : '') +
+            (offN ? ' · ' + offN + ' 张停用' : '');
           return '<div class="row" data-id="' + XZ.esc(g.id) + '">' +
             (batch
               ? '<input type="checkbox" class="xp-ck" data-mgck="' + XZ.esc(g.id) + '"' +
@@ -5557,6 +5846,7 @@
             (batch ? '' : '<span class="lib-mg-acts">' +
               '<button class="pbtn ghost" type="button" data-mg="rename">改名</button>' +
               '<button class="pbtn ghost" type="button" data-mg="off">' + (g.off ? '恢复' : '停用') + '</button>' +
+              '<button class="pbtn ghost" type="button" data-mg="set">设置</button>' +
               '<button class="pbtn ghost" type="button" data-mg="del">删</button>' +
               '</span>') + '</div>';
         }
@@ -5566,7 +5856,10 @@
           if (!box) return;
           box.innerHTML = list.length
             ? list.map(rowHtml).join('')
-            : '<div class="empty">' + (q.trim() ? '没有名字带「' + XZ.esc(q.trim()) + '」的分组。' : '这一本还没有分组。') + '</div>';
+            : '<div class="empty">' + (q.trim()
+              ? (onlyOff && !baseList().some(function (g) { return groupHasOff(g); })
+                ? '这一本没有停用的分组。' : '没有名字带「' + XZ.esc(q.trim()) + '」的分组。')
+              : (onlyOff ? '这一本没有停用的分组或含停用字卡的分组。' : '这一本还没有分组。')) + '</div>';
           var bar = bd.querySelector('#mgBatchBar');
           if (bar) {
             bar.hidden = !batch;
@@ -5599,7 +5892,14 @@
               var act = b.dataset.mg;
               if (act === 'off') {
                 XZ.setGroup(g.id, { off: !g.off });
+                XZ.toast(!g.off ? '已恢复「' + g.name + '」' : '已停用「' + g.name + '」');
                 draw(bd);
+                return;
+              }
+              if (act === 'set') {
+                XZ.closeSheet();
+                var freshSet = XZ.groupById(g.id);
+                if (freshSet) openGroupSet(freshSet);
                 return;
               }
               if (act === 'del') {
@@ -5694,13 +5994,14 @@
           }
         }
         XZ.sheet('管理分组（' + scopeShort(st.scope) + '）',
-          '<p class="hint">改名只动组名，里面的字卡照旧；停用的组 TA 抽不到但句子还在。</p>' +
+          '<p class="hint">改名只动组名，里面的字卡照旧；停用的组 TA 抽不到但句子还在。搜「只看停用」可单独找停用分组／含停用字卡的分组，点「设置」改按人禁用、绑给谁、私密册等权限。</p>' +
           '<input class="input lib-dwq" id="mgQ" type="search" placeholder="搜分组名" aria-label="搜分组名" autocomplete="off">' +
           '<div class="lib-mgbar">' +
           '<div class="seg lib-dwsmode" id="mgSort">' +
           '<button type="button" data-mgsort="default" class="on">默认</button>' +
           '<button type="button" data-mgsort="name">名称</button>' +
           '<button type="button" data-mgsort="count">张数</button></div>' +
+          '<button class="pbtn ghost' + (onlyOff ? ' on' : '') + '" type="button" id="mgOnlyOff">只看停用</button>' +
           '<button class="pbtn ghost" type="button" id="mgBatch">批量</button>' +
           '<button class="pbtn ghost" type="button" id="mgMerge">合并同名</button>' +
           '</div>' +
@@ -5727,6 +6028,12 @@
                 });
                 draw(bd);
               });
+            });
+            var onlyOffBtn = bd.querySelector('#mgOnlyOff');
+            if (onlyOffBtn) onlyOffBtn.addEventListener('click', function () {
+              onlyOff = !onlyOff;
+              onlyOffBtn.classList.toggle('on', onlyOff);
+              draw(bd);
             });
             var batchBtn = bd.querySelector('#mgBatch');
             if (batchBtn) batchBtn.addEventListener('click', function () {
@@ -6342,11 +6649,21 @@
       }
       function openMore() {
         var sortName = LIB_SORT_OPTS.filter(function (o) { return o[0] === libSort; })[0] || LIB_SORT_OPTS[0];
+        var omG = 0, omC = 0;
+        XZ.groups().forEach(function (g) {
+          if (scopeOf(g) !== st.scope) return;
+          if (groupHasOff(g)) omG++;
+          omC += groupOffCardN(g);
+        });
         XZ.sheet('更多',
           '<div class="row"><span class="k">列表排序<small>分组按什么顺序排</small></span>' +
           '<button class="pbtn ghost" type="button" data-a="sort">' + sortName[1] + '</button></div>' +
           '<div class="row"><span class="k">跨组查重<small>同一句话落在多个组时，一句只留一处</small></span>' +
           '<button class="pbtn ghost" type="button" data-a="dup">打开</button></div>' +
+          '<div class="row"><span class="k">停用管理<small>' +
+          (omG || omC ? '停用分组 ' + omG + ' 组 · 单卡停用 ' + omC + ' 张，集中恢复或改权限' : '这一本没有停用的项目') +
+          '</small></span>' +
+          '<button class="pbtn ghost" type="button" data-a="offmanage">管理</button></div>' +
           '<div class="row"><span class="k">管理分组<small>改名／停用／删除／新建，一张册子列全</small></span>' +
           '<button class="pbtn ghost" type="button" data-a="manage">管理</button></div>' +
           '<div class="row"><span class="k">导入字卡<small>序字卡 JSON：换机器／恢复备份用这个</small></span>' +
@@ -6369,6 +6686,10 @@
             bd.querySelector('[data-a="manage"]').addEventListener('click', function () {
               XZ.closeSheet();
               openGrpManage();
+            });
+            bd.querySelector('[data-a="offmanage"]').addEventListener('click', function () {
+              XZ.closeSheet();
+              openOffManage();
             });
             bd.querySelector('[data-a="import"]').addEventListener('click', function () {
               XZ.closeSheet();

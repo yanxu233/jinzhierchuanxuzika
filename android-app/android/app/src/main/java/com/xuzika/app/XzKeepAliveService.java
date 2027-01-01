@@ -319,7 +319,8 @@ public class XzKeepAliveService extends Service {
         try { nativeLogStart(this); } catch (Throwable ignored) {}
         createChannel(this);
         startForegroundCompat(buildNotification());
-        try { ui.removeCallbacks(tick); ui.postDelayed(tick, 60000); } catch (Throwable ignored) {}
+        lastNotifSig = notifSig(this);
+        try { ui.removeCallbacks(tick); ui.postDelayed(tick, 300000); } catch (Throwable ignored) {}
         /* 心跳从这里武装（2026-12-04）：服务只要起来过，15 分钟一拍就自己续上；
            进程之后被收走也不影响——闹钟在系统里，下一拍会把探活重新跑一遍。 */
         try { XzQuickActionReceiver.ensureHeartbeat(this); } catch (Throwable ignored) {}
@@ -349,6 +350,7 @@ public class XzKeepAliveService extends Service {
         try { nativeLogTouch(this); } catch (Throwable ignored) {}
         createChannel(this);
         startForegroundCompat(buildNotification());
+        lastNotifSig = notifSig(this);
         try { XzQuickActionReceiver.ensureHeartbeat(this); } catch (Throwable ignored) {}
         return START_STICKY;   // 系统资源紧张杀掉后，有条件时自己起来
     }
@@ -382,12 +384,16 @@ public class XzKeepAliveService extends Service {
     static boolean barNight(Context ctx) { try { return prefs(ctx).getBoolean(KEY_BAR_NIGHT, false); } catch (Throwable e) { return false; } }
 
     private static volatile XzKeepAliveService inst;
+    /* 上一次真正 notify 出去的正文签名：内容没变就跳过重建（2027-01-01）。 */
+    private static volatile String lastNotifSig = "";
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             try { nativeLogTouch(XzKeepAliveService.this); } catch (Throwable ignored) {}
+            /* 每秒级的「已守时长」交给系统 chronometer 自己走；这里只在正文真变时 notify，
+               心跳从 60 秒降到 5 分钟（原生日志区间按 [open, alive] 合并，粒度够用且少 4/5 次唤醒）。 */
             updateNotification();
-            try { ui.postDelayed(this, 60000); } catch (Throwable ignored) {}
+            try { ui.postDelayed(this, 300000); } catch (Throwable ignored) {}
         }
     };
 
@@ -397,9 +403,22 @@ public class XzKeepAliveService extends Service {
         try { s.ui.post(s::updateNotification); } catch (Throwable ignored) {}
     }
 
+    /* 通知正文签名：cid/name/last + 最近一句是否已过 24 小时 + 本次守候起点。
+       时长不进来（走 chronometer），所以没新消息时签名不变、不触发 nm.notify。 */
+    private static String notifSig(Context ctx) {
+        String cid = barCid(ctx), name = barName(ctx), last = barLast(ctx);
+        long at = System.currentTimeMillis();
+        try { at = prefs(ctx).getLong(KEY_BAR_AT, at); } catch (Throwable ignored) {}
+        boolean live = !last.isEmpty() && System.currentTimeMillis() - at < 24L * 60 * 60 * 1000;
+        return cid + "|" + name + "|" + last + "|" + (live ? "1" : "0") + "|" + since(ctx);
+    }
+
     private void updateNotification() {
         if (!running) return;
         try {
+            String sig = notifSig(this);
+            if (sig.equals(lastNotifSig)) return;
+            lastNotifSig = sig;
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.notify(NOTIF_ID, buildNotification());
         } catch (Throwable ignored) {}
@@ -446,8 +465,10 @@ public class XzKeepAliveService extends Service {
         long at = System.currentTimeMillis();
         try { at = prefs(this).getLong(KEY_BAR_AT, at); } catch (Throwable ignored) {}
         long sinceMs = since(this);
-        String dur = sinceMs > 0 ? fmtSince(System.currentTimeMillis() - sinceMs) : "";
-        String title = "序字卡正在后台守着" + (dur.isEmpty() ? "" : " · 本次已守 " + dur);
+        /* 2027-01-01：时长不再塞进标题每分钟重写（那样通知栏每秒/每分都要 nm.notify 一次），
+           改用系统 chronometer（setUsesChronometer + setWhen(since)），系统自己走秒；
+           标题只留固定「本次已守」。fmtSince 留给不支持 chronometer 的兜底/旧文案参考。 */
+        String title = sinceMs > 0 ? "序字卡正在后台守着 · 本次已守" : "序字卡正在后台守着";
         String text;
         if (!last.isEmpty() && System.currentTimeMillis() - at < 24L * 60 * 60 * 1000) {
             if (name.isEmpty()) name = "TA";
@@ -467,6 +488,9 @@ public class XzKeepAliveService extends Service {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(pi)
+                .setShowWhen(sinceMs > 0)
+                .setWhen(sinceMs > 0 ? sinceMs : System.currentTimeMillis())
+                .setUsesChronometer(sinceMs > 0)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)          // 不能右滑划掉
                 .setPriority(NotificationCompat.PRIORITY_LOW)

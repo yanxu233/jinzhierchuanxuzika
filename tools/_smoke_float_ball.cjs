@@ -29,11 +29,12 @@ const ok = (n, c, e) => { if (c) { pass++; console.log('  ✓ ' + n); } else { f
     /headBar\.setBackground\(d\)/.test(java) &&
     /d\.setStroke\(dp\(1\), night \? 0x24FFFFFF : 0x12000000\)/.test(java) &&
     /headBar\.setElevation\(dp\(4\)\)/.test(java));
-  ok('A2 场上只剩「▾ 收起」与「⋯ 更多」两枚，菜单收着换/开/关',
+  ok('A2 场上只剩「▾ 收起」与「⋯ 更多」两枚，菜单收着换/开/放大缩小/关',
     /minText\.setText\("▾"\)/.test(java) &&
     /moreText\.setText\("⋯"\)/.test(java) &&
     /moreText\.setOnClickListener\(v -> toggleMenu\(\)\)/.test(java) &&
-    /final String\[\] labels = \{ "换一位", "打开聊天", "关闭小窗" \}/.test(java) &&
+    /final String\[\] labels = \{ "换一位", "打开聊天", "放大窗口", "缩小窗口", "贴边停靠",/.test(java) &&
+    /posLocked\(\) \? "解锁位置" : "锁定位置", "关闭小窗" \}/.test(java) &&
     /private void toggleMenu\(\)/.test(java) && /private void showMenu\(\)/.test(java) && /private void hideMenu\(\)/.test(java));
   ok('A3 旧的三枚字钮不再建在顶栏里（字段当场清空，免得按坐标误中）',
     !/swapText\.setText\("换"\)[\s\S]{0,80}head\.addView\(swapText\)/.test(java) &&

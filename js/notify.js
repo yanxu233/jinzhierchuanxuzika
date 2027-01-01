@@ -756,7 +756,11 @@
     } catch (e) {}
   }
   function hiddenBgTrace() { return lastNotifySuppress; }
-  XZ.notifySuppress = hiddenBgTrace;
+  /* 无参＝读最近一次后台抑制原因（设置页自检）；带参＝写一条，供诊断与量具复现。 */
+  XZ.notifySuppress = function (reason, detail) {
+    if (arguments.length) notifySuppress(reason, detail);
+    return hiddenBgTrace();
+  };
 
   /* ---------------- 后台系统通知 ---------------- */
   function bg(o) {
@@ -1125,13 +1129,13 @@
         tag: o.tag || ('xuzika-test-' + Date.now()), data: notifDataOf(o)
       };
       function pageTry() {
-        try { new Notification(title, opts); return 'ok'; } catch (e) { return 'fail'; }
+        try { new Notification(title, opts); lastNotifySuppress = null; return 'ok'; } catch (e) { return 'fail'; }
       }
       if (typeof navigator !== 'undefined' && navigator.serviceWorker
         && typeof navigator.serviceWorker.getRegistration === 'function') {
         return swRegReady().then(function (reg) {
           if (!reg || typeof reg.showNotification !== 'function') return pageTry();
-          return swShow(reg, title, opts).then(function () { return 'ok'; }, function () { return pageTry(); });
+          return swShow(reg, title, opts).then(function () { lastNotifySuppress = null; return 'ok'; }, function () { return pageTry(); });
         }, pageTry);
       }
       return Promise.resolve(pageTry());

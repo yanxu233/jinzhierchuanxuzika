@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- usesCleartextTraffic：网易云那条兜底官方外链会 302 到 http 的 CDN，targetSdk 28 起明文默认封死，
-         不让明文就等于那一首直接哑（前两个 meting 实例是 https，只有兜底那一路要走 http） -->
+    <!-- 明文流量（2027-01-01 收窄）：原来 usesCleartextTraffic=true 全放开；现在改用
+         res/xml/network_security_config.xml——全局禁明文，只对网易云兜底外链可能 302 到的
+         126.net/163.com 与本机回环（自建 OpenAI 兼容接口）按域放行。 -->
     <!-- allowBackup=false（2026-11-30）：聊天记录／字卡／图片全在 WebView 的
          localStorage+IndexedDB 里，开着系统云备份等于把整本聊天往云上传；
          而且 Auto Backup 有 25MB 配额，装不下就是静默失败。搬机器走站内「导出/导入」。 -->
     <application
         android:name=".XzApp"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">
 
         <!-- windowSoftInputMode 必须写死 adjustResize：不写的话，targetSdk 35 那批强制边到边的系统

@@ -90,10 +90,11 @@ console.log('[B] 常驻保活通知控制条');
 ok('B1 渠道改 LOW（静音但能展开看动作）；旧 MIN 渠道清掉',
   /CHANNEL_ID = "xuzika_keepalive_ctrl"/.test(keepJava) && /IMPORTANCE_LOW/.test(keepJava) &&
   /CHANNEL_ID_OLD2 = "xuzika_keepalive_min"/.test(keepJava));
-ok('B2 控制条：本次已守 + 最近一句 + 回一句/小窗/拍一拍；每分钟刷一次',
-  /本次已守|fmtSince/.test(keepJava) && /keepReplyAction/.test(keepJava) &&
+ok('B2 控制条：本次已守（系统计时）+ 最近一句 + 回一句/小窗/拍一拍；5 分钟心跳且正文不变不重建',
+  /本次已守/.test(keepJava) && /keepReplyAction/.test(keepJava) &&
   /OP_FLOAT, "小窗"/.test(keepJava) && /OP_POKE, "拍一拍"/.test(keepJava) &&
-  /RemoteInput/.test(keepJava) && /postDelayed\(tick, 60000\)/.test(keepJava) &&
+  /RemoteInput/.test(keepJava) && /postDelayed\(tick, 300000\)/.test(keepJava) &&
+  /setUsesChronometer\(/.test(keepJava) && /notifSig/.test(keepJava) &&
   /static void refresh\(Context ctx\)/.test(keepJava));
 ok('B3 MainActivity keepBar 桥 + native.js keepBar + app.js apkKeepBarSync 隐私档过滤',
   /public void keepBar\(final String json\)/.test(mainJava) && /XzKeepAliveService\.setBar/.test(mainJava) &&
@@ -164,10 +165,10 @@ ok('G2 MainActivity 拍照（ACTION_IMAGE_CAPTURE + FileProvider + 缩放旋转 
   /MediaStore\.ACTION_IMAGE_CAPTURE/.test(mainJava) &&
   /FileProvider\.getUriForFile/.test(mainJava) &&
   /readPhotoDataUrl/.test(mainJava) && /onNativePhoto/.test(mainJava) && /REQ_CAMERA/.test(mainJava));
-ok('G3 native.js speech/takePhoto + 聊天「+」排两枚按钮与处理',
+ok('G3 native.js speech/takePhoto + 聊天「+」只留拍照（语音转文字按钮已撤）与回调',
   /speechAvailable: function/.test(nativeJs) && /speechStart: function/.test(nativeJs) &&
   /takePhoto: function/.test(nativeJs) &&
-  /data-act="camera"/.test(cxJs) && /data-act="speech"/.test(cxJs) &&
+  /data-act="camera"/.test(cxJs) && !/data-act="speech"/.test(cxJs) &&
   /XZ\.onNativePhoto = nativePhotoIn/.test(cxJs) && /XZ\.onNativeSpeech = function/.test(cxJs));
 
 console.log('[H] 桌面小组件增强');
@@ -269,6 +270,62 @@ ok('O3 厂商后台限制一键直达：XzOemGuide + 主桥/native.js + 面板�
   /oemInfo: function \(\)/.test(nativeJs) && /openOem: function \(key\)/.test(nativeJs) &&
   /id="kpOemAuto"/.test(appJs) && /id="kpOemBg"/.test(appJs) && /id="kpOemBat"/.test(appJs) &&
   /v569 · 厂商后台限制一键直达/.test(read('css/muse-views.css')));
+
+console.log('[P] 原生性能优化（2027-01-01）');
+{
+  const gradle = read('android-app/android/app/build.gradle');
+  const pgrules = read('android-app/android/app/proguard-rules.pro');
+  const logJava = read('android-app/android/app/src/main/java/com/xuzika/app/XzLog.java');
+  const appJava = read('android-app/android/app/src/main/java/com/xuzika/app/XzApp.java');
+  const bridgeJava = read('android-app/android/app/src/main/java/com/xuzika/app/XzBridge.java');
+  const nsc = read('android-app/android/app/src/main/res/xml/network_security_config.xml');
+  ok('P1 R8 开压缩：minifyEnabled + shrinkResources + keep 反射口',
+    /minifyEnabled true/.test(gradle) && /shrinkResources true/.test(gradle) &&
+    /-keep class com\.xuzika\.app\.\*\* \{ \*; \}/.test(pgrules) &&
+    /@android\.webkit\.JavascriptInterface <methods>/.test(pgrules) &&
+    /-keep class com\.getcapacitor\.\*\* \{ \*; \}/.test(pgrules) &&
+    /@com\.getcapacitor\.PluginMethod <methods>/.test(pgrules));
+  ok('P2 XzLog 异步批量写盘 + ThreadLocal 时间格式 + 启动关键标同步 + 写线程单轮兜错',
+    /LinkedBlockingQueue<String> PENDING/.test(logJava) && /ensureWriter\(\)/.test(logJava) &&
+    /flushSync\(\)/.test(logJava) && /ThreadLocal<SimpleDateFormat> TS/.test(logJava) &&
+    /xz-log/.test(logJava) && !/appendFile\(TS\.format/.test(logJava) &&
+    /static void traceSync\(String what\)/.test(logJava) &&
+    /traceSync\("Application\.onCreate"\)/.test(logJava) &&
+    /XzLog\.traceSync\("MainActivity\.onCreate 进入"\)/.test(mainJava) &&
+    /while \(true\)[\s\S]{0,260}catch \(Throwable ignored\)/.test(logJava) &&
+    /static void dumpBoot[\s\S]{0,160}flushSync\(\)/.test(logJava));
+  ok('P3 XzBridge 附件队列元数据改 apply()（主线程不再 commit）',
+    /putString\(KEY_ATTACH, arr\.toString\(\)\)\.apply\(\)/.test(bridgeJava) &&
+    !/putString\(KEY_ATTACH, arr\.toString\(\)\)\.commit\(\)/.test(bridgeJava));
+  ok('P4 onTrimMemory 清理 parked 浮窗 WebView（UI_HIDDEN 不误伤）',
+    /onTrimMemory\(int level\)/.test(appJava) && /TRIM_MEMORY_RUNNING_LOW/.test(appJava) &&
+    /XzChatFloat\.onTrimMemory\(level\)/.test(appJava) &&
+    /static void onTrimMemory\(int level\)/.test(chatJava) && /inst\.parked\) inst\.remove\(\)/.test(chatJava));
+  ok('P5 保活通知走系统 chronometer + 5 分钟心跳 + 签名不变不重建',
+    /setUsesChronometer\(sinceMs > 0\)/.test(keepJava) && /setWhen\(sinceMs > 0 \? sinceMs/.test(keepJava) &&
+    /postDelayed\(tick, 300000\)/.test(keepJava) && /notifSig\(Context ctx\)/.test(keepJava) &&
+    /if \(sig\.equals\(lastNotifSig\)\) return;/.test(keepJava));
+  ok('P6 Android 13+ 预测性返回：Manifest 开开关 + OnBackPressedDispatcher 回调走 XzBackNav（不重复注册平台回调）',
+    /android:enableOnBackInvokedCallback="true"/.test(manifest) &&
+    /getOnBackPressedDispatcher\(\)\.addCallback\(this, new androidx\.activity\.OnBackPressedCallback\(true\)/.test(mainJava) &&
+    /handleOnBackPressed\(\)[\s\S]{0,160}XzBackNav\.handle\(MainActivity\.this\)/.test(mainJava) &&
+    !/registerOnBackInvokedCallback\(/.test(mainJava));
+  ok('P7 明文流量收窄：network_security_config 全局禁、仅 126/163 与回环放行',
+    /android:usesCleartextTraffic="false"/.test(manifest) &&
+    /android:networkSecurityConfig="@xml\/network_security_config"/.test(manifest) &&
+    /<base-config cleartextTrafficPermitted="false" \/>/.test(nsc) &&
+    /<domain includeSubdomains="true">126\.net<\/domain>/.test(nsc) &&
+    /<domain includeSubdomains="true">163\.com<\/domain>/.test(nsc) &&
+    /<domain includeSubdomains="false">127\.0\.0\.1<\/domain>/.test(nsc));
+  ok('P8 浮窗 serveAsset 内存 LRU + 缓存策略改 LOAD_DEFAULT（不再 LOAD_NO_CACHE）',
+    /ASSET_CACHE/.test(chatJava) && /cacheableAsset\(String path\)/.test(chatJava) &&
+    /readAssetBytes\(Context c, String path\)/.test(chatJava) &&
+    /setCacheMode\(WebSettings\.LOAD_DEFAULT\)/.test(chatJava) &&
+    !/setCacheMode\(WebSettings\.LOAD_NO_CACHE\)/.test(chatJava));
+  ok('P9 changelog 首屏不解析整本：defer 只带 head，整本仍 data-lazy-src',
+    /<script data-lazy-src="js\/changelog\.js\?v=/.test(read('index.html')) &&
+    /<script defer src="js\/changelog-head\.js\?v=/.test(read('index.html')));
+}
 
 console.log('[E] 运行期');
 (async () => {

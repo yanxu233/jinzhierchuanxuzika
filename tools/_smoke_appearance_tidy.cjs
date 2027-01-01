@@ -224,12 +224,12 @@ const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe
       var k=h?h.querySelector('.dk-knobs'):null;
       var cols=k?getComputedStyle(k).gridTemplateColumns.split(' ').filter(Boolean).length:0;
       return { hero:!!h, heroH:h?Math.round(h.getBoundingClientRect().height):0, cols:cols,
-        knobs:!!document.querySelector('#dkPct') && !!document.querySelector('#dkMin') && !!document.querySelector('#dkMax') && !!document.querySelector('#dkTest') && !!document.querySelector('#dkOn'),
+        knobs:!!document.querySelector('#dkPace') && !!document.querySelector('#dkRate') && !!document.querySelector('#dkState') && !!document.querySelector('#dkMin') && !!document.querySelector('#dkMax') && !!document.querySelector('#dkTest') && !!document.querySelector('#dkOn'),
         segs:[].map.call(document.querySelectorAll('#dkWrap .pg-tab'),function(b){return b.dataset.pseg}).join(','),
         thirdLayer: document.querySelectorAll('#dkWrap .dk-tab').length,
         secs:[].map.call(document.querySelectorAll('#dkWrap .dm-sec'),function(e){return e.textContent.trim()}).join('|') };
     })()`);
-    ok('D1 hero 在且紧凑（≤ 200）、概率与间隔并成两列', dk.hero && dk.heroH <= 200 && dk.heroH > 80 && dk.cols === 2, JSON.stringify(dk));
+    ok('D1 hero 在且紧凑（≤ 240）、节奏与状态并成两列', dk.hero && dk.heroH <= 240 && dk.heroH > 80 && dk.cols === 2, JSON.stringify(dk));
     ok('D2 hero 控件齐全；三段仍是 TA 的 / 我 / 气泡与背景；无第三层页签',
       dk.knobs && dk.segs === 'ta,me,bub' && dk.thirdLayer === 0, JSON.stringify(dk));
     ok('D3 节题是新的短名（TA 的头像 / TA 的昵称 / 我的头像 / 我的昵称 / 气泡 / 背景）',

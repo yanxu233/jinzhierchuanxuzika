@@ -1672,9 +1672,19 @@ html[data-theme="night"] .wx-curline .wx-mute.on{background:rgba(255,255,255,.15
    · 首页 / 聊天页：关闭 backdrop-filter、filter 模糊、动画与过渡、消息气泡投影
    · 主界面里的顶栏 / 底栏 / 输入栏等玻璃层跟着同一批规则摘糊
    功能、数据与布局不受影响。本件是 <head> 里最后一张样式表＝靠后胜出。 */
-html[data-flow="on"] body[data-view="chuanxun"] .view.cx *,
-html[data-flow="on"] body[data-view="chuanxun"] .view.cx *::before,
-html[data-flow="on"] body[data-view="chuanxun"] .view.cx *::after{
+html[data-flow="on"]:not([data-user-css="1"]):not([data-bub-css="1"]) body[data-view="chuanxun"] .view.cx *,
+html[data-flow="on"]:not([data-user-css="1"]):not([data-bub-css="1"]) body[data-view="chuanxun"] .view.cx *::before,
+html[data-flow="on"]:not([data-user-css="1"]):not([data-bub-css="1"]) body[data-view="chuanxun"] .view.cx *::after,
+/* 自定义磨砂气泡（settings.look.custom / 气泡 CSS 方案）开着时，流畅模式不摘
+   .msg-bubble 自己的毛玻璃与投影——用户写的 backdrop-filter 得留住，否则
+   美化面板预览正常、一到聊天页就只剩一层几乎全透的底（2027-01-01 荣耀 200 Pro
+   Edge 反馈）。其余玻璃件照旧降级，不影响流畅模式的省电目标。 */
+html[data-flow="on"][data-user-css="1"] body[data-view="chuanxun"] .view.cx *:not(.msg-bubble),
+html[data-flow="on"][data-user-css="1"] body[data-view="chuanxun"] .view.cx *:not(.msg-bubble)::before,
+html[data-flow="on"][data-user-css="1"] body[data-view="chuanxun"] .view.cx *:not(.msg-bubble)::after,
+html[data-flow="on"][data-bub-css="1"] body[data-view="chuanxun"] .view.cx *:not(.msg-bubble),
+html[data-flow="on"][data-bub-css="1"] body[data-view="chuanxun"] .view.cx *:not(.msg-bubble)::before,
+html[data-flow="on"][data-bub-css="1"] body[data-view="chuanxun"] .view.cx *:not(.msg-bubble)::after{
   -webkit-backdrop-filter:none !important;
   backdrop-filter:none !important;
   filter:none !important;
@@ -1683,6 +1693,15 @@ html[data-flow="on"] body[data-view="chuanxun"] .view.cx *::after{
   transition-duration:.001ms !important;
   scroll-behavior:auto !important;
 }
-html[data-flow="on"] body[data-view="chuanxun"] .view.cx .msg-bubble{
+html[data-flow="on"]:not([data-user-css="1"]):not([data-bub-css="1"]) body[data-view="chuanxun"] .view.cx .msg-bubble{
   box-shadow:none !important;
+}
+
+/* ===================== v571 · 键盘收起后的磨砂重合成（2027-01-01）=====================
+   荣耀 200 Pro + Edge：打字发送并收起软键盘后，Chromium 偶尔不重采样
+   backdrop-filter，磨砂气泡看着忽然「变透明」（雨见等内核正常）。键盘落定后
+   只给视口内的气泡补一拍极轻的重合成（0.999 透明度，肉眼不可见），不动 body，
+   避开 iOS / HyperOS 上整树重绘带来的掉帧与黑带。 */
+.view.cx .msg-bubble.xz-bf-recomp{
+  opacity:.999;
 }

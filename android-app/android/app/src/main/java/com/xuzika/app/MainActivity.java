@@ -124,11 +124,23 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        XzLog.trace("MainActivity.onCreate 进入");
+        XzLog.traceSync("MainActivity.onCreate 进入");
         registerPlugin(LocalNotificationsPlugin.class);
         registerPlugin(XzKeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
         XzLog.trace("MainActivity.onCreate super 完成");
+        /* 预测性返回（2027-01-01）：走 AndroidX 的 OnBackPressedDispatcher 挂回调——
+           ComponentActivity 会自己把它接到平台 OnBackInvokedDispatcher（侧滑提前跟手预览），
+           ⚠ 别自己再 registerOnBackInvokedCallback：会和 AndroidX 那枚并列，一次返回处理两次。 */
+        try {
+            getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+                @Override public void handleOnBackPressed() {
+                    if (XzBackNav.handle(MainActivity.this)) return;
+                    try { finish(); } catch (Throwable ignored) {}
+                }
+            });
+            XzLog.trace("返回回调已挂到 OnBackPressedDispatcher（含预测性返回）");
+        } catch (Throwable e) { XzLog.trace("返回回调注册异常: " + e); }
         statusBarShown = getSharedPreferences(APK_PREFS, MODE_PRIVATE)
             .getBoolean(KEY_STATUS_BAR_SHOWN, false);
 
@@ -2036,6 +2048,12 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void chatFloatResetSize(final String mode) {
             ui("chatFloatResetSize", () -> XzChatFloat.resetSize(MainActivity.this, mode));
+        }
+
+        /* 原生自由尺寸回读（2027-01-01）：设置页打开时把原生拖出来的宽高同步回网页预览。 */
+        @JavascriptInterface
+        public String chatFloatCustomSize(final String mode) {
+            try { return XzChatFloat.customSizeDp(MainActivity.this, mode); } catch (Throwable e) { return ""; }
         }
 
         /* 只清当前模式各档的拖动位置；下次浮出回默认位。 */

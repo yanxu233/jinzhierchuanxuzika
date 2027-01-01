@@ -692,6 +692,8 @@
         '<div class="rd-hd-l"><b class="rd-stn" id="rdChanName"></b><small id="rdChanSub"></small></div>' +
         '<b class="rd-freqv" id="rdFreq"></b>' +
         '</div>' +
+        /* 调频刻度尺：六档刻度＋指针（按 data-ch 走 CSS），纯装饰 aria-hidden */
+        '<div class="rd-dial" aria-hidden="true"><span class="rd-dial-nd"></span></div>' +
         '<div class="rd-now" id="rdNow"><b class="rd-line" id="rdLine">按一下播放，电台就开始读今天的节目单。</b></div>' +
         '<div class="rd-prog"><i id="rdBar"></i></div>' +
         '<div class="rd-sub">' +
@@ -1414,7 +1416,7 @@
           if (h) { h.textContent = '群聊里没有单独的主播，回单聊再让 AI 写节目。'; h.classList.remove('is-err'); }
         } else if (!state.aiErr) {
           var hint;
-          if (!chatReady()) hint = '还没接通 MiniMax API：去「这一位 → MiniMax 语音」打开并填 API Key，接通后就能让主播现写一期节目。';
+          if (!chatReady()) hint = '还没接通 MiniMax API：去「这一位 → MiniMax 语音」填好 API Key。';
           else if (state.aiBusy) hint = '主播正在写这一期的节目单，写完会插进上面的节目单直接播。';
           else if (cached) hint = '这一台今天存了 ' + total + ' 期 AI 节目，当前第 ' + (idx + 1) + ' 期（' + (cached.at ? new Date(cached.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '本机') + '）。点「换一期」换个角度重写，留最近 3 期可翻看。';
           else hint = '让主播读你们最近聊过的原话、图片语音、留言与信，按频道和人设现写一期节目单。同一台同一天只生成一次，换一期会换个入口重写。';

@@ -232,13 +232,16 @@
     /* 卡片豁免（2026-12-04）：用户 CSS 与格子微调压到卡片上会把纸卡挤歪，
        默认只挂在普通气泡上；哪类卡点头打开才吃（settings.look.custom.cards）。 */
     var guard = XZ.cardBubGuard ? XZ.cardBubGuard() : '';
+    /* 本机气泡透明度滑杆主动调低时，连用户自己写的 CSS 底色一起叠乘；
+       100%（出厂）＝原样保留作者写法。 */
+    var op = XZ.bubOpPct ? XZ.bubOpPct() : '';
     var scopes = c.scope === 'site'
       ? ['html.xz-uc.xz-uc']                         // 整站：两枚类够压过 .msg.msg-out .msg-bubble
       : ['html.xz-uc .cx', 'html.xz-uc .lk-pv'];     // 聊天＋预览，各包一份
     var main = '';
     scopes.forEach(function (s) {
       if (XZ.scopeRules) {
-        if (raw) main += XZ.scopeRules(raw, s, guard) + '\n';
+        if (raw) main += XZ.scopeRules(raw, s, guard, op) + '\n';
         if (fontRule) main += XZ.scopeRules(fontRule, s) + '\n';
       } else {
         // core 没暴露时的兜底（不该发生，但不让样式全丢）
@@ -522,6 +525,8 @@
     putTag(CSS_ID, b.main);
     putTag(FONT_ID, b.font);
     syncClass();
+    /* 卡片开关开着时给玻璃卡片整组让位（见 core.js syncCardGuardAttr）。 */
+    try { if (XZ.syncCardGuardAttr) XZ.syncCardGuardAttr(); } catch (e) {}
   };
 })();
 

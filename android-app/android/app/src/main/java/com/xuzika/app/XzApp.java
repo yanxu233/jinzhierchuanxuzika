@@ -36,4 +36,18 @@ public class XzApp extends Application {
             });
         } catch (Throwable ignored) {}
     }
+
+    /* 内存压力（2027-01-01）：原来没有任何 onTrimMemory 处理，回到前台 park 着的浮窗
+       WebView 会一直占几十 MB。系统报内存紧/RUNNING_LOW 或更深时，把停驻的浮窗树丢掉，
+       下次切出去按需重建（只牺牲一次浮窗首开速度，不丢数据）。UI_HIDDEN 不碰——
+       那是每次切后台都会来的，不能把「秒开」优化白白抵消。 */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        try {
+            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                XzChatFloat.onTrimMemory(level);
+            }
+        } catch (Throwable ignored) {}
+    }
 }

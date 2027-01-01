@@ -491,6 +491,16 @@
       } catch (e) {}
       return false;
     },
+    /* 原生侧自由尺寸回读：返回 "wDp,hDp,rev"（没设过/老包返回空串）。2027-01-01 */
+    chatFloatCustomSize: function (mode) {
+      if (!isNative) return '';
+      try {
+        if (window.XZAndroid && window.XZAndroid.chatFloatCustomSize) {
+          return String(window.XZAndroid.chatFloatCustomSize(String(mode || 'chat')) || '');
+        }
+      } catch (e) {}
+      return '';
+    },
     chatFloatResetPos: function (mode) {
       if (!isNative) return false;
       try {

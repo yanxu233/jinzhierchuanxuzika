@@ -28118,33 +28118,34 @@ html[data-theme="night"][data-glass="1"] .stk-panel .stk{
 }
 
 /* ---------- 聊天：气泡与卡片同族玻璃 ---------- */
-html[data-glass="1"] #app .msg-bubble:not(.dots):not(.big-emoji){
+html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg-bubble:not(.dots):not(.big-emoji){
   background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) var(--glass-bub-pct, 72%), transparent);
   background-image: linear-gradient(145deg, rgba(255,255,255,.42), rgba(255,255,255,0) 56%);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-paper-hi);
 }
-html[data-theme="night"][data-glass="1"] #app .msg-bubble:not(.dots):not(.big-emoji){
+html[data-theme="night"][data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg-bubble:not(.dots):not(.big-emoji){
   background-image: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,0) 58%);
 }
-html[data-glass="1"] #app .msg.msg-out .msg-bubble{
+html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg.msg-out .msg-bubble{
   background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) var(--glass-bub-pct, 72%), transparent);
   color: var(--msg-out-ink, #272727);
 }
 /* 图片/表情包/文字表情气泡也回到气泡色玻璃（大 emoji 保持纯透明，不套框） */
-html[data-glass="1"] #app .msg-bubble.pic,
-html[data-glass="1"] #app .msg-bubble.stk:not(.big-emoji){
+html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg-bubble.pic,
+html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg-bubble.stk:not(.big-emoji){
   background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) var(--glass-bub-pct, 72%), transparent);
 }
-html[data-glass="1"] #app .msg.msg-out .msg-bubble.pic,
-html[data-glass="1"] #app .msg.msg-out .msg-bubble.stk:not(.big-emoji){
+html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg.msg-out .msg-bubble.pic,
+html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg.msg-out .msg-bubble.stk:not(.big-emoji){
   background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) var(--glass-bub-pct, 72%), transparent);
 }
-html[data-glass="1"] #app .msg-bubble.big-emoji{background:transparent;background-image:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg-bubble.big-emoji{background:transparent;background-image:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
 
 /* 聊天卡片（提问/问卷/红包/邀请/擦雾/占卜/外卖/纸飞机）：统一纸面玻璃，布局一律不动 */
-html[data-glass="1"] #app :is(
+/* 用户主动点开「卡片」开关吃自己的卡片 CSS 时，整组玻璃卡片让位，免得开关点了没反应 */
+html[data-glass="1"]:not([data-user-card-on="1"]) #app :is(
   .msg .msg-bubble.askc,
   .msg .msg-bubble.askc .askc-draw,
   .msg .msg-bubble.svyc,
@@ -28284,12 +28285,12 @@ html[data-glass="0"] .wf-bub{
   ){
     background-color: color-mix(in srgb, var(--paper) 94%, transparent);
   }
-  html[data-glass="1"] #app .msg-bubble:not(.dots):not(.big-emoji){
+  html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg-bubble:not(.dots):not(.big-emoji){
     background-color: color-mix(in srgb, var(--msg-in-bg, rgba(255,255,255,.92)) 92%, transparent);
   }
-  html[data-glass="1"] #app .msg.msg-out .msg-bubble,
-  html[data-glass="1"] #app .msg.msg-out .msg-bubble.pic,
-  html[data-glass="1"] #app .msg.msg-out .msg-bubble.stk:not(.big-emoji){
+  html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg.msg-out .msg-bubble,
+  html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg.msg-out .msg-bubble.pic,
+  html[data-glass="1"]:not([data-user-css="1"]):not([data-bub-css="1"]) #app .msg.msg-out .msg-bubble.stk:not(.big-emoji){
     background-color: color-mix(in srgb, var(--msg-out-bg, #f4f4f5) 92%, transparent);
   }
 }
@@ -36069,3 +36070,571 @@ html .lib-dwprow .k small{display:block;margin-top:4px}
 /* v569 补：底栏改成「状态条 + 图标一排」竖向两行，避免 100% 按钮在横排 flex 里把抽屉撑横溢 */
 .drawer .dw-foot{flex-direction:column;align-items:stretch;gap:6px}
 .drawer .dw-foot .dw-keepstat{width:100%}
+
+
+/* ===================== v570 · 悬浮小窗触控可达性（2027-01-01） =====================
+   用户：「小框太小，很多功能无法触碰和滑动打开」。
+   APK 小窗的「+」功能排 8 枚并排时在窄窗只剩 ~30dp；改成 4×2 网格，每枚约 70×40，
+   更好点也不挤在一起。旧的 flex-wrap 规则保留作为老内核后备，这里按源顺序覆盖 display。 */
+html[data-float] #cxNavPop{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  column-gap:2px;row-gap:2px;
+  height:auto;min-height:0;
+  padding:4px 6px;
+}
+html[data-float] #cxNavPop button{
+  height:40px;border-radius:14px;
+}
+html[data-float] #cxNavPop[hidden]{display:none!important}
+/* 窗口窄时（≤340）把底部小窗输入栏两枚端钮的热区再抬一点，别让指尖只够到图标中心。 */
+html[data-float] .cx .composer-row .cb::after{width:40px;height:46px}
+html[data-float] .cx .composer-row .send::after{width:42px;height:46px}
+
+/* ===================== v571 · 装扮/头像昵称池：事件驱动（2027-01-01） =====================
+   用户：「头像和昵称库的机制有问题，总是不触发；参考言字卡的才是正常的」。
+   照言字卡 avatarlib：按聊天热度攒够才换，三档节奏（很少/偶尔/常换）＋可切按时间；
+   hero 里新增节奏/频率按钮与状态行（已攒热度 / 今天几次 / 上次）。保持紧凑两列，
+   窄屏仍由上面的 .dk-knobs 一列规则接管。 */
+.dk-knobs .dk-knob{display:block}
+.dk-pacebtns,.dk-ratebtns{display:inline-flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.dk-paceb,.dk-rateb{
+  appearance:none;border:1px solid var(--edge-hair);background:var(--paper);
+  color:var(--text-2);font-family:var(--f-sans);font-size:11px;line-height:1.2;
+  padding:4px 8px;border-radius:999px;cursor:pointer;
+}
+.dk-paceb.on,.dk-rateb.on{
+  background:var(--ink-fill);color:var(--paper);border-color:transparent;font-weight:600;
+}
+.dk-ratebtns[hidden],.dk-gapbox[hidden]{display:none}
+.dk-gapbox{display:inline-flex;align-items:center;gap:4px;margin-top:5px}
+.dk-gapbox .input{width:52px;min-width:0;padding:4px 6px;text-align:center}
+.dk-gapbox span{font-size:11px;color:var(--text-3)}
+.dk-state{font-size:11px;line-height:1.5;color:var(--text-2);overflow-wrap:anywhere;margin-top:2px}
+.dk-hintrow{font-size:10.5px;line-height:1.5;color:var(--text-3);padding:2px 0 6px;border-top:1px solid var(--edge-hair)}
+.sheet-full #dkWrap > .dk-hero .dk-hintrow{border-top:0}
+
+
+/* ===================== v572 · 字卡库停用管理（2027-01-01） =====================
+   用户：「已经停用的分组和停用的字卡无法单独查找然后修改权限；已经停用的字卡
+   无法开启」。
+   · 列表上方新增「只看停用」筛选条：只列停用分组与含停用字卡的分组（带组/卡计数）；
+   · 搜索范围行加「只看停用」开关，命中行带停用小标；
+   · 组详情顶部整组停用横幅「恢复这一组」，卡面标「随组停用」；
+   · 管理分组里也能只看停用，行内多一枚「设置」直通权限（按人禁用/绑给谁/私密等）。 */
+.lib-offbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 0}
+.lib-offchip{
+  appearance:none;display:inline-flex;align-items:center;gap:5px;
+  min-height:30px;padding:0 11px;border-radius:999px;
+  border:1px solid var(--edge-hair);background:var(--card-2);
+  font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;
+  color:var(--text-2);cursor:pointer;
+}
+.lib-offchip i{font-style:normal;font-family:var(--f-mono);font-size:10px;color:var(--text-4)}
+.lib-offchip.on{background:var(--tint);border-color:var(--edge-strong);color:var(--text);font-weight:600}
+.lib-offbar small{
+  flex:1 1 auto;min-width:0;font-family:var(--f-sans);font-size:10.5px;
+  letter-spacing:.02em;color:var(--text-4);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.lib-offbanner{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin:10px 0 0;padding:9px 11px;border-radius:12px;
+  background:var(--card-2);border:1px solid var(--edge-hair);
+  font-size:11.5px;line-height:1.5;color:var(--text-2);
+}
+.lib-offbanner span{flex:1 1 150px;min-width:0}
+.lib-offbanner button{
+  flex:0 0 auto;min-height:30px;padding:0 11px;border-radius:999px;
+  border:1px solid var(--edge-hair);background:var(--paper);color:var(--text);
+  font-size:11px;font-weight:600;cursor:pointer;
+}
+.lib-offmini{
+  display:inline-flex;align-items:center;margin-left:5px;padding:0 6px;
+  border-radius:999px;border:1px solid var(--edge-hair);background:var(--card-2);
+  font-family:var(--f-sans);font-size:9.5px;font-weight:500;letter-spacing:.03em;
+  color:var(--text-3);vertical-align:1px;
+}
+.lib-sortrow button.lib-qoff.on{background:var(--tint);color:var(--text);font-weight:600}
+.lib-mg-acts{flex-wrap:wrap;justify-content:flex-end}
+html[data-theme="night"] .lib-offbanner,
+html[data-theme="night"] .lib-offchip,
+html[data-theme="night"] .lib-offmini{
+  background:rgba(255,255,255,.06);
+  border-color:rgba(255,255,255,.14);
+}
+html[data-theme="night"] .lib-offchip.on{background:var(--tint);color:var(--text)}
+/* v571 补：hero 多出节奏/状态行后压一点留白，430 宽仍收在 240 内。 */
+.sheet-full #dkWrap > .dk-hero .dk-hintrow{padding:1px 0 4px;font-size:10px}
+.sheet-full #dkWrap > .dk-hero .dk-testrow{padding:6px 0 4px}
+
+
+/* ===================== v573 · 字卡库停用管理清单（2027-01-01） =====================
+   用户：「实际现在字卡库 UI 使用还是很不方便」。
+   列表上的「只看停用」筛选条旁边加一枚「停用管理」入口：整本上下所有停用的
+   分组与单张停用字卡集中在一张清单里，恢复整组／看停用卡／设置／恢复单卡
+   都是一步到位，不必反复筛列表、进组、翻菜单。 */
+.lib-offbar .lib-offmgr{background:var(--paper)}
+.lib-offmgr i{font-style:normal;font-family:var(--f-mono);font-size:10px;color:var(--text-3)}
+.lib-omhd{
+  display:flex;align-items:center;gap:6px;margin:14px 0 4px;
+  font-family:var(--f-sans);font-size:10.5px;letter-spacing:.06em;color:var(--text-4);
+}
+.lib-omhd i{font-style:normal;font-family:var(--f-mono);font-size:10px;color:var(--text-3)}
+.lib-omhd::after{content:'';flex:1;height:1px;background:var(--edge-hair)}
+.lib-omrow{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:9px 0;border-bottom:1px solid var(--edge-line);
+}
+.lib-omrow:last-child{border-bottom:0}
+.lib-ommain{flex:1 1 130px;min-width:0}
+.lib-ommain b{
+  display:block;font-family:var(--f-serif);font-size:13.5px;font-weight:600;
+  letter-spacing:.02em;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.lib-ommain small{
+  display:block;margin-top:2px;font-family:var(--f-sans);font-size:10.5px;line-height:1.5;
+  color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.lib-omacts{flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.lib-omacts .pbtn{--btn-p:6px 10px;--btn-f:11.5px}
+.lib-omempty{margin:4px 0 0}
+
+
+/* ===================== v574 · 电台页 UI 完整重做：调频台面 · 节目纸 · 通栏迷你条（2027-01-01） =====================
+   用户：「电台功能 ui 还是很丑，并且没有完整的设计」。
+   病根（截图 _shots/rda_1_top.png / rda_8_night.png）：
+     ① 播放台像线框：四个细圆框工具钮＋两行小字散在卡里，进度条细得看不见，频率只是裸字；
+     ② 节目单卡头下「主播现写」是一大块禁用灰按钮＋两三行说明挤着一枚开关，看着像坏掉；
+     ③ 页签与三格面板都是同款灰胶囊，空态只有一句灰字；吸底迷你条跟别的页面没两样。
+   改法（DOM 只在播放台里加一条调频刻度尺 .rd-dial；旧 id／钩子／顺序全不动，追加在末尾）：
+     ① 播放台＝纸面收音机：台色小灯＋台名，频率读数收进小窗（播出时窗里亮起台色小灯），
+        下面一条刻度尺按 data-ch 走指针；当前句左侧一根台色竖线；进度条尾加纸白圆钮；
+        走带仍是墨底 64 / 46 两枚圆钮；四枚工具开关收进一条圆角凹槽（选中那格浮纸白），
+        声景滑杆回到素面细轨。
+     ② 换台条＝预置台胶囊：整条淡底，选中那枚仍是纸白胶囊托着，高度仍 ≤44。
+     ③ 节目单＝干净纸卡（20px 圆角）：卡头带墨色小竖条＋发丝线；「主播现写」改成卡内一条
+        主播条（标题＋状态徽标＋期数导航／墨底主按钮／提示与自动开关上下两层，不再横向挤）；
+        节目单托盘淡灰底、当前句纸白浮起；点播/收藏清单纸面行、空态带一个音符小标。
+     ④ 页签胶囊淡底、选中纸白；面板实纸白卡；输入行凹槽底＋墨底主钮；
+        主播页头像 56、聊天我侧墨底气泡、TA 侧纸白气泡。
+     ⑤ 吸底迷你条改成墨底纸字（跟播放钮同一枚墨），主钮反白；夜间随令牌自动反转。
+     ⑥ 所有颜色只吃 --paper/--ink-fill/--tint/--text-*/--edge-* 与台色 --rd-dot，夜间隔自动跟随。 */
+
+/* ---------- 0. 页面与台色 ---------- */
+body[data-view="radio"] .rd-page{--rd-dot:#8b8b8b}
+body[data-view="radio"] .rd-page[data-ch="night"]{--rd-dot:#7c86ad}
+body[data-view="radio"] .rd-page[data-ch="rain"]{--rd-dot:#6f9bb8}
+body[data-view="radio"] .rd-page[data-ch="fire"]{--rd-dot:#cf915f}
+body[data-view="radio"] .rd-page[data-ch="sea"]{--rd-dot:#5d9fb5}
+body[data-view="radio"] .rd-page[data-ch="dawn"]{--rd-dot:#cfa94f}
+body[data-view="radio"] .rd-page[data-ch="whisper"]{--rd-dot:#9d86a8}
+body[data-view="radio"] .rd-page .rd-body{padding:10px 12px calc(88px + env(safe-area-inset-bottom,0px))}
+
+/* ---------- 1. 播放台（纸面收音机） ---------- */
+body[data-view="radio"] .rd-hero{
+  padding:14px 18px 12px;border-radius:24px;
+  background-color:var(--paper);
+  border:1px solid var(--edge-hair);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--edge-paper-hi),0 18px 40px -30px rgba(32,32,32,.35);
+}
+html[data-theme="night"] body[data-view="radio"] .rd-hero{
+  border-color:rgba(255,255,255,.07);
+  box-shadow:var(--shadow-1),inset 0 1px 0 rgba(255,255,255,.05),0 18px 40px -30px rgba(0,0,0,.65);
+}
+body[data-view="radio"] .rd-hd{align-items:flex-start;gap:10px}
+body[data-view="radio"] .rd-stn{font-size:19px;line-height:1.3;letter-spacing:.01em;font-weight:700}
+body[data-view="radio"] .rd-stn::before{
+  content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;vertical-align:3px;
+  background:var(--rd-dot,#8b8b8b);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--rd-dot,#8b8b8b) 18%,transparent);
+}
+body[data-view="radio"] .rd-hd-l small{margin-top:3px;font-size:11.5px;letter-spacing:.01em}
+body[data-view="radio"] .rd-freqv{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:10px;
+  background:color-mix(in srgb,var(--tint) 80%,transparent);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+  font-size:16px;line-height:1.35;letter-spacing:.05em;font-weight:600;color:var(--text);
+}
+body[data-view="radio"] .rd-freqv::before{
+  content:'';width:5px;height:5px;border-radius:50%;flex:0 0 auto;
+  background:var(--rd-dot,#8b8b8b);opacity:.3;transition:opacity .2s var(--ease-out);
+}
+body[data-view="radio"] .rd-page.is-playing .rd-freqv::before{opacity:1;animation:rdPulse 1.6s ease-in-out infinite}
+@keyframes rdPulse{0%,100%{opacity:.35}50%{opacity:1}}
+body[data-view="radio"] .rd-freqv.is-txt{font-size:13px;line-height:1.5;letter-spacing:.02em;padding:6px 10px}
+body[data-view="radio"] .rd-page.is-fav .rd-freqv::before{display:none}
+/* 调频刻度尺：细刻度＋长刻度，两端渐隐；指针按 data-ch 滑动 */
+body[data-view="radio"] .rd-dial{
+  position:relative;height:12px;margin:8px 0 0;opacity:.55;
+  background-image:
+    repeating-linear-gradient(90deg,var(--edge-strong) 0 1px,transparent 1px 24px),
+    repeating-linear-gradient(90deg,var(--edge-line) 0 1px,transparent 1px 6px);
+  background-size:100% 8px,100% 4px;
+  background-position:0 50%,0 50%;
+  background-repeat:repeat-x,repeat-x;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 93%,transparent 100%);
+  mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 93%,transparent 100%);
+}
+body[data-view="radio"] .rd-dial-nd{
+  position:absolute;top:-2px;bottom:-2px;left:6%;width:2px;border-radius:2px;
+  background:var(--rd-dot,#666);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--rd-dot,#666) 18%,transparent);
+  transition:left .32s var(--ease-out),opacity .2s var(--ease-out);
+}
+body[data-view="radio"] .rd-page[data-ch="rain"] .rd-dial-nd{left:25%}
+body[data-view="radio"] .rd-page[data-ch="fire"] .rd-dial-nd{left:42%}
+body[data-view="radio"] .rd-page[data-ch="sea"] .rd-dial-nd{left:59%}
+body[data-view="radio"] .rd-page[data-ch="dawn"] .rd-dial-nd{left:76%}
+body[data-view="radio"] .rd-page[data-ch="whisper"] .rd-dial-nd{left:91%}
+body[data-view="radio"] .rd-page[data-ch="night"] .rd-dial-nd{left:6%}
+body[data-view="radio"] .rd-page.is-fav .rd-dial-nd{opacity:0}
+/* 当前句：左侧一根台色竖线 */
+body[data-view="radio"] .rd-now{margin-top:6px;padding-left:12px;position:relative}
+body[data-view="radio"] .rd-now::before{
+  content:'';position:absolute;left:0;top:5px;bottom:5px;width:2px;border-radius:2px;
+  background:linear-gradient(180deg,var(--rd-dot,#999),color-mix(in srgb,var(--rd-dot,#999) 22%,transparent));
+}
+body[data-view="radio"] .rd-line{font-weight:600;letter-spacing:.01em}
+/* 进度条＋纸白圆钮 */
+body[data-view="radio"] .rd-prog{
+  position:relative;height:4px;margin-top:12px;border-radius:999px;overflow:visible;
+  background:color-mix(in srgb,var(--text) 10%,transparent);
+}
+body[data-view="radio"] .rd-prog i{position:relative;display:block;height:100%;width:0;border-radius:999px;
+  background:var(--ink-fill);transition:width .2s linear}
+body[data-view="radio"] .rd-prog i::after{
+  content:'';position:absolute;right:0;top:50%;width:10px;height:10px;border-radius:50%;
+  background:var(--paper);border:2px solid var(--ink-fill);box-sizing:border-box;
+  transform:translate(50%,-50%);box-shadow:0 1px 3px rgba(0,0,0,.18);
+}
+body[data-view="radio"] .rd-sub{margin-top:10px}
+body[data-view="radio"] .rd-state{
+  min-height:26px;padding:3px 10px 3px 9px;font-size:11.5px;letter-spacing:.04em;
+  background:color-mix(in srgb,var(--tint) 76%,transparent);color:var(--text-2);
+}
+body[data-view="radio"] .rd-state[data-on="1"]{background:var(--ink-fill);color:var(--bg)}
+body[data-view="radio"] .rd-pos{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.02em;color:var(--text-3)}
+/* 走带：两枚软底圆钮 ＋ 墨底主钮 */
+body[data-view="radio"] .rd-ctrl{gap:24px;margin-top:10px}
+body[data-view="radio"] .rd-skip{
+  width:46px;height:46px;color:var(--text-2);
+  background:color-mix(in srgb,var(--tint) 78%,transparent);box-shadow:none;
+}
+body[data-view="radio"] .rd-skip svg{width:20px;height:20px}
+body[data-view="radio"] .rd-skip:active{background:var(--tint);color:var(--text);transform:scale(.94)}
+body[data-view="radio"] .rd-play{
+  width:64px;height:64px;background-color:var(--ink-fill);
+  background-image:linear-gradient(160deg,rgba(255,255,255,.20),rgba(255,255,255,0) 48%,rgba(0,0,0,.14));
+  color:var(--bg);
+  box-shadow:0 10px 24px -8px color-mix(in srgb,var(--ink-fill) 55%,transparent),inset 0 1px 0 rgba(255,255,255,.24);
+}
+/* 四枚工具开关：收进一条圆角凹槽，选中那格浮纸白 */
+body[data-view="radio"] .rd-tools{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-top:12px;
+  padding:3px;border-radius:16px;
+  background:color-mix(in srgb,var(--tint) 74%,transparent);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+body[data-view="radio"] .rd-tool{
+  min-width:0;gap:2px;padding:7px 2px 5px;border-radius:12px;background:transparent;box-shadow:none;
+  transition:background .18s var(--ease-out),box-shadow .18s var(--ease-out);
+}
+body[data-view="radio"] .rd-tool .rd-tool-ico{width:32px;height:32px;border-radius:50%;background:transparent;box-shadow:none;color:var(--text-3)}
+body[data-view="radio"] .rd-tool .rd-tool-ico svg{width:19px;height:19px}
+body[data-view="radio"] .rd-tool .rd-tool-t{font-size:12px;font-weight:500;letter-spacing:.02em}
+body[data-view="radio"] .rd-tool .rd-tool-s{font-size:11px;line-height:1.2;color:var(--text-3)}
+body[data-view="radio"] .rd-tool.on{background:var(--paper);box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-hair)}
+body[data-view="radio"] .rd-tool.on .rd-tool-ico{background:transparent;box-shadow:none;color:var(--text)}
+body[data-view="radio"] .rd-tool.on .rd-tool-s{color:var(--text);font-weight:600}
+body[data-view="radio"] .rd-tool.is-off .rd-tool-ico{color:var(--text-4)}
+body[data-view="radio"] .rd-tool.is-off .rd-tool-s{color:var(--text-4)}
+body[data-view="radio"] .rd-tool:active .rd-tool-ico{transform:scale(.92)}
+/* 声景滑杆：回到素面细轨 */
+body[data-view="radio"] .rd-vol{
+  margin-top:8px;padding:2px 4px 0;min-height:34px;gap:8px;font-size:11.5px;color:var(--text-3);
+  background:transparent;box-shadow:none;
+}
+body[data-view="radio"] .rd-vol-ico svg{width:15px;height:15px}
+body[data-view="radio"] .rd-vol-t{font-size:11.5px;letter-spacing:.04em}
+body[data-view="radio"] .rd-vol input[type="range"]{height:26px}
+body[data-view="radio"] .rd-vol input[type="range"]::-webkit-slider-runnable-track{
+  height:3px;border-radius:999px;
+  background:linear-gradient(90deg,var(--ink-fill) var(--p,70%),color-mix(in srgb,var(--text) 12%,transparent) var(--p,70%));
+}
+body[data-view="radio"] .rd-vol input[type="range"]::-webkit-slider-thumb{
+  width:16px;height:16px;margin-top:-6.5px;background:var(--paper);border:1px solid var(--edge-strong);box-shadow:var(--shadow-1);
+}
+body[data-view="radio"] .rd-vol input[type="range"]::-moz-range-track{height:3px;border-radius:999px;background:color-mix(in srgb,var(--text) 12%,transparent)}
+body[data-view="radio"] .rd-vol input[type="range"]::-moz-range-progress{height:3px;border-radius:999px;background:var(--ink-fill)}
+body[data-view="radio"] .rd-vol input[type="range"]::-moz-range-thumb{
+  width:16px;height:16px;background:var(--paper);border:1px solid var(--edge-strong);box-shadow:var(--shadow-1);
+}
+body[data-view="radio"] .rd-vol small{font-family:var(--f-mono);font-size:11px;color:var(--text-3)}
+
+/* ---------- 2. 换台条（预置台胶囊） ---------- */
+body[data-view="radio"] .rd-chans{
+  margin-top:10px;padding:4px;border-radius:999px;
+  background-color:color-mix(in srgb,var(--paper) 56%,var(--tint));
+  border:1px solid var(--edge-hair);
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi),var(--shadow-1);
+}
+html[data-theme="night"] body[data-view="radio"] .rd-chans{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.06)}
+html[data-glass="1"] body[data-view="radio"] .rd-chans{
+  background-color:color-mix(in srgb,var(--paper) 56%,var(--tint));background-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi),var(--shadow-1);
+}
+body[data-view="radio"] .rd-chans .rd-chan{padding:8px 10px;font-size:12.5px;letter-spacing:.02em;color:var(--text-3)}
+body[data-view="radio"] .rd-chans .rd-chan b{font-weight:500}
+body[data-view="radio"] .rd-chans .rd-chan.on{color:var(--text)}
+body[data-view="radio"] .rd-chans .rd-chan.on b{font-weight:700}
+body[data-view="radio"] .rd-thumb{background:var(--paper);box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-hair)}
+
+/* ---------- 3. 今日节目单（干净纸卡） ---------- */
+body[data-view="radio"] .rd-listcard{
+  margin-top:12px;padding:14px 14px 11px;border-radius:20px;
+  background-color:var(--paper);background-image:none;border:1px solid var(--edge-hair);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--edge-paper-hi);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+html[data-glass="1"] body[data-view="radio"] :is(.rd-listcard,.rd-panel){
+  background-color:var(--paper);background-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--edge-paper-hi);
+}
+body[data-view="radio"] .rd-qhd{align-items:baseline;gap:10px}
+body[data-view="radio"] .rd-h{font-size:13px;letter-spacing:.08em;font-weight:600;color:var(--text)}
+body[data-view="radio"] .rd-h::before{content:'';flex:0 0 auto;width:3px;height:12px;border-radius:2px;background:var(--ink-fill);margin-right:7px}
+body[data-view="radio"] .rd-meta{font-size:11.5px;color:var(--text-3)}
+body[data-view="radio"] .rd-listcard > .rd-qhd{padding-bottom:8px;border-bottom:1px solid var(--edge-hair)}
+/* 主播现写：卡内一条主播条（不铺卡底；上标题下按钮再下面提示＋自动开关） */
+body[data-view="radio"] .rd-listcard .rd-aibox{
+  margin:12px 0 0;padding:0 0 12px;border:0;border-bottom:1px solid var(--edge-hair);border-radius:0;
+  background:transparent;background-image:none;box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+body[data-view="radio"] .rd-aihd{align-items:center;gap:8px;margin:0}
+body[data-view="radio"] .rd-aititle{font-size:12.5px;font-weight:600;letter-spacing:.05em;color:var(--text)}
+body[data-view="radio"] .rd-aistate{
+  flex:0 0 auto;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--tint) 78%,transparent);
+  color:var(--text-3);font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap;box-shadow:none;
+}
+body[data-view="radio"] .rd-aistate.on{background:color-mix(in srgb,var(--ink-fill) 12%,transparent);color:var(--text);font-weight:600}
+body[data-view="radio"] .rd-ainav{margin:0 0 0 auto;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--tint) 72%,transparent);gap:0}
+body[data-view="radio"] .rd-ainav[hidden]{display:none}
+body[data-view="radio"] .rd-aistep{min-width:28px;min-height:28px;padding:0 7px;border-radius:999px;font-family:var(--f-sans);font-size:16px;line-height:1;color:var(--text-2)}
+body[data-view="radio"] .rd-aipage{font-family:var(--f-sans);font-size:11px;line-height:1.2;padding:0 4px;color:var(--text-3);min-width:64px;text-align:center}
+body[data-view="radio"] .rd-airow{margin-top:10px;gap:8px;align-items:stretch}
+body[data-view="radio"] .rd-airow #rdAiGen{
+  min-height:44px;padding:0 14px;border:0;border-radius:12px;
+  background:var(--ink-fill);color:var(--bg);font-size:13px;font-weight:600;letter-spacing:.04em;
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ink-fill) 55%,transparent);
+}
+body[data-view="radio"] .rd-airow #rdAiGen.is-off,
+body[data-view="radio"] .rd-airow #rdAiGen:disabled{
+  opacity:1;background:color-mix(in srgb,var(--tint) 68%,transparent);color:var(--text-2);
+  box-shadow:none;font-weight:500;cursor:default;
+}
+body[data-view="radio"] .rd-airow #rdAiRedo{
+  min-height:44px;padding:0 14px;border:0;border-radius:12px;
+  background:color-mix(in srgb,var(--tint) 72%,transparent);color:var(--text);font-size:12.5px;
+}
+body[data-view="radio"] .rd-airow #rdAiRedo[hidden]{display:none}
+body[data-view="radio"] .rd-aifoot{display:flex;align-items:flex-start;gap:6px 10px;margin-top:8px}
+body[data-view="radio"] .rd-aihint{
+  flex:1 1 170px;min-width:0;margin:0;font-size:11.5px;line-height:1.55;color:var(--text-3);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+body[data-view="radio"] .rd-aihint:empty{display:none}
+body[data-view="radio"] .rd-aihint.is-err{
+  padding:7px 10px;border-radius:10px;background:color-mix(in srgb,var(--accent-soft) 82%,transparent);
+  color:var(--text);-webkit-line-clamp:3;
+}
+body[data-view="radio"] #rdAiAuto{
+  flex:0 0 auto;min-height:30px;padding:0 11px;border:0;border-radius:999px;
+  background:color-mix(in srgb,var(--tint) 72%,transparent);color:var(--text-2);font-size:11px;
+}
+body[data-view="radio"] #rdAiAuto.on{background:var(--ink-fill);color:var(--bg);font-weight:600}
+/* 节目单托盘 */
+body[data-view="radio"] .rd-qlist{
+  margin-top:12px;padding:4px;border-radius:16px;max-height:min(46vh,360px);
+  background:color-mix(in srgb,var(--tint) 58%,transparent);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+html[data-theme="night"] body[data-view="radio"] .rd-qlist{background:rgba(0,0,0,.18)}
+body[data-view="radio"] .rd-queue{gap:1px}
+body[data-view="radio"] .rd-qi{align-items:flex-start;gap:9px;padding:9px 10px;border-radius:12px;font-size:13.5px;line-height:1.55;color:var(--text-2)}
+body[data-view="radio"] .rd-qi .rd-qn{flex:0 0 22px;font-family:var(--f-mono);font-size:11px;line-height:21px;color:var(--text-4);text-align:right}
+body[data-view="radio"] .rd-qi.is-past{color:var(--text-3)}
+body[data-view="radio"] .rd-qi.on{background:var(--paper);color:var(--text);font-weight:500;box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-hair)}
+body[data-view="radio"] .rd-qi.on .rd-qn{color:var(--text)}
+body[data-view="radio"] .rd-qi .rd-tag{
+  display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;
+  background:color-mix(in srgb,var(--ink-fill) 9%,transparent);color:var(--text-2);
+  font-size:11px;line-height:18px;font-weight:600;letter-spacing:.02em;vertical-align:1px;
+}
+body[data-view="radio"] .rd-qi.is-fav .rd-qt::after{font-family:var(--f-sans);font-size:11px}
+
+/* ---------- 4. 页签与三格面板 ---------- */
+body[data-view="radio"] .rd-tabs{
+  margin-top:12px;padding:4px;border-radius:999px;
+  background-color:color-mix(in srgb,var(--paper) 56%,var(--tint));
+  border:1px solid var(--edge-hair);
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi),var(--shadow-1);
+}
+html[data-theme="night"] body[data-view="radio"] .rd-tabs{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.06)}
+html[data-glass="1"] body[data-view="radio"] .rd-tabs{
+  background-color:color-mix(in srgb,var(--paper) 56%,var(--tint));background-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  box-shadow:inset 0 1px 0 var(--edge-paper-hi),var(--shadow-1);
+}
+body[data-view="radio"] .rd-tab{min-height:38px;font-size:13px;letter-spacing:.02em}
+body[data-view="radio"] .rd-tab.on{background:var(--paper);color:var(--text);font-weight:600;box-shadow:var(--shadow-1),inset 0 0 0 1px var(--edge-hair)}
+body[data-view="radio"] .rd-tab-n{font-family:var(--f-mono);font-size:11px;color:var(--text-3)}
+body[data-view="radio"] .rd-tab.on .rd-tab-n{color:var(--text-2)}
+body[data-view="radio"] .rd-panel{
+  margin-top:10px;padding:16px 14px 14px;border-radius:20px;
+  background-color:var(--paper);border:1px solid var(--edge-hair);
+  box-shadow:var(--shadow-1),inset 0 1px 0 var(--edge-paper-hi);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+body[data-view="radio"] .rd-panel[hidden]{display:none!important}
+/* 输入行：凹槽底输入框 ＋ 墨底主钮 */
+body[data-view="radio"] .rd-req{gap:8px}
+body[data-view="radio"] .rd-req .input{
+  height:44px;padding:0 14px;border:1px solid transparent;border-radius:14px;
+  background:color-mix(in srgb,var(--tint) 74%,transparent);font-size:14px;box-shadow:none;
+}
+body[data-view="radio"] .rd-req .input:focus{border-color:var(--edge-strong);background:var(--paper);box-shadow:0 0 0 3px var(--accent-soft)}
+body[data-view="radio"] .rd-req .rd-btn{
+  min-height:44px;padding:0 18px;border:0;border-radius:14px;background:var(--ink-fill);color:var(--bg);
+  font-size:13px;font-weight:600;letter-spacing:.10em;text-indent:.10em;
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ink-fill) 55%,transparent);
+}
+body[data-view="radio"] .rd-req .rd-btn:active{transform:translateY(1px) scale(.99);filter:brightness(.95)}
+/* 点播 / 收藏清单 */
+body[data-view="radio"] :is(.rd-reqs,.rd-favs){margin-top:12px;gap:6px}
+body[data-view="radio"] :is(.rd-req-t,.rd-fav-t){
+  min-height:44px;padding:10px 12px;border:0;border-radius:12px;
+  background:color-mix(in srgb,var(--tint) 66%,transparent);box-shadow:none;
+  font-size:13.5px;line-height:1.55;color:var(--text);
+  transition:background .16s var(--ease-out);
+}
+body[data-view="radio"] :is(.rd-req-t,.rd-fav-t):active{background:var(--tint)}
+body[data-view="radio"] :is(.rd-req-del,.rd-fav-del){
+  flex:0 0 36px;width:36px;height:36px;border:0;border-radius:50%;
+  background:transparent;color:var(--text-4);font-size:17px;
+}
+body[data-view="radio"] .rd-empty{margin:0;padding:26px 10px;text-align:center;font-size:12px;line-height:1.7;color:var(--text-3)}
+body[data-view="radio"] .rd-empty::before{content:'♪';display:block;margin-bottom:8px;font-size:20px;line-height:1;color:var(--text-4);opacity:.75}
+/* 主播卡 */
+body[data-view="radio"] .rd-hostcard{gap:14px;align-items:center}
+body[data-view="radio"] .rd-host-ava{
+  flex:0 0 56px;width:56px;height:56px;
+  background:color-mix(in srgb,var(--tint) 78%,transparent);color:var(--text-3);
+  box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+body[data-view="radio"] .rd-host-ava svg{width:40px;height:40px}
+body[data-view="radio"] .rd-host-nr{gap:8px}
+body[data-view="radio"] .rd-host-nr b{font-size:16px;letter-spacing:.01em}
+body[data-view="radio"] .rd-hoststate{
+  padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--tint) 72%,transparent);
+  box-shadow:none;font-family:var(--f-sans);font-size:11px;color:var(--text-2);
+}
+body[data-view="radio"] .rd-hostline{margin-top:4px;font-size:11.5px;line-height:1.55;color:var(--text-3)}
+body[data-view="radio"] .rd-hostbtns{gap:8px;margin-top:14px;flex-wrap:nowrap}
+body[data-view="radio"] .rd-hostbtns .rd-chip{
+  flex:1 1 0;min-width:0;min-height:40px;padding:8px 10px;border:0;border-radius:12px;
+  background:color-mix(in srgb,var(--tint) 72%,transparent);color:var(--text);font-size:12.5px;font-weight:500;
+}
+body[data-view="radio"] .rd-host-edit{
+  margin-top:12px;padding:12px;border-radius:14px;
+  background:color-mix(in srgb,var(--tint) 58%,transparent);border:0;
+}
+body[data-view="radio"] .rd-field>span{font-size:12px;font-weight:600;color:var(--text-2)}
+body[data-view="radio"] .rd-field>span small{font-size:11px;font-weight:400;color:var(--text-3)}
+body[data-view="radio"] .rd-ta{
+  min-height:80px;padding:10px 12px;border-radius:12px;
+  background:var(--paper);border:1px solid transparent;font-size:13px;line-height:1.65;
+}
+body[data-view="radio"] .rd-ta:focus{border-color:var(--edge-strong);box-shadow:none}
+body[data-view="radio"] .rd-host-edit .rd-opt{gap:8px;margin-top:12px}
+body[data-view="radio"] .rd-host-edit .rd-opt .rd-btn{
+  min-height:42px;border:0;border-radius:12px;background:var(--ink-fill);color:var(--bg);
+  font-size:13px;font-weight:600;letter-spacing:.04em;
+}
+body[data-view="radio"] .rd-host-edit .rd-opt .rd-chip{
+  min-height:42px;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--text-2);
+  font-size:12.5px;box-shadow:inset 0 0 0 1px var(--edge-hair);
+}
+/* 和主播聊聊：我侧墨底气泡、TA 侧纸白气泡 */
+body[data-view="radio"] .rd-chatsec{margin-top:16px;padding-top:14px;border-top:1px solid var(--edge-hair)}
+body[data-view="radio"] #rdChatHint{
+  margin:0 0 10px;font-size:11.5px;line-height:1.55;color:var(--text-3);
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+}
+body[data-view="radio"] .rd-chatlog{margin-top:12px;max-height:340px;gap:10px}
+body[data-view="radio"] .rd-msg{
+  max-width:86%;padding:9px 12px;gap:3px;border-radius:16px;border:0;
+  background:color-mix(in srgb,var(--tint) 66%,transparent);box-shadow:none;
+}
+body[data-view="radio"] .rd-msg.is-me{align-self:flex-end;background:var(--ink-fill);color:var(--bg);border-bottom-right-radius:6px}
+body[data-view="radio"] .rd-msg.is-ta{align-self:flex-start;background:color-mix(in srgb,var(--paper) 88%,var(--tint));border-bottom-left-radius:6px;box-shadow:inset 0 0 0 1px var(--edge-hair)}
+body[data-view="radio"] .rd-msg-who{font-size:11px;letter-spacing:.06em;color:var(--text-3)}
+body[data-view="radio"] .rd-msg-tx{font-size:13px;line-height:1.65;color:var(--text)}
+body[data-view="radio"] .rd-msg.is-me .rd-msg-tx{color:var(--bg)}
+body[data-view="radio"] .rd-msg.is-me .rd-msg-who{color:color-mix(in srgb,var(--bg) 68%,transparent)}
+body[data-view="radio"] .rd-msg.is-err{align-self:stretch;max-width:100%;background:color-mix(in srgb,var(--tint) 62%,transparent)}
+body[data-view="radio"] .rd-msg.is-err .rd-msg-tx{color:var(--text-2)}
+body[data-view="radio"] .rd-msg-play{
+  min-height:30px;padding:0 11px;border:0;border-radius:999px;
+  background:color-mix(in srgb,var(--tint) 72%,transparent);color:var(--text-2);font-size:11px;
+}
+body[data-view="radio"] .rd-msg-retry{
+  min-height:32px;padding:0 14px;border:0;border-radius:999px;
+  background:color-mix(in srgb,var(--tint) 72%,transparent);color:var(--text);font-size:11.5px;
+}
+body[data-view="radio"] .rd-chatsec .rd-opt{margin-top:12px}
+body[data-view="radio"] .rd-chatsec .rd-opt .rd-chip{
+  min-height:32px;padding:0 12px;border:0;border-radius:999px;
+  background:color-mix(in srgb,var(--tint) 62%,transparent);color:var(--text-3);font-size:11.5px;
+}
+
+/* ---------- 5. 吸底迷你播放条（墨底纸字，与播放钮同一枚墨） ---------- */
+.rd-mini{
+  height:56px;padding:5px 6px 5px 16px;border:0;border-radius:999px;
+  background-color:var(--ink-fill);background-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  color:var(--bg);
+  box-shadow:0 14px 32px -12px color-mix(in srgb,var(--ink-fill) 62%,transparent),inset 0 1px 0 rgba(255,255,255,.16);
+}
+html[data-theme="night"] .rd-mini{box-shadow:0 14px 32px -12px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.10)}
+.rd-mini-stn{color:var(--bg);font-weight:700;letter-spacing:.02em;opacity:.94}
+.rd-mini-line{color:color-mix(in srgb,var(--bg) 76%,transparent)}
+.rd-mini-b{color:var(--bg)}
+.rd-mini-b.main{background:var(--bg);color:var(--ink-fill)}
+
+/* ---------- 6. 窄屏与动效收口 ---------- */
+@media (max-width:360px){
+  /* 窄屏换台条会横滚：右端一点渐隐提示后面还有台 */
+  body[data-view="radio"] .rd-chans{
+    -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 20px),transparent);
+    mask-image:linear-gradient(90deg,#000 calc(100% - 20px),transparent);
+  }
+  body[data-view="radio"] .rd-hero{padding-left:16px;padding-right:16px}
+  body[data-view="radio"] .rd-chan{padding-left:10px;padding-right:10px}
+  body[data-view="radio"] .rd-hostbtns .rd-chip{padding-left:6px;padding-right:6px;font-size:12px}
+}
+@media (prefers-reduced-motion:reduce){
+  body[data-view="radio"] .rd-dial-nd,
+  body[data-view="radio"] .rd-prog i{transition:none}
+  body[data-view="radio"] .rd-page.is-playing .rd-freqv::before{animation:none;opacity:1}
+}
+
+/* ===================== v573 · 装扮权限拆两本账：头像昵称库 / 美化库随机换（2027-01-01） =====================
+   用户：「装扮权限其实机制应该和言字卡的美化库一样，这两个功能应该一起优化」。
+   页顶两张同样式的卡：头像昵称库（avatarlib 口径）与气泡/背景随机换（looklib 口径）；
+   第二张卡沿用 .dk-hero 样式，只补一点上下间距，别跟第一张粘在一起。 */
+.sheet-full #dkWrap > .dk-hero.dk-lookhero{margin-top:8px}

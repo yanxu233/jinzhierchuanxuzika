@@ -140,6 +140,41 @@
     }, wait);
   }
 
+  /* 自定义磨砂气泡在键盘收起后的重合成（2027-01-01 荣耀 200 Pro · Edge）：
+     视觉视口起落之后，个别 Chromium 内核会让已上墙的 backdrop-filter 停在前一帧
+     采样——打了字发送、收起键盘那一刻，磨砂气泡忽然看着「全透明」（雨见浏览器
+     不复现）。只在自定义气泡 CSS 开着时，给视口里的那几枚气泡补一拍 0.999
+     透明度，逼合成器重新采样；不碰 body，免走 kickRepaint 那条掉帧/黑带的路。 */
+  var glassT = 0, glassEls = [];
+  function clearGlassKick() {
+    glassT = 0;
+    for (var i = 0; i < glassEls.length; i++) {
+      try { glassEls[i].classList.remove('xz-bf-recomp'); } catch (e) {}
+    }
+    glassEls = [];
+  }
+  function recompGlass() {
+    if (!root.hasAttribute('data-user-css') && !root.hasAttribute('data-bub-css')) return 0;
+    var cx = document.querySelector && document.querySelector('.view.cx');
+    if (!cx) return 0;
+    var vh = window.innerHeight || 640;
+    var list = cx.querySelectorAll('.msg-bubble:not(.xz-bf-recomp)');
+    for (var i = 0; i < list.length && glassEls.length < 24; i++) {
+      var el = list[i];
+      var r = el.getBoundingClientRect();
+      if (r.bottom < -80 || r.top > vh + 80) continue;
+      /* 雪天霜玻璃把离屏气泡标成 .xz-far（backdrop-filter:none）；键盘起落
+         若没触发 IntersectionObserver，这里顺手把视口内的标摘掉，免得它一直不采样。 */
+      try { el.classList.remove('xz-far'); } catch (e) {}
+      try { el.classList.add('xz-bf-recomp'); } catch (e) { continue; }
+      glassEls.push(el);
+    }
+    if (!glassEls.length) return 0;
+    clearTimeout(glassT);
+    glassT = setTimeout(clearGlassKick, 140);
+    return glassEls.length;
+  }
+
   /* 补偿像素真变了才广播给挂在键盘上的就地面板，让它们按新可见高重画；
      弹起动画里连着的 resize 读数没变就不声张（measure 里已挡掉）。 */
   function announce() {
@@ -281,6 +316,9 @@
       scheduleSettle();
     }
     if (was >= 0 && nativeShell()) queueKick();
+    /* 键盘刚收起（was > 0 → px <= 0）：磨砂气泡补一次重合成（反向对照：
+       没开自定义气泡 CSS 时 recompGlass 自己空转）。 */
+    if (was > 0 && px <= 0) recompGlass();
   }
 
   /* 停稳后的补滚＋光标归位（合并同一拍的多次变化） */
@@ -622,6 +660,8 @@
     /* 量具钩／别处手动补位：把 el（默认当前焦点）滚进可见区。
        第二参数只在量具里传，真机上按 visualViewport 算。 */
     ensureVisible: function (el, visibleBottom) { return ensureVisible(el, visibleBottom); },
+    /* 量具钩：键盘收起后的磨砂气泡重合成（返回本次补了几枚，0＝没开自定义 CSS）。 */
+    recompGlass: recompGlass,
     /* 屏幕诊断用：最近一次「有输入焦点」时量到的可视区读数（键盘收起后也读得到）。 */
     lastFocus: function () { return lastFocus; },
     /* 2026-12-31：回前台/别处补位——把被系统顶上去的可视区拉回（scale≈1 时）。

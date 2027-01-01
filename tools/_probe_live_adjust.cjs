@@ -114,8 +114,8 @@ const ok = (n, c, x) => { if (c && !c.__err) { pass++; console.log('  PASS  ' + 
     await ev(`document.querySelector('.xzl-swrow [data-lk="fgRadius"]').querySelectorAll('button')[2].click()`);
     ok('横幅色板写 look.fgRadius', (await ev(`XZ.data.settings.look.fgRadius`)) === 2);
     await ev(`document.querySelector('#xzlSec [data-s="deco"]').click()`); await sleep(60);
-    await ev(`(function(){var i=document.querySelector('#xzLiveDock input[data-k="dPct"]');i.value='66';i.dispatchEvent(new Event('input',{bubbles:true}));return 1;})()`);
-    ok('换装概率写 decoCfg', (await ev(`XZ.decoCfg().pct`)) === 66);
+    await ev(`(function(){var b=document.querySelector('#xzLiveDock .xzl-seg[data-k="dkRate"] [data-v="3"]');if(b)b.click();return 1;})()`);
+    ok('换装频率写 decoCfg', (await ev(`XZ.decoCfg().rate`)) === 3);
     await ev(`XZ.closeLiveLook()`);
 
     console.log('\n[6] 四个面板的入口各自落对段');

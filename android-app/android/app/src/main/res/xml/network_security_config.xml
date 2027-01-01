@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2027-01-01：明文流量收窄（原 usesCleartextTraffic=true 全放开）。
+     全局禁明文，只按域名放行两处确有需要的：
+       1. 网易云兜底外链会 302 到 http 的 CDN（126.net / 163.com 及子域）；
+       2. 本机／模拟器回环上自建的 OpenAI 兼容接口（用户手填 http://127.0.0.1:11434 之类）。
+     其余 http 请求一律被系统拦截；需要再加白名单就在下面 domain-config 里补一行。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">126.net</domain>
+        <domain includeSubdomains="true">163.com</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

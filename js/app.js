@@ -5701,6 +5701,11 @@
        存档回填都走这一处——它的作用域是 body[data-view] 与卡片根类，
        跟着「当下这一位」变，所以必须和外观同一拍重铺。 */
     if (XZ.LookCss) { try { XZ.LookCss.apply(cidNow); } catch (e) {} }
+    /* 气泡透明度滑杆除了写 --bub-op / --glass-bub-pct，还得重铺两条自定义气泡 CSS：
+       用他人方案或自己上传的 CSS 时底色写死在样式里，靠变量够不着（2027-01-01）。
+       两条管道内部按 __css 签名幂等，外观每一拍重铺都不重写 DOM。 */
+    if (XZ.bubCssApply) { try { XZ.bubCssApply(cidNow); } catch (e) {} }
+    if (XZ.CustomLook && XZ.CustomLook.apply) { try { XZ.CustomLook.apply(); } catch (e) {} }
   };
 
   /* ---------- APK 屏幕适配桥（2026-11-22）----------
@@ -5850,7 +5855,7 @@
      记本机（跟透明度／出现时机同口径），缺键＝开，老档行为一字不变。 */
   var KEY_APK_FLOAT_VIBE = 'xuzika-chatfloat-vibe';
   /* 小窗等比缩小（2026-12-16）：浮窗页按窗口宽/320 整页 zoom；关掉则保持 1（字更大更挤）。
-     缺键＝开（0.75~1），与上面几项一样只记本机。 */
+     缺键＝开（0.85~1），与上面几项一样只记本机。 */
   var KEY_APK_FLOAT_FIT = 'xuzika-chatfloat-fit';
   /* 预览里拖出来的自由尺寸：按模式记 {w,h}（dp）。跟模式/尺寸同记本机；
      原生 prefs 的 custom_<mode> 由载荷 sizeW/sizeH 写过去，浮窗下次出来就用它。 */
@@ -6105,7 +6110,7 @@
     } catch (e) {}
     return !!on;
   };
-  /* 小窗等比缩小（2026-12-16）：缺键＝开（浮窗页按窗口宽/320 zoom，0.75~1）。 */
+  /* 小窗等比缩小（2026-12-16）：缺键＝开（浮窗页按窗口宽/320 zoom，0.85~1）。 */
   XZ.apkFloatFitOn = function () {
     try { return localStorage.getItem(KEY_APK_FLOAT_FIT) !== '0'; } catch (e) { return true; }
   };
@@ -6146,7 +6151,8 @@
      caption 的宽是屏宽减 24。预览里拖出来的自由尺寸另记一本（本机）。
      陪伴样子比小卡多一行状态，高度各给一档宽裕；宽度仍沿用 250/286/326 那条尺。 */
   var FLOAT_SIZE_DEF = {
-    chat: { small: { w: 280, h: 340 }, medium: { w: 340, h: 460 }, large: { w: 420, h: 620 } },
+    /* chat 三档 2027-01-01 整体放大（同步 XzChatFloat.java）：320×460 / 380×580 / 440×720 */
+    chat: { small: { w: 320, h: 460 }, medium: { w: 380, h: 580 }, large: { w: 440, h: 720 } },
     card: { small: { w: 250, h: 60 }, medium: { w: 286, h: 66 }, large: { w: 326, h: 74 } },
     caption: { small: { w: 406, h: 34 }, medium: { w: 406, h: 42 }, large: { w: 406, h: 52 } },
     watch: { small: { w: 250, h: 78 }, medium: { w: 286, h: 86 }, large: { w: 326, h: 96 } },
@@ -6163,11 +6169,11 @@
     var m = floatModeFix(mode);
     w = Math.round(Number(w) || 0); h = Math.round(Number(h) || 0);
     if (m === 'caption') w = 406;
-    /* 2026-12-16：有了整页等比缩小，小窗最小宽从 280 放到 240、高从 320 放到 280
-       （原生 clampWidth/clampHeight 同步改）；其它模式不动。 */
-    else w = Math.max(floatIsCardLike(m) ? 220 : 240, Math.min(460, w));
-    var minH = floatIsCardLike(m) ? 56 : m === 'caption' ? 30 : 280;
-    var maxH = floatIsCardLike(m) ? 220 : m === 'caption' ? 160 : 640;
+    /* 2027-01-01：聊天窗最小 320×440、最大 520×760（320 宽起 zoom=1 不再缩字；
+       旧 240×280 会缩成 .75 小字，按钮摸不着）；与 XzChatFloat.java 同步。 */
+    else w = Math.max(floatIsCardLike(m) ? 220 : 320, Math.min(520, w));
+    var minH = floatIsCardLike(m) ? 56 : m === 'caption' ? 30 : 440;
+    var maxH = floatIsCardLike(m) ? 220 : m === 'caption' ? 160 : 760;
     h = Math.max(minH, Math.min(maxH, h));
     return { w: w, h: h };
   }
@@ -6192,10 +6198,46 @@
   XZ.apkFloatSetCustom = function (mode, w, h) {
     var m = floatModeFix(mode);
     var f = floatSizeClamp(m, w, h), o = floatCustomAll();
-    o[m] = f;
+    /* rev＝网页侧修改时刻：与原生顶栏拖/菜单改的回写修订比大小，避免旧原生值盖掉新预览。 */
+    o[m] = { w: f.w, h: f.h, rev: Date.now() };
     try { localStorage.setItem(KEY_APK_FLOAT_CUSTOM, JSON.stringify(o)); } catch (e) {}
     if (document.hidden) XZ.apkFloatRefresh();
     return f;
+  };
+  /* 原生顶栏斜箭头 / 「⋯」放大缩小后回写（2027-01-01）：把原生真实窗口尺寸记进
+     网页自由尺寸账，设置页预览与下一次 apkFloatSync 都跟真窗一致。 */
+  XZ.apkFloatAdoptSize = function (mode, w, h, rev) {
+    var m = floatModeFix(mode), f = floatSizeClamp(m, w, h);
+    var o = floatCustomAll();
+    o[m] = { w: f.w, h: f.h, rev: Number(rev) || 0 };
+    try { localStorage.setItem(KEY_APK_FLOAT_CUSTOM, JSON.stringify(o)); } catch (e) {}
+    try {
+      if (typeof document !== 'undefined' && document.dispatchEvent) {
+        document.dispatchEvent(new CustomEvent('xz:float-size', { detail: { mode: m, w: f.w, h: f.h } }));
+      }
+    } catch (e) {}
+    return { w: f.w, h: f.h };
+  };
+  /* 回读原生自由尺寸（设置页打开 / sync 前兜一次）：原生修订比网页账新才采纳；
+     网页刚拖过预览（rev=Date.now）比原生旧修订大，不会被旧值盖回去。 */
+  XZ.apkFloatPullNativeSize = function (mode) {
+    try {
+      if (!(XZ.native && XZ.native.chatFloatCustomSize)) return null;
+      var m = floatModeFix(mode);
+      var raw = XZ.native.chatFloatCustomSize(m);
+      if (!raw || String(raw).indexOf(',') < 0) return null;
+      var p = String(raw).split(',');
+      var w = parseInt(p[0], 10), h = parseInt(p[1], 10), rev = parseInt(p[2] || '0', 10) || 0;
+      if (!(w > 0 && h > 0)) return null;
+      var o = floatCustomAll(), cur = o[m];
+      if (rev > 0) {
+        if (cur && Number(cur.rev || 0) >= rev) return null;
+      } else {
+        /* 老包/旧档没有修订：网页已经有一份自由尺寸就不覆盖（以网页为准）。 */
+        if (cur) return null;
+      }
+      return XZ.apkFloatAdoptSize(m, w, h, rev);
+    } catch (e) { return null; }
   };
   XZ.apkFloatClearCustom = function (mode) {
     var m = floatModeFix(mode), o = floatCustomAll();
@@ -6677,6 +6719,8 @@
     var c = cid ? (XZ.contact ? XZ.contact(cid) : null) : null;
     var lock = XZ.apkLock();
     var fMode = XZ.apkFloatMode();
+    /* 原生改过尺寸但回写没跑到（主 WebView 曾被冻住）时，这里先补一次回读，防旧尺寸反盖。 */
+    try { if (XZ.apkFloatPullNativeSize) XZ.apkFloatPullNativeSize(fMode); } catch (e) {}
     var csm = XZ.apkFloatCustom(fMode);
     var safeTop = 0;
     try { safeTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xzk-safe-top')) || 0; } catch (e) {}
@@ -7062,6 +7106,12 @@
       };
     }
     var demo = floatDemo();
+    /* 先回读原生自由尺寸（2027-01-01）：顶栏拖/菜单放大缩小后再开设置页，预览也是真窗大小。 */
+    try {
+      if (XZ.apkFloatPullNativeSize) {
+        for (var _fi = 0; _fi < XZ.FLOAT_MODES.length; _fi++) XZ.apkFloatPullNativeSize(XZ.FLOAT_MODES[_fi]);
+      }
+    } catch (e) {}
     var mode = XZ.apkFloatMode(), size = XZ.apkFloatSize();
     var alpha = XZ.apkFloatAlpha(), when = XZ.apkFloatWhen();
     var apk = XZ.apk.on();
@@ -7075,10 +7125,16 @@
     /* 预览缩比：预览里的 px ≈ 真 dp × .72；拖出来的尺寸反算回 dp 存本机。
        （不是像素级等比例——示意屏本来就是裁过的一段，只求手感与相对大小对。） */
     var PV = 0.72;
+    /* 预览屏高约 330px、聊天窗 top 40px：窗口放大后仍按同一比例会裁掉底边，
+       这里按可用框（280×252）自适应缩比，只缩预览不动真尺寸；拖拽换算用同一个 scale。 */
     function pvInfo(fm) {
       var cs = XZ.apkFloatCustom(fm);
       var dp = cs || XZ.apkFloatPreset(fm, XZ.apkFloatSize());
-      return { dp: dp, custom: !!cs, w: Math.round(dp.w * PV), h: Math.round(dp.h * PV) };
+      var sc = PV;
+      if (fm === 'chat') sc = Math.min(sc, 280 / Math.max(1, dp.w), 252 / Math.max(1, dp.h));
+      else if (fm !== 'caption') sc = Math.min(sc, 250 / Math.max(1, dp.w), 250 / Math.max(1, dp.h));
+      sc = Math.max(0.4, sc);
+      return { dp: dp, custom: !!cs, scale: sc, w: Math.round(dp.w * sc), h: Math.round(dp.h * sc) };
     }
     var custom0 = XZ.apkFloatCustom(mode);
     function modeBtns() {
@@ -7155,7 +7211,7 @@
       '<span class="xf-val" id="cfSizeVal"></span>' +
       '<button type="button" class="xf-step" id="cfSizePlus" aria-label="放大浮窗">＋</button>' +
       '<span class="xf-tip">拖预览右下角</span></div>' +
-      '<p class="hint">大小在预览里定：拖右下角斜线，或用＋/−；浮窗出来就照这个，不用再掰。点任一预设大小会清掉自由尺寸。</p></div>' +
+      '<p class="hint">大小在预览里定：拖右下角斜线，或用＋/−；浮窗出来就照这个，不用再掰。点任一预设大小会清掉自由尺寸。APK 浮窗里也能拖顶栏的斜箭头，或在「⋯」里点放大/缩小窗口、贴边停靠、锁定位置；最小 320×440（按 320 排版不再缩字）。</p></div>' +
 
       '<div class="pcard"><div class="pcard-hd">聊天小窗</div>' +
       '<div class="row"><span class="k">开着<small id="cfState"></small></span>' +
@@ -7301,6 +7357,11 @@
           });
         }
         paint();
+        function onFloatAdopted() {
+          if (!bd.isConnected) { document.removeEventListener('xz:float-size', onFloatAdopted); return; }
+          try { paint(); } catch (e) {}
+        }
+        document.addEventListener('xz:float-size', onFloatAdopted);
         /* —— 预览里定大小：拖右下角（指针）或点＋/−（键盘/读屏也能用）——
            拖的是预览 px，落账前 ÷ PV 换成真 dp；写 localStorage 后下一次
            apkFloatSync 会把 sizeW/sizeH 交给原生，浮窗出来就是这个大小。 */
@@ -7313,26 +7374,28 @@
         if (sizeMinus) sizeMinus.addEventListener('click', function () { stepSize(-20); });
         if (sizePlus) sizePlus.addEventListener('click', function () { stepSize(20); });
         var drag = null;
-        function pxToDpSize(fm, wpx, hpx) {
-          return floatSizeClamp(fm, wpx / PV, hpx / PV);
+        function pxToDpSize(fm, wpx, hpx, sc) {
+          var k = sc || PV;
+          return floatSizeClamp(fm, wpx / k, hpx / k);
         }
         if (resize) {
           resize.addEventListener('pointerdown', function (e) {
             if (!mock) return;
             if (e.pointerType === 'mouse' && e.button !== 0) return;
-            drag = { x: e.clientX, y: e.clientY, w: mock.offsetWidth, h: mock.offsetHeight, fm: XZ.apkFloatMode(), last: null };
+            drag = { x: e.clientX, y: e.clientY, w: mock.offsetWidth, h: mock.offsetHeight,
+              fm: XZ.apkFloatMode(), sc: pvInfo(XZ.apkFloatMode()).scale, last: null };
             try { resize.setPointerCapture(e.pointerId); } catch (err) {}
             e.preventDefault();
           });
           resize.addEventListener('pointermove', function (e) {
             if (!drag || !mock) return;
-            var fm = drag.fm;
+            var fm = drag.fm, sc = drag.sc || PV;
             var wpx = fm === 'caption' ? drag.w : drag.w + (e.clientX - drag.x);
             var hpx = drag.h + (e.clientY - drag.y);
-            var dp = pxToDpSize(fm, wpx, hpx);
+            var dp = pxToDpSize(fm, wpx, hpx, sc);
             drag.last = dp;
-            mock.style.width = fm === 'caption' ? '' : Math.round(dp.w * PV) + 'px';
-            mock.style.height = Math.round(dp.h * PV) + 'px';
+            mock.style.width = fm === 'caption' ? '' : Math.round(dp.w * sc) + 'px';
+            mock.style.height = Math.round(dp.h * sc) + 'px';
             if (sizeVal) sizeVal.textContent = fm === 'caption' ? (dp.h + ' 高') : (dp.w + ' × ' + dp.h);
             e.preventDefault();
           });
@@ -9220,15 +9283,46 @@
     { g: 2, id: 'deco', name: 'TA 自己换装扮', perm: 'deco',
       swGet: function () { return XZ.permOn('deco'); },
       swSet: function (v) { XZ.permSet('deco', v); },
-      sum: function () { var c = XZ.decoCfg(); return (c.on ? '' : '关 · ') + c.pct + '% · 隔 ' + gapSay(c.minMin, c.maxMin); },
+      sum: function () {
+        var c = XZ.decoCfg();
+        function one(on, pace, rate, head) {
+          if (!on) return head + '关';
+          if (pace === 'interval') return head + '按时间 · 隔 ' + gapSay(c.minMin, c.maxMin);
+          var r = XZ.DECO_RATES[rate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+          return head + r.name + ' · 聊够 ' + Math.max(1, Math.round(r.need / XZ.DECO_HEAT_MSG)) +
+            ' 句 · 一天最多 ' + r.max + ' 次';
+        }
+        return one(c.on, c.pace, c.rate, '头像昵称：') + ' / ' +
+          one(c.lookOn !== false, 'event', c.lookRate, '气泡背景：');
+      },
       body: function () {
         var c = XZ.decoCfg();
-        return '<div class="row"><span class="k">概率<small>每次钟响掷一次；0＝从不</small></span>' +
-          '<div class="num"><input class="input" id="taDecoPct" type="number" min="0" max="100" value="' + c.pct + '"><span>%</span></div></div>' +
-          '<div class="row"><span class="k">隔多久换一次<small>两次钟之间的随机区间（分钟）；池子少于两样的项自己跳过</small></span>' +
+        var d = XZ.decoOf(XZ.contactId());
+        var r = XZ.DECO_RATES[c.rate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+        var lr = XZ.DECO_RATES[c.lookRate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+        return '<div class="row"><span class="k">头像昵称 · 换装节奏<small>按聊天热度攒够才换，一次只换一样</small></span>' +
+          '<select class="input" id="taDecoPace">' +
+          '<option value="event"' + (c.pace !== 'interval' ? ' selected' : '') + '>按聊天热度</option>' +
+          '<option value="interval"' + (c.pace === 'interval' ? ' selected' : '') + '>按时间</option></select></div>' +
+          '<div class="row"><span class="k">头像昵称 · 频率<small>现在攒了 ' + Math.round(Number(d.heat) || 0) + ' 点热度（' + r.name + '：聊够 ' +
+          Math.max(1, Math.round(r.need / XZ.DECO_HEAT_MSG)) + ' 句就换）</small></span>' +
+          '<select class="input" id="taDecoRate">' +
+          [1, 2, 3].map(function (v) {
+            return '<option value="' + v + '"' + (c.rate === v ? ' selected' : '') + '>' + XZ.DECO_RATES[v].name + '（一天最多 ' + XZ.DECO_RATES[v].max + ' 次）</option>';
+          }).join('') + '</select></div>' +
+          '<div class="row"><span class="k">头像昵称 · 按时间间隔<small>分钟，仅「按时间」时生效；夜里 23:00–08:00 不换</small></span>' +
           '<div class="num"><input class="input" id="taDecoMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
           '<span>~</span><input class="input" id="taDecoMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
-          '<p class="hint">换哪几样、各从哪个池子换，去抽屉「美化设置 → 装扮」那页管。</p>';
+          '<div class="row"><span class="k">气泡与背景随机换<small>美化库那套：独立热度与频率，从气泡/背景池挑当前没用过的一样</small></span>' +
+          '<label class="dk-perm" style="margin-left:auto;flex:none"><input type="checkbox" class="sw" id="taDecoLookOn"' +
+          (c.lookOn !== false ? ' checked' : '') + '><span>允许</span></label></div>' +
+          '<div class="row"><span class="k">气泡背景 · 频率<small>现在攒了 ' + Math.round(Number(d.look && d.look.heat) || 0) +
+          ' 点热度（' + lr.name + '：聊够 ' + Math.max(1, Math.round(lr.need / XZ.DECO_HEAT_MSG)) + ' 句就换）</small></span>' +
+          '<select class="input" id="taDecoLookRate">' +
+          [1, 2, 3].map(function (v) {
+            return '<option value="' + v + '"' + (c.lookRate === v ? ' selected' : '') + '>' + XZ.DECO_RATES[v].name + '（一天最多 ' + XZ.DECO_RATES[v].max + ' 次）</option>';
+          }).join('') + '</select></div>' +
+          '<p class="hint">两本账分开：头像昵称库按聊天热度攒够才换（来信、接通电话也算）；气泡与背景走美化库随机换，只换池子里的；换哪几样、各从哪个池子换，去抽屉「美化设置 → 装扮」那页管。</p>';
       } },
     { g: 2, id: 'askback', name: 'TA 反问我', perm: 'askBack',
       swGet: function () { return XZ.permOn('askBack'); },
@@ -10828,8 +10922,27 @@
         /* TA 换装扮的参数（开关本体是行尾那枚 deco，走 permSet）。与「装扮权限」面板
            同一份 settings.deco——decoCfg() 每次把规整结果写回 settings.deco，
            改返回对象再 save 即落盘。 */
+        var decoPaceEl = bd.querySelector('#taDecoPace');
+        if (decoPaceEl) decoPaceEl.addEventListener('change', function () {
+          XZ.decoSetPace(XZ.contactId(), this.value);
+          paint();
+        });
+        var decoRateEl = bd.querySelector('#taDecoRate');
+        if (decoRateEl) decoRateEl.addEventListener('change', function () {
+          XZ.decoSetRate(XZ.contactId(), +this.value);
+          paint();
+        });
+        var decoLookOnEl = bd.querySelector('#taDecoLookOn');
+        if (decoLookOnEl) decoLookOnEl.addEventListener('change', function () {
+          XZ.decoSetLookOn(XZ.contactId(), this.checked);
+          paint();
+        });
+        var decoLookRateEl = bd.querySelector('#taDecoLookRate');
+        if (decoLookRateEl) decoLookRateEl.addEventListener('change', function () {
+          XZ.decoSetLookRate(XZ.contactId(), +this.value);
+          paint();
+        });
         var DECO_NUM = {
-          taDecoPct: { k: 'pct', lo: 0, hi: 100 },
           taDecoMin: { k: 'minMin', lo: 1, hi: 1440, pair: 'taDecoMax', pk: 'maxMin', isMin: true },
           taDecoMax: { k: 'maxMin', lo: 1, hi: 1440, pair: 'taDecoMin', pk: 'minMin' }
         };
@@ -11359,7 +11472,7 @@
       } else if (p === 'default') {
         tx = '按上面那枚按钮 → 浏览器弹出「允许通知」→ 点「允许」。如果没弹或之前点过拒绝，去浏览器设置 → 网站设置 → 通知 → 找到本站改成「允许」，再回来点一次。';
       } else {
-        tx = '通知权限已允许：切到后台收到新消息 / 来信时会弹系统通知；点上面按钮会当场发一条测试通知。';
+        tx = '通知权限已允许：切到后台收到新消息 / 来信时会弹系统通知；点上面按钮会当场发一条测试通知。站内「通知测试」弹的只是前台横幅，要把「开启后台通知」也打开，切后台才有系统弹窗。';
       }
       if (insecureWeb) tx += ' 当前不是 HTTPS：浏览器只在 HTTPS（或 localhost）页面允许通知。';
       return tx;
@@ -11546,6 +11659,7 @@
         '<div class="np-perm"><span class="np-perm-dot" id="stBgPermDot"></span><span id="stBgPermStatus">正在读取通知权限…</span></div>' +
         '<button type="button" class="pbtn np-ask" id="stBgPermAsk">开启通知权限</button>' +
         '<p class="np-guide-tx" id="stBgGuideTx">' + XZ.esc(webGuideText(XZ.notify.permState ? XZ.notify.permState() : XZ.notify.perm())) + '</p>' +
+        '<p class="np-guide-tx" id="stBgDiag" hidden></p>' +
       '</div>';
     /* APK 原生通知能力瓦片（2026-12-30 三改）：可点跳到对应设置，最后一块立刻发示例通知。 */
     var kpNotifyTilesHTML = nativeNotify
@@ -11761,6 +11875,7 @@
           var askBtn = bd.querySelector('#stBgPermAsk');
           var guideTx = bd.querySelector('#stBgGuideTx');
           var webBgCb = bd.querySelector('#stBgNotify');
+          var bgDiag = bd.querySelector('#stBgDiag');
           paintWebBg = function () {
             var p = XZ.notify.permState ? XZ.notify.permState() : XZ.notify.perm();
             var on = !!S.bgNotify;
@@ -11780,6 +11895,15 @@
             if (permDot) permDot.className = 'np-perm-dot ' + cls;
             if (askBtn) askBtn.textContent = label;
             if (guideTx) guideTx.textContent = webGuideText(p);
+            /* 后台通知失败的真实原因（SW / 页面通道都发不出、多标签去重等）回前台时露一行，
+               别让人只看得见前台横幅正常、切后台却摸不着头脑（2027-01-01 Edge 反馈）。 */
+            if (bgDiag) {
+              var sup = XZ.notifySuppress ? XZ.notifySuppress() : null;
+              var fresh = sup && Date.now() - (Number(sup.at) || 0) < 10 * 60 * 1000;
+              var fail = fresh && sup.reason === '系统通知发送失败';
+              bgDiag.hidden = !fail;
+              if (fail) bgDiag.textContent = '最近后台没弹：' + sup.reason + '（' + (sup.detail || '已尝试 SW / 页面通道') + '）。浏览器挂起页面或拦下通知时常见，可发一条测试通知自检。';
+            }
             if (webBgCb) webBgCb.checked = on;
           };
           paintWebBg();
@@ -15405,12 +15529,23 @@
         tag.id = 'xzBubThumbs';
         document.head.appendChild(tag);
       }
+      /* 小样只在本格生效：玻璃档的 #app .msg-bubble 规则特异性压过小样作用域，
+         所以给小样里 .msg-bubble 的底色/模糊/投影补 !important，让候选方案照作者
+         原样露出来（不挂任何 html 全局状态，免得面板关不干净时压住天气气泡）。 */
+      function thumbGuard(txt) {
+        return txt.replace(/([^{}]*\{)([^{}]*)(\})/g, function (m, head, body, tail) {
+          if (head.indexOf('.msg-bubble') < 0) return m;
+          return head + body.replace(
+            /(background(?:-color)?|-webkit-backdrop-filter|backdrop-filter|box-shadow)\s*:\s*([^;!}]+)/g,
+            function (d, p, v) { return p + ': ' + v.trim() + ' !important'; }) + tail;
+        });
+      }
       var d = XZ.decoOf(cid), shown = poolShown.dkBubCss || POOL_PAGE, css = '';
       d.bub.pool.slice(0, shown).forEach(function (s, i) {
         var raw = String(s.css || '').replace(/@import\s+[^;]+;/gi, '').replace(/<\/?style[^>]*>/gi, '');
         if (!raw.trim()) return;
         if (XZ.compatBubCss) raw = XZ.compatBubCss(raw);
-        css += XZ.scopeRules(raw, '.' + thCls(i), XZ.cardBubGuard ? XZ.cardBubGuard() : '') + '\n';
+        css += thumbGuard(XZ.scopeRules(raw, '.' + thCls(i), XZ.cardBubGuard ? XZ.cardBubGuard() : '')) + '\n';
       });
       if (tag.__css !== css) { tag.__css = css; tag.textContent = css; }
       root.querySelectorAll('.dk-thwrap').forEach(function (w) {
@@ -15438,26 +15573,117 @@
       return '<details class="dk-addfold"><summary>' + label + '</summary>' +
         inner + '</details>';
     }
+    /* 事件驱动状态文案（2027-01-01，对齐言字卡 avatarlib 的「聊够 N 句就换」口径）：
+       面板与边看边调共用同一份换算，不各写一份数字。 */
+    function decoDayKey(ts) {
+      var t = new Date(ts || Date.now());
+      return t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate();
+    }
+    function decoAgo(ts) {
+      var m = Math.floor((Date.now() - (Number(ts) || 0)) / 60000);
+      if (m < 1) return '刚刚';
+      if (m < 60) return m + ' 分钟前';
+      var h = Math.floor(m / 60);
+      if (h < 24) return h + ' 小时前';
+      return Math.floor(h / 24) + ' 天前';
+    }
+    function decoStateText(c) {
+      var cfgx = c || XZ.decoCfg(cid), d = XZ.decoOf(cid), parts = [];
+      if (cfgx.pace === 'interval') {
+        if (d.nextAt && d.nextAt > Date.now()) parts.push('下次约 ' + Math.max(1, Math.round((d.nextAt - Date.now()) / 60000)) + ' 分钟后');
+        else parts.push(d.nextAt ? '下一次就在这一会儿' : '还没排下一次');
+        parts.push('夜里 23:00–08:00 不换');
+      } else {
+        var r = XZ.DECO_RATES[cfgx.rate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+        var used = d.day === decoDayKey() ? (Number(d.dayN) || 0) : 0;
+        parts.push('已攒 ' + Math.round(Number(d.heat) || 0) + '/' + r.need + ' 热度（聊够 ' +
+          Math.max(1, Math.round(r.need / XZ.DECO_HEAT_MSG)) + ' 句）');
+        parts.push('今天 ' + used + '/' + r.max + ' 次');
+      }
+      parts.push(d.last ? '上次 ' + decoAgo(d.last) + (d.lastWhy ? ' · ' + d.lastWhy : '') : '上次：还没换过');
+      return parts.join(' · ');
+    }
+    function decoHintText(c) {
+      var cfgx = c || XZ.decoCfg(cid);
+      if (cfgx.pace === 'interval') return '按时间：每换过一次重新抽 ' + cfgx.minMin + '~' + cfgx.maxMin + ' 分钟，夜里 23:00–08:00 不换；两次之间至少隔 1 小时。';
+      var r = XZ.DECO_RATES[cfgx.rate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+      return r.name + '：' + taW + '每说一句攒 ' + XZ.DECO_HEAT_MSG + ' 点热度，攒够 ' + r.need + ' 点（聊约 ' +
+        Math.max(1, Math.round(r.need / XZ.DECO_HEAT_MSG)) + ' 句）就换；一天最多 ' + r.max + ' 次，两次之间至少隔 1 小时。来信、接通电话也算。';
+    }
+    /* 美化库随机换（气泡/背景，言字卡 looklib 口径）：独立开关/频率/账，与头像昵称库互不串账。 */
+    function decoLookStateText(c) {
+      var cfgx = c || XZ.decoCfg(cid), d = XZ.decoOf(cid), lk = d.look || {};
+      var r = XZ.DECO_RATES[cfgx.lookRate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+      var used = lk.day === decoDayKey() ? (Number(lk.dayN) || 0) : 0;
+      var parts = [];
+      parts.push('已攒 ' + Math.round(Number(lk.heat) || 0) + '/' + r.need + ' 热度（聊够 ' +
+        Math.max(1, Math.round(r.need / XZ.DECO_HEAT_MSG)) + ' 句）');
+      parts.push('今天 ' + used + '/' + r.max + ' 次');
+      parts.push(lk.last ? '上次 ' + decoAgo(lk.last) + (lk.lastWhy ? ' · ' + lk.lastWhy : '') : '上次：还没换过');
+      return parts.join(' · ');
+    }
+    function decoLookHintText(c) {
+      var cfgx = c || XZ.decoCfg(cid);
+      var r = XZ.DECO_RATES[cfgx.lookRate] || XZ.DECO_RATES[XZ.DECO_RATE_DEF];
+      return r.name + '：' + taW + '每说一句攒 ' + XZ.DECO_HEAT_MSG + ' 点热度，攒够 ' + r.need + ' 点（聊约 ' +
+        Math.max(1, Math.round(r.need / XZ.DECO_HEAT_MSG)) + ' 句）就换；一天最多 ' + r.max + ' 次，两次之间至少隔 1 小时；' +
+        '从「气泡」「背景」池子里挑当前没用过的一样，夜里 23:00–08:00 不换。';
+    }
 
     function paint() {
       var d = XZ.decoOf(cid);
-      var cfg = XZ.decoCfg();
+      var cfg = XZ.decoCfg(cid);
       var c = XZ.contact(cid);
       var mine = XZ.meOf ? XZ.meOf(cid) : { name: '', avatar: '' };
       var L = XZ.LOOK || { ta: [], radius: [] };
       root.innerHTML =
         '<div class="dk-hero">' +
-        '<div class="row"><span class="k">' + XZ.esc(taW) + '会自己换装扮<small>隔一阵掷一次，中了从授权项里挑一样换</small></span>' +
+        '<div class="row"><span class="k">' + XZ.esc(taW) + '会自己换头像和昵称<small>头像昵称库：按聊天热度攒够才换，一次只换一样</small></span>' +
         '<input type="checkbox" class="sw" id="dkOn"' + (cfg.on ? ' checked' : '') + '></div>' +
         '<div class="dk-knobs">' +
-        '<div class="row dk-knob"><span class="k">概率<small>每次钟响掷一次；0＝从不</small></span>' +
-        '<div class="num"><input class="input" id="dkPct" type="number" min="0" max="100" value="' + cfg.pct + '"><span>%</span></div></div>' +
-        '<div class="row dk-knob"><span class="k">间隔<small>随机区间（分）</small></span>' +
-        '<div class="num"><input class="input" id="dkMin" type="number" min="1" max="1440" value="' + cfg.minMin + '">' +
-        '<span>~</span><input class="input" id="dkMax" type="number" min="1" max="1440" value="' + cfg.maxMin + '"></div></div>' +
+        '<div class="row dk-knob"><span class="k">节奏<small id="dkPaceSub">' +
+        (cfg.pace === 'interval' ? '按时间，每换过重新抽' : '按聊天热度，聊够就换') + '</small></span>' +
+        '<div class="dk-pacebtns" id="dkPace">' +
+        '<button type="button" class="dk-paceb' + (cfg.pace !== 'interval' ? ' on' : '') + '" data-dk-pace="event">按聊天热度</button>' +
+        '<button type="button" class="dk-paceb' + (cfg.pace === 'interval' ? ' on' : '') + '" data-dk-pace="interval">按时间</button>' +
         '</div>' +
+        '<div class="dk-ratebtns" id="dkRate"' + (cfg.pace === 'interval' ? ' hidden' : '') + '>' +
+        [1, 2, 3].map(function (v) {
+          return '<button type="button" class="dk-rateb' + (cfg.rate === v ? ' on' : '') + '" data-dk-rate="' + v + '">' +
+            (XZ.DECO_RATES[v] ? XZ.DECO_RATES[v].name : v) + '</button>';
+        }).join('') +
+        '</div>' +
+        '<div class="dk-gapbox" id="dkGap"' + (cfg.pace === 'interval' ? '' : ' hidden') + '>' +
+        '<input class="input" id="dkMin" type="number" min="1" max="1440" value="' + cfg.minMin + '">' +
+        '<span>~</span><input class="input" id="dkMax" type="number" min="1" max="1440" value="' + cfg.maxMin + '"><span>分</span>' +
+        '</div>' +
+        '</div>' +
+        '<div class="row dk-knob dk-statknob"><span class="k">状态<small>热度与上次</small></span>' +
+        '<div class="dk-state" id="dkState">' + XZ.esc(decoStateText(cfg)) + '</div></div>' +
+        '</div>' +
+        '<div class="dk-hintrow" id="dkHint">' + XZ.esc(decoHintText(cfg)) + '</div>' +
         '<div class="dk-testrow"><button class="pbtn ghost" id="dkTest" type="button">现在让' + XZ.esc(taW) + '换一样</button>' +
-        '<small class="hint">跳过概率当场换；至少两项可选并开了权限</small></div>' +
+        '<small class="hint">跳过热度当场换；至少两项可选并开了权限</small></div>' +
+        '</div>' +
+
+        /* 美化库随机换（气泡/背景，言字卡 looklib 口径，2027-01-01）：
+           跟上面的头像昵称库是两本独立账——自己的开关/三档/热度/冷却/当日次数，
+           池子仍是下面「气泡·颜色/方案」「背景」那两池，只挑当前没用过的一样。 */
+        '<div class="dk-hero dk-lookhero" id="dkLookHero">' +
+        '<div class="row"><span class="k">' + XZ.esc(taW) + '会自己换气泡和背景<small>美化库随机换：按聊天热度攒够才换，一次只换一样</small></span>' +
+        '<input type="checkbox" class="sw" id="dkLookOn"' + (cfg.lookOn ? ' checked' : '') + '></div>' +
+        '<div class="dk-knobs">' +
+        '<div class="row dk-knob"><span class="k">节奏<small>按聊天热度，聊够就换</small></span>' +
+        '<div class="dk-ratebtns" id="dkLookRate">' +
+        [1, 2, 3].map(function (v) {
+          return '<button type="button" class="dk-rateb' + (cfg.lookRate === v ? ' on' : '') + '" data-dk-lookrate="' + v + '">' +
+            (XZ.DECO_RATES[v] ? XZ.DECO_RATES[v].name : v) + '</button>';
+        }).join('') +
+        '</div></div>' +
+        '<div class="row dk-knob dk-statknob"><span class="k">状态<small>热度与上次</small></span>' +
+        '<div class="dk-state" id="dkLookState">' + XZ.esc(decoLookStateText(cfg)) + '</div></div>' +
+        '</div>' +
+        '<div class="dk-hintrow" id="dkLookHint">' + XZ.esc(decoLookHintText(cfg)) + '</div>' +
         '</div>' +
 
         /* 2026-12-26（用户：「让他现在换一样，无法指定换哪个位置 头像还是昵称还是其他」）：
@@ -15671,6 +15897,57 @@
         XZ.save();
         XZ.toast(e.target.checked ? taW + '会自己换装扮了' : '收回了：' + taW + '不再自己换');
       });
+      function paintDecoState() {
+        if (!root.querySelector('#dkState')) return;
+        var c = XZ.decoCfg(cid);
+        var st = q('#dkState'), hint = q('#dkHint'), sub = q('#dkPaceSub'), rateBox = q('#dkRate'), gapBox = q('#dkGap');
+        if (st) st.textContent = decoStateText(c);
+        if (hint) hint.textContent = decoHintText(c);
+        if (sub) sub.textContent = c.pace === 'interval' ? '按时间，每换过重新抽' : '按聊天热度，聊够就换';
+        if (rateBox) rateBox.hidden = c.pace === 'interval';
+        if (gapBox) gapBox.hidden = c.pace !== 'interval';
+        root.querySelectorAll('#dkPace .dk-paceb').forEach(function (b) {
+          b.classList.toggle('on', b.dataset.dkPace === c.pace);
+        });
+        root.querySelectorAll('#dkRate .dk-rateb').forEach(function (b) {
+          b.classList.toggle('on', +b.dataset.dkRate === c.rate);
+        });
+        var lst = q('#dkLookState'), lhint = q('#dkLookHint');
+        if (lst) lst.textContent = decoLookStateText(c);
+        if (lhint) lhint.textContent = decoLookHintText(c);
+        var lon = q('#dkLookOn');
+        if (lon) lon.checked = c.lookOn !== false;
+        root.querySelectorAll('#dkLookRate .dk-rateb').forEach(function (b) {
+          b.classList.toggle('on', +b.getAttribute('data-dk-lookrate') === c.lookRate);
+        });
+      }
+      var paceBox = q('#dkPace');
+      if (paceBox) paceBox.addEventListener('click', function (ev) {
+        var b = ev.target.closest ? ev.target.closest('[data-dk-pace]') : null;
+        if (!b || !paceBox.contains(b)) return;
+        XZ.decoSetPace(cid, b.dataset.dkPace);
+        paintDecoState();
+      });
+      var rateBox = q('#dkRate');
+      if (rateBox) rateBox.addEventListener('click', function (ev) {
+        var b = ev.target.closest ? ev.target.closest('[data-dk-rate]') : null;
+        if (!b || !rateBox.contains(b)) return;
+        XZ.decoSetRate(cid, +b.dataset.dkRate);
+        paintDecoState();
+      });
+      var lookOnEl = q('#dkLookOn');
+      if (lookOnEl) lookOnEl.addEventListener('change', function (e) {
+        XZ.decoSetLookOn(cid, e.target.checked);
+        paintDecoState();
+        XZ.toast(e.target.checked ? taW + '会自己换气泡和背景了' : '收回了：' + taW + '不再自己换气泡和背景');
+      });
+      var lookRateBox = q('#dkLookRate');
+      if (lookRateBox) lookRateBox.addEventListener('click', function (ev) {
+        var b = ev.target.closest ? ev.target.closest('[data-dk-lookrate]') : null;
+        if (!b || !lookRateBox.contains(b)) return;
+        XZ.decoSetLookRate(cid, +b.getAttribute('data-dk-lookrate'));
+        paintDecoState();
+      });
       function numBind(sel, key, lo, hi) {
         var el = q(sel);
         if (!el) return;
@@ -15678,11 +15955,11 @@
           var v = Number(e.target.value);
           var s = XZ.decoCfg(cid);
           s[key] = isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : lo;
-          XZ.decoCfg();   /* 规整（maxMin ≥ minMin 等），存规整后的那一份 */
+          XZ.decoCfg(cid);   /* 规整（maxMin ≥ minMin 等），存规整后的那一份 */
           XZ.save();
+          paintDecoState();
         });
       }
-      numBind('#dkPct', 'pct', 0, 100);
       numBind('#dkMin', 'minMin', 1, 1440);
       numBind('#dkMax', 'maxMin', 1, 1440);
       /* 现在换一样（mailTest 同口径：跳过概率与额度，看的是机制通不通） */
@@ -15729,12 +16006,14 @@
           if (why) { XZ.toast('换不了：' + why); return; }
           XZ.decoChange(cid, item).then(function (got) {
             XZ.toast(got ? decoToast(got) : '这一项暂时换不动：池子里的图取不到了，换一张再试');
+            paintDecoState();
           });
         });
       }
       q('#dkTest').addEventListener('click', function () {
         XZ.decoChange(cid).then(function (item) {
           XZ.toast(decoToast(item));
+          paintDecoState();
         });
       });
       /* 逐项授权 */
@@ -17463,7 +17742,7 @@
       rangeRow('radius', 'ext', '圆角', '0–40，方到圆', 0, 40, 1, E.radius, 18, 'px') +
       '<div class="row lk-row"><span class="k">引用样式<small>引你话时那一小块长什么样，随气泡字色变</small></span>' +
       swatches('qstyle', L.qstyle) + '</div>' +
-      rangeRow('opacity', 'ext', '气泡透明度', '100%＝完全不透', 0, 100, 1, E.opacity, 100, '%') +
+      rangeRow('opacity', 'ext', '气泡透明度', '调低连别人做的气泡一起变透；100%＝按气泡原本的样子', 0, 100, 1, E.opacity, 100, '%') +
 
       '<div class="lk-sec">时间戳<small class="lk-sec-note">七档位置 + 颜色 + 自由微调（−100…100）</small></div>' +
       segRow('tstyle', 'ext', '位置', '默认「气泡下方」；时间戳不再把头像往下拽', TSTYLES, E.tstyle, 'under') +
@@ -20798,10 +21077,26 @@
       { k: 'deco', n: '装扮', html:
         '<label class="xzl-row"><span>让它自己换</span><input type="checkbox" class="sw" data-k="dkOn"' +
         (dcfg.on ? ' checked' : '') + '></label>' +
-        slider('dPct', 'deco', '换装概率', 0, 100, 40, dcfg.pct, '%') +
-        '<div class="xzl-row"><span>间隔（分）</span><input type="number" class="xzl-num" data-k="dkMin" min="1" max="1440" value="' +
+        '<div class="xzl-seg" data-k="dkPace"><span>节奏</span><div>' +
+        [['event', '按聊天热度'], ['interval', '按时间']].map(function (o) {
+          return '<button type="button" data-v="' + o[0] + '"' +
+            ((dcfg.pace === 'interval' ? 'interval' : 'event') === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>';
+        }).join('') + '</div></div>' +
+        '<div class="xzl-seg" data-k="dkRate"><span>频率</span><div>' +
+        [['1', '很少'], ['2', '偶尔'], ['3', '常换']].map(function (o) {
+          return '<button type="button" data-v="' + o[0] + '"' +
+            ((dcfg.rate || 2) === +o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>';
+        }).join('') + '</div></div>' +
+        '<div class="xzl-row"><span>按时间间隔（分）</span><input type="number" class="xzl-num" data-k="dkMin" min="1" max="1440" value="' +
         (dcfg.minMin || 120) + '"><input type="number" class="xzl-num" data-k="dkMax" min="1" max="1440" value="' +
         (dcfg.maxMin || 360) + '"></div>' +
+        '<label class="xzl-row"><span>气泡/背景也自己换</span><input type="checkbox" class="sw" data-k="dkLookOn"' +
+        (dcfg.lookOn !== false ? ' checked' : '') + '></label>' +
+        '<div class="xzl-seg" data-k="dkLookRate"><span>气泡背景频率</span><div>' +
+        [['1', '很少'], ['2', '偶尔'], ['3', '常换']].map(function (o) {
+          return '<button type="button" data-v="' + o[0] + '"' +
+            ((dcfg.lookRate || 2) === +o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>';
+        }).join('') + '</div></div>' +
         '<div class="xzl-seg" data-k="dkPerm"><span>准它动</span><div>' +
         [['ava', '头像'], ['nick', '昵称'], ['bub', '气泡'], ['bg', '背景']].map(function (o) {
           return '<button type="button" data-v="' + o[0] + '"' + (dperms[o[0]] && dperms[o[0]].on ? ' class="on"' : '') +
@@ -20848,8 +21143,6 @@
           else if (inp.dataset.k === 'cxPanel' && XZ.cxPanelSet) XZ.cxPanelSet(v);
         } else if (inp.dataset.g === 'site' && inp.dataset.k === 'sat') {
           themeRoot().sat = v; XZ.applyLook(); if (XZ.syncThemeColor) XZ.syncThemeColor(); XZ.save();
-        } else if (inp.dataset.g === 'deco' && inp.dataset.k === 'dPct') {
-          if (XZ.decoCfg) { XZ.decoCfg(cid).pct = v; XZ.save(); }
         } else {
           var patch = {}; patch[inp.dataset.k] = v; write(inp.dataset.g, patch);
         }
@@ -20890,6 +21183,9 @@
           return;
         }
         box.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        if (k === 'dkPace') { if (XZ.decoSetPace) XZ.decoSetPace(cid, b.dataset.v); return; }
+        if (k === 'dkRate') { if (XZ.decoSetRate) XZ.decoSetRate(cid, +b.dataset.v); return; }
+        if (k === 'dkLookRate') { if (XZ.decoSetLookRate) XZ.decoSetLookRate(cid, +b.dataset.v); return; }
         if (k === 'theme') {
           XZ.data.settings.theme = b.dataset.v; XZ.save(); XZ.applyTheme();
         } else if (k === 'reach') {
@@ -20925,6 +21221,7 @@
       inp.addEventListener('change', function () {
         if (inp.dataset.k === 'snow' && XZ.season) XZ.season.set(inp.checked);
         else if (inp.dataset.k === 'dkOn' && XZ.decoCfg) { XZ.decoCfg(cid).on = inp.checked; XZ.save(); }
+        else if (inp.dataset.k === 'dkLookOn' && XZ.decoSetLookOn) { XZ.decoSetLookOn(cid, inp.checked); }
       });
     });
     dock.querySelectorAll('.xzl-num').forEach(function (inp) {
@@ -23021,7 +23318,7 @@
     /* 小窗等比缩小（2026-12-16，用户：「框太小，无法使用聊天输入栏里的那些功能，
        并没有设计等比缩小」）：系统浮窗最小只有 280dp 宽，页面却按 320+ 排——
        输入框被两侧按钮挤到只剩 111px，面板里写死的 150px 余量在键盘压下来时
-       直接把面板算成 0 高。这里按「窗口宽 / 320」给整页一个等比缩放（0.75~1），
+       直接把面板算成 0 高。这里按「窗口宽 / 320」给整页一个等比缩放（0.85~1），
        窄框里的有效版面仍是 ~320 宽，按钮/字/面板一起缩小；再把「扣掉键盘后的
        可见高度」写进 --fl-avail（除以缩放，供 css 的 zoom 子树上直接当高度用），
        面板与半屏写按它封顶。CSS 在 muse-views.css 的 v449 段。 */
@@ -23037,10 +23334,11 @@
         var ae = document.activeElement;
         var editing = !!(ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'));
         if (!kbOn && !editing && h >= 200) z = Math.min(z, h / 300);
-        /* 设置里可关掉等比缩小（字保持原来大小）；缺键＝开。 */
+        /* 设置里可关掉等比缩小（字保持原来大小）；缺键＝开。缩放下限 0.85
+           （2027-01-01）：旧 0.75 会把按钮缩到摸不着；极端窄屏/分屏也只缩一档。 */
         var fitOff = false;
         try { fitOff = localStorage.getItem('xuzika-chatfloat-fit') === '0'; } catch (e0) {}
-        z = fitOff ? 1 : Math.max(0.75, Math.min(1, z));
+        z = fitOff ? 1 : Math.max(0.85, Math.min(1, z));
         z = Math.round(z * 1000) / 1000;
         rootEl.style.setProperty('--fl-z', String(z));
         var kbPx = parseFloat(getComputedStyle(rootEl).getPropertyValue('--xzk-kb')) || 0;

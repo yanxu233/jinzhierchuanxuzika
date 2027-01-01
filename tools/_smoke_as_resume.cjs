@@ -240,19 +240,20 @@ function getJSON(p) {
     ok('B8 来信过点 20 分钟：照常兑现写一封并重排未来',
       mailRes.d === 1 && mailRes.wrote === 'proactive' && mailRes.ahead === true, mailRes);
 
-    /* B9 同族：自动换装过期 15 分钟照常兑现换一样并重排未来 */
+    /* B9 同族：自动换装（事件驱动，2027-01-01）——攒够热度回前台照常兑现换一样并重排未来 */
     const decoRes = await ev(`(function(){
+      XZ.nightOn = function(){ return false; };
       var cid = XZ.contactId(), d = XZ.decoOf(cid), c = XZ.decoCfg(cid);
-      c.on = true; c.pct = 100;
+      c.on = true; c.pace = 'event'; c.rate = 2;
       d.ava.on = d.bub.on = d.bg.on = d.meAva.on = d.meNick.on = false;
-      d.nick.on = true; d.nick.pool = ['阿序', '小序'];
-      d.nextAt = Date.now() - 15 * 60000;
+      d.nick.on = true; d.nick.pool = ['阿序', '小序']; d.nick.at = '';
+      d.heat = 25; d.last = 0; d.day = ''; d.dayN = 0; d.nextAt = 0;
       XZ.save();
       var name0 = XZ.contactName(cid);
       var r = XZ.decoTick();
       return { changed: r.changed, ahead: d.nextAt > Date.now(), moved: XZ.contactName(cid) !== name0 };
     })()`);
-    ok('B9 换装过点 15 分钟：照常兑现换一样并重排未来',
+    ok('B9 换装攒够热度：照常兑现换一样并重排未来',
       decoRes.changed === setup.cid && decoRes.ahead === true && decoRes.moved === true, decoRes);
 
     /* B10 同族：监视露相窗过点 15 分钟照常开窗并重排未来 */

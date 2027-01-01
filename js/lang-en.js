@@ -717,7 +717,7 @@
     '下一期 ›': 'Next ›',
     '主播正在写这一期的节目单，写完会插进上面的节目单直接播。': 'The host is writing this episode — it will play from the list above when done.',
     '群聊里没有单独的主播，回单聊再让 AI 写节目。': 'No solo host in group chat — switch to a private chat to have AI write one.',
-    '还没接通 MiniMax API：去「这一位 → MiniMax 语音」打开并填 API Key，接通后就能让主播现写一期节目。': 'MiniMax API not connected: open it in this contact → MiniMax Voice and add your API key, then the host can write an episode.',
+    '还没接通 MiniMax API：去「这一位 → MiniMax 语音」填好 API Key。': 'MiniMax API not connected: add your API key in this contact → MiniMax Voice.',
     /* 电台页重排（2026-12-27）：走带圆钮 / 四枚工具钮 / 换台条 / 页签 / 迷你条的壳文案。
        工具钮的名字与状态是两个文字节点（「朗读」＋「开」），所以「开／关」单独成键。 */
     '播放': 'Play',
@@ -1097,7 +1097,31 @@
     '排好点上方「完成」退出排序': 'Tap 完成 above when done',
     '上移': 'Move up',
     '下移': 'Move down',
-    '先勾上要并的重复句': 'Select duplicate sentences to merge first'
+    '先勾上要并的重复句': 'Select duplicate sentences to merge first',
+    /* 字卡库停用管理（2027-01-01） */
+    '只看停用': 'Show disabled',
+    '恢复这一组': 'Restore group',
+    '随组停用': 'Disabled with group',
+    '组已停用': 'Group disabled',
+    '这一组已停用': 'This group is disabled',
+    '这一组已恢复': 'Group restored',
+    /* 装扮 / 头像昵称池事件驱动（2027-01-01） */
+    '节奏': 'Pace',
+    '状态': 'Status',
+    '频率': 'Frequency',
+    '按聊天热度': 'By chat warmth',
+    '按时间': 'By time',
+    '很少': 'Rarely',
+    '偶尔': 'Occasionally',
+    '常换': 'Often',
+    '换装节奏': 'Change pace',
+    '按时间间隔': 'Time interval',
+    '按时间间隔（分）': 'Time interval (min)',
+    '换装频率': 'Change frequency',
+    '气泡与背景随机换': 'Random bubble & background swap',
+    '气泡/背景也自己换': 'Swap bubble / background too',
+    '气泡背景频率': 'Bubble/background frequency',
+    '气泡背景 · 频率': 'Bubble/background · Frequency'
   };
 
   /* 带数字的壳文案：整串正则 → 英文。$1.. 是原文里的数。
@@ -1241,5 +1265,11 @@
     [/^网页保活中 · 今日 (.+)$/, 'Web keep-alive on · today $1'],
     [/^网页保活中$/, 'Web keep-alive on'],
     [/^网页今日 (.+) · 后台未在播$/, 'Web today $1 · not playing in background'],
+    /* 字卡库停用管理（2027-01-01） */
+    [/^组 (\d+) · 单卡 (\d+)$/, 'Groups $1 · single cards $2'],
+    /* 装扮 / 头像昵称池事件驱动（2027-01-01） */
+    [/^按时间 · 隔 (.+)$/, 'By time · every $1'],
+    [/^(.+) · 聊够 (\d+) 句 · 一天最多 (\d+) 次$/, '$1 · after $2 messages · up to $3/day'],
+    [/^([^：]+)：.+聊够 (\d+) 句就换，一天最多 (\d+) 次，两次之间至少隔 1 小时。来信、接通电话也算。$/, '$1: changes after about $2 messages; up to $3/day; at least 1 hour between changes. Letters and connected calls also count.'],
   ];
 })();

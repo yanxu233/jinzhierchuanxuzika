@@ -134,14 +134,14 @@ function ok(name, cond, extra) {
     await ev(`(function(){ document.querySelector('[data-act="image"]').click(); return 1; })()`);
     await sleep(280);
     const base = await popActs();
-    ok('出厂：弹出层六枚都在', Array.isArray(base) && base.length === 6 &&
+    ok('出厂：弹出层七枚都在（含拍照）', Array.isArray(base) && base.length === 7 &&
       base.every(x => /:grid$/.test(x)), JSON.stringify(base));
     await ev(`(function(){ document.querySelector('#cxNavPop').hidden = true; XZ.permSet('lean', true); return 1; })()`);
     await sleep(260);
     await ev(`(function(){ document.querySelector('[data-act="image"]').click(); return 1; })()`);
     await sleep(280);
     const leanPop = await popActs();
-    ok('精简入口：弹出层六枚仍都在', Array.isArray(leanPop) && leanPop.length === 6 &&
+    ok('精简入口：弹出层七枚仍都在（含拍照）', Array.isArray(leanPop) && leanPop.length === 7 &&
       leanPop.every(x => /:grid$/.test(x)), JSON.stringify(leanPop));
     ok('精简入口：常驻那一排整行收起',
       await ev(`getComputedStyle(document.querySelector('.cx-nav:not(.cx-nav-pop)')).display === 'none'`));

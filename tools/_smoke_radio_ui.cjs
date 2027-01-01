@@ -112,6 +112,19 @@ function sourceOrderOK(src) {
   ok('CSS v551：当前句仍是 v475 的 19px（≤360 宽 17px），旧段没动',
     /\.rd-page \.rd-line\{font-size:19px;line-height:1\.55\}/.test(css) &&
     /max-width:360px\)\{\s*\.rd-page \.rd-line\{font-size:17px\}\s*\.rd-page \.rd-ctrl \.rd-btn\{font-size:12\.5px/.test(css));
+  ok('CSS v574：播放台台面（台色点 / 频率小窗 / 调频刻度尺 / 工具凹槽 / 墨底迷你条）＋主播条与纸面气泡',
+    /v574 · 电台页 UI 完整重做/.test(css) &&
+    /body\[data-view="radio"\] \.rd-stn::before\{/.test(css) &&
+    /body\[data-view="radio"\] \.rd-dial\{/.test(css) &&
+    /body\[data-view="radio"\] \.rd-dial-nd\{/.test(css) &&
+    /body\[data-view="radio"\] \.rd-tools\{[\s\S]{0,160}border-radius:16px/.test(css) &&
+    /body\[data-view="radio"\] \.rd-tool\.on\{background:var\(--paper\)/.test(css) &&
+    /\.rd-mini\{[\s\S]{0,220}background-color:var\(--ink-fill\)/.test(css) &&
+    /body\[data-view="radio"\] \.rd-listcard\{[\s\S]{0,160}border-radius:20px/.test(css) &&
+    /body\[data-view="radio"\] \.rd-listcard \.rd-aibox\{/.test(css) &&
+    /body\[data-view="radio"\] \.rd-msg\.is-me\{[^}]*background:var\(--ink-fill\)/.test(css));
+  ok('播放台源码含调频刻度尺 .rd-dial（纯装饰 aria-hidden、指针 span）',
+    radio.indexOf('<div class="rd-dial" aria-hidden="true"><span class="rd-dial-nd"></span></div>') >= 0);
   ok('收藏模式状态标示：paintChannel 改呼号/副标 + chip + 节高亮（v474）仍在',
     radio.indexOf("state.favMode ? 'FM · 收藏' : st.freq") >= 0 &&
     radio.indexOf("state.favMode ? '正在播你的收藏单' : st.sub") >= 0 &&
@@ -403,6 +416,35 @@ function sourceOrderOK(src) {
     ok('点迷你条文字 → 平滑滚回顶部，播放台一露头迷你条就收回',
       await waitFor(`document.querySelector('.rd-body').scrollTop <= 1 && !document.querySelector('#rdMini').classList.contains('on')`, 3000),
       JSON.stringify(await ev(`({ top: document.querySelector('.rd-body').scrollTop, on: document.querySelector('#rdMini').classList.contains('on') })`)));
+
+    console.log('\n[9] v574 电台完整设计');
+    const v574 = await ev(`(function(){
+      var q=function(s){return document.querySelector(s);};
+      var hero=getComputedStyle(q('.rd-hero')), list=getComputedStyle(q('.rd-listcard')), tools=getComputedStyle(q('.rd-tools')), mini=getComputedStyle(q('#rdMini'));
+      var dial=q('.rd-dial'), nd=q('.rd-dial-nd');
+      var a=nd.getBoundingClientRect(), b=dial.getBoundingClientRect();
+      var chans=q('#rdChans').getBoundingClientRect(), last=q('.rd-chan[data-ch="whisper"]').getBoundingClientRect();
+      var f=getComputedStyle(q('#rdFreq'));
+      var ch=q('.rd-page').getAttribute('data-ch');
+      var exp={night:.06,rain:.25,fire:.42,sea:.59,dawn:.76,whisper:.91}[ch];
+      return { ch:ch, exp:exp, dial:!!dial, ndLeft:(a.left-b.left)/b.width,
+        heroRadius:hero.borderRadius, heroBg:hero.backgroundColor,
+        listRadius:list.borderRadius, listBg:list.backgroundColor,
+        toolsBg:tools.backgroundColor, miniBg:mini.backgroundColor, miniColor:mini.color,
+        freqBg:f.backgroundColor, freqRadius:f.borderRadius,
+        allIn:last.right <= chans.right - 1 && last.left >= chans.left };
+    })()`);
+    ok('v574 播放台：刻度尺与指针按台位（±.02）、频率收进圆角小窗、纸白卡 24px 圆角',
+      v574.dial && Math.abs(v574.ndLeft - v574.exp) <= .02 && v574.heroRadius === '24px' &&
+      v574.heroBg === 'rgb(255, 255, 255)' && v574.freqBg !== 'rgba(0, 0, 0, 0)' && v574.freqRadius === '10px',
+      JSON.stringify(v574));
+    ok('v574 工具凹槽与纸卡：四枚开关收进圆角凹槽、节目单实纸白 20px 圆角、换台条六枚都在条内',
+      v574.toolsBg !== 'rgba(0, 0, 0, 0)' && v574.listRadius === '20px' && v574.listBg === 'rgb(255, 255, 255)' && v574.allIn,
+      JSON.stringify({ toolsBg: v574.toolsBg, listRadius: v574.listRadius, listBg: v574.listBg, allIn: v574.allIn }));
+    ok('v574 吸底迷你条墨底纸字（与播放钮同一枚墨）',
+      v574.miniBg === 'rgb(76, 76, 76)' && v574.miniColor !== 'rgb(36, 36, 36)',
+      JSON.stringify({ bg: v574.miniBg, color: v574.miniColor }));
+
 
     console.log('\n[8] 字号 / 不横溢 / 反向对照');
     ok('当前句字号 19px（v475 主角强化，430 宽）',

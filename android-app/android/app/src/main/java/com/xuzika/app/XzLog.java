@@ -46,8 +46,10 @@ final class XzLog {
     private static final String TAG = "XzLog";
     private static final int MAX = 120;
     private static final ArrayDeque<String> RING = new ArrayDeque<>(MAX);
-    private static final SimpleDateFormat TS =
-        new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
+    /* SimpleDateFormat 不是线程安全的：原来一份静态实例被主线程/后台线程同时 format，
+       偶尔会串出乱码时间；改 ThreadLocal，每个线程各拿一份（2027-01-01）。 */
+    private static final ThreadLocal<SimpleDateFormat> TS = ThreadLocal.withInitial(
+        () -> new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US));
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
     private static final String PREFS = "xzk_boot";
@@ -56,22 +58,32 @@ final class XzLog {
     private static final String TRACE_DIR = "boot";
     private static final String TRACE_NAME = "trace.txt";
 
-    private static File traceFile;
+    private static volatile File traceFile;
     private static final Object W_LOCK = new Object();
+    /* 异步落盘（2027-01-01）：原来每条 trace 都在调用线程（多半是主线程）开一次文件写一次——
+       MainActivity.onCreate 一路 40 多条 trace，冷启动光这几下就几十次同步 IO。
+       现在 trace 只入队，一条后台线程攒批一次写；崩溃/导出前 flushSync() 保证不丢。 */
+    private static final java.util.concurrent.LinkedBlockingQueue<String> PENDING =
+        new java.util.concurrent.LinkedBlockingQueue<>();
+    private static volatile Thread writer;
 
     private XzLog() {}
 
+    private static String nowTs() {
+        return TS.get().format(new Date());
+    }
+
     static synchronized void mark(String what) {
         try {
-            RING.addLast(TS.format(new Date()) + "  " + what);
+            RING.addLast(nowTs() + "  " + what);
             while (RING.size() > MAX) RING.removeFirst();
         } catch (Throwable ignored) {}
     }
 
-    /** 记一条，并同步落进轨迹文件（进程横死时这是唯一的物证）。 */
+    /** 记一条并排进异步落盘队列（崩溃/导出前会同步 flush，进程横死时保住已入队的行）。 */
     static void trace(String what) {
         mark(what);
-        appendFile(TS.format(new Date()) + "  " + what + "\n");
+        appendFile(nowTs() + "  " + what + "\n");
     }
 
     /**
@@ -81,6 +93,7 @@ final class XzLog {
     static int startBoot(Context ctx) {
         int bad = 0;
         try {
+            flushSync();
             SharedPreferences p = bootPrefs(ctx);
             boolean prevOk = p.getBoolean(KEY_OK, true);
             File dir = new File(ctx.getFilesDir(), TRACE_DIR);
@@ -104,9 +117,12 @@ final class XzLog {
             if (!prevOk && hadActivity) dumpToDownloads(ctx, f, "上次启动");
             if (f.exists()) f.delete();
             traceFile = f;
-            /* 只写私有目录；不再每次启动往「下载」里建文件（见文件头注释）。 */
-            appendFile("===== 启动 " + TS.format(new Date()) + " · bad=" + bad + " =====\n");
-            trace("Application.onCreate");
+            /* 只写私有目录；不再每次启动往「下载」里建文件（见文件头注释）。
+               表头与 Application.onCreate 必须同步落盘（之后 trace 走异步队列）。 */
+            synchronized (W_LOCK) {
+                writeFileLocked(f, "===== 启动 " + nowTs() + " · bad=" + bad + " =====\n");
+            }
+            traceSync("Application.onCreate");
         } catch (Throwable e) {
             traceFile = null;
         }
@@ -144,6 +160,7 @@ final class XzLog {
 
     /** 崩溃/渲染进程死亡时把这次的轨迹也导一份到「下载」，用户随手就能发。 */
     static void dumpBoot(Context ctx, String tag) {
+        flushSync();
         File f = traceFile;
         if (f == null || !f.exists()) return;
         dumpToDownloads(ctx, f, tag);
@@ -156,25 +173,84 @@ final class XzLog {
     /* 不再有「公开启动轨迹」（2026-12-03 撤）：每一行只落私有目录，
        产出「下载」里的文件只有三种——上次启动、崩溃、渲染进程退出。 */
 
-    private static void appendFile(String line) {
-        File f = traceFile;
-        if (f != null) {
-            synchronized (W_LOCK) {
-                /* 心跳每 15 分钟落一行（2026-12-04 起长期常驻）：轨迹文件按 512KB
-                   轮转一份，旧的留成 trace.1，不无限长。 */
-                try {
-                    if (f.length() > 512 * 1024 && f.getParentFile() != null) {
-                        File old = new File(f.getParentFile(), "trace.1");
-                        if (old.exists()) old.delete();
-                        f.renameTo(old);
+    private static void ensureWriter() {
+        if (writer != null) return;
+        synchronized (XzLog.class) {
+            if (writer != null) return;
+            Thread t = new Thread(() -> {
+                /* 单次失败不能把写线程带走（原来外层 catch 一出就退出，之后所有 trace 只入队
+                   永不落盘）；每轮自己兜住，睡 200ms 再来。 */
+                while (true) {
+                    try {
+                        PENDING.take();
+                        flushSync();
+                    } catch (InterruptedException ignored) {
+                        return;
+                    } catch (Throwable ignored) {
+                        try { Thread.sleep(200); } catch (InterruptedException e) { return; }
                     }
-                } catch (Throwable ignored) {}
-                try (FileOutputStream o = new FileOutputStream(f, true)) {
-                    o.write(line.getBytes(UTF8));
-                    o.flush();
-                } catch (Throwable ignored) {}
-            }
+                }
+            }, "xz-log");
+            t.setDaemon(true);
+            t.start();
+            writer = t;
         }
+    }
+
+    /** 入队（不碰磁盘）；traceFile 没设时（早期异常）退回只记内存。 */
+    private static void appendFile(String line) {
+        if (traceFile == null) return;
+        try {
+            PENDING.offer(line);
+            ensureWriter();
+        } catch (Throwable ignored) {}
+    }
+
+    /* 把所有排队的行一次写完；写线程与崩溃/导出路径都走这里（锁内 FIFO，不串序）。 */
+    private static void flushSync() {
+        synchronized (W_LOCK) { flushLocked(); }
+    }
+
+    private static void flushLocked() {
+        StringBuilder sb = new StringBuilder();
+        String s;
+        while ((s = PENDING.poll()) != null) sb.append(s);
+        if (sb.length() == 0) return;
+        File f = traceFile;
+        if (f == null) return;
+        writeFileLocked(f, sb.toString());
+    }
+
+    /* 调用方已持 W_LOCK。轨迹文件按 512KB 轮转一份，旧的留成 trace.1，不无限长。 */
+    private static void writeFileLocked(File f, String text) {
+        try {
+            if (f.length() > 512 * 1024 && f.getParentFile() != null) {
+                File old = new File(f.getParentFile(), "trace.1");
+                if (old.exists()) old.delete();
+                f.renameTo(old);
+            }
+        } catch (Throwable ignored) {}
+        try (FileOutputStream o = new FileOutputStream(f, true)) {
+            o.write(text.getBytes(UTF8));
+            o.flush();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 关键启动标同步落盘（2027-01-01）：异步队列在进程被 ROM 当场杀掉时可能还没 flush，
+       而「上次有没有走到 MainActivity.onCreate」正是 badBoots 自愈梯子的判据——
+       这两行必须同步写；其余几十行照旧异步。 */
+    static void traceSync(String what) {
+        mark(what);
+        try {
+            synchronized (W_LOCK) {
+                StringBuilder sb = new StringBuilder();
+                String s;
+                while ((s = PENDING.poll()) != null) sb.append(s);
+                sb.append(nowTs()).append("  ").append(what).append('\n');
+                File f = traceFile;
+                if (f != null) writeFileLocked(f, sb.toString());
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static String breadcrumbs() {
@@ -187,6 +263,7 @@ final class XzLog {
 
     /** 崩溃入口：尽量同步写完，再交回系统原来的处理器（让它照常杀进程/弹报错）。 */
     static void crash(Context ctx, Thread t, Throwable e) {
+        try { flushSync(); } catch (Throwable ignored) {}
         String body = report(ctx, t, e);
         try { Log.e(TAG, body); } catch (Throwable ignored) {}
         try {
@@ -203,7 +280,7 @@ final class XzLog {
     private static String report(Context ctx, Thread t, Throwable e) {
         StringBuilder sb = new StringBuilder();
         sb.append("序字卡 · 崩溃日志\n");
-        sb.append("时间: ").append(TS.format(new Date())).append('\n');
+        sb.append("时间: ").append(nowTs()).append('\n');
         try {
             sb.append("版本: ").append(ctx.getPackageManager()
                 .getPackageInfo(ctx.getPackageName(), 0).versionName).append('\n');

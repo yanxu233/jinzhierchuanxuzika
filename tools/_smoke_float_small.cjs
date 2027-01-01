@@ -40,15 +40,17 @@ function ok(name, cond, extra) {
 (async () => {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
   const appSrc = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  const nativeSrc = fs.readFileSync(path.join(ROOT, 'js/native.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'android-app/android/app/src/main/java/com/xuzika/app/MainActivity.java'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
   const javaSrc = fs.readFileSync(path.join(ROOT, 'android-app/android/app/src/main/java/com/xuzika/app/XzChatFloat.java'), 'utf8');
   const readJava = (f) => fs.readFileSync(path.join(ROOT, 'android-app/android/app/src/main/java/com/xuzika/app', f), 'utf8');
 
   console.log('\n[A] 源码');
-  ok('A1 floatBoot 有 floatFit：写 --fl-z 与 --fl-avail（px）', /function floatFit\(\)[\s\S]{0,900}setProperty\('--fl-z'[\s\S]{0,600}setProperty\('--fl-avail'[\s\S]{0,80}\+\s*'px'\)/.test(appSrc));
-  ok('A2 --fl-z 按窗口宽/320 与高度/300，夹 0.75~1',
+  ok('A1 floatBoot 有 floatFit：写 --fl-z 与 --fl-avail（px）', /function floatFit\(\)[\s\S]{0,1300}setProperty\('--fl-z'[\s\S]{0,600}setProperty\('--fl-avail'[\s\S]{0,80}\+\s*'px'\)/.test(appSrc));
+  ok('A2 --fl-z 按窗口宽/320 与高度/300，夹 0.85~1',
     /Math\.min\(1, w \/ 320\)/.test(appSrc) && /Math\.min\(z, h \/ 300\)/.test(appSrc) &&
-    /Math\.max\(0\.75, Math\.min\(1, z\)\)/.test(appSrc));
+    /Math\.max\(0\.85, Math\.min\(1, z\)\)/.test(appSrc));
   ok('A3 floatFit 在 resize 与 xz:vp 上重算', /addEventListener\('resize', floatFit\)/.test(appSrc) && /addEventListener\('xz:vp', floatFit\)/.test(appSrc));
   ok('A4 floatBoot 开头就调 floatFit', /function floatBoot\(\)[\s\S]{0,1800}floatFit\(\);/.test(appSrc));
   ok('A5 CSS v449 段存在', cssSrc.includes('v449 · 系统浮窗小窗适配'));
@@ -57,10 +59,59 @@ function ok(name, cond, extra) {
     /html\[data-float\] \.ask-panel\{[\s\S]{0,160}max-height:min\(var\(--cx-panel-h,48vh\),calc\(var\(--fl-avail\) - var\(--fl-panel-res,64px\)\)\)/.test(cssSrc));
   ok('A8 面板聚焦时预留从 64 降到 14', /--fl-panel-res:64px/.test(cssSrc) && /--fl-panel-res:14px/.test(cssSrc));
   ok('A9 半屏写 min/max-height 吃 --fl-avail', /html\[data-float\] \.cx-bigpad\{[\s\S]{0,120}min-height:min\(220px,calc\(var\(--fl-avail\) - 8px\)\)[\s\S]{0,80}max-height:calc\(var\(--fl-avail\) - 8px\)/.test(cssSrc));
-  ok('A10 原生浮窗最小宽/高放到 240×280dp（与 JS floatSizeClamp 同步）',
-    /int min = dp\(cardLike\(mode\) \? 220 : "chat"\.equals\(mode\) \? 240/.test(javaSrc) &&
-    /int min = dp\(cardLike\(mode\) \? 52 : "chat"\.equals\(mode\) \? 280/.test(javaSrc) &&
-    /floatIsCardLike\(m\) \? 220 : 240/.test(appSrc) && /floatIsCardLike\(m\) \? 56 : m === 'caption' \? 30 : 280/.test(appSrc));
+  ok('A10 原生浮窗最小宽/高收到 320×440dp（320 起 zoom=1 不再缩字；与 JS floatSizeClamp 同步）',
+    /Math\.min\(dp\(320\), Math\.max\(dp\(240\), screenBounds\(\)\.width\(\) - dp\(12\)\)\)/.test(javaSrc) &&
+    /int min = dp\(cardLike\(mode\) \? 52 : "chat"\.equals\(mode\) \? 440/.test(javaSrc) &&
+    /floatIsCardLike\(m\) \? 220 : 320/.test(appSrc) && /floatIsCardLike\(m\) \? 56 : m === 'caption' \? 30 : 440/.test(appSrc));
+  ok('A10b 聊天窗三档放大到 320×460 / 380×580 / 440×720，预览自适应缩比',
+    /small"\.equals\(size\) \? 320 : "large"\.equals\(size\) \? 440 : 380/.test(javaSrc) &&
+    /small"\.equals\(size\) \? 460 : "large"\.equals\(size\) \? 720 : 580/.test(javaSrc) &&
+    /chat: \{ small: \{ w: 320, h: 460 \}, medium: \{ w: 380, h: 580 \}, large: \{ w: 440, h: 720 \} \}/.test(appSrc) &&
+    /scale: sc/.test(appSrc) && /252 \/ Math\.max\(1, dp\.h\)/.test(appSrc));
+  ok('A10c 调大小改走顶栏斜箭头＋⋯放大/缩小，右下角角标不再压发送键',
+    /class ResizeHandle extends View/.test(javaSrc) &&
+    /headGrip = new ResizeHandle\(ctx, ink2\)/.test(javaSrc) &&
+    /head\.addView\(headGrip, hgl\)/.test(javaSrc) && /bindResize\(headGrip\)/.test(javaSrc) &&
+    /final String\[\] labels = \{ "换一位", "打开聊天", "放大窗口", "缩小窗口", "贴边停靠",/.test(javaSrc) &&
+    /posLocked\(\) \? "解锁位置" : "锁定位置", "关闭小窗" \}/.test(javaSrc) &&
+    /else if \(idx == 2\) stepWindowSize\(dp\(32\), dp\(48\)\)/.test(javaSrc) &&
+    /else if \(idx == 3\) stepWindowSize\(-dp\(32\), -dp\(48\)\)/.test(javaSrc) &&
+    !/wrapper\.addView\(grip, glp\);\s*\n\s*bindResize\(grip\);\s*\n\s*root = wrapper;/.test(javaSrc));
+  ok('A10d 尺寸双向同步：原生保存带修订并回写网页；apply 清修订；reset 清两本',
+    /KEY_CUSTOM_REV = "customrev_"/.test(javaSrc) &&
+    /static String customSizeDp\(Context c, String mode\)/.test(javaSrc) &&
+    /putLong\(KEY_CUSTOM_REV \+ mode, rev\)/.test(javaSrc) &&
+    /void saveCustomNative\(int wPx, int hPx\)/.test(javaSrc) &&
+    /XZ\.apkFloatAdoptSize/.test(javaSrc) &&
+    /if \(ww > 0 && hh > 0\) saveCustomNative\(ww, hh\);/.test(javaSrc) &&
+    /saveCustomNative\(lp\.width, lp\.height\);/.test(javaSrc) &&
+    /public String chatFloatCustomSize\(final String mode\)/.test(mainSrc) &&
+    /XzChatFloat\.customSizeDp\(MainActivity\.this, mode\)/.test(mainSrc) &&
+    /chatFloatCustomSize: function \(mode\)/.test(nativeSrc) &&
+    /XZ\.apkFloatAdoptSize = function \(mode, w, h, rev\)/.test(appSrc) &&
+    /XZ\.apkFloatPullNativeSize = function \(mode\)/.test(appSrc) &&
+    /o\[m\] = \{ w: f\.w, h: f\.h, rev: Date\.now\(\) \}/.test(appSrc) &&
+    /XZ\.apkFloatPullNativeSize\(fMode\)/.test(appSrc) &&
+    /for \(var _fi = 0; _fi < XZ\.FLOAT_MODES\.length; _fi\+\+\)/.test(appSrc) &&
+    /remove\(KEY_CUSTOM_REV \+ m\)/.test(javaSrc) &&
+    /\.remove\(KEY_CUSTOM_REV \+ mode\)/.test(javaSrc));
+  ok('A10e 缩放越界护栏：clampPos 先信 lp 新宽高；窄窗缩放下限 0.85',
+    /int w = lp\.width > 0 \? lp\.width : \(root\.getWidth\(\) > 0 \? root\.getWidth\(\) : 0\)/.test(javaSrc) &&
+    /int h = lp\.height > 0 \? lp\.height : \(root\.getHeight\(\) > 0 \? root\.getHeight\(\) : defaultHeight\(\)\)/.test(javaSrc) &&
+    /Math\.max\(0\.85, Math\.min\(1, z\)\)/.test(appSrc));
+  ok('A10f 浮窗菜单：44dp 行高/贴边停靠/锁定位置/原生简版竖条 30dp；紧凑顶栏阈值 460',
+    /ViewGroup\.LayoutParams\.MATCH_PARENT, dp\(44\)\)/.test(javaSrc) &&
+    /private boolean posLocked\(\)/.test(javaSrc) && /private void togglePosLock\(\)/.test(javaSrc) &&
+    /private void dockNearestEdge\(\)/.test(javaSrc) &&
+    /lp\.x = \(lp\.x \+ w \/ 2 < b\.width\(\) \/ 2\) \? 0 : maxX;/.test(javaSrc) &&
+    /if \(moved && !posLocked\(\)\)/.test(javaSrc) &&
+    /row\.addView\(grip, new LinearLayout\.LayoutParams\(dp\(30\), ViewGroup\.LayoutParams\.MATCH_PARENT\)\)/.test(javaSrc) &&
+    /chatWindowHeightPx\(\) <= dp\(460\)/.test(javaSrc));
+  ok('A10g CSS v570：「+」功能排 4×2 网格、输入行触控热区加宽',
+    /v570 · 悬浮小窗触控可达性/.test(cssSrc) &&
+    /html\[data-float\] #cxNavPop\{[\s\S]{0,120}display:grid/.test(cssSrc) &&
+    /html\[data-float\] #cxNavPop\{[\s\S]{0,160}grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/.test(cssSrc) &&
+    /html\[data-float\] #cxNavPop button\{[\s\S]{0,60}height:40px/.test(cssSrc));
   ok('A11 原生键盘高推给浮窗页（pushWebKb → viewport.nativeKb，kbListener/hideKbSoft 都调）',
     /private void pushWebKb\(int coveredPx\)/.test(javaSrc) &&
     /XZ\.viewport\.nativeKb\(/.test(javaSrc) &&
@@ -185,8 +236,8 @@ function ok(name, cond, extra) {
       p.querySelectorAll('button').forEach(function(x){ var q=rr(x); out.items.push({act:x.getAttribute('data-act'), x:q.x, y:q.y, w:q.w, h:q.h, b:q.b, r:q.r}); });
       out.vw=innerWidth; out.vh=innerHeight; return out;
     })()`);
-    ok('B6 「+」功能排 6 枚都在视口内、可点（宽 ≥ 34、高 ≥ 34）',
-      !pop.hidden && pop.items.length === 6 && pop.items.every(x => x.x >= 0 && x.r <= 281 && x.y >= 0 && x.b <= 341 && x.w >= 34 && x.h >= 34), pop.items);
+    ok('B6 「+」功能排 7 枚都在视口内、可点（280 宽下宽 ≥ 28、高 ≥ 34；含拍照、语音转文字已撤）',
+      !pop.hidden && pop.items.length === 7 && pop.items.every(x => x.x >= 0 && x.r <= 281 && x.y >= 0 && x.b <= 341 && x.w >= 28 && x.h >= 34), pop.items);
     /* 逐面板 */
     const panels = [['cards', '#cdPanel'], ['gift', '#giftPanel'], ['takeout', '#takeoutPanel'], ['rp', '#rpPanel'], ['ask', '#askPanel'], ['sticker', '#stkPanel']];
     for (const [act, sel] of panels) {
@@ -322,13 +373,45 @@ function ok(name, cond, extra) {
     /* 更小窗 240×280（新最小尺寸） */
     await navFloat(240, 280);
     const g3 = await ev(geom);
-    ok('G3 240×280：等比缩到 0.75、输入行与输入框仍可用',
-      Math.abs(parseFloat(g3.flz) - 0.75) < 0.01 && g3.row && g3.row.b <= g3.vh + 1 && g3.docW <= 241 && g3.input && g3.input.w >= 70,
+    ok('G3 240×280：等比缩到下限 0.85、输入行与输入框仍可用',
+      Math.abs(parseFloat(g3.flz) - 0.85) < 0.01 && g3.row && g3.row.b <= g3.vh + 1 && g3.docW <= 241 && g3.input && g3.input.w >= 70,
       { flz: g3.flz, row: g3.row, input: g3.input });
     const g3p = await openPanel('ask', '#askPanel');
     ok('G3b 240×280 下提问面板仍在视口内、高 ≥ 60',
       g3p && !g3p.hidden && g3p.r && g3p.r.y >= -1 && g3p.r.b <= g3p.vh + 1 && g3p.r.h >= 60 && g3p.docW <= 241, g3p && { r: g3p.r, vh: g3p.vh });
 
+    /* ---------- H. 原生/网页尺寸双向同步 ---------- */
+    console.log('\n[H] 尺寸双向同步');
+    const hs = await ev(`(function(){
+      try { localStorage.removeItem('xuzika-chatfloat-custom'); } catch(e) {}
+      var old = XZ.native && XZ.native.chatFloatCustomSize;
+      XZ.native = XZ.native || {};
+      XZ.native.chatFloatCustomSize = function(m){ return '360,520,2000'; };
+      var a = XZ.apkFloatPullNativeSize('chat');
+      var got1 = XZ.apkFloatCustom('chat');
+      var b = XZ.apkFloatPullNativeSize('chat');
+      var pv = XZ.apkFloatSetCustom('chat', 340, 480);
+      var c = XZ.apkFloatPullNativeSize('chat');
+      var got2 = XZ.apkFloatCustom('chat');
+      var fresh = Date.now() + 100000;
+      XZ.native.chatFloatCustomSize = function(m){ return '420,640,' + fresh; };
+      var d = XZ.apkFloatPullNativeSize('chat');
+      var got3 = XZ.apkFloatCustom('chat');
+      var raw = JSON.parse(localStorage.getItem('xuzika-chatfloat-custom') || '{}');
+      XZ.native.chatFloatCustomSize = function(m){ return '390,540,0'; };
+      var e = XZ.apkFloatPullNativeSize('chat');
+      if (old) XZ.native.chatFloatCustomSize = old; else delete XZ.native.chatFloatCustomSize;
+      XZ.apkFloatClearCustom('chat');
+      return JSON.stringify({ a: a, g1: got1, b: b, pv: pv, c: c, g2: got2, d: d, g3: got3, rev: raw.chat && raw.chat.rev, fresh: fresh, e: e });
+    })()`);
+    const H = JSON.parse(hs);
+    ok('H1 原生回读采纳：无自由尺寸时吃 360×520，同修订不重复采纳',
+      H.a && H.a.w === 360 && H.a.h === 520 && H.g1 && H.g1.w === 360 && H.g1.h === 520 && H.b === null, H);
+    ok('H2 预览新改尺寸带新修订，旧原生修订不反过来盖掉 340×480',
+      H.pv && H.pv.w === 340 && H.pv.h === 480 && H.c === null && H.g2 && H.g2.w === 340 && H.g2.h === 480, H);
+    ok('H3 原生更新修订后采纳 420×640，旧档 rev=0 不覆盖已有网页自由尺寸',
+      H.d && H.d.w === 420 && H.d.h === 640 && H.g3 && H.g3.w === 420 && H.g3.h === 640 &&
+      H.rev === H.fresh && H.e === null, H);
     ok('F1 全程零页面异常', errs.length === 0, errs.slice(0, 3));
   } finally {
     try { if (ws) ws.close(); } catch (e) {}

@@ -362,7 +362,9 @@ public final class XzBridge {
     }
 
     private static void writeAttachQueue(Context ctx, JSONArray arr) {
-        prefs(ctx).edit().putString(KEY_ATTACH, arr.toString()).commit();
+        /* 2027-01-01：原来 commit() 同步写盘，而 ack() 在 MAIN 线程上跑——一条大图的
+           队列 JSON 会把 UI 线程卡几毫秒。正文文件已经 fsync，元数据交给 apply() 异步落盘即可。 */
+        prefs(ctx).edit().putString(KEY_ATTACH, arr.toString()).apply();
     }
 
     private static boolean removeAttachment(Context ctx, String id) {

@@ -35,7 +35,8 @@
        底栏这一排都是细线，它得一眼读成「放大/缩小」。 */
     expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 20h5v-5M4 4l5.4 5.4M20 20l-5.4-5.4"/></svg>',
     pic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="5" width="17.2" height="14" rx="2.4"/><circle cx="8.6" cy="10" r="1.5"/><path d="m4.6 17 4.6-4.4 3.4 3 3-2.6 4 3.6"/></svg>',
-    /* 原生功能排（2026-12-31）：拍一张（相机）与语音转文字（话筒＋声波）。 */
+    /* 原生功能排（2026-12-31）：拍一张（相机）；speak（话筒＋声波）原为「语音转文字」，
+       2027-01-01 按用户口径从「+」排撤下（与底栏语音重复），矢量留着备用。 */
     cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.4h3l1.3-2h7.4l1.3 2H20a1 1 0 0 1 1 1v8.2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.4a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.2" r="3.2"/></svg>',
     speak: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path d="M18.6 4.2 20.4 3M19.5 8.4h2"/></svg>',
     /* 第一行左端的「+」（2026-11-18 照参考图）：两笔细线，跟话筒一个分量 */
@@ -3031,9 +3032,12 @@
            ⚠ 顺序不在这里写死：XZ.cxNavOrder() 是唯一真值。 */
         '<nav class="cx-nav cx-nav-pop" id="cxNavPop" hidden aria-label="功能栏">' +
         '<button type="button" data-act="pic" data-tip="发图片" aria-label="发送图片" title="发送图片">' + I.pic + '</button>' +
-        /* APK 原生能力（2026-12-31）：拍一张 / 语音转文字（没有原生桥时点了会提示） */
+        /* APK 原生能力（2026-12-31）：拍一张（没有原生桥时点了会提示）。
+           ⚠ 「语音转文字」那枚后来按用户口径从「+」排撤下：
+             底部输入行已经有「语音」（mic）那一枚，弹层里再摆一枚话筒图标
+             看着就是重复的发语音入口（2027-01-01）。原生桥与 onNativeSpeech
+             收字回调留着，别再把这枚图标放回弹层。 */
         '<button type="button" data-act="camera" data-tip="拍一张" aria-label="拍一张" title="拍一张">' + I.cam + '</button>' +
-        '<button type="button" data-act="speech" data-tip="语音转文字" aria-label="语音转文字" title="语音转文字">' + I.speak + '</button>' +
         cxNavRowHTML(navOrder) +
         /* 「粘贴文字」那枚钮 2026-12-03 按用户口径撤场（「粘贴功能是手机键盘自带的，
            不需要专门设计一个功能」）：弹出层回到出厂五枚（图片 ＋ 抽字卡/商场/外卖/
@@ -4271,8 +4275,8 @@
         });
       }
       /* 原生拍照 / 语音转文字（2026-12-31）：结果分别经 XZ.onNativePhoto / XZ.onNativeSpeech 回来；
-         照片落 IDB 后进附件条（与相册选图同一条「先插入、点发送才寄出」流程）。 */
-      var speechBusy = false;
+         照片落 IDB 后进附件条（与相册选图同一条「先插入、点发送才寄出」流程）。
+         「语音转文字」入口已从「+」弹层撤下（与底栏语音重复），这里只留结果回调。 */
       function nativePhotoIn(dataUrl) {
         if (!dataUrl) return;
         XZ.media.putData(dataUrl).then(function (r) {
@@ -4284,7 +4288,6 @@
       }
       XZ.onNativePhoto = nativePhotoIn;
       XZ.onNativeSpeech = function (text, ok, err) {
-        speechBusy = false;
         var t = String(text || '').replace(/\s+/g, ' ').trim();
         if (!ok || !t) {
           if (XZ.toast) XZ.toast(ok ? '没听清，再说一次' : '语音识别没成功，再试一次');
@@ -4307,18 +4310,6 @@
         if (!XZ.native || !XZ.native.takePhoto) { if (XZ.toast) XZ.toast('这台设备不支持拍照发图'); return; }
         hidePanels();
         XZ.native.takePhoto();
-      });
-      var popSpeech = root.querySelector('#cxNavPop [data-act="speech"]');
-      if (popSpeech) popSpeech.addEventListener('click', function () {
-        if (XZ.floatPage && XZ.floatPage()) { if (XZ.toast) XZ.toast('小窗里请用输入法自带的语音输入'); return; }
-        if (!XZ.native || !XZ.native.speechAvailable || !XZ.native.speechAvailable()) {
-          if (XZ.toast) XZ.toast('这台设备没有可用的语音识别');
-          return;
-        }
-        hidePanels();
-        speechBusy = true;
-        if (XZ.toast) XZ.toast('请说话…');
-        XZ.native.speechStart();
       });
       /* 弹出行最左那枚图片：跟第一行「+」同一条插入流程（先攒附件、点发送才寄出）。 */
       bindNavAct('pic', function () {
