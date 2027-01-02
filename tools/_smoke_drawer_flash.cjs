@@ -150,6 +150,8 @@ function getJSON(p) {
       await sleep(80);
       pass(await ev(`!!document.querySelector('.drawer-ov') && document.documentElement.classList.contains('xz-drawer-open')`),
         '抽屉内拨开关不收抽屉，状态位保持（不误撤模糊保护）');
+      /* 2027-01-02：静音钮点开静音范围面板（浮在抽屉上）；收掉面板再接着量关抽屉的动画。 */
+      await ev(`try { XZ.closeSheet(); } catch (e) {}; 1`); await sleep(80);
       await ev(`XZ.openDrawer(); 1`); await sleep(80);
       await ev(`document.querySelector('.drawer-ov').click(); 1`);
       await sleep(120);

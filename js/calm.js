@@ -1025,7 +1025,7 @@
     f.el.classList.add('is-done');
     f.hint.textContent = '擦开了';
     f.sp.removeAttribute('aria-hidden');
-    if (XZ.sound && XZ.sound.tapVariant) { try { XZ.sound.tapVariant('glass', 1); } catch (e) {} }
+    if (XZ.sound && XZ.sound.calmTap) { try { XZ.sound.calmTap('glass', 1); } catch (e) {} }
     fogKick(f);
     var me = f;
     setTimeout(function () { if (fog === me) fogRemove(); }, 2400);
@@ -1194,7 +1194,7 @@
       fogLayout(f);
     }, 700);
     try { if (XZ.taPaint) XZ.taPaint(el, cid); } catch (e) {}
-    if (!auto && XZ.sound && XZ.sound.tapVariant) { try { XZ.sound.tapVariant('glass', .7); } catch (e) {} }
+    if (!auto && XZ.sound && XZ.sound.calmTap) { try { XZ.sound.calmTap('glass', .7); } catch (e) {} }
     return true;
   }
 

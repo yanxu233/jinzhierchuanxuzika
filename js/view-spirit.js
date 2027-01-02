@@ -824,7 +824,7 @@
           pet.acc = 0;
           if (Date.now() - pet.snd > 175) {
             pet.snd = Date.now();
-            try { XZ.sound.tapVariant('wood', .18); } catch (err) {}
+            try { if (XZ.sound && XZ.sound.spiritPet) XZ.sound.spiritPet(); } catch (err) {}
           }
         }
         /* 揉够一阵（约 420px 行程）出一声，冷却 9 秒，免得一句话刷屏。 */

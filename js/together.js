@@ -978,7 +978,7 @@
           { transform: 'translate(' + Math.round(tx - fight.x) + 'px,' + Math.round(ty - fight.y) + 'px) scale(1)' }],
           { duration: dur, easing: 'cubic-bezier(.45,.06,.55,1)' });
       } catch (e) {}
-      try { XZ.sound.cardSearch('flip'); } catch (e) {}
+      try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('flip', .9); } catch (e) {}
       var done = false;
       var finish = function () {
         if (done || !fight) return;
@@ -992,7 +992,7 @@
           puff(tx, ty, true, 'is-snow');
           specks(tx, ty, 6, 26);
           if (Math.random() < .45) taSay(pick(TAUNT_YOUS));
-          try { XZ.sound.tapVariant('glass', .55); } catch (e) {}
+          try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('glass', .55); } catch (e) {}
         } else {
           hitMe(tx, ty);
         }
@@ -1029,7 +1029,7 @@
     puff(m.x, m.y, true, 'is-snow');
     specks(m.x, m.y, 7, 28);
     taSay(pick(['挡下了。', '这都挡得住。', '哎，偏了。']));
-    try { XZ.sound.tapVariant('glass', .8); } catch (e) {}
+    try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('glass', .8); } catch (e) {}
     paintFight();
     return true;
   }
@@ -1046,7 +1046,7 @@
     fight.you.classList.add('is-white');
     if (x != null) { specks(x, y, 9, 34); puff(x, y, true, 'is-snow'); }
     taSay(pick(TAUNT_ME));
-    try { XZ.sound.tapVariant('wood', 1); } catch (e) {}
+    try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('wood', 1); } catch (e) {}
   }
   function hitTa(x, y) {
     if (!fight) return;
@@ -1059,7 +1059,7 @@
     specks(x, y, 8, 30);
     puff(x, y, false, 'is-snow');
     taSay(pick(TAUNT_HIT));
-    try { XZ.sound.tapVariant('wood', .9); } catch (e) {}
+    try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('wood', .9); } catch (e) {}
   }
   /* 高难度里他会躲你扔过来的雪球：落点报下去那一拍换到别处去（离落点至少 140px）。 */
   function taDodge(x, y) {
@@ -1082,7 +1082,7 @@
     try { fight.ta.style.transform = 'translate(' + Math.round(nx) + 'px,' + Math.round(ny) + 'px)'; } catch (e) {}
     puff(x, y, false, 'is-snow');
     taSay(pick(TAUNT_DODGE));
-    try { XZ.sound.tapVariant('bubble', .45); } catch (e) {}
+    try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('bubble', .45); } catch (e) {}
   }
   /* 你扔：从你站的地方飞向 (x,y)。落点在扔出去这一拍就定（他挪得快）。 */
   function myThrow(x, y) {
@@ -1117,7 +1117,7 @@
       void fight.you.offsetWidth;
       fight.you.classList.add('is-throw');
     }
-    try { XZ.sound.cardSearch('flip'); } catch (e) {}
+    try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('flip', .9); } catch (e) {}
     var cfg0 = fight.diff || FIGHT_DIFFS.normal;
     var dx0 = x - fight.x, dy0 = y - fight.y;
     var aimed = (dx0 * dx0 + dy0 * dy0) <= cfg0.pick * cfg0.pick;   /* 手指那点误差留够 */
@@ -1131,7 +1131,7 @@
       if (dx * dx + dy * dy <= dc.land * dc.land) { if (dodged) { taDodge(x, y); return; } hitTa(x, y); return; }
       puff(x, y, false, 'is-snow');
       if (Math.random() < .3) taSay(pick(TAUNT_DODGE));
-      try { XZ.sound.tapVariant('bubble', .5); } catch (e) {}
+      try { if (XZ.sound && XZ.sound.calmTap) XZ.sound.calmTap('bubble', .5); } catch (e) {}
     }, 310);
     void a;
   }

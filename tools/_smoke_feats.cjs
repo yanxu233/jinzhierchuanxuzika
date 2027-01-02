@@ -165,7 +165,7 @@ const CSS = fs.readFileSync(path.join(ROOT, 'css/muse-views.css'), 'utf8');
       return XZ.FEATS.every(function(m){ return document.documentElement.getAttribute('data-feat-'+m.id)==='1'; });
     })()`));
     ok('弹层里那枚粘贴钮真的没了', await ev(`!document.querySelector('#cxNavPop [data-act="paste"]')`));
-    ok('弹层回到五枚＋图片', await ev(`JSON.stringify(Array.from(document.querySelectorAll('#cxNavPop [data-navkey]')).map(function(b){return b.getAttribute('data-navkey');}))`) === JSON.stringify(['cards', 'gift', 'takeout', 'rp', 'ask']));
+    ok('弹层回到七枚（图片＋拍一张＋原五枚）', await ev(`JSON.stringify(Array.from(document.querySelectorAll('#cxNavPop [data-navkey]')).map(function(b){return b.getAttribute('data-navkey');}))`) === JSON.stringify(['pic', 'camera', 'cards', 'gift', 'takeout', 'rp', 'ask']));
     /* 2026-12-15：功能开关搬进设置页「这台设备」首行；侧边栏不再摆它。 */
     await ev(`(function(){ XZ.openDrawer(); return 1; })()`);
     await sleep(420);

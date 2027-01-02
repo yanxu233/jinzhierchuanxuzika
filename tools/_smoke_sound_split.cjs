@@ -50,10 +50,10 @@ ok('三格出厂：wxTouch/rua/knock 默认都开',
   /wxTouch: \{ on: true, vol: 70 \}/.test(snd) && /rua: \{ on: true \}/.test(snd) &&
   /knock: \{ on: true \}/.test(snd));
 ok('KEYS 收着三格', /var KEYS = \[[^\]]*'wxTouch', 'rua', 'knock'\]/.test(snd));
-ok('天气互动音走 wxTouch（不再读 tap）',
+ok('天气互动音走 wxTouch（不再读 tap）；擦玻璃另归 calm 一本',
   /XZ\.sound\.weatherTap = function[\s\S]{0,400}cfg\('wxTouch'\)/.test(snd) &&
   /XZ\.sound\.taStep = function[\s\S]{0,300}cfg\('wxTouch'\)/.test(snd) &&
-  /XZ\.sound\.calmWipe = function[\s\S]{0,300}cfg\('wxTouch'\)/.test(snd));
+  /XZ\.sound\.calmWipe = function[\s\S]{0,300}interOn\('calm'\)/.test(snd));
 ok('按钮的天气音只看 wxOn（底噪不再顶回弹一下）',
   /if \(tc\.wxOn === false\) \{/.test(snd) && !/tc\.wxOn === false \|\| !wxCfg\(\)\.on/.test(snd));
 ok('揉一揉/敲门各看自己的开关',
@@ -61,8 +61,8 @@ ok('揉一揉/敲门各看自己的开关',
 ok('小牌踩雪走触点音总线（wxTouch 音量 × WX_STEP_TOUCH）',
   /var WX_STEP_TOUCH = \.82;/.test(snd) && /vol \* WX_STEP_TOUCH/.test(snd) &&
   /wxShot\(t, tapDest\(\) \|\| actx\.destination, vol \* WX_STEP_TOUCH, null, null, null, true\)/.test(snd));
-ok('面板：互动音效四类、多卡分隔、试听按类分派',
-  /sec: '互动音效'[\s\S]{0,160}multi: true, keys: \['cardSearch', 'wxTouch', 'rua', 'knock'\]/.test(app) &&
+ok('面板：互动音效九类（含纸飞机/吹泡泡/飞吻/揉精神体/一起解压）、多卡分隔、试听按类分派',
+  /sec: '互动音效'[\s\S]{0,300}multi: true, keys: \['cardSearch', 'paper', 'bubble', 'kiss', 'spirit', 'calm',[\s\S]{0,120}'wxTouch', 'rua', 'knock'\]/.test(app) &&
   /data-sec="snd-multi"/.test(app) && /function soundTry\(key\)/.test(app) &&
   /key === 'wxTouch'\) return XZ\.sound\.weatherTap\(1\)/.test(app));
 ok('天气面板说清只停底噪、互动音另管',
@@ -237,13 +237,13 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
       var card = document.querySelector('[data-sec="snd-multi"]');
       return {
         cards: card ? card.querySelectorAll('.snd-card').length : 0,
-        have: ['cardSearch','wxTouch','rua','knock'].filter(function(k){ return !!document.querySelector('[data-card="'+k+'"]'); }),
+        have: ['cardSearch','paper','bubble','kiss','spirit','calm','wxTouch','rua','knock'].filter(function(k){ return !!document.querySelector('[data-card="'+k+'"]'); }),
         vol: !!document.querySelector('#sndVol-wxTouch'),
         wxRow: !!document.querySelector('[data-card="wxTouch"] .snd-on'),
         title: (document.querySelector('.sheet .pcard[data-sec="snd-multi"] .pcard-hd') || {}).textContent || ''
       };
     })())`));
-    ok('互动音效一张卡里四枚开关', panel.cards === 4 && panel.have.length === 4, panel);
+    ok('互动音效一张卡里九枚开关（四类旧账＋纸飞机等五类新账）', panel.cards === 9 && panel.have.length === 9, panel);
     ok('天气互动音有自己的音量滑杆', panel.vol === true, panel);
     ok('分组标题写明各管各的', panel.title.indexOf('互动音效') >= 0 && panel.title.indexOf('各管各的') >= 0, panel.title);
     /* 真点开关：关掉天气互动音 → 落账；再开回来。 */

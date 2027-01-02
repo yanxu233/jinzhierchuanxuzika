@@ -1,13 +1,14 @@
 /* ===========================================================
-   _smoke_mute.cjs — 侧边栏静音模式（2026-11-20）
+   _smoke_mute.cjs — 侧边栏静音模式（2026-11-20；2027-01-02 改点开选范围）
    跑法：node tools/_smoke_mute.cjs   （需 8766 已起 http.server）
 
    看五件事：
-     A 抽屉「其他功能」首行是静音开关，默认关，底栏四枚钮没被挤掉；
-     B 点了就地切：aria-pressed／「开」／带叉喇叭三处回显，抽屉不关；
+     A 抽屉底栏六枚钮（夜/静音/全屏/免打扰/提醒/设置），静音默认关；
+     B 点底栏喇叭打开「静音模式」面板（抽屉留在后面）：六枚范围开关＋
+       「全部静音」总闸；开总闸＝旧行为，图标亮起换带叉喇叭，抽屉不关，
        总闸拦住消息音与来电铃，存档里 settings.muted 落 true；
-     C 刷新后开关仍开，而各音效自己的 on 一格没被改写；
-     D 再点一下恢复：消息音档还是原样，存档落 false；
+     C 刷新后总闸仍开，而各音效自己的 on 一格没被改写；
+     D 再开面板关掉总闸恢复：消息音档还是原样，存档落 false；
    顺带截两张图到 _shots/_mute_*.png。每次跑自删 Chrome profile。
    =========================================================== */
 'use strict';
@@ -139,18 +140,42 @@ function getJSON(p) {
     ok('开关钮不吃触点音', await ev(`${mute()}.hasAttribute('data-tap-silent')`));
     await shot('_mute_off.png');
 
-    console.log('\nB 点一下切到静音');
+    console.log('\nB 点喇叭打开「静音模式」面板 · 全部静音总闸');
     await ev(`${mute()}.click()`);
-    await sleep(260);
-    ok('抽屉没被收起来', await ev(`!!document.querySelector('.drawer-ov')`));
+    await sleep(300);
+    ok('抽屉没被收起来（面板浮在上面）', await ev(`!!document.querySelector('.drawer-ov')`));
+    ok('打开静音面板：标题＋六类范围＋全部静音总闸',
+      (await ev(`(document.querySelector('.ov .sheet-hd b')||{}).textContent`)) === '静音模式' &&
+      (await ev(`document.querySelectorAll('.ov .mute-scope').length`)) === 6 &&
+      (await ev(`!!document.querySelector('.ov #muteAllOn')`)) &&
+      (await ev(`[].map.call(document.querySelectorAll('.ov .mute-scope'), function(e){return e.getAttribute('data-scope');}).join(',')`)) === 'msg,ring,tap,inter,amb,voice');
+    ok('默认总闸关、六类都没勾',
+      (await ev(`document.querySelector('.ov #muteAllOn').checked`)) === false &&
+      (await ev(`document.querySelectorAll('.ov .mute-scope:checked').length`)) === 0);
+    /* 勾一枚范围：不改总闸、只落 settings.muteScopes，底栏喇叭亮起报出范围。 */
+    await ev(`(function(){var e=document.querySelector('.ov .mute-scope[data-scope="tap"]');e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+    await sleep(160);
+    ok('先勾「按钮音效」范围：总闸仍关、底栏亮起并报当前范围',
+      (await ev(`XZ.sound.muted()`)) === false &&
+      (await ev(`XZ.sound.muteScopes().tap`)) === true &&
+      (await ev(`${mute()}.getAttribute('aria-pressed')`)) === 'true' &&
+      (await ev(`${mute()}.querySelector('small').textContent`)).indexOf('按钮音效') > 0);
+    await ev(`(function(){var e=document.querySelector('.ov .mute-scope[data-scope="tap"]');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+    await sleep(140);
+    /* 再开「全部静音」总闸（旧行为）： */
+    await ev(`(function(){var el=document.querySelector('.ov #muteAllOn'); el.checked=true; el.dispatchEvent(new Event('change',{bubbles:true})); return true;})()`);
+    await sleep(220);
     ok('aria-pressed 变 true', await ev(`${mute()}.getAttribute('aria-pressed')`) === 'true');
     ok('状态字与副标题跟着变',
       (await ev(`${mute()}.querySelector('.fs-state').textContent`)) === '开' &&
       (await ev(`${mute()}.querySelector('small').textContent`)).indexOf('当前开') > 0);
     ok('喇叭换成带叉那枚', await ev(`${mute()}.querySelectorAll('svg path').length`) === 2 &&
       (await ev(`${mute()}.querySelector('svg').outerHTML`)).indexOf('m15.2 9.5') > 0);
-    ok('读屏名字改成取消静音', (await ev(`${mute()}.getAttribute('aria-label')`)) === '取消静音模式');
+    ok('读屏名字报出正在静音',
+      (await ev(`${mute()}.getAttribute('aria-label')`)).indexOf('静音模式') === 0 &&
+      (await ev(`${mute()}.getAttribute('aria-label')`)).indexOf('全部静音') > 0);
     ok('总闸与探针都认静音', await ev(`XZ.sound.muted()===true && XZ.sound.probe().muted===true`));
+    await ev(`try { XZ.flush(); } catch (e) {}; true`);
     ok('存档里落了 muted:true',
       await ev(`!!JSON.parse(localStorage.getItem('xuzika-v1')||'{}').settings && JSON.parse(localStorage.getItem('xuzika-v1')).settings.muted === true`));
     ok('消息音被拦下', await ev(`XZ.sound.play('partnerMsg')`) === false);
@@ -169,13 +194,18 @@ function getJSON(p) {
     ok('刷新后总闸仍认静音', await ev(`XZ.sound.muted()`) === true);
     ok('各音效自己的开关没被改写', (await ev(`XZ.sound.probe().on`)) === onBefore, onBefore);
 
-    console.log('\nD 再点一下恢复');
+    console.log('\nD 再开面板关掉总闸恢复');
     await ev(`${mute()}.click()`);
+    await sleep(300);
+    ok('面板里总闸回显开着', await ev(`document.querySelector('.ov #muteAllOn').checked`) === true);
+    await ev(`(function(){var el=document.querySelector('.ov #muteAllOn'); el.checked=false; el.dispatchEvent(new Event('change',{bubbles:true})); return true;})()`);
     await sleep(220);
     ok('状态回关', await ev(`${mute()}.getAttribute('aria-pressed')`) === 'false');
     ok('总闸松开', await ev(`XZ.sound.muted()`) === false);
     ok('存档里落了 muted:false', await ev(`XZ.data.settings.muted === false`));
     ok('音效档仍原样', (await ev(`XZ.sound.probe().on`)) === onBefore);
+    ok('关总闸后六类范围仍全没勾', await ev(`!XZ.sound.anyMuted() && XZ.sound.muteScopeList().length === 0`));
+    await ev(`XZ.closeSheet(); XZ.closeDrawer(); true`);
 
     ok('无控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '));
     console.log('\n合计 PASS=' + pass + '  FAIL=' + fail);

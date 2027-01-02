@@ -1705,3 +1705,37 @@ html[data-flow="on"]:not([data-user-css="1"]):not([data-bub-css="1"]) body[data-
 .view.cx .msg-bubble.xz-bf-recomp{
   opacity:.999;
 }
+
+/* ===================== v575 · 流畅模式不再压掉翻字卡动画（2027-01-02）=====================
+   用户：「翻字卡动画卡住了」。流畅模式（出厂默认开）的降级规则把 .view.cx 下所有
+   动画 / 过渡压成 .001ms 且只播一次：翻字卡面板的翻牌（cxcsRiffle / cxcsBookIn /
+   cxcsHesitate / cxcsStuck）、省略号循环、面板上滑与牌面过渡全在一帧里走完——
+   看着就是卡住不动。翻字卡本身是用户点开就要看的那一次界面动效，跟天气层同属
+   一类；这里只还原 .cx-cardsearch 子树（仍不还原磨砂 / 模糊，流畅模式对其它
+   玻璃件的降级不变），减少动效偏好继续压住。 */
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cx-cardsearch-mask{transition-duration:.25s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cx-cardsearch-panel{transition-duration:.34s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cxcs-books span{transition-duration:.2s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cxcs-stage::before{transition-duration:.4s,.3s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cxcs-card{transition-duration:.45s,.3s,.3s,.3s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-sent .cxcs-card[data-pick="1"]{transition-duration:.64s,.56s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cxcs-ellipsis::after{animation-duration:1.4s !important;animation-iteration-count:infinite !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-searching .cxcs-card{animation-duration:1.25s !important;animation-iteration-count:infinite !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-hesitate .cxcs-card{animation-duration:.68s !important;animation-iteration-count:1 !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-stuck .cxcs-card[data-pick="1"]{animation-duration:.58s !important;animation-iteration-count:1 !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-bookflip .cxcs-card{animation-duration:.5s !important;animation-iteration-count:1 !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-fast .cxcs-card{animation-duration:.9s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-fast.is-bookflip .cxcs-card{animation-duration:.42s !important}
+html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-selected .cxcs-card[data-pick="1"] .cxcs-seal{animation-duration:.34s !important;animation-iteration-count:1 !important}
+@media (prefers-reduced-motion:reduce){
+  html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cxcs-card,
+  html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cx-cardsearch-panel,
+  html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cx-cardsearch-mask,
+  html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cxcs-stage::before,
+  html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch .cxcs-ellipsis::after,
+  html[data-flow="on"] body[data-view="chuanxun"] .view.cx .cx-cardsearch.is-selected .cxcs-card[data-pick="1"] .cxcs-seal{
+    animation-duration:.01ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;
+  }
+}

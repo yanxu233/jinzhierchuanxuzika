@@ -168,7 +168,7 @@ ok('G2 MainActivity 拍照（ACTION_IMAGE_CAPTURE + FileProvider + 缩放旋转 
 ok('G3 native.js speech/takePhoto + 聊天「+」只留拍照（语音转文字按钮已撤）与回调',
   /speechAvailable: function/.test(nativeJs) && /speechStart: function/.test(nativeJs) &&
   /takePhoto: function/.test(nativeJs) &&
-  /data-act="camera"/.test(cxJs) && !/data-act="speech"/.test(cxJs) &&
+  /\{ k: 'camera', n: '拍一张', act: 'camera'/.test(cxJs) && /bindNavAct\('camera'/.test(cxJs) && !/data-act="speech"/.test(cxJs) &&
   /XZ\.onNativePhoto = nativePhotoIn/.test(cxJs) && /XZ\.onNativeSpeech = function/.test(cxJs));
 
 console.log('[H] 桌面小组件增强');

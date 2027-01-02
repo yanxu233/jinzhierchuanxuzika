@@ -219,10 +219,10 @@ function getJSON(p) {
       var other = (XZ.contacts ? XZ.contacts() : []).some(function (c) { return c && c.id && c.id !== cur; });
       return !!(XZ.watchAlways && XZ.watchAlways(cur) && other);
     })()`);
-    const myExpect = xq ? ['复制', '引用', '从别处引用', '多选', '撤回'] : ['复制', '引用', '多选', '撤回'];
+    const myExpect = xq ? ['复制', '编辑', '引用', '从别处引用', '多选', '撤回'] : ['复制', '编辑', '引用', '多选', '撤回'];
     let its = await menuItems();
     ok('菜单出现', Array.isArray(its), JSON.stringify(its));
-    ok('项＝复制/引用/(从别处引用)/多选/撤回（无删除）', JSON.stringify(its) === JSON.stringify(myExpect), JSON.stringify(its) + ' xq=' + xq);
+    ok('项＝复制/编辑/引用/(从别处引用)/多选/撤回（无删除）', JSON.stringify(its) === JSON.stringify(myExpect), JSON.stringify(its) + ' xq=' + xq);
     ok('「从别处引用」跟着常驻监视走，且要真有第二段对话可挑（正／反向对照）',
       xq ? (its || []).indexOf('从别处引用') >= 0 : (its || []).indexOf('从别处引用') < 0, JSON.stringify(its));
     ok('反向：删除默认关着时不出现', !its || its.indexOf('删除') < 0, JSON.stringify(its));

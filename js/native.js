@@ -133,6 +133,11 @@
       if (o.mode === 'vibrate' || o.mode === 'silent') payload.mode = o.mode;
       if (o.lock === 'name' || o.lock === 'hidden') payload.lock = o.lock;
       if (typeof o.ringtone === 'string' && o.ringtone) payload.ringtone = o.ringtone;
+      /* 2027-01-02：notify.js 折好的三枚新字段（点通知打开方式 / 气泡通知 / 夜间主题）
+         以前在这里被重建 payload 时丢了，APK 里那两项设置一直没进原生。 */
+      if (o.open === 'float') payload.open = 'float';
+      if (o.bubble === true) payload.bubble = true;
+      if (o.night === true) payload.night = true;
       try {
         if (window.XZAndroid && typeof window.XZAndroid.notify === 'function') {
           window.XZAndroid.notify(JSON.stringify(payload));

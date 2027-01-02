@@ -106,7 +106,8 @@ function setPct(XZ, mass, pub, own) {
 function sample(fn, n) {
   const out = [];
   for (let i = 0; i < n; i++) out.push(fn());
-  return out.filter(function (v, i) { return out.indexOf(v) === i; });
+  /* 2027-01-02 日程形态灵活：一次可能不抽「在哪里」那一类（空串）——只计真正抽到的卡。 */
+  return out.filter(function (v, i) { return v && out.indexOf(v) === i; });
 }
 
 console.log('\n[1] 静态：接线与说明');

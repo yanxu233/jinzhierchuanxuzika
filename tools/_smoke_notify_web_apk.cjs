@@ -241,8 +241,14 @@ console.log('\n[E] SW notificationclick 单测');
       swRes && swRes.ret === true && swRes.n === 1 && swRes.perm === 'granted', swRes && { ret: swRes.ret, n: swRes.n, perm: swRes.perm });
     const f = swRes && swRes.first;
     ok('SW 通知载荷：标题/正文/头像 dataURL/直达 #/home?cid=c0',
-      f && f.t === 'TA' && f.o.body === '晚安' && /^data:image\//.test(f.o.icon || '') &&
+      f && f.t === '【聊天】TA' && f.o.body === '晚安' && /^data:image\//.test(f.o.icon || '') &&
       f.o.data && f.o.data.cid === 'c0' && /#\/home\?cid=c0$/.test(f.o.data.url || ''), f && { t: f.t, body: f.o.body, url: f.o.data && f.o.data.url });
+    const swLetter = await ev(`(function(){
+      window.__swShown = [];
+      XZ.notify.bg({ title: 'TA', body: '你的信到了', cid: 'c0', src: 'letter' });
+      return new Promise(function(res){ setTimeout(function(){ res(window.__swShown[0] || null); }, 220); });
+    })()`);
+    ok('SW 通知标题带来源前缀（信箱）', swLetter && swLetter.t === '【信箱】TA', swLetter && swLetter.t);
     const tbRes = await ev(`(function(){
       window.__swShown = [];
       return XZ.notify.testBg({ title: '通知测试', body: '后台通知能弹出来，就长这样。', cid: 'c0' }).then(function(r){

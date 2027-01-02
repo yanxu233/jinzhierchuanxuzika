@@ -4,9 +4,25 @@
   'use strict';
   var XZ = window.XZ = window.XZ || {};
 
+  /* 页头一行「偏好」轻提示：把心愿册与送过记录合成一句可读的话，点一下直达那件货。
+     只读已有账，不落新存档；心愿册没写时退回送过最多的那件。 */
+  function shopPrefOf(cid) {
+    var wish = XZ.wishListOf ? XZ.wishListOf(cid).filter(function (e) { return !e.doneAt; }) : [];
+    if (wish.length) return { text: '心愿册里记着 ' + wish[0].name, key: wish[0].gid || wish[0].name };
+    var hist = XZ.giftsOf ? XZ.giftsOf(cid) : [], tally = {}, best = null, bestN = 0;
+    hist.forEach(function (e) {
+      if (!e || e.side !== 'out' || !e.name) return;
+      var k = String(e.name).trim(), n = (tally[k] = (tally[k] || 0) + 1);
+      if (n > bestN) { bestN = n; best = k; }
+    });
+    if (best) return { text: '送过最多 ' + best + ' · ' + bestN + ' 次', key: best };
+    return null;
+  }
+
   XZ.ViewShop = {
     mount: function (root) {
       var name = XZ.contactName();
+      var pref = shopPrefOf(XZ.contactId());
       root.innerHTML =
         '<div class="view shop-page">' +
         '<header class="topbar">' +
@@ -19,6 +35,8 @@
         '<span class="shop-context-copy"><b>挑一件</b>' +
         '<small>送给 ' + XZ.esc(name) + '，或自己留着 · 余额 ' + XZ.rpFen(XZ.rpWallet(XZ.contactId()).my) + '</small></span>' +
         '</div>' +
+        (pref ? '<button type="button" class="shop-pref" data-shoppref="1"><span>' +
+          XZ.esc(pref.text) + '</span><em>去看看 ›</em></button>' : '') +
         '<div class="shop-scroll vbody"><div class="gift-panel shop-panel" id="giftPanel"></div></div>' +
         '</div>';
       var back = root.querySelector('[data-go]');
@@ -38,6 +56,8 @@
           if (el) el.textContent = '送给 ' + name + '，或自己留着 · 余额 ' + XZ.rpFen(XZ.rpWallet(XZ.contactId()).my);
         }
       });
+      var prefBtn = root.querySelector('.shop-pref');
+      if (prefBtn && pref) prefBtn.addEventListener('click', function () { ctl.jump(pref.key); });
       if (saved) ctl.restore(saved); else ctl.open();
       return function () {
         ctl.destroy();

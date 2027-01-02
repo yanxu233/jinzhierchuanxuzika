@@ -131,6 +131,19 @@ function getJSON(port, p) {
     ok('翻本进场关键帧存在', /@keyframes cxcsBookIn\{/.test(cssSrc));
     ok('减少动效时翻本不播动画', /prefers-reduced-motion:reduce\)\{\r?\n\s*\.cx-cardsearch\.is-searching[^\n]*is-bookflip/.test(cssSrc));
     ok('换本走真重铺（csFanPaint / csDeck / 翻回整池）', jsSrc.indexOf('function csFanPaint(') >= 0 && jsSrc.indexOf('function csDeck(') >= 0 && jsSrc.indexOf("csDeck('', true)") >= 0, '');
+    ok('粘卡动画盯挑中的那张（旧假组名 临时想起 已清）', /\.cx-cardsearch\.is-stuck \.cxcs-card\[data-pick="1"\]\{animation:cxcsStuck/.test(cssSrc) && cssSrc.indexOf('[data-group="临时想起"]') < 0, '');
+    ok('翻牌循环 / 犹豫关键帧带 rotateY（真翻面手感）', /@keyframes cxcsRiffle\{[\s\S]*?rotateY\(-16deg\)/.test(cssSrc) && /@keyframes cxcsHesitate\{[\s\S]*?rotateY\(-12deg\)/.test(cssSrc), '');
+    ok('挑中印章有落印动画且减少动效时关掉', /@keyframes cxcsSealPop\{/.test(cssSrc) && /\.cx-cardsearch\.is-selected \.cxcs-card\[data-pick="1"\] \.cxcs-seal\{[^}]*animation:cxcsSealPop/.test(cssSrc) && /prefers-reduced-motion:reduce\)\{[\s\S]{0,220}cxcs-seal\{animation:none\}/.test(cssSrc), '');
+    ok('书签可点（翻找中自己翻到那一本）', /closest\(['"]#cxCardSearchBooks \[data-cs-book\]['"]\)/.test(jsSrc), '');
+    ok('挑中卡可点摊开长文', /\.cx-cardsearch\.is-selected \.cxcs-card\[data-pick="1"\]\{[^}]*pointer-events:auto[^}]*cursor:pointer/.test(cssSrc) && /closest\('\.cxcs-card\[data-pick="1"\]'\)/.test(jsSrc), '');
+    const winterSrc = fs.readFileSync(path.join(ROOT, 'css/winter.css'), 'utf8');
+    const flowRuleAt = winterSrc.search(/html\[data-flow=("on"|on)\]:not\(\[data-user-css=("1"|1)\]\):not\(\[data-bub-css=("1"|1)\]\) body\[data-view=("chuanxun"|chuanxun)\] \.view\.cx \*/);
+    const flowFixAt = winterSrc.indexOf('.cx-cardsearch.is-searching .cxcs-card{animation-duration:1.25s');
+    ok('流畅模式仍压制聊天页动效总规则', flowRuleAt >= 0, String(flowRuleAt));
+    ok('翻字卡子树在流畅模式里还原动画（规则在总规则之后）', flowFixAt > flowRuleAt &&
+      /\.cx-cardsearch\.is-searching \.cxcs-card\{animation-duration:1\.25s ?!important;animation-iteration-count:infinite ?!important\}/.test(winterSrc) &&
+      /\.cx-cardsearch \.cx-cardsearch-panel\{transition-duration:\.34s ?!important\}/.test(winterSrc) &&
+      /\.cx-cardsearch \.cxcs-ellipsis::?after\{animation-duration:1\.4s ?!important;animation-iteration-count:infinite ?!important\}/.test(winterSrc), String(flowFixAt));
 
     const init = await ev(`(function(){
       var cid = XZ.contacts()[0].id;
@@ -187,9 +200,26 @@ function getJSON(port, p) {
     const hint0 = await ev(`XZ.chat(${cid}).msgs.filter(function(m){return m && m.from==='system' && m.cardSearch;}).length`);
     ok('手动点开不落小字提示', hint0 === 0, String(hint0));
     ok('进入翻找状态', /is-searching/.test(st.panel.cls), JSON.stringify(st.panel.cls));
-    const layout = await ev(`(function(){var p=document.querySelector('.cx-cardsearch-panel'); var c=document.querySelector('.cxcs-card'); return {vw:innerWidth,doc:document.documentElement.scrollWidth,panel:p?p.scrollWidth:0,client:p?p.clientWidth:0,anim:c?getComputedStyle(c).animationName:'none',reduced:!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)};})()`);
+    const fanReal = await ev(`(function(){
+      var cards=Array.prototype.slice.call(document.querySelectorAll('#cxCardSearch .cxcs-card'));
+      return cards.map(function(c){
+        var t=c.querySelector('.cxcs-realtext');
+        return {g:(c.querySelector('.cxcs-group')||{}).textContent||'',t:t?t.textContent:'',shown:!!t&&getComputedStyle(t).display!=='none'&&t.clientHeight>0,lines:!!c.querySelector('.cxcs-lines')};
+      });
+    })()`);
+    const seedLines = ['今天也想和你多待一会儿。','晚饭后去走走吧。','这句话从字卡库里来。'];
+    ok('台上每张卡都写该组真实可回的候选句（不是占位线条）', fanReal.length > 0 && fanReal.every(function(c){ return seedLines.indexOf(c.t) >= 0 && c.shown && !c.lines; }), JSON.stringify(fanReal));
+    const layout = await ev(`(function(){var box=document.querySelector('#cxCardSearch'); var p=document.querySelector('.cx-cardsearch-panel'); var c=document.querySelector('.cxcs-card'); var e=document.querySelector('.cxcs-ellipsis'); var saved=box?box.className:''; if(box){box.classList.remove('is-picking','is-stuck','is-hesitate');} var cs=c?getComputedStyle(c):null; var ps=p?getComputedStyle(p):null; var es=e?getComputedStyle(e,'::after'):null; var out={vw:innerWidth,doc:document.documentElement.scrollWidth,panel:p?p.scrollWidth:0,client:p?p.clientWidth:0,anim:cs?cs.animationName:'none',animDur:cs?cs.animationDuration:'',animIter:cs?cs.animationIterationCount:'',panelTrans:ps?ps.transitionDuration:'',ellDur:es?es.animationDuration:'',flow:document.documentElement.getAttribute('data-flow'),reduced:!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)}; if(box){box.className=saved;} return out;})()`);
     ok('翻卡面板无横向溢出', layout.doc <= layout.vw + 1 && layout.panel <= layout.client + 1, JSON.stringify(layout));
     if (REDUCED) ok('减少动画时翻卡不播放循环动画', layout.reduced && layout.anim === 'none', JSON.stringify(layout));
+    /* 流畅模式（出厂默认）不再把翻卡动画压成 .001ms（2027-01-02 用户「翻字卡动画卡住了」）。 */
+    if (!REDUCED) {
+      const known = (layout.anim === 'cxcsRiffle' && layout.animDur === '1.25s' && layout.animIter === 'infinite') ||
+        (layout.anim === 'cxcsHesitate' && layout.animDur === '0.68s') ||
+        (layout.anim === 'cxcsBookIn' && (layout.animDur === '0.5s' || layout.animDur === '0.42s')) ||
+        (layout.anim === 'cxcsStuck' && layout.animDur === '0.58s');
+      ok('流畅模式下翻牌照常循环播放（不被压成 .001ms）', layout.flow === 'on' && known && layout.ellDur === '1.4s' && layout.panelTrans === '0.34s', JSON.stringify(layout));
+    }
     ok('面板显示真实组数与张数', /共 \d+ 组 · \d+ 张字卡/.test(st.panel.meta || ''), JSON.stringify(st.panel.meta));
     const focused = await ev(`!!document.activeElement && document.activeElement.classList.contains('cxcs-x')`);
     ok('打开后焦点在关闭钮', focused === true, String(focused));
@@ -201,9 +231,9 @@ function getJSON(port, p) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     await sleep(350);
     st = await probe();
-    const returned = await ev(`!!document.activeElement && !!document.activeElement.closest('[data-cx-cardsearch]')`);
+    const returnedInfo = await ev(`(function(){var a=document.activeElement; return {hit:!!(a&&a.closest&&a.closest('[data-cx-cardsearch]')), tag:a?a.tagName:'', cls:a?a.className:'', inList:!!(a&&a.closest&&a.closest('#chatList'))};})()`);
     ok('Esc 关闭面板', !st.panel.open && st.hidden, JSON.stringify(st.panel));
-    ok('关闭后焦点回三点', returned === true, String(returned));
+    ok('关闭后焦点回三点', returnedInfo && returnedInfo.hit === true, JSON.stringify(returnedInfo));
     await clearHello();
     rect = await ev(`(function(){var n=document.querySelector('[data-cx-cardsearch]'); if(!n) return null; var r=n.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
     if (!rect) throw new Error('typing row missing before reopen');
@@ -219,7 +249,7 @@ function getJSON(port, p) {
       await sleep(120);
     }
     ok('动画能走到抽中', /is-selected/.test(st.panel.cls), JSON.stringify(st.panel.cls));
-    const pickText = await ev(`(document.querySelector('.cxcs-realtext') || {}).textContent || ''`);
+    const pickText = await ev(`(document.querySelector('.cxcs-card[data-pick="1"] .cxcs-realtext') || {}).textContent || ''`);
     const pickGroup = await ev(`(document.querySelector('.cxcs-card[data-pick="1"] .cxcs-group') || {}).textContent || ''`);
     ok('揭晓真实字卡正文', ['今天也想和你多待一会儿。','晚饭后去走走吧。','这句话从字卡库里来。'].indexOf(pickText) >= 0, JSON.stringify(pickText));
     ok('揭晓真实分组名', pickGroup === '翻卡量具', JSON.stringify(pickGroup));
@@ -233,7 +263,9 @@ function getJSON(port, p) {
       }
     }
     st = await probe();
-    ok('挑中后等待真实回复，面板不提前收', st.panel.open && st.typing && st.msgs === 0, JSON.stringify(st));
+    const waitDump = await ev(`(function(){var a=XZ.chat(${cid}).msgs; return a.map(function(m){return {from:m.from,text:(m.text||'').slice(0,30),kind:m.kind||'',cardSearch:!!m.cardSearch};});})()`);
+    const preReply = waitDump.filter(function(m){ return m.from === 'ta' && m.kind !== 'daily'; });
+    ok('挑中后等待真实回复，面板不提前收', st.panel.open && st.typing && preReply.length === 0, JSON.stringify({st:st,dump:waitDump}));
     for (let i = 0; i < 60; i++) { st = await probe(); if (!st.typing && st.msgs >= 1) break; await sleep(150); }
     st = await probe();
     const sentText = await ev(`(function(){var a=XZ.chat(${cid}).msgs; for(var i=a.length-1;i>=0;i--) if(a[i] && a[i].from==='ta') return a[i].text || ''; return '';})()`);
@@ -443,15 +475,19 @@ function getJSON(port, p) {
     await ev(`XZ.cxCardSearchPreview()`);
     for (let i = 0; i < 60; i++) { st = await probe(); if (/is-selected/.test(st.panel.cls)) break; await sleep(120); }
     if (!/is-selected/.test(st.panel.cls)) console.log('  long preview debug: ' + JSON.stringify(st.panel));
-    let longBefore = await ev(`(function(){var t=document.querySelector('.cxcs-realtext'); var b=document.querySelector('#cxCardSearchExpand'); return {clamped:!!t && t.scrollHeight > t.clientHeight + 2,shown:!!b && !b.hidden,text:t?t.textContent:'',cls:(document.querySelector('#cxCardSearch')||{}).className||''};})()`);
-    for (let i = 0; i < 10 && !longBefore.shown; i++) { await sleep(50); longBefore = await ev(`(function(){var t=document.querySelector('.cxcs-realtext'); var b=document.querySelector('#cxCardSearchExpand'); return {clamped:!!t && t.scrollHeight > t.clientHeight + 2,shown:!!b && !b.hidden,text:t?t.textContent:'',cls:(document.querySelector('#cxCardSearch')||{}).className||''};})()`); }
+    let longBefore = await ev(`(function(){var t=document.querySelector('.cxcs-card[data-pick="1"] .cxcs-realtext'); var b=document.querySelector('#cxCardSearchExpand'); return {clamped:!!t && t.scrollHeight > t.clientHeight + 2,shown:!!b && !b.hidden,text:t?t.textContent:'',cls:(document.querySelector('#cxCardSearch')||{}).className||''};})()`);
+    for (let i = 0; i < 10 && !longBefore.shown; i++) { await sleep(50); longBefore = await ev(`(function(){var t=document.querySelector('.cxcs-card[data-pick="1"] .cxcs-realtext'); var b=document.querySelector('#cxCardSearchExpand'); return {clamped:!!t && t.scrollHeight > t.clientHeight + 2,shown:!!b && !b.hidden,text:t?t.textContent:'',cls:(document.querySelector('#cxCardSearch')||{}).className||''};})()`); }
     ok('长字卡默认四行预览并提供展开', longBefore.clamped && longBefore.shown, JSON.stringify(longBefore));
     await ev(`document.querySelector('#cxCardSearchExpand').click()`);
-    const expanded = await ev(`(function(){var p=document.querySelector('#cxCardSearch'); var b=document.querySelector('#cxCardSearchExpand'); var t=document.querySelector('.cxcs-realtext'); return {on:p.classList.contains('is-expanded'),text:b.textContent,scroll:!!t && t.scrollHeight > t.clientHeight};})()`);
+    const expanded = await ev(`(function(){var p=document.querySelector('#cxCardSearch'); var b=document.querySelector('#cxCardSearchExpand'); var t=document.querySelector('.cxcs-card[data-pick="1"] .cxcs-realtext'); return {on:p.classList.contains('is-expanded'),text:b.textContent,scroll:!!t && t.scrollHeight > t.clientHeight};})()`);
     ok('展开全文可读完整内容', expanded.on && expanded.text === '收起全文' && expanded.scroll, JSON.stringify(expanded));
     await ev(`document.querySelector('#cxCardSearchExpand').click()`);
     const collapsed = await ev(`(function(){var p=document.querySelector('#cxCardSearch'); var b=document.querySelector('#cxCardSearchExpand'); return {on:p.classList.contains('is-expanded'),text:b.textContent};})()`);
     ok('再点收起全文', !collapsed.on && collapsed.text === '展开全文', JSON.stringify(collapsed));
+    await ev(`(function(){var c=document.querySelector('.cxcs-card[data-pick="1"]'); if(c) c.click();})()`);
+    const cardTap = await ev(`(function(){var p=document.querySelector('#cxCardSearch'); var b=document.querySelector('#cxCardSearchExpand'); return {on:p.classList.contains('is-expanded'),text:b.textContent};})()`);
+    ok('挑中卡本身也可点开长文', cardTap.on && cardTap.text === '收起全文', JSON.stringify(cardTap));
+    await ev(`(function(){var c=document.querySelector('.cxcs-card[data-pick="1"]'); if(c) c.click();})()`);
     await ev(`XZ.cxCardSearchClose(true)`);
     await ev(`XZ.switchContact(${cid})`);
     await sleep(250);
@@ -493,14 +529,34 @@ function getJSON(port, p) {
         fit:i?getComputedStyle(i).objectFit:'',off:ir&&r?[Math.round(ir.left-r.left),Math.round(ir.top-r.top)]:null};
     })()`);
     ok('面板头像铺满圆框（图片有尺寸与裁切）', avaBox.tag === 'IMG' && avaBox.w && avaBox.i && Math.abs(avaBox.i[0] - avaBox.w[0]) <= 2 && Math.abs(avaBox.i[1] - avaBox.w[1]) <= 2 && avaBox.fit === 'cover', JSON.stringify(avaBox));
+    const fan5b = await ev(`(function(){
+      var gmap={}; XZ.data.groups.forEach(function(g){ gmap[g.name]=g; });
+      return Array.prototype.slice.call(document.querySelectorAll('#cxCardSearch .cxcs-card')).map(function(c){
+        var gn=(c.querySelector('.cxcs-group')||{}).textContent||'';
+        var t=c.querySelector('.cxcs-realtext');
+        var tx=t?t.textContent:'';
+        var g=gmap[gn];
+        return {g:gn,t:tx,shown:!!t&&getComputedStyle(t).display!=='none',own:!!g&&(g.cards||[]).indexOf(tx)>=0,lines:!!c.querySelector('.cxcs-lines')};
+      });
+    })()`);
+    ok('台上每张卡写的是该组的真实可回候选句', fan5b.length > 0 && fan5b.every(function(c){ return c.shown && c.t && c.own && !c.lines; }), JSON.stringify(fan5b));
+    const bookTap = await ev(`(function(){
+      var b=document.querySelector('#cxCardSearchBooks [data-cs-book="mass"]');
+      if(!b) return null; b.click();
+      var on=document.querySelector('#cxCardSearchBooks span.on');
+      return {on:on?on.getAttribute('data-cs-book'):'',
+        groups:Array.prototype.map.call(document.querySelectorAll('#cxCardSearch .cxcs-card .cxcs-group'),function(n){return n.textContent;}).join('|'),
+        texts:Array.prototype.map.call(document.querySelectorAll('#cxCardSearch .cxcs-card .cxcs-realtext'),function(n){return n.textContent;}).join('|')};
+    })()`);
+    ok('翻找中点书签可自己翻到那一本', bookTap && bookTap.on === 'mass' && bookTap.groups === '大众甲' && /大众句[一二]。/.test(bookTap.texts), JSON.stringify(bookTap));
     let sawFlip = false, sawAnim = false, tabsSeen = {}, decksSeen = {};
     for (let i = 0; i < 40; i++) {
       const s = await ev(`(function(){var el=document.querySelector('#cxCardSearch'); if(!el) return null; var b=el.querySelector('.cxcs-books span.on'); var c=el.querySelector('.cxcs-card');
         return {tab:b?b.getAttribute('data-cs-book'):'', groups:Array.prototype.map.call(el.querySelectorAll('.cxcs-card .cxcs-group'),function(n){return n.textContent;}).join('|'),
-          flip:el.classList.contains('is-bookflip'), anim:c?getComputedStyle(c).animationName:''};})()`);
+          flip:el.classList.contains('is-bookflip'), anim:c?getComputedStyle(c).animationName:'', dur:c?getComputedStyle(c).animationDuration:''};})()`);
       if (s) {
         if (s.flip) sawFlip = true;
-        if (s.anim === 'cxcsBookIn') sawAnim = true;
+        if (s.anim === 'cxcsBookIn' && (s.dur === '0.5s' || s.dur === '0.42s')) sawAnim = true;
         if (s.tab) tabsSeen[s.tab] = 1;
         if (s.groups) decksSeen[s.groups] = 1;
       }
@@ -516,6 +572,47 @@ function getJSON(port, p) {
     ok('翻过别的本之后仍能挑中并揭晓', flipReveal.card && flipReveal.text.length > 0 && flipReveal.shown, JSON.stringify(flipReveal));
     await ev(`XZ.cxCardSearchClose(true)`);
     await sleep(200);
+
+    console.log('\n[5c] 台面候选句：真实可回 · 随机 · 过滤停用与非本位专属');
+    await ev(`(function(){
+      XZ.cxCardSearchClose(true);
+      XZ.data.groups = [];
+      var g=XZ.newGroup({name:'候选甲',category:'主字卡',scope:'public'});
+      XZ.addCards(g.id,['留着的一句。','停用的一句。']);
+      XZ.setCardOff(g.id,'停用的一句。',true);
+      var g2=XZ.newGroup({name:'候选乙',category:'主字卡',scope:'public'});
+      XZ.addCards(g2.id,['乙组一句。']);
+      var other=XZ.addContact({name:'别位专属'}).id;
+      var g3=XZ.newGroup({name:'别位专属组',category:'主字卡',scope:'own'});
+      g3.contactId=other;
+      for (var i=0;i<6;i++){ var gi=XZ.newGroup({name:'候选'+i,category:'主字卡',scope:'public'}); XZ.addCards(gi.id,['第'+i+'组句。']); }
+      XZ.touch();
+      return true;
+    })()`);
+    let fanSeen = {}, fanBad = [], fanCountOk = true;
+    for (let k = 0; k < 3; k++) {
+      await ev(`XZ.cxCardSearchPreview()`);
+      await sleep(180);
+      const snap = await ev(`(function(){
+        var gmap={}; XZ.data.groups.forEach(function(g){ gmap[g.name]=g; });
+        return Array.prototype.slice.call(document.querySelectorAll('#cxCardSearch .cxcs-card')).map(function(c){
+          var gn=(c.querySelector('.cxcs-group')||{}).textContent||'';
+          var t=c.querySelector('.cxcs-realtext');
+          var g=gmap[gn];
+          return {g:gn,t:t?t.textContent:'',shown:!!t&&getComputedStyle(t).display!=='none',pick:c.hasAttribute('data-pick'),
+            valid:!!g&&!!t&&(g.cards||[]).indexOf(t.textContent)>=0&&!XZ.cardIsOff(g,t.textContent)};
+        });
+      })()`);
+      if (!snap || snap.length !== 6) fanCountOk = false;
+      snap.forEach(function(c){ if (!c.valid || !c.shown) fanBad.push(c); if (!c.pick) fanSeen[c.g + ':' + c.t] = 1; });
+      fanSeen['__order' + k] = snap.map(function(c){ return c.g + ':' + c.t; }).join('|');
+      await ev(`XZ.cxCardSearchClose(true)`);
+      await sleep(60);
+    }
+    const orders = [fanSeen['__order0'], fanSeen['__order1'], fanSeen['__order2']];
+    ok('8 组里随机摆 6 张，每张都是该组真实可回候选句', fanCountOk && fanBad.length === 0 && Object.keys(fanSeen).filter(function(k){ return k.indexOf('__order') < 0; }).length > 0, JSON.stringify({ fanCountOk: fanCountOk, fanBad: fanBad.slice(0, 4), seen: Object.keys(fanSeen).filter(function(k){ return k.indexOf('__order') < 0; }).slice(0, 6) }));
+    ok('停用卡与非本位专属组不会上候选台面', !Object.keys(fanSeen).some(function(k){ return k.indexOf('停用的一句') >= 0 || k.indexOf('别位专属') >= 0; }), JSON.stringify(Object.keys(fanSeen).slice(0, 8)));
+    ok('每次翻开台面顺序 / 选句都不一样（完全随机）', orders[0] !== orders[1] || orders[1] !== orders[2], JSON.stringify(orders));
 
     console.log('\n[6] 零异常');
     ok('控制台无异常', errors.length === 0, errors.join(' | ').slice(0, 260));

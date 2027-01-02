@@ -1,18 +1,24 @@
-/* 序字卡 · 侧边栏去掉虚化 + 入场放缓（2026-12-27）
-   用户：「打开侧边栏的时候，莫名其妙有虚化效果，而且侧边栏出现的动画感觉非常突兀」。
-   病根：v475 把 .drawer 与内部四张卡都换成高透玻璃（--drawer-glass 82% 透明 +
-   blur(28px) saturate(190%)，卡再各套 blur(20px)），底下聊天页透过抽屉成一片糊；
-   drawerin 曲线 .22,.8,.3,1 前段过猛（一半时间走完 93%），260ms 里大半一下甩到位。
+/* 序字卡 · 侧边栏去掉虚化 + 入场放缓（2026-12-27；2027-01-02 v579 再改顺滑）
+   用户：「打开侧边栏的时候，莫名其妙有虚化效果，而且侧边栏出现的动画感觉非常突兀」；
+   后又反馈「打开侧边栏时的动画感觉还是很突兀，不丝滑」。
+   病根：① v475 把 .drawer 与内部四张卡换成高透玻璃（--drawer-glass 82% 透明 +
+   blur(28px)，卡再各套 blur(20px)），底下聊天页透过抽屉成一片糊；
+   ② v553 的 drawerin .32,.72,0,1 初始斜率 2.25：34ms 已走 46%、68ms 走 66%，
+   后 70% 时间只挪最后 5%（甩一下再爬）；③ openDrawer 里首帧前 focus() 同步布局 ~27ms，
+   点击到动起来空等 ~100ms。v579 换缓起缓收曲线 .32s cubic-bezier(.25,.1,.25,1)、
+   translate3d + will-change、遮罩同曲线、焦点晚两帧给。
    守：
      S 静态：v553 段在 v475 之后；抽屉回不透明 --dw-bg、去 backdrop-filter、
-       animation drawerin .34s cubic-bezier(.32,.72,0,1)；四张卡去模糊/去高光；
-       遮罩淡入 .26s；v375 防闪与 v542 ::before 淡入淡出规则照旧；data-glass=0 仍在。
+       v579 覆盖入场曲线与合成层；四张卡去模糊/去高光；遮罩淡入；
+       v375 防闪与 v542 ::before 淡入淡出规则照旧；data-glass=0 仍在；
+       app.js 焦点后置（requestAnimationFrame 两帧）。
      R 运行期（430×900 真开抽屉）：
-       R1 .drawer 背景不透明（alpha=1）、无 backdrop-filter、无玻璃渐变；
+       R1 .drawer 背景不透明（alpha=1）、无 backdrop-filter、无玻璃渐变、新曲线 .32s；
        R2 内部四张卡 no backdrop-filter、background-image none；
-       R3 遮罩 ::before 仍是 ovin 淡入（.26s）、关场 ovout + 抽屉 drout 不变；
+       R3 遮罩 ::before 仍是 ovin 淡入、关场 ovout + 抽屉 drout 不变；
        R4 夜间主题 / 玻璃关都仍是实底（alpha=1、无模糊）；
-       R5 零页面异常。
+       R5 零页面异常；
+       R6 打开当拍不抢焦点，两帧后焦点落到抽屉（不卡首帧）。
        源码与 XZ_ROOT=dist 双跑。
    =========================================================== */
 'use strict';
@@ -69,6 +75,16 @@ function getJSON(port, p) {
     /\.drawer\{\s*-webkit-backface-visibility:hidden/.test(css));
   ok('S6 玻璃关（data-glass=0）规则仍在（特异度更高，照旧实底）',
     /html\[data-glass="0"\] \.drawer,/.test(css));
+  const i579 = css.indexOf('v579 · 侧边栏入场更顺滑');
+  const v579 = i579 >= 0 ? css.slice(i579) : '';
+  const app = fs.readFileSync(path.join(SRC, 'js/app.js'), 'utf8');
+  ok('S7 v579 在 v553 之后覆盖：缓起缓收 .32s、translate3d、遮罩同曲线、will-change，焦点两帧后给',
+    i579 > i553 &&
+    /\.drawer\{[\s\S]{0,120}animation:drawerin \.32s cubic-bezier\(\.25,\.1,\.25,1\)/.test(v579) &&
+    /\.drawer\{[\s\S]{0,160}will-change:transform/.test(v579) &&
+    /@keyframes drawerin\{from\{transform:translate3d\(-100%,0,0\)\}to\{transform:translate3d\(0,0,0\)\}\}/.test(v579) &&
+    /\.drawer-ov::before\{animation:ovin \.26s cubic-bezier\(\.25,\.1,\.25,1\) both\}/.test(v579) &&
+    /requestAnimationFrame\(function \(\) \{\s*requestAnimationFrame\(function \(\) \{[\s\S]{0,220}dwEl\.focus\(\{ preventScroll: true \}\)/.test(app));
 })();
 
 (async () => {
@@ -129,7 +145,7 @@ function getJSON(port, p) {
       var d=document.querySelector('.drawer'), ov=document.querySelector('.drawer-ov');
       if(!d||!ov) return null;
       function cs(el){ var c=getComputedStyle(el); return {bg:c.backgroundColor,bgImg:c.backgroundImage,bf:c.backdropFilter||c.webkitBackdropFilter||'none',
-        anim:c.animationName,dur:c.animationDuration,tf:c.animationTimingFunction,sh:c.boxShadow}; }
+        anim:c.animationName,dur:c.animationDuration,tf:c.animationTimingFunction,sh:c.boxShadow,will:c.willChange}; }
       var kids={}; ['.dw-top','.dw-cbook','.dw-fn','.dw-foot'].forEach(function(s){ var el=d.querySelector(s); if(el) kids[s]=cs(el); });
       var ps=getComputedStyle(ov,'::before');
       return {drawer:cs(d), kids:kids, ov:{bg:cs(ov).bg,anim:cs(ov).anim}, before:{bg:ps.backgroundColor,anim:ps.animationName,dur:ps.animationDuration},
@@ -137,18 +153,22 @@ function getJSON(port, p) {
     })()`;
 
     /* ---------- 白天 / 默认玻璃开 ---------- */
-    await ev(`XZ.openDrawer(); 1`);
+    const focusNow = await ev(`(function(){ XZ.openDrawer(); return document.activeElement === document.querySelector('.drawer'); })()`);
     await sleep(40);
     const day = await ev(readDrawer);
-    ok('R1 抽屉实底不透明、无 backdrop-filter、无玻璃渐变，入场曲线与时长已放缓',
+    ok('R1 抽屉实底不透明、无 backdrop-filter、无玻璃渐变，v579 新曲线 .32s 与 will-change 生效',
       day && alphaOf(day.drawer.bg) === 1 && day.drawer.bgImg === 'none' &&
       day.drawer.bf === 'none' && day.drawer.anim === 'drawerin' &&
-      day.drawer.dur === '0.34s' && /cubic-bezier\(0\.32,\s*0\.72,\s*0,\s*1\)/.test(day.drawer.tf),
+      day.drawer.dur === '0.32s' && /cubic-bezier\(0\.25,\s*0\.1,\s*0\.25,\s*1\)/.test(day.drawer.tf) &&
+      /transform/.test(day.drawer.will || ''),
       day && day.drawer);
+    ok('R1b 打开当拍不抢焦点（焦点后置不卡首帧）', focusNow === false, focusNow);
     const kidNames = Object.keys(day.kids);
     ok('R2 内部四张卡全部去模糊、去玻璃高光（background-image none）',
       kidNames.length === 4 && kidNames.every(k => day.kids[k].bf === 'none' && day.kids[k].bgImg === 'none'),
       kidNames.map(k => k + ':' + day.kids[k].bf + '/' + day.kids[k].bgImg));
+    const focusLater = await ev(`document.activeElement === document.querySelector('.drawer')`);
+    ok('R6 两帧后焦点落到抽屉（键盘/读屏可及，不卡入场首帧）', focusLater === true, focusLater);
     const beforeOpen = await ev(`(function(){
       var ov=document.querySelector('.drawer-ov');
       var a=ov.getAnimations({subtree:true}).filter(function(x){return x.animationName==='ovin'})[0];

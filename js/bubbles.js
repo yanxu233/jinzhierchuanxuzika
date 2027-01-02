@@ -24,8 +24,9 @@
    ⚠ 泡泡死在动画上：外层管上升、内层管左右摆，两套 transform 必须分层，
       别挤在同一个节点上（挤在一起会互相覆盖，泡泡只剩一半动作）。
    ⚠ 戳破时先把上升动画冻在当前帧再收节点：直接删会让泡泡「跳回底边」一瞬。
-   ⚠ 音效只走 XZ.sound.tapVariant('bubble')——静音总闸、触点音开关、
-      音量与「随天气」都在那边统一拦，这里不另建 Audio。
+   ⚠ 音效只走 XZ.sound.bubblePop / XZ.sound.blow——2027-01-02 起归「吹泡泡声」
+      （sounds.bubble）自己那一本账：静音总闸、后台静默、吹泡泡开关都在 sound.js
+      统一拦；不跟按钮音的开关/音量/随天气连坐，这里不另建 Audio。
    ============================================================ */
 (function () {
   'use strict';
@@ -543,7 +544,7 @@
       }
     } catch (e) {}
     el.classList.add('is-pop');
-    try { if (XZ.sound && XZ.sound.tapVariant) XZ.sound.tapVariant('bubble', .9); } catch (e) {}
+    try { if (XZ.sound && XZ.sound.bubblePop) XZ.sound.bubblePop(.9); } catch (e) {}
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 140);
     if (game && game.alive) game.alive.delete(el);
     return true;

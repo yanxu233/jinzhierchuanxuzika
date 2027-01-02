@@ -200,9 +200,51 @@
       '<path d="M56 96c1.8-2.4 4.2-3.2 6.6-2.4" stroke="#f6d9cf" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".9"/>' +
       '<circle cx="64" cy="104" r="1.3" fill="#fff" opacity=".8"/><circle cx="57" cy="103" r=".9" fill="#fff" opacity=".6"/>');
   }
+  /* 2027-01-02 高频品类小样：与 tanghulu 同一笔触（3px 深灰线＋白/软色平涂＋轻投影），
+     不用 defs 渐变、不画对称双弧，避免多图同页 id 撞车或读成脸。 */
+  function scarf() {
+    return frame('穿戴',
+      '<path d="M50 44c0 16 12 27 30 27s30-11 30-27" fill="none" stroke="#4a4a4a" stroke-width="14" stroke-linecap="round"/>' +
+      '<path d="M50 44c0 16 12 27 30 27s30-11 30-27" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>' +
+      '<path d="M96 68l10 30M108 66l10 28" stroke="#4a4a4a" stroke-width="13" stroke-linecap="round"/>' +
+      '<path d="M96 68l10 30M108 66l10 28" stroke="#eef0f4" stroke-width="9" stroke-linecap="round"/>' +
+      '<path d="M106 98v7M112 96v7M118 94v7" stroke="#4a4a4a" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M53 56c7 6 16 9 27 9" fill="none" stroke="#c7ced9" stroke-width="3" stroke-linecap="round"/>');
+  }
+  function umbrella() {
+    return frame('日常',
+      '<path d="M34 66c2-26 20-40 46-40s44 14 46 40c-11-6-20-6-30 0-8-5-16-5-24 0-10-6-19-6-28 0-4-2-7-2-10 0Z" fill="#fff" stroke="#4a4a4a" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M80 26v66c0 10-15 11-15 2" fill="none" stroke="#4a4a4a" stroke-width="3.2" stroke-linecap="round"/>' +
+      '<path d="M80 26c-14 5-22 18-24 39M80 26c14 5 22 18 24 39" fill="none" stroke="#c9d2dc" stroke-width="2" opacity=".8"/>' +
+      '<path d="M40 86l-3 6M124 84l3 6" stroke="#a9bac9" stroke-width="2.6" stroke-linecap="round"/>');
+  }
+  function soup() {
+    return frame('吃饭',
+      '<path d="M48 58h64c-2 24-14 37-32 37S50 82 48 58Z" fill="#fff" stroke="#4a4a4a" stroke-width="3" stroke-linejoin="round"/>' +
+      '<ellipse cx="80" cy="58" rx="32" ry="8" fill="#e7c99e" stroke="#4a4a4a" stroke-width="3"/>' +
+      '<path d="M58 47h44l-5 10H63Z" fill="#f5eee2" stroke="#4a4a4a" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M80 45c-2-5 2-7 3-12" fill="none" stroke="#9b9b9b" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M67 44c-3-4 1-7 2-10M93 44c3-4-1-7-2-10" fill="none" stroke="#b6b6b6" stroke-width="2.2" stroke-linecap="round"/>');
+  }
+  function coffee() {
+    return frame('喝的',
+      '<path d="M52 48h54v32c0 11-9 18-20 18H72c-11 0-20-7-20-18Z" fill="#fff" stroke="#4a4a4a" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M106 54h8c14 0 14 22 0 22h-8" fill="none" stroke="#4a4a4a" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M52 57h54v10H52Z" fill="#c4b09a" opacity=".65"/>' +
+      '<path d="M74 40c-3-5 2-8 3-13" fill="none" stroke="#9b9b9b" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M90 40c3-5-2-8-3-13" fill="none" stroke="#b6b6b6" stroke-width="2.2" stroke-linecap="round"/>');
+  }
+  function milktea() {
+    return frame('喝的',
+      '<path d="M58 44h44l-5 54c-.5 5-4 8-9 8H72c-5 0-8.5-3-9-8Z" fill="#fff" stroke="#4a4a4a" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M61 63h38l-3.5 35c-.4 4-3 6-7 6H71.5c-4 0-6.6-2-7-6Z" fill="#d9c3ae" opacity=".7"/>' +
+      '<ellipse cx="80" cy="44" rx="22" ry="5" fill="#f4efe7" stroke="#4a4a4a" stroke-width="3"/>' +
+      '<path d="M88 42l6-24" stroke="#4a4a4a" stroke-width="4.2" stroke-linecap="round"/>' +
+      '<circle cx="72" cy="100" r="3" fill="#6b5c50"/><circle cx="82" cy="103" r="2.6" fill="#6b5c50"/><circle cx="90" cy="99" r="2.4" fill="#6b5c50"/>');
+  }
   /* 精确指定走真图的展品（其余照旧 emoji 优先）。key 认 g.id，
      与 XZ.GIFTS 出厂 id 一一对应，不靠名字正则误伤别的甜食。 */
-  var DRAWN = { g_haw: tanghulu };
+  var DRAWN = { g_haw: tanghulu, g_scarf: scarf, g_umb: umbrella, g_soup: soup, g_coffee: coffee, g_milktea: milktea };
   function defaultArt(g) {
     var n = String(g && g.name || ''), cat = g && g.cat || '日常';
     if (/手机|平板|相机|拍立得/.test(n)) return phone();
@@ -294,5 +336,14 @@
   };
   XZ.shopArtEmojiHTML = function (g, cls) {
     return '<span class="gi-emoji ' + XZ.esc(cls || 'gi-art') + '" aria-hidden="true">' + XZ.esc(g && g.emoji || '🎁') + '</span>';
+  };
+  /* 2027-01-02：17 类软色板给商场图格用（背景 p[0]、点缀 p[1]），
+     让等宽两列有品类呼吸感；仍是低饱和，夜间由 CSS 压暗。 */
+  XZ.shopCatPalette = function (cat) {
+    return palettes[String(cat || '')] || palettes.日常;
+  };
+  XZ.shopCatStyle = function (cat) {
+    var p = XZ.shopCatPalette(cat);
+    return '--gi-bg:' + p[0] + ';--gi-accent:' + p[1] + ';';
   };
 })();

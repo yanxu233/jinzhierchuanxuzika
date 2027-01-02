@@ -150,12 +150,12 @@
       for (var k = dl.length - 1; k >= 0; k--) {
         var x = dl[k];
         if (!x || !inDay(x.t)) continue;
-        whole = x.whole || ((x.action || '') + (x.place ? ' · ' + x.place : ''));
+        whole = XZ.dlDigest ? XZ.dlDigest(x) : (x.whole || ((x.action || '') + (x.place ? ' · ' + x.place : '')));
         if (whole) break;
       }
       if (!whole && isToday && XZ.dlOf) {
         var cur = XZ.dlOf(cid);
-        if (cur) whole = cur.whole || ((cur.action || '') + (cur.place ? ' · ' + cur.place : ''));
+        if (cur) whole = XZ.dlDigest ? XZ.dlDigest(cur) : (cur.whole || ((cur.action || '') + (cur.place ? ' · ' + cur.place : '')));
       }
       if (whole) add('日程上写着：' + cut(whole, 40) + '。我照着做了大半。');
     } catch (e) {}

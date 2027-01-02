@@ -118,11 +118,11 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     await ev(`localStorage.removeItem('xuzika-cx-nav-order')`);
     await boot('#/home');
     let lo = await layoutJSON();
-    ok('出厂 left/right/nav（语音在 right 末尾）', JSON.stringify(lo) === JSON.stringify({ left: ['image'], right: ['sticker', 'mic'], nav: ['cards', 'gift', 'takeout', 'rp', 'ask'] }), JSON.stringify(lo));
+    ok('出厂 left/right/nav（语音在 right 末尾）', JSON.stringify(lo) === JSON.stringify({ left: ['image'], right: ['sticker', 'mic'], nav: ['pic', 'camera', 'cards', 'gift', 'takeout', 'rp', 'ask'] }), JSON.stringify(lo));
     ok('输入行 DOM：image,sticker,mic', (await order('.composer-row [data-navkey]')) === 'image,sticker,mic', await order('.composer-row [data-navkey]'));
-    ok('功能栏 DOM：cards,gift,takeout,rp,ask', (await order('.cx-nav:not(.cx-nav-pop) [data-navkey]')) === 'cards,gift,takeout,rp,ask', await order('.cx-nav:not(.cx-nav-pop) [data-navkey]'));
-    ok('弹出行＝pic + 同一组', (await ev(`!!document.querySelector('#cxNavPop [data-act="pic"]')`)) &&
-      (await order('#cxNavPop [data-navkey]')) === 'cards,gift,takeout,rp,ask', await order('#cxNavPop [data-navkey]'));
+    ok('功能栏 DOM：cards,gift,takeout,rp,ask（pic/camera 只在「+」弹层）', (await order('.cx-nav:not(.cx-nav-pop) [data-navkey]')) === 'cards,gift,takeout,rp,ask', await order('.cx-nav:not(.cx-nav-pop) [data-navkey]'));
+    ok('弹出行＝同一组（含发图片/拍一张）', (await ev(`!!document.querySelector('#cxNavPop [data-act="pic"]') && !!document.querySelector('#cxNavPop [data-act="camera"]')`)) &&
+      (await order('#cxNavPop [data-navkey]')) === 'pic,camera,cards,gift,takeout,rp,ask', await order('#cxNavPop [data-navkey]'));
     ok('出厂语音在输入行最右（mic 是 .composer-row 最后一枚 [data-navkey]）',
       await ev(`(function(){var r=document.querySelector('.composer-row');var bs=r.querySelectorAll('[data-navkey]');var last=bs[bs.length-1];return last&&last.getAttribute('data-navkey')==='mic';})()`));
     ok('语音在最右时不需要发送占位（没有 .cx-sendpad）', await ev(`!document.querySelector('.composer-row .cx-sendpad')`));
@@ -135,9 +135,9 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     ok('不是弹层（没有 .ov）', await ev(`!document.querySelector('.ov')`));
     ok('标题「底栏按钮」', (await ev(`(document.querySelector('.topbar .tb-title')||{}).textContent`)) === '底栏按钮');
     ok('预览两行', (await ev(`document.querySelectorAll('#nvoPv .nvo-pv-row').length`)) === 2);
-    ok('预览第二行＝pic+5', (await order('#nvoPv .nvo-pv-row.is-nav [data-k]')) === 'pic,cards,gift,takeout,rp,ask');
+    ok('预览第二行＝pic,camera+原五枚', (await order('#nvoPv .nvo-pv-row.is-nav [data-k]')) === 'pic,camera,cards,gift,takeout,rp,ask');
     ok('输入行清单有输入框分界线、没有语音固定行', await ev(`!!document.querySelector('#nvoRow1 [data-fixed="input"]') && !document.querySelector('#nvoRow1 [data-fixed="mic"]')`));
-    ok('语音是普通可拖行（8 枚可拖钮）', (await ev(`document.querySelectorAll('#nvoRow1 .nvo-item').length + document.querySelectorAll('#nvoRow2 .nvo-item').length`)) === 8 &&
+    ok('语音是普通可拖行（10 枚可拖钮，含+弹层七功能）', (await ev(`document.querySelectorAll('#nvoRow1 .nvo-item').length + document.querySelectorAll('#nvoRow2 .nvo-item').length`)) === 10 &&
       await ev(`!!document.querySelector('#nvoRow1 .nvo-item[data-k="mic"]')`),
       await ev(`document.querySelectorAll('#nvoRow1 .nvo-item').length + '/' + document.querySelectorAll('#nvoRow2 .nvo-item').length`));
     ok('计数写成真值（含语音 3 / 4）', (await ev(`document.querySelector('#nvoRow1N').textContent`)) === '3 / 4 枚', await ev(`document.querySelector('#nvoRow1N').textContent`));
@@ -150,9 +150,9 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     await sleep(250);
     await drag('#nvoRow2 .nvo-item[data-k="gift"] .nvo-h', '#nvoRow2 .nvo-item[data-k="cards"]', 'above');
     lo = await layoutJSON();
-    ok('布局存盘 nav＝gift,cards,takeout,rp,ask', (lo.nav || []).join(',') === 'gift,cards,takeout,rp,ask', (lo.nav || []).join(','));
-    ok('清单 DOM 同步', (await order('#nvoRow2 .nvo-item')) === 'gift,cards,takeout,rp,ask', await order('#nvoRow2 .nvo-item'));
-    ok('预览同步', (await order('#nvoPv .nvo-pv-row.is-nav [data-k]')) === 'pic,gift,cards,takeout,rp,ask', await order('#nvoPv .nvo-pv-row.is-nav [data-k]'));
+    ok('布局存盘 nav＝pic,camera,gift,cards,takeout,rp,ask', (lo.nav || []).join(',') === 'pic,camera,gift,cards,takeout,rp,ask', (lo.nav || []).join(','));
+    ok('清单 DOM 同步', (await order('#nvoRow2 .nvo-item')) === 'pic,camera,gift,cards,takeout,rp,ask', await order('#nvoRow2 .nvo-item'));
+    ok('预览同步', (await order('#nvoPv .nvo-pv-row.is-nav [data-k]')) === 'pic,camera,gift,cards,takeout,rp,ask', await order('#nvoPv .nvo-pv-row.is-nav [data-k]'));
 
     /* ---------- [4] 跨行搬 ---------- */
     console.log('\n[4] 跨行：问答搬进输入行左边');
@@ -181,7 +181,7 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
       return before.join(',')+'|'+after.join(',');
     })()`));
     ok('回聊天页：功能栏少了 ask', (await order('.cx-nav:not(.cx-nav-pop) [data-navkey]')) === 'gift,cards,takeout,rp', await order('.cx-nav:not(.cx-nav-pop) [data-navkey]'));
-    ok('回聊天页：弹出行＝pic,gift,cards,takeout,rp', (await order('#cxNavPop [data-navkey]')) === 'gift,cards,takeout,rp', await order('#cxNavPop [data-navkey]'));
+    ok('回聊天页：弹出行＝pic,camera,gift,cards,takeout,rp', (await order('#cxNavPop [data-navkey]')) === 'pic,camera,gift,cards,takeout,rp', await order('#cxNavPop [data-navkey]'));
     ok('语音仍在最右：不需要发送占位', await ev(`!document.querySelector('.composer-row .cx-sendpad')`));
     ok('ask 那枚在输入行仍能开问答面板（绑到新节点）', await ev(`(function(){
       var b=document.querySelector('.composer-row [data-act="ask"]'); if(!b) return 'missing';
@@ -213,14 +213,14 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     ok('语音在编辑器里是普通可拖行', await ev(`!!document.querySelector('#nvoRow1 .nvo-item[data-k="mic"]') && !document.querySelector('#nvoRow1 .nvo-item[data-k="mic"] [data-fixed]')`));
     await drag('#nvoRow1 .nvo-item[data-k="mic"] .nvo-h', '#nvoRow2 .nvo-item[data-k="rp"]', 'below');
     lo = await layoutJSON();
-    ok('语音搬进功能栏末尾', (lo.right || []).join(',') === 'sticker' && (lo.nav || []).join(',') === 'gift,cards,takeout,rp,mic', JSON.stringify(lo));
+    ok('语音搬进功能栏末尾', (lo.right || []).join(',') === 'sticker' && (lo.nav || []).join(',') === 'pic,camera,gift,cards,takeout,rp,mic', JSON.stringify(lo));
     ok('编辑器计数回到 3 / 4', (await ev(`document.querySelector('#nvoRow1N').textContent`)) === '3 / 4 枚', await ev(`document.querySelector('#nvoRow1N').textContent`));
     await ev(`XZ.go('home')`); await sleep(900);
     ok('聊天页输入行只剩 image,ask,sticker', (await order('.composer-row [data-navkey]')) === 'image,ask,sticker', await order('.composer-row [data-navkey]'));
     ok('语音不在输入行、也没有 .cx-mic 记号（不会被 has-text 藏）', await ev(`!document.querySelector('.composer-row .cx-mic') && !!document.querySelector('.cx-nav [data-navkey="mic"]')`));
     ok('语音搬走后补了发送占位', await ev(`!!document.querySelector('.composer-row .cx-sendpad')`));
     ok('功能栏与弹出行都含语音', (await order('.cx-nav:not(.cx-nav-pop) [data-navkey]')) === 'gift,cards,takeout,rp,mic' &&
-      (await order('#cxNavPop [data-navkey]')) === 'gift,cards,takeout,rp,mic',
+      (await order('#cxNavPop [data-navkey]')) === 'pic,camera,gift,cards,takeout,rp,mic',
       (await order('.cx-nav:not(.cx-nav-pop) [data-navkey]')) + ' / ' + (await order('#cxNavPop [data-navkey]')));
     const stab = JSON.parse(await ev(`JSON.stringify((function(){
       var r=document.querySelector('.composer-row'), i=document.querySelector('#cxInput'), s=document.querySelector('#cxSend');
@@ -280,11 +280,11 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     await shot('_nav_editor_selected');
     await ev(`document.querySelector('#nvoActs [data-mv="row"]').click()`); await sleep(300);
     lo = await layoutJSON();
-    ok('点「移到第二行」：表情包落到功能栏末尾', (lo.right || []).join(',') === 'mic' && (lo.nav || []).join(',') === 'cards,gift,takeout,rp,ask,sticker', JSON.stringify(lo));
+    ok('点「移到第二行」：表情包落到功能栏末尾', (lo.right || []).join(',') === 'mic' && (lo.nav || []).join(',') === 'pic,camera,cards,gift,takeout,rp,ask,sticker', JSON.stringify(lo));
     ok('按钮文字变成「移到第一行」', (await ev(`document.querySelector('#nvoActs [data-mv="row"]').textContent`)) === '移到第一行');
     await ev(`document.querySelector('#nvoActs [data-mv="up"]').click()`); await sleep(260);
     lo = await layoutJSON();
-    ok('点「上移」：表情包往前一位', (lo.nav || []).join(',') === 'cards,gift,takeout,rp,sticker,ask', (lo.nav || []).join(','));
+    ok('点「上移」：表情包往前一位', (lo.nav || []).join(',') === 'pic,camera,cards,gift,takeout,rp,sticker,ask', (lo.nav || []).join(','));
     await ev(`document.querySelector('#nvoActs [data-mv="row"]').click()`); await sleep(300);
     lo = await layoutJSON();
     ok('点「移到第一行」：回到输入行', (lo.right || []).join(',') === 'mic,sticker' && (lo.left || []).join(',') === 'image', JSON.stringify(lo));
@@ -306,9 +306,9 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     console.log('\n[6] 恢复默认');
     await ev(`document.querySelector('#nvoReset').click()`); await sleep(350);
     lo = await layoutJSON();
-    ok('布局回到出厂', JSON.stringify(lo) === JSON.stringify({ left: ['image'], right: ['sticker', 'mic'], nav: ['cards', 'gift', 'takeout', 'rp', 'ask'] }), JSON.stringify(lo));
+    ok('布局回到出厂', JSON.stringify(lo) === JSON.stringify({ left: ['image'], right: ['sticker', 'mic'], nav: ['pic', 'camera', 'cards', 'gift', 'takeout', 'rp', 'ask'] }), JSON.stringify(lo));
     ok('钥匙被摘掉', await ev(`localStorage.getItem('xuzika-cx-nav-order') === null`));
-    ok('清单 DOM 回到出厂', (await order('#nvoRow1 .nvo-item')) === 'image,sticker,mic' && (await order('#nvoRow2 .nvo-item')) === 'cards,gift,takeout,rp,ask',
+    ok('清单 DOM 回到出厂', (await order('#nvoRow1 .nvo-item')) === 'image,sticker,mic' && (await order('#nvoRow2 .nvo-item')) === 'pic,camera,cards,gift,takeout,rp,ask',
       (await order('#nvoRow1 .nvo-item')) + ' / ' + (await order('#nvoRow2 .nvo-item')));
 
     /* ---------- [6b] 手指拖动（只从把手起手） ---------- */
@@ -335,7 +335,7 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n + (x ? '  
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await sleep(300);
     lo = await layoutJSON();
-    ok('手指从把手起手也能换顺序（cards 拖到 gift 后面）', (lo.nav || []).join(',') === 'gift,cards,takeout,rp,ask', (lo.nav || []).join(','));
+    ok('手指从把手起手也能换顺序（cards 拖到 gift 后面）', (lo.nav || []).join(',') === 'pic,camera,gift,cards,takeout,rp,ask', (lo.nav || []).join(','));
     /* 从行中间起手不接管（留给列表滚动）：那一拖应该什么都不变 */
     const mid = JSON.parse(await ev(`JSON.stringify((function(){var e=document.querySelector('#nvoRow2 .nvo-item[data-k="takeout"] .nvo-n');var b=e.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};})())`));
     const beforeTouch = JSON.stringify(await layoutJSON());

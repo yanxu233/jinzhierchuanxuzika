@@ -281,7 +281,7 @@ ok('源码：lang.js 不再把 <html lang> 写成 zh-Hant，英文档也不切 l
       XZ.native = old;
       return window.__langNative;
     })()`);
-    ok('APK 原生通知标题转繁', nativeNotice && nativeNotice.title === '回覆設置', JSON.stringify(nativeNotice));
+    ok('APK 原生通知标题转繁（带【聊天】前缀）', nativeNotice && nativeNotice.title === '【聊天】回覆設置', JSON.stringify(nativeNotice));
     ok('APK 原生通知正文转繁', nativeNotice && nativeNotice.body === '夜間模式怎麼開', JSON.stringify(nativeNotice));
 
     await ev(`(function(){

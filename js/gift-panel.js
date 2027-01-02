@@ -196,6 +196,20 @@
         paintGiftGrid();
         return;
       }
+      var rec = e.target && e.target.closest ? e.target.closest('[data-gfrec]') : null;
+      if (rec) {
+        var rg = giftById.get(rec.getAttribute('data-gfrec'));
+        if (rg && !gf.batch) { gf.id = rg.id; openGiftDetail(rg); }
+        return;
+      }
+      var featAct = e.target && e.target.closest ? e.target.closest('[data-act="gf-now"]') : null;
+      if (featAct && featAct.closest('.shop-feature')) { openNow(); return; }
+      var feat = e.target && e.target.closest ? e.target.closest('[data-gffeature]') : null;
+      if (feat) {
+        var fg = giftById.get(feat.getAttribute('data-gffeature'));
+        if (fg && !gf.batch) { gf.id = fg.id; openGiftDetail(fg); }
+        return;
+      }
       var b = e.target && e.target.closest ? e.target.closest('.gift-item') : null;
       if (!b || !gfGrid || !gfGrid.contains(b)) return;
       var hit = giftById.get(b.getAttribute('data-gfid'));
@@ -242,8 +256,72 @@
       var q = (gf.q || '').trim();
       return giftAll.filter(function (g) {
         if (!q) return g.cat === gf.cat;
-        return XZ.lang.match((g.name || '') + ' ' + (g.wish || '') + ' ' + (g.cat || '') + ' ' + (g.emoji || ''), q);
+        var hay = (g.name || '') + ' ' + (g.wish || '') + ' ' + (g.cat || '') + ' ' + (g.emoji || '');
+        if (XZ.lang.match(hay, q)) return true;
+        /* 别名定向扩展（「围脖」→「围巾」）；单词或空格分词都按 AND 逐词查。 */
+        var parts = q.split(/\s+/).filter(Boolean);
+        return parts.length > 0 && parts.every(function (t) {
+          return XZ.searchTermHit(hay, t, function (h, v) { return XZ.lang.match(h, v); });
+        });
       });
+    }
+    /* 送过几次：从已有礼物册按名字现算，不新建存档，只统计我送出的。
+       礼物册不封顶删旧，按「长度＋最新一条」签名缓存，敲字筛选／连点不反复全扫。 */
+    var gfSentSig = '', gfSentTally = {};
+    function shopSentTally() {
+      var hist = XZ.giftsOf ? XZ.giftsOf(XZ.contactId()) : [], top = hist[0] || {};
+      var sig = hist.length + ':' + (top.id || '') + ':' + (top.t || '');
+      if (sig === gfSentSig) return gfSentTally;
+      var tally = {};
+      hist.forEach(function (e) {
+        if (e && e.side === 'out' && e.name) tally[String(e.name).trim()] = (tally[String(e.name).trim()] || 0) + 1;
+      });
+      gfSentSig = sig;
+      gfSentTally = tally;
+      return tally;
+    }
+    /* 价格整数大、小数降一档：走 XZ.rpNum 与全站金额写法一致（29.9 而非 29.90），
+       span 只包视觉，textContent 与 XZ.rpFen 完全一致。 */
+    function priceHTML(fen) {
+      if (!(fen > 0)) return '心意';
+      var s = XZ.rpNum(fen), parts = s.split('.');
+      return parts[0] + (parts[1] ? '<small class="gi-dec">.' + parts[1] + '</small>' : '') + ' 元';
+    }
+    /* 分类条下的「今日一荐」跨栏主卡：复用「现在正合适」抽到的那一件，
+       不另设推荐算法；换一换仍走现有冷却与抽签，搜索/批量/抽取页都不摆。 */
+    function shopFeatureHTML() {
+      if (!opts.page || gf.q || gf.batch || gf.page === 'now') return '';
+      var goods = XZ.giftNowGoods ? XZ.giftNowGoods(XZ.contactId()) : [];
+      if (!goods.length) return '';
+      var g = goods[0];
+      return '<div class="shop-feature" data-gffeature="' + XZ.esc(g.id) + '" style="' + XZ.shopCatStyle(g.cat) + '">' +
+        '<span class="sf-media">' + XZ.shopArtHTML(g, 'sf-art') +
+        (g.imgRef ? '<img class="gi-userimg" data-gfimg="' + XZ.esc(g.id) + '" alt="">' : '') + '</span>' +
+        '<span class="sf-copy"><span class="sf-kicker">今天适合送这个</span>' +
+        '<b class="sf-name">' + XZ.esc(g.name) + '</b>' +
+        '<span class="sf-wish">' + XZ.esc(g.wish || '') + '</span>' +
+        '<span class="sf-foot"><span class="sf-price">' + priceHTML(g.fen) + '</span>' +
+        '<button type="button" class="sf-more" data-act="gf-now">换一换</button></span></span></div>';
+    }
+    /* 搜索空态的「常送的几件」：从已送出的礼物册按名字现算，不足补当前类的前几件。
+       不新建存档、不排序商品库，只给三条能点开详情的出口。 */
+    function shopSearchRecs(n) {
+      n = n || 3;
+      var out = [], seen = {}, tally = shopSentTally();
+      giftAll.forEach(function (g) {
+        if (out.length >= n) return;
+        var c = tally[String(g.name || '').trim()] || 0;
+        if (c > 0 && !seen[g.id]) { seen[g.id] = 1; out.push(g); }
+      });
+      giftAll.forEach(function (g) {
+        if (out.length >= n) return;
+        if (g.cat === gf.cat && !seen[g.id]) { seen[g.id] = 1; out.push(g); }
+      });
+      giftAll.forEach(function (g) {
+        if (out.length >= n) return;
+        if (!seen[g.id]) { seen[g.id] = 1; out.push(g); }
+      });
+      return out;
     }
 
     /* ---------- 现在正合适（2026-12-04） ----------
@@ -380,30 +458,45 @@
       if (!box) return;
       var q = (gf.q || '').trim();
       var gifts = giftHits();
+      var stock = XZ.giftStock();
+      var sent = shopSentTally();
       box.classList.remove('is-loading');
       box.setAttribute('aria-busy', 'false');
       if (!gifts.length) {
+        var recHTML = shopSearchRecs(3).map(function (r) {
+          return '<button type="button" class="shop-rec" data-gfrec="' + XZ.esc(r.id) + '">' +
+            XZ.shopArtHTML(r, 'shop-rec-art') + '<span>' + XZ.esc(r.name) + '</span></button>';
+        }).join('');
         box.innerHTML = opts.page
           ? '<div class="shop-empty"><span class="shop-empty-ic">🔎</span><b>' +
             (q ? '没找到「' + XZ.esc(q) + '」' : '这一格还是空的') + '</b>' +
             '<p>' + (q ? '换个词试试，或者清空搜索继续逛。' : '换个分类看看，好东西还在后头。') + '</p>' +
-            (q ? '<button type="button" data-act="gf-reset">清空搜索</button>' : '') + '</div>'
-          : '<p class="gf-none">没找到「' + XZ.esc(q) + '」这样的东西，换个词试试。</p>';
+            (q ? '<button type="button" data-act="gf-reset">清空搜索</button>' : '') +
+            (recHTML ? '<div class="shop-empty-rec"><span>常送的几件</span><div class="shop-empty-recs">' + recHTML + '</div></div>' : '') +
+            '</div>'
+          : '<p class="gf-none">没找到「' + XZ.esc(q) + '」这样的东西，换个词试试。</p>' +
+            (recHTML ? '<div class="gf-recs"><span>也许想找</span>' + recHTML + '</div>' : '');
         return;
       }
-      box.innerHTML = gifts.map(function (g) {
+      box.innerHTML = shopFeatureHTML() + gifts.map(function (g) {
         var picked = gf.pick[g.id] || 0;
+        var have = stock[g.id] || 0;
+        var times = sent[String(g.name || '').trim()] || 0;
         if (opts.page) {
           return '<button type="button" class="gift-item shop-item' + (!gf.batch && g.id === gf.id ? ' sel' : '') +
-            (gf.batch && picked ? ' picked' : '') + '" data-gfid="' + XZ.esc(g.id) + '"' +
+            (gf.batch && picked ? ' picked' : '') + '" data-gfid="' + XZ.esc(g.id) + '" data-cat="' + XZ.esc(g.cat || '') + '"' +
+            ' style="' + XZ.shopCatStyle(g.cat) + '"' +
             (gf.batch ? ' aria-pressed="' + (picked ? 'true' : 'false') + '"' : '') + '>' +
             '<span class="gi-media">' + XZ.shopArtHTML(g, 'gi-art') +
             (g.imgRef ? '<img class="gi-userimg" data-gfimg="' + XZ.esc(g.id) + '" alt="">' : '') +
             (String(g.id || '').indexOf('g_custom_') === 0 ? '<span class="gi-mine">我的</span>' : '') +
+            (!gf.batch && have > 0 ? '<span class="gi-stock" title="礼物柜里还有 ' + have + ' 件">柜内 ×' + have + '</span>' : '') +
             (gf.batch ? '<span class="gf-pick">' + (picked ? '<i class="ck">✓</i>' : '') + '</span>' : '') + '</span>' +
-            '<span class="gi-info"><span class="gi-name">' + XZ.esc(g.name) + '</span>' +
+            '<span class="gi-info"><span class="gi-name">' + XZ.esc(g.name) +
+            (times > 0 ? '<span class="gi-trace" title="一共送过 ' + times + ' 次">送过 ' + times + ' 次</span>' : '') +
+            '</span>' +
             '<span class="gi-note">' + XZ.esc(g.wish || '') + '</span>' +
-            '<span class="gi-bottom"><span class="gi-price">' + (g.fen > 0 ? XZ.rpFen(g.fen) : '心意') + '</span>' +
+            '<span class="gi-bottom"><span class="gi-price">' + priceHTML(g.fen) + '</span>' +
             '<span class="gi-cat">' + XZ.esc(g.cat) + '</span></span>' +
             (gf.batch ? '<span class="gf-qty"><span class="gf-step" data-step="-1" role="button" aria-label="少一份">−</span>' +
               '<b>' + picked + '</b><span class="gf-step" data-step="1" role="button" aria-label="多一份">＋</span></span>' : '') +
@@ -416,6 +509,7 @@
           '<span class="gi-emoji"' + (g.imgRef ? ' data-gfimg="' + XZ.esc(g.id) + '"' : '') + '>' +
           XZ.shopArtHTML(g, 'gi-art') + '</span>' +
           '<span class="gi-name">' + XZ.esc(g.name) + '</span>' +
+          (have > 0 ? '<span class="gi-stock">柜内 ×' + have + '</span>' : '') +
           '<span class="gi-price">' + (g.fen > 0 ? XZ.rpFen(g.fen) : '心意') + '</span>' +
           (q ? '<span class="gi-cat">' + XZ.esc(g.cat) + '</span>' : '') +
           (String(g.id || '').indexOf('g_custom_') === 0 ? '<span class="gi-mine">我的</span>' : '') +
@@ -1319,6 +1413,20 @@
             var g = giftById.get(gf.id);
             if (g) openGiftDetail(g, gf.detailFrom); else paintGift();
           } else paintGift();
+        },
+        /* 页头「偏好」轻提示点一下直达那件货：按 id 或名字在现目录里找，
+           切到它所在分类再开详情，不新增记录也不改余额。 */
+        jump: function (key) {
+          if (!key) return false;
+          giftCatalog();
+          var hit = giftById.get(key), k = String(key).trim();
+          if (!hit) giftAll.forEach(function (g) { if (!hit && String(g.name || '') === k) hit = g; });
+          if (!hit) return false;
+          gf.page = 'list'; gf.batch = false; gf.expanded = false; gf.id = hit.id; gf.q = '';
+          if (gf.cat !== hit.cat) gf.cat = hit.cat;
+          paintGift();
+          openGiftDetail(hit);
+          return true;
         },
         destroy: function () {
           if (gfQTimer) clearTimeout(gfQTimer);

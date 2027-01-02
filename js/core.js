@@ -479,8 +479,13 @@
         wxRealType: '',
         /* 静音模式（2026-11-20）：主闸，管全站出声的地方——消息音、来电铃、
            按钮触点音、语音播放；只改音量不暂停你主动点的歌。
-           随 settings 整格进存档，老档缺键＝没静音。开关在侧边栏底栏那枚图标钮。 */
+           随 settings 整格进存档，老档缺键＝没静音。开关在侧边栏底栏那枚图标钮。
+           2027-01-02 用户：「侧边栏的静音模式可选择静音范围」——静音模式下面
+           再分六类范围（互不连坐）：msg 消息与震动 / ring 通话铃声 / tap 按钮音效 /
+           inter 互动音效 / amb 天气与背景音 / voice 语音与朗读；muted 仍是
+           「全部静音」总闸，二者并存、不改写各档自己的 on/vol。老档缺键＝全不勾。 */
         muted: false,
+        muteScopes: { msg: false, ring: false, tap: false, inter: false, amb: false, voice: false },
         /* 天气背景音（2026-11-26）：换天气时自动放一层很轻的底噪，出厂开、音量 20。
            用户口径「要安静的氛围和声音」——它是陪着窗外的那一层，不是主角。
            2026-12-11（用户：「天气默认音量太大，踩雪和点击按钮的声音反而小了」）：
@@ -650,6 +655,9 @@
         dlGapMin: 120,
         dlGapMax: 360,
         dlPushPct: 20,
+        /* 日程每次抽几条（2027-01-02 完整设计）：random＝从有卡的类别里按权重随机抽
+           1~3 类（不一定每次都三类齐）；three／pair／single＝每次尽量抽三／两／一类。 */
+        dlForm: 'random',
         /* TA 抽到字符（2026-12-18 补进回复设置）：隔 glyphGapMin~glyphGapMax 分钟自己抽一枚，
            每天最多 glyphDaily 枚；出厂 120~300 分、2 枚（0＝从不自己抽）。
            抽到后另掷 glyphDecoPct（出厂 2%，非常小概率）决定要不要顺手换掉名字旁的字符；
@@ -685,6 +693,12 @@
            手动「试一个」不受它管。落 settings.byCid[cid]（按人可调）。 */
         askBackGapOn: false,
         askBackGap: 30,
+        /* TA 拒答（2027-01-02 用户：「提问功能 用于提问联系人，有概率触发联系人拒绝回答，
+           非常小概率。这个也需要有在提问前勾选禁止联系人触发拒绝回答，并且相关概率要显示在设置里」）：
+           你发出提问、到点该 TA 答的时候，先按这个概率掷一次；中了就拒答这张卡。
+           出厂 2%（非常小概率）；0＝从不拒答。按人各记（settings.byCid[cid].askRefusePct），
+           题卡上勾了「禁止 TA 拒绝回答」（ask.noRefuse）的那一题不掷。 */
+        askRefusePct: 2,
         /* 监视（2026-11-30；2026-12-04 改成全天常驻）：
            单聊联系人开着就一直看着，与被看见的全部单聊/历史/跨会话/时长/作息有关。
            只存在全局这一本（不按人分桶）——被看见的是所有会话之间的关系。
@@ -2873,7 +2887,7 @@
     'rnOn', 'rnProb', 'rnTipOn', 'rnTipProb', 'pokeProb', 'stickerProb', 'imageProb',
     'voiceProb', 'emojiProb', 'kaoProb', 'bigEmojiProb', 'bigEmojiMode', 'kaomojiProb', 'quoteProb', 'quoteSelfProb', 'rcProb', 'rcRefix',
     'stkLikePct', 'quoteLetterPct', 'mentionChatPct', 'msgDelete',
-    'askBackPct', 'askEchoPct', 'askChatPct', 'askSurveyPct',
+    'askBackPct', 'askEchoPct', 'askChatPct', 'askSurveyPct', 'askRefusePct',
     'letterMode', 'tsOn', 'tsMin', 'tsMax', 'heroFade',
     /* TA 陪你解压的两枚概率（2026-12-05）：与 askBackPct 那一族同一待遇——
        这一位没单独调过就从全局默认起算。 */
@@ -2887,7 +2901,7 @@
     /* 平时玩具的频率、出现概率与「TA 折纸飞机」开关（2026-12-06／12-18）：同样按人各记。 */
     'bubGapMin', 'bubPct', 'taPaperOn', 'paperGapMin', 'paperPct',
     /* 日程自动更新与 TA 抽字符的频率/概率（2026-12-18）：也按人各记。 */
-    'dlGapMin', 'dlGapMax', 'dlPushPct', 'glyphGapMin', 'glyphGapMax', 'glyphDaily', 'glyphDecoPct',
+    'dlGapMin', 'dlGapMax', 'dlPushPct', 'dlForm', 'glyphGapMin', 'glyphGapMax', 'glyphDaily', 'glyphDecoPct',
     /* 爱心/烟花（2026-12-07，js/sparks.js）与撒星星/飘花瓣/飞吻（2026-12-24）：
        开关、间隔与概率都按人各记。 */
     'heartTaOn', 'heartGapMin', 'heartPct', 'fireTaOn', 'fireGapMin', 'firePct',
@@ -4381,7 +4395,9 @@
   /* 发送那一下的手感（2026-11-19）：安卓 8ms 轻震，iOS/桌面没有这枚 API，自动跳过。
      只给「寄出去」的那一刻用（聊天发送／封寄），别到处挂——每一下点击都震就烦了。 */
   XZ.haptic = function (ms) {
-    /* 静音模式连震动一起收：用户要的是「别出动静」，不是只掐扬声器。 */
+    /* 静音模式连震动一起收：用户要的是「别出动静」，不是只掐扬声器。
+       2027-01-02：认「静音范围 → 消息音效与震动」这一格；总闸照旧全关。 */
+    if (XZ.sound && XZ.sound.muted) { try { if (XZ.sound.muted('msg')) return; } catch (e) {} }
     if (XZ.data && XZ.data.settings && XZ.data.settings.muted === true) return;
     /* APK：走原生 Vibrator（2026-12-31）；浏览器回落 navigator.vibrate。 */
     try { if (XZ.native && XZ.native.haptic && XZ.native.haptic(ms || 8)) return; } catch (e) {}
@@ -5622,6 +5638,47 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  };
+
+  /* ---------- 搜索别名（商场／外卖共用，2027-01-02） ----------
+     只做「明确的别名词 → 货品/菜单里常用的叫法」定向扩展，不做全组互等：
+     搜「面条／拉面」能找到「面」，搜「面」却不会把「面包／面具」全翻出来。
+     繁简／大小写先走 XZ.lang.norm 归一，简体内 norm 原样返回。 */
+  XZ.SEARCH_ALIAS = {
+    '围脖': ['围巾'], '领巾': ['围巾'], '围巾': ['围脖'],
+    '珍珠奶茶': ['奶茶'], '波霸': ['奶茶'], '珍珠': ['奶茶'], '果茶': ['奶茶'],
+    '水饺': ['饺子', '蒸饺'], '饺子': ['蒸饺', '水饺'], '蒸饺': ['饺子'], '锅贴': ['饺子'],
+    '面条': ['面'], '拉面': ['面'], '阳春面': ['面'], '拌面': ['面'],
+    '稀饭': ['粥'], '肉包': ['包子'], '菜包': ['包子'],
+    '拿铁': ['咖啡'], '美式': ['咖啡'], '卡布奇诺': ['咖啡'],
+    '雨伞': ['伞'], '折叠伞': ['伞'], '太阳伞': ['伞'],
+    '手霜': ['护手霜'], '护手': ['护手霜'],
+    '移动电源': ['充电宝'], '充电线': ['数据线'],
+    '创口贴': ['创可贴'], '邦迪': ['创可贴'],
+    '保温壶': ['保温杯'], '水杯': ['杯'],
+    '棒球帽': ['帽子'], '渔夫帽': ['帽子'], '毛线帽': ['帽子'],
+    '盖浇饭': ['盖饭'], '冒菜': ['麻辣烫'], '煎饼果子': ['煎饼'],
+    '耳麦': ['耳机'], '甜品': ['甜点'], '小食': ['小吃'], '汽水': ['饮料']
+  };
+  XZ.searchVariants = function (term) {
+    var t = String(term == null ? '' : term).trim();
+    if (XZ.lang && XZ.lang.norm) t = XZ.lang.norm(t);
+    t = t.toLowerCase();
+    if (!t) return [];
+    var out = [t], ex = XZ.SEARCH_ALIAS[t] || [];
+    ex.forEach(function (x) {
+      var v = (XZ.lang && XZ.lang.norm ? XZ.lang.norm(x) : x).toLowerCase();
+      if (v && out.indexOf(v) < 0) out.push(v);
+    });
+    return out;
+  };
+  /* 单词命中（含别名）；matchFn 可传 XZ.lang.match 以沿用商场繁简口径。 */
+  XZ.searchTermHit = function (hay, term, matchFn) {
+    var vs = XZ.searchVariants(term);
+    for (var i = 0; i < vs.length; i++) {
+      if (matchFn ? matchFn(hay, vs[i]) : String(hay || '').toLowerCase().indexOf(vs[i]) >= 0) return true;
+    }
+    return false;
   };
 
   /* 抬头「摊成整页」钮（2026-12-01，用户：「全屏的按钮没有任何设计，一个莫名其妙的方框」）。
@@ -13486,15 +13543,30 @@
 
   /* ---------- TA 的日常（寻踪，照 mochi 的 checkin 设计） ----------
      日常是**联系人自己的**，不是我写的：三组字卡（在哪里／在做什么／想对你说）
-     各抽一条拼成一条日常；refresh 换一条新的，旧的落历史账（data.dailylife[cid].log）。
+     从有卡的类别里随机抽 1~3 类拼一条日常（2027-01-02 起不必三类齐）；
+     refresh 换一条新的，旧的落历史账（data.dailylife[cid].log）。
      字卡三路：系统预设（XZ.DL_DEF，公用）＋ 我添的公用 ＋ 我添的专属
      （后两路在 data.dlLib，按书/类/组收着），抽取时合并、按原文去重——
      mochi #855「预设＋我的添加合并抽取」同一条口径。
      到点自动更新：cur.nextAt（上次更新 + dlGapMin~dlGapMax 分钟随机，出厂 2~6h）过了就换一条，
      且有概率（dlPushPct，出厂 40%）往聊天里推一句「更新了一条日程」——钟挂在 app.js 的 30 秒一拍里。 */
   XZ.DL_PUSH_PCT = 20;
+  /* 日程形态（2027-01-02 完整设计）：
+     用户口径「关于字卡库的【日程】，这个功能应该不一定每次触发时联系人都要发三条啊。没有做完整的设计。」
+     一条日程不再强制「在哪里／在做什么／想对你说」三类齐——它可以是 1~3 条文字
+     ＋可选配图，也可以是「聊天字卡」抽屉的一张整句，或三类全空时只带一张图。
+     形态权重与类别权重都收在这一处，dlGen 与回复设置只读它。 */
+  XZ.DL_FORM_DEF = 'random';
+  XZ.DL_FORMS = ['random', 'three', 'pair', 'single'];
+  XZ.DL_FORM_W = { three: 30, pair: 40, single: 30 };
+  XZ.DL_CAT_W = { place: 35, action: 40, msg: 25 };
+  XZ.dlFormOf = function (cid) {
+    var s = XZ.settingsOf(cid || XZ.contactId());
+    return XZ.DL_FORMS.indexOf(s.dlForm) >= 0 ? s.dlForm : XZ.DL_FORM_DEF;
+  };
   /* 日程自动更新按人可调（2026-12-18 补进回复设置）：区间 dlGapMin~dlGapMax 分钟（出厂 120~360），
-     播到聊天概率 dlPushPct（出厂 40）。面板写的是 settings.byCid[cid] 这三格，判定读的也是它。 */
+     播到聊天概率 dlPushPct（出厂 20）、每次抽几条 dlForm（出厂 random）。
+     面板写的是 settings.byCid[cid] 这几格，判定读的也是它。 */
   XZ.dlAutoCfg = function (cid) {
     cid = cid || XZ.contactId();
     var s = XZ.settingsOf(cid);
@@ -13507,7 +13579,7 @@
     var max = num(s.dlGapMax, 360, 1, 1440);
     if (max < min) max = min;
     var pct = num(s.dlPushPct, 20, 0, 100);
-    return { minMin: min, maxMin: max, pushPct: pct };
+    return { minMin: min, maxMin: max, pushPct: pct, form: XZ.dlFormOf(cid) };
   };
   function dlGapMs(cid) {
     var c = XZ.dlAutoCfg(cid);
@@ -13548,8 +13620,9 @@
      老档 data.dlCustom（按人一本的平铺句）在 load 里搬进专属「常用」组。
      页面读写只走下面这几个口，别自己翻 data.dlLib。 */
   XZ.DL_KINDS = ['place', 'action', 'msg', 'pic'];
-  /* 拼句只认这三类（三类各抽一条才拼得成日程）；pic 是【图片】分类（2026-12-07），
-     卡片存 idb: 钥匙，不参与拼句——只给日程配图（面板缩略图＋推送附图）用。 */
+  /* 文字三类；2027-01-02 起不再要求「三类各抽一条」——一次抽 1~3 类都算一条日程。
+     pic 是【图片】分类（2026-12-07），卡片存 idb: 钥匙，不参与拼句——给日程配图
+     （面板缩略图＋推送附图）用；三类文字全空时也能只带一张图。 */
   XZ.DL_CORE = ['place', 'action', 'msg'];
 
   function normDlGroup(g) {
@@ -13658,20 +13731,26 @@
     return dlChatPoolByBook(cid).map(function (e) { return e.card; });
   };
   XZ.dlPicPool = function (cid) { return XZ.dlPoolOf('pic', cid); };
-  /* 哪几类已经抽不出来了（2026-12-07 双抽屉口径）：
-     独立库抽屉开着＝三类各要有一条（拼句用）；聊天字卡抽屉开着＝聊天池有一条
-     （整句用）。任一条路走得通就返回空数组；两条都走不通才报缺——
-     只报「独立库抽屉开着」时缺的那几类，聊天池空不列类名（面板另行提示）。 */
+  /* 哪几类已经抽不出来了（2027-01-02 灵活形态口径）：
+     只在「整条日程完全抽不出」时才返回非空——独立库任一类有卡、或图片池有图
+     （只图）、或聊天字卡抽屉有整句，任一路走得通就是 []。全空时返回三类类名，
+     面板照这份明说「三类都没有可抽的卡」。某类空了不再整条拦下（dlEmptyKinds 给提示）。 */
   XZ.dlMissing = function (cid) {
     /* 群聊没有日程（2026-12-15）：三类都抽不出，别替群生成生活账。 */
-    if (XZ.isGroup && XZ.isGroup(cid || XZ.contactId())) return XZ.DL_CORE.slice();
+    var who = cid || XZ.contactId();
+    if (XZ.isGroup && XZ.isGroup(who)) return XZ.DL_CORE.slice();
     var src = XZ.dlSrcOf();
-    var chatOK = src.useChat && XZ.dlChatPool(cid).length > 0;
-    var coreMiss = src.useOwn
-      ? XZ.DL_CORE.filter(function (k) { return !XZ.dlPoolOf(k, cid).length; })
-      : XZ.DL_CORE.slice();
-    if (chatOK || (src.useOwn && !coreMiss.length)) return [];
-    return coreMiss;
+    var chatOK = src.useChat && XZ.dlChatPool(who).length > 0;
+    var ownText = src.useOwn && XZ.DL_CORE.some(function (k) { return XZ.dlPoolOf(k, who).length > 0; });
+    var ownPic = src.useOwn && (XZ.dlPicPool(who).length > 0 || libImgAutoPool(who).length > 0);
+    if (chatOK || ownText || ownPic) return [];
+    return XZ.DL_CORE.slice();
+  };
+  /* 独立库里现在没卡的类别（只用于面板提示，不拦生成）：
+     有卡的类别少就只从剩下的抽，缺的那一两类照实说，别让人以为整条坏了。 */
+  XZ.dlEmptyKinds = function (cid) {
+    var who = cid || XZ.contactId();
+    return XZ.DL_CORE.filter(function (k) { return !XZ.dlPoolOf(k, who).length; });
   };
   /* 往某一组添几句：行拆、去重（同书同类跨组去重，系统预设已有的也跳过）。
      gid 不给、组也不存在时自动建「常用」——页面空态直接添一句走的就是这支。 */
@@ -13879,11 +13958,51 @@
     }
     return false;
   };
-  /* 出一条新日程（2026-12-07 双抽屉口径；2026-12-08 起按「TA 取卡」三本占比掷）：
-     · 独立库抽屉＝三类各抽一条拼句（系统预设＋公用＋专属合并，按原文去重；
-       系统预设受总闸与逐句开关管：关掉的不进池，但原句还留着，随时可以打开）；
+  /* 独立库这次抽几条（2027-01-02）：有卡的类别数封顶，dlForm 选档；
+     random＝按 DL_FORM_W 在「三样／两样／单样」里掷（三类都有卡才出三样）。 */
+  function dlFormCount(cid, availN) {
+    if (availN <= 0) return 0;
+    var mode = XZ.dlFormOf(cid);
+    if (mode === 'single') return 1;
+    if (mode === 'pair') return Math.min(2, availN);
+    if (mode === 'three') return Math.min(3, availN);
+    var w = XZ.DL_FORM_W, opts = [];
+    if (availN >= 3) opts.push({ k: 3, w: w.three });
+    if (availN >= 2) opts.push({ k: 2, w: w.pair });
+    opts.push({ k: 1, w: w.single });
+    var sum = 0;
+    opts.forEach(function (o) { sum += o.w; });
+    var r = Math.random() * sum;
+    for (var i = 0; i < opts.length; i++) {
+      r -= opts[i].w;
+      if (r < 0) return opts[i].k;
+    }
+    return 1;
+  }
+  /* 从有卡的类别里挑 k 类：类别权重 DL_CAT_W（在做什么 > 在哪里 > 想对你说），
+     无放回抽完再按「在哪里 → 在做什么 → 想对你说」排回固定顺序。 */
+  function dlPickKinds(avail, k) {
+    var pool = avail.slice(), picked = [], w = XZ.DL_CAT_W;
+    if (k >= pool.length) return pool;
+    for (var i = 0; i < k; i++) {
+      var sum = 0;
+      pool.forEach(function (x) { sum += (w[x] || 1); });
+      var r = Math.random() * sum, at = 0;
+      for (var j = 0; j < pool.length; j++) {
+        r -= (w[pool[j]] || 1);
+        if (r < 0) { at = j; break; }
+      }
+      picked.push(pool.splice(at, 1)[0]);
+    }
+    return picked.sort(function (a, b) { return XZ.DL_CORE.indexOf(a) - XZ.DL_CORE.indexOf(b); });
+  }
+  /* 出一条新日程（2026-12-07 双抽屉口径；2026-12-08 起按「TA 取卡」三本占比掷；
+     2027-01-02 起不定每条三类齐——按形态从有卡的类别里抽 1~3 类）：
+     · 独立库抽屉＝从有卡的类别里掷形态（dlFormOf）与类别，1~3 条拼句
+       （系统预设＋公用＋专属合并，按原文去重；系统预设受总闸与逐句开关管）；
      · 聊天字卡抽屉＝一张卡当一整条日程（whole），不拆三类；
-     · 两只都开＝掷签选形式，某一路没货就走另一路。
+     · 两只都开＝掷签选形式，某一路没货就走另一路；
+     · 三类文字全空、只有图时可只图（这里返回空字，dlRefresh 补上 img）。
      cur＝旧条目（对象或旧签名的一句 place 原文），同一句尽量不连着抽。 */
   XZ.dlGen = function (cid, cur) {
     if (XZ.isGroup && XZ.isGroup(cid || XZ.contactId())) return { place: '', action: '', msg: '' };
@@ -13905,8 +14024,20 @@
         canWhole = true;
       }
     }
+    var pools = {}, avail = [];
+    if (src.useOwn) {
+      XZ.DL_CORE.forEach(function (k) {
+        var pool = dlPoolByBook(k, cid);
+        pools[k] = pool;
+        if (pool.length) avail.push(k);
+      });
+    }
+    var ownAny = avail.length > 0 || (src.useOwn && (dlPoolByBook('pic', cid).length > 0 || libImgAutoPool(cid).length > 0));
+    if (canWhole && (!ownAny || Math.random() < 0.5)) return { whole: whole };
+    var out = { place: '', action: '', msg: '' };
+    if (!avail.length) return out;
     var pick = function (kind) {
-      var pool = dlPoolByBook(kind, cid);
+      var pool = pools[kind] || [];
       var old = oldOf(kind);
       var cand = pool.filter(function (e) { return e.card !== old; });
       if (!cand.length) cand = pool;
@@ -13914,12 +14045,15 @@
       var we = pickBooked(cand, cid);
       return we ? we.card : cand[Math.floor(Math.random() * cand.length)].card;
     };
-    var place = src.useOwn ? pick('place') : '';
-    var action = src.useOwn ? pick('action') : '';
-    var msg = src.useOwn ? pick('msg') : '';
-    var canThree = src.useOwn && !!(place && action && msg);
-    if (canWhole && (!canThree || Math.random() < 0.5)) return { whole: whole };
-    return { place: place, action: action, msg: msg };
+    var kinds = dlPickKinds(avail, dlFormCount(cid, avail.length));
+    kinds.forEach(function (kind) { out[kind] = pick(kind); });
+    return out;
+  };
+  /* 一条日程压成一行（日记／电台／摘要共用）：整句优先，否则有哪几类写哪几类。 */
+  XZ.dlDigest = function (x) {
+    if (!x) return '';
+    if (x.whole) return String(x.whole);
+    return [x.place, x.action, x.msg].filter(function (s) { return !!s; }).join(' · ');
   };
   /* 这一位的当前日常（缺就现场生成一条，不落历史——落不落盘交给 refresh）。 */
   XZ.dlOf = function (cid) {
@@ -14028,7 +14162,8 @@
   };
   /* 换一条新的日常：落历史（封顶 400 条）＋排下一次自动更新（2~6h 随机）。
      say＝要不要往聊天里推一句（自动更新掷中才推；手动刷新是当着面换的，不推）。
-     三类里只要有一类抽不出卡，就不换：保留旧日程、钟往后排（空池面板会明说）。 */
+     2027-01-02 起不再要求三类都抽得出：只要还有任一文字类或有图，就能出一条
+     （部分／只图都行）；整条完全抽不出才不换，保留旧日程、钟往后排（面板会明说）。 */
   XZ.dlRefresh = function (cid, say) {
     var c = cid || XZ.contactId();
     if (XZ.isGroup && XZ.isGroup(c)) return { place: '', action: '', msg: '', t: 0, nextAt: 0 };
@@ -14074,9 +14209,16 @@
     var pushPct = XZ.dlAutoCfg(c).pushPct;
     if (XZ.DL_PUSH_PCT !== 20) pushPct = XZ.DL_PUSH_PCT;
     if (say && Math.random() * 100 < pushPct) {
+      /* 2027-01-02 灵活形态：这次抽到哪几类就写哪几类（顺序照日程三行：
+         在哪里／在做什么／想对你说）；只带图时明说；不再硬凑「在哪里，在做什么」。 */
       var sayTxt = cur.whole
         ? '更新了一条日程——「' + cur.whole + '」。'
-        : '更新了一条日程——「' + cur.place + '，' + cur.action + '」。';
+        : (function () {
+          var sp = [cur.place, cur.action, cur.msg].filter(function (x) { return !!x; });
+          return sp.length
+            ? '更新了一条日程——「' + sp.join('，') + '」。'
+            : '更新了一条日程——发来一张照片。';
+        })();
       /* 2026-12-27 用户口径：「日程里文字和图片没有合并到一个卡片消息里」——
          有配图就挂在这同一条 dl 消息上（dlImg 走本机 idb 钥匙，dlImgInline 走内联图），
          聊天页画成「文字＋小缩略图」一张卡，不再另推一条大图消息。 */

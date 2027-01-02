@@ -182,7 +182,7 @@ function getJSON(p) {
         ['复制', '引用', '多选'].every(t => g.texts.indexOf(t) >= 0) && g.texts.indexOf('撤回') < 0, JSON.stringify(g.texts));
     }
 
-    console.log('\n[1b] 我的消息（含撤回五项）：五列一行、宽度不越界');
+    console.log('\n[1b] 我的消息（含编辑与撤回五项）：五列一行、宽度不越界');
     await closeMenu();
     const myMid = await ev(`(function(){var a=XZ.chat().msgs;for(var i=a.length-1;i>=0;i--){if(a[i].text==='量具-长按菜单宫格第二行')return a[i].id;}return '';})()`);
     await longPress(`.msg[data-mid="${myMid}"] .msg-bubble`);
@@ -191,9 +191,10 @@ function getJSON(p) {
       var s=getComputedStyle(m),b=m.getBoundingClientRect();
       var its=[].slice.call(m.querySelectorAll('.mm-i'));
       return {cols:s.gridTemplateColumns.trim().split(/\\s+/).filter(Boolean).length,w:b.width,
-        left:b.left,right:b.right,vw:innerWidth,count:its.length};
+        left:b.left,right:b.right,vw:innerWidth,count:its.length,
+        texts:its.map(function(x){return x.textContent.trim();})};
     })()`);
-    ok('五项菜单＝五列且不越界', !!g5 && g5.count === 5 && g5.cols === 5 && g5.w <= 360 && g5.left >= 0 && g5.right <= g5.vw + 1, JSON.stringify(g5));
+    ok('五项菜单＝五列且不越界（编辑在列）', !!g5 && g5.count === 5 && g5.cols === 5 && g5.w <= 360 && g5.left >= 0 && g5.right <= g5.vw + 1 && g5.texts.indexOf('编辑') >= 0, JSON.stringify(g5));
     await closeMenu();
     await longPress(`.msg[data-mid="${mid}"] .msg-bubble`);
 
@@ -232,12 +233,13 @@ function getJSON(p) {
       var s=getComputedStyle(m),b=m.getBoundingClientRect();
       var its=[].slice.call(m.querySelectorAll('.mm-i'));
       return {cols:s.gridTemplateColumns.trim().split(/\\s+/).filter(Boolean).length,
+        count:its.length,
         left:b.left,right:b.right,top:b.top,bottom:b.bottom,w:b.width,vw:innerWidth,vh:innerHeight,
         maxLabelH:Math.max.apply(null,its.map(function(x){return x.querySelector('span').getBoundingClientRect().height}))};
     })()`);
     ok('窄屏菜单出现', !!n);
     if (n) {
-      ok('窄屏仍按项数收列（不空列）', n.cols === 4 && n.w <= 275, n.cols + '/' + n.w);
+      ok('窄屏仍按项数收列（不空列）', n.cols === Math.min(n.count, 5) && n.w <= 275, n.cols + '/' + n.w + ' n=' + n.count);
       ok('窄屏板不溢出左右', n.left >= 0 && n.right <= n.vw + 1, [n.left, n.right, n.vw].join('/'));
       ok('窄屏板不溢出上下', n.top >= 0 && n.bottom <= n.vh + 1, [n.top, n.bottom, n.vh].join('/'));
       ok('四字标签没折行', n.maxLabelH <= 18, String(n.maxLabelH));

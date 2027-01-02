@@ -165,12 +165,19 @@
       randUnit: 's',
       satMax: SAT_DEF,
       textMin: TEXT_MIN_DEF,
-      textMax: TEXT_MAX_DEF
+      textMax: TEXT_MAX_DEF,
+      /* 出题前那两个快捷限制（2027-01-02 用户：「提问功能无法在出题前勾选禁止联系人
+         触发更换题型」「这个也需要有在提问前勾选禁止联系人触发拒绝回答」）：
+         记本机偏好，下一张题卡按这一档带上；每张题卡自己也会记一份（ask.noChg/noRefuse）。 */
+      noChg: false,
+      noRefuse: false
     };
     try {
       var raw = JSON.parse(localStorage.getItem(PREF_KEY) || 'null');
       if (raw && typeof raw === 'object') {
         if (typeof raw.keep === 'boolean') p.keep = raw.keep;
+        if (typeof raw.noChg === 'boolean') p.noChg = raw.noChg;
+        if (typeof raw.noRefuse === 'boolean') p.noRefuse = raw.noRefuse;
         if (raw.delayMode === 'custom' || raw.delayMode === 'random') p.delayMode = raw.delayMode;
         if (raw.delayUnit === 'm' || raw.delayUnit === 's') p.delayUnit = raw.delayUnit;
         if (raw.randUnit === 'm' || raw.randUnit === 's') p.randUnit = raw.randUnit;
@@ -206,6 +213,26 @@
   XZ.askPrefMode = function (v) {
     pref.delayMode = v === 'custom' ? 'custom' : 'random';
     savePref();
+  };
+  /* 出题前这两个快捷勾选的读写口（提问设置页与量具共用；不直接碰 pref）。 */
+  XZ.askQuickPref = function () {
+    return { noChg: !!pref.noChg, noRefuse: !!pref.noRefuse };
+  };
+  XZ.askQuickSet = function (patch) {
+    var o = patch || {};
+    if (o.noChg !== undefined) pref.noChg = !!o.noChg;
+    if (o.noRefuse !== undefined) pref.noRefuse = !!o.noRefuse;
+    savePref();
+    /* 提问设置页改「新题默认」时，底下的出题面板若还摊着，这两枚勾选要当场跟上；
+       不然回到面板看着是旧值，发送又按旧勾选落旗子（2027-01-02 自查补）。 */
+    var p = document.querySelector('#askPanel');
+    if (p) {
+      var a = p.querySelector('#askNoChg');
+      if (a) a.checked = !!pref.noChg;
+      var b = p.querySelector('#askNoRefuse');
+      if (b) b.checked = !!pref.noRefuse;
+    }
+    return { noChg: !!pref.noChg, noRefuse: !!pref.noRefuse };
   };
 
   /* 这一题隔多久答：自定义＝就那个数（不抖）；随机＝区间里抽一个。
@@ -275,6 +302,7 @@
        口径与 TA 答我的那张对称：单选「你选了…」、多选「你勾了…」。 */
     if (a.by === 'ta') {
       if (a.status !== 'answered') return '等你回答';
+      if (a.myRefused) return '你拒绝了回答';
       if ((a.type || '') === 'text') {
         var tx = String(a.myText || '').trim();
         return tx ? '你写了「' + tx + '」' : '还没答';
@@ -297,6 +325,7 @@
       return xi >= 0 ? '你选了' + pickLabel(m, xi) : '还没答';
     }
     if (a.status !== 'answered') return '等你回答';
+    if (a.refused) return tw('TA 拒绝了回答');
     if (a.noAns) return tw('TA 没答上来');
     if (a.type === 'text') {
       var parts = a.parts || [];
@@ -482,10 +511,22 @@
     lo = Math.max(2, Math.min(lo, hi));
     return lo === hi ? String(hi) : lo + '~' + hi;
   }
+  /* TA 拒答（2027-01-02）：你发出的题到点该 TA 答的时候，先按 settings.byCid[cid].askRefusePct
+     掷一次；命中就拒答这张卡（卡面写「TA 拒绝了回答」）。出厂 2%（非常小概率），0＝从不；
+     题卡上勾了「禁止 TA 拒绝回答」（ask.noRefuse）的那一题不掷。 */
+  var ASK_REFUSE_PCT = 2;
+  function refusePct(cid) {
+    var s = XZ.settingsOf ? XZ.settingsOf(cid) : ((XZ.data && XZ.data.settings) || {});
+    var v = Number(s && s.askRefusePct);
+    if (!isFinite(v)) v = ASK_REFUSE_PCT;
+    return Math.max(0, Math.min(100, Math.round(v)));
+  }
   /* 把抽到的题型落到单题卡上（题面、选项、配图都留着；只在卡上记 fromType/changed）。
-     换成文字 / 单选时把多选题原来的最多可选数记在 fromMax，重新提问时能原样恢复。 */
+     换成文字 / 单选时把多选题原来的最多可选数记在 fromMax，重新提问时能原样恢复。
+     2027-01-02：题卡上勾了「禁止 TA 换题型」（ask.noChg）的那一题不换。 */
   function ansTypeApply(a, cid) {
     if (!a || (a.type !== 'choice' && a.type !== 'multi')) return a;
+    if (a.noChg) return a;
     var fromType = a.type;
     var fromMax = fromType === 'multi' ? (a.pickMax || 3) : null;
     var to = ansTypeRoll(cid, fromType);
@@ -745,6 +786,8 @@
     /* 答题换题型后仍按原题类型与上限进反问池（选项没删；2026-12-24）。 */
     var t = origTypeOf(a);
     if (a.status !== 'answered') return null;
+    /* 拒答不是答案（2027-01-02）：TA 拒答过的题不进反问池，也不当「答过的题」。 */
+    if (a.refused) return null;
     if (t !== 'text' && t !== 'sat' && optCount(a) < 2) return null;
     if (!poolText(m.text)) return null;
     return {
@@ -1269,6 +1312,24 @@
     reactTa(cid, m);
     return true;
   }
+  /* 我拒绝回答 TA 的反问卡（2027-01-02 用户：「并且联系人反问时，用户应该也可以点击拒绝回答」）。
+     与作答同一条单一生死：status 落 answered，卡上记 myRefused，卡面写「你拒绝了回答」。
+     TA 不再补一句 reactTa（那是答完才有的回应）。 */
+  function refuseAsk(cid, mid) {
+    cid = cid || XZ.contactId();
+    if (XZ.featOn && !XZ.featOn('ask', cid)) return false;
+    var ms = (XZ.chat(cid) || {}).msgs || [];
+    var m = null;
+    for (var i = ms.length - 1; i >= 0; i--) if (ms[i] && ms[i].id === mid) { m = ms[i]; break; }
+    if (!m || m.kind !== 'ask' || !m.ask) return false;
+    var a = m.ask;
+    if (a.by !== 'ta' || a.status !== 'waiting') return false;
+    a.myRefused = true;
+    a.status = 'answered';
+    delete textDrafts[m.id];
+    XZ.touch();
+    return true;
+  }
   /* 排序题反问卡：点一下按「第 1 名→最后」入列，再点一下撤掉；
      点「排好了」才落 answered。局部重画这一张卡，别整列表重渲。 */
   function repaintAsk(mid) {
@@ -1368,6 +1429,10 @@
         textMin: t === 'text' ? textRangeOf(it).min : null,
         textMax: t === 'text' ? textRangeOf(it).max : null,
         status: 'waiting',
+        /* 出题前的两条快捷限制（2027-01-02）：题库发到聊天 / 重新提问都按原题的旗子走；
+           原题没带就按本机出题面板那两枚默认。 */
+        noChg: it.noChg !== undefined ? !!it.noChg : !!pref.noChg,
+        noRefuse: it.noRefuse !== undefined ? !!it.noRefuse : !!pref.noRefuse,
         pickIdx: null,
         picksIdx: null,
         order: null,
@@ -1408,6 +1473,7 @@
     return pushAskFromItem(hit.cid || XZ.contactId(), {
       type: origTypeOf(a), text: m.text, opts: a.opts || [], max: origMaxOf(a),
       satMax: a.satMax, textMin: a.textMin, textMax: a.textMax,
+      noChg: a.noChg, noRefuse: a.noRefuse,
       optImgs: a.optImgs || [], imgs: a.imgs || []
     });
   }
@@ -1504,6 +1570,7 @@
         var t = m.ask.type || 'choice';
         if (t !== 'choice' && t !== 'multi' && t !== 'text' && t !== 'seq' && t !== 'sat') return;
         if (m.ask.status !== 'answered') return;
+        if (m.ask.refused) return;
         if (t !== 'text' && t !== 'sat' && optCount(m.ask) < 2) return;
         if (!String(m.text || '').trim()) return;
         if (allow) { delete m.ask.backOn; delete m.ask.noBack; }
@@ -1767,9 +1834,11 @@
      （侧边栏里那本用于联系人聊天时的字卡库）；
      追问：「也需要可以直接在历史记录里使用这个功能，因为之前没有这个功能，
      所以很多字卡没有存进去啊」——历史记录（单题、问卷逐题、整份问卷）共用这一本账。
-     单选题 / 多选题的选项就是答案；存进公用字卡（主字卡）组「题库答案」——
-     公用字卡所有联系人聊天时都抽得到，存完就是聊天可用的主字卡。
-     整题全存（optIdx 不给）或只存某几条（下标或下标数组）；同句由 XZ.addCards 去重。 */
+     存进公用字卡（主字卡）组「题库答案」——公用字卡所有联系人聊天时都抽得到，
+     存完就是聊天可用的主字卡；同句由 XZ.addCards 去重。
+     2027-01-02 用户：「【提问】功能，历史记录里的答案无法收入字卡库用作字卡，
+     要可以由用户自由选择」——历史记录里把一条/一题的答案摊成句子，逐句勾选再存：
+     选项（单选/多选/排序，含被答题改成文字的原题）＋ 文字题里的字卡/答句/自己写的话。 */
   var BANK_CARD_GROUP = '题库答案';
   /* 原题本来是单选/多选，被答题换题型改成文字题后 opts 仍留着（0.4.63）——
      存字卡按原题型认，别让历史里那种题漏掉；排序/评分/文字题不认。 */
@@ -1829,7 +1898,8 @@
   }
   function cardSaveToast(r) {
     if (!r || !r.ok) {
-      XZ.toast(r && r.why === 'type' ? '只有单选题、多选题的答案能存进字卡库'
+      XZ.toast(r && r.why === 'type' ? '这一题还没有能存成字卡的答案'
+        : r && r.why === 'none' ? '先勾选要存的答案'
         : r && r.why === 'empty' ? '这道题还没有答案'
         : '没存进去，再试一次');
       return;
@@ -1855,10 +1925,152 @@
     for (var i = 0; i < arr.length; i++) if (arr[i] && arr[i].id === mid) { hit = arr[i]; break; }
     return hit;
   }
-  /* 历史记录 → 字卡库：key 可为 m.id（单题，或整份问卷＝里面所有单选/多选答案）
-     或 m.id#qi（问卷里的某一题）；optIdx 可选，只存某几句。 */
+  /* ---------- 提问记录里的答案 → 字卡库：逐句可勾选（2027-01-02） ----------
+     把一条记录（key＝m.id 或 mid#qi）里所有能当字卡的文字摊平成候选句子：
+       · 选项：单选/多选/排序，含被答题换题型改成文字题后仍留着的原选项；
+         选中的那句标「TA 选的 / 你选的」，排序题标「第 N 名」；
+       · 文字题：TA 抽的字卡（parts）／TA 在问卷里答的那句；我问 TA 的反问就是我写的
+         那句，按换行和句末标点拆成一句一句。
+     句面按原文去重；存进公用主字卡组「题库答案」。 */
+  function splitCardLines(s) {
+    var raw = String(s == null ? '' : s).replace(/\r/g, '');
+    if (!raw.trim()) return [];
+    var out = [];
+    raw.split(/[\n]+|[。！？!?；;]+/).forEach(function (p) {
+      var t = poolText(p);
+      if (t && out.indexOf(t) < 0) out.push(t);
+    });
+    if (!out.length) { var w = poolText(raw); if (w) out.push(w); }
+    return out;
+  }
+  function histCardItemsOf(q, o) {
+    var out = [], seen = {};
+    function add(raw, tag) {
+      var t = poolText(raw);
+      if (!t || seen[t]) return;
+      seen[t] = 1;
+      out.push({ t: t, tag: tag || '' });
+    }
+    o = o || {};
+    var mine = !!o.mine;   /* 我是答题人（TA 问我的 / TA 出的问卷） */
+    var type = (q && q.type) || 'choice';
+    var opts = (q && Array.isArray(q.opts)) ? q.opts : [];
+    var picked = [];
+    function addPick(v) {
+      if (Array.isArray(v)) { v.forEach(addPick); return; }
+      var n = Number(v);
+      if (Number.isInteger(n) && n >= 0 && picked.indexOf(n) < 0) picked.push(n);
+    }
+    addPick(o.pickIdx); addPick(o.picksIdx);
+    var order = Array.isArray(o.order) ? o.order : [];
+    if (opts.length) {
+      opts.forEach(function (raw, i) {
+        var t = poolText(raw);
+        if (!t) return;
+        var tag = '选项';
+        var rk = order.indexOf(i);
+        if (rk >= 0) tag = '第 ' + (rk + 1) + ' 名';
+        else if (picked.indexOf(i) >= 0) {
+          tag = mine ? (type === 'multi' ? '你勾的' : '你选的')
+            : (type === 'multi' ? 'TA 勾的' : 'TA 选的');
+        }
+        add(t, tag);
+      });
+    }
+    if (type === 'text' || (q && q.changed === 'text')) {
+      if (mine) {
+        splitCardLines(o.myText || o.ansText || '').forEach(function (t) { add(t, '你写的'); });
+      } else if (Array.isArray(o.parts) && o.parts.length) {
+        o.parts.forEach(function (p) { add(p, 'TA 抽的字卡'); });
+      } else {
+        splitCardLines(o.ansText || '').forEach(function (t) { add(t, 'TA 答的'); });
+      }
+    }
+    return out;
+  }
+  function askCardOpts(a) {
+    return {
+      mine: !!(a && a.by === 'ta'),
+      pickIdx: a && a.pickIdx,
+      picksIdx: a && a.picksIdx,
+      order: a && a.order,
+      parts: a && a.parts,
+      myText: a && a.myText,
+      ansText: ''
+    };
+  }
+  function surveyCardOpts(q, ans, by) {
+    var a = (ans && typeof ans === 'object') ? ans : {};
+    return {
+      mine: !!by,
+      pickIdx: a.idx,
+      order: a.order,
+      parts: a.parts,
+      myText: a.text,
+      ansText: a.text
+    };
+  }
+  function histCardItems(cid, key) {
+    cid = cid || XZ.contactId();
+    var out = [], seen = {};
+    function merge(list) {
+      (list || []).forEach(function (it) {
+        if (seen[it.t]) return;
+        seen[it.t] = 1;
+        out.push({ t: it.t, tag: it.tag || '' });
+      });
+    }
+    var qk = splitQKey(key);
+    if (qk) {
+      var qm = cardMsgById(cid, qk.mid);
+      var qs = surveyOf(qm);
+      var q = qs && (qs.qs || [])[qk.qi];
+      if (!q) return null;
+      merge(histCardItemsOf(q, surveyCardOpts(q, (qs.answers || [])[qk.qi] || null, qs.by === 'ta')));
+      return out;
+    }
+    var m = cardMsgById(cid, key);
+    if (!m) return null;
+    var sv = surveyOf(m);
+    if (sv) {
+      (sv.qs || []).forEach(function (qq, i) {
+        merge(histCardItemsOf(qq, surveyCardOpts(qq, (sv.answers || [])[i] || null, sv.by === 'ta')));
+      });
+      return out;
+    }
+    var a = askOf(m);
+    if (!a) return null;
+    merge(histCardItemsOf(a, askCardOpts(a)));
+    return out;
+  }
+  /* texts 不给＝候选全存；给了＝只存这些（字符串句面或候选下标）。 */
+  function histSaveCards(cid, key, texts) {
+    cid = cid || XZ.contactId();
+    var items = histCardItems(cid, key);
+    if (!items) return { ok: false, why: 'bad' };
+    if (!items.length) return { ok: false, why: 'type' };
+    var picks = [];
+    if (texts === undefined || texts === null) {
+      items.forEach(function (it) { picks.push(it.t); });
+    } else {
+      var arr = Array.isArray(texts) ? texts : [texts];
+      arr.forEach(function (v) {
+        if (typeof v === 'number' && items[v]) picks.push(items[v].t);
+        else {
+          var s = poolText(v);
+          if (s) picks.push(s);
+        }
+      });
+    }
+    if (!picks.length) return { ok: false, why: 'none' };
+    return optsToCards(picks);
+  }
+  /* 历史记录 → 字卡库：key 可为 m.id（单题，或整份问卷＝里面所有答案）
+     或 m.id#qi（问卷里的某一题）；optIdx 给了＝只取原选项的下标（老口径），
+     不给＝全部能当字卡的候选句子（含文字答句）。 */
   function histToCards(cid, key, optIdx) {
     cid = cid || XZ.contactId();
+    if (optIdx === undefined || optIdx === null) return histSaveCards(cid, key);
     var qk = splitQKey(key);
     if (qk) {
       var qm = cardMsgById(cid, qk.mid);
@@ -2057,13 +2269,13 @@
     var a = askOf(m);
     if (!a) return '';
     var mine = a.by === 'ta';   /* TA 问我的（反问卡） */
-    var done = a.status === 'answered' && !a.noAns;
+    var done = a.status === 'answered' && !a.noAns && !a.refused && !a.myRefused;
     var multi = a.type === 'multi';
     var type = a.type || 'choice';
     var waiting = !a.status || a.status === 'waiting';
     var st = mine
-      ? (waiting ? '等你答' : (done ? '已答' : '没答'))
-      : (a.noAns ? '没抽到' : (done ? '已答' : '还在挑'));
+      ? (waiting ? '等你答' : (a.myRefused ? '已拒答' : (done ? '已答' : '没答')))
+      : (a.refused ? '拒答' : (a.noAns ? '没抽到' : (done ? '已答' : '还在挑')));
     /* 可点作答：只有 TA 的卡、还在等、且不是历史页里那份只读副本。 */
     var pickable = mine && waiting && !ro &&
       (type === 'choice' || type === 'multi' || type === 'seq' || type === 'sat');
@@ -2138,6 +2350,10 @@
         }
       } else if (mine && waiting) {
         html += '<div class="askc-note">去聊天里回答 TA</div>';
+      } else if (a.myRefused) {
+        html += '<div class="askc-slot empty"><span class="askc-draw-lbl">你拒绝了回答</span></div>';
+      } else if (a.refused) {
+        html += '<div class="askc-slot empty"><span class="askc-draw-lbl">TA 拒绝了回答</span></div>';
       } else if (waiting) {
         html += '<div class="askc-slot"><span class="askc-draw-lbl">TA 还在评分</span>' +
           '<span class="askc-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>';
@@ -2228,6 +2444,8 @@
         } else {
           html += '<div class="askc-note">去聊天里回答 TA</div>';
         }
+      } else if (a.myRefused) {
+        html += '<div class="askc-slot empty"><span class="askc-draw-lbl">你拒绝了回答</span></div>';
       } else if (done) {
         html += '<div class="askc-draw"><div class="askc-draw-hd">' +
           '<span class="askc-draw-lbl">你写的</span>' +
@@ -2250,6 +2468,10 @@
         html += '<div class="askc-slot"><span class="askc-draw-lbl">TA 还在挑</span>' +
           '<span class="askc-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>';
       }
+    } else if (a.refused) {
+      html += '<div class="askc-slot empty"><span class="askc-draw-lbl">TA 拒绝了回答</span></div>';
+    } else if (a.myRefused) {
+      html += '<div class="askc-slot empty"><span class="askc-draw-lbl">你拒绝了回答</span></div>';
     } else if (a.noAns) {
       html += '<div class="askc-slot empty"><span class="askc-draw-lbl">这次没抽出来</span></div>';
     } else if (seqOd) {
@@ -2313,6 +2535,12 @@
         ? '你排好了 ' + seqOd.length + ' 张'
         : 'TA 排的序 · ' + seqOd.length + ' 张都摆好了') + '</div>';
     }
+    /* 2027-01-02 用户：「并且联系人反问时，用户应该也可以点击拒绝回答」。
+       TA 的题卡还在等我答时给一枚「拒绝回答」；点了落 myRefused，卡面写「你拒绝了回答」。 */
+    if (mine && waiting && !ro) {
+      html += '<div class="askc-refuse-row">' +
+        '<button type="button" class="askc-refuse" data-ask-refuse="' + XZ.esc(m.id) + '">拒绝回答</button></div>';
+    }
     return html + '</div>';
   }
 
@@ -2336,9 +2564,44 @@
     var a = askOf(m);
     if (!a || a.status !== 'waiting') return;
     if (a.by === 'ta') return;   /* TA 问我的卡等我答，不走 TA 的作答链 */
+    var jc = cid || XZ.contactId();
+    /* TA 拒答（2027-01-02）：先掷这一下，中了就整张卡拒答、不改题型也不抽答案。
+       题卡上勾了「禁止 TA 拒绝回答」（ask.noRefuse）的那一题不掷。
+       自动化量具里默认不掷（与 maybeEchoBack 同一条口径），量具要量这条链时置
+       window.__xzAskRefuseForce = true。 */
+    var wdRef = typeof navigator !== 'undefined' && navigator.webdriver && !window.__xzAskRefuseForce;
+    var rp = refusePct(jc);
+    if (!a.noRefuse && rp > 0 && !wdRef && Math.random() * 100 < rp) {
+      a.status = 'answered';
+      a.refused = true;
+      a.noAns = false;
+      if (XZ.cxMarkAnswered) XZ.cxMarkAnswered(jc, m);
+      XZ.touch();
+      if (XZ.view === 'chuanxun') {
+        XZ.notifyFor('chuanxun', {
+          title: XZ.contactName(jc),
+          body: tw('TA 拒绝了回答'),
+          src: 'ask',
+          uid: 'ask:' + jc,
+          cid: jc,
+          action: function () { XZ.notify.openChat(jc); }
+        });
+      } else {
+        XZ.notify.send({
+          title: XZ.contactName(jc),
+          body: tw('TA 拒绝了回答'),
+          src: 'ask',
+          uid: 'ask:' + jc,
+          cid: jc,
+          action: function () { XZ.notify.openChat(jc); }
+        });
+      }
+      return;
+    }
     /* 答题时换题型（2026-12-24）：你发的单选题 / 多选题，TA 作答前按概率换成
-       文字题 / 多选 / 单选来答；换过就在卡上记 fromType/changed。 */
-    ansTypeApply(a, cid || XZ.contactId());
+       文字题 / 多选 / 单选来答；换过就在卡上记 fromType/changed。
+       题卡勾了「禁止 TA 换题型」（ask.noChg）的那一题由 ansTypeApply 直接跳过。 */
+    ansTypeApply(a, jc);
     a.status = 'answered';
 
     if (a.type === 'text') {
@@ -2399,11 +2662,10 @@
 
     /* 题卡答复也是这一位的一次真实回复：先结清聊天页还在等的普通回复轮，
        否则会出现「答案已显示 → 对方已读不回 → 又补一句普通气泡」。 */
-    if (XZ.cxMarkAnswered) XZ.cxMarkAnswered(cid || XZ.contactId(), m);
+    if (XZ.cxMarkAnswered) XZ.cxMarkAnswered(jc, m);
     /* 反问（2026-12-04）：答完这一题，按概率把一道题问回来。
        第六轮起先掷「出一份问卷」，没中再掷单题；两个都守一次只挂一张。
        放在「结清回复轮」之后、通知之前——同一拍里连人带卡一起落，刷新也不会只丢一半。 */
-    var jc = cid || XZ.contactId();
     var backSurvey = maybeAskSurvey(jc, 'ask');
     var back = backSurvey ? null : maybeAskBack(jc, m);
     XZ.touch();
@@ -2487,6 +2749,156 @@
     /* 面板顶上那枚调高把手住在聊天页（不在面板 innerHTML 里），
        这里收面板得喊一声，别让把手孤零零留在底栏上。 */
     try { document.dispatchEvent(new Event('xz:panel-hidden')); } catch (e) {}
+  }
+
+  /* ---------------- 提问设置（独立【设置】页，2027-01-02） ----------------
+     用户：「提问功能没有设计一个单独的【设置】按钮和里面的功能」「相关概率要显示在设置里」。
+     一页集中显示并按当前联系人写入所有提问概率（与提问记录页「设置」、回复设置「TA 反问我」
+     写同一格）：
+       · TA 拒答概率（askRefusePct，出厂 2%）；
+       · 答题换题型（askAnsTypes）与四格概率；
+       · 反问换题型（askTypes）与三格概率；
+       · TA 反问我（askBackPct / 问卷 / 发出时 / 闲聊时）；
+       · 新题默认两枚限制（本机 pref，出题面板那两枚快捷勾选）。 */
+  function openSettings() {
+    var cid = XZ.contactId();
+    var rp = refusePct(cid);
+    var ac = ansTypesCfg(cid);
+    var tc = typesCfg(cid);
+    var qp = XZ.askQuickPref();
+    function pctRow(id, label, sub, val) {
+      return '<div class="row"><span class="k">' + label + '<small>' + sub + '</small></span>' +
+        '<div class="num"><input class="input" id="' + id + '" type="number" min="0" max="100" inputmode="numeric" value="' + val + '"><span>%</span></div></div>';
+    }
+    function swRow(id, label, sub, on) {
+      return '<div class="row"><span class="k">' + label + '<small>' + sub + '</small></span>' +
+        '<input type="checkbox" class="sw" id="' + id + '" role="switch" aria-label="' + label + '"' +
+        (on ? ' checked' : '') + '></div>';
+    }
+    var body =
+      '<div class="ask-set">' +
+      '<p class="hint">这一页管「提问」的全部概率，按当前这位联系人各记一份；0＝从不。</p>' +
+      '<div class="ask-set-h">拒绝回答</div>' +
+      pctRow('askSetRefusePct', 'TA 拒答概率', '到点该 TA 答的时候先掷一次；非常小概率，0＝从不拒答', rp) +
+      '<p class="hint">出厂 2%。在出题面板勾上「禁止 TA 拒绝回答」，那一题就不掷。</p>' +
+      '<div class="ask-set-h">答题换题型（你问 TA）</div>' +
+      swRow('askSetAnsTypeOn', '答题时换题型', '你发单选 / 多选题时，TA 作答前按概率换个题型答', ac.on) +
+      pctRow('askSetAnsTypeMulti', '单选→多选', '单选题被 TA 改多选作答的概率', ac.multi) +
+      pctRow('askSetAnsTypeSingle', '多选→单选', '多选题被 TA 收成单选作答的概率', ac.single) +
+      pctRow('askSetAnsTypeText', '改成文字', '被 TA 改成文字题作答的概率', ac.text) +
+      pctRow('askSetAnsTypeSat', '改成评分', '被 TA 改成评分题作答的概率', ac.sat) +
+      '<p class="hint">在出题面板勾上「禁止 TA 换题型」，那一题就不换。</p>' +
+      '<div class="ask-set-h">反问换题型（TA 问你）</div>' +
+      swRow('askSetTypesOn', '反问时换题型', '每题被 TA 问回来时，可按概率换个问法', tc.on) +
+      pctRow('askSetTypeText', '改成文字', '被问回来时改成文字题的概率', tc.text) +
+      pctRow('askSetTypeSat', '改成评分', '被问回来时改成评分题的概率', tc.sat) +
+      pctRow('askSetTypeSingle', '多选收成单选', '文字未命中时多选收成单选的优先', tc.single) +
+      '<div class="ask-set-h">TA 反问我（概率）</div>' +
+      pctRow('askSetBackPct', '答完题', 'TA 答完你的题后掷一次', backPct(cid)) +
+      pctRow('askSetSurveyPct', '问卷', '答完抽一份 2~4 题的卷', surveyPct(cid)) +
+      pctRow('askSetEchoPct', '发出时', '你发出提问时当场掷一次', echoPct(cid)) +
+      pctRow('askSetChatPct', '闲聊时', 'TA 正常回完一句时掷一次', chatBackPct(cid)) +
+      '<p class="hint">「TA 反问我」总开关与每题可反问的勾选在提问记录页与回复设置里；这里只调概率。</p>' +
+      '<div class="ask-set-h">新题默认（出题面板）</div>' +
+      swRow('askSetNoChg', '禁止 TA 换题型', '新出的题默认带上这枚限制', qp.noChg) +
+      swRow('askSetNoRefuse', '禁止 TA 拒绝回答', '新出的题默认不让 TA 拒答', qp.noRefuse) +
+      '<p class="hint">这两枚只是出题面板那两个快捷勾选的默认档，每张题卡也会带上出题时勾的那一档。</p>' +
+      '</div>';
+    XZ.sheet('提问设置 · ' + XZ.contactName(), body, function (bd) {
+      function bindPct(id, get, set) {
+        var el = bd.querySelector('#' + id);
+        if (!el) return;
+        el.addEventListener('change', function () {
+          var v = set(el.value, cid);
+          el.value = v !== undefined ? v : get(cid);
+          if (id === 'askSetBackPct') paintAskSet();
+        });
+      }
+      function syncDisabled() {
+        var pac = bd.querySelector('#askSetAnsTypeOn');
+        var ac2 = ansTypesCfg(cid);
+        ['askSetAnsTypeMulti', 'askSetAnsTypeSingle', 'askSetAnsTypeText', 'askSetAnsTypeSat'].forEach(function (id) {
+          var el = bd.querySelector('#' + id);
+          if (el) el.disabled = !(pac ? !!pac.checked : ac2.on);
+        });
+        var ptc = bd.querySelector('#askSetTypesOn');
+        var tc2 = typesCfg(cid);
+        ['askSetTypeText', 'askSetTypeSat', 'askSetTypeSingle'].forEach(function (id) {
+          var el = bd.querySelector('#' + id);
+          if (el) el.disabled = !(ptc ? !!ptc.checked : tc2.on);
+        });
+      }
+      function paintAskSet() { syncDisabled(); }
+      bindPct('askSetRefusePct', XZ.askRefusePct, XZ.askRefuseSet);
+      bindPct('askSetAnsTypeMulti', function (c) { return ansTypesCfg(c).multi; }, function (v, c) {
+        var cur = ansTypesCfg(c);
+        var next = XZ.askAnsTypesSet(c, { on: cur.on, text: cur.text, sat: cur.sat, multi: v, single: cur.single });
+        return next.multi;
+      });
+      bindPct('askSetAnsTypeSingle', function (c) { return ansTypesCfg(c).single; }, function (v, c) {
+        var cur = ansTypesCfg(c);
+        var next = XZ.askAnsTypesSet(c, { on: cur.on, text: cur.text, sat: cur.sat, multi: cur.multi, single: v });
+        return next.single;
+      });
+      bindPct('askSetAnsTypeText', function (c) { return ansTypesCfg(c).text; }, function (v, c) {
+        var cur = ansTypesCfg(c);
+        var next = XZ.askAnsTypesSet(c, { on: cur.on, text: v, sat: cur.sat, multi: cur.multi, single: cur.single });
+        return next.text;
+      });
+      bindPct('askSetAnsTypeSat', function (c) { return ansTypesCfg(c).sat; }, function (v, c) {
+        var cur = ansTypesCfg(c);
+        var next = XZ.askAnsTypesSet(c, { on: cur.on, text: cur.text, sat: v, multi: cur.multi, single: cur.single });
+        return next.sat;
+      });
+      bindPct('askSetTypeText', function (c) { return typesCfg(c).text; }, function (v, c) {
+        var cur = typesCfg(c);
+        var next = XZ.askTypesSet(c, { on: cur.on, text: v, sat: cur.sat, single: cur.single });
+        return next.text;
+      });
+      bindPct('askSetTypeSat', function (c) { return typesCfg(c).sat; }, function (v, c) {
+        var cur = typesCfg(c);
+        var next = XZ.askTypesSet(c, { on: cur.on, text: cur.text, sat: v, single: cur.single });
+        return next.sat;
+      });
+      bindPct('askSetTypeSingle', function (c) { return typesCfg(c).single; }, function (v, c) {
+        var cur = typesCfg(c);
+        var next = XZ.askTypesSet(c, { on: cur.on, text: cur.text, sat: cur.sat, single: v });
+        return next.single;
+      });
+      bindPct('askSetBackPct', XZ.askBackPct, XZ.askBackSet);
+      bindPct('askSetSurveyPct', XZ.askSurveyPct, XZ.askSurveySet);
+      bindPct('askSetEchoPct', XZ.askEchoPct, XZ.askEchoSet);
+      bindPct('askSetChatPct', XZ.askChatPct, XZ.askChatSet);
+      var ansOn = bd.querySelector('#askSetAnsTypeOn');
+      if (ansOn) {
+        ansOn.addEventListener('change', function () {
+          var cur = ansTypesCfg(cid);
+          XZ.askAnsTypesSet(cid, { on: !!ansOn.checked, text: cur.text, sat: cur.sat, multi: cur.multi, single: cur.single });
+          paintAskSet();
+        });
+      }
+      var typesOn = bd.querySelector('#askSetTypesOn');
+      if (typesOn) {
+        typesOn.addEventListener('change', function () {
+          var cur = typesCfg(cid);
+          XZ.askTypesSet(cid, { on: !!typesOn.checked, text: cur.text, sat: cur.sat, single: cur.single });
+          paintAskSet();
+        });
+      }
+      var noChgSw = bd.querySelector('#askSetNoChg');
+      if (noChgSw) {
+        noChgSw.addEventListener('change', function () {
+          XZ.askQuickSet({ noChg: !!noChgSw.checked });
+        });
+      }
+      var noRefSw = bd.querySelector('#askSetNoRefuse');
+      if (noRefSw) {
+        noRefSw.addEventListener('change', function () {
+          XZ.askQuickSet({ noRefuse: !!noRefSw.checked });
+        });
+      }
+      paintAskSet();
+    });
   }
 
   function open() {
@@ -2630,6 +3042,22 @@
       '<p class="hint" id="askDelayTip"></p>' +
       '</section>' +
 
+      /* 卷末脚注前：作答限制（2027-01-02 用户要求在出题前能勾选禁止 TA 换题型 / 拒答）。
+         两个快捷开关记本机偏好（跟着下一张题卡带上），每张题卡也各记一份。 */
+      '<div class="ask-limits" id="askLimits">' +
+      '<div class="ask-limits-h"><span class="ask-star">※</span><b>作答限制</b><em>只对这一题生效</em></div>' +
+      '<label class="ask-limit">' +
+      '<span class="k">禁止 TA 换题型<small>答题时不按概率把单选 / 多选改成别的题型</small></span>' +
+      '<input type="checkbox" class="sw" id="askNoChg" role="switch" aria-label="禁止 TA 换题型"' +
+      (pref.noChg ? ' checked' : '') + '>' +
+      '</label>' +
+      '<label class="ask-limit">' +
+      '<span class="k">禁止 TA 拒绝回答<small>不让 TA 用拒答概率跳过这一题</small></span>' +
+      '<input type="checkbox" class="sw" id="askNoRefuse" role="switch" aria-label="禁止 TA 拒绝回答"' +
+      (pref.noRefuse ? ' checked' : '') + '>' +
+      '</label>' +
+      '</div>' +
+
       /* 卷末脚注：重复提问。它管的是「这一发发完之后」，不是卷面上的内容，
          所以不占编号，做成一道细线下面的 ※ 注（跟真的卷子一样） */
       '<div class="ask-note">' +
@@ -2655,6 +3083,7 @@
     panel.innerHTML =
       '<div class="stk-hd">' +
       '<span class="stk-t">提问 · ' + XZ.esc(XZ.contactName()) + '</span>' +
+      '<button class="stk-mng" type="button" data-act="ask-set">设置</button>' +
       '<button class="stk-mng" type="button" data-act="ask-survey">问卷</button>' +
       '<button class="stk-mng" type="button" data-act="ask-hist">历史</button>' +
       '<button class="stk-x" type="button" data-act="ask-close">收起</button>' +
@@ -2664,6 +3093,7 @@
     panel.hidden = false;
     panel.querySelector('[data-act="ask-close"]').addEventListener('click', closePanel);
     panel.querySelector('[data-act="ask-hist"]').addEventListener('click', openHistory);
+    panel.querySelector('[data-act="ask-set"]').addEventListener('click', openSettings);
     /* 批量问卷（2026-12-04）：从单题卷头部进去，两边各管各的草稿，互不改写 */
     panel.querySelector('[data-act="ask-survey"]').addEventListener('click', function () {
       closePanel();
@@ -3096,6 +3526,21 @@
         pref.keep = !!this.checked;
         savePref();
       });
+      /* 作答限制两枚快捷开关（2027-01-02）：即点即记本机，下一发按这一档带上。 */
+      var noChgEl = bd.querySelector('#askNoChg');
+      var noRefuseEl = bd.querySelector('#askNoRefuse');
+      if (noChgEl) {
+        noChgEl.addEventListener('change', function () {
+          pref.noChg = !!this.checked;
+          savePref();
+        });
+      }
+      if (noRefuseEl) {
+        noRefuseEl.addEventListener('change', function () {
+          pref.noRefuse = !!this.checked;
+          savePref();
+        });
+      }
 
       /* ---- 配图 ----
          题目配图 / 答案配图共用一段逻辑：选一张 → 进本机 IndexedDB → 缩略图进条子。
@@ -3374,6 +3819,9 @@
             satMax: type === 'sat' ? pref.satMax : null,
             textMin: type === 'text' ? pref.textMin : null,
             textMax: type === 'text' ? pref.textMax : null,
+            /* 出题前勾的两条限制（2027-01-02）：跟着这张题卡走，导出来也还在。 */
+            noChg: !!(noChgEl ? noChgEl.checked : pref.noChg),
+            noRefuse: !!(noRefuseEl ? noRefuseEl.checked : pref.noRefuse),
             status: 'waiting',
             pickIdx: null,
             picksIdx: null,
@@ -3559,7 +4007,9 @@
       picksIdx: Array.isArray(a.picksIdx) ? a.picksIdx.slice() : null,
       order: Array.isArray(a.order) ? a.order.slice() : null,
       parts: Array.isArray(a.parts) ? a.parts.slice() : null,
-      noAns: !!a.noAns
+      noAns: !!a.noAns,
+      refused: !!a.refused,
+      myRefused: !!a.myRefused
     };
   }
   function histRecordOf(cid, m) {
@@ -3583,6 +4033,10 @@
         textMin: a.type === 'text' ? textRangeOf(a).min : null,
         textMax: a.type === 'text' ? textRangeOf(a).max : null,
         status: a.status || '',
+        noChg: !!a.noChg,
+        noRefuse: !!a.noRefuse,
+        refused: !!a.refused,
+        myRefused: !!a.myRefused,
         answer: answerOf(a),
         answerText: ansText(m),
         imgs: mediaKeys(a.imgs),
@@ -3772,6 +4226,9 @@
     /* 「⋯」那排批量动作开着没有：进入选择态时先收起来（选择条自己有全选/清空/完成），
        退出时按这个记下的状态还回去。 */
     var histMoreOpen = false;
+    /* 存字卡选句面板（2027-01-02）：cardOpen[key] 摊开没有；
+       cardSel[key][i] 这一句勾没勾（缺省＝勾上）。 */
+    var cardOpen = {}, cardSel = {};
 
     function pendToast(p) {
       return p && p.kind === 'survey'
@@ -3967,6 +4424,7 @@
       if (!a || a.by === 'ta' || m.from === 'ta') return false;
       if (bankedAsk(cid, m)) return false;
       if (a.status !== 'answered' || !String(m.text || '').trim()) return false;
+      if (a.refused) return false;   /* 拒答的不是答案（2027-01-02） */
       var t = a.type || 'choice';
       if (t === 'text') return true;   /* 文字题也能反问：卡里写一句（第四轮） */
       if (t === 'sat') return true;    /* 评分也能反问：卡里点一格 */
@@ -4037,6 +4495,50 @@
       /* 按题型筛时直接摊开：用户点「多选」就是想看每一道多选，不是看一排收着的卷。 */
       if (filter === 'choice' || filter === 'multi' || filter === 'text' || filter === 'seq' || filter === 'sat') return true;
       return !!String(query || '').trim() && matchesGroup(m);
+    }
+
+    /* 「存字卡」选句面板（2027-01-02）：把这一条/这一题能当字卡的文字逐条列出来，
+       默认全勾，用户自由取消/勾选后点「存入字卡库」一次存进去。 */
+    function cardPickHTML(key, items) {
+      if (!cardOpen[key] || !items || !items.length) return '';
+      var sel = cardSel[key] || {};
+      var onN = 0;
+      var rows = items.map(function (it, i) {
+        var on = sel[i] !== false;
+        if (on) onN++;
+        return '<label class="askh-cardpick-i' + (on ? ' on' : '') + '">' +
+          '<input type="checkbox" data-hcardpick="' + XZ.esc(key) + '" data-hi="' + i + '"' +
+          (on ? ' checked' : '') + '>' +
+          '<span class="askh-cardpick-t">' + XZ.esc(it.t) + '</span>' +
+          (it.tag ? '<em class="askh-cardpick-tag">' + XZ.esc(it.tag) + '</em>' : '') +
+          '</label>';
+      }).join('');
+      return '<div class="askh-cardpick" data-hcardbox="' + XZ.esc(key) + '">' +
+        '<div class="askh-cardpick-hd">勾选要存进字卡库的句子</div>' +
+        '<div class="askh-cardpick-list">' + rows + '</div>' +
+        '<div class="askh-cardpick-ft">' +
+        '<button type="button" class="askh-bank-b" data-hcardall="' + XZ.esc(key) + '">全选</button>' +
+        '<button type="button" class="askh-bank-b" data-hcardnone="' + XZ.esc(key) + '">清空</button>' +
+        '<button type="button" class="askh-bank-b askh-cardpick-save" data-hcardsave="' + XZ.esc(key) + '">存入字卡库（' + onN + '）</button>' +
+        '</div></div>';
+    }
+    /* 勾选变动后只就地同步这一块（不整表重画，免得列表跳回顶上）。 */
+    function syncCardPick(box) {
+      if (!box) return;
+      var key = box.getAttribute('data-hcardbox');
+      var sel = cardSel[key] || {};
+      var onN = 0;
+      box.querySelectorAll('input[data-hcardpick]').forEach(function (cb) {
+        var hi = Number(cb.getAttribute('data-hi'));
+        var on = !!cb.checked;
+        sel[hi] = on;
+        var lab = cb.closest('.askh-cardpick-i');
+        if (lab) lab.classList.toggle('on', on);
+        if (on) onN++;
+      });
+      cardSel[key] = sel;
+      var sv = box.querySelector('[data-hcardsave]');
+      if (sv) sv.textContent = '存入字卡库（' + onN + '）';
     }
 
     /* 历史里给问卷题画的「小卡」：只画这一题，不把整份卷重画一遍。 */
@@ -4126,6 +4628,7 @@
           ? sayHTML(key, q.backText || backSay(cid, q.text, !!q.backHe), !!q.backHe,
               used && used[key], !!q.backText)
           : '');
+      var cardItems = histCardItemsOf(q, surveyCardOpts(q, ans, by));
       return '<div class="dvhist-item dvhist-sub' + (on ? ' open' : '') +
         (picks[key] ? ' picked' : '') +
         (pick ? ' has-pick' : '') + (sel ? ' has-bankpick' : '') + '">' +
@@ -4141,10 +4644,12 @@
           '<div class="askh-acts">' +
           (by ? '' : '<button type="button" class="pbtn ghost" data-againq="' + XZ.esc(key) + '">再问一次</button>') +
           (banked ? '' : '<button type="button" class="pbtn ghost" data-bankfrom="' + XZ.esc(key) + '">收进题库</button>') +
-          (cardableItem(q) ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(key) + '">存字卡</button>' : '') +
+          (cardItems.length ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(key) + '">存字卡</button>' : '') +
           '<button type="button" class="pbtn ghost" data-goto="' + XZ.esc(m.id) + '">去聊天里看</button>' +
           '<button type="button" class="pbtn ghost askh-del" data-histdel="' + XZ.esc(key) + '">删掉这题</button>' +
-          '</div></div>' : '') +
+          '</div>' +
+          cardPickHTML(key, cardItems) +
+          '</div>' : '') +
         '</div>';
     }
 
@@ -4179,6 +4684,7 @@
         : (can
           ? sayHTML(m.id, backSayOf(cid, m), a && !!a.backHe, u, a && !!a.backText)
           : '');
+      var cardItems = a ? histCardItemsOf(a, askCardOpts(a)) : [];
       return '<div class="dvhist-item' + (on ? ' open' : '') +
         (waiting(m) ? ' is-wait' : '') +
         (picks[m.id] ? ' picked' : '') +
@@ -4202,10 +4708,12 @@
             ? ''
             : '<button type="button" class="pbtn ghost" data-again="' + XZ.esc(m.id) + '">再问一次</button>' +
               (banked ? '' : '<button type="button" class="pbtn ghost" data-bankfrom="' + XZ.esc(m.id) + '">收进题库</button>')) +
-          (cardableItem(a) ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(m.id) + '">存字卡</button>' : '') +
+          (cardItems.length ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(m.id) + '">存字卡</button>' : '') +
           '<button type="button" class="pbtn ghost" data-goto="' + XZ.esc(m.id) + '">去聊天里看</button>' +
           '<button type="button" class="pbtn ghost askh-del" data-histdel="' + XZ.esc(m.id) + '">删掉这条</button>' +
-          '</div></div>' : '') +
+          '</div>' +
+          cardPickHTML(m.id, cardItems) +
+          '</div>' : '') +
         '</div>';
     }
 
@@ -4237,6 +4745,15 @@
           '<input type="checkbox" data-bankpick="' + XZ.esc(m.id) + '"' +
           (picks[m.id] ? ' checked' : '') + ' aria-label="选中整份问卷"></label>'
         : '';
+      /* 整份问卷的候选句子：逐题摊平、按句面去重（与 histCardItems 同一套口径）。 */
+      var cardItems = [], cardSeen = {};
+      qs.forEach(function (q, i) {
+        histCardItemsOf(q, surveyCardOpts(q, (s.answers || [])[i] || null, by)).forEach(function (it) {
+          if (cardSeen[it.t]) return;
+          cardSeen[it.t] = 1;
+          cardItems.push(it);
+        });
+      });
       return '<div class="dvhist-item svygrp' + (on ? ' open' : '') +
         (s.status === 'done' ? '' : ' is-wait') + (picks[m.id] ? ' picked' : '') +
         (sel ? ' has-bankpick' : '') + '">' +
@@ -4253,10 +4770,11 @@
         (on ? '<div class="dvhist-detail askh-detail">' +
           histGroupSelect(m) +
           '<div class="askh-acts">' +
-          (qs.some(cardableItem) ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(m.id) + '">整份存字卡</button>' : '') +
+          (cardItems.length ? '<button type="button" class="pbtn ghost" data-histcard="' + XZ.esc(m.id) + '">整份存字卡</button>' : '') +
           (bankedN >= qs.length ? '' : '<button type="button" class="pbtn ghost" data-banksvy="' + XZ.esc(m.id) + '">整份收进题库</button>') +
           '<button type="button" class="pbtn ghost askh-del" data-histdel="' + XZ.esc(m.id) + '">删掉整份</button>' +
           '</div>' +
+          cardPickHTML(m.id, cardItems) +
           kids + '</div>' : '') +
         '</div>';
     }
@@ -4425,6 +4943,14 @@
       '<input id="askhChatPct" type="number" min="0" max="100" inputmode="numeric" aria-label="正常聊天回话时反问的概率">' +
       '<span>%</span></span>' +
       '<span class="askh-back-more-t">TA 正常回话时，有概率问回来</span>' +
+      '</div>' +
+      /* TA 拒答（2027-01-02）：到点该答你的题时按概率拒答，非常小概率；与独立「设置」页写同一格。 */
+      '<div class="askh-back-row">' +
+      '<span class="askh-back-lb">拒答</span>' +
+      '<span class="askh-back-pct">' +
+      '<input id="askhRefusePct" type="number" min="0" max="100" inputmode="numeric" aria-label="TA 拒答的概率">' +
+      '<span>%</span></span>' +
+      '<span class="askh-back-more-t">到点该答你的题时按概率拒答，非常小概率</span>' +
       '</div>' +
       '<div class="askh-back-row askh-back-types">' +
       '<span class="askh-back-lb">换题型</span>' +
@@ -4729,6 +5255,7 @@
       var surveyPctIn = bd.querySelector('#askhSurveyPct');
       var echoPctIn = bd.querySelector('#askhEchoPct');
       var chatPctIn = bd.querySelector('#askhChatPct');
+      var refusePctIn = bd.querySelector('#askhRefusePct');
       var typesOn = bd.querySelector('#askhTypesOn');
       var typeTextIn = bd.querySelector('#askhTypeText');
       var typeSatIn = bd.querySelector('#askhTypeSat');
@@ -4760,6 +5287,7 @@
         if (surveyPctIn) surveyPctIn.value = surveyPct(cid);
         if (echoPctIn) echoPctIn.value = echoPct(cid);
         if (chatPctIn) chatPctIn.value = chatBackPct(cid);
+        if (refusePctIn) refusePctIn.value = refusePct(cid);
         var tc = typesCfg(cid);
         if (typesOn) typesOn.checked = tc.on;
         if (typeTextIn) { typeTextIn.value = tc.text; typeTextIn.disabled = !tc.on; }
@@ -4852,6 +5380,12 @@
         if (chatPctIn) {
           chatPctIn.addEventListener('change', function () {
             XZ.askChatSet(chatPctIn.value, cid);
+            paintBackCfg();
+          });
+        }
+        if (refusePctIn) {
+          refusePctIn.addEventListener('change', function () {
+            XZ.askRefuseSet(refusePctIn.value, cid);
             paintBackCfg();
           });
         }
@@ -6107,11 +6641,61 @@
           return;
         }
 
-        /* 「存字卡」：历史记录里的单选/多选答案 → 字卡库（2026-12-24）。
-           单题按 m.id、问卷某题按 mid#qi、整份问卷按 m.id（把卷里所有单选/多选答案一起存）。 */
+        /* 「存字卡」：历史记录里的答案 → 字卡库（2026-12-24；2027-01-02 改成自由勾选）。
+           点一下摊开候选句子面板（默认全勾）；面板里勾/全选/清空后点「存入字卡库」。
+           单题按 m.id、问卷某题按 mid#qi、整份问卷按 m.id。 */
         var histCard = e.target.closest('[data-histcard]');
         if (histCard) {
-          cardSaveToast(histToCards(cid, histCard.getAttribute('data-histcard')));
+          var hck = histCard.getAttribute('data-histcard');
+          if (cardOpen[hck]) delete cardOpen[hck];
+          else { cardOpen[hck] = 1; cardSel[hck] = {}; }
+          paint();
+          return;
+        }
+        /* 选句面板：逐条勾选（就地同步，不整表重画）。 */
+        var hcardPick = e.target.closest('input[data-hcardpick]');
+        if (hcardPick) {
+          var hcpKey = hcardPick.getAttribute('data-hcardpick');
+          var hcpSel = cardSel[hcpKey] || {};
+          hcpSel[Number(hcardPick.getAttribute('data-hi'))] = !!hcardPick.checked;
+          cardSel[hcpKey] = hcpSel;
+          syncCardPick(hcardPick.closest('.askh-cardpick'));
+          return;
+        }
+        var hcardAll = e.target.closest('[data-hcardall]');
+        if (hcardAll) {
+          var hcaBox = hcardAll.closest('.askh-cardpick');
+          if (hcaBox) {
+            var hcaSel = cardSel[hcaBox.getAttribute('data-hcardbox')] = {};
+            hcaBox.querySelectorAll('input[data-hcardpick]').forEach(function (cb) {
+              cb.checked = true;
+              hcaSel[Number(cb.getAttribute('data-hi'))] = true;
+            });
+            syncCardPick(hcaBox);
+          }
+          return;
+        }
+        var hcardNone = e.target.closest('[data-hcardnone]');
+        if (hcardNone) {
+          var hcnBox = hcardNone.closest('.askh-cardpick');
+          if (hcnBox) {
+            hcnBox.querySelectorAll('input[data-hcardpick]').forEach(function (cb) { cb.checked = false; });
+            syncCardPick(hcnBox);
+          }
+          return;
+        }
+        var hcardSave = e.target.closest('[data-hcardsave]');
+        if (hcardSave) {
+          var hcsKey = hcardSave.getAttribute('data-hcardsave');
+          var hcsItems = histCardItems(cid, hcsKey) || [];
+          var hcsSel = cardSel[hcsKey] || {};
+          var hcsTexts = hcsItems.filter(function (it, i) { return hcsSel[i] !== false; })
+            .map(function (it) { return it.t; });
+          if (!hcsTexts.length) { XZ.toast('先勾一下要存的答案'); return; }
+          var hcsRes = histSaveCards(cid, hcsKey, hcsTexts);
+          cardSaveToast(hcsRes);
+          if (hcsRes && hcsRes.ok) { delete cardOpen[hcsKey]; delete cardSel[hcsKey]; }
+          paint();
           return;
         }
 
@@ -6181,6 +6765,21 @@
     }, { full: true });
   }
 
+  /* TA 拒答（2027-01-02）：概率按人落 settings.byCid[cid].askRefusePct（0~100，出厂 2）。 */
+  XZ.askRefusePct = function (cid) { return refusePct(cid || XZ.contactId()); };
+  XZ.askRefuseSet = function (v, cid) {
+    cid = cid || XZ.contactId();
+    var n = Number(v);
+    if (!isFinite(n)) n = ASK_REFUSE_PCT;
+    n = Math.max(0, Math.min(100, Math.round(n)));
+    if (XZ.settingSet) XZ.settingSet(cid, 'askRefusePct', n);
+    XZ.touch();
+    return n;
+  };
+  /* 我拒绝回答 TA 的反问卡：返回是否落账。 */
+  XZ.askRefuseAnswer = function (cid, mid) {
+    return refuseAsk(cid || XZ.contactId(), mid);
+  };
   /* 反问的外部读写口（提问记录页、回复设置行、量具共用）：
      · askBackPct(cid)            这一位的反问概率（0~100，出厂 15）
      · askBackSet(v, cid)         写这一位的概率（夹到 0~100，落盘）
@@ -6349,9 +6948,18 @@
   XZ.askBankToCards = function (cid, id, optIdx) {
     return bankToCards(cid || XZ.contactId(), id, optIdx);
   };
-  /* 提问记录（历史）里的单选/多选答案存入字卡库；key＝m.id 或 m.id#qi（整份问卷用 m.id）。 */
+  /* 提问记录（历史）里的答案存入字卡库；key＝m.id 或 m.id#qi（整份问卷用 m.id）。
+     optIdx 给下标＝老口径只取原选项；不给＝全部能当字卡的候选句子（含文字答句）。 */
   XZ.askHistToCards = function (cid, key, optIdx) {
     return histToCards(cid || XZ.contactId(), key, optIdx);
+  };
+  /* 历史记录里一条/一题能当字卡的候选句子：[{t:'句子', tag:'TA 选的/选项/…'}]。 */
+  XZ.askHistCardItems = function (cid, key) {
+    return histCardItems(cid || XZ.contactId(), key);
+  };
+  /* 自由勾选存字卡：texts 给选中的句子数组（不给＝全存）。 */
+  XZ.askHistCards = function (cid, key, texts) {
+    return histSaveCards(cid || XZ.contactId(), key, texts);
   };
   /* 共享题库：这一道给不给他问。cid 是**被授权的那位**，不是改题的人。 */
   XZ.askBankPerm = function (cid, id, on) { return bankPermSet(id, cid || XZ.contactId(), on); };
@@ -6404,6 +7012,7 @@
   XZ.Ask = {
     open: open,
     close: closePanel,
+    settings: openSettings,
     render: render,
     sweep: sweep,
     arm: arm,
@@ -6416,6 +7025,8 @@
     answer: answer,
     /* 文字题反问卡：写一句。 */
     answerText: answerText,
+    /* 拒绝回答 TA 的反问卡（2027-01-02）。 */
+    refuse: refuseAsk,
     /* 排序题反问卡：点选入列 / 重排 / 排好了。 */
     answerSeqToggle: answerSeqToggle,
     answerSeqClear: answerSeqClear,

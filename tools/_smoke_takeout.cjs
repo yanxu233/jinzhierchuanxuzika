@@ -670,7 +670,8 @@ const getJSON = (p, port) => new Promise((res, rej) => {
     ok('订单页抬头写「订单 · 名字」', hist.title.indexOf('订单 · ') === 0, hist.title);
     ok('订单页保留全屏钮', await ev(`!!document.querySelector('#takeoutPanel [data-act="wm-full"]')`));
     ok('两单都在记录里', hist.n === 2, 'n=' + hist.n);
-    ok('订单记录不再提供再来一单', hist.btns === 0, 'reorder=' + hist.btns);
+    /* 2027-01-02 口径解禁：每单给「照这单再点」，只回填同店购物车、不直接下单（反向行为守在 _smoke_shop_wm_round3 R3） */
+    ok('订单记录每单提供「照这单再点」', hist.btns === hist.n, 'reorder=' + hist.btns);
     const firstShop = await ev(`(XZ.data.takeout[XZ.contactId()]||[])[0].shop`);
     ok('最新那单在头上', hist.first === firstShop, hist.first + ' / ' + firstShop);
     ok('状态按时刻现算', hist.status === '接单中' || hist.status === '在路上' || hist.status === '已送到', hist.status);

@@ -20056,8 +20056,9 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
 .cxcs-x:hover{background:var(--tint);color:var(--text)}
 .cxcs-x svg{width:18px;height:18px}
 .cxcs-books{display:flex;align-items:flex-end;gap:3px;padding:0 18px;border-bottom:1px solid var(--edge-hair);flex:0 0 auto}
-.cxcs-books span{min-width:72px;padding:7px 12px 6px;text-align:center;border:1px solid var(--edge-line);border-bottom:0;border-radius:8px 8px 0 0;background:var(--paper-2);color:var(--text-3);font-size:11px;position:relative;top:1px;transition:.2s}
+.cxcs-books span{min-width:72px;padding:7px 12px 6px;text-align:center;border:1px solid var(--edge-line);border-bottom:0;border-radius:8px 8px 0 0;background:var(--paper-2);color:var(--text-3);font-size:11px;position:relative;top:1px;transition:.2s;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .cxcs-books span.on{background:var(--paper);border-color:var(--edge-strong);color:var(--text);font-weight:600;padding-bottom:7px}
+.cxcs-books span:active{background:var(--tint)}
 .cxcs-copy{height:22px;display:flex;align-items:center;justify-content:center;gap:4px;color:var(--text-3);font-size:11px;flex:0 0 auto}
 .cxcs-ellipsis{display:inline-block;width:14px;text-align:left;font-style:normal}
 .cxcs-ellipsis::after{content:"";display:inline-block;animation:cxcsEllipsis 1.4s steps(4,end) infinite}
@@ -20083,7 +20084,7 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
     var(--paper-2);
   box-shadow:0 1px 0 var(--edge-line),0 3px 0 -1px var(--paper-2),0 4px 0 var(--edge-line),0 11px 20px rgba(0,0,0,.11);
   transform:translate(-50%,-50%) rotate(calc((var(--i) - var(--mid)) * 6deg)) translateY(calc((var(--i) - var(--mid)) * (var(--i) - var(--mid)) * 2px));
-  transform-origin:50% 92%;transition:transform .45s cubic-bezier(.2,.8,.3,1),opacity .3s,filter .3s,box-shadow .3s;
+  transform-origin:50% 92%;transition:transform .45s cubic-bezier(.2,.8,.3,1),opacity .3s,filter .3s,box-shadow .3s;will-change:transform;
 }
 .cxcs-card::before{
   content:"";position:absolute;left:5px;top:0;bottom:0;width:8px;
@@ -20104,8 +20105,8 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
 .cxcs-lines i{display:block;height:4px;border-radius:999px;background:var(--edge-hair)}
 .cxcs-lines i:nth-child(2){width:82%}
 .cxcs-lines i:nth-child(3){width:58%}
-.cxcs-realtext{display:none;margin-top:10px;font-size:11px;line-height:1.55;color:var(--text-2);white-space:pre-wrap;overflow:hidden;-webkit-line-clamp:4;-webkit-box-orient:vertical}
-.cxcs-media{display:none;margin-top:10px;flex-direction:column;align-items:flex-start;gap:4px;color:var(--text-2);font-size:11px;line-height:1.45}
+.cxcs-realtext{display:-webkit-box;margin-top:10px;font-size:11px;line-height:1.55;color:var(--text-2);white-space:pre-wrap;overflow:hidden;word-break:break-word;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.cxcs-media{display:flex;margin-top:10px;flex-direction:column;align-items:flex-start;gap:4px;color:var(--text-2);font-size:11px;line-height:1.45}
 .cxcs-media img{width:54px;height:54px;object-fit:contain;border-radius:6px;background:var(--paper);border:1px solid var(--edge-hair)}
 .cxcs-media b{font-weight:600;color:var(--text)}
 .cxcs-media small{color:var(--text-3);font-size:10.5px}
@@ -20119,21 +20120,23 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
 .cxcs-seal{position:absolute;right:11px;bottom:10px;width:22px;height:22px;border:1px solid var(--text-3);border-radius:50%;display:grid;place-items:center;color:var(--text-3);font-size:10px;transform:rotate(-8deg);background:var(--paper-2)}
 .cx-cardsearch.is-searching .cxcs-card{animation:cxcsRiffle 1.25s ease-in-out infinite;animation-delay:calc(var(--i) * .09s)}
 @keyframes cxcsRiffle{
-  0%,100%{transform:translate(-50%,-50%) rotate(calc((var(--i) - var(--mid)) * 6deg)) translateY(calc((var(--i) - var(--mid)) * (var(--i) - var(--mid)) * 2px))}
-  35%{transform:translate(-50%,-58%) rotate(calc((var(--i) - var(--mid)) * 3deg)) translateY(-7px)}
-  65%{transform:translate(-50%,-45%) rotate(calc((var(--i) - var(--mid)) * 8deg)) translateY(3px)}
+  0%,100%{transform:translate(-50%,-50%) rotate(calc((var(--i) - var(--mid)) * 6deg)) translateY(calc((var(--i) - var(--mid)) * (var(--i) - var(--mid)) * 2px)) rotateY(0)}
+  35%{transform:translate(-50%,-58%) rotate(calc((var(--i) - var(--mid)) * 3deg)) translateY(-7px) rotateY(-16deg)}
+  65%{transform:translate(-50%,-45%) rotate(calc((var(--i) - var(--mid)) * 8deg)) translateY(3px) rotateY(12deg)}
 }
 .cx-cardsearch.is-hesitate .cxcs-card{animation:cxcsHesitate .68s ease-in-out;animation-delay:calc(var(--i) * .035s)}
 @keyframes cxcsHesitate{
-  0%,100%{transform:translate(-50%,-50%) rotate(calc((var(--i) - var(--mid)) * 6deg)) translateY(0)}
-  38%{transform:translate(-50%,-56%) rotate(calc((var(--i) - var(--mid)) * 10deg)) translateY(-5px)}
-  72%{transform:translate(-50%,-47%) rotate(calc((var(--i) - var(--mid)) * 3deg)) translateY(3px)}
+  0%,100%{transform:translate(-50%,-50%) rotate(calc((var(--i) - var(--mid)) * 6deg)) translateY(0) rotateY(0)}
+  38%{transform:translate(-50%,-56%) rotate(calc((var(--i) - var(--mid)) * 10deg)) translateY(-5px) rotateY(-12deg)}
+  72%{transform:translate(-50%,-47%) rotate(calc((var(--i) - var(--mid)) * 3deg)) translateY(3px) rotateY(8deg)}
 }
-.cx-cardsearch.is-stuck .cxcs-card[data-group="临时想起"]{animation:cxcsStuck .58s ease-in-out}
+/* 卡角粘住那句以前盯 data-group="临时想起"——那是假牌时代的组名，换真组以后
+   没有一张卡叫这个，动画从没演过。现在盯挑中的那张，粘住的正是它。 */
+.cx-cardsearch.is-stuck .cxcs-card[data-pick="1"]{animation:cxcsStuck .58s ease-in-out}
 @keyframes cxcsStuck{
-  0%,100%{transform:translate(-50%,-50%) rotate(calc((var(--i) - var(--mid)) * 6deg)) translateY(4px)}
-  35%{transform:translate(-50%,-54%) rotate(-10deg) translateY(-4px)}
-  65%{transform:translate(-50%,-49%) rotate(-3deg) translateY(1px)}
+  0%,100%{transform:translate(-50%,-50%) rotate(calc((var(--i) - var(--mid)) * 6deg)) translateY(4px) rotateY(0)}
+  35%{transform:translate(-50%,-54%) rotate(-10deg) translateY(-4px) rotateY(-18deg)}
+  65%{transform:translate(-50%,-49%) rotate(-3deg) translateY(1px) rotateY(10deg)}
 }
 /* 翻到别的分组（2026-12-06 用户「不会出现翻其他分组的动画」）：换书签时
    把那一本的组名铺上来，整摞牌翻一次进场。⚠ 这三条必须写在 .is-searching
@@ -20150,8 +20153,10 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
 .cx-cardsearch.is-picking .cxcs-card[data-pick="1"]{opacity:1;filter:none;transform:translate(-50%,-57%) rotate(-2deg) scale(1.06);z-index:8;box-shadow:0 2px 0 var(--edge-line),0 5px 0 -1px var(--paper-2),0 6px 0 var(--edge-line),0 18px 32px rgba(0,0,0,.18)}
 .cx-cardsearch.is-selected .cxcs-stage::before{opacity:0;transform:translate(-50%,-42%) rotate(-8deg) scale(.9)}
 .cx-cardsearch.is-selected .cxcs-card{opacity:0;transform:translate(-50%,20%) rotate(calc((var(--i) - var(--mid)) * 10deg)) scale(.86)}
-.cx-cardsearch.is-selected .cxcs-card[data-pick="1"]{opacity:1;transform:translate(-50%,-52%) rotate(1deg) scale(1.12);z-index:9}
-.cx-cardsearch.is-selected .cxcs-card[data-pick="1"] .cxcs-seal{background:var(--ink-fill);border-color:var(--ink-fill);color:var(--paper)}
+.cx-cardsearch.is-selected .cxcs-card[data-pick="1"]{opacity:1;transform:translate(-50%,-52%) rotate(1deg) scale(1.12);z-index:9;pointer-events:auto;cursor:pointer}
+/* 挑中那一下：红色小印「字」从 0.7 弹到 1.18 再落定，像真在卡上盖了一枚印。 */
+@keyframes cxcsSealPop{0%{transform:rotate(-8deg) scale(.7);opacity:.35}60%{transform:rotate(-8deg) scale(1.18)}100%{transform:rotate(-8deg) scale(1)}}
+.cx-cardsearch.is-selected .cxcs-card[data-pick="1"] .cxcs-seal{background:var(--ink-fill);border-color:var(--ink-fill);color:var(--paper);animation:cxcsSealPop .34s cubic-bezier(.2,.8,.3,1) both}
 .cx-cardsearch.is-sent .cxcs-card[data-pick="1"]{transform:translate(-66%,-205%) rotate(13deg) scale(.24);opacity:0;transition:transform .64s cubic-bezier(.28,.68,.2,1),opacity .56s;z-index:30}
 .cxcs-foot{flex:0 0 auto;padding:12px 20px 20px;border-top:1px solid var(--edge-hair);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--paper)}
 .cxcs-status{display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:12px}
@@ -20167,7 +20172,7 @@ html .cx .msg-bubble.dots i{display:block!important;visibility:visible!important
 /* 快档（回复只剩几秒）里翻本也要跟着短，别被上面那条 .9s 拖慢 */
 .cx-cardsearch.is-fast.is-bookflip .cxcs-card{animation-duration:.42s}
 @media (prefers-reduced-motion:reduce){
-  .cx-cardsearch.is-searching .cxcs-card,.cx-cardsearch.is-hesitate .cxcs-card,.cx-cardsearch.is-bookflip .cxcs-card{animation:none}
+  .cx-cardsearch.is-searching .cxcs-card,.cx-cardsearch.is-hesitate .cxcs-card,.cx-cardsearch.is-bookflip .cxcs-card,.cx-cardsearch.is-selected .cxcs-card[data-pick="1"] .cxcs-seal{animation:none}
   .cx-cardsearch-panel,.cx-cardsearch-mask,.cxcs-card{transition-duration:.01ms!important}
 }
 
@@ -36638,3 +36643,555 @@ html[data-theme="night"] .rd-mini{box-shadow:0 14px 32px -12px rgba(0,0,0,.65),i
    页顶两张同样式的卡：头像昵称库（avatarlib 口径）与气泡/背景随机换（looklib 口径）；
    第二张卡沿用 .dk-hero 样式，只补一点上下间距，别跟第一张粘在一起。 */
 .sheet-full #dkWrap > .dk-hero.dk-lookhero{margin-top:8px}
+
+/* ===================== v575 · 商场柜内角标 / 外卖店牌车内数 / 备注记忆 / 搜索空态推荐（2027-01-02） =====================
+   四处都是现有数据上的轻量显示，不动存档与购买流程，全部走全站语义色。 */
+/* ① 商场：礼物柜里已有件数（整页档右上角小胶囊，与「我的」分占对角；半屏档行内灰字） */
+.shop-panel .gi-stock{
+  position:absolute;top:8px;right:8px;margin:0;padding:2px 6px;border-radius:999px;
+  background:var(--paper);box-shadow:inset 0 0 0 1px var(--edge-line);
+  font-family:var(--f-mono);font-size:9.5px;font-weight:500;line-height:1.4;color:var(--text-2);
+  white-space:nowrap;letter-spacing:0;
+}
+.shop-panel .gift-item .gi-stock{
+  position:static;display:block;margin-top:1px;padding:0;border:0;box-shadow:none;background:none;
+  font-family:var(--f-sans);font-size:9px;letter-spacing:.04em;color:var(--text-4);
+}
+/* ② 商场搜索空态：常送的几件，仍落在 .gift-grid 内，点开走同一份详情 */
+.shop-empty-rec{margin-top:18px;width:100%;max-width:320px}
+.shop-empty-rec > span,.gf-recs > span,.wm-recs > span{
+  display:block;margin-bottom:8px;font-family:var(--f-sans);font-size:10.5px;color:var(--text-4);
+}
+.shop-empty-recs{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.shop-rec,.gf-rec{
+  appearance:none;cursor:pointer;display:inline-flex;align-items:center;gap:4px;
+  padding:5px 9px;border:1px solid var(--edge-hair);border-radius:999px;
+  background:var(--paper);color:var(--text-2);
+  font-family:var(--f-sans);font-size:11px;line-height:1.2;box-shadow:var(--shadow-1);
+}
+.shop-rec-art{display:inline-flex;font-size:14px;line-height:1}
+.gf-recs{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:2px 0 14px}
+.gf-recs > span{width:100%;margin-bottom:2px}
+@media (hover:hover){.shop-rec:hover,.gf-rec:hover{color:var(--text);border-color:var(--edge-line)}}
+/* ③ 外卖店牌：这家店购物车里已有几件（墨底白字小数字，多店切店不再漏单） */
+#takeoutPanel .wm-shop-cart,
+#takeoutPanel.wm-page .wm-shop-cart{
+  flex:0 0 auto;min-width:16px;height:16px;padding:0 4px;display:inline-grid;place-items:center;
+  border-radius:999px;background:var(--text);color:var(--bg);
+  font-family:var(--f-mono);font-size:9.5px;font-weight:600;line-height:1;
+}
+/* ④ 外卖按店上次备注：店头轻胶囊（结算页同款直接继承 .wm-picks button 样式） */
+#takeoutPanel .wm-lastnote,
+#takeoutPanel.wm-page .wm-lastnote{
+  align-self:flex-start;appearance:none;cursor:pointer;
+  margin-top:2px;padding:3px 8px;border:1px solid var(--edge-hair);border-radius:999px;
+  background:color-mix(in srgb,var(--paper) 88%,transparent);color:var(--text-2);
+  font-family:var(--f-sans);font-size:10px;font-weight:500;line-height:1.4;box-shadow:none;
+}
+@media (hover:hover){#takeoutPanel .wm-lastnote:hover,#takeoutPanel.wm-page .wm-lastnote:hover{color:var(--text);border-color:var(--edge-line)}}
+/* ⑤ 外卖搜索空态：常点的几道（点了只切店，不自动加车） */
+#takeoutPanel .wm-recs,
+#takeoutPanel.wm-page .wm-recs{margin:4px 0 14px}
+#takeoutPanel .wm-rec,
+#takeoutPanel.wm-page .wm-rec{
+  appearance:none;cursor:pointer;display:inline-flex;align-items:baseline;gap:5px;
+  padding:6px 10px;margin:0 5px 5px 0;border:1px solid var(--edge-hair);border-radius:999px;
+  background:var(--paper);color:var(--text-2);box-shadow:var(--shadow-1);
+  font-family:var(--f-sans);font-size:11px;line-height:1.3;
+}
+#takeoutPanel .wm-rec small,
+#takeoutPanel.wm-page .wm-rec small{font-size:9.5px;color:var(--text-4)}
+@media (hover:hover){#takeoutPanel .wm-rec:hover,#takeoutPanel.wm-page .wm-rec:hover{color:var(--text);border-color:var(--edge-line)}}
+
+/* ===================== v574 · 提问历史：答案自由勾选存入字卡库（2027-01-02） =====================
+   用户：「【提问】功能，历史记录里的答案无法收入字卡库用作字卡，要可以由用户自由选择」。
+   展开记录后点「存字卡」摊开候选句子面板（默认全勾），逐条勾/全选/清空再存，
+   文字题的字卡与答句、单选/多选/排序选项都在里面。 */
+.askh-cardpick{
+  margin:8px 0 0;padding:8px 10px 9px;border-radius:10px;
+  background:var(--card-2);border:1px solid var(--edge-hair);
+}
+.askh-cardpick-hd{
+  font-family:var(--f-sans);font-size:10.5px;font-weight:600;letter-spacing:.02em;
+  color:var(--text-2);margin-bottom:6px;
+}
+.askh-cardpick-list{display:flex;flex-direction:column;gap:4px;max-height:210px;overflow:auto}
+.askh-cardpick-i{
+  display:flex;align-items:flex-start;gap:7px;padding:5px 7px;border-radius:8px;
+  background:var(--card);cursor:pointer;-webkit-tap-highlight-color:transparent;
+  font-family:var(--f-fang);font-size:12px;line-height:1.5;color:var(--text-2);
+}
+.askh-cardpick-i.on{color:var(--text)}
+.askh-cardpick-i input{flex:0 0 auto;margin:1px 0 0;accent-color:var(--accent)}
+.askh-cardpick-t{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.askh-cardpick-tag{
+  flex:0 0 auto;font-style:normal;font-family:var(--f-sans);font-size:9.5px;
+  color:var(--text-4);padding-top:2px;white-space:nowrap;
+}
+.askh-cardpick-ft{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.askh-cardpick-ft .askh-bank-b{margin-left:0}
+.askh-cardpick-save{margin-left:auto}
+@media (max-width:360px){
+  .askh-cardpick-tag{font-size:9px}
+}
+
+/* ===================== v576 · 消息编辑 + 底栏快捷功能（2027-01-02） =====================
+   ① 消息编辑：长按自己的文字消息 → 「编辑」→ 编辑消息纸卡（多行输入 + 取消/保存修改）；
+      改过的气泡尾巴挂一枚很淡的「已编辑」，与正文同一行，别抢话。
+   ② 底栏快捷功能：pic（发图片）/ camera（拍一张）进排序表后，弹层与输入行共用同一份
+      navOrder；样式不用新画，这里只补编辑消息那一张纸。 */
+.msg-edited{
+  display:inline-block;margin-left:6px;
+  font-family:var(--f-sans);font-size:10px;line-height:1.2;letter-spacing:.02em;
+  color:inherit;opacity:.52;white-space:nowrap;vertical-align:baseline;
+  user-select:none;-webkit-user-select:none;
+}
+.medit{display:flex;flex-direction:column;gap:10px}
+.medit-in{
+  width:100%;box-sizing:border-box;min-height:132px;
+  padding:10px 12px;border-radius:14px;
+  font-family:var(--f-sans);font-size:14.5px;line-height:1.7;
+  resize:vertical;
+}
+.medit .hint{margin:0;line-height:1.7;color:var(--text-4)}
+.medit-acts{display:flex;gap:10px;margin-top:4px}
+.medit-acts .pbtn{flex:1 1 0}
+html[data-theme="night"] .msg-edited{opacity:.6}
+
+/* ===================== v578 · 商场／外卖「更有趣」版式与手感（2027-01-02） =====================
+   四项纯显示层：① 今日一荐／今日招牌主次版面 ② 现成品类软色与店色激活网格＋价格分层
+   ③ 按压回弹与 +1 浮字／数字弹跳 ④ 账本痕迹「送过 N 次／上次点过／TA 请过」。
+   不新增模糊层、不描边、不改既有布局与存档；第 5 项拆封过渡 v384 已有，不重复。 */
+/* ① 商场分类条下的「今日一荐」跨栏主卡 */
+.shop-panel .shop-feature{
+  grid-column:1/-1;display:flex;align-items:center;gap:12px;min-width:0;
+  padding:10px;border:1px solid var(--edge-hair);border-radius:15px;
+  background:var(--paper);box-shadow:var(--shadow-1);cursor:pointer;text-align:left;
+}
+.shop-panel .sf-media{
+  flex:0 0 94px;width:94px;height:94px;position:relative;overflow:hidden;
+  display:grid;place-items:center;border-radius:12px;font-size:44px;line-height:1;
+  background:var(--gi-bg,var(--paper-2));box-shadow:inset 0 0 0 1px rgba(140,140,140,.06);
+}
+.shop-panel .sf-copy{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px}
+.shop-panel .sf-kicker{font-family:var(--f-sans);font-size:10.5px;letter-spacing:.04em;color:var(--text-3)}
+.shop-panel .sf-name{font-family:var(--f-sans);font-size:15px;font-weight:500;line-height:1.35;color:var(--text)}
+.shop-panel .sf-wish{
+  font-family:var(--f-sans);font-size:11px;line-height:1.45;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.shop-panel .sf-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.shop-panel .sf-price{font-family:var(--f-mono);font-size:15px;font-weight:600;color:var(--text)}
+.shop-panel .sf-more{
+  appearance:none;cursor:pointer;padding:4px 10px;border:1px solid var(--edge-line);border-radius:999px;
+  background:var(--paper);color:var(--text-2);font-family:var(--f-sans);font-size:11px;line-height:1.4;
+}
+@media (hover:hover){.shop-panel .sf-more:hover{color:var(--text);border-color:var(--edge-strong)}}
+/* ② 品类软色图格（shop-art.js 的 17 类 palettes）＋价格整数/小数层级 */
+.shop-panel .shop-item .gi-media{background:var(--gi-bg,var(--paper-2))}
+html[data-theme="night"] .shop-panel .shop-item .gi-media,
+html[data-theme="night"] .shop-panel .sf-media{
+  background:color-mix(in srgb,var(--gi-bg,var(--paper-2)) 16%,var(--paper-2));
+}
+.gi-dec,.wm-price-dec{font-size:.74em;font-weight:400;color:var(--text-3)}
+/* ④ 商场账本痕迹：送过 N 次（朱红点睛，暗档抬亮） */
+.shop-panel .gi-trace{
+  display:inline-block;margin-left:5px;padding:1px 5px;border-radius:999px;vertical-align:1px;
+  font-family:var(--f-sans);font-size:9px;font-weight:400;line-height:1.45;white-space:nowrap;
+  color:#b45c50;background:color-mix(in srgb,#b45c50 9%,var(--paper));
+}
+html[data-theme="night"] .shop-panel .gi-trace{color:#d98a7e;background:color-mix(in srgb,#d98a7e 12%,var(--paper))}
+/* ① 外卖店头下的「今日招牌」跨栏横卡 */
+#takeoutPanel .wm-feature,
+#takeoutPanel.wm-page .wm-feature{
+  display:flex;align-items:center;gap:10px;min-width:0;margin:0 0 8px;padding:9px 10px;
+  border:1px solid color-mix(in srgb,var(--shop-line,var(--edge-line)) 60%,var(--edge-hair));
+  border-radius:15px;
+  background:color-mix(in srgb,var(--shop-soft,var(--paper-2)) 30%,var(--paper));
+}
+#takeoutPanel .wf-media,
+#takeoutPanel.wm-page .wf-media{
+  flex:0 0 52px;width:52px;height:52px;display:grid;place-items:center;
+  border-radius:12px;font-size:29px;line-height:1;
+  background:color-mix(in srgb,var(--shop-soft,var(--paper-2)) 62%,var(--paper));
+}
+#takeoutPanel .wf-copy,
+#takeoutPanel.wm-page .wf-copy{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+#takeoutPanel .wf-kicker,
+#takeoutPanel.wm-page .wf-kicker{
+  font-family:var(--f-sans);font-size:10px;letter-spacing:.04em;color:var(--shop-ink,var(--text-3));
+}
+#takeoutPanel .wf-copy b,
+#takeoutPanel.wm-page .wf-copy b{
+  font-family:var(--f-sans);font-size:13.5px;font-weight:500;line-height:1.35;color:var(--text);
+}
+#takeoutPanel .wf-copy small,
+#takeoutPanel.wm-page .wf-copy small{
+  font-family:var(--f-sans);font-size:11px;line-height:1.4;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#takeoutPanel .wf-add,
+#takeoutPanel.wm-page .wf-add{
+  flex:0 0 auto;appearance:none;cursor:pointer;padding:6px 11px;border-radius:999px;
+  border:1px solid var(--ink-fill);background:var(--ink-fill);color:var(--bg);
+  font-family:var(--f-sans);font-size:11px;font-weight:500;line-height:1.3;white-space:nowrap;
+}
+/* ② 菜品图格吃店色 + ④ 账本痕迹「上次点过／TA 请过」 */
+#takeoutPanel.wm-page .wm-item .wm-emoji,
+#takeoutPanel:not(.wm-page) .wm-item .wm-emoji{
+  background-image:linear-gradient(158deg,
+    color-mix(in srgb,var(--shop-soft,var(--paper-2)) 38%,var(--takeout-tile-1,#FBF6EA)),
+    color-mix(in srgb,var(--shop-soft,var(--paper-2)) 58%,var(--takeout-tile-2,#E9DBBE)));
+}
+html[data-theme="night"] #takeoutPanel.wm-page .wm-item .wm-emoji,
+html[data-theme="night"] #takeoutPanel:not(.wm-page) .wm-item .wm-emoji{
+  background-image:linear-gradient(158deg,
+    color-mix(in srgb,var(--shop-soft,var(--paper-2)) 18%,var(--takeout-tile-1,#FBF6EA)),
+    color-mix(in srgb,var(--shop-soft,var(--paper-2)) 30%,var(--takeout-tile-2,#E9DBBE)));
+}
+#takeoutPanel .wm-trace{
+  display:inline-block;margin-left:4px;padding:1px 5px;border-radius:999px;
+  font-style:normal;font-family:var(--f-sans);font-size:9px;font-weight:400;line-height:1.45;
+  vertical-align:1px;white-space:nowrap;color:var(--text-3);background:var(--paper-2);
+}
+#takeoutPanel .wm-treat,
+#takeoutPanel.wm-page .wm-treat{
+  display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;
+  font-family:var(--f-sans);font-size:9.5px;font-weight:500;line-height:1.4;white-space:nowrap;
+  color:#b45c50;background:color-mix(in srgb,#b45c50 9%,var(--paper));
+}
+html[data-theme="night"] #takeoutPanel .wm-treat,
+html[data-theme="night"] #takeoutPanel.wm-page .wm-treat{color:#d98a7e;background:color-mix(in srgb,#d98a7e 12%,var(--paper))}
+/* ③ 按压回弹、加菜 +1 浮字、店牌数字弹跳（只动 transform/opacity，不动玻璃层） */
+.shop-panel .shop-item:active{transform:scale(.985)}
+#takeoutPanel .wm-step .wm-inc:active,
+#takeoutPanel .wf-add:active{transform:scale(.92)}
+#takeoutPanel .wm-item .wm-main{position:relative}
+#takeoutPanel .wm-plus1{
+  position:absolute;right:2px;top:0;pointer-events:none;
+  font-family:var(--f-sans);font-size:11px;font-weight:500;color:var(--text);
+  animation:xzWmPlus .34s var(--ease-out) forwards;
+}
+@keyframes xzWmPlus{
+  from{opacity:1;transform:translateY(2px)}
+  to{opacity:0;transform:translateY(-14px)}
+}
+#takeoutPanel .wm-shop-cart.pop{animation:xzWmCartPop .22s var(--ease-out)}
+@keyframes xzWmCartPop{
+  0%{transform:scale(1)}
+  50%{transform:scale(1.28)}
+  100%{transform:scale(1)}
+}
+@media (prefers-reduced-motion:reduce){
+  .shop-panel .shop-item:active,
+  #takeoutPanel .wm-step .wm-inc:active,
+  #takeoutPanel .wf-add:active{transform:none}
+  #takeoutPanel .wm-plus1,
+  #takeoutPanel .wm-shop-cart.pop{animation:none}
+}
+
+/* ===================== v577 · 提问：出题前限制快捷勾选 / 独立设置页 / 拒答与反问拒答（2027-01-02） =====================
+   用户：「提问功能无法在出题前勾选禁止联系人触发更换题型的按钮，快捷切换方式」
+   「有概率触发联系人拒绝回答，非常小概率……需要新增在提问前勾选禁止联系人触发拒绝回答，
+   并且相关概率要显示在设置里，实际提问功能没有设计一个单独的【设置】按钮和里面的功能」
+   「并且联系人反问时，用户应该也可以点击拒绝回答」。
+   ① 出题卷卷末两枚快捷勾选（.ask-limits）：禁止 TA 换题型 / 禁止 TA 拒绝回答；
+   ② 提问面板顶栏新增「设置」，独立设置页（.ask-set）按人显示并写所有提问概率；
+   ③ 聊天里 TA 的反问卡底给一枚安静的「拒绝回答」（.askc-refuse）。 */
+.ask-limits{
+  margin-top:12px;padding-top:10px;border-top:1px solid var(--edge-hair);
+  display:flex;flex-direction:column;gap:8px;
+}
+.ask-limits-h{display:flex;align-items:baseline;gap:7px}
+.ask-limits-h .ask-star{font-family:var(--f-sans);font-size:10px;color:var(--text-4);line-height:1}
+.ask-limits-h b{font-family:var(--f-sans);font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--text)}
+.ask-limits-h em{font-style:normal;font-family:var(--f-sans);font-size:9.5px;letter-spacing:.02em;color:var(--text-4)}
+.ask-limit{display:flex;align-items:center;gap:8px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ask-limit .k{flex:1 1 auto;min-width:0;font-family:var(--f-sans);font-size:11.5px;letter-spacing:.04em;color:var(--text)}
+.ask-limit .k small{display:block;margin-top:2px;font-size:9.5px;letter-spacing:.02em;color:var(--text-4)}
+.ask-limit .sw{flex:0 0 44px;margin-left:auto}
+/* 独立「提问设置」页 */
+.ask-set .hint{margin:4px 0 8px;font-family:var(--f-sans);font-size:10.5px;line-height:1.6;color:var(--text-3)}
+.ask-set-h{
+  margin:14px 0 6px;padding-bottom:5px;border-bottom:1px solid var(--edge-hair);
+  font-family:var(--f-sans);font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--text-2);
+}
+.ask-set .row{display:flex;align-items:center;gap:8px;padding:7px 0}
+.ask-set .row .k{flex:1 1 auto;min-width:0;font-family:var(--f-sans);font-size:12px;color:var(--text)}
+.ask-set .row .k small{display:block;margin-top:2px;font-family:var(--f-sans);font-size:9.5px;line-height:1.45;color:var(--text-4)}
+.ask-set .row .num{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px}
+.ask-set .row .num .input{width:58px;height:30px;padding:0 6px;text-align:right;font-family:var(--f-mono);font-size:12px}
+.ask-set .row .num > span{font-family:var(--f-mono);font-size:10px;color:var(--text-4)}
+.ask-set .row .sw{flex:0 0 auto;margin-left:auto}
+/* 反问卡底那枚拒绝回答 */
+.askc-refuse-row{margin-top:8px;display:flex}
+.askc-refuse{
+  margin-left:auto;padding:5px 12px;border:1px solid var(--edge-hair);border-radius:999px;
+  background:transparent;color:var(--text-3);
+  font-family:var(--f-sans);font-size:11px;line-height:1.4;letter-spacing:.02em;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;
+}
+.askc-refuse:active{background:var(--card-2);color:var(--text)}
+@media (hover:hover){.askc-refuse:hover{color:var(--text);border-color:var(--edge-line)}}
+@media (max-width:360px){
+  .askc-refuse{font-size:10.5px;padding:4px 10px}
+  .stk-hd .stk-mng{font-size:10px}
+}
+
+
+/* ===================== v512 · 电台会接话 / 生成进度 / 今日票根（2027-01-02） =====================
+   配合 A+B+C：当前句回一句、点播接话、节目单「接着这句聊」、生成进度与阶段文案、
+   今日电台票根与当前句一键存字卡/发聊天。沿用低饱和黑灰白＋墨黑主角口径，不加圆点装饰。 */
+body[data-view="radio"] .rd-sub{flex-wrap:wrap;row-gap:6px}
+body[data-view="radio"] .rd-sub .rd-pos{margin-right:auto}
+body[data-view="radio"] .rd-sub .rd-acts{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto}
+body[data-view="radio"] .rd-aisrc{
+  flex:0 0 auto;padding:3px 8px;border-radius:999px;
+  background:var(--accent);color:var(--on-accent);
+  font-family:var(--f-sans);font-size:11px;font-weight:600;letter-spacing:.02em;line-height:1.4;
+}
+body[data-view="radio"] .rd-aisrc[hidden]{display:none!important}
+body[data-view="radio"] .rd-act{
+  flex:0 0 auto;min-height:26px;padding:3px 8px;border:1px solid var(--edge-hair);border-radius:8px;
+  background:var(--card-2);color:var(--text-2);cursor:pointer;
+  font-family:var(--f-sans);font-size:11px;line-height:1.4;letter-spacing:.01em;
+  -webkit-tap-highlight-color:transparent;
+}
+body[data-view="radio"] .rd-act:active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+@media (hover:hover){body[data-view="radio"] .rd-act:hover{border-color:var(--edge-line);color:var(--text)}}
+body[data-view="radio"] .rd-replybar{
+  display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--edge-hair);
+}
+body[data-view="radio"] .rd-replybar[hidden]{display:none!important}
+body[data-view="radio"] .rd-replybar .input{flex:1 1 auto;min-width:0;height:36px;font-size:12.5px}
+body[data-view="radio"] .rd-replybar .rd-btn{flex:0 0 auto;min-height:36px;padding:0 14px;font-size:12px}
+body[data-view="radio"] .rd-queue .rd-qact{
+  flex:0 0 auto;align-self:center;width:24px;height:24px;padding:0;border:0;border-radius:7px;
+  background:transparent;color:var(--text-4);cursor:pointer;font-size:14px;line-height:24px;
+  -webkit-tap-highlight-color:transparent;
+}
+@media (hover:hover){body[data-view="radio"] .rd-queue .rd-qact:hover{background:var(--accent-soft);color:var(--text)}}
+.rd-page .rd-aibox{border-left:2px solid var(--accent)}
+.rd-page .rd-aiprog{
+  margin:8px 0 0;height:3px;position:relative;border-radius:999px;background:var(--edge-hair);overflow:visible;
+}
+.rd-page .rd-aiprog[hidden]{display:none!important}
+.rd-page .rd-aiprog i{
+  display:block;height:100%;width:6%;border-radius:999px;background:var(--accent);
+  transition:width .3s linear;
+}
+.rd-page .rd-aiprog span{
+  display:block;margin-top:7px;font-family:var(--f-sans);font-size:11px;letter-spacing:.02em;color:var(--text-3);
+}
+.rd-page .rd-ticket{
+  margin-top:10px;padding:12px 14px;border:1px dashed var(--edge-line);border-radius:12px;
+  background:var(--card-2);
+}
+.rd-page .rd-ticket[hidden]{display:none!important}
+.rd-page .rd-ticket .rd-tk-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.rd-page .rd-ticket .rd-tk-hd b{font-family:var(--f-sans);font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--text)}
+.rd-page .rd-ticket .rd-tk-hd span{font-family:var(--f-mono);font-size:11px;color:var(--text-3)}
+.rd-page .rd-ticket .rd-tk-meta{margin-top:5px;font-family:var(--f-sans);font-size:11px;color:var(--text-3);letter-spacing:.03em}
+.rd-page .rd-ticket .rd-tk-line{margin:9px 0 0;font-family:var(--f-sans);font-size:12.5px;line-height:1.6;color:var(--text)}
+.rd-page .rd-ticket .rd-tk-ft{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid var(--edge-hair);
+}
+.rd-page .rd-ticket .rd-tk-ft span{flex:1 1 auto;font-family:var(--f-sans);font-size:11px;color:var(--text-3)}
+.rd-page .rd-ticket .rd-tk-ft .rd-chip{min-height:27px;padding:3px 10px;font-size:11px}
+@media (max-width:360px){
+  body[data-view="radio"] .rd-act{font-size:11px;padding:3px 7px}
+  .rd-page .rd-ticket{padding:10px 11px}
+}
+
+
+/* ===================== v578 · 视频通话半屏舞台透出聊天壁纸（2027-01-02） =====================
+   用户：「视频通话是半框时，里面应该透出聊天页面的背景图片，使其与聊天页面为一体」。
+   .cx-vstage.on 原来铺一层 --bg 实底和一条底边发丝线，把整块聊天壁纸（.cx-wall）盖住，
+   半屏舞台看着像嵌在聊天页上方的第二张灰板。现在底色归零、底边线撤掉，壁纸从顶栏
+   一直贯到消息区，舞台成为聊天页上半截的一部分；没设壁纸时透出的仍是同一层页面底
+   （body/.app 的 --bg），不闪色、不变白。控件自己的玻璃底/纸面照旧不动。 */
+.cx-vstage.on{background:transparent;border-bottom:0}
+
+/* ===================== v579 · 侧边栏入场更顺滑（2027-01-02） =====================
+   用户：「打开侧边栏时的动画感觉还是很突兀，不丝滑」。
+   实测（430×900 无头 Chrome 逐帧）：v553 的 drawerin 曲线 .32,.72,0,1 初始斜率 2.25，
+   约 34ms 已走完 ~46%、68ms 已走完 ~66%，前半程一把甩进去，后半程 70% 的时间
+   只挪最后 5%（逐帧 -15/-8/-4/-2/0 爬行）；另 openDrawer 里的 dwEl.focus()
+   在首帧前强制同步布局约 27ms，点击到第一帧动起来要等 ~100ms。
+   改法：① 入场换缓起缓收曲线 cubic-bezier(.25,.1,.25,1)（与 CSS ease 同族）、
+      .32s，起步与收尾都连着走、不甩尾；遮罩同步同曲线，两层不再各走各的；
+      ② 位移改 translate3d + will-change:transform，抽屉单独一层合成；
+      ③ 焦点改到动画启动后再给（app.js），不再卡住入场首帧。
+   只动入场曲线/层级提示/焦点时机，v553 的实底、去模糊、v375/v542 防闪全部保留。 */
+.drawer{
+  animation:drawerin .32s cubic-bezier(.25,.1,.25,1);
+  will-change:transform;
+}
+@keyframes drawerin{from{transform:translate3d(-100%,0,0)}to{transform:translate3d(0,0,0)}}
+.drawer-ov::before{animation:ovin .26s cubic-bezier(.25,.1,.25,1) both}
+
+
+/* ===================== v580 · 视频通话半屏舞台：透壁纸后的玻璃化收口（2027-01-02） =====================
+   用户：「还能怎么优化更美观」。半屏舞台透出聊天壁纸后，头像、名字、计时、天气小牌与
+   展开按钮直接压在任意照片上：浅色图里细线发虚、深色图里墨字发闷。这里只把舞台上
+   「要读的字」统一收进站里那套 --chrome-* 毛玻璃小胶囊（与聊天顶栏名牌、顶栏浮钮同副材质）：
+     · 「视频通话」小标 → 带一枚状态圆点的玻璃小胶囊；
+     · 名字＋表情 → 一枚玻璃铭牌胶囊（表情小签退回淡底发丝边，不再套第二层白纸）；
+     · 计时 → 等宽玻璃小牌；
+     · 天气小牌 → 同款玻璃；
+     · 头像 → 纸白内缘外再补一圈半透光环＋柔影，压在照片上有层次；
+     · 摊开的台面区（.cvs-foldpop）→ 收到一枚轻玻璃托盘里，按钮与胶囊有底可读。
+   只动 .cx-vstage 子树样式，不改 DOM / 交互 / 字号档位；舞台自身仍透明、壁纸照旧从顶贯到底，
+   不铺整块遮罩也不挂背景模糊。 */
+.cx-vstage .cvs-kind{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:1px 10px 1px 9px;border-radius:999px;
+  background:var(--chrome-bg);border:1px solid var(--chrome-line);
+  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+  box-shadow:var(--shadow-1);
+  font-size:10px;line-height:1.5;letter-spacing:.18em;text-indent:0;
+  color:var(--chrome-fg);
+}
+.cx-vstage .cvs-kind::before{
+  content:"";width:5px;height:5px;border-radius:50%;flex:none;
+  background:currentColor;opacity:.7;
+}
+.cx-vstage .cvs-face{
+  box-shadow:var(--shadow-2),0 0 0 1px var(--edge-strong),
+    0 0 0 5px color-mix(in srgb,var(--solid) 55%,transparent),
+    0 14px 30px rgba(0,0,0,.18);
+}
+.cx-vstage .cvs-id{
+  padding:3px 12px;border-radius:999px;
+  background:var(--chrome-bg);border:1px solid var(--chrome-line);
+  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+  box-shadow:var(--shadow-1);
+  max-width:calc(100% - 24px);
+}
+.cx-vstage .cvs-name{color:var(--chrome-fg)}
+.cx-vstage .cvs-expr{
+  background:var(--card-2);border-color:var(--edge-hair);
+  color:var(--chrome-fg);max-width:110px;
+}
+.cx-vstage .cvs-timer{
+  margin-top:6px;padding:0 11px;border-radius:999px;
+  background:var(--chrome-bg);border:1px solid var(--chrome-line);
+  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+  box-shadow:var(--shadow-1);
+  font-size:16px;line-height:1.5;letter-spacing:.08em;color:var(--chrome-fg);
+}
+.cx-vstage .cx-wxchip{
+  height:21px;padding:0 10px;
+  background:var(--chrome-bg);border-color:var(--chrome-line);
+  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+  box-shadow:var(--shadow-1);
+  color:var(--chrome-fg-2);
+}
+.cx-vstage .cx-wxchip .cwc-w i{background:var(--chrome-fg-2)}
+.cx-vstage .cvs-foldpop{
+  display:flex;flex-direction:column;align-items:center;
+  margin-top:10px;padding:8px 10px 6px;border-radius:22px;
+  background:var(--chrome-bg);border:1px solid var(--chrome-line);
+  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+  box-shadow:var(--shadow-float);
+  max-width:100%;
+}
+.cx-vstage .cvs-foldpop .call-mode{margin-top:0}
+.cx-vstage .cvs-foldpop .cvs-acts{gap:12px;margin-top:8px}
+.cx-vstage .cvs-expand:active,.cx-vstage .cvs-fold:active{transform:scale(.93)}
+@media (max-width:360px){
+  .cx-vstage .cvs-kind{font-size:9.5px;letter-spacing:.14em;padding:2px 9px 2px 8px}
+  .cx-vstage .cvs-timer{font-size:15px}
+  .cx-vstage .cvs-foldpop{padding:6px 8px 5px}
+  .cx-vstage .cvs-foldpop .cvs-acts{gap:8px}
+}
+
+/* ===================== v580 · 商场／外卖第三轮合流：偏好提示 · 再点 · 拆账 · 月度小账（2027-01-02） =====================
+   全部只读既有账，走全站语义色；不新增模糊层、不改既有存档与余额口径。 */
+/* ① 页头一行「偏好」轻提示（商场整页 / 外卖列表） */
+.shop-pref,
+#takeoutPanel .wm-pref,
+#takeoutPanel.wm-page .wm-pref{
+  appearance:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  width:calc(100% - 32px);margin:8px 16px 0;padding:8px 11px;border:1px solid var(--edge-hair);
+  border-radius:12px;background:var(--paper);box-shadow:var(--shadow-1);text-align:left;
+  font-family:var(--f-sans);font-size:11px;line-height:1.4;color:var(--text-2);
+}
+#takeoutPanel .wm-pref,
+#takeoutPanel.wm-page .wm-pref{width:auto;margin:8px 2px 0}
+.shop-pref span,
+#takeoutPanel .wm-pref span{
+  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.shop-pref em,
+#takeoutPanel .wm-pref em{font-style:normal;flex:0 0 auto;font-size:10.5px;color:var(--text-4)}
+@media (hover:hover){
+  .shop-pref:hover,
+  #takeoutPanel .wm-pref:hover,
+  #takeoutPanel.wm-page .wm-pref:hover{color:var(--text);border-color:var(--edge-line)}
+}
+/* ② 订单页「照这单再点」与「详情」并排 */
+#takeoutPanel .wm-hft .wm-hacts{display:inline-flex;align-items:center;gap:8px}
+#takeoutPanel .wm-hft [data-wmdetail],
+#takeoutPanel .wm-hft .wm-reorder{
+  appearance:none;cursor:pointer;padding:2px 0;border:0;background:none;
+  font-family:var(--f-sans);font-size:11px;line-height:1.4;color:var(--text-3);white-space:nowrap;
+}
+#takeoutPanel .wm-hft .wm-reorder{color:var(--text-2);font-weight:500}
+@media (hover:hover){
+  #takeoutPanel .wm-hft [data-wmdetail]:hover,
+  #takeoutPanel .wm-hft .wm-reorder:hover{color:var(--text)}
+}
+/* ③ 结算页「一起点」拆账预览 */
+#takeoutPanel .wm-split{
+  margin:5px 0 0;font-family:var(--f-sans);font-size:11px;line-height:1.5;color:var(--text-3);
+}
+/* ④ 余额「这个月」小账 */
+.rp-month-link{
+  display:block;appearance:none;border:0;background:none;cursor:pointer;
+  margin:12px auto 0;padding:2px 6px;font-family:var(--f-sans);font-size:11px;color:var(--text-3);
+  text-decoration:underline;text-underline-offset:3px;
+}
+.rp-month{padding:2px 2px 4px}
+.rp-month-hint{margin:0 0 10px;font-family:var(--f-sans);font-size:11px;line-height:1.6;color:var(--text-4)}
+.rp-month-row{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:9px 2px;border-bottom:1px solid var(--edge-hair);
+  font-family:var(--f-sans);font-size:12.5px;color:var(--text);
+}
+.rp-month-row span{display:inline-flex;align-items:baseline;gap:6px}
+.rp-month-row small{font-size:10.5px;color:var(--text-4)}
+.rp-month-row b{font-family:var(--f-mono);font-size:12.5px;font-weight:500;white-space:nowrap}
+.rp-month-foot{margin-top:10px;font-family:var(--f-sans);font-size:11px;color:var(--text-3);text-align:right}
+/* ⑤ 320 窄屏收口：今日一荐与偏好条不挤、不横溢 */
+@media (max-width:360px){
+  .shop-panel .sf-media{flex-basis:74px;width:74px;height:74px;font-size:36px}
+  .shop-panel .sf-name{font-size:14px}
+  .shop-panel .sf-price{font-size:13.5px}
+  .shop-pref{font-size:10.5px;padding:7px 9px}
+  #takeoutPanel .wf-add,#takeoutPanel.wm-page .wf-add{padding:5px 8px;font-size:10.5px}
+  #takeoutPanel .wm-feature,#takeoutPanel.wm-page .wm-feature{gap:8px;padding:8px}
+  #takeoutPanel .wf-media,#takeoutPanel.wm-page .wf-media{flex-basis:44px;width:44px;height:44px;font-size:24px}
+}
+
+
+/* ===================== v513 · 电台听感与聊天闭环（2027-01-02） =====================
+   声景闪避/睡眠渐隐不占样式；本段只管「从这一期开始听」待切入条与「回进聊天」按钮。
+   沿用低饱和黑灰白＋墨黑主角口径，可见小字 ≥11px，不加圆点装饰。 */
+.rd-page .rd-aipending{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin-top:8px;padding:7px 9px;border-radius:10px;
+  background:var(--card-2);border:1px solid var(--edge-hair);
+}
+.rd-page .rd-aipending[hidden]{display:none!important}
+.rd-page .rd-aipending span{
+  flex:1 1 140px;font-family:var(--f-sans);font-size:11px;line-height:1.5;color:var(--text-2);
+}
+.rd-page .rd-aipending .rd-chip{
+  flex:0 0 auto;min-height:28px;padding:4px 11px;font-size:11px;font-weight:600;
+  background:var(--accent);color:var(--on-accent);border-color:var(--accent);
+}
+body[data-view="radio"] .rd-acts .rd-act[hidden]{display:none!important}
+body[data-view="radio"] .rd-acts #rdLineAsk{
+  border-color:var(--accent);color:var(--text);font-weight:600;
+}

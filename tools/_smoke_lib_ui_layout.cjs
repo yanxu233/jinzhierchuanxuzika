@@ -144,18 +144,20 @@ function ok(name, cond, extra) {
           !t.querySelector('[data-u="toy"]').classList.contains('on');
       })()`));
 
-    /* -- 2. 当前日程预览置顶，读的是同一本账 -- */
+    /* -- 2. 当前日程预览置顶，读的是同一本账（2027-01-02：1~3 类都行） -- */
     const now = await ev(`(function(){
       var el=document.querySelector('#dlNow'), cur=XZ.dlOf('c0');
       var lines=Array.from(el.querySelectorAll('.dlc-now-line')).map(function(e){return e.textContent;});
-      return { has:!!el, n:lines.length, lines:lines, want:[cur.place,cur.action,cur.msg],
+      var want=cur.whole ? [cur.whole] : [cur.place,cur.action,cur.msg].filter(function(s){return !!s;});
+      return { has:!!el, n:lines.length, lines:lines, want:want,
         roll:!!el.querySelector('#dlbRoll'),
+        foot:(el.querySelector('.dlc-now-foot')||{}).textContent||'',
         label:(el.querySelector('.dlc-now-hd span')||{}).textContent||'' };
     })()`);
-    ok('预览置顶：三条日程与 XZ.dlOf 同源，「换一条」就在卡上',
-      now.has && now.n === 3 && now.roll &&
+    ok('预览置顶：日程预览与 XZ.dlOf 同源（1~3 类），「换一条」就在卡上',
+      now.has && now.n >= 1 && now.n <= 3 && now.roll &&
       JSON.stringify(now.lines) === JSON.stringify(now.want) &&
-      now.label.indexOf('现在') >= 0, JSON.stringify(now.lines));
+      now.label.indexOf('现在') >= 0 && now.foot.indexOf('这次抽了') >= 0, JSON.stringify(now.lines));
     ok('顶部长说明收成一句（旧的「各抽一条，拼成一条日程」不再铺在首屏）',
       await ev(`(function(){ var t=document.querySelector('.dlc-lead').textContent;
         return t.indexOf('不会进聊天回话池') >= 0 && t.indexOf('各抽一条') < 0; })()`));
@@ -225,16 +227,17 @@ function ok(name, cond, extra) {
       await ev(`(function(){ var a=XZ.dlCards('own','place','c0');
         return a.indexOf('量具·第一行') >= 0 && a.indexOf('量具·第二行') >= 0; })()`));
 
-    /* -- 7. 换一条：历史加一条，预览跟着换 -- */
+    /* -- 7. 换一条：历史加一条，预览跟着换（抽到哪几类显示哪几类） -- */
     const rolled = await ev(`(function(){
       var n0=XZ.dlLogOf('c0').length;
       document.querySelector('#dlbRoll').click();
       var cur=XZ.dlOf('c0');
       var txt=document.querySelector('#dlNow').textContent;
+      var want=cur.whole ? [cur.whole] : [cur.place,cur.action,cur.msg].filter(function(s){return !!s;});
       return { grew:XZ.dlLogOf('c0').length === n0+1,
-        shown:txt.indexOf(cur.place) >= 0 && txt.indexOf(cur.action) >= 0 && txt.indexOf(cur.msg) >= 0 };
+        shown: want.length > 0 && want.every(function(s){ return txt.indexOf(s) >= 0; }) };
     })()`);
-    ok('「换一条」落历史，预览当场换成新的三条',
+    ok('「换一条」落历史，预览当场换成新的 1~3 类',
       rolled.grew && rolled.shown, JSON.stringify(rolled));
 
     /* -- 8. 状态册：同一副骨架，预览/归属/回车落字 -- */

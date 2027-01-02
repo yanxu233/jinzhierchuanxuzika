@@ -983,12 +983,10 @@ const clamp = await ev(`(function(){
       var el=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2);
       return !!el && (el===b || b.contains(el));
     })()`));
-    ok('舞台底与页面同色（不再铺第二层渐变灰）', await ev(`(function(){
+    ok('半屏舞台底色透明、不画底边线（透出聊天壁纸，与聊天页一体）', await ev(`(function(){
       var st=document.querySelector('#cxVstage'), cs=getComputedStyle(st);
-      var bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-      var probe=document.createElement('div'); probe.style.background=bg; document.body.appendChild(probe);
-      var want=getComputedStyle(probe).backgroundColor; probe.remove();
-      return cs.backgroundImage==='none' && cs.backgroundColor===want;
+      return cs.backgroundImage==='none' && cs.backgroundColor==='rgba(0, 0, 0, 0)' &&
+        cs.borderBottomWidth==='0px';
     })()`));
     ok('表情徽在', await ev(`(function(){var b=document.querySelector('#cxVstage .cvs-expr'); return !!b && !!b.querySelector('.ce-e').textContent;})()`));
     ok('计时在跳', await ev(`(function(){var t=document.querySelector('#cxVstage .cvs-timer').textContent; return /^\\d+:\\d{2}$/.test(t);})()`));

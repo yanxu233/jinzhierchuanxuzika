@@ -93,6 +93,9 @@
     /* ---------- 长按消息菜单的四枚（2026-11-18）：复制 / 引用 / 撤回 / 删除。
        都是 24 格 1.5 细线、圆头圆角，颜色跟所在容器的字色走（红线：矢量图标不用 --accent）。 */
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="8.8" y="8.8" width="11.8" height="11.8" rx="2.2"/><path d="M15.2 5.4V5A1.6 1.6 0 0 0 13.6 3.4H5A1.6 1.6 0 0 0 3.4 5v8.6A1.6 1.6 0 0 0 5 15.2h.4"/></svg>',
+    /* 编辑（2027-01-02 用户：长按自己的消息要能改）：一支斜放的铅笔，
+       跟同菜单复制（双框）/引用（气泡）/撤回（回转箭头）同一个 24 格 1.5 细线分量。 */
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 19.6h4L18.6 9.4a2.2 2.2 0 0 0-3.1-3.1L5.3 16.5l-.9 3.1Z"/><path d="m13.8 7.2 3 3"/></svg>',
     /* 粘贴（2026-12-02）：一只写字板 + 顶上的夹子。聊天页「+」弹层与字卡库
        那枚「粘贴」钮用同一个记号；24 格 1.5 细线，跟底栏这一排同分量。 */
     paste: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.4H7.2A2.2 2.2 0 0 0 5 6.6v12.2a2.2 2.2 0 0 0 2.2 2.2h9.6a2.2 2.2 0 0 0 2.2-2.2V6.6a2.2 2.2 0 0 0-2.2-2.2H15"/><rect x="8.6" y="2.6" width="6.8" height="3.8" rx="1.2"/></svg>',
@@ -2197,14 +2200,19 @@
        「+」没有就补回输入行最前、缺的键回它出生那一组（mic 的出生位＝right 末尾）。 */
   XZ.CX_NAV_ORDER_KEY = 'xuzika-cx-nav-order';
   var CX_ROW1_MAX = 4;
-  var NAV_MOVABLE = ['image', 'sticker', 'mic', 'cards', 'gift', 'takeout', 'rp', 'ask'];
-  var NAV_DEF_ORDER = { left: ['image'], right: ['sticker', 'mic'], nav: ['cards', 'gift', 'takeout', 'rp', 'ask'] };
+  /* 「+」里的全部功能（发图片 / 拍一张 / 抽字卡 / 商场 / 外卖 / 红包 / 提问）2027-01-02
+     起都能摆到输入行当快捷钮——用户口径：「底部输入栏这一行的功能要可以自由设置快捷功能，
+     就是把加号里的功能放这里」。pic / camera 以前是弹践行里两枚写死的钮，现在同样入表。 */
+  var NAV_MOVABLE = ['image', 'sticker', 'mic', 'pic', 'camera', 'cards', 'gift', 'takeout', 'rp', 'ask'];
+  var NAV_DEF_ORDER = { left: ['image'], right: ['sticker', 'mic'], nav: ['pic', 'camera', 'cards', 'gift', 'takeout', 'rp', 'ask'] };
   /* 一枚钮一副身份：n＝行名（读屏与编辑器）、act＝聊天页的 data-act、icon＝矢量。
      表里的次序就是出厂排列；语音跟其余几枚一样可拖。 */
   var NAV_BTNS = [
     { k: 'image', n: '插入图片', act: 'image', icon: I.plus },
     { k: 'sticker', n: '表情包', act: 'sticker', icon: I.face },
     { k: 'mic', n: '语音', act: 'voice', icon: I.mic },
+    { k: 'pic', n: '发图片', act: 'pic', icon: I.pic },
+    { k: 'camera', n: '拍一张', act: 'camera', icon: I.cam },
     { k: 'cards', n: '抽字卡', act: 'cards', icon: I.card },
     { k: 'gift', n: '商场', act: 'gift', icon: I.gift },
     { k: 'takeout', n: '外卖', act: 'takeout', icon: I.takeout },
@@ -2225,6 +2233,16 @@
         out[z].push(k);
       });
     });
+    /* 老档迁移（2027-01-02）：pic / camera 以前不在排序表里（弹层里两枚写死的钮），
+       旧档只存着 cards/gift/takeout/rp/ask。把这两枚补回功能栏最前＝弹层原来的样子；
+       已经排过新档（含 pic 或 camera）的照旧不动。 */
+    var legacy = !!(o && (Array.isArray(o.left) || Array.isArray(o.right) || Array.isArray(o.nav))
+      && !seen.pic && !seen.camera);
+    if (legacy) {
+      out.nav.unshift('camera');
+      out.nav.unshift('pic');
+      seen.pic = seen.camera = 1;
+    }
     /* 「+」只能待在输入行：缺了补最前，手改到第二行就搬回来 */
     if (!seen.image) { out.left.unshift('image'); seen.image = 1; }
     else if (out.nav.indexOf('image') >= 0) {
@@ -2284,6 +2302,12 @@
     return arr.map(function (k, i) {
       return cxNavBtnHTML(k, !!side, side === 'right' && i === arr.length - 1);
     }).join('');
+  }
+  /* 常驻第二行不重复画「发图片」「拍一张」（2027-01-02）：这两枚是「+」弹层里的
+     快捷功能——常驻态「+」本身就是插入图片，再摆一排图标就重了；它们留在第二行
+     排序里时只在「+」的弹层出现，拖到第一行（或留在输入行）就变成输入栏快捷钮。 */
+  function cxNavKeepHTML(o) {
+    return cxNavRowHTML({ nav: (o.nav || []).filter(function (k) { return k !== 'pic' && k !== 'camera'; }) });
   }
   /* 发送键固定占输入行最右 32px：语音正好是 right 最后一枚就由它站那一格，
      否则补一枚同宽隐形占位——有字时发送键盖在占位上，绝不改盖别的钮。
@@ -3027,26 +3051,14 @@
         '</div>' +
         /* 功能栏收纳态（2026-11-28）：长按底栏选「隐藏这一行」后，第二行 .cx-nav 收起；
            这一行改由第一行的「+」请出来，挂在输入行**上方**，等分排——
-           最左是图片矢量（发图，跟 + 号同一条「插入后发送」流程），后面按用户在
-           #/barbtn 排好的功能栏顺序生成（跟常驻行同一组 data-act，开合/点亮照旧）。
-           ⚠ 顺序不在这里写死：XZ.cxNavOrder() 是唯一真值。 */
+           按用户在 #/barbtn 排好的功能栏顺序生成（跟常驻行同一组 data-act，开合/点亮照旧）。
+           2027-01-02 起「发图片」「拍一张」也进了排序表（pic / camera），不再写死在弹层里：
+           把某一枚拖到第一行，它就是输入栏上的快捷钮；弹层只剩还留在功能栏里的那几枚。
+           ⚠ 顺序不在这里写死：XZ.cxNavOrder() 是唯一真值。
+           ⚠ 别再往这里加「粘贴文字」或「语音转文字」：前者走系统长按条／全站长按菜单，
+             后者与输入行「语音」重复（2027-01-01 撤场）。 */
         '<nav class="cx-nav cx-nav-pop" id="cxNavPop" hidden aria-label="功能栏">' +
-        '<button type="button" data-act="pic" data-tip="发图片" aria-label="发送图片" title="发送图片">' + I.pic + '</button>' +
-        /* APK 原生能力（2026-12-31）：拍一张（没有原生桥时点了会提示）。
-           ⚠ 「语音转文字」那枚后来按用户口径从「+」排撤下：
-             底部输入行已经有「语音」（mic）那一枚，弹层里再摆一枚话筒图标
-             看着就是重复的发语音入口（2027-01-01）。原生桥与 onNativeSpeech
-             收字回调留着，别再把这枚图标放回弹层。 */
-        '<button type="button" data-act="camera" data-tip="拍一张" aria-label="拍一张" title="拍一张">' + I.cam + '</button>' +
         cxNavRowHTML(navOrder) +
-        /* 「粘贴文字」那枚钮 2026-12-03 按用户口径撤场（「粘贴功能是手机键盘自带的，
-           不需要专门设计一个功能」）：弹出层回到出厂五枚（图片 ＋ 抽字卡/商场/外卖/
-           红包/提问）。粘贴本身并没有少一条路——
-           ① 手机上长按输入框＝系统自带的粘贴条（原生行为，从来不用我们画）；
-           ② 系统那条起不来的 ROM 走 XZ 的**全站长按菜单**（core.js 那支
-              「长按 520ms 弹站内『粘贴』」，覆盖聊天、字卡库、写信、日程等所有输入框）。
-           ⚠ 别再把它加回 #cxNavPop：它是「功能钮」之外的兜底口，混进功能排里
-             既不在排序表内、也跟这一排的东西不同类。 */
         '</nav>' +
         '<div class="composer-row">' +
         /* 输入行也按同一份布局生成：left 在输入框左、right 在右；语音跟其余几枚
@@ -3082,7 +3094,7 @@
            点一张当场发出——本体是 view-profile 的 paneCards（XZ.cdPaneMount 挂载），
            这里只管壳的开合；联系人页「字卡」页签同挂一份实现。 */
         '<nav class="cx-nav">' +
-        cxNavRowHTML(navOrder) +
+        cxNavKeepHTML(navOrder) +
         '</nav>' +
         '</div>' +
         /* 多选条（2026-11-30）：进多选态时把 composer 顶掉、占同一个底栏位。
@@ -3192,7 +3204,7 @@
       var cardSearchCount = root.querySelector('#cxCardSearchCount');
       var cardSearchExpand = root.querySelector('#cxCardSearchExpand');
       var cardSearchFan = root.querySelector('#cxCardSearchFan');
-      var cardSearchTimers = [], cardSearchToken = 0, cardSearchOpen = false, cardSearchHideT = 0, cardSearchSpeed = 1, cardSearchPrevFocus = null, cardSearchEndAt = 0, cardSearchBook = 'mass', cardSearchDeck = null;
+      var cardSearchTimers = [], cardSearchToken = 0, cardSearchOpen = false, cardSearchHideT = 0, cardSearchSpeed = 1, cardSearchPrevFocus = null, cardSearchTrigger = null, cardSearchEndAt = 0, cardSearchBook = 'mass', cardSearchDeck = null;
       function csLaterRaw(fn, ms) {
         var token = cardSearchToken;
         var id = window.setTimeout(function () { if (token === cardSearchToken) fn(); }, Math.max(1, Math.round(ms)));
@@ -3250,14 +3262,14 @@
         var plannedWho = act && act.planned && act.planned.primary;
         var poolWho = speaker || (isGroup ? plannedWho : '') || cid;
         var inDrawer = XZ.drawerFilter ? XZ.drawerFilter(poolWho) : function () { return true; };
-        var pool = csPool(cid, poolWho, inDrawer), groups = pool.slice(0, 6), n = groups.length;
-        if (picked && picked.group && n && !groups.some(function (g) { return g.id === picked.group.id; })) {
-          groups[n - 1] = picked.group;
-        }
-        var pick = 2;
+        var pool = csPool(cid, poolWho, inDrawer);
+        /* 台面随机挑最多 6 组（每次翻开都不一样），挑中的那一组一定要在台上。 */
+        var groups = csStageGroups(pool, picked, 6), n = groups.length;
+        var pick = -1;
         if (picked && picked.group) {
           for (var pi = 0; pi < groups.length; pi++) if (groups[pi].id === picked.group.id) { pick = pi; break; }
-        } else pick = Math.min(2, n - 1);
+          if (pick < 0 && n) pick = Math.min(2, n - 1);
+        }
         var total = 0, bookCount = { mass: 0, public: 0, own: 0 };
         pool.forEach(function (g) {
           var key = g.scope === 'own' ? 'own' : (g.scope === 'mass' ? 'mass' : 'public');
@@ -3282,21 +3294,69 @@
           cardSearchCount.textContent = '';
           return false;
         }
-        cardSearchDeck = { cid: cid, pool: pool, inDrawer: inDrawer, picked: picked };
+        cardSearchDeck = { cid: cid, pool: pool, inDrawer: inDrawer, picked: picked, who: poolWho };
         csFanPaint(groups, pick, picked, false);
         cardSearchText.textContent = '在这一位的字卡里找一句';
         cardSearchStatus.textContent = '正在找一张合适的';
         cardSearchCount.textContent = '已翻 0 张';
-        csBook('mass');
+        /* 台面一上来摆的是整池混本（每张卡自己带 scope），不虚亮某一本的书签；
+           下面自动翻到哪一本再跟着亮哪一枚。 */
+        csBook('');
         return true;
       }
+      /* 台上随机摆最多 max 组（每次翻开都不一样），挑中的那一组必须在台上。 */
+      function csStageGroups(pool, picked, max) {
+        max = max || 6;
+        var arr = (pool || []).slice();
+        for (var i = arr.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1)), t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+        }
+        var out = arr.slice(0, max);
+        if (picked && picked.group) {
+          var hit = -1;
+          for (var k = 0; k < out.length; k++) if (out[k].id === picked.group.id) { hit = k; break; }
+          if (hit < 0) {
+            if (out.length < max) out.push(picked.group);
+            else if (out.length) out[out.length - 1] = picked.group;
+          }
+        }
+        return out;
+      }
+      /* 这一组里随机挑一句真实候选：跟真实回话同一套收池规矩（停用卡、
+         抽屉没开的不上台）；used 避免同一副牌里出现重复句。没有可用句就
+         回空，卡面退回占位线条。 */
+      function csCardLine(g, inDrawer, used, avoid) {
+        if (!g || !g.cards || !g.cards.length) return '';
+        var pool = [];
+        for (var i = 0; i < g.cards.length; i++) {
+          var c = g.cards[i];
+          if (!c || typeof c !== 'string') continue;
+          if (XZ.cardIsOff && XZ.cardIsOff(g, c)) continue;
+          if (inDrawer && !inDrawer(g, c)) continue;
+          pool.push(c);
+        }
+        if (!pool.length) return '';
+        var cand = pool.filter(function (c) { return !(used && used[c]) && c !== avoid; });
+        if (!cand.length) cand = pool.filter(function (c) { return c !== avoid; });
+        if (!cand.length) cand = pool;
+        var line = cand[Math.floor(Math.random() * cand.length)];
+        if (used) used[line] = 1;
+        return line;
+      }
       /* 卡面只画「几张组卡」这一件事（2026-12-06 抽出来，翻本时要重铺同一副牌）：
-         picked 只在挑中那一张上写真实组名/正文，别的卡仍是占位线条，不提前泄底。 */
+         每一张卡都写它那一组里真实可回的一句（随机，按这一位的收池口径），
+         不再是一排占位线条——用户 2027-01-02：「实际里面的内容应该是对应联系人
+         回复消息，是完全随机的，不过因为是对应的，当然要有联系人会回复的消息」。
+         挑中的那一张写实际要发出去的那句 / 媒体提示，组名与所属书也按实际来源。 */
       function csFanPaint(groups, pick, picked, animate) {
         if (!cardSearchFan) return;
         var n = groups.length;
+        var deck = cardSearchDeck;
+        var inDrawer = deck && deck.inDrawer ? deck.inDrawer : null;
+        var used = Object.create(null);
+        var avoid = picked ? (picked.med ? (picked.med.label || '') : (picked.text || '')) : '';
         cardSearchFan.innerHTML = groups.map(function (g, i) {
-          var isPick = i === pick;
+          var isPick = !!(picked && i === pick);
           var scopeKey = isPick && picked ? picked.scope : g.scope;
           var groupName = isPick && picked ? picked.groupName : (g.name || '未分组');
           var scope = scopeKey === 'own' ? '专属' : (scopeKey === 'mass' ? '大众' : '公用');
@@ -3319,12 +3379,15 @@
             if (picked.ts && picked.ts.picks && picked.ts.picks.length) {
               media += '<span class="cxcs-media"><b>会附带 ' + picked.ts.picks.length + ' 张' + XZ.esc(picked.ts.cat || '图片') + '</b><small>正文照常发送</small></span>';
             }
+          } else {
+            var line = csCardLine(g, inDrawer, used, avoid);
+            if (line) real = '<span class="cxcs-realtext">' + XZ.esc(line) + '</span>';
           }
           return '<div class="cxcs-card" style="--i:' + i + ';--n:' + n + ';--mid:' + ((n - 1) / 2) + '" data-group="' + XZ.esc(groupName) + '"' +
             (isPick ? ' data-pick="1"' : '') + '>' +
             '<span class="cxcs-tab">主字卡</span><span class="cxcs-scope">' + scope + '</span>' +
             '<span class="cxcs-group">' + XZ.esc(groupName) + '</span>' +
-            '<span class="cxcs-lines"><i></i><i></i><i></i></span>' + real + media + '<span class="cxcs-seal">字</span></div>';
+            ((real || media) ? '' : '<span class="cxcs-lines"><i></i><i></i><i></i></span>') + real + media + '<span class="cxcs-seal">字</span></div>';
         }).join('');
         hydrateMedia(cardSearchFan, true);
         if (!animate || !cardSearchEl) return;
@@ -3342,18 +3405,18 @@
         if (!cardSearchEl || !cardSearchFan || !cardSearchDeck || cardSearchDeck.cid !== cardSearchCid) return false;
         var pool = cardSearchDeck.pool, picked = cardSearchDeck.picked, groups, pick = -1;
         if (full) {
-          groups = pool.slice(0, 6);
+          groups = csStageGroups(pool, picked, 6);
           var n = groups.length;
           if (!n) return false;
           if (picked && picked.group) {
-            if (!groups.some(function (g) { return g.id === picked.group.id; })) groups[n - 1] = picked.group;
-            pick = 0;
             for (var pi = 0; pi < groups.length; pi++) if (groups[pi].id === picked.group.id) { pick = pi; break; }
-          } else pick = Math.min(2, n - 1);
+            if (pick < 0) pick = Math.min(2, n - 1);
+          }
+          csBook('');
           csFanPaint(groups, pick, picked, true);
           return true;
         }
-        groups = pool.filter(function (g) { return csBookKey(g) === key; }).slice(0, 6);
+        groups = csStageGroups(pool.filter(function (g) { return csBookKey(g) === key; }), null, 6);
         if (!groups.length) return false;
         csBook(key);
         csFanPaint(groups, -1, null, true);
@@ -3364,7 +3427,10 @@
         var back = cardSearchBook;
         if (!next || next === back) return false;
         if (!csDeck(next)) return false;
-        csLaterRaw(function () { csDeck(back); }, 460);
+        csLaterRaw(function () {
+          if (back) csDeck(back);
+          else csDeck('', true);
+        }, 460);
         return true;
       }
       function csReset() {
@@ -3416,7 +3482,14 @@
           if (!isPreview && cardSearchViewPick && cardSearchViewPick.cid === cid) csClose(true);
           else return;
         }
-        cardSearchPrevFocus = document.activeElement;
+        cardSearchPrevFocus = cardSearchTrigger || document.activeElement;
+        cardSearchTrigger = null;
+        /* 鼠标点开时 activeElement 可能还停在输入框或 body：收面板要把焦点还给触发它的
+           那枚三点 / 小字提示，不然 Tab 用户关掉后焦点掉回页顶（2027-01-02）。 */
+        if (!cardSearchPrevFocus || cardSearchPrevFocus === document.body) {
+          cardSearchPrevFocus = document.querySelector('#chatList .msg-in.is-cardsearch') ||
+            document.querySelector('#chatList .sys-cardsearch[data-cx-cardsearch]') || null;
+        }
         window.clearTimeout(cardSearchHideT);
         csStop();
         csReset();
@@ -3544,6 +3617,7 @@
             cardSearchText.textContent = '就是这一张';
             cardSearchStatus.textContent = '挑中了这一张';
             csSound('pick');
+            if (XZ.haptic) XZ.haptic(6);
             requestAnimationFrame(csSyncExpand);
           }, 3850);
           csLater(function () {
@@ -3567,6 +3641,7 @@
           cardSearchText.textContent = '这一张已经挑好了';
           cardSearchStatus.textContent = '挑选完成';
           csSound('land');
+          if (XZ.haptic) XZ.haptic(8);
           csFly();
           cardSearchOpen = false;
           cardSearchCid = '';
@@ -3580,9 +3655,7 @@
               if (closeToken !== cardSearchToken || cardSearchOpen) return;
               cardSearchEl.hidden = true;
             }, 280);
-            if (prev && prev !== document.body && prev.isConnected) {
-              try { prev.focus({ preventScroll: true }); } catch (e) { prev.focus(); }
-            }
+            csFocusBack(prev);
           }, flyMs);
           return;
         }
@@ -3594,11 +3667,17 @@
         window.clearTimeout(cardSearchHideT);
         if (immediate) cardSearchEl.hidden = true;
         else cardSearchHideT = window.setTimeout(function () { cardSearchEl.hidden = true; }, 280);
-        if (!immediate && prev && prev !== document.body && prev.isConnected) {
-          window.setTimeout(function () {
-            if (prev.isConnected) { try { prev.focus({ preventScroll: true }); } catch (e) { prev.focus(); } }
-          }, 0);
+        if (!immediate) {
+          window.setTimeout(function () { csFocusBack(prev); }, 0);
         }
+      }
+      /* 收面板把焦点还给触发它的那枚三点 / 小字提示；旧节点被重画掉了就现找一枚。 */
+      function csFocusBack(prev) {
+        var el = (prev && prev !== document.body && prev.isConnected) ? prev
+          : (document.querySelector('#chatList .msg-in.is-cardsearch') ||
+             document.querySelector('#chatList .sys-cardsearch[data-cx-cardsearch]') || null);
+        if (!el) return;
+        try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) {} }
       }
       function cardSearchKey(e) {
         if (!cardSearchOpen) return;
@@ -3618,7 +3697,24 @@
         cardSearchEl.addEventListener('click', function (e) {
           var b = e.target && e.target.closest ? e.target.closest('[data-cardsearch="close"]') : null;
           if (b) { e.preventDefault(); csClose(false); return; }
-          if (e.target && e.target.closest && e.target.closest('#cxCardSearchExpand')) { e.preventDefault(); csToggleExpand(); }
+          if (e.target && e.target.closest && e.target.closest('#cxCardSearchExpand')) { e.preventDefault(); csToggleExpand(); return; }
+          /* 翻找期间点书签：可以自己翻到那一本看看（纯演示，不改真实抽卡）。 */
+          var bk = e.target && e.target.closest ? e.target.closest('#cxCardSearchBooks [data-cs-book]') : null;
+          if (bk) {
+            e.preventDefault();
+            if (cardSearchEl.classList.contains('is-searching') && csDeck(bk.getAttribute('data-cs-book'))) {
+              if (XZ.haptic) XZ.haptic(4);
+              csSound('flip');
+            }
+            return;
+          }
+          /* 挑中之后点那张牌直接展开 / 收起长卡正文（跟展开按钮同一口）。 */
+          var pk = e.target && e.target.closest ? e.target.closest('.cxcs-card[data-pick="1"]') : null;
+          if (pk && cardSearchEl.classList.contains('is-selected')) {
+            e.preventDefault();
+            csToggleExpand();
+            return;
+          }
         });
         document.addEventListener('keydown', cardSearchKey);
       }
@@ -4302,14 +4398,16 @@
         inp.focus();
         if (XZ.toast) XZ.toast('已转成文字');
       };
-      var popCam = root.querySelector('#cxNavPop [data-act="camera"]');
-      if (popCam) popCam.addEventListener('click', function () {
+      /* 拍一张（2027-01-02 起也能被搬到输入行/常驻功能栏，按 data-act 全绑）。
+         浮窗页交原生 pickImage（系统相册/拍照归前台）；没有原生桥时给一句提示。 */
+      bindNavAct('camera', function () {
         if (XZ.floatPage && XZ.floatPage() && window.XZFloatNative && XZFloatNative.pickImage) {
           try { XZFloatNative.pickImage(); return; } catch (e) {}
         }
-        if (!XZ.native || !XZ.native.takePhoto) { if (XZ.toast) XZ.toast('这台设备不支持拍照发图'); return; }
+        var ok = false;
+        if (XZ.native && XZ.native.takePhoto) { try { ok = XZ.native.takePhoto() !== false; } catch (e) {} }
+        if (!ok) { if (XZ.toast) XZ.toast('这台设备不支持拍照发图'); return; }
         hidePanels();
-        XZ.native.takePhoto();
       });
       /* 弹出行最左那枚图片：跟第一行「+」同一条插入流程（先攒附件、点发送才寄出）。 */
       bindNavAct('pic', function () {
@@ -4525,6 +4623,7 @@
           var csTap = e.target && e.target.closest ? e.target.closest('[data-cx-cardsearch]') : null;
           if (csTap) {
             e.preventDefault();
+            cardSearchTrigger = csTap;
             if (XZ.cxCardSearchOpen) XZ.cxCardSearchOpen(XZ.contactId(), { auto: false });
             return;
           }
@@ -4550,7 +4649,7 @@
              点「排好了」才落。只认 TA 的卡（ask.by==='ta'），
              我自己的题卡上没有任何 data-ask-* 钩子。 */
           var askTap = e.target && e.target.closest
-            ? e.target.closest('[data-ask-pick],[data-ask-toggle],[data-ask-ok],[data-ask-ord],[data-ask-seqdone],[data-ask-seqclear],[data-ask-satgo]') : null;
+            ? e.target.closest('[data-ask-pick],[data-ask-toggle],[data-ask-ok],[data-ask-ord],[data-ask-seqdone],[data-ask-seqclear],[data-ask-satgo],[data-ask-refuse]') : null;
           if (askTap) {
             /* 反问卡选项里的配图也归看图（2026-12-30 用户：“提问功能发送出的卡片里的图片
                无法点击查看大图”）：手指点在图上那一下开灯箱，不误作答——答题仍点
@@ -4583,6 +4682,9 @@
                 var satRng = satBoxEl && satBoxEl.querySelector('[data-ask-satrange]');
                 var satVal = Math.round(Number(satRng && satRng.value) || 1);
                 if (XZ.Ask) XZ.Ask.answer(XZ.contactId(), askMid, [satVal - 1]);
+              } else if (askTap.hasAttribute('data-ask-refuse')) {
+                /* TA 的反问卡：用户也能直接拒绝回答（2027-01-02）。 */
+                if (XZ.Ask && XZ.Ask.refuse) XZ.Ask.refuse(XZ.contactId(), askMid);
               } else if (askTap.hasAttribute('data-ask-toggle')) {
                 var askMax = Math.max(1, Number(askMsg.ask.pickMax) || 99);
                 if (!askTap.classList.contains('is-pick') &&
@@ -4731,6 +4833,7 @@
           var csKey = e.target && e.target.closest ? e.target.closest('[data-cx-cardsearch]') : null;
           if (csKey && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
+            cardSearchTrigger = csKey;
             if (XZ.cxCardSearchOpen) XZ.cxCardSearchOpen(XZ.contactId(), { auto: false });
             return;
           }
@@ -4945,9 +5048,20 @@
         if (XZ.featOn && !XZ.featOn(w.domain === 'takeout' ? 'takeout' : 'gift')) return false;
         return true;
       }
+      /* 能编辑的消息（2027-01-02 用户：长按自己的消息要能编辑）：
+         只认我自己发出去的文字气泡与图文并发的正文；题卡/红包/礼物/外卖/日程/
+         语音/拍一拍/撤回/转发这些有各自载荷的卡不能改，TA 的话也不能改。
+         有 m.text 才摆「编辑」。 */
+      function msgEditable(m) {
+        if (!m || m.from !== 'me') return false;
+        if (typeof m.text !== 'string' || !m.text.trim()) return false;
+        if (!m.kind || m.kind === 'text' || m.kind === 'image') return true;
+        return false;
+      }
       function menuItemsFor(m) {
         var its = [];
         if (copyTextOf(m)) its.push({ act: 'copy', label: '复制', icon: I.copy });
+        if (msgEditable(m)) its.push({ act: 'edit', label: '编辑', icon: I.edit });
         its.push({ act: 'quote', label: '引用', icon: I.quote });
         /* TA 发来的橱窗卡（给你看看）/ 求购卡：长按一键买下并送给 TA（2026-12-26）。 */
         if (wishQuickGiftOk(m)) its.push({ act: 'wishgift', label: '买下送TA', icon: I.gift });
@@ -4979,6 +5093,7 @@
       }
       function doMsgAct(act, m) {
         if (act === 'copy') copyMsgText(m);
+        else if (act === 'edit') editMsg(m);
         else if (act === 'quote') setQuote(m);
         else if (act === 'wishgift') {
           follow = true;
@@ -5198,6 +5313,59 @@
           if (removed && XZ.dropMsgMedia) XZ.dropMsgMedia(removed);
           XZ.touch();
         });
+      }
+      /* 编辑已发送的消息（2027-01-02）：长按自己的文字消息 → 菜单「编辑」→
+         弹出「编辑消息」纸卡（整页宽、多行输入，手机上好改），保存时原地改写那条消息：
+         m.text 换新、清掉旧撤卡下标、m.edited 记时间（气泡尾巴挂「已编辑」）。
+         不动 m.id / m.t / m.from / m.quote：转发、引用、时间线与数据格式全照旧。
+         改的是同一份聊天账，XZ.touch() 落盘后 msgKey 因 m.text/m.edited 变化自动整表重画。 */
+      function editMsg(m) {
+        if (!msgEditable(m)) { XZ.toast('这条消息不能编辑'); return; }
+        var orig = m.text || '';
+        XZ.sheet('编辑消息',
+          '<div class="medit">' +
+          '<textarea class="input medit-in" id="meditIn" rows="5" aria-label="消息内容">' + XZ.esc(orig) + '</textarea>' +
+          '<p class="hint">改完点「保存修改」，原消息原地更新，气泡上会标一枚「已编辑」。</p>' +
+          '<div class="medit-acts">' +
+          '<button type="button" class="pbtn ghost" id="meditCancel">取消</button>' +
+          '<button type="button" class="pbtn" id="meditSave">保存修改</button>' +
+          '</div></div>',
+          function (bd) {
+            var ta = bd.querySelector('#meditIn');
+            function save() {
+              if (!ta) return;
+              var v = String(ta.value == null ? '' : ta.value).trim();
+              if (!v) { XZ.toast('消息不能空着'); try { ta.focus(); } catch (e) {} return; }
+              if (v !== orig) {
+                m.text = v;
+                if (Array.isArray(m.cardRetracted)) delete m.cardRetracted;
+                m.edited = Date.now();
+                /* 群聊 @ 点名按新正文重算（与发送那一支同一口径）：删掉 @ 就不再点名 */
+                if (XZ.isGroup()) {
+                  var mentionIds = [], gidNow = XZ.contactId();
+                  XZ.liveMembers(gidNow).forEach(function (mm) {
+                    var nm = XZ.memberName(gidNow, mm.id);
+                    if (nm && v.indexOf('@' + nm) >= 0 && mentionIds.indexOf(mm.id) < 0) mentionIds.push(mm.id);
+                  });
+                  if (mentionIds.length) m.mentions = mentionIds; else delete m.mentions;
+                }
+                XZ.touch();
+                XZ.toast('已修改');
+              }
+              XZ.closeSheet();
+            }
+            var cancel = bd.querySelector('#meditCancel');
+            if (cancel) cancel.addEventListener('click', function () { XZ.closeSheet(); });
+            var okBtn = bd.querySelector('#meditSave');
+            if (okBtn) okBtn.addEventListener('click', save);
+            if (ta) {
+              ta.focus();
+              try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
+              ta.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+              });
+            }
+          });
       }
       /* 命中可长按的那一行：system 通知行不挂 data-mid（没得操作）；
          待领取的红包卡有自己的手势（点击＝领取、长按 550ms＝退回），别抢。 */
@@ -6090,7 +6258,9 @@
           m.paperNote ? payloadSig(m.paperNote) : '',
 
           m.quote ? payloadSig(m.quote) : '',
-          m.fwd ? payloadSig(m.fwd) : ''].join('|');
+          m.fwd ? payloadSig(m.fwd) : '',
+          /* 编辑（2027-01-02）：m.text 已在上面，编辑时间再进来是为了「已编辑」标记跟着重画。 */
+          m.edited ? payloadSig(m.edited) : ''].join('|');
       }
 
       /* system 行的称呼（2026-11-18 用户报：「红包消息还是 TA」）。
@@ -7321,6 +7491,11 @@
 
       /* 群里的 @ 点名：先转义，再把 @名字 包一层。m.mentions 存的是稳定 id，
          显示名现取（改群内称呼、改联系人名字都跟着走）；原文一个字都不直接进 DOM。 */
+      /* 已编辑标记（2027-01-02）：我自己发出去的文字（或图文并发的正文）改过之后，
+         气泡尾巴挂一枚很淡的「已编辑」，与正文同一行；没改过的消息一个字不多。 */
+      function editedTag(m) {
+        return m && m.edited ? '<span class="msg-edited" aria-label="已编辑">已编辑</span>' : '';
+      }
       function markedText(m) {
         var s = XZ.esc(m.text == null ? '' : m.text);
         if (!XZ.isGroup() || !Array.isArray(m.mentions) || !m.mentions.length) return s;
@@ -7721,7 +7896,7 @@
           if (m.text) {
             return '<div class="msg-bubble pic' + (photo ? ' photo' : '') + ' with-txt">' +
               quoteHTML(m) +
-              '<span class="pic-txt">' + markedText(m) + '</span>' +
+              '<span class="pic-txt">' + markedText(m) + editedTag(m) + '</span>' +
               grid + '</div>';
           }
           /* 纯图/表情包也可能带着引用（长按引用后直发、或附件条不写字直接发）：
@@ -7766,7 +7941,7 @@
            speakBtnHTML 里自己判开关/音色/可念正文，没绑的 TA 一个字都不多。
            语音条、图文并发、题卡那些分支在上面就 return 了，走不到这里。 */
         var mmSpeak = (XZ.MiniMax && XZ.MiniMax.speakBtnHTML) ? XZ.MiniMax.speakBtnHTML(m) : '';
-        return '<div class="msg-bubble">' + quoteHTML(m) + markedText(m) + mmSpeak + '</div>';
+        return '<div class="msg-bubble">' + quoteHTML(m) + markedText(m) + editedTag(m) + mmSpeak + '</div>';
       }
 
       /* 引用小块（m.quote = { from, text, img?, inline? }）：名字渲染时现拼。
@@ -10380,6 +10555,7 @@
           '<button type="button" data-s="ta">' + XZ.esc(name) + '</button></div>' +
           '<input class="rp-input" id="rpEditAmt" data-xz-blank-ok type="number" min="0" step="0.01" placeholder="申请金额（元）">' +
           '<button class="rp-send" type="button" data-act="rp-edit-go">申请</button>' +
+          '<button class="rp-month-link" type="button" data-act="rp-month">看这个月的账 ›</button>' +
           '</div>',
           function (bd) {
             var hint = bd.querySelector('#rpEditHint');
@@ -10404,7 +10580,48 @@
               bd.querySelector('#rpEditAmt').value = '';
               XZ.toast('到账了。');
             });
+            var monthBtn = bd.querySelector('[data-act="rp-month"]');
+            if (monthBtn) monthBtn.addEventListener('click', openRpMonth);
           });
+      }
+
+      /* 这个月的账（2027-01-02）：按 data.gifts 与 data.takeout 现算本月小计，
+         只列「送出礼物／点外卖／TA 请客／TA 送的礼物」，不另开存档、不改余额。 */
+      function openRpMonth() {
+        var cid = XZ.contactId(), now = new Date();
+        var ym = now.getFullYear(), mm = now.getMonth();
+        function inMonth(t) {
+          var d = new Date(Number(t) || 0);
+          return d.getFullYear() === ym && d.getMonth() === mm;
+        }
+        var gOut = { fen: 0, n: 0 }, gIn = { fen: 0, n: 0 };
+        (XZ.giftsOf ? XZ.giftsOf(cid) : []).forEach(function (e) {
+          if (!e || !inMonth(e.t)) return;
+          var b = e.side === 'in' ? gIn : gOut;
+          b.fen += Math.max(0, Math.round(Number(e.price) || 0));
+          b.n++;
+        });
+        var wm = { fen: 0, n: 0 }, treat = { fen: 0, n: 0 };
+        (XZ.takeoutOf ? XZ.takeoutOf(cid) : []).forEach(function (o) {
+          if (!o || !inMonth(o.placedAt)) return;
+          var b = o.by === 'ta' ? treat : wm;
+          b.fen += Math.max(0, Math.round(Number(o.fen) || 0));
+          b.n++;
+        });
+        var rows = [
+          ['我送出的礼物', gOut.n + ' 件', gOut.fen],
+          ['点外卖', wm.n + ' 单', wm.fen],
+          ['TA 请客', treat.n + ' 单', treat.fen],
+          ['TA 送的礼物', gIn.n + ' 件', gIn.fen]
+        ];
+        XZ.sheet((ym + ' 年 ' + (mm + 1) + ' 月 · 这个月的账'),
+          '<div class="rp-month">' +
+          '<p class="rp-month-hint">礼物与外卖按当月的记录现算，只作回看，不改动余额。</p>' +
+          rows.map(function (r) {
+            return '<div class="rp-month-row"><span>' + r[0] + '<small>' + r[1] + '</small></span><b>' + XZ.rpFen(r[2]) + '</b></div>';
+          }).join('') +
+          '<div class="rp-month-foot">本月记下 ' + XZ.rpFen(gOut.fen + wm.fen + gIn.fen + treat.fen) + '</div>' +
+          '</div>');
       }
 
       /* 批量上传：多选后逐张缩到 400px 存 IDB，键写进那一侧的清单。
@@ -11501,8 +11718,16 @@
        名字、头像、音色、机制参数都按他取，不拿群名去称呼一个人。 */
     var member = opts.member || (opts.resume && opts.resume.member) || '';
     if (member && !XZ.liveMembers(cid).some(function (mm) { return mm.id === member; })) member = '';
-    var name = (member && XZ.memberName(cid, member)) || XZ.contactName(cid) || 'TA';
-    var face = member ? XZ.memberFaceHTML(member) : XZ.faceHTML();
+    /* 名字/头像一律现读：头像和昵称库换完（decoUse/decoChange → XZ.touch → xz:data）
+       后，通话页里的静态副本要跟着重画，不能只用开拨那一刻折好的快照（见 refreshIdent）。 */
+    function identName() {
+      return (member && XZ.memberName(cid, member)) || XZ.contactName(cid) || 'TA';
+    }
+    function identFace() {
+      return member ? XZ.memberFaceHTML(member) : XZ.faceHTML(cid);
+    }
+    var name = identName();
+    var face = identFace();
     var c = XZ.callCfg(member || cid);   /* 按人各一本：这一通吃谁的账（合并视图） */
     /* 通话落账（言字卡 callOpen 同口径）：开拨那一刻就把这一通记进 data.calls，
        结局与时长在结束那一刻回填（XZ.callEnd），TA 说的话随说随记进 rec.lines。
@@ -11559,6 +11784,53 @@
       else if (action === 'hangup') hangup();
       else if (action === 'expand') restore();
     };
+    /* 头像/昵称库换完联系人（2026-01-02 用户：「头像和昵称库已经更换了联系人的头像，
+       但是通话小框头像换了，展开完整通话，里面没有换成新头像」）：
+       通话页的 .call-face / .cvs-face / .call-me-face / .call-name 是开拨那一刻
+       写进 innerHTML 的静态副本（半屏舞台另外再写一份），xz:data 只重画聊天页，
+       不碰这枚浮层；收成小卡时 .cm-ava 现读 XZ.faceHTML 是新的，点展开回来
+       看见的还是旧脸。这里统一现读数据重画三处头像与名字，并刷新 floatMeta
+       （原生独立小窗与合并聊天窗的载荷都从它取头像/名字）。 */
+    var ident = { face: face, name: name, me: '' };
+    function refreshIdent(force) {
+      var nf = identFace();
+      var nn = identName();
+      var nm = XZ.meHTML(cid);
+      if (force || nf !== ident.face) {
+        ident.face = nf; face = nf;
+        var fe = ov.querySelector('.call-face');
+        if (fe) fe.innerHTML = nf;
+        if (stage) { var sf = stage.querySelector('.cvs-face'); if (sf) sf.innerHTML = nf; }
+        if (miniEl) { var ma = miniEl.querySelector('.cm-ava'); if (ma) ma.innerHTML = nf; }
+      }
+      if (force || nm !== ident.me) {
+        ident.me = nm;
+        var mf = ov.querySelector('.call-me-face');
+        if (mf) mf.innerHTML = nm;
+      }
+      if (force || nn !== ident.name) {
+        ident.name = nn; name = nn;
+        if (sess) sess.name = nn;
+        var ne = ov.querySelector('.call-name');
+        if (ne) ne.textContent = nn;
+        if (stage) { var sn = stage.querySelector('.cvs-name'); if (sn) sn.textContent = nn; }
+        if (miniEl) {
+          var mn = miniEl.querySelector('.cm-name');
+          if (mn) mn.textContent = nn;
+          miniEl.setAttribute('aria-label',
+            (miniEl.classList.contains('call-mini--classic') ? '展开通话：' : '点一下浮出按钮：') + nn);
+        }
+        if (floatMeta) floatMeta.name = nn;
+      }
+      var cnow = XZ.contact && XZ.contact(cid);
+      var avNow = cnow && typeof cnow.avatar === 'string' && /^data:image\//i.test(cnow.avatar) ? cnow.avatar : '';
+      if (avNow !== av) av = avNow;
+      if (floatMeta && avNow !== floatMeta.avatar) {
+        floatMeta.avatar = avNow;
+        try { syncFloat(); } catch (e) {}
+      }
+    }
+    function onCallData() { try { refreshIdent(); } catch (e) {} }
     var nativeCallShown = false;
     function callNoticeCancel() {
       if (XZ.native && XZ.native.callCancel) { try { XZ.native.callCancel(cid); } catch (e) {} }
@@ -12214,6 +12486,7 @@
       watchStop();   /* 表情/消息流看门狗随状态收 */
       if (tick) { clearInterval(tick); tick = null; }
       spkStopAll();   /* 播报队随状态收：挂断/没接通不再念 */
+      document.removeEventListener('xz:data', onCallData);
       if (visFn) { document.removeEventListener('visibilitychange', visFn); visFn = null; }
       if (visSync) {
         document.removeEventListener('visibilitychange', visSync);
@@ -12610,6 +12883,9 @@
       if (miniSafeFn) { window.removeEventListener('xz:apk-safe', miniSafeFn); miniSafeFn = null; }
       if (miniEl) { if (miniEl.parentNode) miniEl.parentNode.removeChild(miniEl); miniEl = null; miniTimeEl = null; miniKindEl = null; miniDurEl = null; }
       ov.hidden = false;
+      /* 收起期间头像/昵称库可能换过：展开前先按现数据补画一遍（xz:data 那路已覆盖，
+         这里兜住没派事件/后台冻结漏听的窗口）。 */
+      try { refreshIdent(); } catch (e) {}
       if (video && sess && sess.st === 'connected' && sess.stageInit && !stage) sess.stageInit();
       var b = ov.querySelector('[data-act="min"]');
       if (b) { try { b.focus(); } catch (e) {} }
@@ -12814,6 +13090,9 @@
       else toggle(act);
     });
     document.addEventListener('keydown', onKey);
+    /* 通话中头像/昵称库换人（decoUse/decoChange → XZ.touch → xz:data）：
+       跟着重画全屏页/半屏舞台/小卡里的头像与名字，不让展开回来看见旧脸。 */
+    document.addEventListener('xz:data', onCallData);
 
     if (resumed && !resumeIncoming) {
       /* 接回那一通：计时、账、心跳照旧接着走，但**不再全屏弹出来**——
@@ -13186,8 +13465,8 @@
       var pv = bd.querySelector('#nvoPv');
       var note = bd.querySelector('#nvoPvNote');
       if (note) note.textContent = XZ.cxNavHidden()
-        ? '第二行现在收着，点「+」请出来；常驻时就是同一组、不带最左那枚发图片。'
-        : '第二行现在是常驻显示；收起时由「+」请出同一组、多一枚发图片。';
+        ? '第一行就是输入栏：把「+」里的功能拖到第一行，它会直接成为输入栏上的快捷钮。第二行现在收着，点「+」请出还留在第二行的那几枚。'
+        : '第一行就是输入栏：从第二行把功能拖进来，就是输入栏上的快捷钮。第二行现在常驻显示，收起时由「+」请出同一组。';
       if (!pv) return;
       pv.innerHTML =
         '<div class="nvo-pv-row">' +
@@ -13198,7 +13477,7 @@
         '<span class="nvo-pv-send" data-k="send" aria-hidden="true">' + I.send + '</span>' +
         '</div>' +
         '<div class="nvo-pv-row is-nav">' +
-        '<span class="nvo-pv-set">' + pvIcon('pic', I.pic) +
+        '<span class="nvo-pv-set">' +
         o.nav.map(function (k) { return pvIcon(k, META[k].icon); }).join('') + '</span>' +
         '</div>';
     }
@@ -13370,7 +13649,7 @@
     }
 
     XZ.sheet('底栏按钮',
-      '<p class="hint">按住行尾的把手上下拖；也可以点一下某一行选中，再用上面的按钮上移／下移／换行。松手就记住，回聊天页立刻生效。</p>' +
+      '<p class="hint">按住行尾的把手上下拖；也可以点一下某一行选中，再用上面的按钮上移／下移／换行。第一行就是输入栏：把「+」里的功能拖上去，它就是输入栏上的快捷钮。松手就记住，回聊天页立刻生效。</p>' +
       /* 点选动作条：粘在滚动区顶上，滚到哪都够得着；没选中时整条收走 */
       '<div class="nvo-acts" id="nvoActs" hidden>' +
       '<span class="nvo-acts-k" id="nvoActsK"></span>' +
@@ -13381,12 +13660,12 @@
       '<div class="pcard"><div class="pcard-hd">预览</div>' +
       '<div class="nvo-pv" id="nvoPv" aria-hidden="true"></div>' +
       '<p class="hint" id="nvoPvNote"></p></div>' +
-      '<div class="pcard"><div class="pcard-hd">第一行 · 输入栏<span id="nvoRow1N"></span></div>' +
+      '<div class="pcard"><div class="pcard-hd">第一行 · 输入栏（快捷功能）<span id="nvoRow1N"></span></div>' +
       '<div class="nvo-list" id="nvoRow1" data-no-swipe>' + row1HTML(order) + '</div>' +
-      '<p class="hint">「+」固定在第一行：收起功能栏时靠它把第二行请出来。语音也能搬；最右的发送键不参与排序，有字才出现。</p></div>' +
+      '<p class="hint">「+」固定在第一行（收起功能栏时靠它请出其余功能），最多放 4 枚（含「+」与语音）。从第二行把发图片、拍一张、抽字卡、商场、外卖、红包、提问拖进来，输入栏上就直接多一枚快捷钮；最右的发送键不参与排序，有字才出现。</p></div>' +
       '<div class="pcard"><div class="pcard-hd">第二行 · 功能栏<span id="nvoRow2N"></span></div>' +
       '<div class="nvo-list" id="nvoRow2" data-no-swipe>' + navHTML(order) + '</div>' +
-      '<p class="hint">第二行收起时由「+」请出，顺序跟这里一样；常驻时同一组、不带最左那枚发图片。</p></div>' +
+      '<p class="hint">第二行收起时由「+」请出，顺序跟这里一样；留在第二行的功能会出现在「+」的弹层里（发图片、拍一张留在第二行时只在弹层里出，常驻栏不重复画），拖到第一行的就不再重复占弹层位置。</p></div>' +
       '<div class="nvo-act"><button class="pbtn ghost" id="nvoReset" type="button">恢复默认</button></div>',
       function (bd) {
         wireDrag(bd);
@@ -13784,17 +14063,54 @@
         XZ.takeoutShops().forEach(function (shop) {
           shop.items.forEach(function (it) {
             var hay = wmNorm([shop.name, shop.note, shop.cat, it.cat, it.name, it.note, it.tag].join(' '));
-            if (terms.every(function (t) { return hay.indexOf(t) >= 0; })) {
+            if (terms.every(function (t) { return XZ.searchTermHit(hay, t); })) {
               out.push({ shop: shop, it: it });
             }
           });
         });
         return out;
       }
+      /* 搜索空态的「常点的几道」：按常点店取该店最近一单点过的菜，不足补各店首菜。
+         点了只切到那家店并退出搜索，不自动加车，免得空态一次误触就下单。 */
+      function wmSearchRecs(n) {
+        n = n || 3;
+        var out = [], seen = {}, hist = XZ.takeoutOf(XZ.contactId()) || [];
+        var fav = XZ.takeoutFav ? XZ.takeoutFav(XZ.contactId(), n + 2) : [];
+        fav.forEach(function (f) {
+          if (out.length >= n) return;
+          var shop = XZ.takeoutShop(f.shopId);
+          if (!shop || !shop.items || !shop.items.length) return;
+          var picked = null;
+          for (var i = 0; i < hist.length && !picked; i++) {
+            var o = hist[i];
+            if (!o || o.shopId !== shop.id) continue;
+            (o.items || []).forEach(function (x) {
+              if (!picked) picked = shop.items.filter(function (it) { return it.id === x.id; })[0] || null;
+            });
+          }
+          if (!picked) picked = shop.items[0];
+          if (!seen[shop.id]) { seen[shop.id] = 1; out.push({ shop: shop, it: picked }); }
+        });
+        XZ.takeoutShops().forEach(function (shop) {
+          if (out.length >= n) return;
+          if (!seen[shop.id] && shop.items && shop.items.length) {
+            seen[shop.id] = 1; out.push({ shop: shop, it: shop.items[0] });
+          }
+        });
+        return out;
+      }
       function wmSearchBodyHTML(q) {
         if (!q) return '<p class="wm-empty">搜菜名、店名或口味，比如「牛肉」「甜点」。</p>';
         var rows = wmSearchRows(q);
-        if (!rows.length) return '<p class="wm-empty">没有找到相关菜品，换个词试试。</p>';
+        if (!rows.length) {
+          var recs = wmSearchRecs(3);
+          return '<p class="wm-empty">没有找到相关菜品，换个词试试。</p>' +
+            (recs.length ? '<div class="wm-recs"><span>常点的几道</span>' + recs.map(function (r) {
+              return '<button type="button" class="wm-rec" data-wmrecshop="' + XZ.esc(r.shop.id) +
+                '" data-wmrecitem="' + XZ.esc(r.it.id) + '">' +
+                '<span>' + XZ.esc(r.it.name) + '</span><small>' + XZ.esc(r.shop.name) + '</small></button>';
+            }).join('') + '</div>' : '');
+        }
         return '<div class="wm-shead">跨店找到 <b>' + rows.length + '</b> 道</div>' +
           rows.map(function (r) {
             return '<button type="button" class="wm-srow" style="' + wmToneStyle(r.shop) + '" data-wmshopid="' + XZ.esc(r.shop.id) +
@@ -13882,13 +14198,46 @@
             (f.shopId === wm.shopId ? ' class="on"' : '') + '>' + XZ.esc(s.name) + '</button></span>';
         }).join('') + '</div>';
       }
+      /* 页头一行「偏好」轻提示：把 TA 请客次数、常点店、上次备注合成一句可读的话，
+         点一下直达那家店或套用备注；只读 data.takeout，不另存。 */
+      function wmPrefHTML() {
+        if (wm.page === 'now') return '';
+        var cid = XZ.contactId(), list = XZ.takeoutOf(cid) || [], treats = 0;
+        list.forEach(function (o) { if (o && o.by === 'ta') treats++; });
+        var fav = XZ.takeoutFav ? XZ.takeoutFav(cid, 1) : [], f = fav[0];
+        var fs = f && XZ.takeoutShop(f.shopId);
+        if (fs) return '<button type="button" class="wm-pref" data-wmprefgoto="' + XZ.esc(fs.id) + '">' +
+          '<span>' + (treats ? 'TA 请过你 ' + treats + ' 顿 · ' : '') +
+          '常点 ' + XZ.esc(fs.name) + '（' + f.count + ' 单）</span><em>去这家 ›</em></button>';
+        var last = wmLastNote(wm.shopId);
+        if (last) return '<button type="button" class="wm-pref" data-wmlastnote="1">' +
+          '<span>这家上次：' + XZ.esc(last) + '</span><em>照用 ›</em></button>';
+        return '';
+      }
+      /* 店牌上的「这店车里有几件」：只读 wm.carts/wm.myCarts，不调 wmCartOf（会顺手建空对象）。
+         多店购物车本来就按店分开，切店时给一枚小数字，别让人漏掉别家还躺着的菜。 */
+      function wmShopCartCount(sid) {
+        var n = 0;
+        var boxes = wm.to === 'both' ? [wm.carts[sid], wm.myCarts[sid]] : [wmActiveBox()[sid]];
+        boxes.forEach(function (c) {
+          if (!c) return;
+          Object.keys(c).forEach(function (k) {
+            var e = c[k];
+            n += typeof e === 'number' ? (e || 0) : ((e && e.q) || 0);
+          });
+        });
+        return n;
+      }
       function wmShopChips() {
         return wmShopsOfCat().map(function (s) {
+          var inCart = wmShopCartCount(s.id);
           return '<button type="button" style="' + wmToneStyle(s) + '" data-wmshop="' + XZ.esc(s.id) + '"' +
             (s.id === wm.shopId ? ' class="on"' : '') +
             ' aria-pressed="' + (s.id === wm.shopId ? 'true' : 'false') + '">' +
             '<span class="wm-shop-em" aria-hidden="true">' + XZ.esc(s.icon || '🍽️') + '</span>' +
-            '<span class="wm-shop-nm">' + XZ.esc(s.name) + '</span></button>';
+            '<span class="wm-shop-nm">' + XZ.esc(s.name) + '</span>' +
+            (inCart > 0 ? '<span class="wm-shop-cart" title="这店车里已有 ' + inCart + ' 件" aria-label="这店车里已有 ' + inCart + ' 件">' + inCart + '</span>' : '') +
+            '</button>';
         }).join('');
       }
 
@@ -13916,20 +14265,52 @@
           '<button type="button" data-wmsidepick="me"' + (wm.pickSide === 'me' ? ' class="on"' : '') +
           '>再给自己挑</button></div>';
       }
+      /* 价格整数大、小数降一档：走 XZ.rpNum，textContent 与 XZ.rpFen 完全一致。 */
+      function wmPriceHTML(fen) {
+        if (!(fen > 0)) return '0 元';
+        var s = XZ.rpNum(fen), parts = s.split('.');
+        return parts[0] + (parts[1] ? '<small class="wm-price-dec">.' + parts[1] + '</small>' : '') + ' 元';
+      }
+      /* 历史账一次索引（2027-01-02 性能收口）：订单册不封顶删旧，加减菜每次整块重画，
+         按「长度＋最新一单」签名只扫一次，店头备注／上次点过／TA 请过都查索引，不再逐行全扫。 */
+      var wmHistIndexCache = { sig: '', lastItems: {}, notes: {}, treats: {} };
+      function wmHistIndex() {
+        var list = XZ.takeoutOf(XZ.contactId()) || [], top = list[0] || {};
+        var sig = list.length + ':' + (top.id || '') + ':' + (top.placedAt || '') + ':' + (top.by || '') + ':' + (top.note || '');
+        if (sig === wmHistIndexCache.sig) return wmHistIndexCache;
+        var lastItems = {}, notes = {}, treats = {};
+        list.forEach(function (o) {
+          if (!o || !o.shopId) return;
+          if (!lastItems[o.shopId]) {
+            var set = {};
+            (o.items || []).forEach(function (x) { if (x && x.id) set[x.id] = 1; });
+            lastItems[o.shopId] = set;
+            if (o.note) notes[o.shopId] = String(o.note).slice(0, 40);
+          }
+          if (o.by === 'ta') treats[o.shopId] = 1;
+        });
+        wmHistIndexCache = { sig: sig, lastItems: lastItems, notes: notes, treats: treats };
+        return wmHistIndexCache;
+      }
+      /* 「上次点过」：只看这家店最近一单里点过的菜，数据全在 data.takeout，不另存。 */
+      function wmLastItemSet(sid) { return wmHistIndex().lastItems[sid] || {}; }
+      /* 「TA 请过」：这家店是否有 by==='ta' 的历史单。 */
+      function wmTaTreats(sid) { return !!wmHistIndex().treats[sid]; }
       function wmMenuRows() {
-        var cart = wmCart(), shop = wmShop();
+        var cart = wmCart(), shop = wmShop(), lastSet = wmLastItemSet(shop.id);
         return wmMenuItems(shop).map(function (it) {
           var e = wmEntry(cart, it.id), q = e.q, defs = wmSpecDefs(shop, it);
           return '<div class="wm-item" data-wmrow="' + XZ.esc(it.id) + '">' +
             '<span class="wm-emoji" aria-hidden="true">' + wmArtHTML(it) + '</span>' +
             '<span class="wm-main"><b>' + XZ.esc(it.name) +
-            (it.tag ? '<i class="wm-tag">' + XZ.esc(it.tag) + '</i>' : '') + '</b>' +
+            (it.tag ? '<i class="wm-tag">' + XZ.esc(it.tag) + '</i>' : '') +
+            (lastSet[it.id] ? '<i class="wm-trace">上次点过</i>' : '') + '</b>' +
             '<span class="wm-spec-line"><small>' + XZ.esc(it.note || '') + '</small>' +
             /* 每道菜都能点开详情（无规格的写「详情」）：那里面才有「发给 TA / 让他点」。
                以前只有带规格的菜才画这枚，等于半数菜品根本进不去。 */
             '<button type="button" class="wm-spec-btn" data-wmspec="' + XZ.esc(it.id) + '">' +
             (e.spec ? '已选' : (defs.length ? '规格' : '详情')) + '</button></span></span>' +
-            '<span class="wm-price">' + XZ.rpFen(Math.max(0, it.fen + e.extra)) + '</span>' +
+            '<span class="wm-price">' + wmPriceHTML(Math.max(0, it.fen + e.extra)) + '</span>' +
             wmStepHTML(shop.id, it, q) + '</div>';
         }).join('');
       }
@@ -13942,18 +14323,71 @@
         var first = shop && shop.items && shop.items[0];
         return (first && first.emoji) || '🍽️';
       }
+      /* 按店记住上次备注（2027-01-02）：只读 data.takeout，同店最近一单的非空备注。
+         一键套用、绝不自动带出，免得换一家店还挂着上家的「少辣」。 */
+      function wmLastNote(sid) {
+        return (sid && wmHistIndex().notes[sid]) || '';
+      }
+      function wmApplyLastNote() {
+        var last = wmLastNote(wm.shopId);
+        if (!last) return;
+        wm.note = last;
+        wmSave();
+        if (wm.page === 'check') paintCheckout(); else paintTakeout(true);
+        XZ.toast('已照上次备注，下单前还能改');
+      }
       function wmShopHeadHTML(shop, meta) {
+        var last = wmLastNote(shop.id);
         return '<div class="wm-shop-hd" data-motif="' + XZ.takeoutMotif(shop) + '" style="' + wmToneStyle(shop) + '">' +
           '<span class="wm-shop-ico" aria-hidden="true">' + XZ.esc(wmShopEmoji(shop)) + '</span>' +
           '<span class="wm-shop-copy"><b>' + XZ.esc(shop.name) + '</b>' +
           '<span class="wm-shop-meta">' + XZ.esc(meta) + '</span>' +
-          '<span class="wm-shop-note">' + XZ.esc(shop.note || '') + '</span></span>' +
+          '<span class="wm-shop-note">' + XZ.esc(shop.note || '') + '</span>' +
+          (last && last !== (wm.note || '')
+            ? '<button type="button" class="wm-lastnote" data-wmlastnote="1" title="照上次：' + XZ.esc(last) + '">照上次的备注</button>'
+            : '') + '</span>' +
           /* 整店分享（2026-12-04）：店头这一枚是「把这家店发给他看」，
              与购物车/结算页的「发这单」分得开：一个有菜，一个只有店。 */
           '<span class="wm-shop-side">' +
           '<button type="button" class="wm-shop-share" data-act="wm-share-shop"' +
           ' aria-label="分享这家店" title="把这家店发给他">' + I.share + '</button>' +
-          '<span class="wm-shop-now">' + XZ.esc(shop.cat || '外卖') + '</span></span></div>';
+          '<span class="wm-shop-now">' + XZ.esc(shop.cat || '外卖') + '</span>' +
+          (wmTaTreats(shop.id) ? '<span class="wm-treat">TA 请过</span>' : '') +
+          '</span></div>';
+      }
+      /* 店头下的「今日招牌」跨栏横卡：只取本店 tag 带「招牌」的那道菜，
+         无招牌就不画；点「来一份」走现有 data-wminc，不另立加菜逻辑。 */
+      function wmFeatureHTML(shop, items) {
+        if (wm.page === 'now' || wm.searchOpen) return '';
+        var it = (items || []).filter(function (x) { return x && x.tag && x.tag.indexOf('招牌') >= 0; })[0];
+        if (!it) return '';
+        return '<div class="wm-feature" style="' + wmToneStyle(shop) + '">' +
+          '<span class="wf-media" aria-hidden="true">' + wmArtHTML(it) + '</span>' +
+          '<span class="wf-copy"><span class="wf-kicker">今日招牌</span>' +
+          '<b>' + XZ.esc(it.name) + '</b><small>' + XZ.esc(it.note || '') + '</small></span>' +
+          '<button type="button" class="wf-add" data-wminc="' + XZ.esc(it.id) + '"' +
+          ' data-wmcartshop="' + XZ.esc(shop.id) + '"' +
+          (wm.to === 'both' ? ' data-wmside="' + (wm.pickSide === 'me' ? 'me' : 'ta') + '"' : '') +
+          '>＋ 来一份</button></div>';
+      }
+      /* 加菜手感：菜名旁 +1 浮字、店牌数字一跳。整块重画之后调用，纯 DOM 动效。 */
+      function wmPlusFeedback(id, sid) {
+        if (!panel || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+        var row = null;
+        panel.querySelectorAll('.wm-item').forEach(function (r) {
+          if (!row && r.getAttribute('data-wmrow') === id) row = r;
+        });
+        var host = (row && row.querySelector('.wm-main')) || row;
+        if (host) {
+          var plus = document.createElement('span');
+          plus.className = 'wm-plus1';
+          plus.textContent = '+1';
+          plus.setAttribute('aria-hidden', 'true');
+          host.appendChild(plus);
+          setTimeout(function () { if (plus.parentNode) plus.parentNode.removeChild(plus); }, 360);
+        }
+        var badge = panel.querySelector('[data-wmshop="' + sid + '"] .wm-shop-cart');
+        if (badge) { badge.classList.remove('pop'); void badge.offsetWidth; badge.classList.add('pop'); }
       }
 
       /* ---------- 外卖「现在正合适」（2026-12-04） ----------
@@ -14407,12 +14841,14 @@
           : wm.searchOpen
           ? '<div class="wm-searchbar"><input class="rp-input" id="wmQ" type="search" maxlength="30" autocomplete="off" enterkeyhint="search" aria-label="搜索外卖菜品" placeholder="搜菜名、店名或口味" value="' + XZ.esc(wm.q) + '"></div>' +
             '<div class="wm-searchbody">' + wmSearchBodyHTML(wm.q.trim()) + '</div>'
-          : '<div class="wm-cats" role="group" aria-label="店分类">' + wmCatChips() + '</div>' +
+          : wmPrefHTML() +
+            '<div class="wm-cats" role="group" aria-label="店分类">' + wmCatChips() + '</div>' +
             wmQuickChips() +
             (pageMode ? '' : wmNowTagHTML()) +
             '<div class="wm-shop-picker"><span class="wm-pick-label">选一家</span>' +
             '<div class="wm-shops">' + wmShopChips() + '</div></div>' +
             wmShopHeadHTML(shop, shopMeta) +
+            wmFeatureHTML(shop, menuItems) +
             '<div class="wm-menu-head"><b>' + (shop.custom ? '我上传的菜' : '今日菜单') + '</b><span>' + menuItems.length + ' 道</span></div>' +
             wmSideSegHTML() +
             '<div class="wm-menu" style="' + wmToneStyle(shop) + '">' + wmMenuRows() + '</div>';
@@ -14462,6 +14898,16 @@
         if (nowBtn) nowBtn.addEventListener('click', openWmNow);
         var shopShare = p.querySelector('[data-act="wm-share-shop"]');
         if (shopShare) shopShare.addEventListener('click', shareWmShop);
+        var lastNoteBtn = p.querySelector('[data-wmlastnote]');
+        if (lastNoteBtn) lastNoteBtn.addEventListener('click', wmApplyLastNote);
+        var prefGo = p.querySelector('[data-wmprefgoto]');
+        if (prefGo) prefGo.addEventListener('click', function () {
+          var sid = prefGo.getAttribute('data-wmprefgoto');
+          if (!XZ.takeoutShop(sid)) return;
+          wm.shopId = sid; wm.cat = '全部'; wmSetPref(WM_SHOP_KEY, sid);
+          wm.searchOpen = false; wm.q = ''; wm.page = 'list';
+          paintTakeout();
+        });
         var nowBack = p.querySelector('[data-act="wm-nowback"]');
         if (nowBack) nowBack.addEventListener('click', function () {
           if (wmNowTimer) { clearTimeout(wmNowTimer); wmNowTimer = 0; }
@@ -14507,6 +14953,17 @@
         var searchBody = p.querySelector('.wm-searchbody');
         if (searchBody) searchBody.addEventListener('click', function (e) {
           if (wmEatClick()) return;
+          var rec = e.target && e.target.closest ? e.target.closest('[data-wmrecshop]') : null;
+          if (rec) {
+            var rsid = rec.getAttribute('data-wmrecshop');
+            if (XZ.takeoutShop(rsid)) {
+              wm.shopId = rsid;
+              wmSetPref(WM_SHOP_KEY, rsid);
+              wm.searchOpen = false; wm.q = ''; wm.page = 'list';
+              paintTakeout();
+            }
+            return;
+          }
           var row = e.target && e.target.closest ? e.target.closest('[data-wmshopid]') : null;
           if (row) wmAddSearch(row.getAttribute('data-wmshopid'), row.getAttribute('data-wmitem'));
         });
@@ -14566,11 +15023,13 @@
         p.querySelectorAll('[data-wminc]').forEach(function (b) {
           b.addEventListener('click', function () {
             if (wmEatClick()) return;
+            var sid = b.getAttribute('data-wmcartshop') || wm.shopId;
             var cart = cartOf(b), id = b.getAttribute('data-wminc');
-            if (!XZ.takeoutItem(b.getAttribute('data-wmcartshop') || wm.shopId, id)) return;
+            if (!XZ.takeoutItem(sid, id)) return;
             var e = wmEntry(cart, id);
             wmSetEntry(cart, id, e.q + 1, e.spec, e.extra);
             paintTakeout(true);
+            wmPlusFeedback(id, sid);
           });
         });
         /* 整行也是「加一份」：24px 的步进钮在手机上偏小，行本身给一个大热区；
@@ -14581,9 +15040,11 @@
             if (e.target && e.target.closest && e.target.closest('button')) return;
             var id = row.getAttribute('data-wmrow');
             if (!XZ.takeoutItem(wm.shopId, id)) return;
-            var cart = wmCart(), e = wmEntry(cart, id);
+            /* 「一起点」整行点也认「先给 TA 挑／再给自己挑」，与步进钮同口径 */
+            var cart = wmCartOf(wm.shopId, wm.pickSide === 'me' ? 'me' : 'ta'), e = wmEntry(cart, id);
             wmSetEntry(cart, id, e.q + 1, e.spec, e.extra);
             paintTakeout(true);
+            wmPlusFeedback(id, wm.shopId);
           });
         });
         p.querySelectorAll('[data-wmspec]').forEach(function (b) {
@@ -14709,7 +15170,13 @@
             var on = (wm.note || '').indexOf(s) >= 0;
             return '<button type="button" data-wmpick="' + XZ.esc(s) + '"' +
               (on ? ' class="on"' : '') + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + XZ.esc(s) + '</button>';
-          }).join('') + '</div></div>' +
+          }).join('') +
+          (function () {
+            var last = wmLastNote(shop.id);
+            return last && last !== (wm.note || '')
+              ? '<button type="button" class="wm-lastpick" data-wmlastnote="1" title="照上次：' + XZ.esc(last) + '">照上次的备注</button>'
+              : '';
+          })() + '</div></div>' +
           /* 随单悄悄话（2026-12-24）：与给店家的备注分开，不进小票的备注行，
              送达时才在聊天小票上展开；自己吃或群聊没有这句。 */
           (!group && wm.to !== 'me'
@@ -14719,6 +15186,14 @@
               '<p class="wm-whisper-tip">这句不发给店家，等送到时再浮出来。</p></div>'
             : '') +
           '<div class="wm-total"><span>合计</span><b>' + XZ.rpFen(fen) + '</b></div>' +
+          (wm.to === 'both' ? (function () {
+            var me = 0, ta = 0;
+            lines.forEach(function (l) {
+              var f = Math.max(0, (l.it.fen || 0) + (l.extra || 0)) * l.q;
+              if (l.who === 'ta') ta += f; else me += f;
+            });
+            return '<p class="wm-split">拆开看：你 ' + XZ.rpFen(me) + ' · TA ' + XZ.rpFen(ta) + '（共一笔，从你的余额扣）</p>';
+          })() : '') +
           (short
             ? '<p class="wm-warn">余额不够，差额会记在账上，这顿照点。</p>'
             : '<p class="wm-hint">这顿饭从「余额」里扣，不够也照点。</p>') +
@@ -14761,6 +15236,8 @@
             paintCheckout();
           });
         });
+        var lastPick = p.querySelector('[data-wmlastnote]');
+        if (lastPick) lastPick.addEventListener('click', wmApplyLastNote);
         p.querySelector('[data-act="wm-place"]').addEventListener('click', placeTakeout);
         var shareBtn = p.querySelector('[data-act="wm-share-order"]');
         if (shareBtn) shareBtn.addEventListener('click', function () { shareWmOrder(false); });
@@ -14856,7 +15333,9 @@
             (o.by === 'ta' ? ' · ' + XZ.esc(XZ.taWord()) + ' 请你' : '') + '</p></div>' +
             '<div class="wm-hft"><span>' + XZ.rpFen(o.fen || 0) + ' · ' +
             (o.to === 'me' ? '送到你这边' : '送到' + XZ.esc(XZ.taWord()) + '那边') + '</span>' +
-            '<button type="button" data-wmdetail aria-controls="' + detailId + '" aria-expanded="false">详情</button></div>' +
+            '<span class="wm-hacts">' +
+            '<button type="button" class="wm-reorder" data-wmreorder="' + XZ.esc(o.id) + '">照这单再点</button>' +
+            '<button type="button" data-wmdetail aria-controls="' + detailId + '" aria-expanded="false">详情</button></span></div>' +
             '</div>';
         }).join('');
         p.innerHTML =
@@ -14884,6 +15363,30 @@
             detail.hidden = !open;
             b.setAttribute('aria-expanded', open ? 'true' : 'false');
             b.textContent = open ? '收起' : '详情';
+          });
+        });
+        /* 照这单再点：只把菜回填到那家店的购物车，绝不直接下单／扣钱；
+           同店覆盖既有份数，菜单里已下架的菜跳过，备注也不偷偷带出。 */
+        p.querySelectorAll('[data-wmreorder]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var oid = b.getAttribute('data-wmreorder');
+            var o = (XZ.takeoutOf(cid) || []).filter(function (x) { return x && x.id === oid; })[0];
+            var shop = o && XZ.takeoutShop(o.shopId);
+            if (!o || !shop) { XZ.toast('这家店不在了，换个店挑吧'); return; }
+            var cart = wmCartOf(shop.id), got = 0;
+            (o.items || []).forEach(function (x) {
+              if (!x || !x.id || !XZ.takeoutItem(shop.id, x.id)) return;
+              var q = Math.max(1, Math.min(99, Math.round(Number(x.qty) || 1)));
+              wmSetEntry(cart, x.id, q, x.spec || '', Number(x.extra) || 0);
+              got++;
+            });
+            if (!got) { XZ.toast('这单的菜现在都点不了了'); return; }
+            wm.shopId = shop.id;
+            wm.cat = '全部'; wm.searchOpen = false; wm.q = ''; wm.page = 'list';
+            wmSetPref(WM_SHOP_KEY, shop.id);
+            wmSave();
+            paintTakeout();
+            XZ.toast('菜放回「' + shop.name + '」的车了，还没下单');
           });
         });
       }

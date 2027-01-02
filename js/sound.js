@@ -36,21 +36,34 @@
     tap: { on: true, preset: 'boing', vol: 70, wxOn: true, custom: '', use: 'preset' },
     cardSearch: { on: true, preset: 'paper', vol: 70, custom: '', use: 'preset' },
     /* 互动音效各自一本账（2026-12-11，用户：「按钮声音和天气互动声音，还有其他声音
-       控制的地方没有分开，关一个就全部关了」）。
-       改前这四类都是搭在 tap.on 上（或只看静音总闸）：关掉「点按按钮」，踩雪、擦玻璃、
-       揉一揉、TA 那一脚会一起哑；天气面板的「天气声音」一关，点雪花也改回「弹一下」。
-       现在每类一枚开关，互不连坐：
-         · wxTouch 天气互动音（点雪花/踩雪、擦玻璃、TA 跟着踩一下、天气小牌那一记）
+       控制的地方没有分开，关一个就全部关了」；2027-01-02 补全：用户：「没有单独
+       关闭某些音效的功能」）。
+       改前这几类都是搭在 tap.on 上（或只看静音总闸）：关掉「点按按钮」，踩雪、擦玻璃、
+       揉一揉、TA 那一脚会一起哑；纸飞机、吹泡泡、飞吻、揉精神体、一起解压还借了
+       tap/cardSearch/wxTouch 的开关。现在每类一枚开关，互不连坐：
+         · paper 纸飞机声（TA 折纸飞机飞过来、折纸、飞出、接住）
+         · bubble 吹泡泡声（呼气与戳破）
+         · kiss 飞吻声（那一声「啵」）
+         · spirit 揉精神体（精神体页揉它时的木叩）
+         · calm 一起解压（擦玻璃、一起小游戏里的玻璃／木叩／气泡声）
+         · wxTouch 天气互动音（点雪花/踩雪、TA 跟着踩一下、天气小牌那一记）
            —— 另有自己的音量，70＝与改前按钮音同响度；
          · rua 揉一揉；· knock 敲门。
-       后三类没有音量格：增益沿用各自原来的常数（本来就不跟按钮音滑杆走才正确）。
+       无音量格的几类增益沿用各自原来的常数（70% 基准，不跟按钮音滑杆走）。
        ⚠ 静音总闸 muted 仍管全部——那是「这台设备现在一律别响」，不是分类开关。 */
+    paper: { on: true },
+    bubble: { on: true },
+    kiss: { on: true },
+    spirit: { on: true },
+    calm: { on: true },
     wxTouch: { on: true, vol: 70 },
     rua: { on: true },
     knock: { on: true }
   };
   var KEYS = ['partnerMsg', 'myMsg', 'callRing', 'callRingVideo', 'tap', 'cardSearch',
-    'wxTouch', 'rua', 'knock'];
+    'paper', 'bubble', 'kiss', 'spirit', 'calm', 'wxTouch', 'rua', 'knock'];
+  /* 没有音色表/上传档的纯互动开关（面板只给一枚开关＋试听，不画音色胶囊）。 */
+  var PLAIN_INTER = ['paper', 'bubble', 'kiss', 'spirit', 'calm', 'wxTouch', 'rua', 'knock'];
 
   /* 触点音音量的上限（2026-12-01 用户：「页面点击按钮的声音太小了，无法设置音量大小」）。
      语义仍是 0＝静音、100＝标准，只是把「再往上」那一段让出来：150＝最响。
@@ -135,7 +148,7 @@
       if (cur && typeof cur === 'object') {
         o.on = cur.on === true;
         var tones = k === 'tap' ? TAP_TONES : (k === 'cardSearch' ? CARD_TONES : (k === 'callRing' || k === 'callRingVideo' ? RING_TONES
-          : ((k === 'wxTouch' || k === 'rua' || k === 'knock') ? [] : MSG_TONES)));
+          : (PLAIN_INTER.indexOf(k) >= 0 ? [] : MSG_TONES)));
         o.preset = tones.some(function (t) { return t.k === cur.preset; }) ? cur.preset : def.preset;
         o.custom = typeof cur.custom === 'string' ? cur.custom.slice(0, 80) : '';
         o.use = cur.use === 'custom' ? 'custom' : 'preset';
@@ -189,13 +202,61 @@
   };
   XZ.sound.keys = KEYS.slice();
 
-  /* ---------- 静音模式：全站总闸（2026-11-20）----------
+  /* ---------- 静音模式：总闸 + 六类范围（2026-11-20；2027-01-02 分范围） ----------
      各档自己的 on 是「这一档要不要响」，muted 是「这台设备现在一律别响」——
      两件事，互不改写：关掉静音后原来开着的那几档照旧响。
-     存 data.settings.muted（随 settings 整格进存档），切换广播 xz:mute，
-     音乐引擎与聊天语音都挂这一支事件，不用各自去猜开关。 */
-  XZ.sound.muted = function () {
-    return !!(XZ.data && XZ.data.settings && XZ.data.settings.muted === true);
+     2027-01-02 用户：「侧边栏的静音模式可选择静音范围」——在总闸之外再分六类：
+       msg 消息与震动 / ring 通话铃声 / tap 按钮音效 / inter 互动音效 /
+       amb 天气与背景音 / voice 语音与朗读。
+     存 data.settings.muted + data.settings.muteScopes（随 settings 整格进存档），
+     切换广播 xz:mute，音乐引擎与聊天语音都挂这一支事件，不用各自去猜开关。
+     ⚠ muted(scope) 不传参只认总闸（老调用与量具口径不变）；传 scope 才加认该类。
+       总闸 muted=true 一律全静音，优先于六类范围。 */
+  var MUTE_SCOPES = ['msg', 'ring', 'tap', 'inter', 'amb', 'voice'];
+  var MUTE_SCOPE_LABEL = {
+    msg: '消息音效与震动', ring: '通话铃声', tap: '按钮音效',
+    inter: '互动音效', amb: '天气与背景音', voice: '语音与朗读'
+  };
+  function muteScopeRead() {
+    var m = XZ.data && XZ.data.settings && XZ.data.settings.muteScopes;
+    var out = {};
+    MUTE_SCOPES.forEach(function (k) { out[k] = !!(m && typeof m === 'object' && m[k] === true); });
+    return out;
+  }
+  function muteScopeWrite(obj) {
+    if (!XZ.data) return null;
+    XZ.data.settings = XZ.data.settings || {};
+    XZ.data.settings.muteScopes = obj;
+    try { XZ.save(); } catch (e) {}
+    return obj;
+  }
+  XZ.sound.muted = function (scope) {
+    var s = XZ.data && XZ.data.settings;
+    if (!s) return false;
+    if (s.muted === true) return true;
+    if (!scope) return false;
+    var m = s.muteScopes;
+    if (!m || typeof m !== 'object') return false;
+    if (typeof scope === 'string') return m[scope] === true;
+    if (Object.prototype.toString.call(scope) === '[object Array]') {
+      return scope.some(function (k) { return m[k] === true; });
+    }
+    return false;
+  };
+  XZ.sound.muteScopes = function () { return muteScopeRead(); };
+  XZ.sound.muteScopeKeys = MUTE_SCOPES.slice();
+  XZ.sound.muteScopeLabel = function (k) { return MUTE_SCOPE_LABEL[k] || k; };
+  XZ.sound.muteScopeList = function () {
+    var m = muteScopeRead(), out = [];
+    MUTE_SCOPES.forEach(function (k) { if (m[k]) out.push(k); });
+    return out;
+  };
+  XZ.sound.anyMuted = function () {
+    return XZ.sound.muted() || XZ.sound.muteScopeList().length > 0;
+  };
+  XZ.sound.mutedLabels = function () {
+    if (XZ.sound.muted()) return ['全部静音'];
+    return XZ.sound.muteScopeList().map(function (k) { return MUTE_SCOPE_LABEL[k]; });
   };
   function muteEvent() {
     try { document.dispatchEvent(new CustomEvent('xz:mute')); } catch (e) {}
@@ -210,11 +271,31 @@
     return XZ.sound.muted();
   };
   XZ.sound.toggleMuted = function () { return XZ.sound.setMuted(!XZ.sound.muted()); };
-  /* 给「不走 XZ.sound.play」的直接 Audio（聊天语音、字卡语音）用：
-     初挂时按当前静音态设 muted，之后随 xz:mute 跟着变，不会放了一半才响。 */
+  XZ.sound.setMuteScope = function (scope, on) {
+    if (MUTE_SCOPES.indexOf(scope) < 0 || !XZ.data) return false;
+    var m = muteScopeRead();
+    m[scope] = !!on;
+    muteScopeWrite(m);
+    if (m.ring) XZ.sound.ringStop();
+    muteEvent();
+    return m[scope];
+  };
+  XZ.sound.setAllMuteScopes = function (on) {
+    if (!XZ.data) return null;
+    var m = {};
+    MUTE_SCOPES.forEach(function (k) { m[k] = !!on; });
+    muteScopeWrite(m);
+    if (m.ring) XZ.sound.ringStop();
+    muteEvent();
+    return m;
+  };
+  XZ.sound.clearMuteScopes = function () { return XZ.sound.setAllMuteScopes(false); };
+  /* 给「不走 XZ.sound.play」的直接 Audio（聊天语音、字卡语音、通话声音）用：
+     初挂时按当前静音态设 muted，之后随 xz:mute 跟着变，不会放了一半才响。
+     2027-01-02：认「语音与朗读」范围（guardAudio 管到的都是语音/朗读类）。 */
   XZ.sound.guardAudio = function (a) {
     if (!a) return function () {};
-    var sync = function () { try { a.muted = XZ.sound.muted(); } catch (e) {} };
+    var sync = function () { try { a.muted = XZ.sound.muted('voice'); } catch (e) {} };
     sync();
     document.addEventListener('xz:mute', sync);
     return function () { document.removeEventListener('xz:mute', sync); };
@@ -255,6 +336,7 @@
     if (key === 'tap') return TAP_TONES.slice();
     if (key === 'cardSearch') return CARD_TONES.slice();
     if (key === 'callRing' || key === 'callRingVideo') return RING_TONES.slice();
+    if (PLAIN_INTER.indexOf(key) >= 0) return [];
     return MSG_TONES.slice();
   };
 
@@ -638,7 +720,7 @@
   }
   function wxActive() {
     var c = wxCfg(), t = wxSoundKey(c);
-    return c.on && !c.quiet && wxMixVol(c) > 0 && t !== 'none' && !XZ.sound.muted();
+    return c.on && !c.quiet && wxMixVol(c) > 0 && t !== 'none' && !XZ.sound.muted('amb');
   }
   /* 暖意副轨（2026-12-11）：只在下雪的几档与壁炉场景添柴火声。
      ⚠ 不新增第二枚总闸——沿用 wxNoise 的开关、音量、静音、睡眠定时与让路；
@@ -1203,7 +1285,7 @@
   function wxStep() {
     if (!actx) return false;
     if (wxCfg().quiet) return false;
-    if (XZ.sound.muted() || bgQuiet()) return false;
+    if (XZ.sound.muted('inter') || bgQuiet()) return false;
     var cfg = XZ.sound.cfg('wxTouch');
     if (!cfg || !cfg.on) return false;
     var vol = tapVol(cfg);
@@ -1227,6 +1309,7 @@
      kind＝点中的是什么（月亮／雪地／晴天那团光…），同一档天气里也有区别。 */
   function wxTapAt(t, gainScale, key, kind) {
     if (wxCfg().quiet) { wxTapRecord(false, 0, '', key); return false; }
+    /* 总闸只认 muted()（不带 scope）：tap/inter 的范围闸由上层 play/tapVariant/weatherTap 各管各的。 */
     if (XZ.sound.muted()) { wxTapRecord(false, 0, '', key); return false; }
     var c = ctx(); if (!c) { wxTapRecord(false, 0, '', key); return false; }
     /* 上限 3（2026-12-01）：tapBoosted 在 150% 时是 1.5×1.8＝2.7，原来卡在 2 会让
@@ -1279,7 +1362,7 @@
   function startSplash(t) {
     var c = ctx();
     var cfg = wxCfg(), vol = wxVolFor(t, cfg);
-    if (!cfg.on || cfg.quiet || vol <= 0 || XZ.sound.muted() || !c) {
+    if (!cfg.on || cfg.quiet || vol <= 0 || XZ.sound.muted('amb') || !c) {
       splashLast = { type: t, at: Date.now(), ok: false, vol: vol, on: false };
       return false;
     }
@@ -1370,7 +1453,7 @@
     var c = actx;
     return {
       ctx: c ? String(c.state || '') : 'none',
-      muted: XZ.sound.muted(), on: wxCfg().on, quiet: wxCfg().quiet,
+      muted: XZ.sound.muted('amb'), on: wxCfg().on, quiet: wxCfg().quiet,
       vol: wxVolFor(splashLast.type || wxSoundKey(), wxCfg()),
       lastType: splashLast.type, lastAt: splashLast.at,
       played: splashLast.ok, lastVol: splashLast.vol,
@@ -1615,7 +1698,8 @@
         ember: cfg.ember, emberActive: wxEmberActive(cfg),
         emberBed: amb && amb.ember ? amb.ember.gain.value : 0,
         crackles: wxEmberN,
-        active: wxActive(), muted: XZ.sound.muted(),
+        active: wxActive(), muted: XZ.sound.muted('amb'),
+        muteScopes: muteScopeRead(), anyMuted: XZ.sound.anyMuted(),
         duck: wxDuckUntil > Date.now(),
         ctx: actx ? String(actx.state || '') : 'none',
         built: !!amb,
@@ -1845,12 +1929,14 @@
     var v = Number(cfg && cfg.vol);
     return isFinite(v) ? Math.max(0, Math.min(TAP_VOL_MAX, v)) / 100 : .7;
   }
-  /* 互动音效的开关（2026-12-11）：跟按钮音分本账。四个键各自一枚 on；
-     wxTouch 另有 vol（走 tapVol），其余三类的增益是各自的固定常数。 */
+  /* 互动音效的开关（2026-12-11；2027-01-02 扩到九类）：跟按钮音分本账。每个键各自
+     一枚 on；wxTouch 另有 vol（走 tapVol），其余几类的增益固定按 70% 基准（INTER_VOL），
+     不跟按钮音滑杆走、也不吃「随天气」预设——各是各的声。 */
   function interOn(key) {
     var c = XZ.sound.cfg(key);
     return !!(c && c.on);
   }
+  var INTER_VOL = .7;
   /* 上传的触点音走 WebAudio：与内置音色同一套增益与软限幅（<audio> 只能到 1.0）。
      峰值本来就是满幅，所以这里只乘 tapVol（0~1.5），不再乘 TAP_BOOST——
      内置那几条要靠 TAP_BOOST 才够响，是因为它们的峰值只有 0.2~0.4。 */
@@ -1879,7 +1965,9 @@
       if (key === 'tap' && tapIsWx()) wxTapRecord(false, 0);
       return false;
     }
-    if (XZ.sound.muted()) {
+    var mscope = (key === 'partnerMsg' || key === 'myMsg') ? 'msg'
+      : ((key === 'callRing' || key === 'callRingVideo') ? 'ring' : (key === 'tap' ? 'tap' : 'inter'));
+    if (XZ.sound.muted(mscope)) {
       if (key === 'tap' && tapIsWx()) wxTapRecord(false, 0);
       return false;
     }
@@ -1923,7 +2011,7 @@
   XZ.sound.tapVariant = function (preset, gain) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (bgQuiet()) { if (tapIsWx()) wxTapRecord(false, 0); return false; }
-    if (XZ.sound.muted()) { if (tapIsWx()) wxTapRecord(false, 0); return false; }
+    if (XZ.sound.muted('tap')) { if (tapIsWx()) wxTapRecord(false, 0); return false; }
     var cfg = XZ.sound.cfg('tap');
     if (!cfg || !cfg.on) { if (tapIsWx()) wxTapRecord(false, 0); return false; }
     /* 选了「随天气」＝主题盖过语义预设：发送／开关／整行仍留各自的音量缩放，
@@ -1941,7 +2029,7 @@
      开关 `sounds.knock.on`——用户在音效设置里可以单独把敲门收掉。 */
   XZ.sound.knock = function (soft) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
-    if (XZ.sound.muted()) return false;
+    if (XZ.sound.muted('inter')) return false;
     if (bgQuiet()) return false;
     if (!interOn('knock')) return false;
     return playTap('knock', soft ? .42 : .60);
@@ -1950,17 +2038,17 @@
   /* ---------- 吹泡泡的呼气声（2026-12-07，js/bubbles.js 用） ----------
      我按住吹气 / TA 吹一串时那一口「呼——」：白噪过长通滤成气声，包络是
      起息→稳住→收息的一口气（时长可调；按住吹时由 bubbles 一口接一口排）。
-     闸＝触点音那一套（bgQuiet、静音总闸、tap.on、tap 音量）：它跟戳破那记
-     pop 同族，都是「玩出来的响」——触点音关了，吹气也跟着哑，不吃两套开关。 */
+     2027-01-02：归 `bubble` 自己那一本账（用户：「没有单独关闭某些音效的功能」）——
+     呼气与戳破同属吹泡泡声，开关只认 sounds.bubble.on，不再看 tap.on/音量/随天气；
+     固定按 70% 基准（INTER_VOL），静音总闸与后台静默照旧拦。 */
   var blowLastAt = 0, blowLast = { at: 0, gain: 0, ms: 0 };
   XZ.sound.blow = function (gain, ms) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (bgQuiet()) return false;
-    if (XZ.sound.muted()) return false;
-    var cfg = XZ.sound.cfg('tap');
-    if (!cfg || !cfg.on) return false;
+    if (XZ.sound.muted('inter')) return false;
+    if (!interOn('bubble')) return false;
     blowLast = { at: Date.now(), gain: Math.max(.05, Math.min(1, Number(gain) || .5)), ms: Math.max(300, Math.min(2500, Number(ms) || 900)) };
-    var g0 = blowLast.gain * tapVol(cfg);
+    var g0 = blowLast.gain * INTER_VOL;
     if (!(g0 > 0)) return false;
     var c = ctx(), dest = tapDest();
     if (!c || !dest || c.state !== 'running') return false;
@@ -1988,16 +2076,25 @@
   /* 量具探针：只记「想吹」这件事（闸里哪道拦掉不细分），读最后那次调用。 */
   XZ.sound.blowProbe = function () { return { at: blowLast.at, gain: blowLast.gain, ms: blowLast.ms }; };
 
+  /* 吹泡泡的戳破声（2027-01-02 独立成账）：跟呼气同属 `bubble` 那一本，
+     不看 btn tap 的开关/音量/随天气；固定 70% 基准，静音总闸与后台静默照拦。 */
+  XZ.sound.bubblePop = function (gain) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
+    if (!interOn('bubble')) return false;
+    var mul = gain == null ? 1 : Math.max(0, Math.min(2, Number(gain) || 0));
+    return playTap('bubble', INTER_VOL * mul);
+  };
+
   /* ---------- 飞吻的「啵」声（2026-12-24，js/sparks.js 的飞吻动画） ----------
-     与 knock/blow 同一副闸：静音总闸、后台静默、tap.on、tap 音量都认；
-     不看「随天气」按钮预设（飞吻的啵不该被天气音换掉），不吃 tap.preset 'wx'。 */
+     2027-01-02：归 `kiss` 自己那一本账，固定 70% 基准；静音总闸、后台静默照旧拦，
+     不再看 tap.on/音量与「随天气」预设。 */
   var kissLastAt = 0, kissLastGain = 0, kissLastN = 0;
   XZ.sound.kiss = function (gain) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
-    if (bgQuiet() || XZ.sound.muted()) return false;
-    var cfg = XZ.sound.cfg('tap');
-    if (!cfg || !cfg.on) return false;
-    var g0 = tapVol(cfg) * (gain == null ? 1 : Math.max(0, Math.min(2, Number(gain) || 1)));
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
+    if (!interOn('kiss')) return false;
+    var g0 = INTER_VOL * (gain == null ? 1 : Math.max(0, Math.min(2, Number(gain) || 1)));
     if (!(g0 > 0)) return false;
     kissLastAt = Date.now();
     kissLastGain = Math.round(g0 * 100) / 100;
@@ -2005,6 +2102,38 @@
     return playTap('kiss', g0);
   };
   XZ.sound.kissProbe = function () { return { at: kissLastAt, gain: kissLastGain, n: kissLastN }; };
+
+  /* ---------- 揉精神体（2027-01-02，js/view-spirit.js 用） ----------
+     在精神体页揉它时那一下木叩（原来是 tapVariant('wood', .18)，借按钮音的开关/音量）。
+     现在归 `spirit` 自己那一本账，固定 70% 基准 × .18（与改前默认同响度），不再看 tap。 */
+  XZ.sound.spiritPet = function (gain) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
+    if (!interOn('spirit')) return false;
+    var mul = gain == null ? .18 : Math.max(0, Math.min(2, Number(gain) || 0));
+    return playTap('wood', INTER_VOL * mul);
+  };
+
+  /* ---------- 一起解压（2027-01-02，js/calm.js / js/together.js 用） ----------
+     擦玻璃、打雪仗等一起玩的玻璃／木叩／气泡声：原来借 tapVariant 走按钮音那一本，
+     关按钮音会一起哑、选「随天气」还会被换掉。现在归 `calm` 自己那一本账，
+     固定 70% 基准 × 传入 gain（与改前默认同响度），不吃 tap.on/音量/随天气。 */
+  XZ.sound.calmTap = function (preset, gain) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
+    if (!interOn('calm')) return false;
+    var mul = gain == null ? 1 : Math.max(0, Math.min(2, Number(gain) || 0));
+    /* 'flip' 是原来打雪仗扔雪球借的纸声（cardSearch('flip')）：仍出短纸声，不落回 boing。 */
+    if (preset === 'flip') {
+      var c = ctx(), dest = tapDest();
+      if (!c || !dest || c.state !== 'running') return false;
+      try {
+        cardPaper(c, dest, c.currentTime, 1800, .032 * INTER_VOL * mul, .12, .72);
+        return true;
+      } catch (e) { return false; }
+    }
+    return playTap(preset || 'glass', INTER_VOL * mul);
+  };
 
   /* ---------- 翻字卡纸张音（2026-12-04） ----------
      联系人准备回复时翻的是字卡库，不是键盘：翻卡／抽卡／落地各用一枚短纸声。
@@ -2041,7 +2170,7 @@
   }
   XZ.sound.cardSearch = function (kind, cid) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
-    if (bgQuiet() || XZ.sound.muted()) return false;
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
     var cfg = XZ.sound.cfg('cardSearch');
     if (!cfg || !cfg.on) return false;
     var vol = Math.max(0, Math.min(1.5, (Number(cfg.vol) || 0) / 100));
@@ -2076,6 +2205,72 @@
     return { kind: cardLastKind, at: cardLastAt, on: !!cfg.on, vol: cfg.vol };
   };
 
+  /* ---------- 纸飞机声（2027-01-02，js/paper.js 用） ----------
+     用户：「纸飞机触发没有音效」「没有单独关闭某些音效的功能」。
+     原来平时 TA 折纸飞机飞过来那一路一声都不响，小游戏里则借翻字卡声的开关；
+     现在纸飞机有自己的声音与独立开关 `sounds.paper.on`：
+       · fly   —— TA 折的纸飞机从一侧掠过来：一段带一点颤的轻「呼——」
+       · fold  —— 左右折成飞机 / 揉成团（折纸摩挲）
+       · flip  —— 甩出去（短促纸声）
+       · catch —— 接住纸条（纸面一扣）
+       · stuck —— 揉皱
+     只走现有 AudioContext 与触点音总线（软限幅），固定 70% 基准；静音总闸、
+     后台静默、功能开关照拦；不吃 tap.on/音量/随天气。 */
+  var paperLastAt = 0, paperLastKind = '', paperLastN = 0;
+  XZ.sound.paper = function (kind) {
+    if (XZ.featOn && !XZ.featOn('sound')) return false;
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
+    if (!interOn('paper')) return false;
+    var c = ctx(), dest = tapDest();
+    if (!c || !dest || c.state !== 'running') return false;
+    var now = Date.now();
+    if (now - paperLastAt < 55) return false;
+    paperLastAt = now; paperLastKind = kind || 'fly'; paperLastN++;
+    var t = c.currentTime, k = INTER_VOL;
+    try {
+      if (paperLastKind === 'fly') {
+        /* 纸飞机掠过：一段噪声带通扫频（620→1900→900Hz），包络两头收、中间起，
+           叠一层约 19Hz 的轻颤当纸面抖动；比翻字卡声长，飞过时听着是「呼——」而不是「嗒」。 */
+        var dur = .46;
+        var len = Math.floor(c.sampleRate * dur);
+        var buf = c.createBuffer(1, len, c.sampleRate);
+        var d = buf.getChannelData(0);
+        for (var i = 0; i < len; i++) {
+          var env = Math.sin(Math.PI * i / len);
+          var flut = .72 + .28 * Math.sin(i / c.sampleRate * 6.2831853 * 19);
+          d[i] = (Math.random() * 2 - 1) * env * flut;
+        }
+        var src = c.createBufferSource(); src.buffer = buf;
+        var bp = c.createBiquadFilter();
+        bp.type = 'bandpass'; bp.Q.value = .9;
+        bp.frequency.setValueAtTime(620, t);
+        bp.frequency.exponentialRampToValueAtTime(1900, t + .16);
+        bp.frequency.exponentialRampToValueAtTime(900, t + dur);
+        var g = c.createGain();
+        g.gain.setValueAtTime(.0001, t);
+        g.gain.exponentialRampToValueAtTime(Math.max(.0002, .06 * k), t + .11);
+        g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        src.connect(bp); bp.connect(g); g.connect(dest);
+        src.start(t); src.stop(t + dur + .02);
+        src.onended = function () { try { src.disconnect(); bp.disconnect(); g.disconnect(); } catch (e) {} };
+      } else if (paperLastKind === 'fold' || paperLastKind === 'stuck') {
+        cardPaper(c, dest, t, 1500, .048 * k, .12, .7);
+        cardPaper(c, dest, t + .06, 980, .03 * k, .10, .65);
+      } else if (paperLastKind === 'catch' || paperLastKind === 'land') {
+        cardPaper(c, dest, t, 2650, .022 * k, .10, .78);
+        cardThump(c, dest, t + .015, 360, 175, .022 * k, .09);
+      } else {
+        cardPaper(c, dest, t, 1800, .042 * k, .12, .72);
+        cardThump(c, dest, t + .01, 460, 220, .016 * k, .08);
+      }
+      return true;
+    } catch (e) { return false; }
+  };
+  XZ.sound.paperProbe = function () {
+    var cfg = XZ.sound.cfg('paper');
+    return { kind: paperLastKind, at: paperLastAt, n: paperLastN, on: !!cfg.on };
+  };
+
   /* ---------- 天气层的互动音（2026-11-28；2026-12-11 独立成账） ----------
      点雪花／雨滴／月亮／晴天那一记反馈。音色固定走「随天气」那一套——**不看用户给
      按钮音选了哪档**（选了木叩，踩雪声也不该变木叩）。
@@ -2087,7 +2282,7 @@
     if (XZ.featOn && !XZ.featOn('sound')) { wxTapRecord(false, 0, '', type); return false; }
     if (wxCfg().quiet) { wxTapRecord(false, 0, '', type); return false; }
     if (bgQuiet()) { wxTapRecord(false, 0, '', type); return false; }
-    if (XZ.sound.muted()) { wxTapRecord(false, 0, '', type); return false; }
+    if (XZ.sound.muted('inter')) { wxTapRecord(false, 0, '', type); return false; }
     var cfg = XZ.sound.cfg('wxTouch');
     if (!cfg || !cfg.on) { wxTapRecord(false, 0, '', type); return false; }
     var g = tapVol(cfg) * (gain == null ? 1 : gain);
@@ -2109,7 +2304,7 @@
     if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (wxCfg().quiet) return false;
     if (bgQuiet()) return false;
-    if (XZ.sound.muted()) return false;
+    if (XZ.sound.muted('inter')) return false;
     var wc = XZ.sound.cfg('wxTouch');
     var vol = wc && wc.on ? tapVol(wc) : 0;
     if (!(vol > 0)) return false;          /* 音量 0 ＝这一类静音，也不能只漏出雷声 */
@@ -2141,7 +2336,7 @@
   XZ.sound.taStep = function (wet, same) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (wxCfg().quiet) return false;
-    if (bgQuiet() || XZ.sound.muted()) return false;
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
     var cfg = XZ.sound.cfg('wxTouch');
     if (!cfg || !cfg.on) return false;
     var c = ctx(); if (!c) return false;
@@ -2162,20 +2357,20 @@
      雾玻璃：一小段噪声过低通＋带通（约 900Hz）：抹布蹭过磨砂玻璃的「沙——」。
      雪玻璃（kind='snow'）：抬到 2kHz 一带、收短，是擦雪的碎响（不是同一段声音换个音量）。
      vel＝指速（px/ms），快的重一点、慢的轻一点；这里限频 78ms 一记——连着抹
-     听起来是一段，不是一串点。仍是点了才响：不擦不响、后台不响；闸门同 weatherTap
-     （关了天气音＝擦玻璃不出声，不给别的回落）。播完自断连，不建循环、不碰 amb。 */
+     听起来是一段，不是一串点。仍是点了才响：不擦不响、后台不响。
+     2027-01-02：归「一起解压」`calm` 自己那一本账（不再看天气互动音 wxTouch）；
+     天气页 quiet 仍一起静音（天气页「关闭声音」＝这一套全停），静音总闸与后台静默照拦。
+     播完自断连，不建循环、不碰 amb。 */
   var calmWipeAt = 0;
   XZ.sound.calmWipe = function (vel, kind) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
     if (wxCfg().quiet) return false;
-    if (bgQuiet() || XZ.sound.muted()) return false;
-    /* 2026-12-11：擦玻璃归「天气互动音」那一本账，不再看按钮音与天气底噪的开关。 */
-    var cfg = XZ.sound.cfg('wxTouch');
-    if (!cfg || !cfg.on) return false;
+    if (bgQuiet() || XZ.sound.muted('inter')) return false;
+    if (!interOn('calm')) return false;
     var now = Date.now();
     if (now - calmWipeAt < 78) return false;
     var c = ctx(); if (!c) return false;
-    var k = tapBoosted(tapVol(cfg)) * WX_TAP_MUL;
+    var k = tapBoosted(INTER_VOL) * WX_TAP_MUL;
     if (!(k > 0)) return false;
     var snow = kind === 'snow';
     var v = Math.max(0, Math.min(1, (Number(vel) || 0) / 1.2));
@@ -2218,7 +2413,7 @@
   var petRubAt = 0;
   XZ.sound.petRub = function (vel) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
-    if (XZ.sound.muted() || bgQuiet()) return false;
+    if (XZ.sound.muted('inter') || bgQuiet()) return false;
     if (!interOn('rua')) return false;
     var now = Date.now();
     if (now - petRubAt < 80) return false;
@@ -2261,7 +2456,7 @@
      （泛音落在 200~450Hz，小喇叭才发得出来），峰值抬到 .26*k。 */
   XZ.sound.petPurr = function (deep) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
-    if (XZ.sound.muted() || bgQuiet()) return false;
+    if (XZ.sound.muted('inter') || bgQuiet()) return false;
     if (!interOn('rua')) return false;
     var c = ctx(); if (!c) return false;
     var k = tapBoosted(PET_VOL);
@@ -2306,7 +2501,7 @@
   /* 摸头：一记很软的闷响（240→150Hz，加一点二次泛音给小喇叭撑住），比 wood 圆、收得快。 */
   XZ.sound.petPat = function () {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
-    if (XZ.sound.muted() || bgQuiet()) return false;
+    if (XZ.sound.muted('inter') || bgQuiet()) return false;
     if (!interOn('rua')) return false;
     var c = ctx(); if (!c) return false;
     var k = tapBoosted(PET_VOL);
@@ -2341,7 +2536,7 @@
   XZ.sound.ringStart = function (video) {
     if (XZ.featOn && !XZ.featOn('sound')) return false;
     XZ.sound.ringStop();
-    if (XZ.sound.muted()) return false;
+    if (XZ.sound.muted('ring')) return false;
     var key = video ? 'callRingVideo' : 'callRing';
     var cfg = XZ.sound.cfg(key);
     if (!cfg.on) return false;
@@ -2470,6 +2665,8 @@
       on: KEYS.map(function (k) { return k + ':' + (s[k].on ? '1' : '0'); }).join(','),
       cfg: JSON.parse(JSON.stringify(s || {})),
       muted: XZ.sound.muted(),
+      muteScopes: muteScopeRead(),
+      anyMuted: XZ.sound.anyMuted(),
       customReady: KEYS.filter(function (k) { return !!customUrl[k]; }),
       ctx: actx ? String(actx.state || '') : 'none',
       last: lastPlay.key, ringOn: !!(ringTimer || ringAudio),

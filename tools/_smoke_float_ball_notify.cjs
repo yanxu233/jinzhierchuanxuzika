@@ -25,7 +25,9 @@ const ok = (n, c, e) => { if (c) { pass++; console.log('  PASS  ' + n + (e !== u
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
   const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
   const chatJava = read('android-app/android/app/src/main/java/com/xuzika/app/XzChatFloat.java');
+  const appJava = read('android-app/android/app/src/main/java/com/xuzika/app/XzApp.java');
   const notifyJs = read('js/notify.js');
+  const nativeJs = read('js/native.js');
 
   console.log('\n[A] 源码');
   ok('A1 浮窗页原生桥：collapsed() / canNotify() / notify(json) 直通 XzNotifier',
@@ -44,6 +46,27 @@ const ok = (n, c, e) => { if (c) { pass++; console.log('  PASS  ' + n + (e !== u
     /if \(natMode === 'float'\) \{[\s\S]{0,200}XZFloatNative\.canNotify/.test(notifyJs) &&
     /if \(natMode === 'cap'\) XZ\.native\.notify\(payload\);/.test(notifyJs) &&
     /window\.XZFloatNative\.notify\(JSON\.stringify\(payload\)\)/.test(notifyJs));
+  ok('A4 内存回收不误伤浮窗：TRIM_MEMORY_UI_HIDDEN 不触发拆 parked 浮窗（2027-01-02）',
+    /onTrimMemory\(int level\)/.test(appJava) &&
+    /TRIM_MEMORY_UI_HIDDEN/.test(appJava) &&
+    /level >= android\.content\.ComponentCallbacks2\.TRIM_MEMORY_RUNNING_LOW[\s\S]{0,120}level < TRIM_UI_HIDDEN/.test(appJava) &&
+    /level >= TRIM_BG/.test(appJava) &&
+    /XzChatFloat\.onTrimMemory\(level\)/.test(appJava));
+  ok('A5 小球真状态：collapsed volatile · remove() 复位 · collapse() 在 remove 之后置位 · 解 park 放行定时器',
+    /private volatile boolean collapsed = false;/.test(chatJava) &&
+    /private void remove\(\) \{[\s\S]{0,260}collapsed = false;/.test(chatJava) &&
+    /if \(!keepChatTree\(\)\) remove\(\);[\s\S]{0,80}buildBall\(sx, sy\);[\s\S]{0,80}if \(root == null\) return;[\s\S]{0,80}collapsed = true;/.test(chatJava) &&
+    /if \(parked\) \{[\s\S]{0,260}webView\.onResume\(\)[\s\S]{0,220}webView\.resumeTimers\(\)/.test(chatJava));
+  ok('A6 主页面小球判定：原生桥读不到/抛错时回落 JS 镜像；native.notify 透传 open/bubble/night',
+    /else if \(XZ\.apkFloatCollapsed\) ballNow = !!XZ\.apkFloatCollapsed\(\);/.test(notifyJs) &&
+    /try \{ if \(XZ\.apkFloatCollapsed\) ballNow = !!XZ\.apkFloatCollapsed\(\); \} catch \(err2\) \{\}/.test(notifyJs) &&
+    /if \(o\.open === 'float'\) payload\.open = 'float';/.test(nativeJs) &&
+    /if \(o\.bubble === true\) payload\.bubble = true;/.test(nativeJs) &&
+    /if \(o\.night === true\) payload\.night = true;/.test(nativeJs));
+
+  ok('A7 通知/控制条「小窗」动作：小球态点开要把聊天窗摊开（showFromBar 补 expand）',
+    /boolean wasCollapsed = inst != null && inst\.collapsed;/.test(chatJava) &&
+    /if \(ok && wasCollapsed && inst != null && inst\.collapsed\) \{[\s\S]{0,120}inst\.expand\(\)/.test(chatJava));
 
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);
@@ -110,7 +133,7 @@ const ok = (n, c, e) => { if (c) { pass++; console.log('  PASS  ' + n + (e !== u
     const fn = await ev(`window.__fnotify`);
     ok('B2 小球态：不再吞，改走系统通知（bg）', rBall === 'bg', rBall);
     ok('B3 通知载荷走 XZFloatNative.notify（标题/正文/联系人/来源）',
-      Array.isArray(fn) && fn.length === 1 && fn[0].body === '小球时来的消息' && fn[0].title === '小猫咪' && fn[0].cid === 'c0' && fn[0].src === 'chat', fn);
+      Array.isArray(fn) && fn.length === 1 && fn[0].body === '小球时来的消息' && fn[0].title === '【聊天】小猫咪' && fn[0].cid === 'c0' && fn[0].src === 'chat', fn);
 
     await ev(`window.__fnotify = [];`);
     const rOther = await ev(`XZ.notify.send({ cid:'cX', title:'别人', body:'小球时别人的消息', src:'chat' })`);

@@ -183,26 +183,29 @@ function ok(name, cond, extra) {
         return !!last && last.whole === '探针整句日程甲';
       })()`));
 
-    /* -- 4. 合用掷签：两形式都出现；只开独立库回到三类拼句 -- */
+    /* -- 4. 合用掷签：两形式都出现；只开独立库时不再强制三类齐（2027-01-02 灵活形态） -- */
     await ev(`XZ.dlSrcSet(true, true)`);
-    ok('合用：整句与三类拼句都会出现',
+    ok('合用：整句与独立库拼句都会出现',
       await ev(`(function(){
-        var whole = 0, three = 0;
+        var whole = 0, own = 0;
         for (var i = 0; i < 200; i++) {
           var g = XZ.dlGen('c0', null);
-          if (g.whole) whole++; else if (g.place && g.action && g.msg) three++;
+          if (g.whole) whole++; else if (g.place || g.action || g.msg) own++;
         }
-        return whole > 0 && three > 0;
+        return whole > 0 && own > 0;
       })()`));
     await ev(`XZ.dlSrcSet(true, false)`);
-    ok('只开独立库：回到三类拼句（不出整句）',
+    ok('只开独立库：不出整句；每次抽 1~3 类，1/2/3 类都会出现（不一定三类齐）',
       await ev(`(function(){
-        for (var i = 0; i < 100; i++) {
+        var counts = { 1:0, 2:0, 3:0 };
+        for (var i = 0; i < 300; i++) {
           var g = XZ.dlGen('c0', null);
-          if (g.whole) return false;
-          if (!g.place || !g.action || !g.msg) return false;
+          if (g.whole || ('pic' in g)) return false;
+          var n = (g.place ? 1 : 0) + (g.action ? 1 : 0) + (g.msg ? 1 : 0);
+          if (!n) return false;
+          counts[n] = (counts[n] || 0) + 1;
         }
-        return true;
+        return counts[1] > 0 && counts[2] > 0 && counts[3] > 0;
       })()`));
 
     /* -- 5.【图片】分类：落账、附图、面板渲染 -- */
@@ -210,10 +213,13 @@ function ok(name, cond, extra) {
     await ev(`XZ.dlAddTo('own', 'pic', '', ${JSON.stringify(tinyPng)}, 'c0')`);
     ok('【图片】分类落账：dlPicPool 计 1',
       await ev(`XZ.dlPicPool('c0').length === 1 && XZ.dlPoolOf('pic','c0').length === 1`));
-    ok('图片不参与拼句：dlMissing 不认 pic',
+    ok('图片不参与拼句：dlGen 不返回 pic 键，有卡时照常出文字',
       await ev(`(function(){
-        var g = XZ.dlGen('c0', null);
-        return !g.whole && !!g.place && !('pic' in g);
+        for (var i = 0; i < 30; i++) {
+          var g = XZ.dlGen('c0', null);
+          if (g.whole || ('pic' in g) || !(g.place || g.action || g.msg)) return false;
+        }
+        return true;
       })()`));
     await ev(`XZ.dlRefresh('c0', false)`);
     ok('抽日程随机附图（cur.img 落账、历史同步）',

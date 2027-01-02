@@ -54,7 +54,7 @@ ok('A2 Java 回前台只 park 暂存：保留 WebView，apply 时 onResume 复�
   /webView\.onResume\(\)/.test(chatJava) && /if \(!collapsed\) savePos\(\);/.test(chatJava) &&
   /parked = false;/.test(chatJava.replace(/parked = false;/g, 'parked = false;')) &&
   /private void remove\(\) \{\s*\n\s*parked = false;/.test(chatJava) &&
-  /if \(parked\) \{\s*\n\s*parked = false;\s*\n\s*if \(webView != null\) \{ try \{ webView\.onResume\(\);/.test(chatJava));
+  /if \(parked\) \{\s*\n\s*parked = false;[\s\S]{0,160}webView\.onResume\(\)[\s\S]{0,220}webView\.resumeTimers\(\)/.test(chatJava));
 
 ok('A3 App 回前台与桥接都走 park（JS chatFloatPark → MainActivity → XzChatFloat.park）',
   /try \{ XzChatFloat\.park\(this\); \}/.test(mainJava) &&

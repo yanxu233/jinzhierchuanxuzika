@@ -367,30 +367,48 @@ function ok(name, cond, extra) {
       })()`));
     await ev(`XZ.dlPresetSet(true)`);
 
-    /* -- 2b. 本类全关/全开 ＋ 空池提示 ＋ 换一条拦截 -- */
+    /* -- 2b. 本类全关/全开 ＋ 空池提示 ＋ 换一条拦截（2027-01-02：缺一类不拦，三类全空才拦） -- */
     const placeTotal = await ev(`XZ.DL_DEF.place.length`);
     await click('#dlKindAll');
-    const allOff = await ev(`(function(){
+    const oneOff = await ev(`(function(){
       var b = document.querySelector('#dlKindAll');
+      var n0 = XZ.dlLogOf('c0').length;
+      document.querySelector('#dlbRoll').click();
+      var cur = XZ.dlOf('c0');
       return {
         off: (XZ.dlPreset().off.place || []).length,
         pool: XZ.dlPoolOf('place','c0').length,
         warn: !document.querySelector('#dlWarn').hidden,
-        warnText: document.querySelector('#dlWarn').textContent,
         on: b ? b.classList.contains('on') : null,
-        kindCount: Number((document.querySelector('#dlKinds [data-k="place"] i') || {}).textContent)
+        kindCount: Number((document.querySelector('#dlKinds [data-k="place"] i') || {}).textContent),
+        grew: XZ.dlLogOf('c0').length === n0 + 1,
+        noPlace: !cur.place,
+        hasOther: !!(cur.action || cur.msg || cur.whole)
       };
     })()`);
-    ok('本类全关：这一类全关、分类张数归 0、空池提示露面',
-      allOff.off === placeTotal && allOff.pool === 0 && allOff.kindCount === 0 &&
-      allOff.warn && allOff.warnText.indexOf('现在抽不出日程') >= 0 &&
-      allOff.on === false, JSON.stringify(allOff));
+    ok('本类全关：这一类全关、分类张数归 0；缺这一类不拦，「换一条」照抽其他类',
+      oneOff.off === placeTotal && oneOff.pool === 0 && oneOff.kindCount === 0 &&
+      oneOff.on === false && !oneOff.warn && oneOff.grew && oneOff.noPlace && oneOff.hasOther,
+      JSON.stringify(oneOff));
+    await click('#dlKinds [data-k="action"]');
+    await click('#dlKindAll');
+    await click('#dlKinds [data-k="msg"]');
+    await click('#dlKindAll');
+    const allOff = await ev(`(function(){
+      return {
+        warn: !document.querySelector('#dlWarn').hidden,
+        warnText: document.querySelector('#dlWarn').textContent
+      };
+    })()`);
+    ok('三类全关：空池提示才露面',
+      allOff.warn && allOff.warnText.indexOf('现在抽不出日程') >= 0, JSON.stringify(allOff));
     const rollGuard = await ev(`(function(){
       var n0 = XZ.dlLogOf('c0').length;
       document.querySelector('#dlbRoll').click();
       return { same: XZ.dlLogOf('c0').length === n0, n0: n0 };
     })()`);
-    ok('空池时「换一条」不生成空日程', rollGuard.same === true, JSON.stringify(rollGuard));
+    ok('三类空池时「换一条」不生成空日程', rollGuard.same === true, JSON.stringify(rollGuard));
+    await click('#dlKinds [data-k="place"]');
     await click('#dlKindAll');
     ok('本类全开：池子、张数、提示和总闸都回来',
       await ev(`XZ.dlPoolOf('place','c0').length === XZ.DL_DEF.place.length &&

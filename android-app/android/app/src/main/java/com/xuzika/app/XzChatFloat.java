@@ -102,7 +102,9 @@ public final class XzChatFloat {
     private FrameLayout ballRoot;
     private ImageView ballImg;
     private TextView ballTxt, ballBadge;
-    private boolean collapsed = false;
+    /* volatile（2027-01-02）：JS 桥 collapsed() 跑在 JavaBridge 线程，收/展写它的是 UI 线程；
+       不加 volatile 时桥线程可能读到旧值，小球态被当展开态→系统通知被压掉。 */
+    private volatile boolean collapsed = false;
     /* App 回到前台时把浮窗从屏幕摘下、保留已加载好的聊天网页（2026-12-31，用户：
        「APK 打开悬浮小框的速度很慢」）：以前回前台就 remove 掉整棵 WebView，
        再切出去又从零加载一遍；现在只摘窗并 pause 网页，下次切出去直接贴回去，秒开。 */
@@ -437,7 +439,15 @@ public final class XzChatFloat {
             o.put("typing", false);
             o.put("unread", 0);
             o.put("cue", false);
-            return show(c, o.toString());
+            boolean wasCollapsed = inst != null && inst.collapsed;
+            boolean ok = show(c, o.toString());
+            /* 通知动作「小窗」/ 控制条「小窗」：用户点它就是要看这扇聊天窗。
+               小球态里 apply() 只会更新球面（不摊开），这里再补一拍 expand()
+               把聊天窗（或新载荷重载后的浮窗页）摊出来，别只让球颤一下没反应。 */
+            if (ok && wasCollapsed && inst != null && inst.collapsed) {
+                try { inst.expand(); } catch (Throwable ignored) {}
+            }
+            return ok;
         } catch (Exception e) {
             return false;
         }
@@ -580,7 +590,12 @@ public final class XzChatFloat {
         clearSkip();
         if (parked) {
             parked = false;
-            if (webView != null) { try { webView.onResume(); } catch (Throwable ignored) {} }
+            if (webView != null) {
+                try { webView.onResume(); } catch (Throwable ignored) {}
+                /* parkSelf() 里调过 webView.onPause()（会暂停该 WebView 的 JS 定时器）：
+                   只 onResume 不够，把定时器一起放行，浮窗页的回话钟/通知才继续跑。 */
+                try { webView.resumeTimers(); } catch (Throwable ignored) {}
+            }
         }
         String nextMode = normMode(o.optString("mode", "chat"));
         String nextSize = o.optString("size", "medium");
@@ -3442,12 +3457,14 @@ public final class XzChatFloat {
         int cw = root != null && root.getWidth() > 0 ? root.getWidth() : Math.max(lp.width, dp(280));
         int sx = lp.x + Math.max(0, (cw - bw) / 2);
         int sy = lp.y;
-        collapsed = true;
         /* 网页聊天树只摘窗、不销毁（2026-12-08）：摊开时放回同一棵树，不重新 loadUrl。
-           原生那几档（字幕/小卡/陪伴）重建很便宜，仍走 remove()。 */
+           原生那几档（字幕/小卡/陪伴）重建很便宜，仍走 remove()。
+           ⚠ collapsed 要在 remove() 之后才置 true（remove() 现在会把它复位）——
+           否则非网页档收球会被自己清成 false，点球摊不开。 */
         if (!keepChatTree()) remove();
         buildBall(sx, sy);
         if (root == null) return;
+        collapsed = true;
         saveBallPos();
         paintBall();
         /* 收球这一拍把未读数记成基线：只有之后真的变多才弹一下（2026-12-05）。 */
@@ -4322,6 +4339,10 @@ public final class XzChatFloat {
 
     private void remove() {
         parked = false;
+        /* 关窗/被内存回收后不再是小球（2027-01-02）：旧码只清 root 不清 collapsed，
+           下次切后台 apply() 看到残留的 true 会直接 buildBall 造出一颗「没有浮窗网页
+           WebView 的光球」——回话钟随已销毁的浮窗页一起没了，后台消息与通知都不弹。 */
+        collapsed = false;
         /* 收球时留活的那棵树（2026-12-08）：真关闭/换模式时一起清掉——窗口外的 WebView
            会继续跑网页的钟、也占着内存，不能就这么丢掉引用。 */
         if (keptRoot != null || keptLp != null) disposeKeptTree(keptRoot, keptLp);

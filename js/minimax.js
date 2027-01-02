@@ -301,9 +301,14 @@
     return ttsCfg();
   }
   function nativeTtsEnabled() { return nativeTtsAvailable() && ttsCfg().on; }
+  /* 静音模式（2027-01-02）：语音/朗读归「语音与朗读」那一格范围；总闸照旧全关。 */
+  function voiceMuted() {
+    if (XZ.sound && XZ.sound.muted) { try { return XZ.sound.muted('voice'); } catch (e) {} }
+    return !!(XZ.data && XZ.data.settings && XZ.data.settings.muted === true);
+  }
   function sysTtsAllowed() {
     if (XZ.featOn && XZ.featOn('sound') === false) return false;
-    if (XZ.data && XZ.data.settings && XZ.data.settings.muted === true) return false;
+    if (voiceMuted()) return false;
     if (XZ.data && XZ.data.settings && XZ.data.settings.nativeTtsOn === false) return false;
     return true;
   }
@@ -348,6 +353,12 @@
       if (cb) { try { cb(); } catch (e) {} }
     });
   }
+  /* 静音模式切到「语音与朗读」（或总闸）时，正在播的朗读/原生朗读当场收声。 */
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('xz:mute', function () {
+      try { if (voiceMuted()) stop(); } catch (e) {}
+    });
+  }
   function stop() {
     gen++;
     speakReq++;
@@ -370,7 +381,7 @@
     /* APK 电台原生音频（2027-01-01）：dataURL 朗读交给原生 MediaPlayer，
        锁屏/切后台/熄屏也能继续念；进度由原生播完回 xz:radio-voice-done。 */
     if (XZ.radioNativeAudio && XZ.native && XZ.native.radioVoicePlay && /^data:audio/i.test(String(url || ''))) {
-      if (XZ.data && XZ.data.settings && XZ.data.settings.muted === true) { if (onEnded) onEnded(); return; }
+      if (voiceMuted()) { if (onEnded) onEnded(); return; }
       var myv = ++gen;
       if (btn) { btn.classList.add('playing'); btn.innerHTML = ICON_STOP; }
       cur = { audio: null, btn: btn, un: null, native: true };
@@ -445,6 +456,7 @@
     if (XZ.featOn && !XZ.featOn('minimax')) { if (XZ.toast) XZ.toast('「MiniMax 语音」已关闭 · 去 设置 → 功能开关 打开'); return; }
     var id = btn.getAttribute('data-mm-speak');
     if (cur && cur.btn === btn) { stop(); return; }
+    if (voiceMuted()) { if (XZ.toast) XZ.toast('静音模式正在静音「语音与朗读」'); return; }
     var sysOk = nativeTtsEnabled();
     if (!usable() && !sysOk) { XZ.toast(cfg().on ? TEXTS.noKey : TEXTS.off); return; }
     var m = findMsg(id);
@@ -805,6 +817,8 @@
     /* 总闸关着（或功能开关收起）就整条停手——包括缓存里念过的句子，不能再播出来。
        2026-12-23 用户：「minimax语音我也关了，有时候对方发消息还是能听到他的声音」。 */
     if (XZ.featOn && !XZ.featOn('minimax')) { if (onEnded) onEnded(); return false; }
+    /* 静音模式「语音与朗读」开着：合成也省了（不白花额度），照常回 onEnded 不堵队。 */
+    if (voiceMuted()) { if (onEnded) { try { onEnded(); } catch (e) {} } return false; }
     var vOn = cfg().on;
     if (!vOn) { if (onEnded) onEnded(); return false; }
     var words = speakable(text);

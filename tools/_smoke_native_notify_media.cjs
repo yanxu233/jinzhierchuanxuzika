@@ -84,11 +84,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(20);
   ok('原生桥收到了载荷', got.length === 1);
   const p = got[0] || {};
-  ok('标题/来源/会话都带着', p.title === 'TA' && p.src === 'chat' && p.cid === 'c0');
+  ok('标题/来源/会话都带着（聊天标题带【聊天】前缀）', p.title === '【聊天】TA' && p.src === 'chat' && p.cid === 'c0', p.title);
   ok('头像 dataURL 从联系人取到', /^data:image\/png;base64,AVATAR/.test(p.avatar || ''), p.avatar);
   ok('缩略图 dataURL 从 IndexedDB 取到', p.image === 'data:image/png;base64,PICTURE', p.image);
   ok('有图时正文不再写 [图片] 占位', p.body === '晚安', p.body);
   ok('声音档默认 all 交给原生', p.mode === 'all', p.mode);
+
+  /* 2027-01-02：后台通知弹窗标题的类型前缀（聊天／信箱／提问／问卷） */
+  got.length = 0;
+  a.XZ.notify.bg({ title: 'TA', body: '有信', cid: 'c0', src: 'letter' });
+  a.XZ.notify.bg({ title: 'TA', body: '答完了', cid: 'c0', src: 'ask' });
+  a.XZ.notify.bg({ title: 'TA', body: '交卷了', cid: 'c0', src: 'survey' });
+  a.XZ.notify.bg({ title: 'TA', body: '无来源', cid: 'c0' });
+  a.XZ.notify.bg({ title: '【已有】TA', body: '别叠前缀', cid: 'c0', src: 'chat' });
+  await wait(20);
+  ok('后台标题前缀：信箱／提问／问卷各归各，无来源不硬加、已带【…】不叠',
+    got.length === 5 && got[0].title === '【信箱】TA' && got[1].title === '【提问】TA' &&
+    got[2].title === '【问卷】TA' && got[3].title === 'TA' && got[4].title === '【已有】TA',
+    got.map(function (x) { return x.title; }).join(' | '));
 
   /* ---------- ② native.js：桥在就走自定义通知 ---------- */
   console.log('[2] native.notify 优先走 XZAndroid.notify');

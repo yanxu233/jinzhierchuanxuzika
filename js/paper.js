@@ -19,8 +19,9 @@
       外层 `.pt-paper` 管位移与飞行，纸飞机是内层另换的 `.pt-plane`；写在同一枚上会互相覆盖。
    ⚠ 折的判定只认「横向、直、来回」：横向段要把纵向偏差也记着（foldV），
       圆着揉的时候横段会弯，弯过 22px 就作废——不然揉一揉就变成飞机。
-   ⚠ 声音只走 XZ.sound.cardSearch：揉＝'stuck'、成团/折好＝'pick'、进篓/接住＝'land'、
-      飞出去＝'flip'——静音、翻卡音量都在 sound.js 统一拦，别另建 Audio。
+   ⚠ 声音只走 XZ.sound.paper：揉＝'stuck'、成团/折好＝'pick'、进篓/接住＝'catch'、
+      飞出去＝'flip'、平时 TA 折的飞过来＝'fly'——各自有独立开关（sounds.paper.on），
+      静音总闸、后台静默、纸飞机开关都在 sound.js 统一拦，别另建 Audio。
    ⚠ 一局里同时只应有一个玩具在跑：start() 会先 stop 吹泡泡，反之亦然。
    ⚠ 平时多久飞一架（2026-12-06）：settings.byCid[cid].paperGapMin 分钟（0＝从不），
       开关是权限中心「TA 折纸飞机」（taPaperOn）；上一次真飞记在本机
@@ -317,7 +318,7 @@
       wrap.setAttribute('aria-label', '往上甩，投进纸篓');
       wrap.classList.remove('is-grab');
       st.down = false;
-      try { XZ.sound.cardSearch('pick'); } catch (e) {}
+      try { XZ.sound.paper('pick'); } catch (e) {}
     }
     function toPlane() {
       if (st.phase !== 'sheet') return;
@@ -332,7 +333,7 @@
       pl.innerHTML = PLANE_SVG;
       wrap.appendChild(pl);
       st.down = false;
-      try { XZ.sound.cardSearch('pick'); } catch (e) {}
+      try { XZ.sound.paper('pick'); } catch (e) {}
       say('折好了 · 往上甩');
     }
     function make() {
@@ -340,7 +341,7 @@
       game.score++;
       game.balls = (game.balls || 0) + 1;
       paintHud();
-      try { XZ.sound.cardSearch('land'); } catch (e) {}
+      try { XZ.sound.paper('land'); } catch (e) {}
       if (basket) {
         basket.classList.remove('is-hit');
         void basket.offsetWidth;
@@ -378,7 +379,7 @@
         try { wrap.getAnimations().forEach(function (a) { a.cancel(); }); } catch (e) {}
         st.phase = 'ball';
         st.down = false;
-        try { XZ.sound.cardSearch('pick'); } catch (e) {}
+        try { XZ.sound.paper('pick'); } catch (e) {}
       };
       if (anim) anim.onfinish = done; else setTimeout(done, 620);
     }
@@ -398,7 +399,7 @@
       st.phase = 'flying';
       wrap.style.pointerEvents = 'none';
       wrap.style.transform = 'none';
-      try { XZ.sound.cardSearch('flip'); } catch (e) {}
+      try { XZ.sound.paper('flip'); } catch (e) {}
       var sx = startX + SHEET_W / 2, sy = startY + SHEET_H / 2;
       var vx = st.dx, vy = st.dy;
       var angle = Math.atan2(vy, vx) * 180 / Math.PI;
@@ -450,7 +451,7 @@
           game.rings = (game.rings || 0) + 1;
           game.planeScore = (game.planeScore || 0) + 1;
           paintHud();
-          try { XZ.sound.cardSearch('land'); } catch (e) {}
+          try { XZ.sound.paper('land'); } catch (e) {}
           plusAt(hCx, hCy, '+1');
           if (hoop) {
             hoop.classList.remove('is-catch');
@@ -535,7 +536,7 @@
       game.catchBack = (game.catchBack || 0) + 1;
       game.planeScore = (game.planeScore || 0) + 1;
       paintHud();
-      try { XZ.sound.cardSearch('land'); } catch (e) {}
+      try { XZ.sound.paper('land'); } catch (e) {}
       var r = wrap.getBoundingClientRect(), lr2 = rect();
       plusAt(r.left - lr2.left + r.width / 2, r.top - lr2.top + r.height / 2, '+1');
       say('接住了');
@@ -563,7 +564,7 @@
         wrap.style.pointerEvents = 'auto';
         return;
       }
-      try { XZ.sound.cardSearch('flip'); } catch (e) {}
+      try { XZ.sound.paper('flip'); } catch (e) {}
       /* 10 球挑战：每往上甩出一颗纸团记一次出手（返回重试也算下一颗）。 */
       game.attempts = (game.attempts || 0) + 1;
       var taAct = chooseTaAct();
@@ -668,7 +669,7 @@
         if (p > .05) dropTip();
         if (d > 1.5 && now() - st.snd > 95) {
           st.snd = now();
-          try { XZ.sound.cardSearch('stuck'); } catch (err) {}
+          try { XZ.sound.paper('stuck'); } catch (err) {}
         }
         if (p >= 1) toBall();
       } else if (st.phase === 'ball' || st.phase === 'plane') {
@@ -746,6 +747,10 @@
        点一下接住，才摊开那张写着纸条原文的字卡。 */
     el.innerHTML = PLANE_SVG;
     layer.appendChild(el);
+    /* 2027-01-02 用户：「纸飞机触发没有音效」——平时 TA 折纸飞机飞过来这一路
+       原来一声都不响（小游戏里也借翻字卡开关）。现在一飞过来就出纸飞机自己的
+       掠过声（sounds.paper 独立开关），自己这一本账互不连坐。 */
+    try { if (XZ.sound && XZ.sound.paper) XZ.sound.paper('fly'); } catch (e) {}
     /* 2026-12-19 用户：「错过会直接什么也不显示，无法显示在聊天的系统消息里」——
        飞过来这一拍就往聊天落一条系统消息（跟吹泡泡/爱心同一口径），接不接得住
        都留一行。2026-12-23 用户：「系统消息也是直接显示了里面的内容，而不是打开才能看」——
@@ -785,7 +790,7 @@
       e.preventDefault();
       gone = true;
       try { el.getAnimations().forEach(function (a) { a.cancel(); }); } catch (err) {}
-      try { XZ.sound.cardSearch('land'); } catch (err) {}
+      try { XZ.sound.paper('land'); } catch (err) {}
       say(taWord() + ' 折的 · ' + pick(['接住啦。', '给你的。', '飞得还行。']));
       showNoteCard(note);
       el.classList.add('is-caught');

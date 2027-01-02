@@ -353,8 +353,13 @@
      减少动画系统开着＝当场摘，跟全站那条 reduce 规则同一个口径。 */
   function rmMotion() {
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
-    try { if (document.documentElement.getAttribute('data-flow') === 'on') return true; } catch (e0) {}
     try { return !!(XZ.careMotionOff && XZ.careMotionOff()); } catch (e) { return false; }
+  }
+  /* 流畅模式只降级主界面（.view.cx）的毛玻璃与动效；抽屉／弹层的开合动画不在那条
+     CSS 里，不能拿它当「减少动画」把关闭动作当场硬摘——否则开有 .32s 进场、
+     关却瞬间消失，看着像闪断。卡页切换的 View Transition 仍受它省电。 */
+  function flowFast() {
+    try { return document.documentElement.getAttribute('data-flow') === 'on'; } catch (e) { return false; }
   }
   /* APK WebView 里 View Transition 会在快照→DOM 替换→新帧之间闪一帧空白
      （OPPO Reno 15 / ColorOS WebView 实测；红米 K80 2026-11-24 也有同族卡顿）。
@@ -1053,7 +1058,7 @@
         if (document.querySelector('.atmo')) atmoJump = (XZ.view === 'chuanxun') !== (raw === 'home');
       } catch (e) {}
       var oldView = stage.querySelector('.view');
-      var slideOld = navTurn && !skipVt && !rmMotion() && !atmoJump && oldView && typeof oldView.animate === 'function' ? oldView : null;
+      var slideOld = navTurn && !skipVt && !rmMotion() && !flowFast() && !atmoJump && oldView && typeof oldView.animate === 'function' ? oldView : null;
       if (slideOld && slideOld.parentNode) slideOld.parentNode.removeChild(slideOld);
       stage.innerHTML = '';
       /* 「从哪儿来」先记下：跟 XZ.view 同一刻定，页面 mount 里就能读到。
@@ -1113,7 +1118,7 @@
        过渡前挂 html.xz-vt 摘玻璃：快照截 backdrop-filter 采样不到背景层，
        顶栏圆钮等玻璃件在部分机型上渲成黑块；模糊也拖慢快照生成。
        计数 vtSeq 防连点：新过渡先挂类、旧过渡后结束，类不许被旧的提前摘走。 */
-    if (!firstMount && !skipVt && !navTurn && document.startViewTransition && !rmMotion() && !vtBlocked()) {
+    if (!firstMount && !skipVt && !navTurn && document.startViewTransition && !rmMotion() && !flowFast() && !vtBlocked()) {
       var vtSeq = (route._vtSeq = (route._vtSeq || 0) + 1);
       var vtTimer = 0;
       document.documentElement.classList.add('xz-vt');
@@ -2351,7 +2356,16 @@
     try {
       dwEl = ovl.querySelector('.drawer');
       dwEl.setAttribute('tabindex', '-1');
-      dwEl.focus({ preventScroll: true });
+      /* 焦点晚两帧再给（2027-01-02）：首帧前 focus() 会强制同步布局（实测 ~27ms），
+         点击到抽屉动起来要等 ~100ms，读作「点了愣一下才甩出」。等入场动画第一帧
+         画出去后再接焦点，键盘与读屏可及性不变；两帧内已关上就不抢焦点。 */
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (dwEl && dwEl.isConnected && !dwEl.contains(document.activeElement)) {
+            try { dwEl.focus({ preventScroll: true }); } catch (e2) {}
+          }
+        });
+      });
     } catch (e) {}
     pushLayer(drawerOut, dwEl);
     /* 侧滑返回聊天（2026-11-26，全屏后点遮罩关不到了补的返回口）：
@@ -2575,7 +2589,7 @@
         var k = b.dataset.k;
         if (k === 'night') { XZ.toggleNight(); return; }
         if (k === 'fullscreen') { XZ.toggleFullscreen(); return; }
-        if (k === 'mute') { XZ.toggleMute(); return; }
+        if (k === 'mute') { XZ.openMutePanel(); return; }
         if (k === 'dnd') {
           if (lpFired) { lpFired = false; return; }   /* 长按后跟来的那一下 click：吞 */
           XZ.toggleNightDnd();
@@ -3908,7 +3922,10 @@
      别把 <small>/<span> 那些读屏节点一起 innerHTML 掉。
      总闸在 XZ.sound，这里只管界面——别在 UI 里改写 settings.sounds 那几档 on。 */
   function mutePaint() {
-    var on = XZ.sound.muted();
+    /* 2027-01-02：静音模式可分范围——总闸 muted 或六类里任一格开着都算「在静音」；
+       底栏图标亮起并换带叉喇叭，副标/读屏名字报清当前静音的是什么。 */
+    var on = XZ.sound.anyMuted ? XZ.sound.anyMuted() : XZ.sound.muted();
+    var labels = XZ.sound.mutedLabels ? XZ.sound.mutedLabels() : [];
     var rows = document.querySelectorAll('[data-k="mute"]');
     for (var i = 0; i < rows.length; i++) {
       var b = rows[i];
@@ -3916,10 +3933,14 @@
       var badge = b.querySelector('.fs-state');
       if (badge) badge.textContent = on ? '开' : '关';
       var small = b.querySelector('small');
-      if (small) small.textContent = on ? MUTE_SUB.replace('当前关', '当前开') : MUTE_SUB;
+      if (small) small.textContent = on
+        ? ('已静音：' + (labels.length ? labels.join('、') : '全部静音') + ' · 当前开')
+        : MUTE_SUB;
       var svg = b.querySelector('svg');
       if (svg) svg.outerHTML = on ? DI.muteOff : DI.sound;
-      var label = on ? '取消静音模式' : '切换为静音模式';
+      var label = on
+        ? ('静音模式 · 正在静音：' + (labels.length ? labels.join('、') : '全部静音'))
+        : '静音模式 · 选择静音范围';
       b.setAttribute('aria-label', label);
       b.setAttribute('title', label);
     }
@@ -3928,8 +3949,78 @@
   XZ.toggleMute = function () {
     var on = XZ.sound.toggleMuted();
     mutePaint();
-    XZ.toast(on ? '静音了：消息、铃声和按钮都不响。' : '声音回来了。');
+    if (on) XZ.toast('全部静音了：消息、铃声、按钮、互动、天气与语音都不响。');
+    else if (XZ.sound.anyMuted && XZ.sound.anyMuted()) {
+      XZ.toast('全部静音关了；还在静音：' + XZ.sound.mutedLabels().join('、'));
+    } else XZ.toast('声音回来了。');
     return on;
+  };
+  /* 静音模式面板（2027-01-02 用户：「侧边栏的静音模式可选择静音范围」）：
+     从侧边栏底栏那枚喇叭点进来——总闸除外，六类范围各一枚开关：
+     消息与震动 / 通话铃声 / 按钮音效 / 互动音效 / 天气与背景音 / 语音与朗读。
+     只关勾中的那一类、不改各档自己的 on/vol；全部静音（总闸）开着时六类全不响。 */
+  XZ.openMutePanel = function () {
+    if (!featGuard('sound')) return;
+    var scopes = [
+      { k: 'msg', n: '消息音效与震动', d: '对方回话、自己发话，以及发送与操作时的轻震' },
+      { k: 'ring', n: '通话铃声', d: '语音与视频通话的循环铃' },
+      { k: 'tap', n: '按钮音效', d: '点按按钮时那一下轻响' },
+      { k: 'inter', n: '互动音效', d: '翻字卡、纸飞机、吹泡泡、飞吻、揉精神体、一起解压、天气互动、揉一揉、敲门' },
+      { k: 'amb', n: '天气与背景音', d: '天气／场景底噪与开屏天气声' },
+      { k: 'voice', n: '语音与朗读', d: '语音消息、通话声音、电台与本机朗读' }
+    ];
+    var cur = XZ.sound.muteScopes ? XZ.sound.muteScopes() : {};
+    var master = XZ.sound.muted();
+    var body = '<p class="hint mute-lead">勾选要静音的范围：只关掉勾中的那一类，其它照响；不改各档原有的开关与音量，关掉静音即恢复。</p>' +
+      '<div class="pcard mute-pcard"><div class="pcard-hd"><b>全部静音</b><span>一把全关</span></div>' +
+      '<div class="row"><span class="k">全部静音<small>消息、铃声、按钮、互动、天气与语音全不响（连震动一起收）</small></span>' +
+      '<input type="checkbox" class="sw" id="muteAllOn"' + (master ? ' checked' : '') + '></div></div>' +
+      '<div class="pcard mute-pcard"><div class="pcard-hd"><b>分别静音</b><span>各管各的 · 六类</span></div>' +
+      scopes.map(function (s) {
+        return '<div class="row"><span class="k">' + XZ.esc(s.n) + '<small>' + XZ.esc(s.d) + '</small></span>' +
+          '<input type="checkbox" class="sw mute-scope" data-scope="' + s.k + '"' +
+          (cur[s.k] ? ' checked' : '') + ' aria-label="静音' + XZ.esc(s.n) + '"></div>';
+      }).join('') + '</div>' +
+      '<p class="hint" id="mutePanelHint"></p>';
+    var onMute = null;
+    XZ.sheet('静音模式', body, function (bd) {
+      var allEl = bd.querySelector('#muteAllOn');
+      var hint = bd.querySelector('#mutePanelHint');
+      function paintHint() {
+        var labels = XZ.sound.mutedLabels ? XZ.sound.mutedLabels() : [];
+        if (XZ.sound.muted()) hint.textContent = '当前：全部静音（六类全不响）';
+        else if (labels.length) hint.textContent = '当前：只静音 ' + labels.join('、');
+        else hint.textContent = '当前：没有静音任何声音';
+      }
+      function sync() {
+        allEl.checked = XZ.sound.muted();
+        [].forEach.call(bd.querySelectorAll('.mute-scope'), function (el) {
+          var m = XZ.sound.muteScopes ? XZ.sound.muteScopes() : {};
+          el.checked = !!m[el.getAttribute('data-scope')];
+        });
+        paintHint();
+      }
+      sync();
+      bd.addEventListener('change', function (e) {
+        var t = e.target;
+        if (!t) return;
+        if (t.id === 'muteAllOn') {
+          var onAll = XZ.sound.setMuted(t.checked);
+          mutePaint(); paintHint();
+          XZ.toast(onAll ? '全部静音：消息、铃声、按钮、互动、天气与语音都不响。' : '声音都回来了。');
+        } else if (t.classList.contains('mute-scope')) {
+          var k = t.getAttribute('data-scope');
+          var on = XZ.sound.setMuteScope(k, t.checked);
+          mutePaint(); paintHint();
+          XZ.toast((on ? '已静音：' : '已恢复：') + XZ.sound.muteScopeLabel(k));
+        }
+      });
+      onMute = function () { sync(); };
+      document.addEventListener('xz:mute', onMute);
+    }, { onClose: function () {
+      if (onMute) document.removeEventListener('xz:mute', onMute);
+      onMute = null;
+    } });
   };
 
   /* ---------- 夜间免打扰（2026-11-20，言字卡 night 同口径；2026-11-21 搬进底栏） ----------
@@ -6552,6 +6643,7 @@
          「新消息轻震」是小窗自己那一枚开关（悬浮小窗 → 聊天小窗），关掉就只剩画面。
          这两条都排在最前面——判据越少越好读，别混进下面「会不会弹通知」那几段。 */
       if (s.muted === true) return false;
+      if (XZ.sound && XZ.sound.muted && XZ.sound.muted('msg')) return false;
       if (XZ.apkFloatVibe && !XZ.apkFloatVibe()) return false;
       var ct = cid && XZ.contact ? XZ.contact(cid) : null;
       var nm = (ct && ct.notifyMode) || s.notifyMode || 'all';
@@ -9332,9 +9424,11 @@
         var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 5;
         var ep = XZ.askEchoPct ? XZ.askEchoPct() : 8;
         var cp = XZ.askChatPct ? XZ.askChatPct() : 4;
+        var rp = XZ.askRefusePct ? XZ.askRefusePct() : 2;
         var tc = XZ.askTypes ? XZ.askTypes() : { on: true };
         var ac = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true };
         return (XZ.permOn('askBack') ? '' : '关 · ') + p + '% · 问卷 ' + sp + '% · 发出 ' + ep + '% · 闲聊 ' + cp + '%' +
+          ' · 拒答 ' + rp + '%' +
           (tc.on ? ' · 换题型开' : ' · 换题型关') + (ac.on ? ' · 答题换题型开' : ' · 答题换题型关');
       },
       body: function () {
@@ -9342,6 +9436,7 @@
         var sp = XZ.askSurveyPct ? XZ.askSurveyPct() : 5;
         var ep = XZ.askEchoPct ? XZ.askEchoPct() : 8;
         var cp = XZ.askChatPct ? XZ.askChatPct() : 4;
+        var rp = XZ.askRefusePct ? XZ.askRefusePct() : 2;
         var tc = XZ.askTypes ? XZ.askTypes() : { on: true, text: 5, sat: 1, single: 5 };
         var ac = XZ.askAnsTypes ? XZ.askAnsTypes() : { on: true, text: 5, sat: 1, multi: 5, single: 5 };
         var pendA = (XZ.Ask && XZ.Ask.pendingInfo) ? XZ.Ask.pendingInfo() : null;
@@ -9355,6 +9450,8 @@
           '<div class="num"><input class="input" id="stAskChatPct" type="number" min="0" max="100" value="' + cp + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">问卷概率<small>答完你的题、或 TA 主动开口时掷；0＝不出问卷</small></span>' +
           '<div class="num"><input class="input" id="stAskSurveyPct" type="number" min="0" max="100" value="' + sp + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">拒绝回答概率<small>到点该 TA 答你的题时先掷一次；非常小概率，0＝从不拒答</small></span>' +
+          '<div class="num"><input class="input" id="stAskRefusePct" type="number" min="0" max="100" value="' + rp + '"><span>%</span></div></div>' +
           '<div class="row"><span class="k">换题型<small>每题被问回来时按概率改，只改 TA 问你的</small></span>' +
           '<div class="num">' +
           '<input type="checkbox" class="sw" id="stAskTypeOn" role="switch" aria-label="反问时换题型"' + (tc.on ? ' checked' : '') + '>' +
@@ -9677,17 +9774,24 @@
       swSet: function (v) { XZ.permSet('dlAuto', v); },
       sum: function () {
         var c = XZ.dlAutoCfg();
+        var fw = { random: '', three: ' · 每次三条', pair: ' · 每次两条', single: ' · 每次一条' }[c.form] || '';
         return (XZ.permOn('dlAuto') ? '' : '关 · ') + '隔 ' + gapSay(c.minMin, c.maxMin) +
-          '换一条 · ' + c.pushPct + '% 播到聊天';
+          '换一条 · ' + c.pushPct + '% 播到聊天' + fw;
       },
       body: function () {
         var c = XZ.dlAutoCfg();
-        return '<p class="hint">联系人会按这个节奏自己换一条日程（在哪里／在做什么／想对你说）：到点必换一条，再按概率在聊天里播一句。夜里照换，只是不播到聊天；改完间隔会立刻照新区间重排下一次。</p>' +
+        var FOPTS = [['random', '随机'], ['three', '三条'], ['pair', '两条'], ['single', '一条']];
+        return '<p class="hint">联系人会按这个节奏自己换一条日程（在哪里／在做什么／想对你说）：到点必换一条，每次从有卡的类别里随机抽 1~3 类（不一定三类齐；只带图也算一条，整句由聊天字卡抽屉出），再按概率在聊天里播一句。夜里照换，只是不播到聊天；改完间隔会立刻照新区间重排下一次。</p>' +
           '<div class="row"><span class="k">隔多久换一条<small>两次自动更新之间的随机区间</small></span>' +
           '<div class="num"><input class="input" id="stDlGapMin" type="number" min="1" max="1440" value="' + c.minMin + '">' +
           '<span>~</span><input class="input" id="stDlGapMax" type="number" min="1" max="1440" value="' + c.maxMin + '"><span>分</span></div></div>' +
           '<div class="row"><span class="k">播到聊天概率<small>自动换完掷一次；没中只在自己页面变，0＝从不播</small></span>' +
-          '<div class="num"><input class="input" id="stDlPushPct" type="number" min="0" max="100" value="' + c.pushPct + '"><span>%</span></div></div>';
+          '<div class="num"><input class="input" id="stDlPushPct" type="number" min="0" max="100" value="' + c.pushPct + '"><span>%</span></div></div>' +
+          '<div class="row"><span class="k">每次抽几条<small>随机＝三类里随机抽 1~3 类（出厂）；有卡的类别不够就按实际有的抽</small></span>' +
+          '<div class="seg" id="stDlForm">' +
+          FOPTS.map(function (o) {
+            return '<button type="button" data-form="' + o[0] + '"' + (c.form === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>';
+          }).join('') + '</div></div>';
       } },
     /* TA 自动换状态（2026-12-15 用户口径：「联系人自己更换的状态，和联系人更换日程同一机制，
        要设计相关时间和概率放入回复设置里」）：跟 dlAuto 同一副骨架，但间隔不是写死的
@@ -10234,6 +10338,7 @@
           stAskEchoPct: 'askEchoPct',
           stAskChatPct: 'askChatPct',
           stAskSurveyPct: 'askSurveyPct',
+          stAskRefusePct: 'askRefusePct',
           /* TA 陪你解压（2026-12-05）：跟着踩／玻璃写字两枚概率，按人各记。 */
           stCalmStepPct: 'calmStepPct',
           stCalmFogPct: 'calmFogPct',
@@ -10365,7 +10470,20 @@
           });
         });
         /* 日程自动更新（2026-12-18）：与状态自动更新同一副骨架，按人存
-           dlGapMin/dlGapMax/dlPushPct；改间隔立刻照新区间重排下一次日程更新。 */
+           dlGapMin/dlGapMax/dlPushPct；改间隔立刻照新区间重排下一次日程更新。
+           2027-01-02 加「每次抽几条」dlForm（random／three／pair／single）分段钮。 */
+        bd.querySelectorAll('#stDlForm button').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var v = b.getAttribute('data-form');
+            if (v !== 'three' && v !== 'pair' && v !== 'single') v = 'random';
+            taS().dlForm = v;
+            XZ.save();
+            bd.querySelectorAll('#stDlForm button').forEach(function (x) { x.classList.toggle('on', x === b); });
+            paint();
+            XZ.toast(v === 'random' ? '每次从有卡的类别里随机抽 1~3 条日程'
+              : (v === 'three' ? '每次尽量抽三条日程' : (v === 'pair' ? '每次尽量抽两条日程' : '每次只抽一条日程')));
+          });
+        });
         var DL_NUM = {
           stDlGapMin: { k: 'dlGapMin', lo: 1, hi: 1440, pair: 'stDlGapMax', pk: 'dlGapMax', isMin: true },
           stDlGapMax: { k: 'dlGapMax', lo: 1, hi: 1440, pair: 'stDlGapMin', pk: 'dlGapMin' },
@@ -12751,8 +12869,12 @@
       { tab: 'msg', n: '消息音效', sec: '消息音效', sub: '对方回话 / 自己发话时响一声', keys: ['partnerMsg', 'myMsg'] },
       { tab: 'ring', n: '通话铃声', sec: '通话铃声', sub: '呼叫时循环响，接通或挂断停', keys: ['callRing', 'callRingVideo'] },
       { tab: 'tap', n: '按钮音效', sec: '按钮音效', sub: '触摸按钮时响一声', keys: ['tap'] },
-      { tab: 'multi', n: '互动音效', sec: '互动音效', sub: '各管各的 · 四类',
-        multi: true, keys: ['cardSearch', 'wxTouch', 'rua', 'knock'] }
+      /* 2027-01-02 用户：「没有单独关闭某些音效的功能」——互动音效从四类扩到九类：
+         纸飞机、吹泡泡、飞吻、揉精神体、一起解压各自有独立开关，不再借
+         按钮音／翻字卡／天气互动音的账；关一类绝不带走别的。 */
+      { tab: 'multi', n: '互动音效', sec: '互动音效', sub: '各管各的 · 九类',
+        multi: true, keys: ['cardSearch', 'paper', 'bubble', 'kiss', 'spirit', 'calm',
+          'wxTouch', 'rua', 'knock'] }
     ];
     var LABEL = {
       partnerMsg: { n: 'TA 发来消息', d: '对方回话、通话里说话时响' },
@@ -12761,7 +12883,12 @@
       callRingVideo: { n: '视频通话铃声', d: '视频呼叫时的循环铃' },
       tap: { n: '点按按钮', d: '触摸按钮时那一下轻响' },
       cardSearch: { n: '翻字卡声', d: '联系人翻卡、抽卡、落进聊天时的纸张声' },
-      wxTouch: { n: '天气互动音', d: '点雪花、踩雪、擦玻璃、TA 跟着踩一下、点天气小牌' },
+      paper: { n: '纸飞机声', d: 'TA 折纸飞机飞过来、折纸、飞出与接住时的纸声' },
+      bubble: { n: '吹泡泡声', d: '按住吹气与戳破泡泡的气声' },
+      kiss: { n: '飞吻声', d: '飞吻飞过时那一声「啵」' },
+      spirit: { n: '揉精神体', d: '在精神体页揉它时的一下木叩' },
+      calm: { n: '一起解压', d: '擦玻璃与一起小游戏里的玻璃／木叩／气泡声' },
+      wxTouch: { n: '天气互动音', d: '点雪花、踩雪、TA 跟着踩一下、点天气小牌与雷声' },
       rua: { n: '揉一揉', d: '揉毛的簌、呼噜、摸头那一下（#/rua 那一页）' },
       knock: { n: '敲门声', d: '有人在聊天页敲门的两记木叩' }
     };
@@ -12842,10 +12969,9 @@
     function block(key) {
       var cfg = XZ.sound.cfg(key);
       var lb = LABEL[key];
-      var isInter = (key === 'cardSearch' || key === 'wxTouch' || key === 'rua' ||
-        key === 'knock');
+      var isInter = GROUPS[3].keys.indexOf(key) >= 0;
       var vol = (key === 'tap' || key === 'cardSearch' || key === 'wxTouch') ? volBlock(cfg, key) : '';
-      /* 只有「有音色表」的那几档画一排音色胶囊；互动音效五类没有可选项，
+      /* 只有「有音色表」的那几档画一排音色胶囊；互动音效九类没有可选项，
          只在行尾留一枚小「试听」，点一下当场听这一记。 */
       var tones = isInter ? '' : '<div class="snd-tones" data-tones="' + key + '">' + toneChips(key) + '</div>';
       var peek = isInter
@@ -12861,11 +12987,17 @@
         tones + vol + wxSw + '</div>';
     }
 
-    /* 试听按类分派（2026-12-11）：新四类不是「音色」档，不能用 play(key)
-       （那会落到 SEQ.ding 去）。开关打开/点「试听」都走这一处。 */
+    /* 试听按类分派（2026-12-11；2027-01-02 补纸飞机／吹泡泡／飞吻／揉精神体／一起解压）：
+       互动音效不是「音色」档，不能用 play(key)（那会落到 SEQ.ding 去）。
+       开关打开/点「试听」都走这一处。 */
     function soundTry(key) {
       try {
         if (key === 'wxTouch') return XZ.sound.weatherTap(1);
+        if (key === 'paper') return XZ.sound.paper('fly');
+        if (key === 'bubble') return XZ.sound.bubblePop(.9);
+        if (key === 'kiss') return XZ.sound.kiss(.9);
+        if (key === 'spirit') return XZ.sound.spiritPet();
+        if (key === 'calm') return XZ.sound.calmTap('glass', .8);
         if (key === 'rua') return XZ.sound.petPat();
         if (key === 'knock') return XZ.sound.knock();
       } catch (e) { return false; }
@@ -12882,7 +13014,8 @@
           (i === 0 ? ' class="on" aria-selected="true"' : ' aria-selected="false"') + '>' +
           XZ.esc(g.n) + '</button>';
       }).join('') + '</div>' +
-      '<p class="hint snd-lead">内置音色即时合成，也可以传一段自己的音频（≤500KB）。每一类声音各一枚开关，关一类不会带走别的。</p>';
+      '<p class="hint snd-lead">内置音色即时合成，也可以传一段自己的音频（≤500KB）。每一类声音各一枚开关，关一类不会带走别的。</p>' +
+      '<p class="hint snd-mutehint" id="sndMuteHint" hidden></p>';
     GROUPS.forEach(function (g, i) {
       body += '<section class="pcard snd-pane" data-stabpane="' + g.tab + '"' +
         (g.multi ? ' data-sec="snd-multi"' : '') + (i === 0 ? '' : ' hidden') + '>' +
@@ -12892,7 +13025,24 @@
     });
     body += '<p class="hint">首次要点一下页面，浏览器才允许出声。</p>';
 
+    var muteHintOff = null;
     XZ.sheet('音效设置与通话铃声', body, function (bd) {
+      /* 静音模式提示（2027-01-02）：静音总闸或六类范围开着时，这里点试听/开开关
+         不会响；不说明的话看着像面板坏了。一行在顶部实时报当前静音范围。 */
+      function paintMuteHint() {
+        var el = bd.querySelector('#sndMuteHint');
+        if (!el) return;
+        var any = !!(XZ.sound.anyMuted && XZ.sound.anyMuted());
+        if (!any) { el.hidden = true; el.textContent = ''; return; }
+        var labels = XZ.sound.mutedLabels ? XZ.sound.mutedLabels() : [];
+        el.hidden = false;
+        el.textContent = '静音模式正在静音：' + (labels.length ? labels.join('、') : '全部静音') +
+          '（下面的试听与开关当场不会响；去侧边栏底栏的喇叭里调整）';
+      }
+      paintMuteHint();
+      var onMuteHint = function () { paintMuteHint(); };
+      document.addEventListener('xz:mute', onMuteHint);
+      muteHintOff = function () { document.removeEventListener('xz:mute', onMuteHint); };
       /* 顶部页签：只切哪一栏露出来，不重画任何控件（滑杆/音色的节点原样留着）。 */
       var tabBar = bd.querySelector('.snd-tabs');
       if (tabBar) {
@@ -13045,7 +13195,10 @@
         });
         paintWxFlair();
       }
-    }, { full: true });
+    }, { full: true, onClose: function () {
+      if (muteHintOff) muteHintOff();
+      muteHintOff = null;
+    } });
   };
 
   /* ---------- 字卡库面板的本机视图记忆 ----------
@@ -14618,7 +14771,8 @@
   /* ---------- 日程字卡库（2026-11-18；2026-11-20 按 mochi 寻踪字卡库重排） ----------
      用户口径：要有 mochi 那样的「系统预设 / 我的添加」tag 分类，
      也要「公用 / 专属」tag 分类。所以面板分三层：
-       分类：在哪里 / 在做什么 / 想对你说（三类各抽一条拼成日程）
+       分类：在哪里 / 在做什么 / 想对你说（2027-01-02 起不必三类齐：每次从有卡的
+         类别里随机抽 1~3 类；聊天字卡抽屉可出整句；三类全空只有图＝只图）
        来源：系统预设（只读、公用） / 我的添加（自己添的，可分组）
        归属：公用 / 专属（只对「我的添加」生效；系统预设固定公用）
      自添卡按「书 × 三类 × 分组」收在 data.dlLib；系统预设一直走 XZ.DL_DEF，
@@ -14687,7 +14841,7 @@
       '<button type="button" data-u="toy" role="tab" aria-selected="false">小玩意</button></div>' +
       '<details class="dlc-leadbox"><summary>说明</summary>' +
       '<p class="hint dlc-lead">只给「' + XZ.esc(XZ.contactName(cid)) + '」的日程抽用，不会进聊天回话池。' +
-      '系统预设公用；自己添的可公用或专属。</p></details>' +
+      '系统预设公用；自己添的可公用或专属。每次从有卡的类别里随机抽 1~3 类，不一定三类齐（带图另算）。</p></details>' +
       '<div class="dlc-srcbox" id="dlDrawerBox" role="group" aria-label="取卡来源"></div>' +
       '<div id="dlNow" class="dlc-now"></div>' +
       '<div class="dlc-filters" id="dlFilters">' +
@@ -15205,18 +15359,16 @@
           });
         }
 
-        /* 空池提示：三类各抽一条才拼得成日程，哪一类空了都明说，并给两枚动作。 */
+        /* 空池提示（2027-01-02 灵活形态）：只在整条完全抽不出时才露——三类文字没卡、
+           图片池也没图、聊天字卡抽屉也没开/没整句；缺一两类不再拦，照有卡的抽。 */
         function paintWarn() {
           var el = warnEl;
           var miss = XZ.dlMissing(cid);
           if (!miss.length || q || searchOpen) { el.hidden = true; el.innerHTML = ''; return; }
           var p = XZ.dlPreset();
-          var names = miss.map(kindName);
-          var who = miss.length === 3 ? '三类都' : names.join('、') + (miss.length === 2 ? '这两类' : '这一类');
-          var why = p.use === false ? '系统预设总闸关着'
-            : (miss.length === 1 ? '系统预设这一类全关了' : '系统预设这几类全关了');
-          el.innerHTML = '<span class="dl-warn-tx">现在抽不出日程：' + XZ.esc(who) +
-            '没有可抽的卡——' + XZ.esc(why) + '，公用和专属两本里也没有。</span>' +
+          var why = p.use === false ? '系统预设总闸关着' : '系统预设这几类关着';
+          el.innerHTML = '<span class="dl-warn-tx">现在抽不出日程：三类（在哪里／在做什么／想对你说）都没有可抽的卡，' +
+            '图片池里也没有图——' + XZ.esc(why) + '，公用和专属两本里也没有。</span>' +
             '<span class="dl-warn-acts">' +
             '<button type="button" data-w="add">去添一句</button>' +
             '<button type="button" data-w="preset">把预设打开</button></span>';
@@ -15317,7 +15469,9 @@
           });
         }
 
-        /* 当前日程置顶（2026-12-04 纸面版）：三行日程用伪元素编号。 */
+        /* 当前日程置顶（2026-12-04 纸面版）：三行日程用伪元素编号。
+           2027-01-02 灵活形态：有哪几类写哪几类（1~3 类都行）；整句仍不拆三行；
+           三类全空但有图＝只图；一类空也不拦。 */
         function paintNow() {
           var el = bd.querySelector('#dlNow');
           if (!el) return;
@@ -15327,6 +15481,11 @@
             : cid;
           var cur = XZ.dlOf(nowCid);
           var miss = XZ.dlMissing(nowCid);
+          /* 首开还没落过盘：补一条真抽（带图/只图也能把图挂上），跟联系人页同口径。 */
+          if (!cur.t && !miss.length) {
+            XZ.dlRefresh(nowCid, false);
+            cur = XZ.dlOf(nowCid);
+          }
           /* 整句日程（2026-12-07 双抽屉）：聊天字卡抽的那条不拆三行。 */
           var lines = cur.whole
             ? [['日程', cur.whole, ' mut']]
@@ -15335,9 +15494,13 @@
               ['在做什么', cur.action, ''],
               ['想对你说', cur.msg, ' mut']
             ].filter(function (x) { return !!x[1]; });
-          var imgHtml = (cur.img && XZ.isIdbKey(cur.img))
-            ? '<img class="dlc-now-img" alt="" data-ref="' + XZ.esc(cur.img.slice(XZ.IDB_PREFIX.length)) + '">'
-            : '';
+          var imgHtml = '';
+          if (cur.img && XZ.isIdbKey(cur.img)) {
+            imgHtml = '<img class="dlc-now-img" alt="" data-ref="' + XZ.esc(cur.img.slice(XZ.IDB_PREFIX.length)) + '">';
+          } else if (cur.img && /^data:image\//i.test(cur.img)) {
+            imgHtml = '<img class="dlc-now-img" alt="" src="' + XZ.esc(cur.img) + '">';
+          }
+          var emptyKinds = (XZ.dlSrcOf().useOwn && XZ.dlEmptyKinds) ? XZ.dlEmptyKinds(nowCid) : [];
           el.innerHTML =
             '<div class="dlc-now-hd"><span>现在 · 这一位的日程<span class="dlc-now-stamp">今天</span></span>' +
             '<button class="dlc-now-btn" id="dlbRoll" type="button">' + libRefreshIcon + '换一条</button></div>' +
@@ -15345,10 +15508,19 @@
               ? '<div class="dlc-now-lines">' + lines.map(function (x) {
                 return '<p class="dlc-now-line' + x[2] + '" data-lab="' + x[0] + '">' + XZ.esc(x[1]) + '</p>';
               }).join('') + '</div>'
-              : '<p class="dlc-now-empty">现在抽不出日程。</p>') +
+              : (cur.img ? '' : '<p class="dlc-now-empty">现在抽不出日程。</p>')) +
             imgHtml +
-            (miss.length ? '<p class="dlc-now-miss">还差' + XZ.esc(miss.map(kindName).join('、')) + '这一类</p>' : '') +
-            '<p class="dlc-now-foot">' + (cur.whole ? '「聊天字卡」抽屉抽的一句' : '三类各抽一条，拼成今天的日程') + '</p>';
+            (miss.length
+              ? '<p class="dlc-now-miss">' + XZ.esc(miss.length === 3 ? '三类都还没有可抽的卡' : miss.map(kindName).join('、') + ' 这一类还没有可抽的卡') + '</p>'
+              : (emptyKinds.length
+                ? '<p class="dlc-now-miss">' + XZ.esc(emptyKinds.length === 3 ? '三类都还没有可抽的卡' : '「' + emptyKinds.map(kindName).join('、') + '」还没有可抽的卡') +
+                  '（不影响：这次只从有卡的类别里抽）</p>'
+                : '')) +
+            '<p class="dlc-now-foot">' + (cur.whole
+              ? '「聊天字卡」抽屉抽的一句'
+              : (lines.length
+                ? '这次抽了 ' + lines.length + ' 类（从有卡的类别里随机抽 1~3 类）'
+                : '这次只带了一张图')) + '</p>';
           var nowImg = el.querySelector('img[data-ref]');
           if (nowImg && XZ.media && XZ.media.src) {
             XZ.media.src(nowImg.getAttribute('data-ref')).then(function (u) { if (u) nowImg.src = u; }).catch(function () {});
@@ -15356,7 +15528,7 @@
           el.querySelector('#dlbRoll').addEventListener('click', function () {
             var m = XZ.dlMissing(nowCid);
             if (m.length) {
-              XZ.toast('现在抽不出日程：' + m.map(kindName).join('、') + '还没有可抽的卡。');
+              XZ.toast('现在抽不出日程：三类都没有可抽的卡。');
               return;
             }
             XZ.dlRefresh(nowCid, false);

@@ -729,6 +729,8 @@
       if (!m || m.kind !== 'ask' || !m.ask || !m.text) continue;
       if (m.ask.status !== 'answered') continue;
       if (m.ask.noAns) continue;
+      /* 拒答（2027-01-02）：TA 拒答 / 我拒答的题不是 Q&A，别喂给 AI 当答过的题。 */
+      if (m.ask.refused || m.ask.myRefused) continue;
       var ans = XZ.Ask && XZ.Ask.ansText ? String(XZ.Ask.ansText(m) || '') : '';
       ans = ans.replace(/\s+/g, ' ').trim();
       if (!ans || /等你回答|还没答/.test(ans)) continue;

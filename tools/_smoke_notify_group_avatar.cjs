@@ -127,7 +127,7 @@ const server = http.createServer((req, res) => {
     ok('群通知拿到了头像载荷', !!shot, JSON.stringify(shot));
     ok('群头像是 PNG dataURL', !!(shot && shot.head === 'data:image/png;base64,'));
     ok('群头像真能解码成 128×128 位图', !!(shot && shot.w === 128 && shot.h === 128), shot && shot.w + 'x' + shot.h);
-    ok('群通知标题仍是群名', !!(shot && shot.title === '测试群'));
+    ok('群通知标题仍是群名（带【聊天】前缀）', !!(shot && shot.title === '【聊天】测试群'), shot && shot.title);
     ok('控制台无异常', errs.length === 0, errs.join(' | ').slice(0, 200));
   } finally {
     try { if (chrome) chrome.kill(); } catch (e) {}

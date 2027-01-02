@@ -166,6 +166,20 @@
   var SRC_TAG = { letter: '信箱', ask: '提问' };
   function srcTag(src) { return SRC_TAG[src] || ''; }
 
+  /* 后台系统通知标题前的类型前缀（2027-01-02 用户：「后台通知弹窗前缀没有
+     【聊天】还是【信息】或其他的前缀区分」）：系统通知不在 DOM 里，没有
+     前台横幅那枚来源小签，标题只写联系人名字时聊天 / 信箱 / 提问 / 问卷
+     在通知栏与弹窗里长得一模一样。按 o.src 给标题加【聊天】等前缀；
+     标题自己已经带【…】开头的不重复叠。 */
+  var BG_PREFIX = { chat: '聊天', letter: '信箱', ask: '提问', survey: '问卷' };
+  function bgTitleOf(o, disp) {
+    var base = (o && o.title) || '序字卡';
+    var pf = BG_PREFIX[String((o && o.src) || '')] || '';
+    base = disp ? disp(base) : base;
+    if (!pf || /^【[^】]*】/.test(base)) return base;
+    return '【' + (disp ? disp(pf) : pf) + '】' + base;
+  }
+
   /* ---------------- 通知头像／大图取数 ----------------
      原生系统通知由系统进程画，Web Notification 的 icon 也只认真图 URL，
      两者都读不到页面里的 HTML 片段与 blob: 地址——统一交 dataURL。
@@ -794,7 +808,7 @@
         var pm = ct && ct.notifyMode ? ct.notifyMode
           : ((S().notifyMode === 'vibrate' || S().notifyMode === 'silent') ? S().notifyMode : 'all');
         var payload = {
-          title: dispNative(o.title || '序字卡'),
+          title: bgTitleOf(o, dispNative),
           body: text,
           cid: cid,
           src: o.src,
@@ -843,7 +857,7 @@
     /* 繁體模式（2026-11-21）：后台通知不是 DOM，观察器盖不到——拼串时显式过显示层转换
        （XZ.lang.conv 在简体档原样返回）。前台横幅是 DOM，由 lang.js 的观察器自己接。 */
     var disp = function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; };
-    var title = disp(o.title || '序字卡');
+    var title = bgTitleOf(o, disp);
     var body = disp(clean(o.body));
     var data = notifDataOf(o);
     data.at = at;
@@ -1013,7 +1027,14 @@
            必须照弹。这里再认一次原生真状态（ballNow），不只靠 apkFloatLive：
            收球那一刻主 WebView 常被冻住，镜像回写可能根本没到。 */
         var ballNow = false;
-        try { ballNow = !!(XZ.native && XZ.native.chatFloatCollapsed && XZ.native.chatFloatCollapsed()); } catch (err) {}
+        try {
+          if (XZ.native && XZ.native.chatFloatCollapsed) ballNow = !!XZ.native.chatFloatCollapsed();
+          else if (XZ.apkFloatCollapsed) ballNow = !!XZ.apkFloatCollapsed();
+        } catch (err) {
+          /* 原生桥读不到时回落到 JS 镜像（收球那一刻原生回写过 XZ.apkFloatCollapsed），
+             宁可多弹一条通知，也别把小球态的消息全压掉。 */
+          try { if (XZ.apkFloatCollapsed) ballNow = !!XZ.apkFloatCollapsed(); } catch (err2) {}
+        }
         if (floatShown && !ballNow && (o.src === 'chat' || !o.src) && XZ.apkFloatLive && XZ.apkFloatLive()) return 'float';
         if (!bgOn()) return 'off';
         if (!srcOn('bg', o.src)) return 'off';
@@ -1122,7 +1143,8 @@
       o = o || {};
       if (XZ.native && XZ.native.available) return Promise.resolve('unsupported');
       if (!supported() || webPermState() !== 'granted') return Promise.resolve('noperm');
-      var title = (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(o.title || '通知测试') : (o.title || '通知测试');
+      var title = bgTitleOf({ title: o.title || '通知测试', src: o.src },
+        function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; });
       var body = (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(o.body || '后台通知能弹出来，就长这样。') : (o.body || '后台通知能弹出来，就长这样。');
       var opts = {
         body: body, icon: o.icon || 'icon.svg', badge: 'icon.svg',
@@ -1147,13 +1169,17 @@
       if (XZ.native && XZ.native.available) {
         if (!bgOn()) return 'bg-off';
         if (XZ.native.permCache() !== 'granted') return 'bg-noperm';
-        XZ.native.notify({ title: '通知测试', body: '系统通知能弹出来，就长这样。', src: 'chat' });
+        XZ.native.notify({
+          title: bgTitleOf({ title: '通知测试', src: 'chat' },
+            function (s) { return (XZ.lang && XZ.lang.conv) ? XZ.lang.conv(s) : s; }),
+          body: '系统通知能弹出来，就长这样。', src: 'chat'
+        });
         return 'bg';
       }
       if (pageHidden()) {
         if (!bgOn()) return 'bg-off';
         if (!supported() || Notification.permission !== 'granted') return 'bg-noperm';
-        return bg({ title: '通知测试', body: '后台通知能弹出来，就长这样。', tag: 'xuzika-test' }) ? 'bg' : 'bg-fail';
+        return bg({ title: '通知测试', body: '后台通知能弹出来，就长这样。', src: 'chat', tag: 'xuzika-test' }) ? 'bg' : 'bg-fail';
       }
       if (!fgOn()) return 'fg-off';
       /* force：测一下这个钮就长在消息提醒整页面板里，面板本身算「整页层」——

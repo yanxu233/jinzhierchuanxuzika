@@ -45,7 +45,18 @@ public class XzApp extends Application {
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         try {
-            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            /* ⚠ 别写成 level >= TRIM_MEMORY_RUNNING_LOW（10）就完了：TRIM_MEMORY_UI_HIDDEN＝20、
+               BACKGROUND＝40、MODERATE＝60、COMPLETE＝80 都大于 10，每次切后台的
+               TRIM_MEMORY_UI_HIDDEN 会把刚停驻（parked）的浮窗 WebView 一起拆掉——
+               收球态的回话钟随浮窗页销毁、后台消息/系统通知全停（用户：「有圆形小框时
+               收不到后台通知弹窗」，2027-01-02 回归）。只认真内存压力三档 + 真正被缓存的
+               后台三档，UI_HIDDEN 一律不碰。 */
+            final int TRIM_UI_HIDDEN = android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN;
+            final int TRIM_BG = android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND;
+            boolean runningLow = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                && level < TRIM_UI_HIDDEN;
+            boolean cached = level >= TRIM_BG;
+            if (runningLow || cached) {
                 XzChatFloat.onTrimMemory(level);
             }
         } catch (Throwable ignored) {}

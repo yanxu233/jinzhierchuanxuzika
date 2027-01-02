@@ -132,7 +132,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     ok('标题是「音效设置与通话铃声」', init.title === '音效设置与通话铃声', init.title);
     ok('四枚页签按顺序：消息音效/通话铃声/按钮音效/互动音效', init.tabs === '消息音效,通话铃声,按钮音效,互动音效', init.tabs);
     ok('默认落第一栏：消息音效可见，其余三栏 hidden', init.on === 'msg' && init.panes === 'msg:v,ring:h,tap:h,multi:h', init);
-    ok('四栏九档都在 DOM 里（隐藏不删）', init.cards === 9, init.cards);
+    ok('四栏十四档都在 DOM 里（隐藏不删）', init.cards === 14, init.cards);
     ok('音色胶囊与操作钮分两行（.snd-chips / .snd-acts）', init.chips >= 6 && init.acts >= 4, { chips: init.chips, acts: init.acts });
 
     console.log('\n[2] 点页签切换');
@@ -158,13 +158,13 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     })())`));
     ok('按钮音效栏里滑杆仍铺满卡宽、可点 ≥20px', geo && geo.w >= geo.cw - 2 && geo.h >= 20, geo);
     r = await clk('multi');
-    ok('点互动音效：四类同在一栏、切走不删节点', r.on === 'multi' && r.vis === 'multi' && r.cards === 9, r);
+    ok('点互动音效：九类同在一栏、切走不删节点', r.on === 'multi' && r.vis === 'multi' && r.cards === 14, r);
     const multi = JSON.parse(await ev(`JSON.stringify((function(){
-      var ks = ['cardSearch','wxTouch','rua','knock'];
+      var ks = ['cardSearch','paper','bubble','kiss','spirit','calm','wxTouch','rua','knock'];
       return { cards: document.querySelectorAll('[data-sec="snd-multi"] .snd-card').length,
         peek: ks.filter(function(k){ return !!document.querySelector('[data-card="'+k+'"] .snd-peek'); }).length };
     })())`));
-    ok('互动音效四类各有一枚行尾「试听」小钮', multi.cards === 4 && multi.peek === 4, multi);
+    ok('互动音效九类各有一枚行尾「试听」小钮', multi.cards === 9 && multi.peek === 9, multi);
 
     /* 真点一枚试听：spy 一下 knock 被叫到 */
     const spy = await ev(`(function(){
